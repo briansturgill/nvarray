@@ -1,0 +1,16 @@
+[build-system]
+requires = ["setuptools>=75", "Cython>=3.1"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nvarray"
+version = "0.1.0"
+description = "Small native numeric arrays for SDF experiments"
+requires-python = ">=3.12"
+
+[project.optional-dependencies]
+test = ["pytest", "pytest-benchmark", "numpy", "manifold3d"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

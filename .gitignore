@@ -1,0 +1,12 @@
+/bin/
+/include/
+/lib/
+/lib64
+/pyvenv.cfg
+/build/
+/*.egg-info/
+/*.so
+/*.c
+__pycache__/
+.pytest_cache/
+*.cpp
