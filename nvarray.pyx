@@ -36,12 +36,12 @@ cdef extern from *:
     #if defined(__STDC_IEC_559__) && defined(__FLOAT_WORD_ORDER__) && \
         defined(__BYTE_ORDER__) && __FLOAT_WORD_ORDER__ == __BYTE_ORDER__ && \
         FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024
-    #define QARRARY_IEEE_BINARY64 1
+    #define NVARRAY_IEEE_BINARY64 1
     #else
-    #define QARRARY_IEEE_BINARY64 0
+    #define NVARRAY_IEEE_BINARY64 0
     #endif
     """
-    int QARRARY_IEEE_BINARY64
+    int NVARRAY_IEEE_BINARY64
 
 cdef extern from *:
     """
@@ -236,7 +236,7 @@ cdef extern from *:
     }
 
     static Py_ssize_t nvarray_sqrt_neon(const double *source, double *target, Py_ssize_t size) {
-    #if defined(__aarch64__) && defined(__ARM_NEON) && QARRARY_IEEE_BINARY64
+    #if defined(__aarch64__) && defined(__ARM_NEON) && NVARRAY_IEEE_BINARY64
         const uint64x2_t infinity = vdupq_n_u64(UINT64_C(0x7ff0000000000000));
         const uint64x2_t sign = vdupq_n_u64(UINT64_C(0x8000000000000000));
         const uint64x2_t zero = vdupq_n_u64(0);
@@ -293,7 +293,7 @@ cdef extern from *:
 
     static Py_ssize_t nvarray_nonzero_strided_neon(const double *data, Py_ssize_t size,
                                                    Py_ssize_t step) {
-    #if defined(__aarch64__) && defined(__ARM_NEON) && QARRARY_IEEE_BINARY64
+    #if defined(__aarch64__) && defined(__ARM_NEON) && NVARRAY_IEEE_BINARY64
         const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
         const uint64x2_t zero = vdupq_n_u64(0);
         uint64x2_t found = zero;
@@ -314,7 +314,7 @@ cdef extern from *:
     }
 
     static Py_ssize_t nvarray_nonzero_divisors_neon(const double *data, Py_ssize_t size) {
-    #if defined(__aarch64__) && defined(__ARM_NEON) && QARRARY_IEEE_BINARY64
+    #if defined(__aarch64__) && defined(__ARM_NEON) && NVARRAY_IEEE_BINARY64
         const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
         const uint64x2_t zero = vdupq_n_u64(0);
         uint64x2_t a = zero, b = zero, c = zero, d = zero;
@@ -361,7 +361,7 @@ cdef extern from *:
     #endif
     }
 
-    #if defined(__aarch64__) && defined(__ARM_NEON) && QARRARY_IEEE_BINARY64
+    #if defined(__aarch64__) && defined(__ARM_NEON) && NVARRAY_IEEE_BINARY64
     template <int op>
     static inline uint64x2_t nvarray_pair_extreme_vector(const double *left, const double *right,
                                                         double *out) {
@@ -431,7 +431,7 @@ cdef extern from *:
     static Py_ssize_t nvarray_pair_extreme_neon(const double *left, const double *right,
                                                 double *out, Py_ssize_t size,
                                                 int op, int *signaling) {
-    #if defined(__aarch64__) && defined(__ARM_NEON) && QARRARY_IEEE_BINARY64
+    #if defined(__aarch64__) && defined(__ARM_NEON) && NVARRAY_IEEE_BINARY64
         return op == 0 ? nvarray_pair_extreme_loop<0>(left, right, out, size, signaling)
                        : nvarray_pair_extreme_loop<1>(left, right, out, size, signaling);
     #else
@@ -442,7 +442,7 @@ cdef extern from *:
 
     static Py_ssize_t nvarray_sign_neon(const double *source, double *target,
                                        Py_ssize_t size, int *signaling) {
-    #if defined(__aarch64__) && defined(__ARM_NEON) && QARRARY_IEEE_BINARY64
+    #if defined(__aarch64__) && defined(__ARM_NEON) && NVARRAY_IEEE_BINARY64
         const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
         const uint64x2_t infinity = vdupq_n_u64(UINT64_C(0x7ff0000000000000));
         const uint64x2_t quiet = vdupq_n_u64(UINT64_C(0x0008000000000000));
@@ -988,7 +988,7 @@ cdef class nvarray:
         cdef fexcept_t saved_invalid
         cdef int invalid
         if size and self._storage.kind == FLOAT and result._storage.kind == INT:
-            if self._ndim == 1 and 2 <= size <= 3 and QARRARY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
+            if self._ndim == 1 and 2 <= size <= 3 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
                 source = <double *>self._storage.data + self._offset
                 for i in range(size):
                     if _float_magnitude_bits(source[i * self._steps[0]]) >= <uint64_t>0x43e0000000000000:
@@ -2489,7 +2489,7 @@ cdef bint _small_float_norm(nvarray vector, double *values, double *length) noex
     cdef Py_ssize_t i, n = vector._dims[0]
     cdef double total = 0.0
     cdef volatile double square
-    if (not QARRARY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
+    if (not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
             or vector._ndim != 1 or n < 2 or n > 3 or vector._storage.kind != FLOAT):
         return False
     for i in range(n):
@@ -2515,7 +2515,7 @@ cdef object _small_float_binary(nvarray a, object other, int op, bint reverse):
     cdef PyObject *item
     cdef bint tuple_operand = type(other) is tuple
     cdef bint scalar_operand = type(other) is float
-    if (not QARRARY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
+    if (not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
             or a._ndim != 1 or n < 2 or n > 3 or a._storage.kind != FLOAT):
         return None
     if tuple_operand:
@@ -2593,7 +2593,7 @@ cdef bint _contiguous_float_binary(nvarray a, nvarray b, nvarray result,
         scalar = _read_double(a._storage, a._offset)
         bp = <double *>b._storage.data + b._offset
         if op == 3:
-            if (not QARRARY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
+            if (not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
                     or not _nonzero_divisors(bp, size)):
                 return False
             _float_scalar_divide(bp, out, size, scalar, True)
@@ -2603,7 +2603,7 @@ cdef bint _contiguous_float_binary(nvarray a, nvarray b, nvarray result,
         scalar = _read_double(b._storage, b._offset)
         ap = <double *>a._storage.data + a._offset
         if op == 3:
-            if (not QARRARY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
+            if (not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
                     or not _nonzero_divisors(&scalar, 1)):
                 return False
             _float_scalar_divide(ap, out, size, scalar, False)
@@ -2619,7 +2619,7 @@ cdef bint _contiguous_float_binary(nvarray a, nvarray b, nvarray result,
         elif op == 2:
             for i in range(size): out[i] = ap[i] * bp[i]
         else:
-            if (not QARRARY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
+            if (not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
                     or not _nonzero_divisors(bp, size)):
                 return False
             _float_array_divide(ap, bp, out, size)
@@ -2788,7 +2788,7 @@ cdef bint _broadcast_binary_native(nvarray a, nvarray b, nvarray result,
         return False
     _broadcast_rows_init(&it, a, b, result, size)
     if kind == FLOAT and op in (0, 2):
-        if not QARRARY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t):
+        if not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t):
             return False
         # Commutative vector instructions can select a different NaN payload.
         if _is_contiguous(b):
@@ -2825,7 +2825,7 @@ cdef bint _broadcast_binary_native(nvarray a, nvarray b, nvarray result,
                 _broadcast_rows_next(&it)
             _broadcast_rows_init(&it, a, b, result, size)
     if op == 3:
-        if not QARRARY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t):
+        if not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t):
             return False
         if _is_contiguous(b):
             operand_size = _shape_size(b._shape)
@@ -3417,7 +3417,7 @@ cdef object _binary(object left, object right, int op, object out=None, object w
             if size == 0:
                 return output
             if (scalar_array._storage.kind != FLOAT or type(scalar_value) is not float
-                    or (QARRARY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+                    or (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
                         and (_float_magnitude_bits(PyFloat_AS_DOUBLE(scalar_value))
                              <= <uint64_t>0x7ff0000000000000
                              or not _contains_nan(
@@ -3449,7 +3449,7 @@ cdef object _binary(object left, object right, int op, object out=None, object w
             if size == 0:
                 return output
             if (a._storage.kind != FLOAT or op >= 8
-                    or (QARRARY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+                    or (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
                         and (not _contains_nan(<double *>a._storage.data + a._offset, size)
                              or not _contains_nan(<double *>b._storage.data + b._offset, size)))):
                 result = _copy_array(output)
@@ -3511,11 +3511,11 @@ cdef object _binary(object left, object right, int op, object out=None, object w
             if size == 0:
                 return output
             if (a._storage.kind != FLOAT or op == 1 or op >= 8
-                    or (QARRARY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+                    or (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
                         and (not _contains_nan(<double *>a._storage.data + a._offset, size)
                              or not _contains_nan(<double *>b._storage.data + b._offset, size)))):
                 if (op == 1 and size > 3 and a._storage.kind == FLOAT
-                        and QARRARY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
+                        and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
                     result = _new_array(a._shape, FLOAT, False)
                     ap = <double *>a._storage.data + a._offset
                     bp = <double *>b._storage.data + b._offset
@@ -3543,7 +3543,7 @@ cdef object _binary(object left, object right, int op, object out=None, object w
             if fast is not None:
                 return fast
     if (not options and op <= 5 and isinstance(left, nvarray) and isinstance(right, nvarray)
-            and QARRARY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
+            and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
         a, b = left, right
         if (op == 3 and a._storage.kind == FLOAT and b._storage.kind == FLOAT
                 and a._ndim == 1 and a._shape == b._shape
@@ -3807,7 +3807,7 @@ cdef object _binary(object left, object right, int op, object out=None, object w
             _strided_bitwise_scalar(scalar_array, result, size, scalar_int, op)
             return result
         if (not options and op == 3 and scalar_array._storage.kind == FLOAT
-                and scalar_contiguous and QARRARY_IEEE_BINARY64
+                and scalar_contiguous and NVARRAY_IEEE_BINARY64
                 and sizeof(double) == sizeof(uint64_t)):
             if reverse:
                 valid_divisors = _nonzero_divisors(
@@ -4421,7 +4421,7 @@ def squared_distance(left, right):
     n = a._dims[0]
     if n != b._dims[0]:
         raise ValueError("squared distance requires vectors of equal length")
-    if (QARRARY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+    if (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
             and 2 <= n <= 3 and a._storage.kind == FLOAT and b._storage.kind == FLOAT):
         for i in range(n):
             av[i] = (<double *>a._storage.data)[a._offset + i * a._steps[0]]
@@ -4921,7 +4921,7 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
     if (op in (1, 2) and n and _is_contiguous(a)
             and (ax < 0 or ndim == 1)):
         if kind == FLOAT:
-            if QARRARY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
+            if NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
                 extreme_status = nvarray_extreme_neon(<double *>a._storage.data + a._offset, n, op, &acc)
                 if extreme_status == 0 and not _contains_float_nan(<double *>a._storage.data + a._offset, n):
                     acc = _contiguous_extreme(<double *>a._storage.data + a._offset, n, op)
@@ -5146,7 +5146,7 @@ cdef object _math_unary(object value, int op):
         return _scalar_result(result, _is_scalar_input(value))
     if (op in (5, 10) and _is_contiguous(a)
             and (op != 10 or kind != FLOAT
-                 or (QARRARY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)))):
+                 or (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)))):
         result = _new_array(a._shape, kind, False)
         size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
         if size:
@@ -5327,7 +5327,7 @@ def degrees(value):
     if not size:
         return _scalar_result(result, _is_scalar_input(value))
     factor = 180.0 / math.pi
-    if (QARRARY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+    if (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
             and a._ndim == 1 and 2 <= size <= 3 and a._storage.kind == FLOAT):
         floats = <double *>a._storage.data + a._offset
         for i in range(size):
@@ -5424,7 +5424,7 @@ cdef bint _contiguous_float_extreme(nvarray a, nvarray b, nvarray result, int op
     cdef double *ap
     cdef double *bp
     cdef double ascalar, bscalar
-    if (op > 1 or not QARRARY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
+    if (op > 1 or not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
             or result._storage.kind != FLOAT):
         return False
     if a._storage.kind == FLOAT and a._shape == result._shape and _is_contiguous(a):
@@ -5650,7 +5650,7 @@ cdef object _logical_scalar(object left, object right, int op):
     if not _is_contiguous(source):
         return None
     if (source._storage.kind == FLOAT or type(scalar_value) is float) and (
-            not QARRARY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)):
+            not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)):
         return None
     if type(scalar_value) is float:
         scalar_float = PyFloat_AS_DOUBLE(scalar_value)
@@ -5800,7 +5800,7 @@ cdef bint _broadcast_math_native(nvarray a, nvarray b, nvarray result,
             return True
         return False
     if a._storage.kind == FLOAT and op < 2 and (
-            not QARRARY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)):
+            not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)):
         return False
     _broadcast_rows_init(&it, a, b, result, size)
     for row in range(it.rows):
@@ -5869,7 +5869,7 @@ cdef object _math_binary(object left, object right, int op):
             scalar_array, scalar_value, scalar_reverse = right, left, True
         if (scalar_array is not None
                 and (_is_contiguous(scalar_array) or scalar_array._ndim == 1)
-                and ((scalar_array._storage.kind == FLOAT and QARRARY_IEEE_BINARY64
+                and ((scalar_array._storage.kind == FLOAT and NVARRAY_IEEE_BINARY64
                       and sizeof(double) == sizeof(uint64_t))
                      or (scalar_array._storage.kind == INT and type(scalar_value) is not float))):
             if type(scalar_value) is float:
@@ -5903,7 +5903,7 @@ cdef object _math_binary(object left, object right, int op):
         a, b = left, right
         if (a._storage.kind == FLOAT and b._storage.kind == FLOAT
                 and a._shape == b._shape and _is_contiguous(a) and _is_contiguous(b)
-                and (op >= 2 or (QARRARY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)))):
+                and (op >= 2 or (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)))):
             result = _new_array(a._shape, FLOAT, False)
             if op < 2:
                 _contiguous_float_extreme(a, b, result, op)
@@ -5933,7 +5933,7 @@ cdef object _math_binary(object left, object right, int op):
     result = _new_array(shape, kind, op != 4)
     if (op == 4 and a._storage.kind == b._storage.kind and a._shape == b._shape
             and (a._storage.kind != FLOAT or
-                 (QARRARY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)))
+                 (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)))
             and _is_contiguous(a) and _is_contiguous(b)):
         size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
         if size:
@@ -6460,7 +6460,7 @@ def clip(value, minimum_value, maximum_value):
                 high = _read_double(upper._storage, upper._offset)
             elif upper_kind != FLOAT:
                 high = <double>high_int
-        if (QARRARY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+        if (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
                 and minimum_value is not None and maximum_value is not None
                 and not isnan(low) and not isnan(high)):
             # Mask NaNs before comparisons and restore their original bits afterward.
@@ -6482,7 +6482,7 @@ def clip(value, minimum_value, maximum_value):
             # Signaling NaNs raise invalid after the loop, rather than at the element.
             if signaling and feraiseexcept(FE_INVALID) != 0:
                 raise RuntimeError("could not raise floating-point invalid exception")
-        elif (QARRARY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+        elif (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
                 and minimum_value is not None and maximum_value is None and not isnan(low)):
             memcpy(&low_bits, &low, sizeof(low_bits))
             for i in range(size):
@@ -6500,7 +6500,7 @@ def clip(value, minimum_value, maximum_value):
                 memcpy(target + i, &result_bits, sizeof(result_bits))
             if signaling and feraiseexcept(FE_INVALID) != 0:
                 raise RuntimeError("could not raise floating-point invalid exception")
-        elif (QARRARY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+        elif (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
                 and minimum_value is None and maximum_value is not None and not isnan(high)):
             memcpy(&low_bits, &high, sizeof(low_bits))
             for i in range(size):
@@ -6598,7 +6598,7 @@ def divide(left, right, out=None, *, where=True):
                 and fast_out._storage.kind == FLOAT
                 and fast_a._shape == fast_b._shape == fast_out._shape
                 and _is_contiguous(fast_a) and _is_contiguous(fast_b)
-                and QARRARY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
+                and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
             fast_size = _shape_size(fast_a._shape)
             if fast_size and _nonzero_divisors(
                     <double *>fast_b._storage.data + fast_b._offset, fast_size):
@@ -6903,13 +6903,13 @@ def cross(left, right):
     if a._dims[a._ndim - 1] not in (2, 3) or b._dims[b._ndim - 1] not in (2, 3):
         raise ValueError("cross product requires vectors of length 2 or 3")
     # Keep the generic path's per-operation warnings for large or non-finite inputs.
-    if (QARRARY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+    if (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
             and a._ndim == 1 and b._ndim == 1 and a._dims[0] == b._dims[0]
             and a._storage.kind == FLOAT and b._storage.kind == FLOAT):
         fast = _cross_float_vectors(a, b)
         if fast is not None:
             return fast
-    if (QARRARY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+    if (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
             and a._ndim > 1 and a._dims[a._ndim - 1] == 3
             and a._shape == b._shape and a._storage.kind == FLOAT
             and b._storage.kind == FLOAT and _is_contiguous(a) and _is_contiguous(b)):
@@ -7128,7 +7128,7 @@ cdef double _determinant_lu(double *work, Py_ssize_t n,
     cdef int part, adjustment
     cdef int sign = 1
     cdef bint infinite = False, triangular = False
-    if n >= 16 and QARRARY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
+    if n >= 16 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
         triangular = True
         for i in range(n):
             for j in range(n):
@@ -7269,7 +7269,7 @@ class _Linalg:
         cdef double length
         cdef double *source
         if (axis is None and keepdims is False and isinstance(value, nvarray)
-                and QARRARY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
+                and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
             vector = value
             if _small_float_norm(vector, values, &length):
                 return length
