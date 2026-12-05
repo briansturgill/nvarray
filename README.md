@@ -132,7 +132,7 @@ for matching array shapes or scalar operands. Contiguous float division also
 uses a native path when the divisors are nonzero; matching-shape arrays use
 NEON on AArch64. Nonzero checks for stride-two divisors also use NEON on
 AArch64, with a portable fallback. Zero divisors and masked operations use
-the general path unless an output fast path described below applies.
+the general path unless a strided or output fast path described below applies.
 Addition also has direct loops for matching contiguous float/integer or
 float/Boolean arrays. Addition, subtraction, multiplication, comparisons, and
 integer and Boolean bitwise operations have overlap-safe output paths
@@ -147,9 +147,7 @@ integer floor division and scalar float division also write directly when
 their inputs and output have separate owned storage. Contiguous scalar integer
 arithmetic, bitwise operations, and floor division, scalar float remainder and
 power, and matching contiguous float power can write directly with compatible
-contiguous outputs. Masked scalar
-float addition, subtraction, and multiplication have a direct path for
-non-overlapping contiguous inputs, mask, and output.
+contiguous outputs.
 Guarded direct-output paths also cover scalar and broadcast comparisons,
 mixed float/integer/Boolean arithmetic and comparisons, and mixed integer/Boolean
 bitwise operations, including Boolean masks. They require a contiguous output
@@ -158,21 +156,16 @@ Matching contiguous float division has a similar unmasked output path,
 including zero divisors; on AArch64 it uses NEON with special handling for
 zero and NaN numerators. It writes directly to `out` when overlap permits,
 and uses a temporary for hazardous overlap. Masked float division can write
-directly for matching or broadcast array inputs, and for float scalars with
-matching contiguous arrays, when the output is contiguous and the storage does
-not overlap. Array inputs also support broadcast or strided masks; scalar
-inputs require a matching contiguous mask. Matching contiguous integer inputs
-can also divide directly into a separate contiguous float output. For these
-direct-output paths,
-like NumPy, a warning treated as an exception can leave the output modified;
-for a hazardous overlap, copy-back occurs only after warning handling.
-Unmasked outputs also use native
-paths for strided float arithmetic, float row broadcasts, float scalar division,
-matching integer floor division, and matching contiguous float/integer addition.
-Overlapping views are handled safely. One-dimensional strided float subtraction
-can write directly to a separate, contiguous output; if a floating-point warning
-is treated as an exception, that output may already have been modified.
-Other masked and division cases use the general paths.
+directly for matching or broadcast array inputs and float scalars. Matching
+contiguous integer inputs can also divide directly into a separate contiguous
+float output. Strided float scalar and matching-array arithmetic and division,
+including zero divisors, use row-wise paths for selected layouts. These include
+Boolean broadcast masks, strided outputs, and disjoint external-buffer inputs.
+Unmasked broadcast float division also uses row-wise paths. Safe exact-view
+aliases may be written directly; potentially hazardous overlaps and unsupported
+layouts retain the general paths. A warning treated as an exception can leave a
+direct output modified; hazardous overlaps use a temporary and may not be
+copied back when a warning raises.
 Power and remainder use direct loops for matching contiguous float64 or int64
 arrays and for contiguous arrays with compatible Python scalars.
 For scalar exponents `0`, `1`, `2`, `-1`, and `0.5`, float power uses the
