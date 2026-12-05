@@ -132,16 +132,27 @@ for matching array shapes or scalar operands. Contiguous float division also
 uses a native path when the divisors are nonzero; matching-shape arrays use
 NEON on AArch64. Nonzero checks for stride-two divisors also use NEON on
 AArch64, with a portable fallback. Zero divisors and masked operations use
-the general path.
+the general path unless an output fast path described below applies.
 Addition also has direct loops for matching contiguous float/integer or
 float/Boolean arrays. Addition, subtraction, multiplication, comparisons, and
 integer and Boolean bitwise operations use overlap-safe temporary output paths
-for compatible matching-type contiguous inputs; matching Boolean masks are
-also supported for these operations. Contiguous float and integer scalar
+for compatible matching-type contiguous inputs; Boolean masks, including
+broadcast and strided masks and operands, are also supported for these
+operations. Contiguous float and integer scalar
 addition, subtraction, and multiplication have unmasked output paths.
-Matching float division with nonzero
-divisors has a similar unmasked output path. Masked or exceptional division
-and other output cases use the general paths.
+Matching contiguous float division has a similar unmasked output path,
+including zero divisors; on AArch64 it uses NEON with special handling for
+zero and NaN numerators. It writes directly to `out` when overlap permits,
+and uses a temporary for hazardous overlap. Like NumPy, a floating-point
+warning treated as an exception can leave a directly written output modified;
+for a hazardous overlap, copy-back occurs only after warning handling.
+Unmasked outputs also use native
+paths for strided float arithmetic, float row broadcasts, float scalar division,
+matching integer floor division, and matching contiguous float/integer addition.
+Overlapping views are handled safely. One-dimensional strided float subtraction
+can write directly to a separate, contiguous output; if a floating-point warning
+is treated as an exception, that output may already have been modified.
+Other masked and division cases use the general paths.
 Power and remainder use direct loops for matching contiguous float64 or int64
 arrays and for contiguous arrays with compatible Python scalars.
 For a scalar exponent `0.5`, power uses square root, matching NumPy's signed-zero
