@@ -135,16 +135,36 @@ AArch64, with a portable fallback. Zero divisors and masked operations use
 the general path unless an output fast path described below applies.
 Addition also has direct loops for matching contiguous float/integer or
 float/Boolean arrays. Addition, subtraction, multiplication, comparisons, and
-integer and Boolean bitwise operations use overlap-safe temporary output paths
+integer and Boolean bitwise operations have overlap-safe output paths
 for compatible matching-type contiguous inputs; Boolean masks, including
 broadcast and strided masks and operands, are also supported for these
-operations. Contiguous float and integer scalar
-addition, subtraction, and multiplication have unmasked output paths.
+operations. Matching contiguous float addition, subtraction, and multiplication,
+and those operations with a numeric scalar (for at least four elements), can
+write directly to a contiguous `out`. Matching contiguous integer and Boolean
+bitwise operations, integer floor division, and scalar float division can also
+write directly; hazardous overlaps use a temporary. One-dimensional strided
+integer floor division and scalar float division also write directly when
+their inputs and output have separate owned storage. Contiguous scalar integer
+arithmetic, bitwise operations, and floor division, scalar float remainder and
+power, and matching contiguous float power can write directly with compatible
+contiguous outputs. Masked scalar
+float addition, subtraction, and multiplication have a direct path for
+non-overlapping contiguous inputs, mask, and output.
+Guarded direct-output paths also cover scalar and broadcast comparisons,
+mixed float/integer/Boolean arithmetic and comparisons, and mixed integer/Boolean
+bitwise operations, including Boolean masks. They require a contiguous output
+and use the existing fallback when the relevant storage may overlap.
 Matching contiguous float division has a similar unmasked output path,
 including zero divisors; on AArch64 it uses NEON with special handling for
 zero and NaN numerators. It writes directly to `out` when overlap permits,
-and uses a temporary for hazardous overlap. Like NumPy, a floating-point
-warning treated as an exception can leave a directly written output modified;
+and uses a temporary for hazardous overlap. Masked float division can write
+directly for matching or broadcast array inputs, and for float scalars with
+matching contiguous arrays, when the output is contiguous and the storage does
+not overlap. Array inputs also support broadcast or strided masks; scalar
+inputs require a matching contiguous mask. Matching contiguous integer inputs
+can also divide directly into a separate contiguous float output. For these
+direct-output paths,
+like NumPy, a warning treated as an exception can leave the output modified;
 for a hazardous overlap, copy-back occurs only after warning handling.
 Unmasked outputs also use native
 paths for strided float arithmetic, float row broadcasts, float scalar division,
@@ -155,11 +175,13 @@ is treated as an exception, that output may already have been modified.
 Other masked and division cases use the general paths.
 Power and remainder use direct loops for matching contiguous float64 or int64
 arrays and for contiguous arrays with compatible Python scalars.
-For a scalar exponent `0.5`, power uses square root, matching NumPy's signed-zero
-and negative-infinity behavior. Results can differ from an array exponent.
+For scalar exponents `0`, `1`, `2`, `-1`, and `0.5`, float power uses the
+corresponding constant, identity, multiplication, reciprocal, and square-root
+operations as NumPy does. Results can differ from an array exponent.
 `floor_divide` and `//` use direct loops for matching contiguous float64 or
 int64 arrays, matching one-dimensional strided int64 arrays, and contiguous
-arrays with compatible Python scalars.
+arrays with compatible Python scalars. Integer division by a scalar power of
+two uses shifts while retaining floor-division and overflow behavior.
 `divmod` computes both results together, with direct loops for the same cases.
 Matching float or integer arrays also use row loops for strided and broadcast
 power, remainder, floor division, and `divmod`.
@@ -344,9 +366,8 @@ The named elementwise arithmetic, comparison, bitwise, and unary operators
 support `out` and `where`; masked-off operations are not evaluated. Without
 `out`, masked elements are zero-filled. An `out` array may have a compatible
 broadcast shape and a compatible dtype for these operators except `divide`,
-which requires the exact broadcast shape and a float dtype. Results with `out`
-are computed into a temporary to handle overlapping inputs, so they do not
-avoid result allocation. Matrix multiplication and other elementwise functions
+which requires the exact broadcast shape and a float dtype. Some `out` paths
+write directly when overlap permits; others use a temporary. Matrix multiplication and other elementwise functions
 do not generally support these options. Only the three-argument form of `where`
 is implemented. Reductions accept one integer axis or `None`, and `keepdims`.
 For nonzero divisors, `floor_divide` and `//` use Python-compatible floating-point
@@ -375,9 +396,9 @@ NumPy's unspecified uninitialized values.
   indexing compatibility.
 - Boolean-only power and remainder return `int64`, since NumPy's `int8`
   result dtype is not supported. NumPy's configurable `seterr` policy is not
-  implemented. Floating-point `power` consistently uses the C `pow` function;
-  NumPy sometimes substitutes `sqrt` for an exponent of 0.5 depending on
-  layout, producing different results for negative infinity and signed zero.
+  implemented. Floating-point `power` uses C `pow` except for the scalar
+  exponent special cases described above; results for array exponents can
+  differ from NumPy depending on layout.
   Other floating-point domain warnings, numerical corner cases, and optional
   parameters are not guaranteed to match.
 - This is not a complete implementation of the Python Array API standard.
