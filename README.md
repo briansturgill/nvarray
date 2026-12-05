@@ -178,43 +178,67 @@ two uses shifts while retaining floor-division and overflow behavior.
 `divmod` computes both results together, with direct loops for the same cases.
 Matching float or integer arrays also use row loops for strided and broadcast
 power, remainder, floor division, and `divmod`.
+Strided integer arrays with compatible Python scalars also use row loops for true and
+floor division, remainder, power, shifts, and `divmod`; strided float scalar
+power and floor division use row loops as well.
+Contiguous integer arrays use direct in-place loops for scalar power, bitwise
+operations, and shifts.
 Small matching contiguous float vectors also avoid general dispatch overhead.
 Contiguous float transcendental functions and matching-array `hypot` and
-`arctan2` avoid per-element indexing overhead.
+`arctan2` avoid per-element indexing overhead. Matching one-dimensional float
+views also use direct strided loops; other strided and broadcast inputs use
+native row loops for float, integer, and Boolean types.
+On AArch64 with glibc 2.39 or newer, `arctan2(a, a)` can fill a result for
+contiguous positive normal float inputs. Contiguous `tan` inputs whose absolute
+values lie between 2**-10 and 1 can use the system vector math library when
+available under round-to-nearest; results can differ from scalar C `tan` by
+several ULPs. Other inputs, rounding modes, and platforms use the scalar path.
+Strided unary math, angle conversion, negation, inversion, and logical NOT
+also use native row loops when no output or mask is specified.
 When paired with a nvarray, Python scalar
 operands are handled directly in the elementwise arithmetic operators rather
 than first converted to arrays. Integer scalar addition, subtraction, and
-multiplication also use native loops for contiguous and one-dimensional strided
-arrays. Contiguous float and integer scalar comparisons and matching-type
+multiplication also use native row loops for multidimensional strided arrays
+and compatible strided outputs; hazardous overlaps retain a temporary.
+Float, integer, and Boolean scalar comparisons and matching-type
 float, integer, and Boolean array comparisons use native loops, including
-strided and broadcast array comparisons.
+strided scalar and broadcast array comparisons where the types are compatible.
 Integer and Boolean arrays use native loops for bitwise AND, OR, and XOR,
 including mixed types and broadcast arrays, as well as Python scalars.
 Broadcast loops advance outer offsets incrementally and specialize scalar rows.
 Broadcast arithmetic, comparisons, extrema, logical operations, shifts, and
 divmod also traverse rows; common type combinations use specialized inner loops.
+Mixed float/integer and float/Boolean broadcast addition, subtraction,
+multiplication, comparisons, extrema, and logical operations also use native
+row loops.
 Float arithmetic can dispatch directly when one input already has the broadcast
 shape, including matching strided arrays, and checks reusable inputs for NaNs
-or zero divisors.
+or zero divisors. Subtracting a contiguous three-element float vector from a
+contiguous three-column float matrix uses a specialized broadcast loop.
 Matching contiguous integer arrays use NEON shifts on AArch64, with a portable
 fallback on other platforms.
 Strided operands of those types use specialized loops for the same operations.
 Logical binary operations use native loops for contiguous arrays with Python
 scalar operands; matching-shape contiguous arrays also use direct loops.
 Matching-shape contiguous float arrays use NEON for elementwise `minimum` and
-`maximum` on AArch64, with a portable fallback. Float and integer arrays paired
-with compatible Python scalars use direct extrema loops.
-`where` has native paths for contiguous Boolean conditions and compatible
-same-dtype values, including a Python float fallback value; AArch64 uses NEON
-for compatible float inputs. Same-dtype strided and broadcast values also use
-native row loops with Boolean conditions, including direct two-dimensional
-row and column broadcast paths. Contiguous min/max
-reductions use native loops for whole arrays and one-dimensional axes; larger
-float inputs containing NaNs retain the general reduction path. Strided
-one-dimensional extrema and axis extrema also have direct paths.
-`all` uses native short-circuiting loops for contiguous whole-array and
-one-dimensional strided reductions, as well as individual axes.
-Whole-array contiguous sums, one-dimensional strided sums, and axis sums use
+`maximum` on AArch64, with a portable fallback. Float, integer, and Boolean
+arrays paired with Python scalars use direct extrema loops, including mixed
+types and multidimensional strided views. Float scalar comparisons use NEON
+on AArch64 for larger rows.
+`where` uses native row loops for strided and broadcast operands, including
+mixed value types and Boolean, integer, or float conditions. Matching float
+and integer values, mixed-type values, and Boolean values with numeric
+conditions use AArch64 NEON for selected layouts; portable builds use scalar
+loops. Selected float bits, including NaN payloads, are preserved. Min/max
+reductions use native loops for contiguous and strided arrays, including
+individual axes and multidimensional whole-array reductions. Integer and
+Boolean extrema use row-wise reduction; Boolean extrema short-circuit.
+Length-one axes copy their values without changing floating-point bits.
+On AArch64, integer extrema and strided float axis extrema use NEON for larger
+slices. Float slices containing NaNs retain sequential reduction semantics,
+as do strided multidimensional whole-array float reductions.
+`all` uses native short-circuiting loops for whole-array and axis reductions,
+including multidimensional strided arrays. Whole-array and axis sums also use
 native loops. Contiguous floating-point sums of 32 or more values use blocked
 pairwise accumulation, so their rounding and exceptional results can differ
 from sequential sums; shorter and strided sums accumulate sequentially.
@@ -229,7 +253,7 @@ On AArch64, contiguous float `logical_and` and min/max reductions use NEON
 with portable fallbacks; logical AND also has a specialized self-operand path.
 Contiguous `sqrt`, `round`, and `sign` use native loops. On AArch64, float
 `round`, `sign`, and square roots of nonnegative floats use NEON; negative
-nonzero square-root inputs and NaNs use the scalar path.
+square-root inputs (including negative zero) and NaNs use the scalar path.
 For contiguous finite float inputs of magnitude at most `1e150`, whole-array
 `linalg.norm` combines native squaring and summation without an intermediate
 array; other inputs retain the general path.
@@ -243,7 +267,9 @@ step-2 float absolute value uses NEON gathers, with a portable fallback elsewher
 Unmasked positive copies the input, while masked operations retain the general paths.
 Indexing the first axis with a Python integer uses a fast path, including for
 strided views; individual two-dimensional rows reuse their known layout.
-Other indices use the general indexing path. In-place addition,
+A two-dimensional row slice with a one-dimensional integer column list or
+array also uses a direct copy path; other advanced indices use the general
+indexing path. In-place addition,
 subtraction, multiplication, and division also have direct paths for contiguous
 float arrays with Python numeric scalars or matching contiguous float arrays.
 Contiguous integer addition, subtraction, and multiplication and Boolean
@@ -265,17 +291,25 @@ Negation and absolute value also have direct paths for small float vectors.
 Dot products of one-dimensional arrays use a direct scalar-result path.
 Two-dimensional contiguous float matrix products compute up to eight output
 columns at a time while accumulating each output in input order.
+Float matrix-vector products with inner dimension two or three and float
+matrix products with three inner dimensions and three output columns also
+have direct paths for strided inputs. Other two-dimensional mixed-type and
+strided matrix products use native loops with sequential accumulation.
 One-dimensional results use their known contiguous stride and size directly,
 reducing allocation overhead for operations such as 3D cross products.
 `stack` directly copies matching contiguous arrays of the same dtype for any
-valid axis; mixed-dtype and strided inputs retain the general path.
+valid axis. Stacking two or three matching one-dimensional arrays as columns
+also copies strided inputs directly, as does stacking matching strided arrays
+on the first axis; other strided and mixed-dtype inputs retain the general path.
 `hstack` copies same-dtype one-dimensional nvarray inputs directly, including
-strided inputs, and also copies compatible contiguous multidimensional inputs
+strided inputs, and also copies compatible multidimensional inputs
 directly. Mixed dtypes and other layouts use the general path.
 For 10,000 floats, separate benchmark runs measured array division at 85.1 µs
 before and 6.7 µs after this path, versus 2.5 µs for NumPy. Array-by-scalar
 division measured 44.7 µs before and 2.3 µs after, versus 2.4 µs for NumPy.
-`astype(int)` converts float arrays using native loops, with vectorized contiguous
+Same-dtype casts use direct copies except for float arrays containing NaNs;
+Boolean conversions use native row loops. `astype(int)` converts float arrays
+using native loops, including strided rows, with vectorized contiguous
 conversion when supported by the compiler. It does not check each value for
 NaN, infinity, or integer overflow: converting such values has undefined behavior.
 When the hardware reports an invalid conversion, nvarray emits a `RuntimeWarning`.
@@ -329,7 +363,9 @@ Scalar float comparisons on 10,000 elements improved from about 46.1 to 1.7 µs;
 NumPy measured 1.4 µs.
 
 `clip` applies both bounds in one pass, with a direct path for contiguous float
-arrays and scalar bounds. One-sided bounds also use SIMD when possible. For
+arrays and scalar bounds. Strided float and integer inputs with scalar bounds,
+and float inputs with broadcast array bounds, use native row loops. One-sided
+bounds also use SIMD when possible. For
 10,000 floats, separate measurements of a single bound improved from about
 5.2–5.3 µs to 4.8 µs. Separate 30-round runs measured
 8.9 µs with SIMD versus 10.1 µs for the previous scalar loop and 88.4 µs for
