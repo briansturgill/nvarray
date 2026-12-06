@@ -1,0 +1,190 @@
+NumPy callable compatibility audit
+==================================
+
+Environment: project ./bin/python, Python 3.15.2; nvarray 0.5.0;
+installed NumPy 2.5.5. Comparison is against this installed version, not
+all NumPy releases. The CSV accompanies this report.
+
+Scope and limitations
+---------------------
+The CSV has one row per public NumPy-named function/alias path and matching
+named nvarray array method: package-level __all__ functions, the documented
+category-module re-exports, linalg and random namespaces, and the matching
+array methods. Categories and aliases are individually listed even when they
+refer to the same callable. NumPy dtype scalar classes and nvarray's Python
+type aliases are not functions; modules, constants, private/dunder methods,
+non-NumPy-named extensions, array operators/indexing, and an inventory of
+NumPy names absent from nvarray are outside this audit.
+
+Every CSV row has implementation location(s), both runtime signatures when
+available, known missing keyword names/behavior, a test reference where a
+direct textual reference was found, and "not fully verified". Textual test
+references are navigation aids, not proof of test coverage or correctness;
+parameterized/indirect tests may not be found. A blank-free list is a
+surface-coverage result, NOT proof that every semantic difference or every
+supported argument combination has been discovered. Inspecting all low-level
+kernel branches, nonfinite values, edge conditions, warning behavior,
+casting, strides, output overlaps and NumPy versions exhaustively is beyond
+what these representative probes establish.
+
+The CSV `checked_cases` column distinguishes actual direct differential
+probes from signature/declaration inspection. Unprobed rows explicitly say
+their behavior was not directly probed; each named probe applies only to its
+stated case, not to all argument combinations. Re-export rows repeat the
+probe of the identical underlying callable. The separate `verification`
+column remains "not fully verified" for every row, including probed rows.
+
+The package source was read alongside the signatures; runtime probes used the
+local Cython extension. Its indexing fix had been rebuilt and tested before
+this audit; a later source-only comment does not affect that binary. Indexing
+operators are outside this report's scope. This audit did not rebuild or
+change the extension.
+
+Completeness check
+------------------
+175 top-level callable names match installed NumPy, excluding four dtype
+aliases. 14 named array methods match numpy.ndarray methods. There are 187
+additional qualified category/namespace callable paths (including repeated
+aliases), for 376 unique CSV rows. The 14 methods are: all, any, astype,
+copy, max, mean, min, prod, ravel, reshape, sum, tobytes, tolist, transpose.
+
+The generator compared the top-level rows to the NumPy-callable intersection
+of nvarray.__all__, and the method rows to the intersection of public callable
+members of nvarray.nvarray and numpy.ndarray. Independent verification using
+dir(nvarray), not __all__, found zero missing or extra top-level function
+paths, zero missing matching method paths, and zero duplicate CSV paths.
+Category paths were generated from each category's __all__; linalg and random
+namespace paths from their public callable NumPy intersections. A source
+location was found for every row. In particular, aliases such as absolute/abs,
+mod/remainder and the category-module duplicates remain separate rows.
+
+Global differences affecting many rows
+--------------------------------------
+* Storage supports native float64, int64 and bool and arrays of 1-4 dimensions;
+  complex, structured, other-width and general object dtypes are unsupported.
+  Scalar construction and some scalar results return Python scalars, not
+  0-D NumPy arrays. `nvarray._core` dtype metadata is a Python type, not a
+  NumPy dtype. See nvarray/_platform.pxi:1941 and nvarray/_conversion.pxi:209.
+  Do not simplify this to "all numpy.dtype objects are rejected": in a probe
+  np.dtype('int64') was accepted because it compares equal to a supported dtype
+  string, but np.float64 as a dtype argument was rejected.
+* Cython functions are not NumPy ufuncs; NumPy ufunc methods, override/dispatch,
+  standard casting controls and seterr policy cannot be assumed. The CSV
+  separately identifies which callable signatures lack out, where, dtype,
+  casting, order, subok, signature and other installed-NumPy parameters.
+  Some nvarray elementwise operations support out/where, but without out they
+  zero masked elements; NumPy documents those slots as uninitialized.
+  Direct output may be partially modified when a warning becomes an error.
+  See nvarray/arithmetic.py and nvarray/logic.py.
+* Many first-argument names are `value`, `left`, or `right`, not NumPy's
+  `a`, `x`, `a1`, etc. Those NumPy keyword calls therefore fail even when
+  positional calls work. CSV keyword differences are derived from runtime
+  signatures; NumPy positional-only parameters are deliberately excluded.
+  Different positional parameter order can silently change meaning, below.
+* NumPy interoperability is separate from direct nvarray calls: probing
+  np.sum(nvarray.array([1.,2.,3.])) raises TypeError for unexpected out=;
+  np.mean(...) raises TypeError for unexpected dtype=; np.add(..., out=the
+  nvarray) raises TypeError ("return arrays must be of ArrayType"). These
+  observations do not imply that nvarray.sum or nvarray.add calls themselves
+  fail. See the separate operator/protocol report for that wider scope.
+* All output shape limits and dtype/promotion restrictions apply even where
+  no per-call caveat is repeated. Floating-point accumulation, vector paths,
+  domain warnings, NaN handling and signed zero are not universally verified;
+  see NUMPY_DIFFERENCES.md for existing project caveats.
+
+Priority gaps with implementation evidence
+------------------------------------------
+1. Positional argument shifts can silently change results. `sum(value, axis,
+   keepdims)` interprets NumPy's third positional dtype as keepdims; ndarray
+   reduction methods have analogous shifts. `unique(value, return_inverse,
+   axis)` shifts NumPy's return_index and return_inverse arguments.
+   `linalg.norm(value, axis, keepdims)` shifts NumPy's ord and axis.
+   Sources: nvarray/_reductions.pxi:558, nvarray/_array.pxi:654,
+   nvarray/_search.pxi:912, nvarray/_determinant.pxi:75. The per-row CSV
+   flags positional shifts when names appear in both runtime signatures.
+
+2. Creation/shape: `linspace` has scalar endpoints only and no endpoint,
+   retstep, dtype or axis; `zeros_like` does not accept dtype; like-constructors
+   generally omit order/subok/shape; array/asarray omit NumPy copy/order and
+   array's ndmin controls. `reshape` and array ravel/reshape are C-order only;
+   broadcast_to rejects a 0-D destination. Sources: nvarray/_creation.pxi:137,
+   :270; nvarray/_conversion.pxi:209, :283; nvarray/_shape.pxi:1, :49;
+   nvarray/_array.pxi:558, :626.
+
+3. Most reductions accept one axis or None, not NumPy axis tuples, and omit
+   combinations of dtype, out, initial, where and newer variance/statistics
+   controls; see individual rows. `linalg.norm` only implements Euclidean
+   norms, not ord or matrix/two-axis norms. Sources: nvarray/_reductions.pxi:558,
+   :755, :782, :807; nvarray/_determinant.pxi:75.
+
+4. `where` requires all three arguments; `unique` rejects NaNs and axes other
+   than None/0 and lacks return_index, return_counts, equal_nan and sorted.
+   `sort`/`argsort` accept only stable/mergesort or None, and searchsorted lacks
+   sorter. Sources: nvarray/_binary_math.pxi:1403; nvarray/_search.pxi:425,
+   :776, :784, :912. `clip` requires both bound parameters (either can be
+   None), lacks NumPy's bound keywords and out; diff omits prepend/append
+   (nvarray/_binary_math.pxi:1703; nvarray/_shape.pxi:409).
+
+5. matmul has no batched products; cross has no axis selection and accepts
+   2-vectors that this installed NumPy rejects; dot lacks out. Many math
+   functions such as sin have neither out nor where, while a different subset
+   supports them. `isclose` and `allclose` require scalar tolerances; `interp`
+   only supports real fp values. Sources: nvarray/_vector.pxi:254, :487;
+   nvarray/_assembly.pxi:438; nvarray/_unary_math.pxi:485;
+   nvarray/_predicates.pxi:173, :205; nvarray/_search.pxi:517.
+
+6. ndarray.astype lacks order/casting/subok/copy, always copies, and float to
+   int conversion of NaN, infinity or overflow has undefined behavior.
+   ndarray copy/ravel/tobytes omit order. NumPy scalar classes such as
+   np.float64 cannot generally be used as dtype arguments. Boolean-only square,
+   floor_divide, remainder and power use int64 rather than NumPy's narrower
+   integer result where applicable. Sources: nvarray/_array.pxi:467, :471,
+   :626, :895; nvarray/_predicates.pxi:96; nvarray/_platform.pxi:1941.
+
+7. random uses independent C++ mt19937/distributions, not NumPy's sequence or
+   global state; uniform bounds must be scalars; randint supports only int/bool;
+   size=() returns a scalar rather than a 0-D array. linalg.det uses
+   partial-pivoting elimination rather than LAPACK, so numerical and nonfinite
+   behavior may differ. Sources: nvarray/_creation.pxi:1-113;
+   nvarray/_determinant.pxi:65.
+
+Representative differential observations
+-----------------------------------------
+These were run against both installed libraries via the project interpreter;
+the listed outputs are examples, not exhaustive tests:
+
+* where([True, False]): nvarray TypeError; NumPy returns (array([0]),).
+* unique([1., nan]): nvarray NotImplementedError; NumPy [1., nan].
+  unique([[1,1],[2,2]], axis=1): nvarray NotImplementedError; NumPy [[1],[2]].
+* linspace(0,1,3,endpoint=False), zeros_like([1],dtype=float),
+  sin([1.],out=...), and ndarray.astype(int,copy=False): nvarray TypeError;
+  NumPy accepts each. linspace list endpoints: nvarray TypeError; NumPy
+  produces a (3,2) array.
+* Against equivalent existing arrays, array(...,copy=False) is rejected by
+  nvarray and accepted by NumPy. The same holds for sum(where=...),
+  unique(return_counts=True), searchsorted(sorter=...), cross(axis=...) on
+  3-vectors, and diff(prepend=...).
+* sum([[1,2],[3,4]],axis=(0,1)): nvarray TypeError; NumPy 10.
+  sum([1,2],None,int): nvarray yields a length-1 array [3], NumPy scalar 3.
+  sum(a=[1,2]): nvarray TypeError; NumPy 3.
+* array(3): nvarray Python int 3; NumPy 0-D ndarray.
+  broadcast_to(1,()): nvarray ValueError; NumPy 0-D ndarray.
+  reshape([1,2],shape=(2,1)): nvarray TypeError; NumPy accepts it.
+* batched (2,2,2) matmul: nvarray NotImplementedError; NumPy returns (2,2,2).
+  norm([3,4],ord=1): nvarray TypeError; NumPy 7.0.
+* sort([2,1],kind='quicksort'): nvarray ValueError; NumPy [1,2].
+  atleast_1d() and atleast_2d(): nvarray TypeError; NumPy returns ().
+  cross([1,2],[3,4]): nvarray -2; NumPy 2.5.5 ValueError.
+* zeros(2,dtype=np.float64): nvarray TypeError; NumPy succeeds.
+  zeros(2,dtype=np.dtype('int64')) succeeds in both. Boolean mod, floor_divide
+  and square produce nvarray int64 and NumPy int8 in this environment.
+* random.uniform(size=()): nvarray Python float; NumPy 0-D ndarray.
+  random.uniform([0,1],[1,2]): nvarray TypeError; NumPy returns two samples.
+
+Targeted existing tests: test_creation_index_helpers_and_unique,
+test_named_matmul_matches_operator, test_reductions_and_norm, and
+test_public_shape_helpers_values_views_and_broadcast: 7 passed. Those tests
+exercise supported paths and do not establish compatibility of omitted
+features or all cases. Further differential tests should cover each named
+gap, positional keyword parity, zero-size/strided arrays, unsupported dtypes,
+NaNs/infinities, warning policy, scalar/0-D behavior and out/where overlap.

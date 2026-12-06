@@ -909,6 +909,52 @@ cdef nvarray _unique_flat(nvarray a):
     return result
 
 
+cdef tuple _unique_vector_inverse(nvarray a):
+    cdef Py_ssize_t n = a._dims[0], i, position, offset, count = 0
+    cdef int kind = a._storage.kind
+    cdef nvarray indices = _sort_axis(a, -1, None, True)
+    cdef nvarray result, inverse
+    cdef int64_t *order = <int64_t *>indices._storage.data
+    cdef int64_t *inverse_data
+    cdef int64_t integer, previous_integer = 0
+    cdef double value, previous_value = 0
+    for i in range(n):
+        offset = a._offset + <Py_ssize_t>order[i] * a._steps[0]
+        if kind == FLOAT:
+            value = _read_double(a._storage, offset)
+            if c_isnan(value):
+                raise NotImplementedError("unique with NaN values is not yet supported")
+            if i == 0 or value != previous_value:
+                count += 1
+                previous_value = value
+        else:
+            integer = _read_int(a._storage, offset)
+            if i == 0 or integer != previous_integer:
+                count += 1
+                previous_integer = integer
+    result = _new_array((count,), kind, False)
+    inverse = _new_array((n,), INT, False)
+    inverse_data = <int64_t *>inverse._storage.data
+    count = 0
+    for i in range(n):
+        position = <Py_ssize_t>order[i]
+        offset = a._offset + position * a._steps[0]
+        if kind == FLOAT:
+            value = _read_double(a._storage, offset)
+            if i == 0 or value != previous_value:
+                _write_double(result._storage, count, value)
+                previous_value = value
+                count += 1
+        else:
+            integer = _read_int(a._storage, offset)
+            if i == 0 or integer != previous_integer:
+                _write_int(result._storage, count, integer)
+                previous_integer = integer
+                count += 1
+        inverse_data[position] = count - 1
+    return result, inverse
+
+
 def unique(value, return_inverse=False, axis=None):
     """Return sorted unique values, optionally with inverse indices.
 
@@ -921,6 +967,8 @@ def unique(value, return_inverse=False, axis=None):
     cdef Py_ssize_t i, j, width
     if axis is None and return_inverse is False:
         return _unique_flat(a)
+    if axis is None and return_inverse is True and a._ndim == 1:
+        return _unique_vector_inverse(a)
     if axis is None:
         width = 1
         for i in range(a.size):

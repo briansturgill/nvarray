@@ -1,0 +1,1113 @@
+NUMPY PUBLIC NAME INVENTORY
+===========================
+NumPy 2.5.5: /home/brian/work/nvarray/lib/python3.15/site-packages/numpy/__init__.py
+nvarray 0.5.0: /home/brian/work/nvarray/nvarray/__init__.py
+Python 3.15.2 (/home/brian/work/nvarray/bin/python); Linux-6.6.114.1-microsoft-standard-WSL2-aarch64-with-glibc2.39
+
+SCOPE AND METHOD
+Names, not behavioral, signature, dtype, performance, completeness, or compatibility tests.
+For every importable public module discovered under the installed NumPy package,
+enumerate the union of non-underscore dir() names and non-underscore names in
+__all__ (including accidental, deprecated or undocumented visible names).
+Import public filesystem children recursively with pkgutil and namespace-package
+directory discovery; also enumerate
+numpy.emath, a public alias of numpy.lib.scimath. Names of functions, classes,
+ufuncs, constants, submodules and aliases each have a separate CSV row, even
+when identical to an earlier object. numpy_alias_of reports first encountered
+identity for callable/class/module objects, not equal constants.
+Module names are literal spellings; an exposed module object is a single row.
+Do not recursively enumerate every alias path: imports such as numpy.char.np
+can make cycles. Canonical filesystem namespaces and numpy.emath are covered;
+all other alias descendants must be resolved through their target module.
+Only modules with no underscore-leading or conftest path component and no
+test-prefixed component other than testing are explicitly imported. NumPy may
+itself import private/test helpers internally. numpy.testing is an explicitly
+requested public package, not the excluded numpy.tests suite.
+Third-party/stdlib module objects visible as attributes are named but not
+recursively traversed. Dynamic names missing from both dir() and __all__
+are outside the runtime enumeration. Availability can vary by installation,
+platform, optional dependencies, import order, lazy attributes, and version.
+
+Comparison traverses the same dotted attribute path from nvarray, without
+substituting a differently named function. nvarray.linalg and nvarray.random
+are namespace objects, not modules, yet their members are compared normally.
+The numpy.ndarray name itself is missing from nvarray; its class-member audit
+explicitly maps numpy.ndarray to nvarray.nvarray (nvarray/_array.pxi). Also
+expand public and special class members of numpy.ufunc, numpy.dtype,
+numpy.random.Generator, and numpy.random.RandomState by the same spelling.
+The special-method sections include all runtime-visible double-underscore names,
+including inherited object/type protocol and metadata, not just operators.
+Object-inherited special methods and disabled None attributes are flagged
+in detail; even unflagged methods are not verified to implement the protocol.
+For class sections, nvarray-only names are also included. Class members
+use inspect.getattr_static so descriptors are not executed.
+
+CSV STATUS DEFINITIONS
+present: same name resolves in counterpart and broad category matches;
+  numpy ufunc and non-ufunc callable count as the same broad category.
+present_kind_mismatch: name resolves but broad category differs (including
+  NumPy module vs nvarray namespace object); members can still be present.
+missing: counterpart namespace/class exists but name does not resolve.
+namespace_missing: some nvarray parent namespace attribute does not resolve.
+not_compared: NumPy lookup failed, or class counterpart was not a class.
+nvarray_only: class member is absent in NumPy but present in nvarray.
+A lookup exception is recorded in detail; a dynamically failing attribute
+may be classified missing rather than absent. Category describes the runtime
+object, not its API promise; source points to the namespace's installed file,
+not necessarily the defining file. Partial implementation, inherited methods,
+kind mismatches, and alternate nvarray spellings are not semantically tested.
+Every 'present' or mismatch is therefore semantically unverified/uncertain.
+
+TOTALS
+Imported NumPy namespaces, including numpy.emath alias: 75
+Failed namespace imports/discoveries: 0
+CSV rows (including nvarray-only class members): 4341
+NumPy available-name rows: 4334
+CSV status counts: missing=472, namespace_missing=3572, nvarray_only=7, present=288, present_kind_mismatch=2
+Filesystem public .py/extension module paths checked: 72
+Unaccounted eligible filesystem paths: 0
+Runtime name-set and CSV key-uniqueness checks passed for all inventoried
+namespaces and class surfaces.
+
+PER-NAMESPACE STATUS COUNTS
+numpy: total=497, missing=312, present=183, present_kind_mismatch=2
+numpy.char: total=68, namespace_missing=68
+numpy.core: total=13, namespace_missing=13
+numpy.core.arrayprint: total=8, namespace_missing=8
+numpy.core.defchararray: total=53, namespace_missing=53
+numpy.core.einsumfunc: total=2, namespace_missing=2
+numpy.core.fromnumeric: total=44, namespace_missing=44
+numpy.core.function_base: total=3, namespace_missing=3
+numpy.core.getlimits: total=2, namespace_missing=2
+numpy.core.multiarray: total=84, namespace_missing=84
+numpy.core.numeric: total=291, namespace_missing=291
+numpy.core.numerictypes: total=64, namespace_missing=64
+numpy.core.overrides: total=0, 
+numpy.core.records: total=9, namespace_missing=9
+numpy.core.shape_base: total=8, namespace_missing=8
+numpy.core.umath: total=97, namespace_missing=97
+numpy.ctypeslib: total=7, namespace_missing=7
+numpy.doc: total=1, namespace_missing=1
+numpy.doc.ufuncs: total=0, 
+numpy.dtype: total=23, namespace_missing=23
+numpy.dtype.special: total=31, namespace_missing=31
+numpy.dtypes: total=34, namespace_missing=34
+numpy.emath: total=9, namespace_missing=9
+numpy.exceptions: total=7, namespace_missing=7
+numpy.f2py: total=22, namespace_missing=22
+numpy.f2py.auxfuncs: total=129, namespace_missing=129
+numpy.f2py.capi_maps: total=131, namespace_missing=131
+numpy.f2py.cb_rules: total=38, namespace_missing=38
+numpy.f2py.cfuncs: total=19, namespace_missing=19
+numpy.f2py.common_rules: total=12, namespace_missing=12
+numpy.f2py.crackfortran: total=258, namespace_missing=258
+numpy.f2py.diagnose: total=4, namespace_missing=4
+numpy.f2py.f2py2e: total=33, namespace_missing=33
+numpy.f2py.f90mod_rules: total=108, namespace_missing=108
+numpy.f2py.func2subr: total=20, namespace_missing=20
+numpy.f2py.rules: total=96, namespace_missing=96
+numpy.f2py.symbolic: total=44, namespace_missing=44
+numpy.f2py.use_rules: total=9, namespace_missing=9
+numpy.fft: total=19, namespace_missing=19
+numpy.lib: total=15, namespace_missing=15
+numpy.lib.array_utils: total=3, namespace_missing=3
+numpy.lib.format: total=20, namespace_missing=20
+numpy.lib.introspect: total=1, namespace_missing=1
+numpy.lib.mixins: total=2, namespace_missing=2
+numpy.lib.npyio: total=2, namespace_missing=2
+numpy.lib.recfunctions: total=25, namespace_missing=25
+numpy.lib.scimath: total=9, namespace_missing=9
+numpy.lib.stride_tricks: total=2, namespace_missing=2
+numpy.lib.user_array: total=1, namespace_missing=1
+numpy.linalg: total=34, missing=32, present=2
+numpy.linalg.lapack_lite: total=8, namespace_missing=8
+numpy.ma: total=228, namespace_missing=228
+numpy.ma.core: total=220, namespace_missing=220
+numpy.ma.extras: total=80, namespace_missing=80
+numpy.ma.mrecords: total=12, namespace_missing=12
+numpy.matlib: total=501, namespace_missing=501
+numpy.matrixlib: total=5, namespace_missing=5
+numpy.matrixlib.defmatrix: total=11, namespace_missing=11
+numpy.ndarray: total=72, missing=50, nvarray_only=2, present=20
+numpy.ndarray.special: total=101, missing=17, nvarray_only=5, present=79
+numpy.polynomial: total=15, namespace_missing=15
+numpy.polynomial.chebyshev: total=38, namespace_missing=38
+numpy.polynomial.hermite: total=35, namespace_missing=35
+numpy.polynomial.hermite_e: total=35, namespace_missing=35
+numpy.polynomial.laguerre: total=35, namespace_missing=35
+numpy.polynomial.legendre: total=35, namespace_missing=35
+numpy.polynomial.polynomial: total=32, namespace_missing=32
+numpy.polynomial.polyutils: total=11, namespace_missing=11
+numpy.random: total=65, missing=61, present=4
+numpy.random.Generator: total=45, namespace_missing=45
+numpy.random.Generator.special: total=25, namespace_missing=25
+numpy.random.RandomState: total=49, namespace_missing=49
+numpy.random.RandomState.special: total=26, namespace_missing=26
+numpy.random.bit_generator: total=13, namespace_missing=13
+numpy.random.mtrand: total=57, namespace_missing=57
+numpy.rec: total=9, namespace_missing=9
+numpy.strings: total=46, namespace_missing=46
+numpy.testing: total=53, namespace_missing=53
+numpy.testing.overrides: total=4, namespace_missing=4
+numpy.testing.print_coercion_tables: total=7, namespace_missing=7
+numpy.typing: total=4, namespace_missing=4
+numpy.typing.mypy_plugin: total=7, namespace_missing=7
+numpy.ufunc: total=13, namespace_missing=13
+numpy.ufunc.special: total=28, namespace_missing=28
+numpy.version: total=5, namespace_missing=5
+
+MODULES NOT EVALUATED / LIMITATIONS
+No discovered eligible module failed import or discovery.
+No eligible filesystem module found by the independent walk was unaccounted for.
+All private path components, test modules (including numpy.ma.testutils) and
+NumPy test suites are excluded; numpy.testing remains in the audit.
+External namespace targets and recursively nested alias spellings are also excluded.
+Only ndarray, ufunc, dtype, Generator and RandomState class surfaces are
+expanded. Scalar types, dtype-specific classes, other array protocols,
+instance-only/dynamically-generated attributes, and external packages are
+not expanded. See the exact visible omitted class spellings listed below.
+Modules not installed/discoverable in this NumPy build cannot be enumerated.
+No behavior, overload, feature coverage or signatures are validated. An
+existing spelling is not evidence that the feature is fully implemented.
+
+VISIBLE MODULE ATTRIBUTE PATHS NOT EXPANDED AS SEPARATE NAMESPACES
+numpy.char.functools -> functools
+numpy.char.np -> numpy
+numpy.char.overrides -> numpy._core.overrides
+numpy.ctypeslib.ctypes -> ctypes
+numpy.f2py.auxfuncs.cfuncs -> numpy.f2py.cfuncs
+numpy.f2py.auxfuncs.pprint -> pprint
+numpy.f2py.auxfuncs.re -> re
+numpy.f2py.auxfuncs.sys -> sys
+numpy.f2py.auxfuncs.types -> types
+numpy.f2py.capi_maps.cb_rules -> numpy.f2py.cb_rules
+numpy.f2py.capi_maps.copy -> copy
+numpy.f2py.capi_maps.os -> os
+numpy.f2py.capi_maps.re -> re
+numpy.f2py.cb_rules.cfuncs -> numpy.f2py.cfuncs
+numpy.f2py.cfuncs.copy -> copy
+numpy.f2py.cfuncs.sys -> sys
+numpy.f2py.common_rules.capi_maps -> numpy.f2py.capi_maps
+numpy.f2py.common_rules.func2subr -> numpy.f2py.func2subr
+numpy.f2py.crackfortran.charset_normalizer -> charset_normalizer
+numpy.f2py.crackfortran.codecs -> codecs
+numpy.f2py.crackfortran.copy -> copy
+numpy.f2py.crackfortran.fileinput -> fileinput
+numpy.f2py.crackfortran.os -> os
+numpy.f2py.crackfortran.platform -> platform
+numpy.f2py.crackfortran.re -> re
+numpy.f2py.crackfortran.string -> string
+numpy.f2py.crackfortran.symbolic -> numpy.f2py.symbolic
+numpy.f2py.crackfortran.sys -> sys
+numpy.f2py.diagnose.os -> os
+numpy.f2py.diagnose.sys -> sys
+numpy.f2py.diagnose.tempfile -> tempfile
+numpy.f2py.f2py2e.argparse -> argparse
+numpy.f2py.f2py2e.auxfuncs -> numpy.f2py.auxfuncs
+numpy.f2py.f2py2e.capi_maps -> numpy.f2py.capi_maps
+numpy.f2py.f2py2e.cb_rules -> numpy.f2py.cb_rules
+numpy.f2py.f2py2e.cfuncs -> numpy.f2py.cfuncs
+numpy.f2py.f2py2e.crackfortran -> numpy.f2py.crackfortran
+numpy.f2py.f2py2e.f90mod_rules -> numpy.f2py.f90mod_rules
+numpy.f2py.f2py2e.os -> os
+numpy.f2py.f2py2e.pprint -> pprint
+numpy.f2py.f2py2e.re -> re
+numpy.f2py.f2py2e.rules -> numpy.f2py.rules
+numpy.f2py.f2py2e.sys -> sys
+numpy.f2py.f90mod_rules.capi_maps -> numpy.f2py.capi_maps
+numpy.f2py.f90mod_rules.func2subr -> numpy.f2py.func2subr
+numpy.f2py.f90mod_rules.np -> numpy
+numpy.f2py.func2subr.copy -> copy
+numpy.f2py.os -> os
+numpy.f2py.rules.capi_maps -> numpy.f2py.capi_maps
+numpy.f2py.rules.cfuncs -> numpy.f2py.cfuncs
+numpy.f2py.rules.common_rules -> numpy.f2py.common_rules
+numpy.f2py.rules.copy -> copy
+numpy.f2py.rules.f90mod_rules -> numpy.f2py.f90mod_rules
+numpy.f2py.rules.func2subr -> numpy.f2py.func2subr
+numpy.f2py.rules.os -> os
+numpy.f2py.rules.sys -> sys
+numpy.f2py.rules.time -> time
+numpy.f2py.rules.use_rules -> numpy.f2py.use_rules
+numpy.f2py.subprocess -> subprocess
+numpy.f2py.symbolic.re -> re
+numpy.f2py.symbolic.warnings -> warnings
+numpy.f2py.sys -> sys
+numpy.f2py.warnings -> warnings
+numpy.lib.mixins.um -> numpy._core.umath
+numpy.lib.recfunctions.itertools -> itertools
+numpy.lib.recfunctions.ma -> numpy.ma
+numpy.lib.recfunctions.mrec -> numpy.ma.mrecords
+numpy.lib.recfunctions.np -> numpy
+numpy.ma.core.builtins -> builtins
+numpy.ma.core.dt -> datetime
+numpy.ma.core.functools -> functools
+numpy.ma.core.inspect -> inspect
+numpy.ma.core.mu -> numpy._core.multiarray
+numpy.ma.core.np -> numpy
+numpy.ma.core.ntypes -> numpy._core.numerictypes
+numpy.ma.core.operator -> operator
+numpy.ma.core.re -> re
+numpy.ma.core.textwrap -> textwrap
+numpy.ma.core.umath -> numpy._core.umath
+numpy.ma.core.warnings -> warnings
+numpy.ma.extras.functools -> functools
+numpy.ma.extras.itertools -> itertools
+numpy.ma.extras.ma -> numpy.ma.core
+numpy.ma.extras.np -> numpy
+numpy.ma.extras.warnings -> warnings
+numpy.ma.mrecords.builtins -> builtins
+numpy.ma.mrecords.ma -> numpy.ma
+numpy.ma.mrecords.np -> numpy
+numpy.ma.mrecords.warnings -> warnings
+numpy.matlib.char -> numpy.char
+numpy.matlib.core -> numpy.core
+numpy.matlib.ctypeslib -> numpy.ctypeslib
+numpy.matlib.dtypes -> numpy.dtypes
+numpy.matlib.emath -> numpy.lib.scimath
+numpy.matlib.exceptions -> numpy.exceptions
+numpy.matlib.f2py -> numpy.f2py
+numpy.matlib.fft -> numpy.fft
+numpy.matlib.lib -> numpy.lib
+numpy.matlib.linalg -> numpy.linalg
+numpy.matlib.ma -> numpy.ma
+numpy.matlib.np -> numpy
+numpy.matlib.polynomial -> numpy.polynomial
+numpy.matlib.random -> numpy.random
+numpy.matlib.rec -> numpy.rec
+numpy.matlib.strings -> numpy.strings
+numpy.matlib.testing -> numpy.testing
+numpy.matlib.typing -> numpy.typing
+numpy.matlib.warnings -> warnings
+numpy.matrixlib.defmatrix.N -> numpy._core.numeric
+numpy.matrixlib.defmatrix.ast -> ast
+numpy.matrixlib.defmatrix.sys -> sys
+numpy.matrixlib.defmatrix.warnings -> warnings
+numpy.polynomial.chebyshev.np -> numpy
+numpy.polynomial.chebyshev.pu -> numpy.polynomial.polyutils
+numpy.polynomial.hermite.np -> numpy
+numpy.polynomial.hermite.pu -> numpy.polynomial.polyutils
+numpy.polynomial.hermite_e.np -> numpy
+numpy.polynomial.hermite_e.pu -> numpy.polynomial.polyutils
+numpy.polynomial.laguerre.np -> numpy
+numpy.polynomial.laguerre.pu -> numpy.polynomial.polyutils
+numpy.polynomial.legendre.np -> numpy
+numpy.polynomial.legendre.pu -> numpy.polynomial.polyutils
+numpy.polynomial.polynomial.np -> numpy
+numpy.polynomial.polynomial.pu -> numpy.polynomial.polyutils
+numpy.polynomial.polyutils.functools -> functools
+numpy.polynomial.polyutils.np -> numpy
+numpy.polynomial.polyutils.operator -> operator
+numpy.polynomial.polyutils.warnings -> warnings
+numpy.random.bit_generator.abc -> abc
+numpy.random.bit_generator.np -> numpy
+numpy.random.bit_generator.re -> re
+numpy.random.mtrand.np -> numpy
+numpy.random.mtrand.operator -> operator
+numpy.random.mtrand.warnings -> warnings
+numpy.testing.extbuild -> numpy.testing._private.extbuild
+numpy.testing.print_coercion_tables.np -> numpy
+numpy.typing.mypy_plugin.np -> numpy
+
+VISIBLE CLASS PATHS WHOSE MEMBERS ARE NOT EXPANDED
+numpy.bool
+numpy.bool_
+numpy.broadcast
+numpy.busdaycalendar
+numpy.byte
+numpy.bytes_
+numpy.cdouble
+numpy.char.bytes_
+numpy.char.character
+numpy.char.chararray
+numpy.char.str_
+numpy.character
+numpy.clongdouble
+numpy.complex128
+numpy.complex256
+numpy.complex64
+numpy.complexfloating
+numpy.core.defchararray.chararray
+numpy.core.getlimits.finfo
+numpy.core.getlimits.iinfo
+numpy.core.multiarray.broadcast
+numpy.core.multiarray.busdaycalendar
+numpy.core.multiarray.error
+numpy.core.multiarray.flagsobj
+numpy.core.multiarray.flatiter
+numpy.core.multiarray.nditer
+numpy.core.numeric.bool
+numpy.core.numeric.bool_
+numpy.core.numeric.broadcast
+numpy.core.numeric.busdaycalendar
+numpy.core.numeric.byte
+numpy.core.numeric.bytes_
+numpy.core.numeric.cdouble
+numpy.core.numeric.character
+numpy.core.numeric.clongdouble
+numpy.core.numeric.complex128
+numpy.core.numeric.complex256
+numpy.core.numeric.complex64
+numpy.core.numeric.complexfloating
+numpy.core.numeric.csingle
+numpy.core.numeric.datetime64
+numpy.core.numeric.double
+numpy.core.numeric.errstate
+numpy.core.numeric.flatiter
+numpy.core.numeric.flexible
+numpy.core.numeric.float128
+numpy.core.numeric.float16
+numpy.core.numeric.float32
+numpy.core.numeric.float64
+numpy.core.numeric.floating
+numpy.core.numeric.generic
+numpy.core.numeric.half
+numpy.core.numeric.inexact
+numpy.core.numeric.int16
+numpy.core.numeric.int32
+numpy.core.numeric.int64
+numpy.core.numeric.int8
+numpy.core.numeric.int_
+numpy.core.numeric.intc
+numpy.core.numeric.integer
+numpy.core.numeric.intp
+numpy.core.numeric.long
+numpy.core.numeric.longdouble
+numpy.core.numeric.longlong
+numpy.core.numeric.nditer
+numpy.core.numeric.number
+numpy.core.numeric.object_
+numpy.core.numeric.short
+numpy.core.numeric.signedinteger
+numpy.core.numeric.single
+numpy.core.numeric.str_
+numpy.core.numeric.timedelta64
+numpy.core.numeric.ubyte
+numpy.core.numeric.uint
+numpy.core.numeric.uint16
+numpy.core.numeric.uint32
+numpy.core.numeric.uint64
+numpy.core.numeric.uint8
+numpy.core.numeric.uintc
+numpy.core.numeric.uintp
+numpy.core.numeric.ulong
+numpy.core.numeric.ulonglong
+numpy.core.numeric.unsignedinteger
+numpy.core.numeric.ushort
+numpy.core.numeric.void
+numpy.core.numerictypes.bool
+numpy.core.numerictypes.bool_
+numpy.core.numerictypes.busdaycalendar
+numpy.core.numerictypes.byte
+numpy.core.numerictypes.bytes_
+numpy.core.numerictypes.cdouble
+numpy.core.numerictypes.character
+numpy.core.numerictypes.clongdouble
+numpy.core.numerictypes.complex128
+numpy.core.numerictypes.complex256
+numpy.core.numerictypes.complex64
+numpy.core.numerictypes.complexfloating
+numpy.core.numerictypes.csingle
+numpy.core.numerictypes.datetime64
+numpy.core.numerictypes.double
+numpy.core.numerictypes.flexible
+numpy.core.numerictypes.float128
+numpy.core.numerictypes.float16
+numpy.core.numerictypes.float32
+numpy.core.numerictypes.float64
+numpy.core.numerictypes.floating
+numpy.core.numerictypes.generic
+numpy.core.numerictypes.half
+numpy.core.numerictypes.inexact
+numpy.core.numerictypes.int16
+numpy.core.numerictypes.int32
+numpy.core.numerictypes.int64
+numpy.core.numerictypes.int8
+numpy.core.numerictypes.int_
+numpy.core.numerictypes.intc
+numpy.core.numerictypes.integer
+numpy.core.numerictypes.intp
+numpy.core.numerictypes.long
+numpy.core.numerictypes.longdouble
+numpy.core.numerictypes.longlong
+numpy.core.numerictypes.number
+numpy.core.numerictypes.object_
+numpy.core.numerictypes.short
+numpy.core.numerictypes.signedinteger
+numpy.core.numerictypes.single
+numpy.core.numerictypes.str_
+numpy.core.numerictypes.timedelta64
+numpy.core.numerictypes.ubyte
+numpy.core.numerictypes.uint
+numpy.core.numerictypes.uint16
+numpy.core.numerictypes.uint32
+numpy.core.numerictypes.uint64
+numpy.core.numerictypes.uint8
+numpy.core.numerictypes.uintc
+numpy.core.numerictypes.uintp
+numpy.core.numerictypes.ulong
+numpy.core.numerictypes.ulonglong
+numpy.core.numerictypes.unsignedinteger
+numpy.core.numerictypes.ushort
+numpy.core.numerictypes.void
+numpy.core.records.format_parser
+numpy.core.records.recarray
+numpy.core.records.record
+numpy.csingle
+numpy.ctypeslib.c_intp
+numpy.datetime64
+numpy.double
+numpy.dtypes.BoolDType
+numpy.dtypes.ByteDType
+numpy.dtypes.BytesDType
+numpy.dtypes.CLongDoubleDType
+numpy.dtypes.Complex128DType
+numpy.dtypes.Complex64DType
+numpy.dtypes.DateTime64DType
+numpy.dtypes.Float16DType
+numpy.dtypes.Float32DType
+numpy.dtypes.Float64DType
+numpy.dtypes.Int16DType
+numpy.dtypes.Int32DType
+numpy.dtypes.Int64DType
+numpy.dtypes.Int8DType
+numpy.dtypes.IntDType
+numpy.dtypes.LongDType
+numpy.dtypes.LongDoubleDType
+numpy.dtypes.LongLongDType
+numpy.dtypes.ObjectDType
+numpy.dtypes.ShortDType
+numpy.dtypes.StrDType
+numpy.dtypes.StringDType
+numpy.dtypes.TimeDelta64DType
+numpy.dtypes.UByteDType
+numpy.dtypes.UInt16DType
+numpy.dtypes.UInt32DType
+numpy.dtypes.UInt64DType
+numpy.dtypes.UInt8DType
+numpy.dtypes.UIntDType
+numpy.dtypes.ULongDType
+numpy.dtypes.ULongLongDType
+numpy.dtypes.UShortDType
+numpy.dtypes.VoidDType
+numpy.errstate
+numpy.exceptions.AxisError
+numpy.exceptions.ComplexWarning
+numpy.exceptions.DTypePromotionError
+numpy.exceptions.ModuleDeprecationWarning
+numpy.exceptions.RankWarning
+numpy.exceptions.TooHardError
+numpy.exceptions.VisibleDeprecationWarning
+numpy.f2py.VisibleDeprecationWarning
+numpy.f2py.auxfuncs.F2PYError
+numpy.f2py.auxfuncs.throw_error
+numpy.f2py.capi_maps.throw_error
+numpy.f2py.cb_rules.throw_error
+numpy.f2py.crackfortran.Path
+numpy.f2py.crackfortran.throw_error
+numpy.f2py.f2py2e.CombineIncludePaths
+numpy.f2py.f90mod_rules.throw_error
+numpy.f2py.rules.Path
+numpy.f2py.symbolic.ArithOp
+numpy.f2py.symbolic.Enum
+numpy.f2py.symbolic.Expr
+numpy.f2py.symbolic.ExprWarning
+numpy.f2py.symbolic.Language
+numpy.f2py.symbolic.Op
+numpy.f2py.symbolic.OpError
+numpy.f2py.symbolic.Precedence
+numpy.f2py.symbolic.RelOp
+numpy.finfo
+numpy.flatiter
+numpy.flexible
+numpy.float128
+numpy.float16
+numpy.float32
+numpy.float64
+numpy.floating
+numpy.generic
+numpy.half
+numpy.iinfo
+numpy.inexact
+numpy.int16
+numpy.int32
+numpy.int64
+numpy.int8
+numpy.int_
+numpy.intc
+numpy.integer
+numpy.intp
+numpy.lib.Arrayterator
+numpy.lib.NumpyVersion
+numpy.lib.mixins.NDArrayOperatorsMixin
+numpy.lib.npyio.DataSource
+numpy.lib.npyio.NpzFile
+numpy.lib.user_array.container
+numpy.linalg.LinAlgError
+numpy.linalg.lapack_lite.LapackError
+numpy.long
+numpy.longdouble
+numpy.longlong
+numpy.ma.MAError
+numpy.ma.MaskError
+numpy.ma.MaskType
+numpy.ma.MaskedArray
+numpy.ma.bool_
+numpy.ma.core.MAError
+numpy.ma.core.MaskError
+numpy.ma.core.MaskType
+numpy.ma.core.MaskedArray
+numpy.ma.core.MaskedArrayFutureWarning
+numpy.ma.core.MaskedConstant
+numpy.ma.core.MaskedIterator
+numpy.ma.core.bool_
+numpy.ma.core.finfo
+numpy.ma.core.iinfo
+numpy.ma.core.masked_array
+numpy.ma.core.mvoid
+numpy.ma.core.sctype
+numpy.ma.extras.AxisConcatenator
+numpy.ma.extras.MAError
+numpy.ma.extras.MAxisConcatenator
+numpy.ma.extras.MaskedArray
+numpy.ma.extras.masked_array
+numpy.ma.extras.mr_class
+numpy.ma.masked_array
+numpy.ma.mrecords.MaskedRecords
+numpy.ma.mrecords.mrecarray
+numpy.ma.mvoid
+numpy.matlib.bool
+numpy.matlib.bool_
+numpy.matlib.broadcast
+numpy.matlib.busdaycalendar
+numpy.matlib.byte
+numpy.matlib.bytes_
+numpy.matlib.cdouble
+numpy.matlib.character
+numpy.matlib.clongdouble
+numpy.matlib.complex128
+numpy.matlib.complex256
+numpy.matlib.complex64
+numpy.matlib.complexfloating
+numpy.matlib.csingle
+numpy.matlib.datetime64
+numpy.matlib.double
+numpy.matlib.errstate
+numpy.matlib.finfo
+numpy.matlib.flatiter
+numpy.matlib.flexible
+numpy.matlib.float128
+numpy.matlib.float16
+numpy.matlib.float32
+numpy.matlib.float64
+numpy.matlib.floating
+numpy.matlib.generic
+numpy.matlib.half
+numpy.matlib.iinfo
+numpy.matlib.inexact
+numpy.matlib.int16
+numpy.matlib.int32
+numpy.matlib.int64
+numpy.matlib.int8
+numpy.matlib.int_
+numpy.matlib.intc
+numpy.matlib.integer
+numpy.matlib.intp
+numpy.matlib.long
+numpy.matlib.longdouble
+numpy.matlib.longlong
+numpy.matlib.matrix
+numpy.matlib.memmap
+numpy.matlib.ndenumerate
+numpy.matlib.ndindex
+numpy.matlib.nditer
+numpy.matlib.number
+numpy.matlib.object_
+numpy.matlib.poly1d
+numpy.matlib.recarray
+numpy.matlib.record
+numpy.matlib.short
+numpy.matlib.signedinteger
+numpy.matlib.single
+numpy.matlib.str_
+numpy.matlib.timedelta64
+numpy.matlib.ubyte
+numpy.matlib.uint
+numpy.matlib.uint16
+numpy.matlib.uint32
+numpy.matlib.uint64
+numpy.matlib.uint8
+numpy.matlib.uintc
+numpy.matlib.uintp
+numpy.matlib.ulong
+numpy.matlib.ulonglong
+numpy.matlib.unsignedinteger
+numpy.matlib.ushort
+numpy.matlib.vectorize
+numpy.matlib.void
+numpy.matrix
+numpy.matrixlib.defmatrix.matrix
+numpy.matrixlib.matrix
+numpy.memmap
+numpy.ndenumerate
+numpy.ndindex
+numpy.nditer
+numpy.number
+numpy.object_
+numpy.poly1d
+numpy.polynomial.Chebyshev
+numpy.polynomial.Hermite
+numpy.polynomial.HermiteE
+numpy.polynomial.Laguerre
+numpy.polynomial.Legendre
+numpy.polynomial.Polynomial
+numpy.polynomial.chebyshev.ABCPolyBase
+numpy.polynomial.chebyshev.Chebyshev
+numpy.polynomial.hermite.ABCPolyBase
+numpy.polynomial.hermite.Hermite
+numpy.polynomial.hermite_e.ABCPolyBase
+numpy.polynomial.hermite_e.HermiteE
+numpy.polynomial.laguerre.ABCPolyBase
+numpy.polynomial.laguerre.Laguerre
+numpy.polynomial.legendre.ABCPolyBase
+numpy.polynomial.legendre.Legendre
+numpy.polynomial.polynomial.ABCPolyBase
+numpy.polynomial.polynomial.Polynomial
+numpy.random.BitGenerator
+numpy.random.MT19937
+numpy.random.PCG64
+numpy.random.PCG64DXSM
+numpy.random.Philox
+numpy.random.SFC64
+numpy.random.SeedSequence
+numpy.random.bit_generator.BitGenerator
+numpy.random.bit_generator.ISeedSequence
+numpy.random.bit_generator.ISpawnableSeedSequence
+numpy.random.bit_generator.SeedSequence
+numpy.random.bit_generator.SeedlessSeedSequence
+numpy.random.bit_generator.SeedlessSequence
+numpy.random.bit_generator.cycle
+numpy.random.mtrand.Sequence
+numpy.rec.format_parser
+numpy.rec.recarray
+numpy.rec.record
+numpy.recarray
+numpy.record
+numpy.short
+numpy.signedinteger
+numpy.single
+numpy.str_
+numpy.testing.IgnoreException
+numpy.testing.KnownFailureException
+numpy.testing.SkipTest
+numpy.testing.TestCase
+numpy.testing.clear_and_catch_warnings
+numpy.testing.print_coercion_tables.GenericObject
+numpy.testing.suppress_warnings
+numpy.timedelta64
+numpy.typing.NBitBase
+numpy.typing.mypy_plugin.Callable
+numpy.typing.mypy_plugin.Iterable
+numpy.ubyte
+numpy.uint
+numpy.uint16
+numpy.uint32
+numpy.uint64
+numpy.uint8
+numpy.uintc
+numpy.uintp
+numpy.ulong
+numpy.ulonglong
+numpy.unsignedinteger
+numpy.ushort
+numpy.vectorize
+numpy.void
+
+REPRODUCTION
+Run from the repository root with the same project interpreter and installed
+packages. This regenerates BOTH deliverables and overwrites their contents:
+./bin/python -B -c "from pathlib import Path; p=Path('numpy_api_inventory.txt').read_text(); CODE=p.split('=== BEGIN REPRODUCER PYTHON ===\n',1)[1].split('\n=== END REPRODUCER PYTHON ===',1)[0]; exec(compile(CODE, '<inventory>', 'exec'))"
+The script directly imports public modules; dependencies may import internal
+modules. Set PYTHONDONTWRITEBYTECODE=1 if avoiding import bytecode writes.
+
+=== BEGIN REPRODUCER PYTHON ===
+import csv
+import importlib
+import importlib.machinery
+import inspect
+import os
+import pkgutil
+import platform
+import sys
+import types
+import warnings
+from collections import Counter
+from pathlib import Path
+
+import numpy
+import nvarray
+
+
+warnings.filterwarnings("ignore")
+ROOT = Path.cwd()
+EXCLUDED = {"test", "tests", "conftest"}
+CODE_BEGIN = "=== BEGIN REPRODUCER PYTHON ==="
+CODE_END = "=== END REPRODUCER PYTHON ==="
+
+
+def allowed(part):
+    return not (
+        part.startswith("_") or part in EXCLUDED
+        or (part.startswith("test") and part != "testing")
+    )
+
+
+def public_names(obj):
+    names = {name for name in dir(obj) if not name.startswith("_")}
+    exported = getattr(obj, "__all__", ())
+    if isinstance(exported, (tuple, list)):
+        names.update(name for name in exported if isinstance(name, str) and not name.startswith("_"))
+    return sorted(names)
+
+
+def category(value):
+    if isinstance(value, types.ModuleType):
+        return "module"
+    if isinstance(value, numpy.ufunc):
+        return "ufunc"
+    if isinstance(value, type):
+        return "class"
+    if inspect.isgetsetdescriptor(value) or inspect.ismemberdescriptor(value) or isinstance(value, property):
+        return "property/descriptor"
+    if callable(value):
+        return "callable"
+    return "value"
+
+
+def broad_category(cat):
+    if cat in ("callable", "ufunc"):
+        return "callable"
+    return cat
+
+
+def get(obj, name):
+    try:
+        return True, getattr(obj, name), ""
+    except Exception as exc:
+        return False, None, f"{type(exc).__name__}: {exc}"
+
+
+def counterpart(path):
+    obj = nvarray
+    for part in path.split(".")[1:]:
+        ok, obj, error = get(obj, part)
+        if not ok:
+            return None, f"{part}: {error}"
+    return obj, ""
+
+
+# Discover importable, non-private module paths without walking test packages.
+modules = {}
+errors = {}
+todo = ["numpy"]
+seen = set()
+while todo:
+    path = todo.pop(0)
+    if path in seen:
+        continue
+    seen.add(path)
+    try:
+        mod = importlib.import_module(path)
+    except Exception as exc:
+        errors[path] = f"{type(exc).__name__}: {exc}"
+        continue
+    modules[path] = mod
+    if hasattr(mod, "__path__"):
+        try:
+            children = {item.name for item in pkgutil.iter_modules(mod.__path__) if allowed(item.name)}
+            # pkgutil omits PEP 420 namespace-package directories such as numpy.doc.
+            for directory in mod.__path__:
+                for entry in Path(directory).iterdir():
+                    if (entry.is_dir() and allowed(entry.name)
+                            and any(child.suffix == ".py" for child in entry.iterdir())):
+                        children.add(entry.name)
+            children = sorted(children)
+            todo.extend(f"{path}.{child}" for child in children)
+        except Exception as exc:
+            errors[path + ".__path__"] = f"{type(exc).__name__}: {exc}"
+
+# A documented root namespace alias, not an installed module named numpy.emath.
+if hasattr(numpy, "emath"):
+    modules["numpy.emath"] = numpy.emath
+
+fields = [
+    "namespace", "name", "category", "numpy_status", "nvarray_status",
+    "nvarray_category", "nvarray_path", "numpy_alias_of", "numpy_source", "detail",
+]
+rows = []
+aliases = {}
+module_aliases = []
+omitted_classes = []
+class_targets = [
+    ("numpy.ndarray", numpy.ndarray, nvarray.nvarray),
+    ("numpy.ufunc", numpy.ufunc, getattr(nvarray, "ufunc", None)),
+    ("numpy.dtype", numpy.dtype, getattr(nvarray, "dtype", None)),
+    ("numpy.random.Generator", numpy.random.Generator, getattr(nvarray.random, "Generator", None)),
+    ("numpy.random.RandomState", numpy.random.RandomState, getattr(nvarray.random, "RandomState", None)),
+]
+expanded_ids = {id(cls) for _, cls, _ in class_targets}
+
+
+def alias_of(value, full_name, cat):
+    # Identity of interned immutable values does not establish an API alias.
+    if cat not in ("module", "class", "callable", "ufunc"):
+        return ""
+    key = id(value)
+    if key in aliases:
+        return aliases[key]
+    aliases[key] = full_name
+    return ""
+
+
+for path, mod in sorted(modules.items()):
+    other, namespace_error = counterpart(path)
+    source = getattr(mod, "__file__", "") or "<built-in>"
+    for name in public_names(mod):
+        ok, value, error = get(mod, name)
+        row = dict.fromkeys(fields, "")
+        row.update(namespace=path, name=name, numpy_source=source, nvarray_path="nvarray" + path[5:] + "." + name)
+        if not ok:
+            row.update(category="unknown", numpy_status="unavailable", nvarray_status="not_compared", detail=error)
+        else:
+            cat = category(value)
+            row.update(category=cat, numpy_status="available", numpy_alias_of=alias_of(value, path + "." + name, cat))
+            if cat == "module":
+                module_aliases.append((path + "." + name, value.__name__))
+            if cat == "class" and id(value) not in expanded_ids:
+                omitted_classes.append(path + "." + name)
+            if other is None:
+                row.update(nvarray_status="namespace_missing", detail=namespace_error)
+            else:
+                found, other_value, other_error = get(other, name)
+                if found:
+                    other_cat = category(other_value)
+                    status = "present" if broad_category(cat) == broad_category(other_cat) else "present_kind_mismatch"
+                    # Module and object may both serve as a traversable namespace.
+                    row.update(nvarray_status=status, nvarray_category=other_cat)
+                else:
+                    row.update(nvarray_status="missing", detail=other_error)
+        rows.append(row)
+
+# Compare ndarray with nvarray.nvarray, and the other classes by spelling.
+for class_path, np_cls, nv_cls in class_targets:
+    np_names = set(public_names(np_cls))
+    nv_names = set(public_names(nv_cls)) if isinstance(nv_cls, type) else set()
+    np_special = {x for x in dir(np_cls) if x.startswith("__") and x.endswith("__")}
+    nv_special = {x for x in dir(nv_cls) if x.startswith("__") and x.endswith("__")} if isinstance(nv_cls, type) else set()
+    nv_path = "nvarray.nvarray" if class_path == "numpy.ndarray" else "nvarray" + class_path[5:]
+    for names, namespace in [
+        (np_names | nv_names, class_path),
+        (np_special | nv_special, class_path + ".special"),
+    ]:
+        for name in sorted(names):
+            np_has = name in (np_special if namespace.endswith(".special") else np_names)
+            nv_has = name in (nv_special if namespace.endswith(".special") else nv_names)
+            np_val = inspect.getattr_static(np_cls, name) if np_has else None
+            nv_val = inspect.getattr_static(nv_cls, name) if nv_has else None
+            cat = category(np_val) if np_has else ""
+            other_cat = category(nv_val) if nv_has else ""
+            if nv_cls is None:
+                status = "namespace_missing"
+            elif not isinstance(nv_cls, type):
+                status = "not_compared"
+            elif not np_has:
+                status = "nvarray_only"
+            elif not nv_has:
+                status = "missing"
+            else:
+                status = "present" if broad_category(cat) == broad_category(other_cat) else "present_kind_mismatch"
+            detail = ""
+            if nv_cls is not None and not isinstance(nv_cls, type):
+                detail = "Counterpart exists but is not a class; class members not compared."
+            elif nv_has and namespace.endswith(".special"):
+                owner = next((cls for cls in nv_cls.__mro__ if name in vars(cls)), None)
+                if owner is object:
+                    detail = "Inherited from object; not evidence of NumPy protocol support."
+                elif nv_val is None:
+                    detail = "Attribute is None; this protocol may be disabled."
+            rows.append(dict(
+                namespace=namespace, name=name, category=cat or "not_in_numpy",
+                numpy_status="available" if np_has else "absent",
+                nvarray_status=status, nvarray_category=other_cat,
+                nvarray_path=nv_path + "." + name, numpy_alias_of="",
+                numpy_source=getattr(importlib.import_module(np_cls.__module__), "__file__", "") if all(allowed(x) for x in np_cls.__module__.split(".")) else getattr(numpy, "__file__", ""),
+                detail=detail,
+            ))
+
+assert len({(row["namespace"], row["name"]) for row in rows}) == len(rows)
+for path, mod in modules.items():
+    actual = {row["name"] for row in rows if row["namespace"] == path}
+    assert actual == set(public_names(mod)), path
+for class_path, np_cls, nv_cls in class_targets:
+    for suffix in ("", ".special"):
+        def selected(name):
+            return (name.startswith("__") and name.endswith("__")) if suffix else not name.startswith("_")
+        expected = {name for name in dir(np_cls) if selected(name)}
+        if isinstance(nv_cls, type):
+            expected.update(name for name in dir(nv_cls) if selected(name))
+        actual = {row["name"] for row in rows if row["namespace"] == class_path + suffix}
+        assert actual == expected, class_path + suffix
+
+filesystem_modules = set()
+numpy_root = Path(numpy.__file__).parent
+for directory, children, files in os.walk(numpy_root):
+    children[:] = [child for child in children if allowed(child)]
+    relative = Path(directory).relative_to(numpy_root).parts
+    if relative and "__init__.py" in files:
+        filesystem_modules.add(".".join(("numpy", *relative)))
+    for file in files:
+        name = file[:-3] if file.endswith(".py") else next(
+            (file[:-len(suffix)] for suffix in importlib.machinery.EXTENSION_SUFFIXES if file.endswith(suffix)),
+            None,
+        )
+        if name and allowed(name):
+            filesystem_modules.add(".".join(("numpy", *relative, name)))
+unaccounted = sorted(filesystem_modules - set(modules) - set(errors))
+
+with (ROOT / "numpy_api_inventory.csv").open("w", newline="", encoding="utf-8") as file:
+    writer = csv.DictWriter(file, fieldnames=fields)
+    writer.writeheader()
+    writer.writerows(rows)
+
+counts = Counter(row["nvarray_status"] for row in rows)
+by_namespace = {}
+for row in rows:
+    by_namespace.setdefault(row["namespace"], Counter())[row["nvarray_status"]] += 1
+for path in modules:
+    by_namespace.setdefault(path, Counter())
+numpy_names_count = sum(row["numpy_status"] == "available" for row in rows)
+source = globals().get("CODE")
+if source is None:
+    source = Path(__file__).read_text(encoding="utf-8")
+
+text = [
+    "NUMPY PUBLIC NAME INVENTORY",
+    "===========================",
+    f"NumPy {numpy.__version__}: {numpy.__file__}",
+    f"nvarray {getattr(nvarray, '__version__', '<unknown>')}: {nvarray.__file__}",
+    f"Python {platform.python_version()} ({sys.executable}); {platform.platform()}",
+    "",
+    "SCOPE AND METHOD",
+    "Names, not behavioral, signature, dtype, performance, completeness, or compatibility tests.",
+    "For every importable public module discovered under the installed NumPy package,",
+    "enumerate the union of non-underscore dir() names and non-underscore names in",
+    "__all__ (including accidental, deprecated or undocumented visible names).",
+    "Import public filesystem children recursively with pkgutil and namespace-package",
+    "directory discovery; also enumerate",
+    "numpy.emath, a public alias of numpy.lib.scimath. Names of functions, classes,",
+    "ufuncs, constants, submodules and aliases each have a separate CSV row, even",
+    "when identical to an earlier object. numpy_alias_of reports first encountered",
+    "identity for callable/class/module objects, not equal constants.",
+    "Module names are literal spellings; an exposed module object is a single row.",
+    "Do not recursively enumerate every alias path: imports such as numpy.char.np",
+    "can make cycles. Canonical filesystem namespaces and numpy.emath are covered;",
+    "all other alias descendants must be resolved through their target module.",
+    "Only modules with no underscore-leading or conftest path component and no",
+    "test-prefixed component other than testing are explicitly imported. NumPy may",
+    "itself import private/test helpers internally. numpy.testing is an explicitly",
+    "requested public package, not the excluded numpy.tests suite.",
+    "Third-party/stdlib module objects visible as attributes are named but not",
+    "recursively traversed. Dynamic names missing from both dir() and __all__",
+    "are outside the runtime enumeration. Availability can vary by installation,",
+    "platform, optional dependencies, import order, lazy attributes, and version.",
+    "",
+    "Comparison traverses the same dotted attribute path from nvarray, without",
+    "substituting a differently named function. nvarray.linalg and nvarray.random",
+    "are namespace objects, not modules, yet their members are compared normally.",
+    "The numpy.ndarray name itself is missing from nvarray; its class-member audit",
+    "explicitly maps numpy.ndarray to nvarray.nvarray (nvarray/_array.pxi). Also",
+    "expand public and special class members of numpy.ufunc, numpy.dtype,",
+    "numpy.random.Generator, and numpy.random.RandomState by the same spelling.",
+    "The special-method sections include all runtime-visible double-underscore names,",
+    "including inherited object/type protocol and metadata, not just operators.",
+    "Object-inherited special methods and disabled None attributes are flagged",
+    "in detail; even unflagged methods are not verified to implement the protocol.",
+    "For class sections, nvarray-only names are also included. Class members",
+    "use inspect.getattr_static so descriptors are not executed.",
+    "",
+    "CSV STATUS DEFINITIONS",
+    "present: same name resolves in counterpart and broad category matches;",
+    "  numpy ufunc and non-ufunc callable count as the same broad category.",
+    "present_kind_mismatch: name resolves but broad category differs (including",
+    "  NumPy module vs nvarray namespace object); members can still be present.",
+    "missing: counterpart namespace/class exists but name does not resolve.",
+    "namespace_missing: some nvarray parent namespace attribute does not resolve.",
+    "not_compared: NumPy lookup failed, or class counterpart was not a class.",
+    "nvarray_only: class member is absent in NumPy but present in nvarray.",
+    "A lookup exception is recorded in detail; a dynamically failing attribute",
+    "may be classified missing rather than absent. Category describes the runtime",
+    "object, not its API promise; source points to the namespace's installed file,",
+    "not necessarily the defining file. Partial implementation, inherited methods,",
+    "kind mismatches, and alternate nvarray spellings are not semantically tested.",
+    "Every 'present' or mismatch is therefore semantically unverified/uncertain.",
+    "",
+    "TOTALS",
+    f"Imported NumPy namespaces, including numpy.emath alias: {len(modules)}",
+    f"Failed namespace imports/discoveries: {len(errors)}",
+    f"CSV rows (including nvarray-only class members): {len(rows)}",
+    f"NumPy available-name rows: {numpy_names_count}",
+    "CSV status counts: " + ", ".join(f"{key}={counts[key]}" for key in sorted(counts)),
+    f"Filesystem public .py/extension module paths checked: {len(filesystem_modules)}",
+    f"Unaccounted eligible filesystem paths: {len(unaccounted)}",
+    "Runtime name-set and CSV key-uniqueness checks passed for all inventoried",
+    "namespaces and class surfaces.",
+    "",
+    "PER-NAMESPACE STATUS COUNTS",
+]
+for path, count in sorted(by_namespace.items()):
+    text.append(f"{path}: total={sum(count.values())}, " + ", ".join(f"{key}={count[key]}" for key in sorted(count)))
+text.extend(["", "MODULES NOT EVALUATED / LIMITATIONS"])
+if errors:
+    text.extend(f"{name}: {error}" for name, error in sorted(errors.items()))
+else:
+    text.append("No discovered eligible module failed import or discovery.")
+if unaccounted:
+    text.extend("Unaccounted filesystem module: " + name for name in unaccounted)
+else:
+    text.append("No eligible filesystem module found by the independent walk was unaccounted for.")
+text.extend([
+    "All private path components, test modules (including numpy.ma.testutils) and",
+    "NumPy test suites are excluded; numpy.testing remains in the audit.",
+    "as are external namespace targets and recursively nested alias spellings.",
+    "Only ndarray, ufunc, dtype, Generator and RandomState class surfaces are",
+    "expanded. Scalar types, dtype-specific classes, other array protocols,",
+    "instance-only/dynamically-generated attributes, and external packages are",
+    "not expanded. See the exact visible omitted class spellings listed below.",
+    "Modules not installed/discoverable in this NumPy build cannot be enumerated.",
+    "No behavior, overload, feature coverage or signatures are validated. An",
+    "existing spelling is not evidence that the feature is fully implemented.",
+    "",
+    "VISIBLE MODULE ATTRIBUTE PATHS NOT EXPANDED AS SEPARATE NAMESPACES",
+])
+for alias, target in sorted(module_aliases):
+    if alias not in modules:
+        text.append(f"{alias} -> {target}")
+text.extend(["", "VISIBLE CLASS PATHS WHOSE MEMBERS ARE NOT EXPANDED"])
+text.extend(sorted(set(omitted_classes)))
+text.extend([
+    "",
+    "REPRODUCTION",
+    "Run from the repository root with the same project interpreter and installed",
+    "packages. This regenerates BOTH deliverables and overwrites their contents:",
+    "./bin/python -B -c \"from pathlib import Path; p=Path('numpy_api_inventory.txt').read_text(); CODE=p.split('=== BEGIN REPRODUCER PYTHON ===\\n',1)[1].split('\\n=== END REPRODUCER PYTHON ===',1)[0]; exec(compile(CODE, '<inventory>', 'exec'))\"",
+    "The script directly imports public modules; dependencies may import internal",
+    "modules. Set PYTHONDONTWRITEBYTECODE=1 if avoiding import bytecode writes.",
+    "",
+    CODE_BEGIN,
+    source.rstrip("\n"),
+    CODE_END,
+    "",
+])
+(ROOT / "numpy_api_inventory.txt").write_text("\n".join(text), encoding="utf-8")
+print("Namespaces", len(modules), "errors", len(errors), "rows", len(rows), "statuses", dict(counts))
+=== END REPRODUCER PYTHON ===

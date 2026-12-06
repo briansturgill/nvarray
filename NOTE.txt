@@ -1,0 +1,60 @@
+Cython formatter
+
+The formatter in tools/cython_format is selective, not a Black replacement.
+Cython's AST does not preserve comments or source layout, so using the AST
+and Black alone cannot safely reformat arbitrary Cython. Optional Black-based
+wrapping retains and reports unsupported constructs rather than rewriting
+them; on this project, 575 long constructs remain at a width of 88.
+
+Further work would need a Cython-aware concrete syntax representation, safe
+handling of includes and compile-time statements, and broader semantic and
+cross-version validation. See tools/cython_format/USAGE.md for details.
+
+
+Array indexing: supported and unsupported
+
+These notes describe nvarray's [] operator, not every NumPy indexing feature.
+They apply to both reading and assignment unless stated otherwise.
+
+Supported:
+
+* Integer indices select an element or remove an axis. Negative indices count
+  from the end. Python integers and integer scalar objects with __index__
+  work; indices outside an axis raise IndexError.
+* Slices support omitted bounds, negative bounds and positive or negative
+  steps, including empty slices. A zero step raises ValueError.
+* A tuple combines indices for separate axes, as in a[1, :, ::-1].
+  Missing trailing axes are treated as full slices. One ... expands to the
+  missing axes. None inserts a length-one axis, as in a[:, None, :].
+* Integer lists and integer nvarray indices select multiple elements, for
+  example a[[2, 0]] or a[:, rows, columns]. Multiple index arrays broadcast
+  together and select corresponding coordinates; they can be mixed with
+  integers, slices, None and .... Nested lists can supply multidimensional
+  integer indices. Empty lists select no elements.
+* Boolean lists and Boolean nvarray masks select true entries. A mask's shape
+  must match the source axes it consumes; a full-shape mask yields a 1-D
+  selection. Masks can also select leading axes or be combined with other
+  supported indices.
+* Basic indexing returns a shared view when axes remain, and a native Python
+  scalar when all axes are removed. Advanced integer/Boolean indexing returns
+  a copy. Assignment through either form updates the source; assignment values
+  may broadcast to the selection. Views retain their source's read-only status.
+* Arrays and indexing results have at most four dimensions. Indexing and
+  assignment work on strided and reversed views within that limit.
+
+Not supported / important differences:
+
+* Scalar Boolean indices such as a[True] or a[False] are not supported.
+* NumPy integer and Boolean ndarray index arrays are not accepted directly.
+  Convert them first, for example a[q.asarray(numpy_indices)]. NumPy integer
+  scalar indices (including zero-dimensional integer arrays) can work via
+  __index__; that is different from an ndarray of indices.
+* A tuple used as an individual advanced index, such as a[(0, 2), :], is not
+  supported. Use a[[0, 2], :]. The outer tuple in a[0, 2] instead supplies
+  separate axis indices.
+* Floating-point index arrays, incompatible Boolean mask shapes, more than
+  one ellipsis, too many axis indices, and results over four dimensions are
+  rejected. Like NumPy, incompatible advanced-index shapes cannot broadcast.
+* nvarray is not a complete NumPy indexing implementation; unusual combinations
+  beyond the forms above should be checked against NumPy before relying on
+  matching behavior.

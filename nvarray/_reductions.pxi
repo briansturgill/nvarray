@@ -348,12 +348,27 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
                     offset += coord * a._steps[j]
             acc = 1.0
             product = 1
-            for k in range(n):
-                j = a._linear_offset(k) if ax < 0 else offset + k * a._steps[ax]
+            if ax >= 0 and n:
+                step = a._steps[ax]
                 if kind == FLOAT:
-                    acc *= _read_double(a._storage, j)
+                    float_data = <double *>a._storage.data + offset
+                    for k in range(n):
+                        acc *= float_data[k * step]
+                elif a._storage.kind == INT:
+                    int_data = <int64_t *>a._storage.data + offset
+                    for k in range(n):
+                        product *= <uint64_t>int_data[k * step]
                 else:
-                    product *= <uint64_t>_read_int(a._storage, j)
+                    bool_data = <unsigned char *>a._storage.data + offset
+                    for k in range(n):
+                        product *= bool_data[k * step] != 0
+            elif ax < 0:
+                for k in range(n):
+                    j = a._linear_offset(k)
+                    if kind == FLOAT:
+                        acc *= _read_double(a._storage, j)
+                    else:
+                        product *= <uint64_t>_read_int(a._storage, j)
             if scalar_output:
                 return acc if kind == FLOAT else int(<int64_t>product)
             if kind == FLOAT:

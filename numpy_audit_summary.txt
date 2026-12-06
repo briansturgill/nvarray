@@ -1,0 +1,89 @@
+nvarray NumPy compatibility and benchmark audit
+================================================
+
+Scope and evidence
+------------------
+This audit covers the public features nvarray exposes, not every feature in
+the NumPy namespace. Baseline: nvarray 0.5.0, NumPy 2.5.5, Python 3.15.2 on
+Linux AArch64. Results may differ on other versions and platforms.
+
+The runtime inventory has 199 distinct top-level exports, including 186
+callables. All callable exports and all callable entries in the nine audited
+category __all__ lists have a compatibility audit entry; duplicates within
+each CSV path column and omissions were independently checked. Array
+properties, methods, operators, indexing and selected Python/NumPy protocols
+are described separately. The CSVs inventory qualified paths and aliases,
+so their row counts are not counts of distinct operations.
+
+* nvarray_creation_shape_audit.csv and .txt: 148 paths, 74 callables,
+  including creation, shape, indexing and random; 231 example probes.
+* nvarray_arithmetic_audit.csv and .txt: 56 top-level arithmetic names and
+  their category aliases; 1,583 paired example probes.
+* nvarray_logic_reductions_audit.csv and .txt: 126 qualified paths across
+  logic, reductions, linear algebra and linalg methods; 558 example probes.
+* nvarray_array_audit.txt: every public array method/property and implemented
+  operator, indexing and selected protocols; 326 direct checks, plus earlier
+  operator probes. NOTE.txt details supported and unsupported indexing.
+* nvarray_benchmark_matrix.csv and nvarray_benchmark_coverage.txt: mapping
+  and quality assessment for exports, methods and protocols, including
+  remaining gaps.
+
+Important NumPy differences
+---------------------------
+* Storage is limited to native float64, int64 and bool arrays of rank 1-4.
+  Complex, structured and object arrays, other-width dtype preservation and
+  general NumPy 0-D arrays are not supported. Scalar results are commonly
+  Python scalars.
+* Keyword names and argument order can differ. Most NumPy ufunc casting,
+  dtype, order, subok and signature options and ufunc protocols are absent.
+  Many functions also omit out or where. Out, where, casting, broadcasting,
+  warning behavior and exceptions can differ even when an option exists.
+* Reduction methods and functions accept at most one axis. Many lack NumPy's
+  dtype, out, where or other options. Matrix multiplication does not support
+  batches; norm lacks ord and matrix-axis pairs.
+* Common construction and shape limitations include missing zeros_like dtype,
+  linspace endpoint/retstep/dtype/axis, and where's one-argument form.
+  Some operations have different memory-sharing behavior. Integer arange
+  with fractional steps can return different values from NumPy.
+* Indexing supports basic slices and selected advanced integer/Boolean forms,
+  but not all NumPy indexing. See NOTE.txt for the concrete supported and
+  unsupported cases, assignments and copy/view behavior.
+* In the tested case @= rebinds rather than mutating the original array;
+  copy.copy shares storage; deepcopy and pickle fail. NumPy's sum and mean
+  fail on the tested nvarray because unsupported method keywords are passed.
+  Some NumPy ufuncs instead consume the buffer and return an ndarray.
+
+Every per-feature CSV gives signatures or relevant options, explicit gaps,
+source and direct-probe references. Refer to the detailed reports for
+function-specific behavior rather than assuming a common limitation applies
+identically to every callable.
+
+Benchmark coverage
+------------------
+All 186 callable top-level exports have at least one timed path, but
+name-level coverage does not mean complete or appropriate coverage across
+all shapes, dtypes, strides and options. Most paths remain weak. New timed
+cases exercise nonuniform 2D selections, reductions, operators and assignment
+across float64, int64 and bool, plus six reflected integer operators with
+contiguous and reversed views. CadQuery-inspired cases cover knot repetition,
+unique/inverse, unequal-shape concatenation, and vector-batch norms. More cases
+cover axis/keepdims reductions, mixed-dtype masked output and finite-domain
+transcendentals. The benchmark coverage report identifies untimed protocols
+and remaining high-priority weaknesses. No full benchmark report was requested
+or generated in this audit.
+
+Verification and limits
+-----------------------
+The default test suite passed 4,571 tests. The 324 multidimensional
+selection/layout cases, 84 reflected/assignment cases, 96 CadQuery-inspired
+cases and 1,416 reduction/masked/transcendental cases also passed with
+benchmark timing enabled. Benchmarks compare results with NumPy outside the
+timed region; destination setup for mutation is also outside timing.
+
+Export and path enumeration is complete for the stated scope, but the
+behavior audit combines source/signature inspection with representative
+runtime probes; it is not an exhaustive proof of all possible dtype, value,
+shape, option, warning, aliasing or platform combinations. Any untested
+combination remains unverified. Earlier numpy_* inventories describe a
+broader NumPy-wide investigation and are historical, not the scope of this
+corrected nvarray-focused audit.

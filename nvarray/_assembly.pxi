@@ -43,7 +43,11 @@ def concatenate(arrays, axis=0):
     """Join arrays along an existing axis."""
     cdef list items, values, shape, key
     cdef nvarray a, item, result
-    cdef Py_ssize_t ax, i, offset = 0, end
+    cdef Py_ssize_t ax, i, j, offset = 0, end, row, width, destination, columns, chunk, step
+    cdef int kind
+    cdef bint same_kind = True, contiguous
+    cdef char *source
+    cdef char *target
     cdef object value
     if (type(arrays) in (tuple, list) and arrays
             and (axis is None or (type(axis) is int and axis in (0, -1)))):
@@ -75,6 +79,7 @@ def concatenate(arrays, axis=0):
         return hstack(values)
     shape = list(a._shape)
     shape[ax] = 0
+    kind = a._storage.kind
     for item in values:
         if item._ndim != a._ndim or builtins.any(
             item._shape[i] != a._shape[i] for i in range(a._ndim) if i != ax
@@ -83,6 +88,44 @@ def concatenate(arrays, axis=0):
         if item._dims[ax] > PY_SSIZE_T_MAX - shape[ax]:
             raise OverflowError("array is too large")
         shape[ax] += item._dims[ax]
+        if item._storage.kind != kind:
+            same_kind = False
+    if a._ndim == 2 and same_kind:
+        result = _new_array(tuple(shape), kind, False)
+        width = _itemsize(kind)
+        columns = result._dims[1]
+        target = <char *>result._storage.data
+        for item in values:
+            source = <char *>item._storage.data
+            contiguous = _is_contiguous(item) if ax == 0 else False
+            if ax == 0 and (contiguous or (item._steps[1] == -1
+                                          and item._steps[0] == -item._dims[1])):
+                chunk = item._dims[0] * item._dims[1]
+                if chunk:
+                    step = 1 if contiguous else -1
+                    if kind == BOOL:
+                        for i in range(chunk):
+                            target[offset * columns + i] = source[item._offset + i * step] != 0
+                    else:
+                        _copy_strided_bytes(source + item._offset * width,
+                                            target + offset * columns * width,
+                                            chunk, step, width)
+                offset += item._dims[0]
+                continue
+            for row in range(item._dims[0]):
+                destination = ((offset + row) * columns if ax == 0
+                               else row * columns + offset)
+                if item._dims[1]:
+                    if kind == BOOL:
+                        for j in range(item._dims[1]):
+                            target[destination + j] = source[
+                                item._offset + row * item._steps[0] + j * item._steps[1]] != 0
+                    else:
+                        _copy_strided_bytes(
+                            source + (item._offset + row * item._steps[0]) * width,
+                            target + destination * width, item._dims[1], item._steps[1], width)
+            offset += item._dims[ax]
+        return result
     result = _new_array(tuple(shape), _dtype_code(result_type(*values)), False)
     for item in values:
         end = offset + item._dims[ax]

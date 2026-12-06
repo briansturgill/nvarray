@@ -1,0 +1,289 @@
+Complex dtype support: implementation assessment
+================================================
+
+Scope and evidence
+------------------
+Assessment of the current source, not a code-change proposal already
+implemented. The public-API inventory below is exhaustive for the named
+category exports in nvarray/{arrays,creation,shape_manipulation,indexing,
+arithmetic,logic,reductions,linear_algebra,random_sampling}.py, plus the
+nvarray class and the linalg/random namespaces. "Affected" includes functions
+that must reject complex values safely, preserve them, or be regression-tested;
+it does not assert that every function needs a separate code edit. Aliases are
+listed explicitly. Internal helper lists are a source-grounded audit map, not
+an exhaustive list of every Cython/C++ function, call site or specialization.
+Generated C++ and HTML docs are not independent API sources.
+
+The project venv currently has NumPy 2.5.5. Small runtime probes confirmed that
+array([1+2j]), zeros(..., dtype=complex), fromiter(..., complex), and asarray
+of a NumPy complex128 array fail today, whereas iscomplexobj([1+2j]) is true.
+NumPy's complex128 buffer format was "Zd", itemsize 16. Its less/maximum
+accept complex arrays, floor/fabs/floor_divide/remainder/hypot/arctan2,
+signbit and isposinf reject them; interp accepts complex sample values;
+vecdot conjugates the first input but dot does not. These are sample probes,
+not proof of all corner cases or of behavior on other NumPy versions.
+
+Difficulty and scope decision
+-----------------------------
+High for coherent support across the existing API; moderate-to-high even for
+a deliberately limited MVP. This is not a dtype alias or a single new kernel:
+the implementation is a closed three-kind system with many typed fast paths,
+and several default branches mean "BOOL" or "not FLOAT means integer".
+Introducing a fourth kind without auditing those branches can silently
+misread, truncate, corrupt or write out of bounds. Preserve the fast real
+paths and initially use explicitly guarded complex fallbacks. There is no
+credible precise schedule without deciding compatibility and benchmarking;
+expect a multi-phase project with substantial Cython and differential tests,
+not a small patch.
+
+Recommend native complex128 only initially: Python complex plus "complex128"
+and perhaps "complex" as dtype spelling, consistent with existing Python-type
+aliases. complex64, arbitrary NumPy dtype objects, extended precision,
+structured/object dtypes, batched matmul, ufunc protocols and NumPy seterr are
+separate expansion decisions, not prerequisites for this library's existing
+stated scope (nvarray/__init__.py, arrays.py). Decide whether the project wants
+NumPy complex semantics for every currently exposed operation or a staged
+subset with explicit TypeError on the rest. Do not silently drop imaginary
+parts; define casts, warnings, promotion and scalar return types deliberately.
+
+Foundation and unsafe assumptions
+---------------------------------
+* _platform.pxi: FLOAT/INT/BOOL, _numeric_input, _numeric_value, _dtype_code,
+  _dtype_object, _itemsize and _copy_strided_bytes; embedded C/C++ helpers
+  such as nvarray_rows_to_python use numeric kind values. Current itemsize is
+  1 or 8, and _StorageMemory holds only 24 inline bytes for three items.
+  Complex128 needs 16 bytes per item, correctly aligned storage including
+  inline capacity, overflow checks, lifetime/deallocation and zero-fill.
+  Choose a documented two-double/native representation, verifying its ABI
+  and PEP 3118 "Zd" interoperability on supported compilers/platforms;
+  do not assume C++ std::complex layout without establishing the guarantee.
+* _array.pxi: _Storage.allocate, _get/_set, _to_list and the embedded
+  nvarray_rows_to_python need complex values, including Python scalar creation
+  and exceptions. _new_array/_view, strides and offsets are in elements, not
+  bytes; __getbuffer__ converts to bytes using kind itemsize. Test buffer
+  ownership, writable/read-only, alignment, negative/zero strides, reinit
+  and overflow. Audit _copy_array, _copy_strided_to_contiguous and
+  _copy_strided_bytes rather than assuming generic width support.
+* Concrete hazardous specializations: _array.pxi nvarray._assign's 3-D
+  width==8/else copy treats all non-8-byte items as bytes;
+  _platform.pxi _copy_strided_bytes similarly treats non-8 widths as bytes
+  for non-unit strides;
+  _indexing_kernels.pxi _gather_columns and _assembly.pxi
+  _stack_vector_columns have width-specific branches; audit their fallback
+  and every kind/width branch. _indexing_kernels.pxi _read_double/_read_int
+  cannot represent complex values and their fallthroughs are unsafe for a
+  new kind. _platform.pxi nvarray_rows_to_python otherwise makes booleans.
+  Existing SIMD/NEON/libm real optimizations must stay guarded by exact kind.
+* nvarray real/imag component views are a design issue: current _Storage has
+  one kind and _offset/_steps are measured in that kind's elements. A
+  float view into interleaved complex storage needs a per-view dtype and
+  byte-level offset/stride model (or an equivalent carefully designed owner/
+  view representation). A copy is easier but is not NumPy's shared writable
+  view behavior. It must not pretend to be a view. Preserve ownership and
+  read-only flags for either design.
+* _conversion.pxi array/asarray/_typed_buffer_view/frombuffer/fromiter:
+  infer complex from nested, mixed and empty typed inputs without discarding
+  imaginary parts; preserve scalar-versus-array policy. Recognize compatible
+  native complex buffers and byte order, itemsize, true alignment and direct
+  strides, retaining exporters; copy or reject incompatible layouts. Item
+  size and required alignment need not be identical. Include NumPy arrays,
+  memoryviews, frombuffer offsets and non-native endian in tests.
+  _indexing_kernels.pxi _is_scalar_input currently recognizes only exact
+  int/float/bool and shape==(); Python complex needs explicit consideration.
+* Promotion currently occurs in multiple places, e.g. _assembly.pxi result_type,
+  _binary_dispatch.pxi _binary, _vector.pxi dot and _predicates.pxi inner.
+  Centralize or consistently audit bool/int/float/complex128 promotion,
+  Python scalar versus array and out/in-place casting. Current library uses
+  Python dtype aliases and no NumPy dtype objects; matching all NumPy weak
+  scalar/dtype rules would be a further compatibility decision.
+
+Exhaustive affected public surface: by contract
+------------------------------------------------
+The following inventory accounts for every category export; group membership
+identifies expected treatment, not guaranteed code changes. Existing aliases
+and class/namespace entry points share underlying implementation.
+
+Arrays and conversion (arrays.py, creation.py, _array.pxi, _conversion.pxi):
+* nvarray constructor, dtype, strides, shape, ndim, size, readonly, T;
+  __getbuffer__/__releasebuffer__, __init__, __float__, __int__, __repr__,
+  __len__, __iter__, __reversed__, __contains__, __bool__, __getitem__,
+  __setitem__, tolist, tolistoftuples, copy, astype, reshape, ravel,
+  transpose, tobytes. Storage, scalar extraction, conversions, shared views
+  and iteration must preserve both components; scalar truth uses either
+  component nonzero. Decide complex-to-real/integer cast warnings and
+  assignment/cast policy; no accidental imaginary loss. Metadata-only
+  methods may work after foundational fixes but need complex regression tests.
+* array, asarray, ascontiguousarray, frombuffer, fromiter, copy, shape,
+  ndim, size, iterable, result_type, isscalar: inference, buffer, scalar or
+  type dispatch; shape/size/iterable are mostly indirect dependencies.
+* float64, int64, intp, bool, inf, nan, newaxis, pi remain existing aliases/
+  constants. Add complex128 alias if exposing the new dtype. There is no
+  need to change the meaning of the existing aliases.
+* zeros, empty, ones, full, zeros_like, empty_like, ones_like, full_like,
+  eye, identity: accept/preserve complex dtype and complex fill values.
+  linspace must interpolate complex endpoints with complex output; arange
+  has NumPy-specific complex endpoint/step length rules and needs explicit
+  differential testing, not a straightforward real math.ceil conversion.
+  indices generates index grids; if its dtype argument admits complex, handle
+  dtype consistently or intentionally reject it.
+
+Operators and named elementwise operations (_array.pxi, _binary_dispatch.pxi,
+_operator_kernels.pxi, _arithmetic_kernels.pxi, _division.pxi,
+_binary_math.pxi, _unary_math.pxi, _unary_kernels.pxi, _predicates.pxi):
+* nvarray __add__/__radd__/__iadd__, __sub__/__rsub__/__isub__,
+  __mul__/__rmul__/__imul__, __truediv__/__rtruediv__/__itruediv__,
+  __pow__/__rpow__/__ipow__, __neg__, __pos__, __abs__, __richcmp__;
+  add, subtract, multiply, divide, true_divide, power, pow, negative,
+  positive, square, abs, absolute, conjugate, real, imag. Implement complex
+  arithmetic, real-valued magnitude, conjugation, mixed operands and
+  comparisons. Division/power need robust special-value handling, branch
+  cuts, signed zeros and numerical overflow/underflow; a naive textbook
+  division formula is insufficient. Preserve out/where masking, overlap,
+  broadcasting and read-only semantics where already exposed.
+* __floordiv__/__rfloordiv__/__ifloordiv__, __mod__/__rmod__/__imod__,
+  __divmod__/__rdivmod__, floor_divide, remainder, mod, divmod; __and__/
+  __rand__/__iand__, __or__/__ror__/__ior__, __xor__/__rxor__/__ixor__,
+  __lshift__/__rlshift__/__ilshift__, __rshift__/__rrshift__/__irshift__,
+  __invert__, invert, bitwise_invert, bitwise_not, bitwise_and, bitwise_or,
+  bitwise_xor, left_shift, right_shift: complex is not a NumPy ufunc domain
+  for these; explicitly reject before integer/float fast paths. In-place
+  operations also must reject invalid output casts rather than corrupt storage.
+* log, log10, log2, log1p, exp, expm1, sin, cos, tan, arcsin, arccos,
+  arcsinh, arctan, sinh, sqrt: require complex implementations with NumPy-
+  compatible principal branches, infinities, NaNs, signed zeros and warnings
+  for the supported domain. Current paths use real C libm and always allocate
+  FLOAT. Check platform C/C++ complex math availability and edge cases;
+  real SIMD remains real-only. rint, round, around round both components;
+  sign uses z/abs(z) for nonzero z in current NumPy; check zero/nonfinite
+  rules against target versions.
+* floor, ceil, trunc, fabs, radians, degrees, deg2rad, rad2deg, hypot,
+  arctan2, copysign: reject complex for NumPy-style semantics rather than
+  routing to real kernels. maximum, minimum, fmax, fmin, clip: NumPy accepts
+  complex; implement its complex comparison and NaN rules rather than
+  assuming Python complex ordering. diff preserves complex results; interp
+  supports complex fp/left/right output while x/xp/period remain real inputs.
+
+Logic, comparisons, predicates (logic.py, _binary_math.pxi, _predicates.pxi,
+_conversion.pxi, _search.pxi):
+* equal, not_equal, less, less_equal, greater, greater_equal: support mixed
+  complex comparisons according to NumPy ufunc rules, not Python scalar
+  ordering; handle NaNs and out/where. maximum/minimum ordering and sort
+  ordering must be checked separately, especially for NaNs.
+* logical_and, logical_or, logical_xor, logical_not, all, any, count_nonzero,
+  nonzero, flatnonzero, argwhere, where: complex truth is nonzero in either
+  component; where's selected values require promotion/copy support and
+  condition truth handling. iscomplexobj detects dtype, while iscomplex
+  tests nonzero imaginary component per element; real/imag and conjugate
+  must no longer reject complex.
+* isnan, isinf, isfinite examine both components; isclose/allclose use
+  complex magnitude and correct infinities/NaNs; array_equal/array_equiv
+  require complex equality, including equal_nan semantics. In particular
+  _predicates.pxi array_equal's same-object non-FLOAT shortcut currently
+  assumes no NaNs. signbit, isneginf, isposinf must reject complex.
+
+Reductions and statistics (reductions.py, _reductions.pxi, _shape.pxi):
+* sum, prod, cumsum, mean, nansum must preserve/promote complex and support
+  scalar, axis, keepdims, empty, strided and NaN cases. nansum must treat an
+  element with a NaN in either component as a NaN element. var and std of
+  complex input are real: sum squared magnitudes of deviations, not
+  (z-mean)**2; test ddof, empty and warnings. Current var squares differences.
+* amin, amax, argmin, argmax, ptp, nanmin, nanmax need NumPy's complex
+  comparison/NaN/tie conventions and appropriate complex or integer result;
+  all and any use complex truth. Class methods sum, min, max, all, any,
+  mean, prod delegate to these and need equivalent tests. trace uses
+  diagonal plus reduction and must preserve complex.
+
+Shape, selection, ordering and assembly (_shape.pxi, _assembly.pxi,
+_indexing_kernels.pxi, _search.pxi):
+* reshape, transpose, moveaxis, rollaxis, expand_dims, squeeze, flip, fliplr,
+  roll, broadcast_to, broadcast_arrays, meshgrid, tile, repeat, split,
+  array_split, diagonal, diag, diagflat, atleast_1d, atleast_2d, concatenate,
+  vstack, hstack, column_stack, stack, take: preserve dtype and both
+  components for contiguous, strided, broadcast, empty and overlapping
+  cases; assembly must promote mixed dtypes. broadcast_shapes operates on
+  shape metadata only; verify unchanged.
+* sort, argsort, searchsorted, unique need complex ordering/equality,
+  including NumPy's special NaN ordering, stable/tie behavior and unique's
+  return_inverse/axis behavior within existing signatures. Do not assume
+  lexicographic finite comparison alone handles all NaNs. Index arrays
+  remain integer/Boolean: ix_, unravel_index, ravel_multi_index, bincount
+  must reject complex indices/weights where NumPy does, rather than
+  interpreting raw complex bytes as integers or reals. Test empty inputs
+  and each argument separately. Advanced indexing and assignment share
+  _gather/_scatter and specialized mask/column paths.
+
+Linear algebra and project-specific geometry (_vector.pxi, _assembly.pxi,
+_predicates.pxi, _determinant.pxi, _search.pxi):
+* dot, inner, outer, matmul, nvarray.__matmul__/__rmatmul__ and cross
+  need complex multiplication and accumulation without conjugation; existing
+  dimensions/batched restrictions remain. vecdot must conjugate its first
+  operand. linalg.det, linear_algebra.det and determinant need complex LU,
+  pivot magnitudes, batch/scalar result and nonfinite tests. linalg.norm and
+  linear_algebra.norm need magnitude squared and real output, within their
+  currently supported Euclidean signature.
+* squared_length, squared_distance, distance, normalize, coplanar are
+  project-specific rather than NumPy API compatibility requirements.
+  Decide and document whether to reject complex or define Hermitian
+  length/distance, normalization and complex-coordinate coplanarity.
+  Existing squared_length/squared_distance use dot without conjugation,
+  distance casts to float, and normalize calls norm; do not extend these
+  accidentally with inconsistent definitions.
+
+Random namespace (_creation.pxi, random_sampling.py):
+* random.seed, rand, uniform, randint and their module aliases are accounted
+  for. No complex random distribution is necessary for existing NumPy-like
+  APIs: keep real sampling and integer/Boolean randint, reject complex bounds
+  or dtype safely. Verify new _dtype_code does not bypass randint's guard.
+
+Needed additions and phased implementation
+------------------------------------------
+Required internal capabilities for the recommended full existing-API scope:
+1. A COMPLEX kind, robust complex scalar read/write, conversion/promotion,
+   native allocation/buffer format and complex-aware copying/truth. Add
+   explicit dispatch guards so unsupported paths raise, never fall through.
+   Adapt Python/NumPy scalar inference, typed/empty buffers and Python list
+   conversion. Add complex128 export; Python complex is the scalar type.
+2. Complex kernels/fallbacks for arithmetic, broadcast, out/where, unary
+   complex math, NaN/finite predicates, comparisons, and casting. Create
+   shared helpers for truth, finite/NaN tests, complex ordering and magnitude;
+   distinguish ordering for sorting versus elementwise comparisons where
+   NumPy does. Keep real/integer fast kernels unchanged and guarded.
+3. Complex-aware reductions, statistics, nonzero, assembly and indexing;
+   support reject-only functions explicitly. Then complex dot/inner/outer/
+   matmul/vecdot, determinant, norm, interpolation and ordering. Stage
+   release so functions not yet implemented fail clearly rather than
+   accepting complex with incorrect behavior.
+4. For NumPy-style ndarray parity, add nvarray.real and nvarray.imag
+   properties (including writable shared component views), and nvarray.conj()
+   /conjugate() methods; existing module-level real/imag/conjugate already
+   exist. A component-view storage redesign is needed for full sharing.
+   Also consider np.conj as an alias of conjugate; it is not currently
+   exported. These additions are necessary only if that broader ndarray/API
+   parity is promised, not for minimal dtype storage and arithmetic support.
+
+Optional extras, not implied by adding complex128: angle/phase, isreal,
+isrealobj, real_if_close, complex64 and extended complex dtypes, complex
+random distributions, FFT, additional transcendental APIs, broader NumPy
+dtype/ufunc protocols, and extra linalg operations. Do not present these as
+required to fix the existing functions. If real/imag intentionally return
+copies, document that divergence instead of claiming NumPy parity.
+
+Validation plan and uncertainties
+---------------------------------
+Use tests/test_array.py's existing NumPy differential patterns and project
+venv; cover complex128 mixed with bool/int/float and Python/NumPy scalars;
+scalar and empty inputs, nested/typed-buffer inference, invalid casts, 1-4D,
+contiguous/reversed/strided/broadcast/read-only views, shared ownership and
+component mutation, indexing/masks/overlap, out/where and in-place errors.
+Exercise zero, signed zero, subnormal, large magnitudes, inf, NaN in either
+component, branch cuts, all-NaN and empty reductions, sorting ties, and
+warnings. Compare against supported NumPy versions, not just 2.5.5, noting
+this library's intentional differences in signatures and warning policies.
+Run real/int/bool regressions, buffer lifetime tests, and packaging builds
+across supported platforms; benchmark old paths and new fallback paths.
+
+Precise complex ABI portability, Cython/C++ complex-math behavior and
+NumPy-version edge semantics require prototype/build and targeted testing.
+The inventory flags audit targets; it is not a promise that every named
+function must change, nor does it claim every helper, warning or fast-path
+case has been proven by the small runtime probes.

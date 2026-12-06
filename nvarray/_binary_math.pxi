@@ -927,10 +927,10 @@ cdef object _binary_special(object left, object right, int op):
             if length:
                 memcpy(out_data, a_data, length * sizeof(double))
             return _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
-        if op == 1:
+        if op in (0, 1):
             while length - start >= 8:
-                processed = nvarray_fmin_pair_neon(
-                    a_data + start, b_data + start, out_data + start, length - start)
+                processed = nvarray_fextreme_pair_neon(
+                    a_data + start, b_data + start, out_data + start, length - start, op)
                 if processed < 0:
                     break
                 start += processed
@@ -1171,9 +1171,10 @@ cdef object _logical_binary(object left, object right, int op,
     cdef nvarray a = _as_array(left), b = _as_array(right)
     cdef nvarray result, mask, output
     cdef tuple shape = a._shape if a._shape == b._shape else _broadcast_shape(a._shape, b._shape)
-    cdef Py_ssize_t i, ai, bi, size
+    cdef Py_ssize_t i, ai, bi, size, row, output_offset, output_step
     cdef Py_ssize_t inner_pos = 0
-    cdef _BroadcastRows broadcast_rows
+    cdef _BroadcastRows broadcast_rows, mask_rows
+    cdef unsigned char *output_data
     cdef bint x, y, value, signaling = False
     cdef bint options = out is not None or where is not True
     if (not options and a._shape == b._shape and a._storage.kind == b._storage.kind
@@ -1205,6 +1206,52 @@ cdef object _logical_binary(object left, object right, int op,
                     <unsigned char *>result._storage.data, size, op,
                 )
         return _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
+    if isinstance(where, nvarray) and out is not None:
+        mask = where
+        if isinstance(out, nvarray):
+            output = out
+        elif isinstance(out, tuple) and len(out) == 1 and isinstance(out[0], nvarray):
+            output = out[0]
+        else:
+            output = None
+        if (output is not None and not output._storage.readonly
+                and mask._storage.kind == output._storage.kind == BOOL
+                and _direct_output_layout(output)
+                and _broadcasts_to(a, output) and _broadcasts_to(b, output)
+                and _broadcasts_to(mask, output)
+                and not output._storage.has_buffer and not a._storage.has_buffer
+                and not b._storage.has_buffer and not mask._storage.has_buffer
+                and output._storage is not a._storage and output._storage is not b._storage
+                and output._storage is not mask._storage):
+            size = _shape_size(output._shape)
+            if size == 0:
+                return output
+            _broadcast_rows_init(&broadcast_rows, a, b, output, size)
+            _broadcast_rows_init(&mask_rows, mask, mask, output, size)
+            output_step = output._steps[output._ndim - 1]
+            output_data = <unsigned char *>output._storage.data
+            for row in range(broadcast_rows.rows):
+                output_offset = output._linear_offset(row * broadcast_rows.inner)
+                for i in range(broadcast_rows.inner):
+                    if not _read_int(mask._storage, mask_rows.ai + i * mask_rows.step_a):
+                        continue
+                    ai = broadcast_rows.ai + i * broadcast_rows.step_a
+                    bi = broadcast_rows.bi + i * broadcast_rows.step_b
+                    x = _logical_value(a, ai)
+                    y = _logical_value(b, bi)
+                    if op == 2:
+                        signaling = signaling or _is_signaling_nan(a, ai) or _is_signaling_nan(b, bi)
+                        value = x != y
+                    elif op == 0:
+                        value = x and y
+                    else:
+                        value = x or y
+                    output_data[output_offset + i * output_step] = value
+                _broadcast_rows_next(&broadcast_rows)
+                _broadcast_rows_next(&mask_rows)
+            if signaling and feraiseexcept(FE_INVALID) != 0:
+                raise RuntimeError("could not raise floating-point invalid exception")
+            return output
     result, mask, output = _elementwise_options(shape, BOOL, out, where)
     size = _shape_size(result._shape)
     if not options and _broadcast_logical_native(a, b, result, size, op):

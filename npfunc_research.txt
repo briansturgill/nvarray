@@ -1,0 +1,9 @@
+dot, cross, norm, matrix multiplication, linear solves, trigonometry, and min/max
+
+np.meshgrid
+np.fromfunction
+
+es—np.linalg.solve(A, b) solves a system of linear equations, Ax = b. In CAD, that can help find intersections, fit geometry, or solve geometric constraints.
+
+Related functions include np.linalg.lstsq for best-fit solutions and np.linalg.svd for decompositions and more difficult fitting problems. For a direct solve, solve is generally preferable to explicitly computing inv(A) @ b.
+Array Creation

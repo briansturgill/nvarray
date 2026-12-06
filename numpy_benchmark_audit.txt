@@ -1,0 +1,153 @@
+NumPy-comparable benchmark audit
+================================
+Scope: nvarray public operations, pytest benchmark cases, supplemental
+timeit cases, input representativeness, and a targeted benchmark-coverage
+addition. Audited 2026-12-06. The top-level `full_benchmark.py` runner was
+not invoked, per instruction.
+
+Coverage counts
+---------------
+`nvarray.__all__` contains 186 callable exports (including the nvarray
+constructor and bool/float64/int64/intp scalar constructors). Across
+tests/test_benchmark.py, tests/test_full_benchmark.py, and
+should_benchmark.py, every one has at least one benchmark case by its
+exported spelling. This is name-level coverage, not exhaustive coverage of
+arguments, shapes, layouts, or operator dispatch. Non-callable constants
+such as `inf`, `nan`, `newaxis`, and `pi` are excluded from that count.
+
+The supplemental `should_benchmark.NAMES` tuple has 127 distinct case labels.
+Labels include variant cases (for example `fmin.different`, `interp.periodic`,
+`frombuffer.offset`, and method conversion variants), so 127 is not a count
+of unique functions. It runs both NumPy and nvarray at sizes 3 and 1,024,
+except `random.seed`, which has one size: 253 backend-paired input/operation
+cases, or 506 timed backend results.
+
+The pytest benchmark files currently collect 496 cases in test_benchmark.py
+and 456 in test_full_benchmark.py. Of the latter, 403 are full-operation
+cases, 32 are in-place operator cases, and 21 check that selected inputs
+produce nontrivial results. test_array.py contains correctness tests, not
+performance measurements, and is not included in these counts. Pytest
+configuration disables benchmark timing by default; use `--benchmark-enable`.
+
+The full-operation case table explicitly names 21 unary functions, 29 binary
+functions, 28 other APIs, 10 array methods, 5 operator spellings, and the
+determinant/coplanarity cases. Other function/method/operator cases are in
+the second pytest file and in should_benchmark.py. Alias spellings are counted
+separately where present (for example `abs`/`absolute`, `pow`/`power`, and
+`mod`/`remainder`); they are not extra canonical operations. The exact
+`operator.*` spellings and in-place/reverse dispatch cases are likewise
+reported separately from module function names. test_benchmark.py has 18
+standard unary/binary operator entries and 8 reflected-operand entries;
+test_full_benchmark.py adds 5 explicit operator spellings (floor division,
+xor, shifts, and divmod). Across both files there are 12 distinct in-place
+operator tokens, with dtype/operand variants. These counts describe syntax
+cases, not additional exported function names. The 15 public callable
+nvarray array methods all have at least one benchmark path across the pytest
+and supplemental suites.
+
+Validity and coverage limits
+----------------------------
+Most comparisons use direct NumPy equivalents and verify results. The
+pytest full-operation cases mostly use 3- and 1,024-element float64 vectors;
+special cases include int64 bitwise operations, Boolean operations, 3D and
+batched cross products, and 3x3/32x32 determinant inputs. test_benchmark.py
+also covers 2D/3D vector operations, 10,000-element operator/method cases,
+and 300,000-element contiguous and strided addition. Explicit contiguous vs
+strided coverage is still narrow: the scalar-layout cases exercise selected
+float64/int64/Boolean operations, addition tests contiguous and
+every-other-element views, and sum now covers both layouts for all three
+supported dtypes. The broad function matrix does not systematically
+cross each operation with layout, dtype, rank, axis, or output/overlap mode.
+
+Reference exceptions are deliberate: 2D cross uses a scalar formula;
+distance, squared-distance, squared-length, and normalization use equivalent
+NumPy expressions where no direct equivalent is used; coplanarity compares
+to lin_math rather than NumPy; nvarray construction is compared with NumPy
+allocation; empty results are checked by shape/dtype rather than contents;
+random results are not compared because streams differ.
+
+The supplemental predicate fixtures now include negative and positive finite
+values, signed zero, NaN, and both infinities. Each predicate has true and
+false results at both configured sizes. isclose compares distinct arrays with
+both near and clearly different elements; allclose, array_equal, and
+array_equiv compare distinct arrays rather than self-comparisons. The exact
+array equality checks return false, while elementwise isclose has both
+outcomes.
+
+Remaining input gaps: the supplemental nansum/nanmin/nanmax timing cases still
+use finite-only values, although the added pytest benchmark now exercises
+actual NaNs. Conjugate uses real values; several shape cases still use 1D
+inputs or no-op axis movement; random generation has timing coverage, not
+cross-library value equivalence. The broad function matrix also does not
+systematically cross each operation with layout, dtype, rank, axis, or
+output/overlap mode. These are coverage-dimension gaps, not missing public
+operation names.
+
+The float64, int64, intp and bool aliases are benchmarked as scalar
+constructors; those cases do not measure array creation for each dtype. The
+project does not support float32,
+structured or complex dtypes, dimensions above four, scalar Boolean
+indexing, batched `@`, NumPy dtype objects, ufunc dispatch, or configurable
+NumPy `seterr`; these unsupported APIs/features are not benchmark gaps.
+
+Added coverage and validation
+-----------------------------
+Added `test_nan_reduction_benchmark` to tests/test_benchmark.py. It benchmarks
+nansum, nanmin, and nanmax on mixed finite/NaN data at sizes 3 and 1,024 for
+both NumPy and nvarray, and checks each result against NumPy. This closes the
+most important input gap in the existing NaN-reduction timeit cases without
+duplicating their benchmark labels in the full-report chart.
+
+Added `test_sum_layout_benchmark` to the same file: both backends, three
+supported dtypes, two sizes and contiguous versus every-other-element
+views. All results are checked against NumPy.
+
+Executed with the project interpreter:
+
+  ./bin/python -m pytest tests/test_benchmark.py --benchmark-enable \
+    --benchmark-min-rounds=1 --benchmark-max-time=0.001 \
+    -k test_nan_reduction_benchmark -q
+  Result: 12 passed.
+
+  ./bin/python -m pytest tests/test_benchmark.py --benchmark-enable \
+    --benchmark-min-rounds=1 --benchmark-max-time=0.001 \
+    -k test_array_add -q
+  Result: 4 passed (NumPy/nvarray, contiguous/strided).
+
+  ./bin/python -m pytest tests/test_benchmark.py --benchmark-enable \
+    --benchmark-min-rounds=1 --benchmark-max-time=0.001 \
+    -k test_sum_layout_benchmark -q
+  Result: 24 passed.
+
+  ./bin/python - <<'PY'
+  import should_benchmark as benchmarks
+  results = benchmarks.benchmark()
+  print(f'Validated and timed {len(results)} supplemental NumPy/nvarray results.')
+  print('Empty-like and random cases have no cross-backend value check.')
+  PY
+  Result: 506 backend timings across 253 paired cases. NumPy/nvarray results
+  were compared in 244 cases; the two empty_like cases and seven random cases
+  do not compare values. This runs the supplemental suite, not the full report.
+
+The short timing limit is a smoke-test setting, not a basis for performance
+claims. Both benchmark files together collect 952 cases. Existing tests can
+be run selectively with the same commands; remove `-k ...` to run a file's
+benchmark cases. The top-level
+`./bin/python full_benchmark.py` runner generates CURRENT_BENCHMARK.md and
+was not run. The existing chart reports 1,040 measurements/519 comparisons
+from an earlier run; those timings were not reproduced or validated here.
+
+For the supplemental fixtures changed in this follow-up, a focused project-
+interpreter check compared NumPy and nvarray results for all six predicates
+and four comparisons at sizes 3 and 1,024, then timed both backends (20
+calls × 2 repeats per case). All 20 operation/size pairs matched; the
+assertions also confirmed mixed predicate/isclose results and false scalar/
+array equality results. `NAMES` and emitted benchmark labels were left
+unchanged, preserving the existing full-report workflow. The 20 corresponding
+fixture-invariant pytest cases also passed.
+
+During exploration, a `-k` expression containing `full` matched the common
+`test_full_operation_benchmark` name and ran its 479 cases; another expression
+containing `var` matched the `nvarray` backend labels and ran 340 cases.
+Both returned success, but neither result is used as the targeted validation
+above. The full report-generation script was not invoked.

@@ -1,0 +1,50 @@
+nvarray benchmark coverage audit
+===============================
+
+Scope: runtime nvarray.__all__, public nvarray.nvarray methods and attributes, linalg/random members, and implemented array protocols plus selected inherited protocols. The CSV has one row per item, including noncallable exports. Exported Python modules are not recursively inventoried; they are not nvarray operations. Cython-generated pickle hooks are listed, not treated as independent array algorithms.
+
+Inventory verification: 199 __all__ entries; 186 callable exports; 199 distinct names; all callable exports mapped to an actual dispatch branch in tests/test_full_benchmark.py or should_benchmark.py. 301 total matrix rows. Public methods and implemented special methods were enumerated from the runtime type. Mapping checked against _cases/_arguments, benchmark bodies, NAMES/_case and benchmark(), not quoted-name matching.
+
+Status means: absent = no timed invocation found; present but weak = real timed path but narrow fixtures, semantics, reference, or layout; appropriate representative = selected nonuniform 2D/strided/dtype coverage, not exhaustive. Noncallable = inventory only. A case path names source function and parameter values; should_benchmark is standalone timeit, not a pytest benchmark. Its result checks run before timing except empty/random; it is called by the report workflow but is not run by pytest solely because its names occur in NAMES.
+
+array attribute: absent: 1
+array attribute: present but weak: 6
+array method: present but weak: 15
+array special: absent: 13
+array special: appropriate representative: 3
+array special: not callable: 1
+array special: present but weak: 57
+export: not callable: 13
+module callable: appropriate representative: 30
+module callable: present but weak: 156
+submodule callable: appropriate representative: 1
+submodule callable: present but weak: 5
+
+High-priority remaining gaps
+----------------------------
+* Reversed arithmetic variants (__rfloordiv__, __rdivmod__, __rlshift__, __rrshift__, __rxor__, __rmatmul__) now have direct-method timings for 2D int64 contiguous and reversed views. They still need broader dtype and operand coverage. Array-array in-place bitwise/division and noncontiguous mutation need more coverage. Some unsupported error paths (__int__, __float__, __delitem__) and buffer export/release are untimed.
+* Mixed-axis integer advanced indexing and broadcasting with nontrivial dimensions remain sparse. Cases time 2D bool-mask retrieval, first-axis integer gathering, take(axis=1), where, axis sum, module and operator add/comparison, plus bool-mask, paired-integer and negative-slice assignment on nonuniform float64/int64/bool arrays. A newer reduction suite exercises 2D axes 0/1 and both keepdims settings for nine reducers, with float64/int64/bool and contiguous/reversed inputs. The timed where/add/comparison functions include creating the reversed RHS view. Assignment cases time assignment only after copying the destination in setup. These cases do not establish coverage of every shape, dimensionality, axis or broadcasting combination.
+* Most named module operations and methods still have narrow coverage. A new suite times 18 binary operations with mixed int/float inputs, a broadcast RHS, explicit out and a nontrivial where mask; it checks preserved masked values and unused slots in strided output. Fifteen transcendental operations now have finite real-domain float64 tests on nonuniform 2D contiguous and reversed inputs, but nonfinite inputs and other dtypes remain weak. Out/axis/keepdims, empty arrays, and layouts remain sparse elsewhere.
+* CadQuery-inspired cases exercise variable per-knot repeat counts, unique values with inverse indices, unequal-shape concatenation on both 2D axes, and axis-1 norms of 3D vector batches; float64/int64 and reversed inputs are included, and concatenation also covers bool. CadQuery's unique(return_counts=True) and linspace(endpoint=...) are not implemented, so those usages are not benchmarked. Many shape operations measure no-ops; sorts use descending-only data; several binary supplemental cases use identical operands. NaN reducers have dedicated tests but other NaN-sensitive operations remain weak.
+* Constructors, scalar aliases, representations, iterator setup and memory views measure different semantics/costs from ndarray in places. Empty output checks shape/dtype, random timings have no cross-backend output equivalence check, coplanar uses lin_math, tolstoftuples uses struct.iter_unpack. These are not strict identical-implementation comparisons. Benchmark setup, conversions, and correctness assertions generally occur outside timed regions; read the cited source for exact boundaries.
+* The explicit __all__ contains seven imported Python modules and constants; none are recursively audited. linalg/random are noncallable namespace objects, their six public callable members are listed separately. Properties such as shape and T are inventoried individually; their setters and all inherited object machinery are not asserted exhaustively.
+
+Validation: focused new test_multidimensional_selection_layout_benchmark run with ./bin/python -m pytest --benchmark-enable; 324 passed (all backend, size, dtype, layout and operation combinations). The reflected and assignment benchmark selection added 84 passing timed cases. The CadQuery-inspired knot, concatenation and norm selection added 96 passing timed cases. The axis-reduction, masked-broadcast and transcendental selections added 1,416 passing timed cases. An additional targeted benchmark-enabled selection passed 261 tests, and 22 supplemental timeit cases passed NumPy checks on both backends. Full benchmark report workflow was not run or modified.
+
+Report integration update
+-------------------------
+The counts and limitations above describe the original audit. The full report
+now includes the 1,920 previously excluded measurements for the existing
+multidimensional selection, assignment, reflected-operator, axis-reduction,
+masked-output, transcendental, and CadQuery-inspired cases. These form 960
+additional paired comparisons. Their 20 single-call timing rounds can be noisy,
+especially for short operations. Other omitted paths and combinations remain
+uncovered by the report.
+
+Supplemental NaN reducers now use mixed finite/NaN values; transpose, moveaxis,
+rollaxis and squeeze use nontrivial multidimensional inputs; sort and argsort
+use non-monotonic input with repeated values in the larger case; and selected
+binary operations use distinct operands. Coplanarity now compares against a
+NumPy expression using the same 1e-12 tolerance as nvarray. Consult
+CURRENT_BENCHMARK.md for the latest run rather than the historical report
+observations above.

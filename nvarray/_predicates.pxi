@@ -170,6 +170,17 @@ def array_equiv(left, right):
     return all(equal(left, right))
 
 
+cdef inline bint _close_double(double x, double y, double rel, double absolute,
+                               bint equal_nan) noexcept:
+    if x == y:
+        return True
+    if c_isnan(x) or c_isnan(y):
+        return equal_nan and c_isnan(x) and c_isnan(y)
+    if c_isinf(x) or c_isinf(y):
+        return False
+    return c_fabs(x - y) <= absolute + rel * c_fabs(y)
+
+
 def isclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=False):
     """Compare elements within scalar relative and absolute tolerances."""
     cdef nvarray a = _as_array(left), b = _as_array(right)
@@ -177,6 +188,9 @@ def isclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=False):
     cdef nvarray result = _new_array(dimensions, BOOL, False)
     cdef Py_ssize_t i, length = _shape_size(dimensions)
     cdef double x, y, rel = rtol, absolute = atol
+    cdef double *ap
+    cdef double *bp
+    cdef unsigned char *target
     cdef fexcept_t saved
     cdef int mask = FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW
     if (a is b and a._storage.kind == FLOAT and _is_contiguous(a)
@@ -186,17 +200,25 @@ def isclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=False):
         memset(result._storage.data, 1, length)
         return _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
     _begin_float_errors(&saved)
-    for i in range(length):
-        x = _read_double(a._storage, _broadcast_offset(a, dimensions, i))
-        y = _read_double(b._storage, _broadcast_offset(b, dimensions, i))
-        if x == y:
-            _write_int(result._storage, i, 1)
-        elif c_isnan(x) or c_isnan(y):
-            _write_int(result._storage, i, equal_nan and c_isnan(x) and c_isnan(y))
-        elif c_isinf(x) or c_isinf(y):
-            _write_int(result._storage, i, 0)
-        else:
-            _write_int(result._storage, i, c_fabs(x - y) <= absolute + rel * c_fabs(y))
+    if (a._storage.kind == b._storage.kind == FLOAT and a._shape == b._shape
+            and _is_contiguous(a) and _is_contiguous(b) and type(equal_nan) is bool):
+        ap = <double *>a._storage.data + a._offset
+        bp = <double *>b._storage.data + b._offset
+        target = <unsigned char *>result._storage.data
+        for i in range(length):
+            target[i] = _close_double(ap[i], bp[i], rel, absolute, equal_nan)
+    else:
+        for i in range(length):
+            x = _read_double(a._storage, _broadcast_offset(a, dimensions, i))
+            y = _read_double(b._storage, _broadcast_offset(b, dimensions, i))
+            if x == y:
+                _write_int(result._storage, i, 1)
+            elif c_isnan(x) or c_isnan(y):
+                _write_int(result._storage, i, equal_nan and c_isnan(x) and c_isnan(y))
+            elif c_isinf(x) or c_isinf(y):
+                _write_int(result._storage, i, 0)
+            else:
+                _write_int(result._storage, i, c_fabs(x - y) <= absolute + rel * c_fabs(y))
     if fesetexceptflag(&saved, mask) != 0:
         raise RuntimeError("could not restore floating-point exception state")
     return _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
@@ -204,6 +226,31 @@ def isclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=False):
 
 def allclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=False):
     """Test whether all elements are close using scalar tolerances."""
+    cdef nvarray a, b
+    cdef Py_ssize_t i, length
+    cdef double rel, absolute
+    cdef double *ap
+    cdef double *bp
+    cdef bint result = True
+    cdef fexcept_t saved
+    cdef int mask = FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW
+    if (type(left) is nvarray and type(right) is nvarray
+            and left is not right and type(equal_nan) is bool
+            and type(rtol) in (float, int, bool) and type(atol) in (float, int, bool)):
+        a, b = left, right
+        if (a._storage.kind == b._storage.kind == FLOAT and a._shape == b._shape
+                and _is_contiguous(a) and _is_contiguous(b)):
+            rel, absolute = rtol, atol
+            length = _shape_size(a._shape)
+            ap = <double *>a._storage.data + a._offset
+            bp = <double *>b._storage.data + b._offset
+            _begin_float_errors(&saved)
+            for i in range(length):
+                if not _close_double(ap[i], bp[i], rel, absolute, equal_nan):
+                    result = False
+            if fesetexceptflag(&saved, mask) != 0:
+                raise RuntimeError("could not restore floating-point exception state")
+            return bool(result)
     return all(isclose(left, right, rtol=rtol, atol=atol, equal_nan=equal_nan))
 
 

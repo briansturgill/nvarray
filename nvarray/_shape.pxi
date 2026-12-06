@@ -219,6 +219,15 @@ def rollaxis(value, axis, start=0):
     if (a._ndim == 1 and type(axis) is int and axis in (0, -1)
             and type(start) is int and start in (-1, 0, 1)):
         return _view(a._storage, a._shape, a._strides, a._offset)
+    if (a._ndim == 2 and type(axis) is int and type(start) is int
+            and -2 <= axis < 2 and -2 <= start <= 2):
+        ax = axis + 2 if axis < 0 else axis
+        beginning = start + 2 if start < 0 else start
+        if ax < beginning:
+            beginning -= 1
+        if ax == beginning:
+            return _view(a._storage, a._shape, a._strides, a._offset)
+        return a.T
     ax = _axes_tuple(axis, a._ndim)[0]
     beginning = operator.index(start)
     if beginning < 0:
@@ -251,12 +260,22 @@ def squeeze(value, axis=None):
     cdef nvarray a = _as_array(value)
     cdef tuple axes
     cdef tuple shape, strides
+    cdef list shape_values, stride_values
+    cdef Py_ssize_t i
     if axis is None:
         if a._ndim == 1:
             if a._dims[0] == 1:
                 return a._get(a._offset)
             return _view(a._storage, a._shape, a._strides, a._offset)
-        axes = tuple(i for i in range(a._ndim) if a._dims[i] == 1)
+        shape_values = []
+        stride_values = []
+        for i in range(a._ndim):
+            if a._dims[i] != 1:
+                shape_values.append(a._dims[i])
+                stride_values.append(a._steps[i])
+        if not shape_values:
+            return a._get(a._offset)
+        return _view(a._storage, tuple(shape_values), tuple(stride_values), a._offset)
     else:
         axes = _axes_tuple(axis, a._ndim)
         if builtins.any(a._dims[i] != 1 for i in axes):
@@ -604,6 +623,7 @@ def repeat(value, repeats, axis=None):
     cdef nvarray result
     cdef Py_ssize_t ax, i, j, count, total = 0, end, length, offset
     cdef list counts, dimensions, key, source_key
+    cdef object count_value
     cdef double *float_source
     cdef double *float_target
     cdef double float_value
@@ -666,7 +686,10 @@ def repeat(value, repeats, axis=None):
         counts *= a._dims[ax]
     if len(counts) != a._dims[ax]:
         raise ValueError("repeats do not match the axis length")
-    counts = [operator.index(count) for count in counts]
+    for count_value in counts:
+        if type(count_value) is not int:
+            counts = [operator.index(count) for count in counts]
+            break
     for count in counts:
         if count < 0:
             raise ValueError("repeats may not be negative")
@@ -677,6 +700,39 @@ def repeat(value, repeats, axis=None):
     dimensions[ax] = total
     result = _new_array(tuple(dimensions), a._storage.kind, False)
     end = 0
+    if a._ndim == 1:
+        offset = a._offset
+        if a._storage.kind == FLOAT:
+            float_source = <double *>a._storage.data
+            float_target = <double *>result._storage.data
+            for i in range(len(counts)):
+                count = counts[i]
+                if count:
+                    float_value = float_source[offset + i * a._steps[0]]
+                    for j in range(count):
+                        float_target[end + j] = float_value
+                end += count
+        elif a._storage.kind == INT:
+            int_source = <int64_t *>a._storage.data
+            int_target = <int64_t *>result._storage.data
+            for i in range(len(counts)):
+                count = counts[i]
+                if count:
+                    int_value = int_source[offset + i * a._steps[0]]
+                    for j in range(count):
+                        int_target[end + j] = int_value
+                end += count
+        else:
+            bool_source = <unsigned char *>a._storage.data
+            bool_target = <unsigned char *>result._storage.data
+            for i in range(len(counts)):
+                count = counts[i]
+                if count:
+                    bool_value = bool_source[offset + i * a._steps[0]] != 0
+                    for j in range(count):
+                        bool_target[end + j] = bool_value
+                end += count
+        return result
     for i in range(len(counts)):
         count = counts[i]
         if count:

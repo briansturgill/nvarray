@@ -46,6 +46,89 @@ VECTOR_OPERATIONS = {
 }
 
 
+def _layout_benchmark_key(fullname, params):
+    test = fullname.split("::")[-1].split("[")[0]
+    dtypes = {
+        "UNSERIALIZABLE[<class 'float'>]": "float64",
+        "UNSERIALIZABLE[<class 'int'>]": "int64",
+        "UNSERIALIZABLE[<class 'bool'>]": "bool",
+    }
+
+    def dtype(value):
+        if value not in dtypes:
+            raise ValueError(f"Unexpected benchmark dtype: {value}")
+        return dtypes[value]
+
+    def shape(value):
+        return " × ".join(f"{dimension:,}" for dimension in value)
+
+    def layout(reversed_view):
+        return "reversed" if reversed_view else "contiguous"
+
+    if test == "test_multidimensional_selection_layout_benchmark":
+        names = {
+            "axis_sum": "2D axis 1 sum",
+            "take": "2D axis 1 take",
+            "mask": "2D Boolean mask selection",
+            "gather": "2D first-axis integer gather",
+            "where": "2D where with reversed rows",
+            "add": "2D operator addition with reversed rows",
+            "compare": "2D operator less-than with reversed rows",
+            "module_add": "2D function addition with reversed rows",
+            "module_less": "2D function less-than with reversed rows",
+        }
+        name = names[params["name"]]
+        inputs = f'{shape(params["shape"])} source, {dtype(params["dtype"])}, {params["layout"]}'
+    elif test == "test_multidimensional_assignment_benchmark":
+        names = {
+            "mask": "2D Boolean mask assignment",
+            "paired_indices": "2D paired-integer assignment",
+            "negative_slice": "2D negative-stride slice assignment",
+        }
+        name = names[params["name"]]
+        inputs = f'8 × 12, {dtype(params["dtype"])}, {layout(params["reversed_view"])}'
+    elif test == "test_reflected_integer_layout_benchmark":
+        names = {
+            "__rfloordiv__": "2D reflected floor division",
+            "__rdivmod__": "2D reflected divmod",
+            "__rlshift__": "2D reflected left shift",
+            "__rrshift__": "2D reflected right shift",
+            "__rxor__": "2D reflected XOR",
+            "__rmatmul__": "2D reflected matrix multiplication",
+        }
+        name = names[params["method"]]
+        left = f'3 × {params["shape"][0]} left operand' if params["method"] == "__rmatmul__" else "scalar 17"
+        inputs = f'{shape(params["shape"])} int64, {layout(params["reversed_view"])}, {left}'
+    elif test == "test_axis_reduction_layout_benchmark":
+        name = f'2D {params["name"]} reduction'
+        inputs = (f'{shape(params["shape"])}, {dtype(params["dtype"])}, '
+                  f'{layout(params["reversed_view"])}, axis {params["axis"]}, '
+                  f'keepdims={params["keepdims"]}')
+    elif test == "test_masked_broadcast_output_benchmark":
+        name = f'2D {params["name"]} with masked broadcast output'
+        left, right = (dtype(value) for value in params["dtypes"])
+        layout_name = "reversed inputs, strided output" if params["strided"] else "contiguous"
+        inputs = f'{params["rows"]} × 3, {left}/{right}, {layout_name}'
+    elif test == "test_transcendental_domain_layout_benchmark":
+        name = f'2D {params["name"]} finite-domain'
+        inputs = f'{shape(params["shape"])}, float64, {layout(params["reversed_view"])}'
+    elif test == "test_knot_operation_benchmark":
+        name = "variable-count repeat" if params["name"] == "repeat" else "unique with inverse indices"
+        inputs = f'{params["size"]:,} elements, {dtype(params["dtype"])}, {layout(params["reversed_view"])}'
+    elif test == "test_concatenate_unequal_shapes_benchmark":
+        name = "concatenate unequal 2D shapes"
+        rows, axis = params["rows"], params["axis"]
+        other = (rows // 2, 3) if axis == 0 else (rows, 2)
+        inputs = (f'{rows} × 3 and {shape(other)}, {dtype(params["dtype"])}, '
+                  f'{layout(params["reversed_view"])}, axis {axis}')
+    elif test == "test_vector_batch_norm_benchmark":
+        name = "3D vector batch norm along axis 1"
+        inputs = f'{params["rows"]} × 3, {dtype(params["dtype"])}, {layout(params["reversed_view"])}'
+    else:
+        raise ValueError(f"Unexpected benchmark: {fullname}")
+    return name, inputs, "layout"
+
+
 def chart(data):
     groups = defaultdict(dict)
     for benchmark in data["benchmarks"]:
@@ -85,6 +168,14 @@ def chart(data):
                 inputs = "1 × 3" if size == 3 else "32 × 32"
             elif name == "coplanar":
                 inputs = "4 points" if size == 3 else "1,024 points"
+            elif name in ("transpose", "moveaxis", "rollaxis"):
+                inputs = "1 × 3" if size == 3 else "16 × 64"
+            elif name == "squeeze":
+                inputs = "1 × 3" if size == 3 else "1 × 16 × 64"
+            elif name in ("nansum", "nanmin", "nanmax"):
+                inputs = f"{size:,} elements, finite/NaN"
+            elif name in ("sort", "argsort"):
+                inputs = f"{size:,} elements, non-monotonic" + (", repeated" if size != 3 else "")
             elif name == "cross" and size != 3:
                 inputs = "1,024 × 3"
             else:
@@ -94,6 +185,8 @@ def chart(data):
             name, size = params["name"], params["size"]
             label = name.removeprefix("inplace.").replace("_", " ")
             key = (f"in-place {label}", f"{size:,} elements", "full")
+        elif benchmark["fullname"].startswith("tests/test_benchmark.py::test_"):
+            key = _layout_benchmark_key(benchmark["fullname"], params)
         else:
             raise ValueError(f'Unexpected benchmark: {benchmark["fullname"]}')
         if backend in groups[key]:
@@ -117,6 +210,14 @@ def chart(data):
             inputs = ("2 × 2", "32 × 32")
         elif name == "coplanar":
             inputs = ("4 points", "1,024 points")
+        elif name in ("transpose", "moveaxis", "rollaxis"):
+            inputs = ("1 × 3", "16 × 64")
+        elif name == "squeeze":
+            inputs = ("1 × 3", "1 × 16 × 64")
+        elif name in ("nansum", "nanmin", "nanmax"):
+            inputs = ("3 elements, finite/NaN", "1,024 elements, finite/NaN")
+        elif name in ("sort", "argsort"):
+            inputs = ("3 elements, non-monotonic", "1,024 elements, non-monotonic, repeated")
         elif name == "cross":
             inputs = ("3 elements", "1,024 × 3")
         elif name in ("float64", "int64", "intp", "bool"):
@@ -137,10 +238,7 @@ def chart(data):
 
     rows = []
     for (name, inputs, category), times in groups.items():
-        expected = (
-            {"numpy", "nvarray"} if category == "vector" or name != "coplanar"
-            else {"nvarray"}
-        )
+        expected = {"numpy", "nvarray"}
         if set(times) != expected:
             raise ValueError(f"Incomplete comparison for {name} ({inputs}): {set(times)}")
         q = times["nvarray"]
@@ -209,12 +307,18 @@ def chart(data):
         "(or the listed matrix or point dimensions). The 2D NumPy cross product",
         "uses its scalar formula. NumPy distance, squared distance, squared length,",
         "and normalization use equivalent expressions, not built-in functions.",
-        "Should-list additions use medians of five 200-call timeit batches;",
+        "Supplemental cases use medians of five 200-call timeit batches;",
+        "shape cases reorder or remove axes; sorts use non-monotonic input.",
+        "2D layout, reduction, masked-output, reflected-operator, assignment,",
+        "and CAD-style cases use 20 single-call benchmark rounds. Assignment",
+        "destination copies are prepared outside timing; some operations include",
+        "view creation. Short operations can be sensitive to timer resolution.",
         "`fromiter` includes iterator creation. Random streams differ between libraries.",
         "`tolistoftuples` compares with `struct.iter_unpack` directly on NumPy's",
         "contiguous buffer, using three float64 or int64 values per row.",
         "`nvarray` construction is compared with NumPy `zeros`. The tested `empty` arrays",
-        "are uninitialized in both libraries. Coplanarity has no NumPy comparison.",
+        "are uninitialized in both libraries. The NumPy coplanarity expression",
+        "and nvarray use an absolute tolerance of `1e-12`.",
         "Tests use ordinary nonzero inputs; edge-case behavior can differ. Timings",
         "include benchmark invocation overhead and vary between runs.",
         "",
@@ -232,7 +336,14 @@ def main():
             [
                 sys.executable, "-m", "pytest", "tests/test_benchmark.py",
                 "tests/test_full_benchmark.py",
-                "-k", "(test_linear_math_comparison or test_linear_math_tuple_comparison or test_full_operation_benchmark or test_inplace_new_operator_benchmark) and not lin_math",
+                "-k", "(test_linear_math_comparison or test_linear_math_tuple_comparison or "
+                "test_full_operation_benchmark or test_inplace_new_operator_benchmark or "
+                "test_multidimensional_selection_layout_benchmark or "
+                "test_multidimensional_assignment_benchmark or test_reflected_integer_layout_benchmark or "
+                "test_axis_reduction_layout_benchmark or test_masked_broadcast_output_benchmark or "
+                "test_transcendental_domain_layout_benchmark or test_knot_operation_benchmark or "
+                "test_concatenate_unequal_shapes_benchmark or test_vector_batch_norm_benchmark) "
+                "and not lin_math and not coplanar",
                 "--benchmark-enable", "--benchmark-only", "--benchmark-quiet", "--benchmark-min-time=0.001",
                 "--benchmark-max-time=0.02", f"--benchmark-json={result}", "-q",
             ],

@@ -417,6 +417,14 @@ cdef class nvarray:
                     return
                 if (self._storage is not other._storage
                         and not self._storage.has_buffer and not other._storage.has_buffer):
+                    if self._ndim == 2:
+                        for x in range(self._dims[0]):
+                            src = other._offset + x * other._steps[0]
+                            dst = self._offset + x * self._steps[0]
+                            for y in range(self._dims[1]):
+                                memcpy(<char *>self._storage.data + (dst + y * self._steps[1]) * width,
+                                       <char *>other._storage.data + (src + y * other._steps[1]) * width, width)
+                        return
                     for i in range(size):
                         memcpy(<char *>self._storage.data + self._linear_offset(i) * width,
                                <char *>other._storage.data + other._linear_offset(i) * width, width)
@@ -479,6 +487,7 @@ cdef class nvarray:
         cdef int kind = _dtype_code(dtype)
         cdef nvarray result
         cdef Py_ssize_t i, offset, row, inner, rows, step
+        cdef bint exactly_representable
         cdef Py_ssize_t size = self._dims[0] if self._ndim == 1 else _shape_size(self._shape)
         cdef double *source
         cdef int64_t *target
@@ -551,6 +560,28 @@ cdef class nvarray:
                     for i in range(inner):
                         target[i] = ((<unsigned char *>self._storage.data)[offset + i * step] != 0)
             return result
+        if size and self._storage.kind == INT and kind == FLOAT:
+            source = <double *>result._storage.data
+            target = <int64_t *>self._storage.data
+            inner = self._dims[self._ndim - 1]
+            rows = size // inner
+            step = self._steps[self._ndim - 1]
+            exactly_representable = True
+            for row in range(rows):
+                offset = self._linear_offset(row * inner)
+                for i in range(inner):
+                    if (target[offset + i * step] < -<int64_t>9007199254740992
+                            or target[offset + i * step] > <int64_t>9007199254740992):
+                        exactly_representable = False
+                        break
+                if not exactly_representable:
+                    break
+            if exactly_representable:
+                for row in range(rows):
+                    offset = self._linear_offset(row * inner)
+                    for i in range(inner):
+                        source[row * inner + i] = <double>target[offset + i * step]
+                return result
         for i in range(size):
             result._set(i, self._get(self._linear_offset(i)))
         return result

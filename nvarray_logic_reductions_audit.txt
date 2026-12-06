@@ -1,0 +1,1935 @@
+NVARRAY LOGIC / REDUCTIONS / LINEAR ALGEBRA NUMPY COMPATIBILITY AUDIT
+Runtime: nvarray 0.5.0; NumPy 2.5.5; project ./bin/python.
+Scope: exported callables in three category __all__, top-level reexports, and linalg methods. No blanket claim of complete input-space verification; unprobed combinations remain unverified.
+Runtime inventory: logic 31, reductions 17, linear_algebra 14; linalg methods det/norm. Top-level det and norm are not exported; determinant is.
+Gap summary: all 17 reductions accept at most one axis; NumPy accepts tuples for 14 (not argmin, argmax, or cumsum). NumPy out is unavailable on 16 reductions (count_nonzero has no out in either); dtype is unavailable on seven NumPy reduction/cumulative APIs that offer it (sum, prod, nansum, mean, var, std, cumsum). All six numeric predicates omit NumPy out; ufunc options and methods are incomplete. Matrix batches are unsupported by matmul but supported by det. Norm has no ord or matrix-axis pair. Five geometry names lack a NumPy callable counterpart. See per-name rows for qualifications, signature order traps, version-dependent behavior, and source/probe evidence.
+Common constraints: Supported nvarray numeric arrays are bool, int64 and float64, rank 1–4; Python numeric scalars are represented separately, not general rank-0 arrays. Complex, unsigned/wider/narrower dtype preservation, object, structured and string arrays are not generally supported; scalar results are Python scalars. NumPy accepts a broader dtype/rank universe; warning policy and floating rounding can differ.
+Inputs in case descriptions are Python values, not converted NumPy arrays; exceptions and warnings are recorded individually. NumPy where=False results without out are omitted because masked positions are uninitialized. Other ndarray dtype/shape and scalar types are shown.
+Test evidence (source inspected; only the selected run below was executed): tests/test_array.py:1452-1480 logical/where; 1929-1941 reductions/norm; 2054-2285 geometry/det; 2939-3044 logical nonfinite; 3267-3351 bitwise/overlap; 3453-3650 cross/dot; 3715-3727 cumsum; 3779-3839 var/std/count/arg/inner/outer/vecdot; 3900-3908 isclose.
+Targeted existing test run: PYTHONDONTWRITEBYTECODE=1 ./bin/python -m pytest -q -p no:cacheprovider tests/test_array.py -k 'test_added_logical_functions_match_numpy or test_added_ufunc_out_where_matches_numpy or test_reductions_and_norm or test_std_and_var_match_numpy_for_nonuniform_strided_views or test_count_nonzero_and_any_match_numpy_on_strided_axes or test_arg_extrema_return_numpy_indices_for_nonuniform_views or test_inner_outer_and_vecdot_nonuniform_views or test_isclose_broadcasts_special_values or test_coplanar_matches_lin_math_and_strided_buffers or test_determinant_batched_strided_and_empty_matrices or test_bitwise_array_mask_and_overlapping_output': 23 passed, 1676 deselected.
+Source comparisons include generated Cython implementations and dispatch; direct probes are empirical examples, not proof for all combinations, platforms, strides, overflow, signaling NaNs, dtype casting, or memory aliasing.
+Path counting: category exports 62, top-level reexports 60, nvarray.linalg methods 2, nvarray.linear_algebra.linalg methods 2. Bound methods are compared by equality; ordinary reexports by identity. The 62 category entries include bitwise_invert/bitwise_not aliases and det/norm bound aliases.
+
+[nvarray.logic.isscalar] nvarray(value); NumPy (element)
+Source: nvarray/_conversion.pxi:381-425
+Audit: Uses numbers.Number, str, bytes, or shape==() without __len__; NumPy treats memoryview as scalar whereas nvarray does not; no dtype/rank restriction for this predicate. Parameter value vs NumPy element.
+ nvarray.logic.isscalar:base: args=([1, 0, -2],); kwargs={}
+   nvarray: bool(False)
+   NumPy:   bool(False)
+ nvarray.logic.isscalar:complex: args=([(1+2j)],); kwargs={}
+   nvarray: bool(False)
+   NumPy:   bool(False)
+ nvarray.logic.isscalar:string: args=('abc',); kwargs={}
+   nvarray: bool(True)
+   NumPy:   bool(True)
+ nvarray.logic.isscalar:dtype_obj: args=(dtype('complex128'),); kwargs={}
+   nvarray: bool(False)
+   NumPy:   bool(False)
+ nvarray.logic.isscalar:memoryview: args=(<memory at 0xf221a12b7a00>,); kwargs={}
+   nvarray: bool(False)
+   NumPy:   bool(True)
+
+[nvarray.logic.iscomplexobj] nvarray(value); NumPy (x)
+Source: nvarray/_conversion.pxi:381-425
+Audit: Checks dtype.kind == 'c', Python complex, and recursively lists/tuples. Does not coerce arbitrary sequences like NumPy; dtype object/class behavior may differ (unverified). Parameter value vs NumPy x.
+ nvarray.logic.iscomplexobj:base: args=([1, 0, -2],); kwargs={}
+   nvarray: bool(False)
+   NumPy:   bool(False)
+ nvarray.logic.iscomplexobj:complex: args=([(1+2j)],); kwargs={}
+   nvarray: bool(True)
+   NumPy:   bool(True)
+ nvarray.logic.iscomplexobj:string: args=('abc',); kwargs={}
+   nvarray: bool(False)
+   NumPy:   bool(False)
+ nvarray.logic.iscomplexobj:dtype_obj: args=(dtype('complex128'),); kwargs={}
+   nvarray: bool(False)
+   NumPy:   bool(False)
+
+[nvarray.logic.iscomplex] nvarray(value); NumPy (x)
+Source: nvarray/_conversion.pxi:381-425
+Audit: Returns false for supported real values; detects then rejects complex inputs with TypeError instead of testing imaginary components as NumPy does. Parameter value vs NumPy x.
+ nvarray.logic.iscomplex:base: args=([1, 0, -2],); kwargs={}
+   nvarray: nvarray(shape=(3,),dtype=bool,value=[False, False, False])
+   NumPy:   ndarray(shape=(3,),dtype=bool,value=[False, False, False])
+ nvarray.logic.iscomplex:complex: args=([(1+2j)],); kwargs={}
+   nvarray: RAISE TypeError: complex values are not supported
+   NumPy:   ndarray(shape=(1,),dtype=bool,value=[True])
+ nvarray.logic.iscomplex:string: args=('abc',); kwargs={}
+   nvarray: RAISE ValueError: could not convert string to float: 'abc'
+   NumPy:   bool(np.False_)
+ nvarray.logic.iscomplex:dtype_obj: args=(dtype('complex128'),); kwargs={}
+   nvarray: RAISE TypeError: float() argument must be a string or a real number, not 'numpy.dtypes.Complex128DType'
+   NumPy:   bool(np.False_)
+
+[nvarray.logic.isnan] nvarray(value); NumPy (x, /, out=None, *, where=True, casting='same_kind', order='K', dtype=None, subok=True, signature=None)
+Source: nvarray/_predicates.pxi:1-91,143-207
+Audit: Real bool/int/float inputs; returns bool elementwise, including signed zeros and infinities. Only value is accepted: out/where and ufunc options absent; NumPy isneginf/isposinf accept out and other predicates are ufuncs. NumPy isneginf/isposinf accept x by keyword; the ufunc predicates have positional-only inputs.
+ nvarray.logic.isnan:base: args=([1, 0, -2],); kwargs={}
+   nvarray: nvarray(shape=(3,),dtype=bool,value=[False, False, False])
+   NumPy:   ndarray(shape=(3,),dtype=bool,value=[False, False, False])
+ nvarray.logic.isnan:nonfinite: args=([nan, -inf, inf, -0.0],); kwargs={}
+   nvarray: nvarray(shape=(4,),dtype=bool,value=[True, False, False, False])
+   NumPy:   ndarray(shape=(4,),dtype=bool,value=[True, False, False, False])
+ nvarray.logic.isnan:out: args=([1.0, 0.0],); kwargs={'out': None}
+   nvarray: RAISE TypeError: isnan() got an unexpected keyword argument 'out'
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[False, False])
+ nvarray.logic.isnan:typed_float32: args=(array([1., 0.], dtype=float32),); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[False, False])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[False, False])
+ nvarray.logic.isnan:complex: args=([(1+2j)],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   ndarray(shape=(1,),dtype=bool,value=[False])
+
+[nvarray.logic.isinf] nvarray(value); NumPy (x, /, out=None, *, where=True, casting='same_kind', order='K', dtype=None, subok=True, signature=None)
+Source: nvarray/_predicates.pxi:1-91,143-207
+Audit: Real bool/int/float inputs; returns bool elementwise, including signed zeros and infinities. Only value is accepted: out/where and ufunc options absent; NumPy isneginf/isposinf accept out and other predicates are ufuncs. NumPy isneginf/isposinf accept x by keyword; the ufunc predicates have positional-only inputs.
+ nvarray.logic.isinf:base: args=([1, 0, -2],); kwargs={}
+   nvarray: nvarray(shape=(3,),dtype=bool,value=[False, False, False])
+   NumPy:   ndarray(shape=(3,),dtype=bool,value=[False, False, False])
+ nvarray.logic.isinf:nonfinite: args=([nan, -inf, inf, -0.0],); kwargs={}
+   nvarray: nvarray(shape=(4,),dtype=bool,value=[False, True, True, False])
+   NumPy:   ndarray(shape=(4,),dtype=bool,value=[False, True, True, False])
+ nvarray.logic.isinf:out: args=([1.0, 0.0],); kwargs={'out': None}
+   nvarray: RAISE TypeError: isinf() got an unexpected keyword argument 'out'
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[False, False])
+ nvarray.logic.isinf:typed_float32: args=(array([1., 0.], dtype=float32),); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[False, False])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[False, False])
+ nvarray.logic.isinf:complex: args=([(1+2j)],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   ndarray(shape=(1,),dtype=bool,value=[False])
+
+[nvarray.logic.isfinite] nvarray(value); NumPy (x, /, out=None, *, where=True, casting='same_kind', order='K', dtype=None, subok=True, signature=None)
+Source: nvarray/_predicates.pxi:1-91,143-207
+Audit: Real bool/int/float inputs; returns bool elementwise, including signed zeros and infinities. Only value is accepted: out/where and ufunc options absent; NumPy isneginf/isposinf accept out and other predicates are ufuncs. NumPy isneginf/isposinf accept x by keyword; the ufunc predicates have positional-only inputs.
+ nvarray.logic.isfinite:base: args=([1, 0, -2],); kwargs={}
+   nvarray: nvarray(shape=(3,),dtype=bool,value=[True, True, True])
+   NumPy:   ndarray(shape=(3,),dtype=bool,value=[True, True, True])
+ nvarray.logic.isfinite:nonfinite: args=([nan, -inf, inf, -0.0],); kwargs={}
+   nvarray: nvarray(shape=(4,),dtype=bool,value=[False, False, False, True])
+   NumPy:   ndarray(shape=(4,),dtype=bool,value=[False, False, False, True])
+ nvarray.logic.isfinite:out: args=([1.0, 0.0],); kwargs={'out': None}
+   nvarray: RAISE TypeError: isfinite() got an unexpected keyword argument 'out'
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[True, True])
+ nvarray.logic.isfinite:typed_float32: args=(array([1., 0.], dtype=float32),); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[True, True])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[True, True])
+ nvarray.logic.isfinite:complex: args=([(1+2j)],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   ndarray(shape=(1,),dtype=bool,value=[True])
+
+[nvarray.logic.signbit] nvarray(value); NumPy (x, /, out=None, *, where=True, casting='same_kind', order='K', dtype=None, subok=True, signature=None)
+Source: nvarray/_predicates.pxi:1-91,143-207
+Audit: Real bool/int/float inputs; returns bool elementwise, including signed zeros and infinities. Only value is accepted: out/where and ufunc options absent; NumPy isneginf/isposinf accept out and other predicates are ufuncs. NumPy isneginf/isposinf accept x by keyword; the ufunc predicates have positional-only inputs.
+ nvarray.logic.signbit:base: args=([1, 0, -2],); kwargs={}
+   nvarray: nvarray(shape=(3,),dtype=bool,value=[False, False, True])
+   NumPy:   ndarray(shape=(3,),dtype=bool,value=[False, False, True])
+ nvarray.logic.signbit:nonfinite: args=([nan, -inf, inf, -0.0],); kwargs={}
+   nvarray: nvarray(shape=(4,),dtype=bool,value=[False, True, False, True])
+   NumPy:   ndarray(shape=(4,),dtype=bool,value=[False, True, False, True])
+ nvarray.logic.signbit:out: args=([1.0, 0.0],); kwargs={'out': None}
+   nvarray: RAISE TypeError: signbit() got an unexpected keyword argument 'out'
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[False, False])
+ nvarray.logic.signbit:typed_float32: args=(array([1., 0.], dtype=float32),); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[False, False])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[False, False])
+ nvarray.logic.signbit:complex: args=([(1+2j)],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   RAISE TypeError: ufunc 'signbit' not supported for the input types, and the inputs could not be safely coerced to any supported types according to the casting rule ''safe''
+
+[nvarray.logic.isneginf] nvarray(value); NumPy (x, out=None)
+Source: nvarray/_predicates.pxi:1-91,143-207
+Audit: Real bool/int/float inputs; returns bool elementwise, including signed zeros and infinities. Only value is accepted: out/where and ufunc options absent; NumPy isneginf/isposinf accept out and other predicates are ufuncs. NumPy isneginf/isposinf accept x by keyword; the ufunc predicates have positional-only inputs.
+ nvarray.logic.isneginf:base: args=([1, 0, -2],); kwargs={}
+   nvarray: nvarray(shape=(3,),dtype=bool,value=[False, False, False])
+   NumPy:   ndarray(shape=(3,),dtype=bool,value=[False, False, False])
+ nvarray.logic.isneginf:nonfinite: args=([nan, -inf, inf, -0.0],); kwargs={}
+   nvarray: nvarray(shape=(4,),dtype=bool,value=[False, True, False, False])
+   NumPy:   ndarray(shape=(4,),dtype=bool,value=[False, True, False, False])
+ nvarray.logic.isneginf:out: args=([1.0, 0.0],); kwargs={'out': None}
+   nvarray: RAISE TypeError: isneginf() got an unexpected keyword argument 'out'
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[False, False])
+ nvarray.logic.isneginf:typed_float32: args=(array([1., 0.], dtype=float32),); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[False, False])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[False, False])
+ nvarray.logic.isneginf:complex: args=([(1+2j)],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   RAISE TypeError: This operation is not supported for complex128 values because it would be ambiguous.
+
+[nvarray.logic.isposinf] nvarray(value); NumPy (x, out=None)
+Source: nvarray/_predicates.pxi:1-91,143-207
+Audit: Real bool/int/float inputs; returns bool elementwise, including signed zeros and infinities. Only value is accepted: out/where and ufunc options absent; NumPy isneginf/isposinf accept out and other predicates are ufuncs. NumPy isneginf/isposinf accept x by keyword; the ufunc predicates have positional-only inputs.
+ nvarray.logic.isposinf:base: args=([1, 0, -2],); kwargs={}
+   nvarray: nvarray(shape=(3,),dtype=bool,value=[False, False, False])
+   NumPy:   ndarray(shape=(3,),dtype=bool,value=[False, False, False])
+ nvarray.logic.isposinf:nonfinite: args=([nan, -inf, inf, -0.0],); kwargs={}
+   nvarray: nvarray(shape=(4,),dtype=bool,value=[False, False, True, False])
+   NumPy:   ndarray(shape=(4,),dtype=bool,value=[False, False, True, False])
+ nvarray.logic.isposinf:out: args=([1.0, 0.0],); kwargs={'out': None}
+   nvarray: RAISE TypeError: isposinf() got an unexpected keyword argument 'out'
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[False, False])
+ nvarray.logic.isposinf:typed_float32: args=(array([1., 0.], dtype=float32),); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[False, False])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[False, False])
+ nvarray.logic.isposinf:complex: args=([(1+2j)],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   RAISE TypeError: This operation is not supported for complex128 values because it would be ambiguous.
+
+[nvarray.logic.isclose] nvarray(left, right, rtol=1e-05, atol=1e-08, equal_nan=False); NumPy (a, b, rtol=1e-05, atol=1e-08, equal_nan=False)
+Source: nvarray/_predicates.pxi:1-91,143-207
+Audit: Broadcasts inputs, equal_nan, scalar rtol/atol supported; tolerance uses |a-b| <= atol+rtol*|b|; NumPy accepts broadcastable array tolerances. No complex support. left/right vs NumPy a/b.
+ nvarray.logic.isclose:base: args=([1.0, nan, inf], [1.0, nan, inf]); kwargs={}
+   nvarray: nvarray(shape=(3,),dtype=bool,value=[True, False, True])
+   NumPy:   ndarray(shape=(3,),dtype=bool,value=[True, False, True])
+ nvarray.logic.isclose:equal_nan: args=([1.0, nan, inf], [1.0, nan, inf]); kwargs={'equal_nan': True}
+   nvarray: nvarray(shape=(3,),dtype=bool,value=[True, True, True])
+   NumPy:   ndarray(shape=(3,),dtype=bool,value=[True, True, True])
+ nvarray.logic.isclose:array_tolerance: args=([1.0, 2.0], [1.0, 2.1]); kwargs={'rtol': [0.01, 0.1]}
+   nvarray: RAISE TypeError: must be real number, not list
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[True, True])
+ nvarray.logic.isclose:broadcast: args=([[1.0], [2.0]], [1.0, 2.0]); kwargs={}
+   nvarray: nvarray(shape=(2, 2),dtype=bool,value=[[True, False], [False, True]])
+   NumPy:   ndarray(shape=(2, 2),dtype=bool,value=[[True, False], [False, True]])
+
+[nvarray.logic.allclose] nvarray(left, right, rtol=1e-05, atol=1e-08, equal_nan=False); NumPy (a, b, rtol=1e-05, atol=1e-08, equal_nan=False)
+Source: nvarray/_predicates.pxi:1-91,143-207
+Audit: All of isclose, same scalar tolerance restriction and NaN/infinity handling. left/right vs NumPy a/b.
+ nvarray.logic.allclose:base: args=([1.0, nan, inf], [1.0, nan, inf]); kwargs={}
+   nvarray: bool(False)
+   NumPy:   bool(False)
+ nvarray.logic.allclose:equal_nan: args=([1.0, nan, inf], [1.0, nan, inf]); kwargs={'equal_nan': True}
+   nvarray: bool(True)
+   NumPy:   bool(True)
+ nvarray.logic.allclose:array_tolerance: args=([1.0, 2.0], [1.0, 2.1]); kwargs={'rtol': [0.01, 0.1]}
+   nvarray: RAISE TypeError: must be real number, not list
+   NumPy:   bool(True)
+ nvarray.logic.allclose:broadcast: args=([[1.0], [2.0]], [1.0, 2.0]); kwargs={}
+   nvarray: bool(False)
+   NumPy:   bool(False)
+
+[nvarray.logic.array_equal] nvarray(left, right, equal_nan=False); NumPy (a1, a2, equal_nan=False)
+Source: nvarray/_predicates.pxi:1-91,143-207
+Audit: Equal shape required, equal_nan supported; NaN matching only on supported real types. left/right vs NumPy a1/a2.
+ nvarray.logic.array_equal:base: args=([1.0, nan, inf], [1.0, nan, inf]); kwargs={}
+   nvarray: bool(False)
+   NumPy:   bool(False)
+ nvarray.logic.array_equal:different_shapes: args=([[1], [1]], [1, 1]); kwargs={}
+   nvarray: bool(False)
+   NumPy:   bool(False)
+ nvarray.logic.array_equal:nan: args=([nan], [nan]); kwargs={'equal_nan': True}
+   nvarray: bool(True)
+   NumPy:   bool(True)
+
+[nvarray.logic.array_equiv] nvarray(left, right); NumPy (a1, a2)
+Source: nvarray/_predicates.pxi:1-91,143-207
+Audit: Broadcastable shape and all equal required; incompatible broadcast returns False. left/right vs NumPy a1/a2.
+ nvarray.logic.array_equiv:base: args=([1.0, nan, inf], [1.0, nan, inf]); kwargs={}
+   nvarray: bool(False)
+   NumPy:   bool(False)
+ nvarray.logic.array_equiv:different_shapes: args=([[1], [1]], [1, 1]); kwargs={}
+   nvarray: bool(True)
+   NumPy:   bool(True)
+ nvarray.logic.array_equiv:nan: args=([nan], [nan]); kwargs={}
+   nvarray: bool(False)
+   NumPy:   bool(False)
+
+[nvarray.logic.equal] nvarray(left, right, out=None, *, where=True); NumPy (x1, x2, /, out=None, *, where=True, casting='same_kind', order='K', dtype=None, subok=True, signature=None)
+Source: nvarray/_binary_math.pxi:1245-1394; _binary_dispatch.pxi; _operator_kernels.pxi:1497-1546
+Audit: Broadcasts operands; out and keyword-only where supported; masked elements are skipped; without out masked slots are zero rather than NumPy's uninitialized values. out must be nvarray (or one-item tuple), with compatible shape/cast, and may be strided; nvarray where arrays must be bool, other masks are converted. NumPy ufunc dtype, casting, order, subok, signature and generalized-ufunc options are absent. NumPy ufunc protocol/methods are absent, including reduce/accumulate/outer/at/reduceat. NumPy ufunc operands are positional-only; nvarray accepts value/left/right by keyword. Comparisons output bool; NaNs obey ordinary IEEE comparisons.
+ nvarray.logic.equal:base: args=([[1], [0]], [1, 2]); kwargs={}
+   nvarray: nvarray(shape=(2, 2),dtype=bool,value=[[True, False], [False, False]])
+   NumPy:   ndarray(shape=(2, 2),dtype=bool,value=[[True, False], [False, False]])
+ nvarray.logic.equal:scalar: args=(1, 2); kwargs={}
+   nvarray: bool(False)
+   NumPy:   bool(np.False_)
+ nvarray.logic.equal:where: args=([[1], [0]], [1, 2]); kwargs={'where': False}
+   nvarray: nvarray(shape=(2, 2),dtype=bool,value=[[False, False], [False, False]])
+   NumPy:   [output omitted: masked positions are uninitialized]; NumPy warned about uninitialized masked output.
+ nvarray.logic.equal:dtype_option: args=([[1], [0]], [1, 2]); kwargs={'dtype': <class 'bool'>}
+   nvarray: RAISE TypeError: equal() got an unexpected keyword argument 'dtype'
+   NumPy:   ndarray(shape=(2, 2),dtype=bool,value=[[True, False], [False, False]])
+ nvarray.logic.equal:float_input: args=([1.5, nan], [1.0, 0.0]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[False, False])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[False, False])
+ nvarray.logic.equal:bool_input: args=([True, False], [True, True]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[True, False])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[True, False])
+ nvarray.logic.equal:rank5: args=(array([[[[[1.]]]]]), 1); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   ndarray(shape=(1, 1, 1, 1, 1),dtype=bool,value=[[[[[True]]]]])
+ nvarray.logic.equal:shape_mismatch: args=([1, 2, 3], [1, 2]); kwargs={}
+   nvarray: RAISE ValueError: operands could not be broadcast together: (3,) and (2,)
+   NumPy:   RAISE ValueError: operands could not be broadcast together with shapes (3,) (2,) 
+ nvarray.logic.equal:masked_out: args=([1, 0, 3], [1, 1, 1]); out initialized [1, 1, 1], dtype=bool; where=[True, False, True]
+   nvarray: nvarray(shape=(3,),dtype=bool,value=[True, True, False]); out after=nvarray(shape=(3,),dtype=bool,value=[True, True, False])
+   NumPy:   ndarray(shape=(3,),dtype=bool,value=[True, True, False]); out after=ndarray(shape=(3,),dtype=bool,value=[True, True, False])
+
+[nvarray.logic.not_equal] nvarray(left, right, out=None, *, where=True); NumPy (x1, x2, /, out=None, *, where=True, casting='same_kind', order='K', dtype=None, subok=True, signature=None)
+Source: nvarray/_binary_math.pxi:1245-1394; _binary_dispatch.pxi; _operator_kernels.pxi:1497-1546
+Audit: Broadcasts operands; out and keyword-only where supported; masked elements are skipped; without out masked slots are zero rather than NumPy's uninitialized values. out must be nvarray (or one-item tuple), with compatible shape/cast, and may be strided; nvarray where arrays must be bool, other masks are converted. NumPy ufunc dtype, casting, order, subok, signature and generalized-ufunc options are absent. NumPy ufunc protocol/methods are absent, including reduce/accumulate/outer/at/reduceat. NumPy ufunc operands are positional-only; nvarray accepts value/left/right by keyword. Comparisons output bool; NaNs obey ordinary IEEE comparisons.
+ nvarray.logic.not_equal:base: args=([[1], [0]], [1, 2]); kwargs={}
+   nvarray: nvarray(shape=(2, 2),dtype=bool,value=[[False, True], [True, True]])
+   NumPy:   ndarray(shape=(2, 2),dtype=bool,value=[[False, True], [True, True]])
+ nvarray.logic.not_equal:scalar: args=(1, 2); kwargs={}
+   nvarray: bool(True)
+   NumPy:   bool(np.True_)
+ nvarray.logic.not_equal:where: args=([[1], [0]], [1, 2]); kwargs={'where': False}
+   nvarray: nvarray(shape=(2, 2),dtype=bool,value=[[False, False], [False, False]])
+   NumPy:   [output omitted: masked positions are uninitialized]; NumPy warned about uninitialized masked output.
+ nvarray.logic.not_equal:dtype_option: args=([[1], [0]], [1, 2]); kwargs={'dtype': <class 'bool'>}
+   nvarray: RAISE TypeError: not_equal() got an unexpected keyword argument 'dtype'
+   NumPy:   ndarray(shape=(2, 2),dtype=bool,value=[[False, True], [True, True]])
+ nvarray.logic.not_equal:float_input: args=([1.5, nan], [1.0, 0.0]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[True, True])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[True, True])
+ nvarray.logic.not_equal:bool_input: args=([True, False], [True, True]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[False, True])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[False, True])
+ nvarray.logic.not_equal:rank5: args=(array([[[[[1.]]]]]), 1); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   ndarray(shape=(1, 1, 1, 1, 1),dtype=bool,value=[[[[[False]]]]])
+ nvarray.logic.not_equal:shape_mismatch: args=([1, 2, 3], [1, 2]); kwargs={}
+   nvarray: RAISE ValueError: operands could not be broadcast together: (3,) and (2,)
+   NumPy:   RAISE ValueError: operands could not be broadcast together with shapes (3,) (2,) 
+ nvarray.logic.not_equal:masked_out: args=([1, 0, 3], [1, 1, 1]); out initialized [1, 1, 1], dtype=bool; where=[True, False, True]
+   nvarray: nvarray(shape=(3,),dtype=bool,value=[False, True, True]); out after=nvarray(shape=(3,),dtype=bool,value=[False, True, True])
+   NumPy:   ndarray(shape=(3,),dtype=bool,value=[False, True, True]); out after=ndarray(shape=(3,),dtype=bool,value=[False, True, True])
+
+[nvarray.logic.less] nvarray(left, right, out=None, *, where=True); NumPy (x1, x2, /, out=None, *, where=True, casting='same_kind', order='K', dtype=None, subok=True, signature=None)
+Source: nvarray/_binary_math.pxi:1245-1394; _binary_dispatch.pxi; _operator_kernels.pxi:1497-1546
+Audit: Broadcasts operands; out and keyword-only where supported; masked elements are skipped; without out masked slots are zero rather than NumPy's uninitialized values. out must be nvarray (or one-item tuple), with compatible shape/cast, and may be strided; nvarray where arrays must be bool, other masks are converted. NumPy ufunc dtype, casting, order, subok, signature and generalized-ufunc options are absent. NumPy ufunc protocol/methods are absent, including reduce/accumulate/outer/at/reduceat. NumPy ufunc operands are positional-only; nvarray accepts value/left/right by keyword. Comparisons output bool; NaNs obey ordinary IEEE comparisons.
+ nvarray.logic.less:base: args=([[1], [0]], [1, 2]); kwargs={}
+   nvarray: nvarray(shape=(2, 2),dtype=bool,value=[[False, True], [True, True]])
+   NumPy:   ndarray(shape=(2, 2),dtype=bool,value=[[False, True], [True, True]])
+ nvarray.logic.less:scalar: args=(1, 2); kwargs={}
+   nvarray: bool(True)
+   NumPy:   bool(np.True_)
+ nvarray.logic.less:where: args=([[1], [0]], [1, 2]); kwargs={'where': False}
+   nvarray: nvarray(shape=(2, 2),dtype=bool,value=[[False, False], [False, False]])
+   NumPy:   [output omitted: masked positions are uninitialized]; NumPy warned about uninitialized masked output.
+ nvarray.logic.less:dtype_option: args=([[1], [0]], [1, 2]); kwargs={'dtype': <class 'bool'>}
+   nvarray: RAISE TypeError: less() got an unexpected keyword argument 'dtype'
+   NumPy:   ndarray(shape=(2, 2),dtype=bool,value=[[False, True], [True, True]])
+ nvarray.logic.less:float_input: args=([1.5, nan], [1.0, 0.0]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[False, False])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[False, False])
+ nvarray.logic.less:bool_input: args=([True, False], [True, True]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[False, True])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[False, True])
+ nvarray.logic.less:rank5: args=(array([[[[[1.]]]]]), 1); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   ndarray(shape=(1, 1, 1, 1, 1),dtype=bool,value=[[[[[False]]]]])
+ nvarray.logic.less:shape_mismatch: args=([1, 2, 3], [1, 2]); kwargs={}
+   nvarray: RAISE ValueError: operands could not be broadcast together: (3,) and (2,)
+   NumPy:   RAISE ValueError: operands could not be broadcast together with shapes (3,) (2,) 
+ nvarray.logic.less:masked_out: args=([1, 0, 3], [1, 1, 1]); out initialized [1, 1, 1], dtype=bool; where=[True, False, True]
+   nvarray: nvarray(shape=(3,),dtype=bool,value=[False, True, False]); out after=nvarray(shape=(3,),dtype=bool,value=[False, True, False])
+   NumPy:   ndarray(shape=(3,),dtype=bool,value=[False, True, False]); out after=ndarray(shape=(3,),dtype=bool,value=[False, True, False])
+
+[nvarray.logic.less_equal] nvarray(left, right, out=None, *, where=True); NumPy (x1, x2, /, out=None, *, where=True, casting='same_kind', order='K', dtype=None, subok=True, signature=None)
+Source: nvarray/_binary_math.pxi:1245-1394; _binary_dispatch.pxi; _operator_kernels.pxi:1497-1546
+Audit: Broadcasts operands; out and keyword-only where supported; masked elements are skipped; without out masked slots are zero rather than NumPy's uninitialized values. out must be nvarray (or one-item tuple), with compatible shape/cast, and may be strided; nvarray where arrays must be bool, other masks are converted. NumPy ufunc dtype, casting, order, subok, signature and generalized-ufunc options are absent. NumPy ufunc protocol/methods are absent, including reduce/accumulate/outer/at/reduceat. NumPy ufunc operands are positional-only; nvarray accepts value/left/right by keyword. Comparisons output bool; NaNs obey ordinary IEEE comparisons.
+ nvarray.logic.less_equal:base: args=([[1], [0]], [1, 2]); kwargs={}
+   nvarray: nvarray(shape=(2, 2),dtype=bool,value=[[True, True], [True, True]])
+   NumPy:   ndarray(shape=(2, 2),dtype=bool,value=[[True, True], [True, True]])
+ nvarray.logic.less_equal:scalar: args=(1, 2); kwargs={}
+   nvarray: bool(True)
+   NumPy:   bool(np.True_)
+ nvarray.logic.less_equal:where: args=([[1], [0]], [1, 2]); kwargs={'where': False}
+   nvarray: nvarray(shape=(2, 2),dtype=bool,value=[[False, False], [False, False]])
+   NumPy:   [output omitted: masked positions are uninitialized]; NumPy warned about uninitialized masked output.
+ nvarray.logic.less_equal:dtype_option: args=([[1], [0]], [1, 2]); kwargs={'dtype': <class 'bool'>}
+   nvarray: RAISE TypeError: less_equal() got an unexpected keyword argument 'dtype'
+   NumPy:   ndarray(shape=(2, 2),dtype=bool,value=[[True, True], [True, True]])
+ nvarray.logic.less_equal:float_input: args=([1.5, nan], [1.0, 0.0]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[False, False])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[False, False])
+ nvarray.logic.less_equal:bool_input: args=([True, False], [True, True]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[True, True])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[True, True])
+ nvarray.logic.less_equal:rank5: args=(array([[[[[1.]]]]]), 1); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   ndarray(shape=(1, 1, 1, 1, 1),dtype=bool,value=[[[[[True]]]]])
+ nvarray.logic.less_equal:shape_mismatch: args=([1, 2, 3], [1, 2]); kwargs={}
+   nvarray: RAISE ValueError: operands could not be broadcast together: (3,) and (2,)
+   NumPy:   RAISE ValueError: operands could not be broadcast together with shapes (3,) (2,) 
+ nvarray.logic.less_equal:masked_out: args=([1, 0, 3], [1, 1, 1]); out initialized [1, 1, 1], dtype=bool; where=[True, False, True]
+   nvarray: nvarray(shape=(3,),dtype=bool,value=[True, True, False]); out after=nvarray(shape=(3,),dtype=bool,value=[True, True, False])
+   NumPy:   ndarray(shape=(3,),dtype=bool,value=[True, True, False]); out after=ndarray(shape=(3,),dtype=bool,value=[True, True, False])
+
+[nvarray.logic.greater] nvarray(left, right, out=None, *, where=True); NumPy (x1, x2, /, out=None, *, where=True, casting='same_kind', order='K', dtype=None, subok=True, signature=None)
+Source: nvarray/_binary_math.pxi:1245-1394; _binary_dispatch.pxi; _operator_kernels.pxi:1497-1546
+Audit: Broadcasts operands; out and keyword-only where supported; masked elements are skipped; without out masked slots are zero rather than NumPy's uninitialized values. out must be nvarray (or one-item tuple), with compatible shape/cast, and may be strided; nvarray where arrays must be bool, other masks are converted. NumPy ufunc dtype, casting, order, subok, signature and generalized-ufunc options are absent. NumPy ufunc protocol/methods are absent, including reduce/accumulate/outer/at/reduceat. NumPy ufunc operands are positional-only; nvarray accepts value/left/right by keyword. Comparisons output bool; NaNs obey ordinary IEEE comparisons.
+ nvarray.logic.greater:base: args=([[1], [0]], [1, 2]); kwargs={}
+   nvarray: nvarray(shape=(2, 2),dtype=bool,value=[[False, False], [False, False]])
+   NumPy:   ndarray(shape=(2, 2),dtype=bool,value=[[False, False], [False, False]])
+ nvarray.logic.greater:scalar: args=(1, 2); kwargs={}
+   nvarray: bool(False)
+   NumPy:   bool(np.False_)
+ nvarray.logic.greater:where: args=([[1], [0]], [1, 2]); kwargs={'where': False}
+   nvarray: nvarray(shape=(2, 2),dtype=bool,value=[[False, False], [False, False]])
+   NumPy:   [output omitted: masked positions are uninitialized]; NumPy warned about uninitialized masked output.
+ nvarray.logic.greater:dtype_option: args=([[1], [0]], [1, 2]); kwargs={'dtype': <class 'bool'>}
+   nvarray: RAISE TypeError: greater() got an unexpected keyword argument 'dtype'
+   NumPy:   ndarray(shape=(2, 2),dtype=bool,value=[[False, False], [False, False]])
+ nvarray.logic.greater:float_input: args=([1.5, nan], [1.0, 0.0]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[True, False])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[True, False])
+ nvarray.logic.greater:bool_input: args=([True, False], [True, True]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[False, False])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[False, False])
+ nvarray.logic.greater:rank5: args=(array([[[[[1.]]]]]), 1); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   ndarray(shape=(1, 1, 1, 1, 1),dtype=bool,value=[[[[[False]]]]])
+ nvarray.logic.greater:shape_mismatch: args=([1, 2, 3], [1, 2]); kwargs={}
+   nvarray: RAISE ValueError: operands could not be broadcast together: (3,) and (2,)
+   NumPy:   RAISE ValueError: operands could not be broadcast together with shapes (3,) (2,) 
+ nvarray.logic.greater:masked_out: args=([1, 0, 3], [1, 1, 1]); out initialized [1, 1, 1], dtype=bool; where=[True, False, True]
+   nvarray: nvarray(shape=(3,),dtype=bool,value=[False, True, True]); out after=nvarray(shape=(3,),dtype=bool,value=[False, True, True])
+   NumPy:   ndarray(shape=(3,),dtype=bool,value=[False, True, True]); out after=ndarray(shape=(3,),dtype=bool,value=[False, True, True])
+
+[nvarray.logic.greater_equal] nvarray(left, right, out=None, *, where=True); NumPy (x1, x2, /, out=None, *, where=True, casting='same_kind', order='K', dtype=None, subok=True, signature=None)
+Source: nvarray/_binary_math.pxi:1245-1394; _binary_dispatch.pxi; _operator_kernels.pxi:1497-1546
+Audit: Broadcasts operands; out and keyword-only where supported; masked elements are skipped; without out masked slots are zero rather than NumPy's uninitialized values. out must be nvarray (or one-item tuple), with compatible shape/cast, and may be strided; nvarray where arrays must be bool, other masks are converted. NumPy ufunc dtype, casting, order, subok, signature and generalized-ufunc options are absent. NumPy ufunc protocol/methods are absent, including reduce/accumulate/outer/at/reduceat. NumPy ufunc operands are positional-only; nvarray accepts value/left/right by keyword. Comparisons output bool; NaNs obey ordinary IEEE comparisons.
+ nvarray.logic.greater_equal:base: args=([[1], [0]], [1, 2]); kwargs={}
+   nvarray: nvarray(shape=(2, 2),dtype=bool,value=[[True, False], [False, False]])
+   NumPy:   ndarray(shape=(2, 2),dtype=bool,value=[[True, False], [False, False]])
+ nvarray.logic.greater_equal:scalar: args=(1, 2); kwargs={}
+   nvarray: bool(False)
+   NumPy:   bool(np.False_)
+ nvarray.logic.greater_equal:where: args=([[1], [0]], [1, 2]); kwargs={'where': False}
+   nvarray: nvarray(shape=(2, 2),dtype=bool,value=[[False, False], [False, False]])
+   NumPy:   [output omitted: masked positions are uninitialized]; NumPy warned about uninitialized masked output.
+ nvarray.logic.greater_equal:dtype_option: args=([[1], [0]], [1, 2]); kwargs={'dtype': <class 'bool'>}
+   nvarray: RAISE TypeError: greater_equal() got an unexpected keyword argument 'dtype'
+   NumPy:   ndarray(shape=(2, 2),dtype=bool,value=[[True, False], [False, False]])
+ nvarray.logic.greater_equal:float_input: args=([1.5, nan], [1.0, 0.0]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[True, False])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[True, False])
+ nvarray.logic.greater_equal:bool_input: args=([True, False], [True, True]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[True, False])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[True, False])
+ nvarray.logic.greater_equal:rank5: args=(array([[[[[1.]]]]]), 1); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   ndarray(shape=(1, 1, 1, 1, 1),dtype=bool,value=[[[[[True]]]]])
+ nvarray.logic.greater_equal:shape_mismatch: args=([1, 2, 3], [1, 2]); kwargs={}
+   nvarray: RAISE ValueError: operands could not be broadcast together: (3,) and (2,)
+   NumPy:   RAISE ValueError: operands could not be broadcast together with shapes (3,) (2,) 
+ nvarray.logic.greater_equal:masked_out: args=([1, 0, 3], [1, 1, 1]); out initialized [1, 1, 1], dtype=bool; where=[True, False, True]
+   nvarray: nvarray(shape=(3,),dtype=bool,value=[True, True, True]); out after=nvarray(shape=(3,),dtype=bool,value=[True, True, True])
+   NumPy:   ndarray(shape=(3,),dtype=bool,value=[True, True, True]); out after=ndarray(shape=(3,),dtype=bool,value=[True, True, True])
+
+[nvarray.logic.logical_and] nvarray(left, right, out=None, *, where=True); NumPy (x1, x2, /, out=None, *, where=True, casting='same_kind', order='K', dtype=None, subok=True, signature=None)
+Source: nvarray/_binary_math.pxi:1245-1394; _binary_dispatch.pxi; _operator_kernels.pxi:1497-1546
+Audit: Broadcasts operands; out and keyword-only where supported; masked elements are skipped; without out masked slots are zero rather than NumPy's uninitialized values. out must be nvarray (or one-item tuple), with compatible shape/cast, and may be strided; nvarray where arrays must be bool, other masks are converted. NumPy ufunc dtype, casting, order, subok, signature and generalized-ufunc options are absent. NumPy ufunc protocol/methods are absent, including reduce/accumulate/outer/at/reduceat. NumPy ufunc operands are positional-only; nvarray accepts value/left/right by keyword. Numeric truth uses nonzero including NaN; result bool.
+ nvarray.logic.logical_and:base: args=([[1], [0]], [1, 2]); kwargs={}
+   nvarray: nvarray(shape=(2, 2),dtype=bool,value=[[True, True], [False, False]])
+   NumPy:   ndarray(shape=(2, 2),dtype=bool,value=[[True, True], [False, False]])
+ nvarray.logic.logical_and:scalar: args=(1, 2); kwargs={}
+   nvarray: bool(True)
+   NumPy:   bool(np.True_)
+ nvarray.logic.logical_and:where: args=([[1], [0]], [1, 2]); kwargs={'where': False}
+   nvarray: nvarray(shape=(2, 2),dtype=bool,value=[[False, False], [False, False]])
+   NumPy:   [output omitted: masked positions are uninitialized]; NumPy warned about uninitialized masked output.
+ nvarray.logic.logical_and:dtype_option: args=([[1], [0]], [1, 2]); kwargs={'dtype': <class 'bool'>}
+   nvarray: RAISE TypeError: logical_and() got an unexpected keyword argument 'dtype'
+   NumPy:   ndarray(shape=(2, 2),dtype=bool,value=[[True, True], [False, False]])
+ nvarray.logic.logical_and:float_input: args=([1.5, nan], [1.0, 0.0]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[True, False])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[True, False])
+ nvarray.logic.logical_and:bool_input: args=([True, False], [True, True]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[True, False])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[True, False])
+ nvarray.logic.logical_and:rank5: args=(array([[[[[1.]]]]]), 1); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   ndarray(shape=(1, 1, 1, 1, 1),dtype=bool,value=[[[[[True]]]]])
+ nvarray.logic.logical_and:shape_mismatch: args=([1, 2, 3], [1, 2]); kwargs={}
+   nvarray: RAISE ValueError: operands could not be broadcast together: (3,) and (2,)
+   NumPy:   RAISE ValueError: operands could not be broadcast together with shapes (3,) (2,) 
+ nvarray.logic.logical_and:masked_out: args=([1, 0, 3], [1, 1, 1]); out initialized [1, 1, 1], dtype=bool; where=[True, False, True]
+   nvarray: nvarray(shape=(3,),dtype=bool,value=[True, True, True]); out after=nvarray(shape=(3,),dtype=bool,value=[True, True, True])
+   NumPy:   ndarray(shape=(3,),dtype=bool,value=[True, True, True]); out after=ndarray(shape=(3,),dtype=bool,value=[True, True, True])
+
+[nvarray.logic.logical_or] nvarray(left, right, out=None, *, where=True); NumPy (x1, x2, /, out=None, *, where=True, casting='same_kind', order='K', dtype=None, subok=True, signature=None)
+Source: nvarray/_binary_math.pxi:1245-1394; _binary_dispatch.pxi; _operator_kernels.pxi:1497-1546
+Audit: Broadcasts operands; out and keyword-only where supported; masked elements are skipped; without out masked slots are zero rather than NumPy's uninitialized values. out must be nvarray (or one-item tuple), with compatible shape/cast, and may be strided; nvarray where arrays must be bool, other masks are converted. NumPy ufunc dtype, casting, order, subok, signature and generalized-ufunc options are absent. NumPy ufunc protocol/methods are absent, including reduce/accumulate/outer/at/reduceat. NumPy ufunc operands are positional-only; nvarray accepts value/left/right by keyword. Numeric truth uses nonzero including NaN; result bool.
+ nvarray.logic.logical_or:base: args=([[1], [0]], [1, 2]); kwargs={}
+   nvarray: nvarray(shape=(2, 2),dtype=bool,value=[[True, True], [True, True]])
+   NumPy:   ndarray(shape=(2, 2),dtype=bool,value=[[True, True], [True, True]])
+ nvarray.logic.logical_or:scalar: args=(1, 2); kwargs={}
+   nvarray: bool(True)
+   NumPy:   bool(np.True_)
+ nvarray.logic.logical_or:where: args=([[1], [0]], [1, 2]); kwargs={'where': False}
+   nvarray: nvarray(shape=(2, 2),dtype=bool,value=[[False, False], [False, False]])
+   NumPy:   [output omitted: masked positions are uninitialized]; NumPy warned about uninitialized masked output.
+ nvarray.logic.logical_or:dtype_option: args=([[1], [0]], [1, 2]); kwargs={'dtype': <class 'bool'>}
+   nvarray: RAISE TypeError: logical_or() got an unexpected keyword argument 'dtype'
+   NumPy:   ndarray(shape=(2, 2),dtype=bool,value=[[True, True], [True, True]])
+ nvarray.logic.logical_or:float_input: args=([1.5, nan], [1.0, 0.0]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[True, True])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[True, True])
+ nvarray.logic.logical_or:bool_input: args=([True, False], [True, True]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[True, True])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[True, True])
+ nvarray.logic.logical_or:rank5: args=(array([[[[[1.]]]]]), 1); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   ndarray(shape=(1, 1, 1, 1, 1),dtype=bool,value=[[[[[True]]]]])
+ nvarray.logic.logical_or:shape_mismatch: args=([1, 2, 3], [1, 2]); kwargs={}
+   nvarray: RAISE ValueError: operands could not be broadcast together: (3,) and (2,)
+   NumPy:   RAISE ValueError: operands could not be broadcast together with shapes (3,) (2,) 
+ nvarray.logic.logical_or:masked_out: args=([1, 0, 3], [1, 1, 1]); out initialized [1, 1, 1], dtype=bool; where=[True, False, True]
+   nvarray: nvarray(shape=(3,),dtype=bool,value=[True, True, True]); out after=nvarray(shape=(3,),dtype=bool,value=[True, True, True])
+   NumPy:   ndarray(shape=(3,),dtype=bool,value=[True, True, True]); out after=ndarray(shape=(3,),dtype=bool,value=[True, True, True])
+
+[nvarray.logic.logical_xor] nvarray(left, right, out=None, *, where=True); NumPy (x1, x2, /, out=None, *, where=True, casting='same_kind', order='K', dtype=None, subok=True, signature=None)
+Source: nvarray/_binary_math.pxi:1245-1394; _binary_dispatch.pxi; _operator_kernels.pxi:1497-1546
+Audit: Broadcasts operands; out and keyword-only where supported; masked elements are skipped; without out masked slots are zero rather than NumPy's uninitialized values. out must be nvarray (or one-item tuple), with compatible shape/cast, and may be strided; nvarray where arrays must be bool, other masks are converted. NumPy ufunc dtype, casting, order, subok, signature and generalized-ufunc options are absent. NumPy ufunc protocol/methods are absent, including reduce/accumulate/outer/at/reduceat. NumPy ufunc operands are positional-only; nvarray accepts value/left/right by keyword. Numeric truth uses nonzero including NaN; result bool.
+ nvarray.logic.logical_xor:base: args=([[1], [0]], [1, 2]); kwargs={}
+   nvarray: nvarray(shape=(2, 2),dtype=bool,value=[[False, False], [True, True]])
+   NumPy:   ndarray(shape=(2, 2),dtype=bool,value=[[False, False], [True, True]])
+ nvarray.logic.logical_xor:scalar: args=(1, 2); kwargs={}
+   nvarray: bool(False)
+   NumPy:   bool(np.False_)
+ nvarray.logic.logical_xor:where: args=([[1], [0]], [1, 2]); kwargs={'where': False}
+   nvarray: nvarray(shape=(2, 2),dtype=bool,value=[[False, False], [False, False]])
+   NumPy:   [output omitted: masked positions are uninitialized]; NumPy warned about uninitialized masked output.
+ nvarray.logic.logical_xor:dtype_option: args=([[1], [0]], [1, 2]); kwargs={'dtype': <class 'bool'>}
+   nvarray: RAISE TypeError: logical_xor() got an unexpected keyword argument 'dtype'
+   NumPy:   ndarray(shape=(2, 2),dtype=bool,value=[[False, False], [True, True]])
+ nvarray.logic.logical_xor:float_input: args=([1.5, nan], [1.0, 0.0]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[False, True])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[False, True])
+ nvarray.logic.logical_xor:bool_input: args=([True, False], [True, True]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[False, True])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[False, True])
+ nvarray.logic.logical_xor:rank5: args=(array([[[[[1.]]]]]), 1); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   ndarray(shape=(1, 1, 1, 1, 1),dtype=bool,value=[[[[[False]]]]])
+ nvarray.logic.logical_xor:shape_mismatch: args=([1, 2, 3], [1, 2]); kwargs={}
+   nvarray: RAISE ValueError: operands could not be broadcast together: (3,) and (2,)
+   NumPy:   RAISE ValueError: operands could not be broadcast together with shapes (3,) (2,) 
+ nvarray.logic.logical_xor:masked_out: args=([1, 0, 3], [1, 1, 1]); out initialized [1, 1, 1], dtype=bool; where=[True, False, True]
+   nvarray: nvarray(shape=(3,),dtype=bool,value=[False, True, False]); out after=nvarray(shape=(3,),dtype=bool,value=[False, True, False])
+   NumPy:   ndarray(shape=(3,),dtype=bool,value=[False, True, False]); out after=ndarray(shape=(3,),dtype=bool,value=[False, True, False])
+
+[nvarray.logic.logical_not] nvarray(value, out=None, *, where=True); NumPy (x, /, out=None, *, where=True, casting='same_kind', order='K', dtype=None, subok=True, signature=None)
+Source: nvarray/_binary_math.pxi:1245-1394; _binary_dispatch.pxi; _operator_kernels.pxi:1497-1546
+Audit: Broadcasts operands; out and keyword-only where supported; masked elements are skipped; without out masked slots are zero rather than NumPy's uninitialized values. out must be nvarray (or one-item tuple), with compatible shape/cast, and may be strided; nvarray where arrays must be bool, other masks are converted. NumPy ufunc dtype, casting, order, subok, signature and generalized-ufunc options are absent. NumPy ufunc protocol/methods are absent, including reduce/accumulate/outer/at/reduceat. NumPy ufunc operands are positional-only; nvarray accepts value/left/right by keyword. Numeric truth uses nonzero including NaN; result bool.
+ nvarray.logic.logical_not:base: args=([1, 0, -2],); kwargs={}
+   nvarray: nvarray(shape=(3,),dtype=bool,value=[False, True, False])
+   NumPy:   ndarray(shape=(3,),dtype=bool,value=[False, True, False])
+ nvarray.logic.logical_not:scalar: args=(1,); kwargs={}
+   nvarray: bool(False)
+   NumPy:   bool(np.False_)
+ nvarray.logic.logical_not:where: args=([1, 0, -2],); kwargs={'where': False}
+   nvarray: nvarray(shape=(3,),dtype=bool,value=[False, False, False])
+   NumPy:   [output omitted: masked positions are uninitialized]; NumPy warned about uninitialized masked output.
+ nvarray.logic.logical_not:dtype_option: args=([1, 0, -2],); kwargs={'dtype': <class 'bool'>}
+   nvarray: RAISE TypeError: logical_not() got an unexpected keyword argument 'dtype'
+   NumPy:   ndarray(shape=(3,),dtype=bool,value=[False, True, False])
+ nvarray.logic.logical_not:float_input: args=([1.5, nan],); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[False, False])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[False, False])
+ nvarray.logic.logical_not:bool_input: args=([True, False],); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[False, True])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[False, True])
+ nvarray.logic.logical_not:rank5: args=(array([[[[[1.]]]]]),); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   ndarray(shape=(1, 1, 1, 1, 1),dtype=bool,value=[[[[[False]]]]])
+ nvarray.logic.logical_not:shape_mismatch: args=([1, 2, 3],); kwargs={}
+   nvarray: nvarray(shape=(3,),dtype=bool,value=[False, False, False])
+   NumPy:   ndarray(shape=(3,),dtype=bool,value=[False, False, False])
+ nvarray.logic.logical_not:masked_out: args=([1, 0, 3],); out initialized [1, 1, 1], dtype=bool; where=[True, False, True]
+   nvarray: nvarray(shape=(3,),dtype=bool,value=[False, True, False]); out after=nvarray(shape=(3,),dtype=bool,value=[False, True, False])
+   NumPy:   ndarray(shape=(3,),dtype=bool,value=[False, True, False]); out after=ndarray(shape=(3,),dtype=bool,value=[False, True, False])
+
+[nvarray.logic.invert] nvarray(value, out=None, *, where=True); NumPy (x, /, out=None, *, where=True, casting='same_kind', order='K', dtype=None, subok=True, signature=None)
+Source: nvarray/_unary_math.pxi:480-484; _unary_kernels.pxi:1-103; _operator_kernels.pxi:1497-1546
+Audit: Broadcasts operands; out and keyword-only where supported; masked elements are skipped; without out masked slots are zero rather than NumPy's uninitialized values. out must be nvarray (or one-item tuple), with compatible shape/cast, and may be strided; nvarray where arrays must be bool, other masks are converted. NumPy ufunc dtype, casting, order, subok, signature and generalized-ufunc options are absent. NumPy ufunc protocol/methods are absent, including reduce/accumulate/outer/at/reduceat. NumPy ufunc operands are positional-only; nvarray accepts value/left/right by keyword. Only bool/int operands; floats rejected. Shifts yield int64 even for bool operands.
+ nvarray.logic.invert:base: args=([1, 0, -2],); kwargs={}
+   nvarray: nvarray(shape=(3,),dtype=int,value=[-2, -1, 1])
+   NumPy:   ndarray(shape=(3,),dtype=int64,value=[-2, -1, 1])
+ nvarray.logic.invert:scalar: args=(1,); kwargs={}
+   nvarray: int(-2)
+   NumPy:   int64(np.int64(-2))
+ nvarray.logic.invert:where: args=([1, 0, -2],); kwargs={'where': False}
+   nvarray: nvarray(shape=(3,),dtype=int,value=[0, 0, 0])
+   NumPy:   [output omitted: masked positions are uninitialized]; NumPy warned about uninitialized masked output.
+ nvarray.logic.invert:dtype_option: args=([1, 0, -2],); kwargs={'dtype': <class 'bool'>}
+   nvarray: RAISE TypeError: invert() got an unexpected keyword argument 'dtype'
+   NumPy:   RAISE UFuncTypeError: Cannot cast ufunc 'invert' input from dtype('int64') to dtype('bool') with casting rule 'same_kind'
+ nvarray.logic.invert:float_input: args=([1.5, nan],); kwargs={}
+   nvarray: RAISE TypeError: bitwise inversion requires integer or Boolean arrays
+   NumPy:   RAISE TypeError: ufunc 'invert' not supported for the input types, and the inputs could not be safely coerced to any supported types according to the casting rule ''safe''
+ nvarray.logic.invert:bool_input: args=([True, False],); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[False, True])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[False, True])
+ nvarray.logic.invert:rank5: args=(array([[[[[1.]]]]]),); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   RAISE TypeError: ufunc 'invert' not supported for the input types, and the inputs could not be safely coerced to any supported types according to the casting rule ''safe''
+ nvarray.logic.invert:shape_mismatch: args=([1, 2, 3],); kwargs={}
+   nvarray: nvarray(shape=(3,),dtype=int,value=[-2, -3, -4])
+   NumPy:   ndarray(shape=(3,),dtype=int64,value=[-2, -3, -4])
+ nvarray.logic.invert:masked_out: args=([1, 0, 3],); out initialized [1, 1, 1], dtype=int; where=[True, False, True]
+   nvarray: nvarray(shape=(3,),dtype=int,value=[-2, 1, -4]); out after=nvarray(shape=(3,),dtype=int,value=[-2, 1, -4])
+   NumPy:   ndarray(shape=(3,),dtype=int64,value=[-2, 1, -4]); out after=ndarray(shape=(3,),dtype=int64,value=[-2, 1, -4])
+
+[nvarray.logic.bitwise_invert] nvarray(value, out=None, *, where=True); NumPy (x, /, out=None, *, where=True, casting='same_kind', order='K', dtype=None, subok=True, signature=None)
+Source: nvarray/_unary_math.pxi:480-484; _unary_kernels.pxi:1-103; _operator_kernels.pxi:1497-1546
+Audit: Broadcasts operands; out and keyword-only where supported; masked elements are skipped; without out masked slots are zero rather than NumPy's uninitialized values. out must be nvarray (or one-item tuple), with compatible shape/cast, and may be strided; nvarray where arrays must be bool, other masks are converted. NumPy ufunc dtype, casting, order, subok, signature and generalized-ufunc options are absent. NumPy ufunc protocol/methods are absent, including reduce/accumulate/outer/at/reduceat. NumPy ufunc operands are positional-only; nvarray accepts value/left/right by keyword. Only bool/int operands; floats rejected. Shifts yield int64 even for bool operands.
+ nvarray.logic.bitwise_invert:base: args=([1, 0, -2],); kwargs={}
+   nvarray: nvarray(shape=(3,),dtype=int,value=[-2, -1, 1])
+   NumPy:   ndarray(shape=(3,),dtype=int64,value=[-2, -1, 1])
+ nvarray.logic.bitwise_invert:scalar: args=(1,); kwargs={}
+   nvarray: int(-2)
+   NumPy:   int64(np.int64(-2))
+ nvarray.logic.bitwise_invert:where: args=([1, 0, -2],); kwargs={'where': False}
+   nvarray: nvarray(shape=(3,),dtype=int,value=[0, 0, 0])
+   NumPy:   [output omitted: masked positions are uninitialized]; NumPy warned about uninitialized masked output.
+ nvarray.logic.bitwise_invert:dtype_option: args=([1, 0, -2],); kwargs={'dtype': <class 'bool'>}
+   nvarray: RAISE TypeError: invert() got an unexpected keyword argument 'dtype'
+   NumPy:   RAISE UFuncTypeError: Cannot cast ufunc 'invert' input from dtype('int64') to dtype('bool') with casting rule 'same_kind'
+ nvarray.logic.bitwise_invert:float_input: args=([1.5, nan],); kwargs={}
+   nvarray: RAISE TypeError: bitwise inversion requires integer or Boolean arrays
+   NumPy:   RAISE TypeError: ufunc 'invert' not supported for the input types, and the inputs could not be safely coerced to any supported types according to the casting rule ''safe''
+ nvarray.logic.bitwise_invert:bool_input: args=([True, False],); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[False, True])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[False, True])
+ nvarray.logic.bitwise_invert:rank5: args=(array([[[[[1.]]]]]),); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   RAISE TypeError: ufunc 'invert' not supported for the input types, and the inputs could not be safely coerced to any supported types according to the casting rule ''safe''
+ nvarray.logic.bitwise_invert:shape_mismatch: args=([1, 2, 3],); kwargs={}
+   nvarray: nvarray(shape=(3,),dtype=int,value=[-2, -3, -4])
+   NumPy:   ndarray(shape=(3,),dtype=int64,value=[-2, -3, -4])
+ nvarray.logic.bitwise_invert:masked_out: args=([1, 0, 3],); out initialized [1, 1, 1], dtype=int; where=[True, False, True]
+   nvarray: nvarray(shape=(3,),dtype=int,value=[-2, 1, -4]); out after=nvarray(shape=(3,),dtype=int,value=[-2, 1, -4])
+   NumPy:   ndarray(shape=(3,),dtype=int64,value=[-2, 1, -4]); out after=ndarray(shape=(3,),dtype=int64,value=[-2, 1, -4])
+
+[nvarray.logic.bitwise_not] nvarray(value, out=None, *, where=True); NumPy (x, /, out=None, *, where=True, casting='same_kind', order='K', dtype=None, subok=True, signature=None)
+Source: nvarray/_unary_math.pxi:480-484; _unary_kernels.pxi:1-103; _operator_kernels.pxi:1497-1546
+Audit: Broadcasts operands; out and keyword-only where supported; masked elements are skipped; without out masked slots are zero rather than NumPy's uninitialized values. out must be nvarray (or one-item tuple), with compatible shape/cast, and may be strided; nvarray where arrays must be bool, other masks are converted. NumPy ufunc dtype, casting, order, subok, signature and generalized-ufunc options are absent. NumPy ufunc protocol/methods are absent, including reduce/accumulate/outer/at/reduceat. NumPy ufunc operands are positional-only; nvarray accepts value/left/right by keyword. Only bool/int operands; floats rejected. Shifts yield int64 even for bool operands.
+ nvarray.logic.bitwise_not:base: args=([1, 0, -2],); kwargs={}
+   nvarray: nvarray(shape=(3,),dtype=int,value=[-2, -1, 1])
+   NumPy:   ndarray(shape=(3,),dtype=int64,value=[-2, -1, 1])
+ nvarray.logic.bitwise_not:scalar: args=(1,); kwargs={}
+   nvarray: int(-2)
+   NumPy:   int64(np.int64(-2))
+ nvarray.logic.bitwise_not:where: args=([1, 0, -2],); kwargs={'where': False}
+   nvarray: nvarray(shape=(3,),dtype=int,value=[0, 0, 0])
+   NumPy:   [output omitted: masked positions are uninitialized]; NumPy warned about uninitialized masked output.
+ nvarray.logic.bitwise_not:dtype_option: args=([1, 0, -2],); kwargs={'dtype': <class 'bool'>}
+   nvarray: RAISE TypeError: invert() got an unexpected keyword argument 'dtype'
+   NumPy:   RAISE UFuncTypeError: Cannot cast ufunc 'invert' input from dtype('int64') to dtype('bool') with casting rule 'same_kind'
+ nvarray.logic.bitwise_not:float_input: args=([1.5, nan],); kwargs={}
+   nvarray: RAISE TypeError: bitwise inversion requires integer or Boolean arrays
+   NumPy:   RAISE TypeError: ufunc 'invert' not supported for the input types, and the inputs could not be safely coerced to any supported types according to the casting rule ''safe''
+ nvarray.logic.bitwise_not:bool_input: args=([True, False],); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[False, True])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[False, True])
+ nvarray.logic.bitwise_not:rank5: args=(array([[[[[1.]]]]]),); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   RAISE TypeError: ufunc 'invert' not supported for the input types, and the inputs could not be safely coerced to any supported types according to the casting rule ''safe''
+ nvarray.logic.bitwise_not:shape_mismatch: args=([1, 2, 3],); kwargs={}
+   nvarray: nvarray(shape=(3,),dtype=int,value=[-2, -3, -4])
+   NumPy:   ndarray(shape=(3,),dtype=int64,value=[-2, -3, -4])
+ nvarray.logic.bitwise_not:masked_out: args=([1, 0, 3],); out initialized [1, 1, 1], dtype=int; where=[True, False, True]
+   nvarray: nvarray(shape=(3,),dtype=int,value=[-2, 1, -4]); out after=nvarray(shape=(3,),dtype=int,value=[-2, 1, -4])
+   NumPy:   ndarray(shape=(3,),dtype=int64,value=[-2, 1, -4]); out after=ndarray(shape=(3,),dtype=int64,value=[-2, 1, -4])
+
+[nvarray.logic.bitwise_and] nvarray(left, right, out=None, *, where=True); NumPy (x1, x2, /, out=None, *, where=True, casting='same_kind', order='K', dtype=None, subok=True, signature=None)
+Source: nvarray/_binary_math.pxi:1245-1394; _binary_dispatch.pxi; _operator_kernels.pxi:1497-1546
+Audit: Broadcasts operands; out and keyword-only where supported; masked elements are skipped; without out masked slots are zero rather than NumPy's uninitialized values. out must be nvarray (or one-item tuple), with compatible shape/cast, and may be strided; nvarray where arrays must be bool, other masks are converted. NumPy ufunc dtype, casting, order, subok, signature and generalized-ufunc options are absent. NumPy ufunc protocol/methods are absent, including reduce/accumulate/outer/at/reduceat. NumPy ufunc operands are positional-only; nvarray accepts value/left/right by keyword. Only bool/int operands; floats rejected. Shifts yield int64 even for bool operands.
+ nvarray.logic.bitwise_and:base: args=([[1], [0]], [1, 2]); kwargs={}
+   nvarray: nvarray(shape=(2, 2),dtype=int,value=[[1, 0], [0, 0]])
+   NumPy:   ndarray(shape=(2, 2),dtype=int64,value=[[1, 0], [0, 0]])
+ nvarray.logic.bitwise_and:scalar: args=(1, 2); kwargs={}
+   nvarray: int(0)
+   NumPy:   int64(np.int64(0))
+ nvarray.logic.bitwise_and:where: args=([[1], [0]], [1, 2]); kwargs={'where': False}
+   nvarray: nvarray(shape=(2, 2),dtype=int,value=[[0, 0], [0, 0]])
+   NumPy:   [output omitted: masked positions are uninitialized]; NumPy warned about uninitialized masked output.
+ nvarray.logic.bitwise_and:dtype_option: args=([[1], [0]], [1, 2]); kwargs={'dtype': <class 'bool'>}
+   nvarray: RAISE TypeError: bitwise_and() got an unexpected keyword argument 'dtype'
+   NumPy:   RAISE UFuncTypeError: Cannot cast ufunc 'bitwise_and' input 0 from dtype('int64') to dtype('bool') with casting rule 'same_kind'
+ nvarray.logic.bitwise_and:float_input: args=([1.5, nan], [1.0, 0.0]); kwargs={}
+   nvarray: RAISE TypeError: bitwise operators require integer or Boolean arrays
+   NumPy:   RAISE TypeError: ufunc 'bitwise_and' not supported for the input types, and the inputs could not be safely coerced to any supported types according to the casting rule ''safe''
+ nvarray.logic.bitwise_and:bool_input: args=([True, False], [True, True]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[True, False])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[True, False])
+ nvarray.logic.bitwise_and:rank5: args=(array([[[[[1.]]]]]), 1); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   RAISE TypeError: ufunc 'bitwise_and' not supported for the input types, and the inputs could not be safely coerced to any supported types according to the casting rule ''safe''
+ nvarray.logic.bitwise_and:shape_mismatch: args=([1, 2, 3], [1, 2]); kwargs={}
+   nvarray: RAISE ValueError: operands could not be broadcast together: (3,) and (2,)
+   NumPy:   RAISE ValueError: operands could not be broadcast together with shapes (3,) (2,) 
+ nvarray.logic.bitwise_and:masked_out: args=([1, 0, 3], [1, 1, 1]); out initialized [1, 1, 1], dtype=int; where=[True, False, True]
+   nvarray: nvarray(shape=(3,),dtype=int,value=[1, 1, 1]); out after=nvarray(shape=(3,),dtype=int,value=[1, 1, 1])
+   NumPy:   ndarray(shape=(3,),dtype=int64,value=[1, 1, 1]); out after=ndarray(shape=(3,),dtype=int64,value=[1, 1, 1])
+
+[nvarray.logic.bitwise_or] nvarray(left, right, out=None, *, where=True); NumPy (x1, x2, /, out=None, *, where=True, casting='same_kind', order='K', dtype=None, subok=True, signature=None)
+Source: nvarray/_binary_math.pxi:1245-1394; _binary_dispatch.pxi; _operator_kernels.pxi:1497-1546
+Audit: Broadcasts operands; out and keyword-only where supported; masked elements are skipped; without out masked slots are zero rather than NumPy's uninitialized values. out must be nvarray (or one-item tuple), with compatible shape/cast, and may be strided; nvarray where arrays must be bool, other masks are converted. NumPy ufunc dtype, casting, order, subok, signature and generalized-ufunc options are absent. NumPy ufunc protocol/methods are absent, including reduce/accumulate/outer/at/reduceat. NumPy ufunc operands are positional-only; nvarray accepts value/left/right by keyword. Only bool/int operands; floats rejected. Shifts yield int64 even for bool operands.
+ nvarray.logic.bitwise_or:base: args=([[1], [0]], [1, 2]); kwargs={}
+   nvarray: nvarray(shape=(2, 2),dtype=int,value=[[1, 3], [1, 2]])
+   NumPy:   ndarray(shape=(2, 2),dtype=int64,value=[[1, 3], [1, 2]])
+ nvarray.logic.bitwise_or:scalar: args=(1, 2); kwargs={}
+   nvarray: int(3)
+   NumPy:   int64(np.int64(3))
+ nvarray.logic.bitwise_or:where: args=([[1], [0]], [1, 2]); kwargs={'where': False}
+   nvarray: nvarray(shape=(2, 2),dtype=int,value=[[0, 0], [0, 0]])
+   NumPy:   [output omitted: masked positions are uninitialized]; NumPy warned about uninitialized masked output.
+ nvarray.logic.bitwise_or:dtype_option: args=([[1], [0]], [1, 2]); kwargs={'dtype': <class 'bool'>}
+   nvarray: RAISE TypeError: bitwise_or() got an unexpected keyword argument 'dtype'
+   NumPy:   RAISE UFuncTypeError: Cannot cast ufunc 'bitwise_or' input 0 from dtype('int64') to dtype('bool') with casting rule 'same_kind'
+ nvarray.logic.bitwise_or:float_input: args=([1.5, nan], [1.0, 0.0]); kwargs={}
+   nvarray: RAISE TypeError: bitwise operators require integer or Boolean arrays
+   NumPy:   RAISE TypeError: ufunc 'bitwise_or' not supported for the input types, and the inputs could not be safely coerced to any supported types according to the casting rule ''safe''
+ nvarray.logic.bitwise_or:bool_input: args=([True, False], [True, True]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[True, True])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[True, True])
+ nvarray.logic.bitwise_or:rank5: args=(array([[[[[1.]]]]]), 1); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   RAISE TypeError: ufunc 'bitwise_or' not supported for the input types, and the inputs could not be safely coerced to any supported types according to the casting rule ''safe''
+ nvarray.logic.bitwise_or:shape_mismatch: args=([1, 2, 3], [1, 2]); kwargs={}
+   nvarray: RAISE ValueError: operands could not be broadcast together: (3,) and (2,)
+   NumPy:   RAISE ValueError: operands could not be broadcast together with shapes (3,) (2,) 
+ nvarray.logic.bitwise_or:masked_out: args=([1, 0, 3], [1, 1, 1]); out initialized [1, 1, 1], dtype=int; where=[True, False, True]
+   nvarray: nvarray(shape=(3,),dtype=int,value=[1, 1, 3]); out after=nvarray(shape=(3,),dtype=int,value=[1, 1, 3])
+   NumPy:   ndarray(shape=(3,),dtype=int64,value=[1, 1, 3]); out after=ndarray(shape=(3,),dtype=int64,value=[1, 1, 3])
+
+[nvarray.logic.bitwise_xor] nvarray(left, right, out=None, *, where=True); NumPy (x1, x2, /, out=None, *, where=True, casting='same_kind', order='K', dtype=None, subok=True, signature=None)
+Source: nvarray/_binary_math.pxi:1245-1394; _binary_dispatch.pxi; _operator_kernels.pxi:1497-1546
+Audit: Broadcasts operands; out and keyword-only where supported; masked elements are skipped; without out masked slots are zero rather than NumPy's uninitialized values. out must be nvarray (or one-item tuple), with compatible shape/cast, and may be strided; nvarray where arrays must be bool, other masks are converted. NumPy ufunc dtype, casting, order, subok, signature and generalized-ufunc options are absent. NumPy ufunc protocol/methods are absent, including reduce/accumulate/outer/at/reduceat. NumPy ufunc operands are positional-only; nvarray accepts value/left/right by keyword. Only bool/int operands; floats rejected. Shifts yield int64 even for bool operands.
+ nvarray.logic.bitwise_xor:base: args=([[1], [0]], [1, 2]); kwargs={}
+   nvarray: nvarray(shape=(2, 2),dtype=int,value=[[0, 3], [1, 2]])
+   NumPy:   ndarray(shape=(2, 2),dtype=int64,value=[[0, 3], [1, 2]])
+ nvarray.logic.bitwise_xor:scalar: args=(1, 2); kwargs={}
+   nvarray: int(3)
+   NumPy:   int64(np.int64(3))
+ nvarray.logic.bitwise_xor:where: args=([[1], [0]], [1, 2]); kwargs={'where': False}
+   nvarray: nvarray(shape=(2, 2),dtype=int,value=[[0, 0], [0, 0]])
+   NumPy:   [output omitted: masked positions are uninitialized]; NumPy warned about uninitialized masked output.
+ nvarray.logic.bitwise_xor:dtype_option: args=([[1], [0]], [1, 2]); kwargs={'dtype': <class 'bool'>}
+   nvarray: RAISE TypeError: bitwise_xor() got an unexpected keyword argument 'dtype'
+   NumPy:   RAISE UFuncTypeError: Cannot cast ufunc 'bitwise_xor' input 0 from dtype('int64') to dtype('bool') with casting rule 'same_kind'
+ nvarray.logic.bitwise_xor:float_input: args=([1.5, nan], [1.0, 0.0]); kwargs={}
+   nvarray: RAISE TypeError: bitwise operators require integer or Boolean arrays
+   NumPy:   RAISE TypeError: ufunc 'bitwise_xor' not supported for the input types, and the inputs could not be safely coerced to any supported types according to the casting rule ''safe''
+ nvarray.logic.bitwise_xor:bool_input: args=([True, False], [True, True]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[False, True])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[False, True])
+ nvarray.logic.bitwise_xor:rank5: args=(array([[[[[1.]]]]]), 1); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   RAISE TypeError: ufunc 'bitwise_xor' not supported for the input types, and the inputs could not be safely coerced to any supported types according to the casting rule ''safe''
+ nvarray.logic.bitwise_xor:shape_mismatch: args=([1, 2, 3], [1, 2]); kwargs={}
+   nvarray: RAISE ValueError: operands could not be broadcast together: (3,) and (2,)
+   NumPy:   RAISE ValueError: operands could not be broadcast together with shapes (3,) (2,) 
+ nvarray.logic.bitwise_xor:masked_out: args=([1, 0, 3], [1, 1, 1]); out initialized [1, 1, 1], dtype=int; where=[True, False, True]
+   nvarray: nvarray(shape=(3,),dtype=int,value=[0, 1, 2]); out after=nvarray(shape=(3,),dtype=int,value=[0, 1, 2])
+   NumPy:   ndarray(shape=(3,),dtype=int64,value=[0, 1, 2]); out after=ndarray(shape=(3,),dtype=int64,value=[0, 1, 2])
+
+[nvarray.logic.left_shift] nvarray(left, right, out=None, *, where=True); NumPy (x1, x2, /, out=None, *, where=True, casting='same_kind', order='K', dtype=None, subok=True, signature=None)
+Source: nvarray/_binary_math.pxi:1245-1394; _binary_dispatch.pxi; _operator_kernels.pxi:1497-1546
+Audit: Broadcasts operands; out and keyword-only where supported; masked elements are skipped; without out masked slots are zero rather than NumPy's uninitialized values. out must be nvarray (or one-item tuple), with compatible shape/cast, and may be strided; nvarray where arrays must be bool, other masks are converted. NumPy ufunc dtype, casting, order, subok, signature and generalized-ufunc options are absent. NumPy ufunc protocol/methods are absent, including reduce/accumulate/outer/at/reduceat. NumPy ufunc operands are positional-only; nvarray accepts value/left/right by keyword. Only bool/int operands; floats rejected. Shifts yield int64 even for bool operands.
+ nvarray.logic.left_shift:base: args=([[1], [0]], [1, 2]); kwargs={}
+   nvarray: nvarray(shape=(2, 2),dtype=int,value=[[2, 4], [0, 0]])
+   NumPy:   ndarray(shape=(2, 2),dtype=int64,value=[[2, 4], [0, 0]])
+ nvarray.logic.left_shift:scalar: args=(1, 2); kwargs={}
+   nvarray: nvarray(shape=(1,),dtype=int,value=[4])
+   NumPy:   int64(np.int64(4))
+ nvarray.logic.left_shift:where: args=([[1], [0]], [1, 2]); kwargs={'where': False}
+   nvarray: nvarray(shape=(2, 2),dtype=int,value=[[0, 0], [0, 0]])
+   NumPy:   [output omitted: masked positions are uninitialized]; NumPy warned about uninitialized masked output.
+ nvarray.logic.left_shift:dtype_option: args=([[1], [0]], [1, 2]); kwargs={'dtype': <class 'bool'>}
+   nvarray: RAISE TypeError: left_shift() got an unexpected keyword argument 'dtype'
+   NumPy:   RAISE TypeError: No loop matching the specified signature and casting was found for ufunc left_shift
+ nvarray.logic.left_shift:float_input: args=([1.5, nan], [1.0, 0.0]); kwargs={}
+   nvarray: RAISE TypeError: bitwise operators require integer or Boolean arrays
+   NumPy:   RAISE TypeError: ufunc 'left_shift' not supported for the input types, and the inputs could not be safely coerced to any supported types according to the casting rule ''safe''
+ nvarray.logic.left_shift:bool_input: args=([True, False], [True, True]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=int,value=[2, 0])
+   NumPy:   ndarray(shape=(2,),dtype=int8,value=[2, 0])
+ nvarray.logic.left_shift:rank5: args=(array([[[[[1.]]]]]), 1); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   RAISE TypeError: ufunc 'left_shift' not supported for the input types, and the inputs could not be safely coerced to any supported types according to the casting rule ''safe''
+ nvarray.logic.left_shift:shape_mismatch: args=([1, 2, 3], [1, 2]); kwargs={}
+   nvarray: RAISE ValueError: operands could not be broadcast together: (3,) and (2,)
+   NumPy:   RAISE ValueError: operands could not be broadcast together with shapes (3,) (2,) 
+ nvarray.logic.left_shift:masked_out: args=([1, 0, 3], [1, 1, 1]); out initialized [1, 1, 1], dtype=int; where=[True, False, True]
+   nvarray: nvarray(shape=(3,),dtype=int,value=[2, 1, 6]); out after=nvarray(shape=(3,),dtype=int,value=[2, 1, 6])
+   NumPy:   ndarray(shape=(3,),dtype=int64,value=[2, 1, 6]); out after=ndarray(shape=(3,),dtype=int64,value=[2, 1, 6])
+
+[nvarray.logic.right_shift] nvarray(left, right, out=None, *, where=True); NumPy (x1, x2, /, out=None, *, where=True, casting='same_kind', order='K', dtype=None, subok=True, signature=None)
+Source: nvarray/_binary_math.pxi:1245-1394; _binary_dispatch.pxi; _operator_kernels.pxi:1497-1546
+Audit: Broadcasts operands; out and keyword-only where supported; masked elements are skipped; without out masked slots are zero rather than NumPy's uninitialized values. out must be nvarray (or one-item tuple), with compatible shape/cast, and may be strided; nvarray where arrays must be bool, other masks are converted. NumPy ufunc dtype, casting, order, subok, signature and generalized-ufunc options are absent. NumPy ufunc protocol/methods are absent, including reduce/accumulate/outer/at/reduceat. NumPy ufunc operands are positional-only; nvarray accepts value/left/right by keyword. Only bool/int operands; floats rejected. Shifts yield int64 even for bool operands.
+ nvarray.logic.right_shift:base: args=([[1], [0]], [1, 2]); kwargs={}
+   nvarray: nvarray(shape=(2, 2),dtype=int,value=[[0, 0], [0, 0]])
+   NumPy:   ndarray(shape=(2, 2),dtype=int64,value=[[0, 0], [0, 0]])
+ nvarray.logic.right_shift:scalar: args=(1, 2); kwargs={}
+   nvarray: nvarray(shape=(1,),dtype=int,value=[0])
+   NumPy:   int64(np.int64(0))
+ nvarray.logic.right_shift:where: args=([[1], [0]], [1, 2]); kwargs={'where': False}
+   nvarray: nvarray(shape=(2, 2),dtype=int,value=[[0, 0], [0, 0]])
+   NumPy:   [output omitted: masked positions are uninitialized]; NumPy warned about uninitialized masked output.
+ nvarray.logic.right_shift:dtype_option: args=([[1], [0]], [1, 2]); kwargs={'dtype': <class 'bool'>}
+   nvarray: RAISE TypeError: right_shift() got an unexpected keyword argument 'dtype'
+   NumPy:   RAISE TypeError: No loop matching the specified signature and casting was found for ufunc right_shift
+ nvarray.logic.right_shift:float_input: args=([1.5, nan], [1.0, 0.0]); kwargs={}
+   nvarray: RAISE TypeError: bitwise operators require integer or Boolean arrays
+   NumPy:   RAISE TypeError: ufunc 'right_shift' not supported for the input types, and the inputs could not be safely coerced to any supported types according to the casting rule ''safe''
+ nvarray.logic.right_shift:bool_input: args=([True, False], [True, True]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=int,value=[0, 0])
+   NumPy:   ndarray(shape=(2,),dtype=int8,value=[0, 0])
+ nvarray.logic.right_shift:rank5: args=(array([[[[[1.]]]]]), 1); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   RAISE TypeError: ufunc 'right_shift' not supported for the input types, and the inputs could not be safely coerced to any supported types according to the casting rule ''safe''
+ nvarray.logic.right_shift:shape_mismatch: args=([1, 2, 3], [1, 2]); kwargs={}
+   nvarray: RAISE ValueError: operands could not be broadcast together: (3,) and (2,)
+   NumPy:   RAISE ValueError: operands could not be broadcast together with shapes (3,) (2,) 
+ nvarray.logic.right_shift:masked_out: args=([1, 0, 3], [1, 1, 1]); out initialized [1, 1, 1], dtype=int; where=[True, False, True]
+   nvarray: nvarray(shape=(3,),dtype=int,value=[0, 1, 1]); out after=nvarray(shape=(3,),dtype=int,value=[0, 1, 1])
+   NumPy:   ndarray(shape=(3,),dtype=int64,value=[0, 1, 1]); out after=ndarray(shape=(3,),dtype=int64,value=[0, 1, 1])
+
+[nvarray.reductions.sum] nvarray(value, axis=None, keepdims=False); NumPy (a, axis=None, dtype=None, out=None, keepdims=<no value>, initial=<no value>, where=<no value>)
+Source: nvarray/_reductions.pxi:227-840
+Audit: axis=None or one integer (negative allowed); tuple axes are rejected; keepdims supported. No out or where. NumPy's input keyword a is value here. Output rank is at most four. Empty and nonfinite cases are probe-dependent; NumPy scalar types become Python scalar results. NumPy argmin/argmax also reject tuple axes; other reductions in this group accept them. No dtype or initial; NumPy argument order is (a, axis, dtype, out, keepdims, initial, where), so third positional argument is keepdims here but dtype in NumPy. Bool accumulation is int64, integer accumulation wraps, float accumulation may reorder.
+ nvarray.reductions.sum:base: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={}
+   nvarray: float(10.0)
+   NumPy:   float64(np.float64(10.0))
+ nvarray.reductions.sum:axis1: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[3.0, 7.0])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[3.0, 7.0])
+ nvarray.reductions.sum:axis_negative: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': -1}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[3.0, 7.0])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[3.0, 7.0])
+ nvarray.reductions.sum:tuple_axis: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': (0, 1)}
+   nvarray: RAISE TypeError: 'tuple' object cannot be interpreted as an integer
+   NumPy:   float64(np.float64(10.0))
+ nvarray.reductions.sum:axis_invalid: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 3}
+   nvarray: RAISE ValueError: axis out of bounds
+   NumPy:   RAISE AxisError: axis 3 is out of bounds for array of dimension 2
+ nvarray.reductions.sum:dtype_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'dtype': <class 'float'>}
+   nvarray: RAISE TypeError: sum() got an unexpected keyword argument 'dtype'
+   NumPy:   float64(np.float64(10.0))
+ nvarray.reductions.sum:out_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'out': None}
+   nvarray: RAISE TypeError: sum() got an unexpected keyword argument 'out'
+   NumPy:   float64(np.float64(10.0))
+ nvarray.reductions.sum:typed_float32: args=(array([1., 2.], dtype=float32),); kwargs={}
+   nvarray: float(3.0)
+   NumPy:   float32(np.float32(3.0))
+ nvarray.reductions.sum:rank5: args=(array([[[[[1.]]]]]),); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   float64(np.float64(1.0))
+ nvarray.reductions.sum:empty: args=([],); kwargs={}
+   nvarray: float(0.0)
+   NumPy:   float64(np.float64(0.0))
+ nvarray.reductions.sum:nonfinite: args=([nan, inf, -1.0],); kwargs={}
+   nvarray: float(nan)
+   NumPy:   float64(np.float64(nan))
+ nvarray.reductions.sum:bool: args=([True, False, True],); kwargs={}
+   nvarray: int(2)
+   NumPy:   int64(np.int64(2))
+ nvarray.reductions.sum:complex: args=([(1+2j), (2+0j)],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   complex128(np.complex128(3+2j))
+ nvarray.reductions.sum:keepdims: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1, 'keepdims': True}
+   nvarray: nvarray(shape=(2, 1),dtype=float,value=[[3.0], [7.0]])
+   NumPy:   ndarray(shape=(2, 1),dtype=float64,value=[[3.0], [7.0]])
+
+[nvarray.reductions.amin] nvarray(value, axis=None, keepdims=False); NumPy (a, axis=None, out=None, keepdims=<no value>, initial=<no value>, where=<no value>)
+Source: nvarray/_reductions.pxi:227-840
+Audit: axis=None or one integer (negative allowed); tuple axes are rejected; keepdims supported. No out or where. NumPy's input keyword a is value here. Output rank is at most four. Empty and nonfinite cases are probe-dependent; NumPy scalar types become Python scalar results. NumPy argmin/argmax also reject tuple axes; other reductions in this group accept them. No initial; third positional argument is keepdims here but out in NumPy. Empty reduced axes raise; amin/amax propagate NaN; nanmin/nanmax ignore NaN, return NaN and warn for all-NaN slices. Equal signed-zero selection may differ.
+ nvarray.reductions.amin:base: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={}
+   nvarray: float(1.0)
+   NumPy:   float64(np.float64(1.0))
+ nvarray.reductions.amin:axis1: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[1.0, 3.0])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[1.0, 3.0])
+ nvarray.reductions.amin:axis_negative: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': -1}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[1.0, 3.0])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[1.0, 3.0])
+ nvarray.reductions.amin:tuple_axis: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': (0, 1)}
+   nvarray: RAISE TypeError: 'tuple' object cannot be interpreted as an integer
+   NumPy:   float64(np.float64(1.0))
+ nvarray.reductions.amin:axis_invalid: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 3}
+   nvarray: RAISE ValueError: axis out of bounds
+   NumPy:   RAISE AxisError: axis 3 is out of bounds for array of dimension 2
+ nvarray.reductions.amin:dtype_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'dtype': <class 'float'>}
+   nvarray: RAISE TypeError: amin() got an unexpected keyword argument 'dtype'
+   NumPy:   RAISE TypeError: amin() got an unexpected keyword argument 'dtype'
+ nvarray.reductions.amin:out_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'out': None}
+   nvarray: RAISE TypeError: amin() got an unexpected keyword argument 'out'
+   NumPy:   float64(np.float64(1.0))
+ nvarray.reductions.amin:typed_float32: args=(array([1., 2.], dtype=float32),); kwargs={}
+   nvarray: float(1.0)
+   NumPy:   float32(np.float32(1.0))
+ nvarray.reductions.amin:rank5: args=(array([[[[[1.]]]]]),); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   float64(np.float64(1.0))
+ nvarray.reductions.amin:empty: args=([],); kwargs={}
+   nvarray: RAISE ValueError: zero-size array has no identity for min/max
+   NumPy:   RAISE ValueError: zero-size array to reduction operation minimum which has no identity
+ nvarray.reductions.amin:nonfinite: args=([nan, inf, -1.0],); kwargs={}
+   nvarray: float(nan)
+   NumPy:   float64(np.float64(nan))
+ nvarray.reductions.amin:bool: args=([True, False, True],); kwargs={}
+   nvarray: bool(False)
+   NumPy:   bool(np.False_)
+ nvarray.reductions.amin:complex: args=([(1+2j), (2+0j)],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   complex128(np.complex128(1+2j))
+ nvarray.reductions.amin:keepdims: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1, 'keepdims': True}
+   nvarray: nvarray(shape=(2, 1),dtype=float,value=[[1.0], [3.0]])
+   NumPy:   ndarray(shape=(2, 1),dtype=float64,value=[[1.0], [3.0]])
+ nvarray.reductions.amin:signed_zero: args=([0.0, -0.0],); kwargs={}
+   nvarray: float(0.0)
+   NumPy:   float64(np.float64(-0.0))
+ nvarray.reductions.amin:all_nan: args=([nan, nan],); kwargs={}
+   nvarray: float(nan)
+   NumPy:   float64(np.float64(nan))
+
+[nvarray.reductions.amax] nvarray(value, axis=None, keepdims=False); NumPy (a, axis=None, out=None, keepdims=<no value>, initial=<no value>, where=<no value>)
+Source: nvarray/_reductions.pxi:227-840
+Audit: axis=None or one integer (negative allowed); tuple axes are rejected; keepdims supported. No out or where. NumPy's input keyword a is value here. Output rank is at most four. Empty and nonfinite cases are probe-dependent; NumPy scalar types become Python scalar results. NumPy argmin/argmax also reject tuple axes; other reductions in this group accept them. No initial; third positional argument is keepdims here but out in NumPy. Empty reduced axes raise; amin/amax propagate NaN; nanmin/nanmax ignore NaN, return NaN and warn for all-NaN slices. Equal signed-zero selection may differ.
+ nvarray.reductions.amax:base: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={}
+   nvarray: float(4.0)
+   NumPy:   float64(np.float64(4.0))
+ nvarray.reductions.amax:axis1: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[2.0, 4.0])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[2.0, 4.0])
+ nvarray.reductions.amax:axis_negative: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': -1}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[2.0, 4.0])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[2.0, 4.0])
+ nvarray.reductions.amax:tuple_axis: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': (0, 1)}
+   nvarray: RAISE TypeError: 'tuple' object cannot be interpreted as an integer
+   NumPy:   float64(np.float64(4.0))
+ nvarray.reductions.amax:axis_invalid: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 3}
+   nvarray: RAISE ValueError: axis out of bounds
+   NumPy:   RAISE AxisError: axis 3 is out of bounds for array of dimension 2
+ nvarray.reductions.amax:dtype_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'dtype': <class 'float'>}
+   nvarray: RAISE TypeError: amax() got an unexpected keyword argument 'dtype'
+   NumPy:   RAISE TypeError: amax() got an unexpected keyword argument 'dtype'
+ nvarray.reductions.amax:out_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'out': None}
+   nvarray: RAISE TypeError: amax() got an unexpected keyword argument 'out'
+   NumPy:   float64(np.float64(4.0))
+ nvarray.reductions.amax:typed_float32: args=(array([1., 2.], dtype=float32),); kwargs={}
+   nvarray: float(2.0)
+   NumPy:   float32(np.float32(2.0))
+ nvarray.reductions.amax:rank5: args=(array([[[[[1.]]]]]),); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   float64(np.float64(1.0))
+ nvarray.reductions.amax:empty: args=([],); kwargs={}
+   nvarray: RAISE ValueError: zero-size array has no identity for min/max
+   NumPy:   RAISE ValueError: zero-size array to reduction operation maximum which has no identity
+ nvarray.reductions.amax:nonfinite: args=([nan, inf, -1.0],); kwargs={}
+   nvarray: float(nan)
+   NumPy:   float64(np.float64(nan))
+ nvarray.reductions.amax:bool: args=([True, False, True],); kwargs={}
+   nvarray: bool(True)
+   NumPy:   bool(np.True_)
+ nvarray.reductions.amax:complex: args=([(1+2j), (2+0j)],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   complex128(np.complex128(2+0j))
+ nvarray.reductions.amax:keepdims: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1, 'keepdims': True}
+   nvarray: nvarray(shape=(2, 1),dtype=float,value=[[2.0], [4.0]])
+   NumPy:   ndarray(shape=(2, 1),dtype=float64,value=[[2.0], [4.0]])
+ nvarray.reductions.amax:signed_zero: args=([0.0, -0.0],); kwargs={}
+   nvarray: float(0.0)
+   NumPy:   float64(np.float64(0.0))
+ nvarray.reductions.amax:all_nan: args=([nan, nan],); kwargs={}
+   nvarray: float(nan)
+   NumPy:   float64(np.float64(nan))
+
+[nvarray.reductions.all] nvarray(value, axis=None, keepdims=False); NumPy (a, axis=None, out=None, keepdims=<no value>, *, where=<no value>)
+Source: nvarray/_reductions.pxi:227-840
+Audit: axis=None or one integer (negative allowed); tuple axes are rejected; keepdims supported. No out or where. NumPy's input keyword a is value here. Output rank is at most four. Empty and nonfinite cases are probe-dependent; NumPy scalar types become Python scalar results. NumPy argmin/argmax also reject tuple axes; other reductions in this group accept them. Third positional argument is keepdims here but out in NumPy; NaN and infinity are true; empty identities true/false respectively.
+ nvarray.reductions.all:base: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={}
+   nvarray: bool(True)
+   NumPy:   bool(np.True_)
+ nvarray.reductions.all:axis1: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[True, True])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[True, True])
+ nvarray.reductions.all:axis_negative: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': -1}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[True, True])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[True, True])
+ nvarray.reductions.all:tuple_axis: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': (0, 1)}
+   nvarray: RAISE TypeError: 'tuple' object cannot be interpreted as an integer
+   NumPy:   bool(np.True_)
+ nvarray.reductions.all:axis_invalid: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 3}
+   nvarray: RAISE ValueError: axis out of bounds
+   NumPy:   RAISE AxisError: axis 3 is out of bounds for array of dimension 2
+ nvarray.reductions.all:dtype_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'dtype': <class 'float'>}
+   nvarray: RAISE TypeError: all() got an unexpected keyword argument 'dtype'
+   NumPy:   RAISE TypeError: all() got an unexpected keyword argument 'dtype'
+ nvarray.reductions.all:out_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'out': None}
+   nvarray: RAISE TypeError: all() got an unexpected keyword argument 'out'
+   NumPy:   bool(np.True_)
+ nvarray.reductions.all:typed_float32: args=(array([1., 2.], dtype=float32),); kwargs={}
+   nvarray: bool(True)
+   NumPy:   bool(np.True_)
+ nvarray.reductions.all:rank5: args=(array([[[[[1.]]]]]),); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   bool(np.True_)
+ nvarray.reductions.all:empty: args=([],); kwargs={}
+   nvarray: bool(True)
+   NumPy:   bool(np.True_)
+ nvarray.reductions.all:nonfinite: args=([nan, inf, -1.0],); kwargs={}
+   nvarray: bool(True)
+   NumPy:   bool(np.True_)
+ nvarray.reductions.all:bool: args=([True, False, True],); kwargs={}
+   nvarray: bool(False)
+   NumPy:   bool(np.False_)
+ nvarray.reductions.all:complex: args=([(1+2j), (2+0j)],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   bool(np.True_)
+ nvarray.reductions.all:keepdims: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1, 'keepdims': True}
+   nvarray: nvarray(shape=(2, 1),dtype=bool,value=[[True], [True]])
+   NumPy:   ndarray(shape=(2, 1),dtype=bool,value=[[True], [True]])
+
+[nvarray.reductions.any] nvarray(value, axis=None, keepdims=False); NumPy (a, axis=None, out=None, keepdims=<no value>, *, where=<no value>)
+Source: nvarray/_reductions.pxi:227-840
+Audit: axis=None or one integer (negative allowed); tuple axes are rejected; keepdims supported. No out or where. NumPy's input keyword a is value here. Output rank is at most four. Empty and nonfinite cases are probe-dependent; NumPy scalar types become Python scalar results. NumPy argmin/argmax also reject tuple axes; other reductions in this group accept them. Third positional argument is keepdims here but out in NumPy; NaN and infinity are true; empty identities true/false respectively.
+ nvarray.reductions.any:base: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={}
+   nvarray: bool(True)
+   NumPy:   bool(np.True_)
+ nvarray.reductions.any:axis1: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[True, True])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[True, True])
+ nvarray.reductions.any:axis_negative: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': -1}
+   nvarray: nvarray(shape=(2,),dtype=bool,value=[True, True])
+   NumPy:   ndarray(shape=(2,),dtype=bool,value=[True, True])
+ nvarray.reductions.any:tuple_axis: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': (0, 1)}
+   nvarray: RAISE TypeError: 'tuple' object cannot be interpreted as an integer
+   NumPy:   bool(np.True_)
+ nvarray.reductions.any:axis_invalid: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 3}
+   nvarray: RAISE ValueError: axis out of bounds
+   NumPy:   RAISE AxisError: axis 3 is out of bounds for array of dimension 2
+ nvarray.reductions.any:dtype_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'dtype': <class 'float'>}
+   nvarray: RAISE TypeError: any() got an unexpected keyword argument 'dtype'
+   NumPy:   RAISE TypeError: any() got an unexpected keyword argument 'dtype'
+ nvarray.reductions.any:out_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'out': None}
+   nvarray: RAISE TypeError: any() got an unexpected keyword argument 'out'
+   NumPy:   bool(np.True_)
+ nvarray.reductions.any:typed_float32: args=(array([1., 2.], dtype=float32),); kwargs={}
+   nvarray: bool(True)
+   NumPy:   bool(np.True_)
+ nvarray.reductions.any:rank5: args=(array([[[[[1.]]]]]),); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   bool(np.True_)
+ nvarray.reductions.any:empty: args=([],); kwargs={}
+   nvarray: bool(False)
+   NumPy:   bool(np.False_)
+ nvarray.reductions.any:nonfinite: args=([nan, inf, -1.0],); kwargs={}
+   nvarray: bool(True)
+   NumPy:   bool(np.True_)
+ nvarray.reductions.any:bool: args=([True, False, True],); kwargs={}
+   nvarray: bool(True)
+   NumPy:   bool(np.True_)
+ nvarray.reductions.any:complex: args=([(1+2j), (2+0j)],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   bool(np.True_)
+ nvarray.reductions.any:keepdims: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1, 'keepdims': True}
+   nvarray: nvarray(shape=(2, 1),dtype=bool,value=[[True], [True]])
+   NumPy:   ndarray(shape=(2, 1),dtype=bool,value=[[True], [True]])
+
+[nvarray.reductions.prod] nvarray(value, axis=None, keepdims=False); NumPy (a, axis=None, dtype=None, out=None, keepdims=<no value>, initial=<no value>, where=<no value>)
+Source: nvarray/_reductions.pxi:227-840
+Audit: axis=None or one integer (negative allowed); tuple axes are rejected; keepdims supported. No out or where. NumPy's input keyword a is value here. Output rank is at most four. Empty and nonfinite cases are probe-dependent; NumPy scalar types become Python scalar results. NumPy argmin/argmax also reject tuple axes; other reductions in this group accept them. No dtype or initial; NumPy argument order is (a, axis, dtype, out, keepdims, initial, where), so third positional argument is keepdims here but dtype in NumPy. Bool accumulation is int64, integer accumulation wraps, float accumulation may reorder.
+ nvarray.reductions.prod:base: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={}
+   nvarray: float(24.0)
+   NumPy:   float64(np.float64(24.0))
+ nvarray.reductions.prod:axis1: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[2.0, 12.0])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[2.0, 12.0])
+ nvarray.reductions.prod:axis_negative: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': -1}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[2.0, 12.0])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[2.0, 12.0])
+ nvarray.reductions.prod:tuple_axis: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': (0, 1)}
+   nvarray: RAISE TypeError: 'tuple' object cannot be interpreted as an integer
+   NumPy:   float64(np.float64(24.0))
+ nvarray.reductions.prod:axis_invalid: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 3}
+   nvarray: RAISE ValueError: axis out of bounds
+   NumPy:   RAISE AxisError: axis 3 is out of bounds for array of dimension 2
+ nvarray.reductions.prod:dtype_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'dtype': <class 'float'>}
+   nvarray: RAISE TypeError: prod() got an unexpected keyword argument 'dtype'
+   NumPy:   float64(np.float64(24.0))
+ nvarray.reductions.prod:out_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'out': None}
+   nvarray: RAISE TypeError: prod() got an unexpected keyword argument 'out'
+   NumPy:   float64(np.float64(24.0))
+ nvarray.reductions.prod:typed_float32: args=(array([1., 2.], dtype=float32),); kwargs={}
+   nvarray: float(2.0)
+   NumPy:   float32(np.float32(2.0))
+ nvarray.reductions.prod:rank5: args=(array([[[[[1.]]]]]),); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   float64(np.float64(1.0))
+ nvarray.reductions.prod:empty: args=([],); kwargs={}
+   nvarray: float(1.0)
+   NumPy:   float64(np.float64(1.0))
+ nvarray.reductions.prod:nonfinite: args=([nan, inf, -1.0],); kwargs={}
+   nvarray: float(nan)
+   NumPy:   float64(np.float64(nan))
+ nvarray.reductions.prod:bool: args=([True, False, True],); kwargs={}
+   nvarray: int(0)
+   NumPy:   int64(np.int64(0))
+ nvarray.reductions.prod:complex: args=([(1+2j), (2+0j)],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   complex128(np.complex128(2+4j))
+ nvarray.reductions.prod:keepdims: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1, 'keepdims': True}
+   nvarray: nvarray(shape=(2, 1),dtype=float,value=[[2.0], [12.0]])
+   NumPy:   ndarray(shape=(2, 1),dtype=float64,value=[[2.0], [12.0]])
+
+[nvarray.reductions.argmin] nvarray(value, axis=None, keepdims=False); NumPy (a, axis=None, out=None, *, keepdims=<no value>)
+Source: nvarray/_reductions.pxi:227-840
+Audit: axis=None or one integer (negative allowed); tuple axes are rejected; keepdims supported. No out or where. NumPy's input keyword a is value here. Output rank is at most four. Empty and nonfinite cases are probe-dependent; NumPy scalar types become Python scalar results. NumPy argmin/argmax also reject tuple axes; other reductions in this group accept them. First extremum/first NaN index, flattened if axis=None; empty axis raises. Third positional is keepdims here but out in NumPy, whose keepdims is keyword-only.
+ nvarray.reductions.argmin:base: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={}
+   nvarray: int(0)
+   NumPy:   int64(np.int64(0))
+ nvarray.reductions.argmin:axis1: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1}
+   nvarray: nvarray(shape=(2,),dtype=int,value=[0, 0])
+   NumPy:   ndarray(shape=(2,),dtype=int64,value=[0, 0])
+ nvarray.reductions.argmin:axis_negative: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': -1}
+   nvarray: nvarray(shape=(2,),dtype=int,value=[0, 0])
+   NumPy:   ndarray(shape=(2,),dtype=int64,value=[0, 0])
+ nvarray.reductions.argmin:tuple_axis: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': (0, 1)}
+   nvarray: RAISE TypeError: 'tuple' object cannot be interpreted as an integer
+   NumPy:   RAISE TypeError: 'tuple' object cannot be interpreted as an integer
+ nvarray.reductions.argmin:axis_invalid: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 3}
+   nvarray: RAISE ValueError: axis out of bounds
+   NumPy:   RAISE AxisError: axis 3 is out of bounds for array of dimension 2
+ nvarray.reductions.argmin:dtype_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'dtype': <class 'float'>}
+   nvarray: RAISE TypeError: argmin() got an unexpected keyword argument 'dtype'
+   NumPy:   RAISE TypeError: argmin() got an unexpected keyword argument 'dtype'
+ nvarray.reductions.argmin:out_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'out': None}
+   nvarray: RAISE TypeError: argmin() got an unexpected keyword argument 'out'
+   NumPy:   int64(np.int64(0))
+ nvarray.reductions.argmin:typed_float32: args=(array([1., 2.], dtype=float32),); kwargs={}
+   nvarray: int(0)
+   NumPy:   int64(np.int64(0))
+ nvarray.reductions.argmin:rank5: args=(array([[[[[1.]]]]]),); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   int64(np.int64(0))
+ nvarray.reductions.argmin:empty: args=([],); kwargs={}
+   nvarray: RAISE ValueError: attempt to get an index of an empty sequence
+   NumPy:   RAISE ValueError: attempt to get argmin of an empty sequence
+ nvarray.reductions.argmin:nonfinite: args=([nan, inf, -1.0],); kwargs={}
+   nvarray: int(0)
+   NumPy:   int64(np.int64(0))
+ nvarray.reductions.argmin:bool: args=([True, False, True],); kwargs={}
+   nvarray: int(1)
+   NumPy:   int64(np.int64(1))
+ nvarray.reductions.argmin:complex: args=([(1+2j), (2+0j)],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   int64(np.int64(0))
+ nvarray.reductions.argmin:keepdims: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1, 'keepdims': True}
+   nvarray: nvarray(shape=(2, 1),dtype=int,value=[[0], [0]])
+   NumPy:   ndarray(shape=(2, 1),dtype=int64,value=[[0], [0]])
+
+[nvarray.reductions.argmax] nvarray(value, axis=None, keepdims=False); NumPy (a, axis=None, out=None, *, keepdims=<no value>)
+Source: nvarray/_reductions.pxi:227-840
+Audit: axis=None or one integer (negative allowed); tuple axes are rejected; keepdims supported. No out or where. NumPy's input keyword a is value here. Output rank is at most four. Empty and nonfinite cases are probe-dependent; NumPy scalar types become Python scalar results. NumPy argmin/argmax also reject tuple axes; other reductions in this group accept them. First extremum/first NaN index, flattened if axis=None; empty axis raises. Third positional is keepdims here but out in NumPy, whose keepdims is keyword-only.
+ nvarray.reductions.argmax:base: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={}
+   nvarray: int(3)
+   NumPy:   int64(np.int64(3))
+ nvarray.reductions.argmax:axis1: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1}
+   nvarray: nvarray(shape=(2,),dtype=int,value=[1, 1])
+   NumPy:   ndarray(shape=(2,),dtype=int64,value=[1, 1])
+ nvarray.reductions.argmax:axis_negative: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': -1}
+   nvarray: nvarray(shape=(2,),dtype=int,value=[1, 1])
+   NumPy:   ndarray(shape=(2,),dtype=int64,value=[1, 1])
+ nvarray.reductions.argmax:tuple_axis: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': (0, 1)}
+   nvarray: RAISE TypeError: 'tuple' object cannot be interpreted as an integer
+   NumPy:   RAISE TypeError: 'tuple' object cannot be interpreted as an integer
+ nvarray.reductions.argmax:axis_invalid: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 3}
+   nvarray: RAISE ValueError: axis out of bounds
+   NumPy:   RAISE AxisError: axis 3 is out of bounds for array of dimension 2
+ nvarray.reductions.argmax:dtype_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'dtype': <class 'float'>}
+   nvarray: RAISE TypeError: argmax() got an unexpected keyword argument 'dtype'
+   NumPy:   RAISE TypeError: argmax() got an unexpected keyword argument 'dtype'
+ nvarray.reductions.argmax:out_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'out': None}
+   nvarray: RAISE TypeError: argmax() got an unexpected keyword argument 'out'
+   NumPy:   int64(np.int64(3))
+ nvarray.reductions.argmax:typed_float32: args=(array([1., 2.], dtype=float32),); kwargs={}
+   nvarray: int(1)
+   NumPy:   int64(np.int64(1))
+ nvarray.reductions.argmax:rank5: args=(array([[[[[1.]]]]]),); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   int64(np.int64(0))
+ nvarray.reductions.argmax:empty: args=([],); kwargs={}
+   nvarray: RAISE ValueError: attempt to get an index of an empty sequence
+   NumPy:   RAISE ValueError: attempt to get argmax of an empty sequence
+ nvarray.reductions.argmax:nonfinite: args=([nan, inf, -1.0],); kwargs={}
+   nvarray: int(0)
+   NumPy:   int64(np.int64(0))
+ nvarray.reductions.argmax:bool: args=([True, False, True],); kwargs={}
+   nvarray: int(0)
+   NumPy:   int64(np.int64(0))
+ nvarray.reductions.argmax:complex: args=([(1+2j), (2+0j)],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   int64(np.int64(1))
+ nvarray.reductions.argmax:keepdims: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1, 'keepdims': True}
+   nvarray: nvarray(shape=(2, 1),dtype=int,value=[[1], [1]])
+   NumPy:   ndarray(shape=(2, 1),dtype=int64,value=[[1], [1]])
+
+[nvarray.reductions.ptp] nvarray(value, axis=None, keepdims=False); NumPy (a, axis=None, out=None, keepdims=<no value>)
+Source: nvarray/_reductions.pxi:227-840
+Audit: axis=None or one integer (negative allowed); tuple axes are rejected; keepdims supported. No out or where. NumPy's input keyword a is value here. Output rank is at most four. Empty and nonfinite cases are probe-dependent; NumPy scalar types become Python scalar results. NumPy argmin/argmax also reject tuple axes; other reductions in this group accept them. No out; third positional keepdims here but out in NumPy. Computed max-minus-min; Boolean subtraction can fail.
+ nvarray.reductions.ptp:base: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={}
+   nvarray: float(3.0)
+   NumPy:   float64(np.float64(3.0))
+ nvarray.reductions.ptp:axis1: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[1.0, 1.0])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[1.0, 1.0])
+ nvarray.reductions.ptp:axis_negative: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': -1}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[1.0, 1.0])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[1.0, 1.0])
+ nvarray.reductions.ptp:tuple_axis: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': (0, 1)}
+   nvarray: RAISE TypeError: 'tuple' object cannot be interpreted as an integer
+   NumPy:   float64(np.float64(3.0))
+ nvarray.reductions.ptp:axis_invalid: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 3}
+   nvarray: RAISE ValueError: axis out of bounds
+   NumPy:   RAISE AxisError: axis 3 is out of bounds for array of dimension 2
+ nvarray.reductions.ptp:dtype_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'dtype': <class 'float'>}
+   nvarray: RAISE TypeError: ptp() got an unexpected keyword argument 'dtype'
+   NumPy:   RAISE TypeError: ptp() got an unexpected keyword argument 'dtype'
+ nvarray.reductions.ptp:out_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'out': None}
+   nvarray: RAISE TypeError: ptp() got an unexpected keyword argument 'out'
+   NumPy:   float64(np.float64(3.0))
+ nvarray.reductions.ptp:typed_float32: args=(array([1., 2.], dtype=float32),); kwargs={}
+   nvarray: float(1.0)
+   NumPy:   float32(np.float32(1.0))
+ nvarray.reductions.ptp:rank5: args=(array([[[[[1.]]]]]),); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   float64(np.float64(0.0))
+ nvarray.reductions.ptp:empty: args=([],); kwargs={}
+   nvarray: RAISE ValueError: zero-size array has no identity for min/max
+   NumPy:   RAISE ValueError: zero-size array to reduction operation maximum which has no identity
+ nvarray.reductions.ptp:nonfinite: args=([nan, inf, -1.0],); kwargs={}
+   nvarray: float(nan)
+   NumPy:   float64(np.float64(nan))
+ nvarray.reductions.ptp:bool: args=([True, False, True],); kwargs={}
+   nvarray: RAISE TypeError: Boolean subtraction is not supported
+   NumPy:   RAISE TypeError: numpy boolean subtract, the `-` operator, is not supported, use the bitwise_xor, the `^` operator, or the logical_xor function instead.
+ nvarray.reductions.ptp:complex: args=([(1+2j), (2+0j)],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   complex128(np.complex128(1-2j))
+ nvarray.reductions.ptp:keepdims: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1, 'keepdims': True}
+   nvarray: nvarray(shape=(2, 1),dtype=float,value=[[1.0], [1.0]])
+   NumPy:   ndarray(shape=(2, 1),dtype=float64,value=[[1.0], [1.0]])
+
+[nvarray.reductions.nansum] nvarray(value, axis=None, keepdims=False); NumPy (a, axis=None, dtype=None, out=None, keepdims=<no value>, initial=<no value>, where=<no value>)
+Source: nvarray/_reductions.pxi:227-840
+Audit: axis=None or one integer (negative allowed); tuple axes are rejected; keepdims supported. No out or where. NumPy's input keyword a is value here. Output rank is at most four. Empty and nonfinite cases are probe-dependent; NumPy scalar types become Python scalar results. NumPy argmin/argmax also reject tuple axes; other reductions in this group accept them. No dtype or initial; NumPy argument order is (a, axis, dtype, out, keepdims, initial, where), so third positional argument is keepdims here but dtype in NumPy. Bool accumulation is int64, integer accumulation wraps, float accumulation may reorder.
+ nvarray.reductions.nansum:base: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={}
+   nvarray: float(10.0)
+   NumPy:   float64(np.float64(10.0))
+ nvarray.reductions.nansum:axis1: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[3.0, 7.0])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[3.0, 7.0])
+ nvarray.reductions.nansum:axis_negative: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': -1}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[3.0, 7.0])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[3.0, 7.0])
+ nvarray.reductions.nansum:tuple_axis: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': (0, 1)}
+   nvarray: RAISE TypeError: 'tuple' object cannot be interpreted as an integer
+   NumPy:   float64(np.float64(10.0))
+ nvarray.reductions.nansum:axis_invalid: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 3}
+   nvarray: RAISE ValueError: axis out of bounds
+   NumPy:   RAISE AxisError: axis 3 is out of bounds for array of dimension 2
+ nvarray.reductions.nansum:dtype_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'dtype': <class 'float'>}
+   nvarray: RAISE TypeError: nansum() got an unexpected keyword argument 'dtype'
+   NumPy:   float64(np.float64(10.0))
+ nvarray.reductions.nansum:out_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'out': None}
+   nvarray: RAISE TypeError: nansum() got an unexpected keyword argument 'out'
+   NumPy:   float64(np.float64(10.0))
+ nvarray.reductions.nansum:typed_float32: args=(array([1., 2.], dtype=float32),); kwargs={}
+   nvarray: float(3.0)
+   NumPy:   float32(np.float32(3.0))
+ nvarray.reductions.nansum:rank5: args=(array([[[[[1.]]]]]),); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   float64(np.float64(1.0))
+ nvarray.reductions.nansum:empty: args=([],); kwargs={}
+   nvarray: float(0.0)
+   NumPy:   float64(np.float64(0.0))
+ nvarray.reductions.nansum:nonfinite: args=([nan, inf, -1.0],); kwargs={}
+   nvarray: float(inf)
+   NumPy:   float64(np.float64(inf))
+ nvarray.reductions.nansum:bool: args=([True, False, True],); kwargs={}
+   nvarray: int(2)
+   NumPy:   int64(np.int64(2))
+ nvarray.reductions.nansum:complex: args=([(1+2j), (2+0j)],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   complex128(np.complex128(3+2j))
+ nvarray.reductions.nansum:keepdims: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1, 'keepdims': True}
+   nvarray: nvarray(shape=(2, 1),dtype=float,value=[[3.0], [7.0]])
+   NumPy:   ndarray(shape=(2, 1),dtype=float64,value=[[3.0], [7.0]])
+
+[nvarray.reductions.nanmin] nvarray(value, axis=None, keepdims=False); NumPy (a, axis=None, out=None, keepdims=<no value>, initial=<no value>, where=<no value>)
+Source: nvarray/_reductions.pxi:227-840
+Audit: axis=None or one integer (negative allowed); tuple axes are rejected; keepdims supported. No out or where. NumPy's input keyword a is value here. Output rank is at most four. Empty and nonfinite cases are probe-dependent; NumPy scalar types become Python scalar results. NumPy argmin/argmax also reject tuple axes; other reductions in this group accept them. No initial; third positional argument is keepdims here but out in NumPy. Empty reduced axes raise; amin/amax propagate NaN; nanmin/nanmax ignore NaN, return NaN and warn for all-NaN slices. Equal signed-zero selection may differ.
+ nvarray.reductions.nanmin:base: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={}
+   nvarray: float(1.0)
+   NumPy:   float64(np.float64(1.0))
+ nvarray.reductions.nanmin:axis1: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[1.0, 3.0])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[1.0, 3.0])
+ nvarray.reductions.nanmin:axis_negative: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': -1}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[1.0, 3.0])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[1.0, 3.0])
+ nvarray.reductions.nanmin:tuple_axis: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': (0, 1)}
+   nvarray: RAISE TypeError: 'tuple' object cannot be interpreted as an integer
+   NumPy:   float64(np.float64(1.0))
+ nvarray.reductions.nanmin:axis_invalid: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 3}
+   nvarray: RAISE ValueError: axis out of bounds
+   NumPy:   RAISE AxisError: axis 3 is out of bounds for array of dimension 2
+ nvarray.reductions.nanmin:dtype_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'dtype': <class 'float'>}
+   nvarray: RAISE TypeError: nanmin() got an unexpected keyword argument 'dtype'
+   NumPy:   RAISE TypeError: nanmin() got an unexpected keyword argument 'dtype'
+ nvarray.reductions.nanmin:out_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'out': None}
+   nvarray: RAISE TypeError: nanmin() got an unexpected keyword argument 'out'
+   NumPy:   float64(np.float64(1.0))
+ nvarray.reductions.nanmin:typed_float32: args=(array([1., 2.], dtype=float32),); kwargs={}
+   nvarray: float(1.0)
+   NumPy:   float32(np.float32(1.0))
+ nvarray.reductions.nanmin:rank5: args=(array([[[[[1.]]]]]),); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   float64(np.float64(1.0))
+ nvarray.reductions.nanmin:empty: args=([],); kwargs={}
+   nvarray: RAISE ValueError: zero-size array has no identity for min/max
+   NumPy:   RAISE ValueError: zero-size array to reduction operation minimum which has no identity
+ nvarray.reductions.nanmin:nonfinite: args=([nan, inf, -1.0],); kwargs={}
+   nvarray: float(-1.0)
+   NumPy:   float64(np.float64(-1.0))
+ nvarray.reductions.nanmin:bool: args=([True, False, True],); kwargs={}
+   nvarray: bool(False)
+   NumPy:   bool(np.False_)
+ nvarray.reductions.nanmin:complex: args=([(1+2j), (2+0j)],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   complex128(np.complex128(1+2j))
+ nvarray.reductions.nanmin:keepdims: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1, 'keepdims': True}
+   nvarray: nvarray(shape=(2, 1),dtype=float,value=[[1.0], [3.0]])
+   NumPy:   ndarray(shape=(2, 1),dtype=float64,value=[[1.0], [3.0]])
+ nvarray.reductions.nanmin:signed_zero: args=([0.0, -0.0],); kwargs={}
+   nvarray: float(0.0)
+   NumPy:   float64(np.float64(-0.0))
+ nvarray.reductions.nanmin:all_nan: args=([nan, nan],); kwargs={}
+   nvarray: float(nan); warnings=['All-NaN slice encountered']
+   NumPy:   float64(np.float64(nan)); warnings=['All-NaN axis encountered']
+
+[nvarray.reductions.nanmax] nvarray(value, axis=None, keepdims=False); NumPy (a, axis=None, out=None, keepdims=<no value>, initial=<no value>, where=<no value>)
+Source: nvarray/_reductions.pxi:227-840
+Audit: axis=None or one integer (negative allowed); tuple axes are rejected; keepdims supported. No out or where. NumPy's input keyword a is value here. Output rank is at most four. Empty and nonfinite cases are probe-dependent; NumPy scalar types become Python scalar results. NumPy argmin/argmax also reject tuple axes; other reductions in this group accept them. No initial; third positional argument is keepdims here but out in NumPy. Empty reduced axes raise; amin/amax propagate NaN; nanmin/nanmax ignore NaN, return NaN and warn for all-NaN slices. Equal signed-zero selection may differ.
+ nvarray.reductions.nanmax:base: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={}
+   nvarray: float(4.0)
+   NumPy:   float64(np.float64(4.0))
+ nvarray.reductions.nanmax:axis1: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[2.0, 4.0])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[2.0, 4.0])
+ nvarray.reductions.nanmax:axis_negative: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': -1}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[2.0, 4.0])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[2.0, 4.0])
+ nvarray.reductions.nanmax:tuple_axis: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': (0, 1)}
+   nvarray: RAISE TypeError: 'tuple' object cannot be interpreted as an integer
+   NumPy:   float64(np.float64(4.0))
+ nvarray.reductions.nanmax:axis_invalid: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 3}
+   nvarray: RAISE ValueError: axis out of bounds
+   NumPy:   RAISE AxisError: axis 3 is out of bounds for array of dimension 2
+ nvarray.reductions.nanmax:dtype_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'dtype': <class 'float'>}
+   nvarray: RAISE TypeError: nanmax() got an unexpected keyword argument 'dtype'
+   NumPy:   RAISE TypeError: nanmax() got an unexpected keyword argument 'dtype'
+ nvarray.reductions.nanmax:out_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'out': None}
+   nvarray: RAISE TypeError: nanmax() got an unexpected keyword argument 'out'
+   NumPy:   float64(np.float64(4.0))
+ nvarray.reductions.nanmax:typed_float32: args=(array([1., 2.], dtype=float32),); kwargs={}
+   nvarray: float(2.0)
+   NumPy:   float32(np.float32(2.0))
+ nvarray.reductions.nanmax:rank5: args=(array([[[[[1.]]]]]),); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   float64(np.float64(1.0))
+ nvarray.reductions.nanmax:empty: args=([],); kwargs={}
+   nvarray: RAISE ValueError: zero-size array has no identity for min/max
+   NumPy:   RAISE ValueError: zero-size array to reduction operation maximum which has no identity
+ nvarray.reductions.nanmax:nonfinite: args=([nan, inf, -1.0],); kwargs={}
+   nvarray: float(inf)
+   NumPy:   float64(np.float64(inf))
+ nvarray.reductions.nanmax:bool: args=([True, False, True],); kwargs={}
+   nvarray: bool(True)
+   NumPy:   bool(np.True_)
+ nvarray.reductions.nanmax:complex: args=([(1+2j), (2+0j)],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   complex128(np.complex128(2+0j))
+ nvarray.reductions.nanmax:keepdims: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1, 'keepdims': True}
+   nvarray: nvarray(shape=(2, 1),dtype=float,value=[[2.0], [4.0]])
+   NumPy:   ndarray(shape=(2, 1),dtype=float64,value=[[2.0], [4.0]])
+ nvarray.reductions.nanmax:signed_zero: args=([0.0, -0.0],); kwargs={}
+   nvarray: float(0.0)
+   NumPy:   float64(np.float64(0.0))
+ nvarray.reductions.nanmax:all_nan: args=([nan, nan],); kwargs={}
+   nvarray: float(nan); warnings=['All-NaN slice encountered']
+   NumPy:   float64(np.float64(nan)); warnings=['All-NaN axis encountered']
+
+[nvarray.reductions.mean] nvarray(value, axis=None, keepdims=False); NumPy (a, axis=None, dtype=None, out=None, keepdims=<no value>, *, where=<no value>)
+Source: nvarray/_reductions.pxi:227-840
+Audit: axis=None or one integer (negative allowed); tuple axes are rejected; keepdims supported. No out or where. NumPy's input keyword a is value here. Output rank is at most four. Empty and nonfinite cases are probe-dependent; NumPy scalar types become Python scalar results. NumPy argmin/argmax also reject tuple axes; other reductions in this group accept them. No dtype; third positional keepdims here but dtype in NumPy. Bool/int convert to float64, empty means warn and return NaN.
+ nvarray.reductions.mean:base: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={}
+   nvarray: float(2.5)
+   NumPy:   float64(np.float64(2.5))
+ nvarray.reductions.mean:axis1: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[1.5, 3.5])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[1.5, 3.5])
+ nvarray.reductions.mean:axis_negative: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': -1}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[1.5, 3.5])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[1.5, 3.5])
+ nvarray.reductions.mean:tuple_axis: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': (0, 1)}
+   nvarray: RAISE TypeError: 'tuple' object cannot be interpreted as an integer
+   NumPy:   float64(np.float64(2.5))
+ nvarray.reductions.mean:axis_invalid: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 3}
+   nvarray: RAISE ValueError: axis out of bounds
+   NumPy:   RAISE AxisError: axis 3 is out of bounds for array of dimension 2
+ nvarray.reductions.mean:dtype_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'dtype': <class 'float'>}
+   nvarray: RAISE TypeError: mean() got an unexpected keyword argument 'dtype'
+   NumPy:   float64(np.float64(2.5))
+ nvarray.reductions.mean:out_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'out': None}
+   nvarray: RAISE TypeError: mean() got an unexpected keyword argument 'out'
+   NumPy:   float64(np.float64(2.5))
+ nvarray.reductions.mean:typed_float32: args=(array([1., 2.], dtype=float32),); kwargs={}
+   nvarray: float(1.5)
+   NumPy:   float32(np.float32(1.5))
+ nvarray.reductions.mean:rank5: args=(array([[[[[1.]]]]]),); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   float64(np.float64(1.0))
+ nvarray.reductions.mean:empty: args=([],); kwargs={}
+   nvarray: float(nan); warnings=['Mean of empty slice.']
+   NumPy:   float64(np.float64(nan)); warnings=['Mean of empty slice', 'invalid value encountered in scalar divide']
+ nvarray.reductions.mean:nonfinite: args=([nan, inf, -1.0],); kwargs={}
+   nvarray: float(nan)
+   NumPy:   float64(np.float64(nan))
+ nvarray.reductions.mean:bool: args=([True, False, True],); kwargs={}
+   nvarray: float(0.6666666666666666)
+   NumPy:   float64(np.float64(0.6666666666666666))
+ nvarray.reductions.mean:complex: args=([(1+2j), (2+0j)],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   complex128(np.complex128(1.5+1j))
+ nvarray.reductions.mean:keepdims: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1, 'keepdims': True}
+   nvarray: nvarray(shape=(2, 1),dtype=float,value=[[1.5], [3.5]])
+   NumPy:   ndarray(shape=(2, 1),dtype=float64,value=[[1.5], [3.5]])
+
+[nvarray.reductions.var] nvarray(value, axis=None, ddof=0, keepdims=False); NumPy (a, axis=None, dtype=None, out=None, ddof=0, keepdims=<no value>, *, where=<no value>, mean=<no value>, correction=<no value>)
+Source: nvarray/_reductions.pxi:227-840
+Audit: axis=None or one integer (negative allowed); tuple axes are rejected; keepdims supported. No out or where. NumPy's input keyword a is value here. Output rank is at most four. Empty and nonfinite cases are probe-dependent; NumPy scalar types become Python scalar results. NumPy argmin/argmax also reject tuple axes; other reductions in this group accept them. ddof is third positional here but dtype in NumPy; fourth is keepdims here but out in NumPy. No dtype, mean, or correction; ddof converts to scalar double (fractional supported). Degrees of freedom <=0 warn; float64 calculations may round differently.
+ nvarray.reductions.var:base: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={}
+   nvarray: float(1.25)
+   NumPy:   float64(np.float64(1.25))
+ nvarray.reductions.var:axis1: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[0.25, 0.25])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[0.25, 0.25])
+ nvarray.reductions.var:axis_negative: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': -1}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[0.25, 0.25])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[0.25, 0.25])
+ nvarray.reductions.var:tuple_axis: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': (0, 1)}
+   nvarray: RAISE TypeError: 'tuple' object cannot be interpreted as an integer
+   NumPy:   float64(np.float64(1.25))
+ nvarray.reductions.var:axis_invalid: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 3}
+   nvarray: RAISE ValueError: axis out of bounds
+   NumPy:   RAISE AxisError: axis 3 is out of bounds for array of dimension 2
+ nvarray.reductions.var:dtype_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'dtype': <class 'float'>}
+   nvarray: RAISE TypeError: var() got an unexpected keyword argument 'dtype'
+   NumPy:   float64(np.float64(1.25))
+ nvarray.reductions.var:out_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'out': None}
+   nvarray: RAISE TypeError: var() got an unexpected keyword argument 'out'
+   NumPy:   float64(np.float64(1.25))
+ nvarray.reductions.var:typed_float32: args=(array([1., 2.], dtype=float32),); kwargs={}
+   nvarray: float(0.25)
+   NumPy:   float32(np.float32(0.25))
+ nvarray.reductions.var:rank5: args=(array([[[[[1.]]]]]),); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   float64(np.float64(0.0))
+ nvarray.reductions.var:empty: args=([],); kwargs={}
+   nvarray: float(nan); warnings=['Degrees of freedom <= 0 for slice', 'Mean of empty slice.', 'invalid value encountered in divide']
+   NumPy:   float64(np.float64(nan)); warnings=['Degrees of freedom <= 0 for slice', 'invalid value encountered in divide', 'invalid value encountered in scalar divide']
+ nvarray.reductions.var:nonfinite: args=([nan, inf, -1.0],); kwargs={}
+   nvarray: float(nan)
+   NumPy:   float64(np.float64(nan))
+ nvarray.reductions.var:bool: args=([True, False, True],); kwargs={}
+   nvarray: float(0.22222222222222224)
+   NumPy:   float64(np.float64(0.22222222222222224))
+ nvarray.reductions.var:complex: args=([(1+2j), (2+0j)],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   float64(np.float64(1.25))
+ nvarray.reductions.var:keepdims: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1, 'keepdims': True}
+   nvarray: nvarray(shape=(2, 1),dtype=float,value=[[0.25], [0.25]])
+   NumPy:   ndarray(shape=(2, 1),dtype=float64,value=[[0.25], [0.25]])
+ nvarray.reductions.var:ddof: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1, 'ddof': 1}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[0.5, 0.5])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[0.5, 0.5])
+ nvarray.reductions.var:ddof_excess: args=([1.0],); kwargs={'ddof': 2}
+   nvarray: float(nan); warnings=['Degrees of freedom <= 0 for slice', 'invalid value encountered in divide']
+   NumPy:   float64(np.float64(nan)); warnings=['Degrees of freedom <= 0 for slice', 'invalid value encountered in scalar divide']
+
+[nvarray.reductions.std] nvarray(value, axis=None, ddof=0, keepdims=False); NumPy (a, axis=None, dtype=None, out=None, ddof=0, keepdims=<no value>, *, where=<no value>, mean=<no value>, correction=<no value>)
+Source: nvarray/_reductions.pxi:227-840
+Audit: axis=None or one integer (negative allowed); tuple axes are rejected; keepdims supported. No out or where. NumPy's input keyword a is value here. Output rank is at most four. Empty and nonfinite cases are probe-dependent; NumPy scalar types become Python scalar results. NumPy argmin/argmax also reject tuple axes; other reductions in this group accept them. ddof is third positional here but dtype in NumPy; fourth is keepdims here but out in NumPy. No dtype, mean, or correction; ddof converts to scalar double (fractional supported). Degrees of freedom <=0 warn; float64 calculations may round differently.
+ nvarray.reductions.std:base: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={}
+   nvarray: float(1.118033988749895)
+   NumPy:   float64(np.float64(1.118033988749895))
+ nvarray.reductions.std:axis1: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[0.5, 0.5])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[0.5, 0.5])
+ nvarray.reductions.std:axis_negative: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': -1}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[0.5, 0.5])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[0.5, 0.5])
+ nvarray.reductions.std:tuple_axis: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': (0, 1)}
+   nvarray: RAISE TypeError: 'tuple' object cannot be interpreted as an integer
+   NumPy:   float64(np.float64(1.118033988749895))
+ nvarray.reductions.std:axis_invalid: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 3}
+   nvarray: RAISE ValueError: axis out of bounds
+   NumPy:   RAISE AxisError: axis 3 is out of bounds for array of dimension 2
+ nvarray.reductions.std:dtype_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'dtype': <class 'float'>}
+   nvarray: RAISE TypeError: std() got an unexpected keyword argument 'dtype'
+   NumPy:   float64(np.float64(1.118033988749895))
+ nvarray.reductions.std:out_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'out': None}
+   nvarray: RAISE TypeError: std() got an unexpected keyword argument 'out'
+   NumPy:   float64(np.float64(1.118033988749895))
+ nvarray.reductions.std:typed_float32: args=(array([1., 2.], dtype=float32),); kwargs={}
+   nvarray: float(0.5)
+   NumPy:   float32(np.float32(0.5))
+ nvarray.reductions.std:rank5: args=(array([[[[[1.]]]]]),); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   float64(np.float64(0.0))
+ nvarray.reductions.std:empty: args=([],); kwargs={}
+   nvarray: float(nan); warnings=['Degrees of freedom <= 0 for slice', 'Mean of empty slice.', 'invalid value encountered in divide']
+   NumPy:   float64(np.float64(nan)); warnings=['Degrees of freedom <= 0 for slice', 'invalid value encountered in divide', 'invalid value encountered in scalar divide']
+ nvarray.reductions.std:nonfinite: args=([nan, inf, -1.0],); kwargs={}
+   nvarray: float(nan)
+   NumPy:   float64(np.float64(nan))
+ nvarray.reductions.std:bool: args=([True, False, True],); kwargs={}
+   nvarray: float(0.4714045207910317)
+   NumPy:   float64(np.float64(0.4714045207910317))
+ nvarray.reductions.std:complex: args=([(1+2j), (2+0j)],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   float64(np.float64(1.118033988749895))
+ nvarray.reductions.std:keepdims: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1, 'keepdims': True}
+   nvarray: nvarray(shape=(2, 1),dtype=float,value=[[0.5], [0.5]])
+   NumPy:   ndarray(shape=(2, 1),dtype=float64,value=[[0.5], [0.5]])
+ nvarray.reductions.std:ddof: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1, 'ddof': 1}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[0.7071067811865476, 0.7071067811865476])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[0.7071067811865476, 0.7071067811865476])
+ nvarray.reductions.std:ddof_excess: args=([1.0],); kwargs={'ddof': 2}
+   nvarray: float(nan); warnings=['Degrees of freedom <= 0 for slice', 'invalid value encountered in divide']
+   NumPy:   float64(np.float64(nan)); warnings=['Degrees of freedom <= 0 for slice', 'invalid value encountered in scalar divide']
+
+[nvarray.reductions.cumsum] nvarray(value, axis=None); NumPy (a, axis=None, dtype=None, out=None)
+Source: nvarray/_shape.pxi:354-409
+Audit: axis=None flattens, or one integer axis (negative accepted); no tuple axis, dtype, out, or keepdims. Bool/int -> int64, float -> float64; integer overflow wraps; no NumPy 2 cumulative_sum include_initial. Parameter value vs NumPy a.
+ nvarray.reductions.cumsum:base: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={}
+   nvarray: nvarray(shape=(4,),dtype=float,value=[1.0, 3.0, 6.0, 10.0])
+   NumPy:   ndarray(shape=(4,),dtype=float64,value=[1.0, 3.0, 6.0, 10.0])
+ nvarray.reductions.cumsum:axis1: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1}
+   nvarray: nvarray(shape=(2, 2),dtype=float,value=[[1.0, 3.0], [3.0, 7.0]])
+   NumPy:   ndarray(shape=(2, 2),dtype=float64,value=[[1.0, 3.0], [3.0, 7.0]])
+ nvarray.reductions.cumsum:axis_negative: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': -1}
+   nvarray: nvarray(shape=(2, 2),dtype=float,value=[[1.0, 3.0], [3.0, 7.0]])
+   NumPy:   ndarray(shape=(2, 2),dtype=float64,value=[[1.0, 3.0], [3.0, 7.0]])
+ nvarray.reductions.cumsum:tuple_axis: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': (0, 1)}
+   nvarray: RAISE TypeError: 'tuple' object cannot be interpreted as an integer
+   NumPy:   RAISE TypeError: 'tuple' object cannot be interpreted as an integer
+ nvarray.reductions.cumsum:axis_invalid: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 3}
+   nvarray: RAISE ValueError: axis out of bounds
+   NumPy:   RAISE AxisError: axis 3 is out of bounds for array of dimension 2
+ nvarray.reductions.cumsum:dtype_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'dtype': <class 'float'>}
+   nvarray: RAISE TypeError: cumsum() got an unexpected keyword argument 'dtype'
+   NumPy:   ndarray(shape=(4,),dtype=float64,value=[1.0, 3.0, 6.0, 10.0])
+ nvarray.reductions.cumsum:out_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'out': None}
+   nvarray: RAISE TypeError: cumsum() got an unexpected keyword argument 'out'
+   NumPy:   ndarray(shape=(4,),dtype=float64,value=[1.0, 3.0, 6.0, 10.0])
+ nvarray.reductions.cumsum:typed_float32: args=(array([1., 2.], dtype=float32),); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[1.0, 3.0])
+   NumPy:   ndarray(shape=(2,),dtype=float32,value=[1.0, 3.0])
+ nvarray.reductions.cumsum:rank5: args=(array([[[[[1.]]]]]),); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   ndarray(shape=(1,),dtype=float64,value=[1.0])
+ nvarray.reductions.cumsum:empty: args=([],); kwargs={}
+   nvarray: nvarray(shape=(0,),dtype=float,value=[])
+   NumPy:   ndarray(shape=(0,),dtype=float64,value=[])
+ nvarray.reductions.cumsum:nonfinite: args=([nan, inf, -1.0],); kwargs={}
+   nvarray: nvarray(shape=(3,),dtype=float,value=[nan, nan, nan])
+   NumPy:   ndarray(shape=(3,),dtype=float64,value=[nan, nan, nan])
+ nvarray.reductions.cumsum:bool: args=([True, False, True],); kwargs={}
+   nvarray: nvarray(shape=(3,),dtype=int,value=[1, 1, 2])
+   NumPy:   ndarray(shape=(3,),dtype=int64,value=[1, 1, 2])
+ nvarray.reductions.cumsum:complex: args=([(1+2j), (2+0j)],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   ndarray(shape=(2,),dtype=complex128,value=[(1+2j), (3+2j)])
+
+[nvarray.reductions.count_nonzero] nvarray(value, axis=None, keepdims=False); NumPy (a, axis=None, *, keepdims=False)
+Source: nvarray/_search.pxi:108-122
+Audit: axis=None or one integer with keepdims; tuple axes rejected. NaN and infinities count nonzero. Third positional keepdims is supported as in NumPy; input parameter value vs NumPy a.
+ nvarray.reductions.count_nonzero:base: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={}
+   nvarray: int(4)
+   NumPy:   int64(np.int64(4))
+ nvarray.reductions.count_nonzero:axis1: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1}
+   nvarray: nvarray(shape=(2,),dtype=int,value=[2, 2])
+   NumPy:   ndarray(shape=(2,),dtype=int64,value=[2, 2])
+ nvarray.reductions.count_nonzero:axis_negative: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': -1}
+   nvarray: nvarray(shape=(2,),dtype=int,value=[2, 2])
+   NumPy:   ndarray(shape=(2,),dtype=int64,value=[2, 2])
+ nvarray.reductions.count_nonzero:tuple_axis: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': (0, 1)}
+   nvarray: RAISE TypeError: 'tuple' object cannot be interpreted as an integer
+   NumPy:   int64(np.int64(4))
+ nvarray.reductions.count_nonzero:axis_invalid: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 3}
+   nvarray: RAISE ValueError: axis out of bounds
+   NumPy:   RAISE AxisError: axis 3 is out of bounds for array of dimension 2
+ nvarray.reductions.count_nonzero:dtype_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'dtype': <class 'float'>}
+   nvarray: RAISE TypeError: count_nonzero() got an unexpected keyword argument 'dtype'
+   NumPy:   RAISE TypeError: count_nonzero() got an unexpected keyword argument 'dtype'
+ nvarray.reductions.count_nonzero:out_option: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'out': None}
+   nvarray: RAISE TypeError: count_nonzero() got an unexpected keyword argument 'out'
+   NumPy:   RAISE TypeError: count_nonzero() got an unexpected keyword argument 'out'
+ nvarray.reductions.count_nonzero:typed_float32: args=(array([1., 2.], dtype=float32),); kwargs={}
+   nvarray: int(2)
+   NumPy:   int64(np.int64(2))
+ nvarray.reductions.count_nonzero:rank5: args=(array([[[[[1.]]]]]),); kwargs={}
+   nvarray: RAISE ValueError: arrays must have one to four dimensions
+   NumPy:   int64(np.int64(1))
+ nvarray.reductions.count_nonzero:empty: args=([],); kwargs={}
+   nvarray: int(0)
+   NumPy:   int64(np.int64(0))
+ nvarray.reductions.count_nonzero:nonfinite: args=([nan, inf, -1.0],); kwargs={}
+   nvarray: int(3)
+   NumPy:   int64(np.int64(3))
+ nvarray.reductions.count_nonzero:bool: args=([True, False, True],); kwargs={}
+   nvarray: int(2)
+   NumPy:   int64(np.int64(2))
+ nvarray.reductions.count_nonzero:complex: args=([(1+2j), (2+0j)],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   int64(np.int64(2))
+ nvarray.reductions.count_nonzero:keepdims: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={'axis': 1, 'keepdims': True}
+   nvarray: nvarray(shape=(2, 1),dtype=int,value=[[2], [2]])
+   NumPy:   ndarray(shape=(2, 1),dtype=int64,value=[[2], [2]])
+
+[nvarray.linear_algebra.dot] nvarray(left, right); NumPy (a, b, out=None)
+Source: nvarray/_vector.pxi:254-492
+Audit: Scalar multiplication; contracts last left and second-last right axes, 1D dot supported; no out. Result rank >4 rejected. Long contiguous float-vector accumulation order may differ. left/right vs NumPy a/b.
+ nvarray.linear_algebra.dot:base: args=([[1.0, 2.0], [3.0, 4.0]], [[1.0, 2.0], [3.0, 4.0]]); kwargs={}
+   nvarray: nvarray(shape=(2, 2),dtype=float,value=[[7.0, 10.0], [15.0, 22.0]])
+   NumPy:   ndarray(shape=(2, 2),dtype=float64,value=[[7.0, 10.0], [15.0, 22.0]])
+ nvarray.linear_algebra.dot:scalar: args=(2, [1, 2]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=int,value=[2, 4])
+   NumPy:   ndarray(shape=(2,),dtype=int64,value=[2, 4])
+ nvarray.linear_algebra.dot:shape_mismatch: args=([1, 2], [1, 2, 3, 4]); kwargs={}
+   nvarray: RAISE ValueError: shapes are not aligned for dot product
+   NumPy:   RAISE ValueError: shapes (2,) and (4,) not aligned: 2 (dim 0) != 4 (dim 0)
+ nvarray.linear_algebra.dot:nonfinite: args=([nan, inf], [0.0, 1.0]); kwargs={}
+   nvarray: float(nan)
+   NumPy:   float64(np.float64(nan))
+ nvarray.linear_algebra.dot:complex: args=([(1+2j)], [(1+0j)]); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   complex128(np.complex128(1+2j))
+ nvarray.linear_algebra.dot:out: args=([[1.0, 2.0], [3.0, 4.0]], [[1.0, 2.0], [3.0, 4.0]]); kwargs={'out': None}
+   nvarray: RAISE TypeError: dot() got an unexpected keyword argument 'out'
+   NumPy:   ndarray(shape=(2, 2),dtype=float64,value=[[7.0, 10.0], [15.0, 22.0]])
+
+[nvarray.linear_algebra.matmul] nvarray(left, right); NumPy (x1, x2, /, out=None, *, axes=<no value>, axis=<no value>, keepdims=False, casting='same_kind', order='K', dtype=None, subok=True, signature=None)
+Source: nvarray/_vector.pxi:254-492
+Audit: Only 1D/2D operands; scalar and batched matrix products rejected. No out, dtype, casting, order, subok, axes, axis or signature ufunc options. left/right vs NumPy x1/x2.
+ nvarray.linear_algebra.matmul:base: args=([[1.0, 2.0], [3.0, 4.0]], [[1.0, 2.0], [3.0, 4.0]]); kwargs={}
+   nvarray: nvarray(shape=(2, 2),dtype=float,value=[[7.0, 10.0], [15.0, 22.0]])
+   NumPy:   ndarray(shape=(2, 2),dtype=float64,value=[[7.0, 10.0], [15.0, 22.0]])
+ nvarray.linear_algebra.matmul:scalar: args=(2, [1, 2]); kwargs={}
+   nvarray: RAISE ValueError: matrix multiplication requires at least one dimension
+   NumPy:   RAISE ValueError: matmul: Input operand 0 does not have enough dimensions (has 0, gufunc core with signature (n?,k),(k,m?)->(n?,m?) requires 1)
+ nvarray.linear_algebra.matmul:shape_mismatch: args=([1, 2], [1, 2, 3, 4]); kwargs={}
+   nvarray: RAISE ValueError: shapes are not aligned for dot product
+   NumPy:   RAISE ValueError: matmul: Input operand 1 has a mismatch in its core dimension 0, with gufunc signature (n?,k),(k,m?)->(n?,m?) (size 4 is different from 2)
+ nvarray.linear_algebra.matmul:nonfinite: args=([nan, inf], [0.0, 1.0]); kwargs={}
+   nvarray: float(nan)
+   NumPy:   float64(np.float64(nan))
+ nvarray.linear_algebra.matmul:complex: args=([(1+2j)], [(1+0j)]); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   complex128(np.complex128(1+2j))
+ nvarray.linear_algebra.matmul:out: args=([[1.0, 2.0], [3.0, 4.0]], [[1.0, 2.0], [3.0, 4.0]]); kwargs={'out': None}
+   nvarray: RAISE TypeError: matmul() got an unexpected keyword argument 'out'
+   NumPy:   ndarray(shape=(2, 2),dtype=float64,value=[[7.0, 10.0], [15.0, 22.0]])
+ nvarray.linear_algebra.matmul:batch: args=([[[1, 2], [3, 4]]], [[[1, 0], [0, 1]]]); kwargs={}
+   nvarray: RAISE NotImplementedError: batched matrix multiplication is not supported
+   NumPy:   ndarray(shape=(1, 2, 2),dtype=int64,value=[[[1, 2], [3, 4]]])
+
+[nvarray.linear_algebra.cross] nvarray(left, right); NumPy (a, b, axisa=-1, axisb=-1, axisc=-1, axis=None)
+Source: nvarray/_assembly.pxi:438-464
+Audit: Last axis vector length 2 or 3, broadcasts leading axes; 2x2 returns scalar/array without component axis. No axisa, axisb, axisc or axis options; NumPy 2.5.5 rejects 2D vectors (older NumPy deprecated them). left/right vs NumPy a/b.
+ nvarray.linear_algebra.cross:base: args=([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]); kwargs={}
+   nvarray: nvarray(shape=(3,),dtype=float,value=[-3.0, 6.0, -3.0])
+   NumPy:   ndarray(shape=(3,),dtype=float64,value=[-3.0, 6.0, -3.0])
+ nvarray.linear_algebra.cross:scalar: args=(2, [1, 2]); kwargs={}
+   nvarray: RAISE ValueError: cross product requires vectors of length 2 or 3
+   NumPy:   RAISE ValueError: At least one array has zero dimension
+ nvarray.linear_algebra.cross:shape_mismatch: args=([1, 2], [1, 2, 3, 4]); kwargs={}
+   nvarray: RAISE ValueError: cross product requires vectors of length 2 or 3
+   NumPy:   RAISE ValueError: Both input arrays must be (arrays of) 3-dimensional vectors, but they are 2 and 4 dimensional instead.
+ nvarray.linear_algebra.cross:nonfinite: args=([nan, inf], [0.0, 1.0]); kwargs={}
+   nvarray: float(nan); warnings=['invalid value encountered in multiply']
+   NumPy:   RAISE ValueError: Both input arrays must be (arrays of) 3-dimensional vectors, but they are 2 and 2 dimensional instead.
+ nvarray.linear_algebra.cross:complex: args=([(1+2j)], [(1+0j)]); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   RAISE ValueError: Both input arrays must be (arrays of) 3-dimensional vectors, but they are 1 and 1 dimensional instead.
+ nvarray.linear_algebra.cross:out: args=([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]); kwargs={'out': None}
+   nvarray: RAISE TypeError: cross() got an unexpected keyword argument 'out'
+   NumPy:   RAISE TypeError: cross() got an unexpected keyword argument 'out'
+ nvarray.linear_algebra.cross:axis_option: args=([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]); kwargs={'axis': 0}
+   nvarray: RAISE TypeError: cross() got an unexpected keyword argument 'axis'
+   NumPy:   ndarray(shape=(3,),dtype=float64,value=[-3.0, 6.0, -3.0])
+ nvarray.linear_algebra.cross:2d: args=([1, 2], [3, 4]); kwargs={}
+   nvarray: int(-2)
+   NumPy:   RAISE ValueError: Both input arrays must be (arrays of) 3-dimensional vectors, but they are 2 and 2 dimensional instead.
+
+[nvarray.linear_algebra.inner] nvarray(left, right); NumPy (a, b, /)
+Source: nvarray/_predicates.pxi:210-318
+Audit: Scalar multiplication or contraction over equal last dimensions; outer product of remaining shapes; output rank >4 rejected. No NumPy complex support. left/right vs NumPy a/b.
+ nvarray.linear_algebra.inner:base: args=([[1.0, 2.0], [3.0, 4.0]], [[1.0, 2.0], [3.0, 4.0]]); kwargs={}
+   nvarray: nvarray(shape=(2, 2),dtype=float,value=[[5.0, 11.0], [11.0, 25.0]])
+   NumPy:   ndarray(shape=(2, 2),dtype=float64,value=[[5.0, 11.0], [11.0, 25.0]])
+ nvarray.linear_algebra.inner:scalar: args=(2, [1, 2]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=int,value=[2, 4])
+   NumPy:   ndarray(shape=(2,),dtype=int64,value=[2, 4])
+ nvarray.linear_algebra.inner:shape_mismatch: args=([1, 2], [1, 2, 3, 4]); kwargs={}
+   nvarray: RAISE ValueError: inner dimensions must match
+   NumPy:   RAISE ValueError: shapes (2,) and (4,) not aligned: 2 (dim 0) != 4 (dim 0)
+ nvarray.linear_algebra.inner:nonfinite: args=([nan, inf], [0.0, 1.0]); kwargs={}
+   nvarray: float(nan)
+   NumPy:   float64(np.float64(nan))
+ nvarray.linear_algebra.inner:complex: args=([(1+2j)], [(1+0j)]); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   complex128(np.complex128(1+2j))
+ nvarray.linear_algebra.inner:out: args=([[1.0, 2.0], [3.0, 4.0]], [[1.0, 2.0], [3.0, 4.0]]); kwargs={'out': None}
+   nvarray: RAISE TypeError: inner() got an unexpected keyword argument 'out'
+   NumPy:   RAISE TypeError: inner() got an unexpected keyword argument 'out'
+
+[nvarray.linear_algebra.outer] nvarray(left, right); NumPy (a, b, out=None)
+Source: nvarray/_predicates.pxi:210-318
+Audit: Flattens each input and forms 2D product; no out. left/right vs NumPy a/b.
+ nvarray.linear_algebra.outer:base: args=([[1.0, 2.0], [3.0, 4.0]], [[1.0, 2.0], [3.0, 4.0]]); kwargs={}
+   nvarray: nvarray(shape=(4, 4),dtype=float,value=[[1.0, 2.0, 3.0, 4.0], [2.0, 4.0, 6.0, 8.0], [3.0, 6.0, 9.0, 12.0], [4.0, 8.0, 12.0, 16.0]])
+   NumPy:   ndarray(shape=(4, 4),dtype=float64,value=[[1.0, 2.0, 3.0, 4.0], [2.0, 4.0, 6.0, 8.0], [3.0, 6.0, 9.0, 12.0], [4.0, 8.0, 12.0, 16.0]])
+ nvarray.linear_algebra.outer:scalar: args=(2, [1, 2]); kwargs={}
+   nvarray: nvarray(shape=(1, 2),dtype=int,value=[[2, 4]])
+   NumPy:   ndarray(shape=(1, 2),dtype=int64,value=[[2, 4]])
+ nvarray.linear_algebra.outer:shape_mismatch: args=([1, 2], [1, 2, 3, 4]); kwargs={}
+   nvarray: nvarray(shape=(2, 4),dtype=int,value=[[1, 2, 3, 4], [2, 4, 6, 8]])
+   NumPy:   ndarray(shape=(2, 4),dtype=int64,value=[[1, 2, 3, 4], [2, 4, 6, 8]])
+ nvarray.linear_algebra.outer:nonfinite: args=([nan, inf], [0.0, 1.0]); kwargs={}
+   nvarray: nvarray(shape=(2, 2),dtype=float,value=[[nan, nan], [nan, inf]]); warnings=['invalid value encountered in multiply']
+   NumPy:   ndarray(shape=(2, 2),dtype=float64,value=[[nan, nan], [nan, inf]]); warnings=['invalid value encountered in multiply']
+ nvarray.linear_algebra.outer:complex: args=([(1+2j)], [(1+0j)]); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   ndarray(shape=(1, 1),dtype=complex128,value=[[(1+2j)]])
+ nvarray.linear_algebra.outer:out: args=([[1.0, 2.0], [3.0, 4.0]], [[1.0, 2.0], [3.0, 4.0]]); kwargs={'out': None}
+   nvarray: RAISE TypeError: outer() got an unexpected keyword argument 'out'
+   NumPy:   ndarray(shape=(4, 4),dtype=float64,value=[[1.0, 2.0, 3.0, 4.0], [2.0, 4.0, 6.0, 8.0], [3.0, 6.0, 9.0, 12.0], [4.0, 8.0, 12.0, 16.0]])
+
+[nvarray.linear_algebra.vecdot] nvarray(left, right, axis=-1); NumPy (x1, x2, /, out=None, *, axes=<no value>, axis=<no value>, keepdims=False, casting='same_kind', order='K', dtype=None, subok=True, signature=None)
+Source: nvarray/_predicates.pxi:210-318
+Audit: Equal vector-axis length required; broadcasts other dimensions; one integer axis accepted. Real only, so no complex conjugation. No out, dtype, casting, order, subok, axes or signature. Third positional argument is axis here, out in NumPy. NumPy operands are positional-only.
+ nvarray.linear_algebra.vecdot:base: args=([[1.0, 2.0], [3.0, 4.0]], [[1.0, 2.0], [3.0, 4.0]]); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[5.0, 25.0])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[5.0, 25.0])
+ nvarray.linear_algebra.vecdot:scalar: args=(2, [1, 2]); kwargs={}
+   nvarray: RAISE ValueError: vecdot requires arrays of at least one dimension
+   NumPy:   RAISE ValueError: vecdot: Input operand 0 does not have enough dimensions (has 0, gufunc core with signature (n),(n)->() requires 1)
+ nvarray.linear_algebra.vecdot:shape_mismatch: args=([1, 2], [1, 2, 3, 4]); kwargs={}
+   nvarray: RAISE ValueError: vector dimensions must match
+   NumPy:   RAISE ValueError: vecdot: Input operand 1 has a mismatch in its core dimension 0, with gufunc signature (n),(n)->() (size 4 is different from 2)
+ nvarray.linear_algebra.vecdot:nonfinite: args=([nan, inf], [0.0, 1.0]); kwargs={}
+   nvarray: float(nan)
+   NumPy:   float64(np.float64(nan))
+ nvarray.linear_algebra.vecdot:complex: args=([(1+2j)], [(1+0j)]); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   complex128(np.complex128(1-2j))
+ nvarray.linear_algebra.vecdot:out: args=([[1.0, 2.0], [3.0, 4.0]], [[1.0, 2.0], [3.0, 4.0]]); kwargs={'out': None}
+   nvarray: RAISE TypeError: vecdot() got an unexpected keyword argument 'out'
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[5.0, 25.0])
+ nvarray.linear_algebra.vecdot:axis0: args=([[1.0, 2.0], [3.0, 4.0]], [[1.0, 2.0], [3.0, 4.0]]); kwargs={'axis': 0}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[10.0, 20.0])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[10.0, 20.0])
+ nvarray.linear_algebra.vecdot:axis_invalid: args=([[1.0, 2.0], [3.0, 4.0]], [[1.0, 2.0], [3.0, 4.0]]); kwargs={'axis': 4}
+   nvarray: RAISE ValueError: axis out of bounds
+   NumPy:   RAISE AxisError: axis 4 is out of bounds for array of dimension 2
+ nvarray.linear_algebra.vecdot:positional_order: args=([[1.0, 2.0], [3.0, 4.0]], [[1.0, 2.0], [3.0, 4.0]], 0); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[10.0, 20.0])
+   NumPy:   RAISE TypeError: return arrays must be of ArrayType
+
+[nvarray.linear_algebra.squared_distance] nvarray(left, right); NumPy none
+Source: nvarray/_vector.pxi:254-492
+Audit: No NumPy callable counterpart. Equal-length rank-1 vectors only; computes dot(right-left,right-left) in input arithmetic; integer overflow and Boolean subtraction can matter. No axis/out.
+ nvarray.linear_algebra.squared_distance:base: args=([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]); kwargs={}
+   nvarray: float(27.0)
+   NumPy:   NO NUMPY COUNTERPART
+ nvarray.linear_algebra.squared_distance:bad_rank: args=([[1, 2]], [[3, 4]]); kwargs={}
+   nvarray: RAISE ValueError: squared distance requires one-dimensional vectors
+   NumPy:   NO NUMPY COUNTERPART
+ nvarray.linear_algebra.squared_distance:nonfinite: args=([nan, inf], [0, 1]); kwargs={}
+   nvarray: float(nan)
+   NumPy:   NO NUMPY COUNTERPART
+ nvarray.linear_algebra.squared_distance:bool: args=([True, False], [False, True]); kwargs={}
+   nvarray: RAISE TypeError: Boolean subtraction is not supported
+   NumPy:   NO NUMPY COUNTERPART
+ nvarray.linear_algebra.squared_distance:empty: args=([], []); kwargs={}
+   nvarray: float(0.0)
+   NumPy:   NO NUMPY COUNTERPART
+ nvarray.linear_algebra.squared_distance:axis: args=([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]); kwargs={'axis': 0}
+   nvarray: RAISE TypeError: squared_distance() got an unexpected keyword argument 'axis'
+   NumPy:   NO NUMPY COUNTERPART
+
+[nvarray.linear_algebra.squared_length] nvarray(value); NumPy none
+Source: nvarray/_vector.pxi:254-492
+Audit: No NumPy callable counterpart. Rank-1 only; dot(v,v), except bool counts true elements rather than Boolean dot. No axis/out; integer overflow possible.
+ nvarray.linear_algebra.squared_length:base: args=([3.0, 4.0],); kwargs={}
+   nvarray: float(25.0)
+   NumPy:   NO NUMPY COUNTERPART
+ nvarray.linear_algebra.squared_length:bad_rank: args=([[1, 2]],); kwargs={}
+   nvarray: RAISE ValueError: squared length requires a one-dimensional vector
+   NumPy:   NO NUMPY COUNTERPART
+ nvarray.linear_algebra.squared_length:nonfinite: args=([nan, inf],); kwargs={}
+   nvarray: float(nan)
+   NumPy:   NO NUMPY COUNTERPART
+ nvarray.linear_algebra.squared_length:bool: args=([True, False],); kwargs={}
+   nvarray: int(1)
+   NumPy:   NO NUMPY COUNTERPART
+ nvarray.linear_algebra.squared_length:empty: args=([],); kwargs={}
+   nvarray: float(0.0)
+   NumPy:   NO NUMPY COUNTERPART
+ nvarray.linear_algebra.squared_length:axis: args=([3.0, 4.0],); kwargs={'axis': 0}
+   nvarray: RAISE TypeError: squared_length() got an unexpected keyword argument 'axis'
+   NumPy:   NO NUMPY COUNTERPART
+
+[nvarray.linear_algebra.distance] nvarray(left, right); NumPy none
+Source: nvarray/_vector.pxi:254-492
+Audit: No NumPy callable counterpart. Equal-length rank-1 vectors only, converts to float and sqrt of squared distance; direct arithmetic can overflow/underflow; no axis/out.
+ nvarray.linear_algebra.distance:base: args=([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]); kwargs={}
+   nvarray: float(5.196152422706632)
+   NumPy:   NO NUMPY COUNTERPART
+ nvarray.linear_algebra.distance:bad_rank: args=([[1, 2]], [[3, 4]]); kwargs={}
+   nvarray: RAISE ValueError: distance requires one-dimensional vectors
+   NumPy:   NO NUMPY COUNTERPART
+ nvarray.linear_algebra.distance:nonfinite: args=([nan, inf], [0, 1]); kwargs={}
+   nvarray: float(nan)
+   NumPy:   NO NUMPY COUNTERPART
+ nvarray.linear_algebra.distance:bool: args=([True, False], [False, True]); kwargs={}
+   nvarray: float(1.4142135623730951)
+   NumPy:   NO NUMPY COUNTERPART
+ nvarray.linear_algebra.distance:empty: args=([], []); kwargs={}
+   nvarray: float(0.0)
+   NumPy:   NO NUMPY COUNTERPART
+ nvarray.linear_algebra.distance:axis: args=([1.0, 2.0, 3.0], [4.0, 5.0, 6.0]); kwargs={'axis': 0}
+   nvarray: RAISE TypeError: distance() got an unexpected keyword argument 'axis'
+   NumPy:   NO NUMPY COUNTERPART
+
+[nvarray.linear_algebra.normalize] nvarray(value); NumPy none
+Source: nvarray/_vector.pxi:254-492
+Audit: No NumPy callable counterpart. Rank-1 only; returns float vector divided by Euclidean norm; zero vector yields NaNs and warning; direct length may overflow/underflow; no axis/out.
+ nvarray.linear_algebra.normalize:base: args=([3.0, 4.0],); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[0.6, 0.8])
+   NumPy:   NO NUMPY COUNTERPART
+ nvarray.linear_algebra.normalize:bad_rank: args=([[1, 2]],); kwargs={}
+   nvarray: RAISE ValueError: normalize requires a one-dimensional vector
+   NumPy:   NO NUMPY COUNTERPART
+ nvarray.linear_algebra.normalize:nonfinite: args=([nan, inf],); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[nan, nan])
+   NumPy:   NO NUMPY COUNTERPART
+ nvarray.linear_algebra.normalize:bool: args=([True, False],); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[1.0, 0.0])
+   NumPy:   NO NUMPY COUNTERPART
+ nvarray.linear_algebra.normalize:empty: args=([],); kwargs={}
+   nvarray: nvarray(shape=(0,),dtype=float,value=[])
+   NumPy:   NO NUMPY COUNTERPART
+ nvarray.linear_algebra.normalize:axis: args=([3.0, 4.0],); kwargs={'axis': 0}
+   nvarray: RAISE TypeError: normalize() got an unexpected keyword argument 'axis'
+   NumPy:   NO NUMPY COUNTERPART
+ nvarray.linear_algebra.normalize:zero: args=([0.0, 0.0],); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[nan, nan]); warnings=['invalid value encountered in divide']
+   NumPy:   NO NUMPY COUNTERPART
+
+[nvarray.linear_algebra.coplanar] nvarray(points); NumPy none
+Source: nvarray/_vector.pxi:254-492
+Audit: No NumPy callable counterpart. Fewer than four points return True before validating coordinates; otherwise first three define a normal, first three coordinates only, tolerance absolute 1e-12 on unnormalized triple product; collinear first three or NaN can produce True. No tolerance/axis option.
+ nvarray.linear_algebra.coplanar:base: args=([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, 1]],); kwargs={}
+   nvarray: bool(False)
+   NumPy:   NO NUMPY COUNTERPART
+ nvarray.linear_algebra.coplanar:short_invalid: args=([1, 2, 3],); kwargs={}
+   nvarray: bool(True)
+   NumPy:   NO NUMPY COUNTERPART
+ nvarray.linear_algebra.coplanar:collinear_first: args=([[0, 0, 0], [1, 0, 0], [2, 0, 0], [0, 0, 1]],); kwargs={}
+   nvarray: bool(True)
+   NumPy:   NO NUMPY COUNTERPART
+ nvarray.linear_algebra.coplanar:nonfinite: args=([[0, 0, 0], [1, 0, 0], [0, 1, 0], [0, 0, nan]],); kwargs={}
+   nvarray: bool(True)
+   NumPy:   NO NUMPY COUNTERPART
+
+[nvarray.linear_algebra.determinant] nvarray(a); NumPy (a)
+Source: nvarray/_determinant.pxi:1-130
+Audit: Project name for linalg.det; no np.determinant. np.linalg.det accepts a. Square matrices with rank 2–4 and batch axes; coerces to float64, returns float or batch; no complex; elimination vs LAPACK may change rounding/nonfinite warnings.
+ nvarray.linear_algebra.determinant:base: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={}
+   nvarray: float(-2.0)
+   NumPy:   float64(np.float64(-2.0000000000000004))
+ nvarray.linear_algebra.determinant:batch: args=([[[1, 0], [0, 1]], [[2, 0], [0, 3]]],); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[1.0, 6.0])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[1.0, 6.0])
+ nvarray.linear_algebra.determinant:not_square: args=([[1, 2, 3], [4, 5, 6]],); kwargs={}
+   nvarray: RAISE ValueError: determinant requires square matrices
+   NumPy:   RAISE LinAlgError: Last 2 dimensions of the array must be square
+ nvarray.linear_algebra.determinant:nan: args=([[nan]],); kwargs={}
+   nvarray: float(nan); warnings=['invalid value encountered in det']
+   NumPy:   float64(np.float64(nan)); warnings=['invalid value encountered in det']
+ nvarray.linear_algebra.determinant:complex: args=([[(1+2j)]],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   complex128(np.complex128(1+2j))
+ nvarray.linear_algebra.determinant:rank1: args=([1, 2],); kwargs={}
+   nvarray: RAISE ValueError: determinant requires an array of square matrices
+   NumPy:   RAISE LinAlgError: 1-dimensional array given. Array must be at least two-dimensional
+
+[nvarray.linear_algebra.det] nvarray(a); NumPy (a)
+Source: nvarray/_determinant.pxi:1-130
+Audit: Alias of linalg.det; no np.det top-level, counterpart np.linalg.det. Square matrices rank 2–4 and batches; float64; no complex; partial-pivoting elimination vs LAPACK can change nonfinite results/warnings and rounding.
+ nvarray.linear_algebra.det:base: args=([[1.0, 2.0], [3.0, 4.0]],); kwargs={}
+   nvarray: float(-2.0)
+   NumPy:   float64(np.float64(-2.0000000000000004))
+ nvarray.linear_algebra.det:batch: args=([[[1, 0], [0, 1]], [[2, 0], [0, 3]]],); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[1.0, 6.0])
+   NumPy:   ndarray(shape=(2,),dtype=float64,value=[1.0, 6.0])
+ nvarray.linear_algebra.det:not_square: args=([[1, 2, 3], [4, 5, 6]],); kwargs={}
+   nvarray: RAISE ValueError: determinant requires square matrices
+   NumPy:   RAISE LinAlgError: Last 2 dimensions of the array must be square
+ nvarray.linear_algebra.det:nan: args=([[nan]],); kwargs={}
+   nvarray: float(nan); warnings=['invalid value encountered in det']
+   NumPy:   float64(np.float64(nan)); warnings=['invalid value encountered in det']
+ nvarray.linear_algebra.det:complex: args=([[(1+2j)]],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   complex128(np.complex128(1+2j))
+ nvarray.linear_algebra.det:rank1: args=([1, 2],); kwargs={}
+   nvarray: RAISE ValueError: determinant requires an array of square matrices
+   NumPy:   RAISE LinAlgError: 1-dimensional array given. Array must be at least two-dimensional
+
+[nvarray.linear_algebra.norm] nvarray(value, axis=None, keepdims=False); NumPy (x, ord=None, axis=None, keepdims=False)
+Source: nvarray/_determinant.pxi:1-130
+Audit: Alias of linalg.norm; no np.norm top-level, counterpart np.linalg.norm. Euclidean norm over all elements or one integer axis, keepdims; no ord, matrix norms, tuple axes, complex or dtype options. Second positional is axis here but ord in NumPy; third is keepdims here but axis in NumPy. Direct square/sum may overflow/underflow.
+ nvarray.linear_algebra.norm:base: args=([[3.0, 4.0], [0.0, 0.0]],); kwargs={}
+   nvarray: float(5.0)
+   NumPy:   float64(np.float64(5.0))
+ nvarray.linear_algebra.norm:axis: args=([[3.0, 4.0], [0.0, 0.0]],); kwargs={'axis': 1, 'keepdims': True}
+   nvarray: nvarray(shape=(2, 1),dtype=float,value=[[5.0], [0.0]])
+   NumPy:   ndarray(shape=(2, 1),dtype=float64,value=[[5.0], [0.0]])
+ nvarray.linear_algebra.norm:tuple_axis: args=([[3.0, 4.0], [0.0, 0.0]],); kwargs={'axis': (0, 1)}
+   nvarray: RAISE TypeError: 'tuple' object cannot be interpreted as an integer
+   NumPy:   float64(np.float64(5.0))
+ nvarray.linear_algebra.norm:ord: args=([[3.0, 4.0], [0.0, 0.0]],); kwargs={'ord': 1}
+   nvarray: RAISE TypeError: norm() got an unexpected keyword argument 'ord'
+   NumPy:   float64(np.float64(4.0))
+ nvarray.linear_algebra.norm:positional_order: args=([[3.0, 4.0], [0.0, 0.0]], 1); kwargs={}
+   nvarray: nvarray(shape=(2,),dtype=float,value=[5.0, 0.0])
+   NumPy:   float64(np.float64(4.0))
+ nvarray.linear_algebra.norm:nonfinite: args=([inf, nan],); kwargs={}
+   nvarray: float(nan)
+   NumPy:   float64(np.float64(nan))
+ nvarray.linear_algebra.norm:complex: args=([(1+2j)],); kwargs={}
+   nvarray: RAISE TypeError: must be real number, not complex
+   NumPy:   float64(np.float64(2.23606797749979))
+
+Inventory validated: 62 category names; 126 public paths; 558 direct paired probes. linalg aliases are checked against category bound methods.

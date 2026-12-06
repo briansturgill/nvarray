@@ -1,0 +1,102 @@
+NumPy operator and array-protocol audit
+======================================
+
+Scope: nvarray 0.5.0 and NumPy 2.5.5 in the project environment. This
+summarizes the existing implementation and focused comparisons; it is not a
+proof that every input, warning, dtype or floating-point edge case matches.
+See numpy_api_inventory.csv for names missing from the NumPy public surface,
+numpy_callable_audit.csv for callable options, and NOTE.txt for indexing.
+
+Arithmetic and comparison syntax
+--------------------------------
+The following are implemented for the supported float64, int64 and Boolean
+array dtypes, subject to the same kinds of operation-specific type/domain
+restrictions described below:
+
+  x + y, x - y, x * y                 ordinary, reflected and in-place
+  x / y, x // y, x % y, x ** y        ordinary, reflected and in-place
+  divmod(x, y)                         ordinary and reflected
+  x & y, x | y, x ^ y                 ordinary, reflected and in-place
+  x << y, x >> y                       ordinary, reflected and in-place
+  x < y, x <= y, x == y, x != y, x > y, x >= y
+  -x, +x, abs(x), ~x
+  x @ y                                ordinary and reflected, restricted below
+
+The matrix tests in tests/test_array.py exercise all three array dtypes in
+both operand positions, mixed dtype pairs, scalar/array operands, reversed
+views, broadcasting, in-place operations, dtype and numerical results. They
+also check that invalid dtype combinations raise. These tests use selected
+inputs: passing them is not exhaustive compatibility for all values.
+An additional 1,482 scalar/array operator cases matched NumPy values or
+exception type for selected negative, zero, positive, infinity and NaN
+inputs in both operand positions. Warnings and signed-zero bits were not
+compared in that probe. A separate 112-case floating-point probe found no
+sign-bit differences for non-NaN results; it did not compare NaN payloads
+or warning behavior.
+Another 45 probes matched NumPy's @ values for all supported dtype pairs
+across vector/vector, matrix/vector, vector/matrix, matrix/matrix and reversed
+operand layouts; these were runtime probes, not persistent benchmark cases.
+
+Limits and differences:
+
+* Boolean subtraction and Boolean negation are rejected; floating-point
+  bitwise and shift operations are rejected. In-place results must be castable
+  to the existing array dtype; in-place true division requires float storage.
+* Only float64, int64 and Boolean storage are available, not NumPy's other
+  integer widths, unsigned integers, float32, complex, object, structured,
+  datetime or string dtypes. Boolean-only power and remainder use int64
+  rather than NumPy's smaller integer result. This restriction applies to
+  all operators, not just those listed.
+* pow(x, y, modulo) is rejected. Integer negative powers, shifts and
+  division by zero have domain/warning behavior that needs to be considered
+  separately from ordinary finite values. NumPy's seterr configuration is
+  not implemented. See NUMPY_DIFFERENCES.md for known float power, warning
+  and cast differences; exact numerical parity is not guaranteed.
+* @ handles one- and two-dimensional operands through dot; scalar operands
+  and batched operands are rejected. NumPy supports batched matmul.
+* There is no __imatmul__: x @= y falls back to x = x @ y and rebinds x,
+  leaving an alias to the original array unchanged. In NumPy 2.5.5, @=
+  mutates the original array in the tested 2-D case. Do not treat nvarray @=
+  as an in-place operation.
+* NumPy's __array_ufunc__, __array_function__, __array__, __array_interface__,
+  __array_struct__, __array_priority__, __dlpack__ and __dlpack_device__
+  protocols are not implemented. nvarray does expose the Python buffer
+  protocol: np.asarray(x) and NumPy functions can convert it to ndarray.
+  For the tested operands x + numpy_array returns nvarray, while
+  numpy_array + x returns ndarray; np.add(x, 2) returns ndarray. Do not
+  assume NumPy dispatch returns or preserves an nvarray. In NumPy 2.5.5,
+  np.sum(x) and np.mean(x) fail because they pass unsupported method
+  keywords; np.add(x, 2, out=x) also fails. np.add.reduce(x), np.reshape(x,
+  ...) and np.concatenate((x, x)) worked in the tested cases but returned
+  NumPy values, not nvarray. Calling q.sum(x) or q.mean(x) is different.
+* Arrays have one to four dimensions. Results that would exceed four
+  dimensions are not supported. Scalar-producing operations return Python
+  scalars rather than NumPy scalar or zero-dimensional ndarray objects.
+
+Indexing and other Python operations
+------------------------------------
+[] and []= support basic and a subset of advanced indexing. Boolean scalar
+indices and NumPy ndarray index arrays are not directly supported. Exact
+forms, copies/views, assignment and additional restrictions are documented
+in NOTE.txt. That note is a description of tested forms, not an assertion of
+complete NumPy advanced-indexing compatibility.
+
+len, iteration, reversed, containment, Boolean truth, repr and the buffer
+protocol are implemented. An empty or multi-element array raises ValueError
+when used as a truth value; a one-element array uses its element. Arrays
+cannot be converted with int() or float(); scalar-producing nvarray calls
+return Python scalars instead. __index__ and __complex__ are not implemented
+on the array class. NumPy ndarray has additional scalar and protocol behavior
+which is not replicated by these Python scalars.
+
+Evidence
+--------
+nvarray/_array.pxi: __getitem__, __setitem__, operator special methods,
+__bool__, __getbuffer__, and __matmul__; nvarray/_indexing_kernels.pxi:
+basic/advanced index dispatch; nvarray/_binary_dispatch.pxi: arithmetic
+dispatch. Tests: test_binary_operators_broadcast_mixed_dtypes_against_numpy,
+test_binary_operators_scalar_sides_against_numpy,
+test_inplace_operator_dtype_pairs_against_numpy,
+test_unary_operator_dtypes_against_numpy and the indexing tests in
+tests/test_array.py. The mixed-NumPy operand and @= statements above were
+checked by runtime probes in the project environment.

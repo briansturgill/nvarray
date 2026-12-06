@@ -110,6 +110,39 @@ top-level `random` and `linalg` objects.
 
 ## Implementation and performance notes
 
+### Reusable optimization patterns
+
+These are 20 optimization examples recovered from earlier work. Available
+session history does not establish their exact chronological order. Reuse the
+mechanism, not a fixture-specific assumption, and preserve the noted guards.
+
+1. Variable-count `repeat` and first-axis integer gathering: copy typed,
+   strided rows natively after validating counts or indices.
+2. `isclose` and `allclose`: reuse a native comparison loop; combine
+   comparison and reduction when the intermediate array is unnecessary.
+3. `minimum`/`maximum` and `logical_and`: use guarded NEON kernels with
+   portable fallbacks and preserve NaN/signaling behavior.
+4. `sin`/`cos` and `arccos`/`arctan2`: use vector libm only for guarded
+   inputs and floating-point modes; retain scalar fallbacks.
+5. Float division and `fmin`: defer exceptional-value checks only when
+   traps and floating-point state permit a safe retry.
+6. `min`/`max` and `argmin`/`argmax`: defer NaN checks where safe; preserve
+   signed zeros, first-index ties, flags, and fallback behavior.
+7. `dot` and `inner`: share native accumulation kernels, documenting any
+   change in floating-point summation order.
+8. Float-to-int casts and Boolean conversions: traverse typed strided rows
+   natively and avoid zero-filling when every output is written.
+9. `searchsorted` and `interp`: recognize sorted or uniform inputs before
+   using a faster algorithm; retain general paths for other inputs.
+10. `stack` and `hstack`: use direct copies for compatible types and layouts,
+    while retaining safe general paths for mixed types and overlap.
+
+The same patterns recur in the current int-to-float casts, axis products,
+two-dimensional concatenation, inverse-index `unique`, masked output, and
+`fmax` paths described below. Keep checks for masked writes, overlapping
+storage, noncanonical Boolean bytes, and exception behavior when extending
+them.
+
 Repeat, tile, take, roll, dense coordinate grids, numeric predicates, selected
 reductions, indexing conversions, nonzero indices, and one-dimensional sorting
 have native paths for compatible layouts; other layouts retain their general
@@ -118,6 +151,16 @@ uses a linear merge when both float inputs are sorted and sufficiently large,
 and otherwise uses binary search. `interp` recognizes sufficiently large,
 uniformly spaced sample grids when queries jump between intervals. Contiguous
 float vector `std` uses a guarded two-pass reduction for bounded values.
+One-dimensional `repeat` also uses native copying for per-element counts,
+including strided input views.
+Two-dimensional first-axis integer gathering has a native path for
+one-dimensional indices and strided input views. As with NumPy, callers must
+synchronize concurrent mutation of shared arrays, including index buffers.
+Integer-to-float casts use typed strided row loops when every value is within
+the exactly representable range; other values retain Python's conversion
+semantics and floating-point flags. Axis products also use typed row loops.
+Two-dimensional same-type concatenation copies rows directly, and
+one-dimensional `unique(return_inverse=True)` reuses stable index sorting.
 Contiguous float vector `inner` shares the optimized dot-product kernel, which
 may sum in a different order.
 On compatible AArch64/glibc systems, selected elementary functions use
@@ -158,7 +201,10 @@ contiguous outputs.
 Guarded direct-output paths also cover scalar and broadcast comparisons,
 mixed float/integer/Boolean arithmetic and comparisons, and mixed integer/Boolean
 bitwise operations, including Boolean masks. They require a contiguous output
-and use the existing fallback when the relevant storage may overlap.
+except for supported strided mixed-float outputs, and use the existing fallback
+when the relevant storage may overlap. Masked logical operations and final
+masked output copies also use guarded native row traversal for compatible
+disjoint outputs.
 Matching contiguous float division has a similar unmasked output path,
 including zero divisors; on AArch64 it uses NEON with special handling for
 zero and NaN numerators. It writes directly to `out` when overlap permits,
@@ -196,10 +242,11 @@ Contiguous float transcendental functions and matching-array `hypot` and
 views also use direct strided loops; other strided and broadcast inputs use
 native row loops for float, integer, and Boolean types.
 On AArch64 with glibc 2.39 or newer, `arctan2(a, a)` can fill a result for
-contiguous positive normal float inputs. Contiguous `sin`, `cos`, and matching
-`arctan2` inputs with magnitudes between 2**-10 and 1, and `arccos` inputs
-with magnitudes between 2**-10 and 0.99, can use the system vector math
-library for arrays of at least 16 elements. This path requires default
+contiguous positive normal float inputs. Contiguous `sin` and `cos` inputs
+with magnitudes between 2**-10 and 1, matching `arctan2` inputs with
+magnitudes between 2**-10 and 2, and `arccos` inputs with magnitudes between
+2**-10 and 0.99 can use the system vector math library for arrays of at least
+16 elements. This path requires default
 floating-point handling and disabled traps. Its results can differ slightly
 from scalar libm or NumPy, depending on array size and other elements.
 Contiguous `tan` has a similar vector path under round-to-nearest; results can
@@ -232,6 +279,8 @@ fallback on other platforms.
 Strided operands of those types use specialized loops for the same operations.
 Logical binary operations use native loops for contiguous arrays with Python
 scalar operands; matching-shape contiguous arrays also use direct loops.
+Matching-shape contiguous float arrays use direct `isclose` loops; `allclose`
+can combine comparison and reduction without a temporary Boolean array.
 Matching-shape contiguous float arrays use NEON for elementwise `minimum` and
 `maximum` on AArch64, with a portable fallback. Float, integer, and Boolean
 arrays paired with Python scalars use direct extrema loops, including mixed

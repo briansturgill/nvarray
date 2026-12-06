@@ -373,6 +373,7 @@ cdef extern from *:
         int index = op == 1 ? 0 : op == 2 ? 1 : 2;
         if (op == 5 ? !binary : !unary[index]) return 0;
         const uint64_t high_bits = op == 4 ? UINT64_C(0x3fefae147ae147ae)
+                                 : op == 5 ? UINT64_C(0x4000000000000000)
                                            : UINT64_C(0x3ff0000000000000);
         const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
         const uint64x2_t low = vdupq_n_u64(UINT64_C(0x3f50000000000000));
@@ -778,8 +779,9 @@ cdef extern from *:
                                                int *signaling) {
     #if defined(__aarch64__) && defined(__ARM_NEON)
         const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
-        const uint64x2_t infinity = vdupq_n_u64(UINT64_C(0x7ff0000000000000));
-        const uint64x2_t quiet = vdupq_n_u64(UINT64_C(0x0008000000000000));
+        // Unsigned subtraction detects the contiguous signaling-NaN bit range.
+        const uint64x2_t snan_base = vdupq_n_u64(UINT64_C(0x7ff0000000000001));
+        const uint64x2_t snan_count = vdupq_n_u64(UINT64_C(0x0007ffffffffffff));
         const uint64x2_t zero = vdupq_n_u64(0);
         uint64x2_t invalid = zero;
         Py_ssize_t i = 0;
@@ -788,8 +790,7 @@ cdef extern from *:
                 uint32x2_t values[4];
                 for (int j = 0; j < 4; j++) {
                     uint64x2_t a = vandq_u64(vreinterpretq_u64_f64(vld1q_f64(left + i + 2*j)), magnitude);
-                    invalid = vorrq_u64(invalid, vandq_u64(vcgtq_u64(a, infinity),
-                                                          vceqq_u64(vandq_u64(a, quiet), zero)));
+                    invalid = vorrq_u64(invalid, vcltq_u64(vsubq_u64(a, snan_base), snan_count));
                     values[j] = vmovn_u64(vcgtq_u64(a, zero));
                 }
                 uint16x4_t lo = vmovn_u32(vcombine_u32(values[0], values[1]));
@@ -806,8 +807,8 @@ cdef extern from *:
                 uint64x2_t b = vandq_u64(vreinterpretq_u64_f64(vld1q_f64(right + i + 2*j)), magnitude);
                 uint64x2_t at = vcgtq_u64(a, zero);
                 uint64x2_t bt = vcgtq_u64(b, zero);
-                uint64x2_t as = vandq_u64(vcgtq_u64(a, infinity), vceqq_u64(vandq_u64(a, quiet), zero));
-                uint64x2_t bs = vandq_u64(vcgtq_u64(b, infinity), vceqq_u64(vandq_u64(b, quiet), zero));
+                uint64x2_t as = vcltq_u64(vsubq_u64(a, snan_base), snan_count);
+                uint64x2_t bs = vcltq_u64(vsubq_u64(b, snan_base), snan_count);
                 invalid = vorrq_u64(invalid, vorrq_u64(as, vandq_u64(at, bs)));
                 values[j] = vmovn_u64(vandq_u64(at, bt));
             }
@@ -1583,46 +1584,31 @@ cdef extern from *:
     }
 
     template <int op>
-    static inline void nvarray_pair_extreme_no_nan(const double *left, const double *right,
-                                                  double *out) {
-        float64x2_t a = vld1q_f64(left), b = vld1q_f64(right);
-        uint64x2_t select = op == 0 ? vcgtq_f64(a, b) : vcltq_f64(a, b);
-        vst1q_f64(out, vbslq_f64(select, a, b));
-    }
-
-    template <int op>
     static Py_ssize_t nvarray_pair_extreme_loop(const double *left, const double *right,
                                                double *out, Py_ssize_t size, int *signaling) {
         uint64x2_t signals = vdupq_n_u64(0);
+        const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
+        const uint64x2_t infinity = vdupq_n_u64(UINT64_C(0x7ff0000000000000));
         Py_ssize_t i = 0;
-        if (size >= 32) {
-            const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
-            const uint64x2_t infinity = vdupq_n_u64(UINT64_C(0x7ff0000000000000));
+        for (; i <= size - 8; i += 8) {
+            uint64x2_t a[4], b[4];
             uint64x2_t nan = vdupq_n_u64(0);
-            Py_ssize_t j = 0;
-            for (; j <= size - 8; j += 8) {
-                uint64x2_t a = vandq_u64(vreinterpretq_u64_f64(vld1q_f64(left + j)), magnitude);
-                uint64x2_t b = vandq_u64(vreinterpretq_u64_f64(vld1q_f64(left + j + 2)), magnitude);
-                uint64x2_t c = vandq_u64(vreinterpretq_u64_f64(vld1q_f64(left + j + 4)), magnitude);
-                uint64x2_t d = vandq_u64(vreinterpretq_u64_f64(vld1q_f64(left + j + 6)), magnitude);
-                nan = vorrq_u64(nan, vorrq_u64(vorrq_u64(vcgtq_u64(a, infinity), vcgtq_u64(b, infinity)),
-                                               vorrq_u64(vcgtq_u64(c, infinity), vcgtq_u64(d, infinity))));
+            for (int j = 0; j < 4; ++j) {
+                a[j] = vreinterpretq_u64_f64(vld1q_f64(left + i + 2*j));
+                b[j] = vreinterpretq_u64_f64(vld1q_f64(right + i + 2*j));
+                nan = vorrq_u64(nan, vcgtq_u64(vandq_u64(a[j], magnitude), infinity));
             }
             if (!(vgetq_lane_u64(nan, 0) | vgetq_lane_u64(nan, 1))) {
-                for (; i < j; i += 8) {
-                    nvarray_pair_extreme_no_nan<op>(left + i, right + i, out + i);
-                    nvarray_pair_extreme_no_nan<op>(left + i + 2, right + i + 2, out + i + 2);
-                    nvarray_pair_extreme_no_nan<op>(left + i + 4, right + i + 4, out + i + 4);
-                    nvarray_pair_extreme_no_nan<op>(left + i + 6, right + i + 6, out + i + 6);
+                for (int j = 0; j < 4; ++j) {
+                    float64x2_t x = vreinterpretq_f64_u64(a[j]), y = vreinterpretq_f64_u64(b[j]);
+                    uint64x2_t select = op == 0 ? vcgtq_f64(x, y) : vcltq_f64(x, y);
+                    vst1q_f64(out + i + 2*j, vreinterpretq_f64_u64(vbslq_u64(select, a[j], b[j])));
                 }
+            } else {
+                for (int j = 0; j < 4; ++j)
+                    signals = vorrq_u64(signals, nvarray_extreme_vector_bits<op>(
+                        a[j], b[j], out + i + 2*j));
             }
-        }
-        for (; i <= size - 8; i += 8) {
-            uint64x2_t a = nvarray_pair_extreme_vector<op>(left + i, right + i, out + i);
-            uint64x2_t b = nvarray_pair_extreme_vector<op>(left + i + 2, right + i + 2, out + i + 2);
-            uint64x2_t c = nvarray_pair_extreme_vector<op>(left + i + 4, right + i + 4, out + i + 4);
-            uint64x2_t d = nvarray_pair_extreme_vector<op>(left + i + 6, right + i + 6, out + i + 6);
-            signals = vorrq_u64(signals, vorrq_u64(vorrq_u64(a, b), vorrq_u64(c, d)));
         }
         for (; i <= size - 2; i += 2) {
             signals = vorrq_u64(signals, nvarray_pair_extreme_vector<op>(left + i, right + i, out + i));
@@ -1632,8 +1618,8 @@ cdef extern from *:
     }
     #endif
 
-    static Py_ssize_t nvarray_fmin_pair_neon(const double *left, const double *right,
-                                              double *out, Py_ssize_t size) {
+    static Py_ssize_t nvarray_fextreme_pair_neon(const double *left, const double *right,
+                                                 double *out, Py_ssize_t size, int op) {
     #if defined(__aarch64__) && defined(__ARM_NEON) && NVARRAY_IEEE_BINARY64 && \
         (defined(__GNUC__) || defined(__clang__))
         uint64_t fpcr;
@@ -1651,8 +1637,9 @@ cdef extern from *:
                                      vdupq_n_f64(0), vdupq_n_f64(0)};
             for (; i <= size - 8; i += 8) {
                 for (int j = 0; j < 4; ++j) {
-                    float64x2_t result = vminnmq_f64(vld1q_f64(left + i + 2*j),
-                                                     vld1q_f64(right + i + 2*j));
+                    float64x2_t a = vld1q_f64(left + i + 2*j);
+                    float64x2_t b = vld1q_f64(right + i + 2*j);
+                    float64x2_t result = op == 0 ? vmaxnmq_f64(a, b) : vminnmq_f64(a, b);
                     check[j] = vmaxq_f64(check[j], result);
                     vst1q_f64(out + i + 2*j, result);
                 }
@@ -1693,16 +1680,17 @@ cdef extern from *:
                     uint64x2_t x = vreinterpretq_u64_f64(a[j]);
                     uint64x2_t y = vreinterpretq_u64_f64(b[j]);
                     uint64x2_t nan = vorrq_u64(an[j], bn[j]);
-                    float64x2_t minimum = vminq_f64(
-                        vreinterpretq_f64_u64(vbicq_u64(x, nan)),
-                        vreinterpretq_f64_u64(vbicq_u64(y, nan)));
+                    float64x2_t ax = vreinterpretq_f64_u64(vbicq_u64(x, nan));
+                    float64x2_t by = vreinterpretq_f64_u64(vbicq_u64(y, nan));
+                    float64x2_t extreme = op == 0 ? vmaxq_f64(ax, by) : vminq_f64(ax, by);
                     uint64x2_t value = vbslq_u64(
-                        an[j], y, vbslq_u64(bn[j], x, vreinterpretq_u64_f64(minimum)));
+                        an[j], y, vbslq_u64(bn[j], x, vreinterpretq_u64_f64(extreme)));
                     vst1q_f64(out + i + 2*j, vreinterpretq_f64_u64(value));
                 }
             } else {
                 for (int j = 0; j < 4; ++j)
-                    vst1q_f64(out + i + 2*j, vminq_f64(a[j], b[j]));
+                    vst1q_f64(out + i + 2*j,
+                              op == 0 ? vmaxq_f64(a[j], b[j]) : vminq_f64(a[j], b[j]));
             }
         }
         return i;
@@ -1880,8 +1868,8 @@ cdef extern from *:
     Py_ssize_t nvarray_pair_extreme_neon(const double *left, const double *right,
                                          double *out, Py_ssize_t size, int op,
                                          int *signaling) noexcept
-    Py_ssize_t nvarray_fmin_pair_neon(const double *left, const double *right,
-                                      double *out, Py_ssize_t size) noexcept
+    Py_ssize_t nvarray_fextreme_pair_neon(const double *left, const double *right,
+                                          double *out, Py_ssize_t size, int op) noexcept
     Py_ssize_t nvarray_scalar_extreme_neon(const double *left, const double *right,
                                             double *out, Py_ssize_t size,
                                             Py_ssize_t left_step, Py_ssize_t right_step,

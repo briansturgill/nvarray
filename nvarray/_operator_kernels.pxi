@@ -457,6 +457,14 @@ cdef void _mixed_bitwise(int64_t *integers, unsigned char *booleans, int64_t *ou
         for i in range(size): out[i] = integers[i * int_step] ^ _numeric_value(booleans[i * bool_step])
 
 
+cdef bint _direct_output_layout(nvarray output) noexcept:
+    return (_is_contiguous(output)
+            or (output._ndim == 1 and output._steps[0] != 0)
+            or (output._ndim == 2 and output._steps[1] > 0
+                and output._steps[0] > 0
+                and output._steps[0] // output._steps[1] >= output._dims[1]))
+
+
 cdef struct _BroadcastRows:
     Py_ssize_t inner, rows, ai, bi, step_a, step_b, ndim
     Py_ssize_t coordinates[4]
@@ -1165,7 +1173,8 @@ cdef void _broadcast_mixed_float_row(double *floats, _bitwise_type *integers,
 cdef void _masked_mixed_float_row(double *floats, _bitwise_type *integers,
                                   double *out, unsigned char *comparison, unsigned char *mask,
                                   Py_ssize_t size, Py_ssize_t fstep, Py_ssize_t istep,
-                                  Py_ssize_t mask_step, int op, bint reverse) noexcept:
+                                  Py_ssize_t mask_step, Py_ssize_t out_step,
+                                  int op, bint reverse) noexcept:
     cdef Py_ssize_t i
     cdef volatile double x, y
     for i in range(size):
@@ -1174,15 +1183,15 @@ cdef void _masked_mixed_float_row(double *floats, _bitwise_type *integers,
                 x, y = <double>_numeric_value(integers[i * istep]), floats[i * fstep]
             else:
                 x, y = floats[i * fstep], <double>_numeric_value(integers[i * istep])
-            if op == 0: out[i] = x + y
-            elif op == 1: out[i] = x - y
-            elif op == 2: out[i] = x * y
-            elif op == 8: comparison[i] = x < y
-            elif op == 9: comparison[i] = x <= y
-            elif op == 10: comparison[i] = x == y
-            elif op == 11: comparison[i] = x != y
-            elif op == 12: comparison[i] = x > y
-            else: comparison[i] = x >= y
+            if op == 0: out[i * out_step] = x + y
+            elif op == 1: out[i * out_step] = x - y
+            elif op == 2: out[i * out_step] = x * y
+            elif op == 8: comparison[i * out_step] = x < y
+            elif op == 9: comparison[i * out_step] = x <= y
+            elif op == 10: comparison[i * out_step] = x == y
+            elif op == 11: comparison[i * out_step] = x != y
+            elif op == 12: comparison[i * out_step] = x > y
+            else: comparison[i * out_step] = x >= y
 
 
 cdef void _broadcast_mixed_integer_row(int64_t *integers, unsigned char *booleans,
@@ -1528,11 +1537,33 @@ cdef tuple _elementwise_options(tuple shape, int kind, object out, object where)
 
 cdef object _elementwise_output(nvarray result, nvarray mask, nvarray output):
     cdef nvarray target
-    cdef Py_ssize_t i
+    cdef Py_ssize_t i, row, offset, step, size
+    cdef _BroadcastRows mask_rows
     if output is None:
         return result
     if mask is None:
         output._assign(result)
+    elif (output._storage.kind == result._storage.kind
+          and not output._storage.has_buffer and not mask._storage.has_buffer
+          and output._storage is not mask._storage
+          and output._storage is not result._storage
+          and _direct_output_layout(output)):
+        output._require_writable()
+        size = _shape_size(result._shape)
+        if size:
+            _broadcast_rows_init(&mask_rows, mask, mask, result, size)
+            step = output._steps[output._ndim - 1]
+            for row in range(mask_rows.rows):
+                offset = output._linear_offset(row * mask_rows.inner)
+                for i in range(mask_rows.inner):
+                    if _read_int(mask._storage, mask_rows.ai + i * mask_rows.step_a):
+                        if output._storage.kind == FLOAT:
+                            _write_double(output._storage, offset + i * step,
+                                          _read_double(result._storage, row * mask_rows.inner + i))
+                        else:
+                            _write_int(output._storage, offset + i * step,
+                                       _read_int(result._storage, row * mask_rows.inner + i))
+                _broadcast_rows_next(&mask_rows)
     else:
         target = output.copy()
         for i in range(result.size):

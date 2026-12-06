@@ -91,7 +91,8 @@ def test_copy_contiguous_and_strided_four_dimensional_views(dtype):
         assert result.tobytes() == source[selection].tobytes()
         if result.size:
             snapshot = view.tobytes()
-            result[0, 0, 0, 0] = dtype(1)
+            first = result[0, 0, 0, 0]
+            result[0, 0, 0, 0] = dtype(0 if first != 0 else 1)
             assert view.tobytes() == snapshot
 
 
@@ -410,6 +411,132 @@ def test_empty_and_reversed_slices():
     empty = qa.array(np.empty((0, 3), dtype=np.int64))
     assert empty.shape == (0, 3)
     assert empty.dtype is int
+
+
+@pytest.mark.parametrize("dtype", [float, int, bool])
+@pytest.mark.parametrize("advanced", [False, True])
+@pytest.mark.parametrize("case", range(7))
+def test_multidimensional_index_get_and_set_match_numpy(dtype, advanced, case):
+    values = np.arange(60).reshape(3, 4, 5)
+    values = values % 3 == 0 if dtype is bool else (values - 17).astype(dtype)
+    expected_base = values.copy()
+    actual_base = qa.array(values.tolist(), dtype=dtype)
+    expected = expected_base[::-1, ::-1, ::2]
+    actual = actual_base[::-1, ::-1, ::2]
+    basic = [
+        (slice(None, None, -1), slice(3, None, -2), slice(None, None, -1)),
+        (None, Ellipsis, 1),
+        (1, Ellipsis, slice(None, None, -1)),
+        (slice(2, 0), slice(None), slice(None)),
+        (slice(None), 1, slice(None, None, 2)),
+        (Ellipsis,),
+        (-1, slice(None, None, -1), None),
+    ]
+    fancy = [
+        ([0, 2], slice(1, None, 2), [2, 0]),
+        (slice(None), [0, 2], Ellipsis, [1, 0]),
+        ([[-1], [0]], [[0, 2]], slice(None)),
+        ([True, False, True], slice(None, None, -1), 1),
+        (slice(None), [3, 0, 3], slice(None, None, -1)),
+        ([], slice(None), slice(None)),
+        (qa.array([2, 0]), qa.array([1, 3]), slice(None)),
+    ]
+    key = (fancy if advanced else basic)[case]
+    numpy_key = tuple(np.array(part.tolist()) if isinstance(part, qa.nvarray) else part for part in key)
+    result = actual[key]
+    reference = expected[numpy_key]
+    assert result.shape == reference.shape
+    assert result.dtype is dtype
+    np.testing.assert_array_equal(result.tolist(), reference.tolist())
+
+    replacement = np.arange(reference.size).reshape(reference.shape)
+    replacement = replacement % 2 == 0 if dtype is bool else (replacement + 71).astype(dtype)
+    actual[key] = qa.array(replacement, dtype=dtype)
+    expected[numpy_key] = replacement
+    np.testing.assert_array_equal(actual_base.tolist(), expected_base)
+
+    if result.size:
+        result[(0,) * result.ndim] = dtype(0 if result[(0,) * result.ndim] else 1)
+        if advanced:
+            np.testing.assert_array_equal(actual_base.tolist(), expected_base)
+        else:
+            assert actual[key][(0,) * result.ndim] == result[(0,) * result.ndim]
+
+
+@pytest.mark.parametrize("dtype", [float, int, bool])
+def test_multidimensional_boolean_masks_and_repeated_scatter(dtype):
+    values = np.arange(24).reshape(2, 3, 4)
+    values = values % 3 == 0 if dtype is bool else (values - 9).astype(dtype)
+    actual = qa.array(values.tolist(), dtype=dtype)[:, ::-1, :]
+    expected = values.copy()[:, ::-1, :]
+    mask = np.array([[[True, False, True, False], [False, True, False, True],
+                      [True, False, False, False]],
+                     [[False, True, False, False], [True, False, True, False],
+                      [False, False, True, True]]])
+    qmask = qa.array(mask.tolist())
+    selected = actual[qmask]
+    assert selected.shape == expected[mask].shape
+    np.testing.assert_array_equal(selected.tolist(), expected[mask])
+    selected[0] = dtype(0 if selected[0] else 1)
+    np.testing.assert_array_equal(actual.tolist(), expected)
+
+    replacements = np.arange(mask.sum())
+    replacements = replacements % 2 == 0 if dtype is bool else (replacements + 21).astype(dtype)
+    actual[qmask] = qa.array(replacements.tolist(), dtype=dtype)
+    expected[mask] = replacements
+    np.testing.assert_array_equal(actual.tolist(), expected)
+
+    actual[[0, 0, 1], [1, 1, 2], [2, 2, 3]] = [0, 1, 0]
+    expected[[0, 0, 1], [1, 1, 2], [2, 2, 3]] = [0, 1, 0]
+    np.testing.assert_array_equal(actual.tolist(), expected)
+
+
+@pytest.mark.parametrize("dtype", [float, int, bool])
+def test_four_dimensional_mixed_advanced_indexing(dtype):
+    values = np.arange(360).reshape(3, 4, 5, 6)
+    values = values % 5 == 0 if dtype is bool else (values - 73).astype(dtype)
+    expected = values.copy()[::-1, :, ::-1, ::2]
+    actual = qa.array(values.tolist(), dtype=dtype)[::-1, :, ::-1, ::2]
+    keys = [
+        ([0, 2], slice(None), [1, 3], slice(None, None, -1)),
+        (slice(None), [0, 2], Ellipsis, 1, [2, 0]),
+        (slice(None), [0, 2], Ellipsis, [2, 0]),
+    ]
+    for key in keys:
+        selected, reference = actual[key], expected[key]
+        assert selected.shape == reference.shape
+        np.testing.assert_array_equal(selected.tolist(), reference)
+        actual[key] = dtype(1)
+        expected[key] = dtype(1)
+        np.testing.assert_array_equal(actual.tolist(), expected)
+
+    mask = np.array([[True, False, False, True], [False, True, False, False],
+                     [True, False, True, False]])
+    result = actual[qa.array(mask.tolist()), :, ::-1]
+    reference = expected[mask, :, ::-1]
+    assert result.shape == reference.shape
+    np.testing.assert_array_equal(result.tolist(), reference)
+
+
+@pytest.mark.parametrize("key", [
+    (3, slice(None)), (-4, slice(None)), (slice(None, None, 0),),
+    (Ellipsis, Ellipsis), (0, 0, 0, 0), ([0, 3],),
+    ([True, False],), ([0.0, 1.0],),
+])
+def test_invalid_indices_rejected_for_reads_and_writes(key):
+    array = qa.array(np.arange(24).reshape(3, 4, 2))
+    for action in (operator.getitem, lambda a, k: operator.setitem(a, k, 1)):
+        with pytest.raises((IndexError, ValueError)):
+            action(array, key)
+
+
+def test_unsupported_numpy_index_forms_are_rejected():
+    actual = qa.array(np.arange(12).reshape(3, 4))
+    for key in (True, False, np.array([0, 2]), ((0, 2), slice(None))):
+        with pytest.raises((IndexError, TypeError)):
+            _ = actual[key]
+        with pytest.raises((IndexError, TypeError)):
+            actual[key] = 1
 
 
 @pytest.mark.parametrize("dtype", [float, int, bool])
@@ -941,6 +1068,130 @@ def test_python_scalar_operators_match_scalar_array(operation, reverse, dtype):
                 result, reference = result.tolist(), reference.tolist()
             np.testing.assert_array_equal(result, reference)
             np.testing.assert_array_equal(np.signbit(result), np.signbit(reference))
+
+
+@pytest.mark.parametrize("operation", [
+    operator.add, operator.sub, operator.mul, operator.truediv, operator.floordiv,
+    operator.mod, operator.pow, operator.and_, operator.or_, operator.xor,
+    operator.lshift, operator.rshift, operator.lt, operator.le, operator.eq,
+    operator.ne, operator.gt, operator.ge, divmod,
+])
+@pytest.mark.parametrize("left_dtype", [float, int, bool])
+@pytest.mark.parametrize("right_dtype", [float, int, bool])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_binary_operators_broadcast_mixed_dtypes_against_numpy(
+    operation, left_dtype, right_dtype, reverse
+):
+    left = np.array([[1, 0, 3], [4, 2, 1]], dtype=left_dtype)[:, ::-1]
+    right = np.array([1, 2, 1], dtype=right_dtype)
+    if operation in (operator.truediv, operator.floordiv, operator.mod, divmod):
+        if reverse:
+            left = np.where(left == 0, 1, left).astype(left_dtype)
+        else:
+            right = np.where(right == 0, 1, right).astype(right_dtype)
+    actual_left = qa.array(left[:, ::-1].tolist(), dtype=left_dtype)[:, ::-1]
+    actual_right = qa.array(right.tolist(), dtype=right_dtype)
+    args = (actual_right, actual_left) if reverse else (actual_left, actual_right)
+    expected_args = (right, left) if reverse else (left, right)
+    with np.errstate(all="ignore"):
+        try:
+            expected = operation(*expected_args)
+        except TypeError:
+            with pytest.raises(TypeError):
+                operation(*args)
+            return
+        actual = operation(*args)
+    actual_parts = actual if isinstance(actual, tuple) else (actual,)
+    expected_parts = expected if isinstance(expected, tuple) else (expected,)
+    assert len(actual_parts) == len(expected_parts)
+    for result, reference in zip(actual_parts, expected_parts):
+        assert result.shape == reference.shape
+        result_dtype = np.dtype(result.dtype)
+        if reference.dtype.kind == "i" and reference.dtype.itemsize < 8:
+            assert result_dtype == np.dtype(np.int64)
+        else:
+            assert result_dtype == reference.dtype
+        np.testing.assert_allclose(result.tolist(), reference, rtol=1e-14, atol=0)
+
+
+@pytest.mark.parametrize("operation", [
+    operator.add, operator.sub, operator.mul, operator.truediv, operator.floordiv,
+    operator.mod, operator.pow, operator.and_, operator.or_, operator.xor,
+    operator.lshift, operator.rshift, operator.lt, operator.le, operator.eq,
+    operator.ne, operator.gt, operator.ge, divmod,
+])
+@pytest.mark.parametrize("dtype", [float, int, bool])
+@pytest.mark.parametrize("scalar", [2.0, 2, True])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_binary_operators_scalar_sides_against_numpy(operation, dtype, scalar, reverse):
+    values = np.array([1, 1, 1] if reverse and operation in (
+        operator.truediv, operator.floordiv, operator.mod, divmod
+    ) else [1, 0, 3], dtype=dtype)
+    actual = qa.array(values.tolist(), dtype=dtype)
+    args = (scalar, actual) if reverse else (actual, scalar)
+    expected_args = (scalar, values) if reverse else (values, scalar)
+    with np.errstate(all="ignore"):
+        try:
+            expected = operation(*expected_args)
+        except TypeError:
+            with pytest.raises(TypeError):
+                operation(*args)
+            return
+        result = operation(*args)
+    actual_parts = result if isinstance(result, tuple) else (result,)
+    expected_parts = expected if isinstance(expected, tuple) else (expected,)
+    assert len(actual_parts) == len(expected_parts)
+    for actual_part, expected_part in zip(actual_parts, expected_parts):
+        assert actual_part.shape == expected_part.shape
+        if expected_part.dtype.kind == "i" and expected_part.dtype.itemsize < 8:
+            assert np.dtype(actual_part.dtype) == np.dtype(np.int64)
+        else:
+            assert np.dtype(actual_part.dtype) == expected_part.dtype
+        np.testing.assert_allclose(actual_part.tolist(), expected_part, rtol=1e-14, atol=0)
+
+
+@pytest.mark.parametrize("operation", [
+    operator.iadd, operator.isub, operator.imul, operator.itruediv,
+    operator.ifloordiv, operator.imod, operator.ipow, operator.iand,
+    operator.ior, operator.ixor, operator.ilshift, operator.irshift,
+])
+@pytest.mark.parametrize("dtype", [float, int, bool])
+@pytest.mark.parametrize("operand_dtype", [float, int, bool])
+def test_inplace_operator_dtype_pairs_against_numpy(operation, dtype, operand_dtype):
+    values = np.array([[1, 0, 3], [4, 2, 1]], dtype=dtype)
+    operand = np.array([1, 2, 1], dtype=operand_dtype)
+    expected_base = values.copy()
+    actual_base = qa.array(values.tolist(), dtype=dtype)
+    expected = expected_base[:, ::-1]
+    actual = actual_base[:, ::-1]
+    other = qa.array(operand.tolist(), dtype=operand_dtype)
+    with np.errstate(all="ignore"):
+        try:
+            operation(expected, operand)
+        except TypeError:
+            with pytest.raises(TypeError):
+                operation(actual, other)
+            np.testing.assert_array_equal(actual_base.tolist(), values)
+            return
+        assert operation(actual, other) is actual
+    np.testing.assert_array_equal(actual_base.tolist(), expected_base)
+    assert actual.dtype is dtype
+
+
+@pytest.mark.parametrize("operation", [operator.neg, operator.pos, operator.abs, operator.invert])
+@pytest.mark.parametrize("dtype", [float, int, bool])
+def test_unary_operator_dtypes_against_numpy(operation, dtype):
+    values = np.array([0, 2, -3, 5], dtype=dtype)[::-1]
+    actual = qa.array(values[::-1].tolist(), dtype=dtype)[::-1]
+    try:
+        expected = operation(values)
+    except TypeError:
+        with pytest.raises(TypeError):
+            operation(actual)
+        return
+    result = operation(actual)
+    assert np.dtype(result.dtype) == expected.dtype
+    np.testing.assert_array_equal(result.tolist(), expected)
 
 
 @pytest.mark.parametrize("operation", [operator.add, operator.truediv, operator.eq])
@@ -2525,6 +2776,15 @@ def test_unary_functions(name):
     ("negative", int, [-(2**63), 2**63 - 1, -3, 0, 1]),
     ("invert", int, [-(2**63), 2**63 - 1, -3, 0, 1]),
     ("invert", bool, [True, False, False, True, True]),
+    ("exp", float, [-1.5, -0.25, 0.5, 1.0, 2.0]),
+    ("log", float, [0.25, 0.5, 1.0, 2.0, 4.0]),
+    ("log1p", float, [-0.75, -0.25, 0.0, 0.5, 2.0]),
+    ("expm1", float, [-2.0, -0.5, 0.25, 1.0, 2.0]),
+    ("arcsin", float, [-1.0, -0.5, 0.0, 0.5, 1.0]),
+    ("arcsinh", float, [-2.0, -0.5, 0.0, 0.5, 2.0]),
+    ("arctan", float, [-4.0, -1.0, 0.0, 0.5, 3.0]),
+    ("sinh", float, [-2.0, -0.5, 0.0, 0.5, 2.0]),
+    ("fabs", float, [-4.5, -0.5, -0.0, 2.0, 7.25]),
     ("floor", float, [-0.0, 0.0, -3.5, float("inf"), float("-inf")]),
     ("floor", int, [-(2**63), 2**63 - 1, -3, 0, 1]),
     ("floor", bool, [True, False, False, True, True]),
@@ -2546,8 +2806,17 @@ def test_unary_contiguous_matches_strided_and_numpy(name, dtype, values):
     reference = getattr(np, name)(source)
     result = operation(actual)
     assert result.dtype is (float if name in ("floor", "ceil") else dtype)
-    np.testing.assert_array_equal(result.tolist(), reference)
-    assert result.tobytes() == operation(strided).tobytes()
+    if name in ("exp", "log", "log1p", "expm1", "arcsin", "arcsinh", "arctan", "sinh"):
+        np.testing.assert_allclose(result.tolist(), reference, rtol=1e-14, atol=0)
+        np.testing.assert_allclose(
+            operation(strided).tolist(),
+            getattr(np, name)(source.reshape(-1)),
+            rtol=1e-14,
+            atol=0,
+        )
+    else:
+        np.testing.assert_array_equal(result.tolist(), reference)
+        assert result.tobytes() == operation(strided).tobytes()
     assert operation(actual[:0]).shape == (0, 10)
     assert type(operation(values[0])) is (float if name in ("floor", "ceil") else dtype)
 
@@ -2940,6 +3209,15 @@ def test_contiguous_extrema_match_strided_fallback(operation, dtype):
     assert operation(qa.zeros((0, 3), dtype=dtype), 1).shape == (0, 3)
 
 
+@pytest.mark.parametrize("name", ["minimum", "maximum"])
+def test_minimum_maximum_broadcast_nonuniform_values(name):
+    left = np.array([[4.0, -3.0, 0.0], [-8.0, 2.5, 9.0]])
+    right = np.array([1.0, -5.0, 0.5])
+    result = getattr(qa, name)(qa.array(left), qa.array(right))
+    expected = getattr(np, name)(left, right)
+    np.testing.assert_array_equal(result.tolist(), expected)
+
+
 @pytest.mark.parametrize("operation", [operator.lt, operator.le, operator.eq, operator.ne, operator.gt, operator.ge])
 @pytest.mark.parametrize("dtype", [float, int])
 def test_contiguous_scalar_comparisons_match_strided_fallback(operation, dtype):
@@ -3189,7 +3467,8 @@ def test_dot_cross_and_stacking():
 @pytest.mark.parametrize("dtype", [float, int, bool])
 @pytest.mark.parametrize("shape", [(3,), (2, 3), (2, 2, 3), (2, 0, 3)])
 def test_stack_matching_contiguous_arrays(dtype, shape):
-    data = np.arange(2 * np.prod(shape), dtype=np.int64).reshape((2,) + shape).astype(dtype)
+    values = np.arange(2 * np.prod(shape), dtype=np.int64).reshape((2,) + shape)
+    data = values % 2 == 0 if dtype is bool else values.astype(dtype)
     source = qa.array(data, dtype=dtype)
     for axis in range(-len(shape) - 1, len(shape) + 1):
         result = qa.stack((source[0], source[1]), axis=axis)
@@ -3256,8 +3535,12 @@ def test_hstack_preserves_float_bits_and_mixed_dtype_fallback():
     ((2, 3, 0), (2, 1, 0)),
 ])
 def test_hstack_contiguous_multidimensional(dtype, shape_a, shape_b):
-    left = np.arange(np.prod(shape_a), dtype=np.int64).reshape(shape_a).astype(dtype)
-    right = np.arange(np.prod(shape_b), dtype=np.int64).reshape(shape_b).astype(dtype)
+    left_values = np.arange(np.prod(shape_a), dtype=np.int64).reshape(shape_a)
+    right_values = (np.arange(np.prod(shape_b), dtype=np.int64).reshape(shape_b) + 2)
+    if dtype is bool:
+        left, right = left_values % 2 == 0, right_values % 3 == 0
+    else:
+        left, right = left_values.astype(dtype), right_values.astype(dtype)
     a = qa.array(left, dtype=dtype)
     b = qa.array(right, dtype=dtype)
     result = qa.hstack((a, b))
@@ -3267,7 +3550,8 @@ def test_hstack_contiguous_multidimensional(dtype, shape_a, shape_b):
     assert result.tobytes() == expected.tobytes()
     if result.size:
         snapshot = result.tobytes()
-        a[(0,) * len(shape_a)] = dtype(0)
+        first = a[(0,) * len(shape_a)]
+        a[(0,) * len(shape_a)] = dtype(0 if first != 0 else 1)
         assert result.tobytes() == snapshot
 
 
@@ -3380,6 +3664,246 @@ def test_cross_float_vectors_signaling_nan_matches_scalar_operations():
     assert np.isnan(actual) and np.isnan(expected)
     assert actual_warnings == expected_warnings
     assert any("invalid value encountered" in warning for warning in actual_warnings)
+
+
+def test_tile_nonuniform_strided_views():
+    data = np.array([[2, -3, 5], [7, 11, -13]])
+    view = qa.array(data)[:, ::-1]
+    np.testing.assert_array_equal(qa.tile(view, (2, 2)).tolist(), np.tile(data[:, ::-1], (2, 2)))
+
+    vector = qa.array([2, 91, -3, 74, 5])[::2]
+    np.testing.assert_array_equal(qa.tile(vector, 2).tolist(), np.tile([2, -3, 5], 2))
+
+
+@pytest.mark.parametrize(("axis", "repeats"), [(None, 2), (0, [2, 1]), (1, [1, 2, 3])])
+def test_repeat_nonuniform_strided_views(axis, repeats):
+    data = np.array([[2, -3, 5], [7, 11, -13]])
+    view = qa.array(data)[:, ::-1]
+    actual = qa.repeat(view, repeats, axis=axis)
+    expected = np.repeat(data[:, ::-1], repeats, axis=axis)
+    np.testing.assert_array_equal(actual.tolist(), expected)
+
+
+@pytest.mark.parametrize("axis", [0, 1, None])
+def test_concatenate_nonuniform_strided_views(axis):
+    left_data = np.array([[2, -3, 5], [7, 11, -13]])
+    right_data = np.array([[17, -19, 23], [-29, 31, 37]])
+    left, right = qa.array(left_data)[::-1, ::-1], qa.array(right_data)[:, ::-1]
+    actual = qa.concatenate((left, right), axis=axis)
+    left_values, right_values = left_data[::-1, ::-1], right_data[:, ::-1]
+    np.testing.assert_array_equal(
+        actual.tolist(), np.concatenate((left_values, right_values), axis=axis)
+    )
+
+
+def test_trace_nonuniform_diagonals_and_axes():
+    matrix = np.array([[2, 3, 5, 7], [11, 13, 17, 19], [23, 29, 31, 37]])
+    view = qa.array(matrix)[:, ::-1]
+    assert qa.trace(view) == np.trace(matrix[:, ::-1])
+    assert qa.trace(view, offset=1) == np.trace(matrix[:, ::-1], offset=1)
+
+    batch = np.arange(24).reshape(2, 3, 4) + 1
+    batch_view = qa.array(batch)[::-1, :, ::-1]
+    np.testing.assert_array_equal(
+        qa.trace(batch_view, offset=1, axis1=1, axis2=2).tolist(),
+        np.trace(batch[::-1, :, ::-1], offset=1, axis1=1, axis2=2),
+    )
+
+
+@pytest.mark.parametrize("dtype", [float, int])
+@pytest.mark.parametrize("axis", [None, 0, -1])
+def test_cumsum_nonuniform_strided_views(dtype, axis):
+    data = np.array(
+        [[1.25, -2.0, 5.5, 7.0], [-3.75, 11.25, 13.5, -17.0], [19.0, -23.0, 29.0, 31.0]],
+        dtype=dtype,
+    )
+    view = qa.array(data)[::-1, ::2]
+    expected = np.cumsum(data[::-1, ::2], axis=axis)
+    actual = qa.cumsum(view, axis=axis)
+    np.testing.assert_array_equal(actual.tolist(), expected)
+    assert np.dtype(actual.dtype) == expected.dtype
+
+
+@pytest.mark.parametrize("name", ["isfinite", "isnan", "isinf", "signbit", "isneginf", "isposinf"])
+def test_numeric_predicates_classify_strided_special_values(name):
+    data = np.array([
+        [float("-inf"), -3.0, -0.0, 0.0],
+        [2.5, float("inf"), float("nan"), -7.0],
+    ])
+    actual = getattr(qa, name)(qa.array(data)[:, ::-1])
+    expected = getattr(np, name)(data[:, ::-1])
+    assert actual.dtype is bool
+    np.testing.assert_array_equal(actual.tolist(), expected)
+
+
+@pytest.mark.parametrize("dtype", [float, int])
+def test_square_matches_numpy_for_nonuniform_strided_values(dtype):
+    data = np.array([[-3, 2, 4], [5, -7, 11]], dtype=dtype)
+    actual = qa.square(qa.array(data)[:, ::-1])
+    expected = np.square(data[:, ::-1])
+    assert np.dtype(actual.dtype) == expected.dtype
+    np.testing.assert_array_equal(actual.tolist(), expected)
+
+
+def test_axis_transform_helpers_match_numpy_and_share_views():
+    data = np.arange(24).reshape(2, 3, 4) * 2 - 11
+    source = qa.array(data)
+    view = source[:, ::-1, ::2]
+    values = data[:, ::-1, ::2]
+
+    np.testing.assert_array_equal(qa.flip(view, axis=(0, 2)).tolist(), np.flip(values, axis=(0, 2)))
+    np.testing.assert_array_equal(qa.fliplr(view).tolist(), np.fliplr(values))
+    moved = qa.moveaxis(view, 0, -1)
+    np.testing.assert_array_equal(moved.tolist(), np.moveaxis(values, 0, -1))
+    moved[0, 0, 1] = -101
+    assert view[1, 0, 0] == -101
+    flipped = qa.flip(view, axis=(0, 2))
+    flipped[0, 0, 0] = -102
+    assert view[1, 0, 1] == -102
+    fliplr = qa.fliplr(view)
+    fliplr[0, 0, 0] = -104
+    assert view[0, 2, 0] == -104
+
+    matrix_data = np.array([[3, -4, 5], [6, 7, -8]])
+    matrix = qa.array(matrix_data)[:, ::-1]
+    matrix_values = matrix_data[:, ::-1]
+    expanded = qa.expand_dims(matrix, axis=(0, 2))
+    np.testing.assert_array_equal(expanded.tolist(), np.expand_dims(matrix_values, axis=(0, 2)))
+    squeezed = qa.squeeze(expanded, axis=(0, 2))
+    np.testing.assert_array_equal(squeezed.tolist(), matrix_values)
+    squeezed[1, 0] = -103
+    assert matrix[1, 0] == -103
+
+
+@pytest.mark.parametrize("name", ["std", "var"])
+def test_std_and_var_match_numpy_for_nonuniform_strided_views(name):
+    data = np.array([
+        [1.25, -2.0, 5.5, 7.0],
+        [-3.75, 11.25, 13.5, -17.0],
+        [19.0, -23.0, 29.0, 31.0],
+    ])
+    view = qa.array(data)[::-1, ::2]
+    values = data[::-1, ::2]
+    operation, reference = getattr(qa, name), getattr(np, name)
+    for axis, keepdims in ((None, False), (0, True), (-1, False)):
+        actual = operation(view, axis=axis, ddof=1, keepdims=keepdims)
+        expected = reference(values, axis=axis, ddof=1, keepdims=keepdims)
+        actual = actual.tolist() if isinstance(actual, qa.nvarray) else actual
+        np.testing.assert_allclose(actual, expected, rtol=1e-13, atol=1e-13)
+
+
+def test_count_nonzero_and_any_match_numpy_on_strided_axes():
+    data = np.array([[-4, 0, 7, 0], [0, 0, 0, 0], [6, 0, -12, 0]])
+    view = qa.array(data)[:, ::-1]
+    values = data[:, ::-1]
+    for axis, keepdims in ((None, False), (0, True), (1, False)):
+        count = qa.count_nonzero(view, axis=axis, keepdims=keepdims)
+        expected_count = np.count_nonzero(values, axis=axis, keepdims=keepdims)
+        count = count.tolist() if isinstance(count, qa.nvarray) else count
+        np.testing.assert_array_equal(count, expected_count)
+
+        actual_any = qa.any(view, axis=axis, keepdims=keepdims)
+        expected_any = np.any(values, axis=axis, keepdims=keepdims)
+        actual_any = actual_any.tolist() if isinstance(actual_any, qa.nvarray) else actual_any
+        np.testing.assert_array_equal(actual_any, expected_any)
+
+
+@pytest.mark.parametrize("name", ["argmin", "argmax"])
+def test_arg_extrema_return_numpy_indices_for_nonuniform_views(name):
+    data = np.array([[-4, 7, 2, 9], [3, -8, 11, -2], [6, 5, -12, 1]])
+    view = qa.array(data)[::-1, ::-1]
+    values = data[::-1, ::-1]
+    operation, reference = getattr(qa, name), getattr(np, name)
+    for axis, keepdims in ((None, False), (0, True), (1, False)):
+        actual = operation(view, axis=axis, keepdims=keepdims)
+        expected = reference(values, axis=axis, keepdims=keepdims)
+        actual = actual.tolist() if isinstance(actual, qa.nvarray) else actual
+        np.testing.assert_array_equal(actual, expected)
+
+
+def test_inner_outer_and_vecdot_nonuniform_views():
+    left_data = np.array([[2.0, -3.0, 5.0], [7.0, 11.0, -13.0]])
+    right_data = np.array([[17.0, -19.0, 23.0], [-29.0, 31.0, 37.0]])
+    left = qa.array(left_data)[:, ::-1]
+    right = qa.array(right_data)[::-1, ::-1]
+    a, b = left_data[:, ::-1], right_data[::-1, ::-1]
+
+    np.testing.assert_array_equal(qa.inner(left, right).tolist(), np.inner(a, b))
+    np.testing.assert_array_equal(qa.outer(left, right).tolist(), np.outer(a, b))
+    np.testing.assert_array_equal(qa.outer(left[0], right[1]).tolist(), np.outer(a[0], b[1]))
+    np.testing.assert_array_equal(qa.vecdot(left, right).tolist(), np.vecdot(a, b))
+    np.testing.assert_array_equal(qa.vecdot(left, right, axis=0).tolist(), np.vecdot(a, b, axis=0))
+    assert qa.inner(left[0], right[1]) == np.inner(a[0], b[1])
+    assert qa.vecdot(left[0], right[1]) == np.vecdot(a[0], b[1])
+    with pytest.raises(ValueError):
+        qa.inner(left, qa.array([1.0, 2.0]))
+    with pytest.raises(ValueError):
+        qa.vecdot(left, qa.array([1.0, 2.0]))
+
+
+def test_vstack_and_column_stack_nonuniform_views():
+    left_data = np.array([2, -3, 5])
+    right_data = np.array([7, 11, -13])
+    left = qa.array(left_data)[::-1]
+    right = qa.array(right_data)[::-1]
+    a, b = left_data[::-1], right_data[::-1]
+    for name in ("vstack", "column_stack"):
+        result = getattr(qa, name)((left, right))
+        np.testing.assert_array_equal(result.tolist(), getattr(np, name)((a, b)))
+    right_columns = right.reshape(3, 1)
+    mixed = qa.column_stack((left, right_columns))
+    np.testing.assert_array_equal(mixed.tolist(), np.column_stack((a, b.reshape(3, 1))))
+
+
+def test_public_shape_helpers_values_views_and_broadcast():
+    data = np.arange(24).reshape(2, 3, 4) * 2 - 9
+    source = qa.array(data)
+    view, values = source[:, ::-1, ::2], data[:, ::-1, ::2]
+    transposed = qa.transpose(view, (2, 0, 1))
+    np.testing.assert_array_equal(transposed.tolist(), np.transpose(values, (2, 0, 1)))
+    rolled_axis = qa.rollaxis(view, 2, 0)
+    np.testing.assert_array_equal(rolled_axis.tolist(), np.rollaxis(values, 2, 0))
+    rolled_axis[1, 0, 2] = 123
+    assert view[0, 2, 1] == 123
+
+    values = np.asarray(view.tolist())
+    for shift, axis in ((3, None), ((1, -1), (0, 2))):
+        result = qa.roll(view, shift, axis=axis)
+        np.testing.assert_array_equal(result.tolist(), np.roll(values, shift, axis=axis))
+
+    vector_data = np.array([2, -3, 5])
+    vector = qa.array(vector_data)[::-1]
+    for name in ("atleast_1d", "atleast_2d"):
+        result = getattr(qa, name)(vector)
+        np.testing.assert_array_equal(result.tolist(), getattr(np, name)(vector_data[::-1]))
+    broadcast = qa.broadcast_to(vector, (2, 3))
+    np.testing.assert_array_equal(broadcast.tolist(), np.broadcast_to(vector_data[::-1], (2, 3)))
+    assert broadcast.readonly
+    with pytest.raises(ValueError, match="read-only"):
+        broadcast[0, 0] = 0
+    vector[0] = 41
+    assert broadcast[1, 0] == 41
+
+
+def test_fromiter_consumes_requested_values_and_checks_length():
+    values = [2, -3, 5, 7, -11]
+    iterator = iter(values)
+    result = qa.fromiter(iterator, int, count=3)
+    np.testing.assert_array_equal(result.tolist(), np.fromiter(iter(values), int, count=3))
+    assert next(iterator) == 7
+    np.testing.assert_array_equal(qa.fromiter(iter(values), float).tolist(), np.fromiter(values, float))
+    with pytest.raises(ValueError, match="too short"):
+        qa.fromiter(iter(values), int, count=6)
+
+
+@pytest.mark.parametrize("equal_nan", [False, True])
+def test_isclose_broadcasts_special_values(equal_nan):
+    data = np.array([[1.0, 2.0, float("nan")], [1.01, float("inf"), float("nan")]])
+    other = np.array([1.0, float("inf"), float("nan")])
+    actual = qa.isclose(qa.array(data)[:, ::-1], qa.array(other[::-1]),
+                        rtol=0.001, atol=0.0, equal_nan=equal_nan)
+    expected = np.isclose(data[:, ::-1], other[::-1], rtol=0.001, atol=0.0, equal_nan=equal_nan)
+    np.testing.assert_array_equal(actual.tolist(), expected)
 
 
 def test_creation_index_helpers_and_unique():

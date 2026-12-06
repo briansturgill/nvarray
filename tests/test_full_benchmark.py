@@ -4,6 +4,7 @@ import numpy as np
 import pytest
 
 import nvarray as qa
+import should_benchmark
 from lin_math import Geom, Mat3, Vec3
 
 
@@ -81,18 +82,33 @@ def _cases():
 def _arguments(name, size, backend):
     if backend == "lin_math" and name in _LIN_VECTOR:
         value = (3.0, 4.0, 5.0) if name == "cross" else tuple((i % 19 + 1) / 20 for i in range(size))
+        other_value = (-2.0, 1.0, 6.0) if name == "cross" else tuple(
+            (i % 23 + 3) / 17 for i in range(size)
+        )
         if name in _LIN_UNARY:
             args = (value,)
         elif name in ("distance", "squared_distance"):
-            args = (value, tuple(x * 2 for x in value))
+            args = (value, other_value)
         else:
-            args = (value, value)
+            args = (value, other_value)
         return getattr(Vec3, _LIN_VECTOR[name]), args, {}
     module = qa if backend == "nvarray" else np
     data = np.array([(i % 19 + 1) / 20 for i in range(size)], dtype=float)
+    other_data = np.array([(i % 23 + 3) / 17 for i in range(size)], dtype=float)
+    if name == "method.astype":
+        data = np.array([(0.25, 2.5, -3.75)[i % 3] for i in range(size)])
+    if name in ("floor", "ceil", "round", "sign", "logical_not"):
+        data = np.array([(-1.6, 0.0, 1.3)[i % 3] for i in range(size)])
+    if name == "argwhere":
+        data[::2] = 0
+    if name in ("equal", "not_equal", "less", "less_equal", "greater", "greater_equal"):
+        data = np.array([(0.1, 0.2, 0.3)[i % 3] for i in range(size)])
+        other_data = np.array([(0.2, 0.2, 0.1)[i % 3] for i in range(size)])
     if name in _INTEGER:
         data = np.arange(size, dtype=np.int64) % 7 + 1
+        other_data = (np.arange(size, dtype=np.int64) + 2) % 3 + 1
     value = qa.array(data.tolist()) if backend == "nvarray" else data
+    other = qa.array(other_data.tolist()) if backend == "nvarray" else other_data
 
     if name.startswith("method."):
         method = name.removeprefix("method.")
@@ -106,15 +122,15 @@ def _arguments(name, size, backend):
             "operator.right_shift": operator.rshift,
             "operator.divmod": divmod,
         }[name]
-        return operation, (value, value), {}
+        return operation, (value, other), {}
     if name in _UNARY:
         return getattr(module, name), (value,), {}
-    if name == "logical_or":
-        left = [float(i % 2) for i in range(size)]
-        right = [float((i // 2) % 2) for i in range(size)]
-        return module.logical_or, (module.array(left), module.array(right)), {}
+    if name in ("logical_and", "logical_or", "logical_xor"):
+        left = [float(i % 4 in (1, 2)) for i in range(size)]
+        right = [float(i % 4 in (1, 3)) for i in range(size)]
+        return getattr(module, name), (module.array(left), module.array(right)), {}
     if name in _BINARY:
-        return getattr(module, name), (value, value), {}
+        return getattr(module, name), (value, other), {}
     if name in ("array",):
         return module.array, (data.tolist(),), {}
     if name == "nvarray":
@@ -128,28 +144,37 @@ def _arguments(name, size, backend):
     if name == "result_type":
         return module.result_type, (value, int), {}
     if name in ("dot", "matmul"):
-        return getattr(module, name), (value, value), {}
+        return getattr(module, name), (value, other), {}
     if name == "cross":
-        vectors = np.array([3.0, 4.0, 5.0]) if size == 3 else np.tile([3.0, 4.0, 5.0], (size, 1))
-        value = qa.array(vectors.tolist()) if backend == "nvarray" else vectors
-        return module.cross, (value, value), {}
+        left_vectors = (
+            np.array([3.0, 4.0, 5.0])
+            if size == 3 else np.tile([3.0, 4.0, 5.0], (size, 1))
+        )
+        right_vectors = (
+            np.array([-2.0, 1.0, 6.0])
+            if size == 3 else np.tile([-2.0, 1.0, 6.0], (size, 1))
+        )
+        left = qa.array(left_vectors.tolist()) if backend == "nvarray" else left_vectors
+        right = qa.array(right_vectors.tolist()) if backend == "nvarray" else right_vectors
+        return module.cross, (left, right), {}
     if name in ("stack", "hstack"):
-        return getattr(module, name), ((value, value),), {}
+        return getattr(module, name), ((value, other),), {}
     if name == "ix_":
         indices = qa.arange(size) if backend == "nvarray" else np.arange(size)
-        return module.ix_, (indices, indices), {}
+        other_indices = qa.arange(size // 2 + 1) if backend == "nvarray" else np.arange(size // 2 + 1)
+        return module.ix_, (indices, other_indices), {}
     if name == "where":
-        return module.where, (value > 0.5, value, -1.0), {}
+        return module.where, (value > 0.1, value, -1.0), {}
     if name == "clip":
         return module.clip, (value, 0.25, 0.75), {}
     if name == "linalg.norm":
         return module.linalg.norm, (value,), {}
     if name == "distance":
         operation = qa.distance if backend == "nvarray" else lambda a, b: np.linalg.norm(b - a)
-        return operation, (value, value * 2), {}
+        return operation, (value, other), {}
     if name == "squared_distance":
         operation = qa.squared_distance if backend == "nvarray" else _numpy_squared_distance
-        return operation, (value, value * 2), {}
+        return operation, (value, other), {}
     if name == "squared_length":
         operation = qa.squared_length if backend == "nvarray" else lambda a: np.dot(a, a)
         return operation, (value,), {}
@@ -169,6 +194,8 @@ def _arguments(name, size, backend):
     if name == "coplanar":
         points = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]
         points += [(float(i), float(i % 11), 0.0) for i in range(1 if size == 3 else size - 3)]
+        if size != 3:
+            points[-1] = (points[-1][0], points[-1][1], 1.0)
         return (qa.coplanar, (qa.array(points),), {}) if backend == "nvarray" else (Geom.coplanar, (points,), {})
     return getattr(module, name), (value,), {}
 
@@ -179,6 +206,34 @@ def _as_numpy(value):
     if hasattr(value, "tolist"):
         return value.tolist()
     return value
+
+
+def test_small_benchmark_inputs_exercise_distinct_results():
+    def result(name):
+        operation, args, kwargs = _arguments(name, 3, "numpy")
+        return np.asarray(operation(*args, **kwargs))
+
+    converted = result("method.astype")
+    assert np.any(converted < 0) and np.any(converted == 0) and np.any(converted > 0)
+    for name in ("logical_and", "logical_or", "logical_xor"):
+        values = result(name)
+        assert np.any(values) and not np.all(values)
+    assert np.any(result("operator.xor") != 0)
+
+
+@pytest.mark.parametrize("size", [3, 1024])
+@pytest.mark.parametrize("name", [
+    "isnan", "isinf", "isfinite", "signbit", "isneginf", "isposinf",
+    "isclose", "allclose", "array_equal", "array_equiv",
+])
+def test_supplemental_benchmark_fixtures_exercise_results(name, size):
+    actual = should_benchmark._case(name, size, qa)()
+    expected = should_benchmark._case(name, size, np)()
+    np.testing.assert_array_equal(_as_numpy(actual), expected)
+    if name in ("allclose", "array_equal", "array_equiv"):
+        assert not expected
+    else:
+        assert np.any(expected) and not np.all(expected)
 
 
 @pytest.mark.parametrize(("name", "size", "backend"), list(_cases()))

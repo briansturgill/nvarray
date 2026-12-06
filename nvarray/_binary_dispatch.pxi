@@ -22,8 +22,8 @@ cdef object _binary(object left, object right, int op, object out=None, object w
     cdef int scalar_overflow, relation = 0, power_mode = 0
     cdef object fast
     cdef _BroadcastRows broadcast_rows, mask_rows
-    cdef Py_ssize_t inner_pos = 0, row
-    cdef bint use_broadcast_rows = False
+    cdef Py_ssize_t inner_pos = 0, row, output_offset, output_step
+    cdef bint use_broadcast_rows = False, active
     if (not options and op <= 2 and type(left) is nvarray and type(right) is nvarray
             and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
         a, b = left, right
@@ -430,7 +430,8 @@ cdef object _binary(object left, object right, int op, object out=None, object w
                 and not output._storage.readonly and mask._storage.kind == BOOL
                 and output._storage.kind == (BOOL if op >= 8 else FLOAT)
                 and (a._storage.kind == FLOAT) != (b._storage.kind == FLOAT)
-                and _is_contiguous(output) and _broadcasts_to(a, output)
+                and _direct_output_layout(output)
+                and _broadcasts_to(a, output)
                 and _broadcasts_to(b, output) and _broadcasts_to(mask, output)
                 and not output._storage.has_buffer and not a._storage.has_buffer
                 and not b._storage.has_buffer and not mask._storage.has_buffer
@@ -441,12 +442,14 @@ cdef object _binary(object left, object right, int op, object out=None, object w
                 return output
             _broadcast_rows_init(&broadcast_rows, a, b, output, size)
             _broadcast_rows_init(&mask_rows, mask, mask, output, size)
+            output_step = output._steps[output._ndim - 1]
             if op <= 2:
                 _begin_float_errors(&saved_errors)
             for row in range(broadcast_rows.rows):
-                out_data = (<double *>output._storage.data + output._offset + row * broadcast_rows.inner
+                output_offset = output._linear_offset(row * broadcast_rows.inner)
+                out_data = (<double *>output._storage.data + output_offset
                             if op <= 2 else NULL)
-                comparison_out = (<unsigned char *>output._storage.data + output._offset + row * broadcast_rows.inner
+                comparison_out = (<unsigned char *>output._storage.data + output_offset
                                   if op >= 8 else NULL)
                 if a._storage.kind == FLOAT:
                     if b._storage.kind == INT:
@@ -454,25 +457,29 @@ cdef object _binary(object left, object right, int op, object out=None, object w
                             <double *>a._storage.data + broadcast_rows.ai,
                             <int64_t *>b._storage.data + broadcast_rows.bi, out_data, comparison_out,
                             <unsigned char *>mask._storage.data + mask_rows.ai, broadcast_rows.inner,
-                            broadcast_rows.step_a, broadcast_rows.step_b, mask_rows.step_a, op, False)
+                            broadcast_rows.step_a, broadcast_rows.step_b, mask_rows.step_a,
+                            output_step, op, False)
                     else:
                         _masked_mixed_float_row(
                             <double *>a._storage.data + broadcast_rows.ai,
                             <unsigned char *>b._storage.data + broadcast_rows.bi, out_data, comparison_out,
                             <unsigned char *>mask._storage.data + mask_rows.ai, broadcast_rows.inner,
-                            broadcast_rows.step_a, broadcast_rows.step_b, mask_rows.step_a, op, False)
+                            broadcast_rows.step_a, broadcast_rows.step_b, mask_rows.step_a,
+                            output_step, op, False)
                 elif a._storage.kind == INT:
                     _masked_mixed_float_row(
                         <double *>b._storage.data + broadcast_rows.bi,
                         <int64_t *>a._storage.data + broadcast_rows.ai, out_data, comparison_out,
                         <unsigned char *>mask._storage.data + mask_rows.ai, broadcast_rows.inner,
-                        broadcast_rows.step_b, broadcast_rows.step_a, mask_rows.step_a, op, True)
+                        broadcast_rows.step_b, broadcast_rows.step_a, mask_rows.step_a,
+                        output_step, op, True)
                 else:
                     _masked_mixed_float_row(
                         <double *>b._storage.data + broadcast_rows.bi,
                         <unsigned char *>a._storage.data + broadcast_rows.ai, out_data, comparison_out,
                         <unsigned char *>mask._storage.data + mask_rows.ai, broadcast_rows.inner,
-                        broadcast_rows.step_b, broadcast_rows.step_a, mask_rows.step_a, op, True)
+                        broadcast_rows.step_b, broadcast_rows.step_a, mask_rows.step_a,
+                        output_step, op, True)
                 _broadcast_rows_next(&broadcast_rows)
                 _broadcast_rows_next(&mask_rows)
             if op <= 2:
@@ -1723,28 +1730,34 @@ cdef object _binary(object left, object right, int op, object out=None, object w
             if overflow:
                 warnings.warn("overflow encountered in floor_divide", RuntimeWarning, stacklevel=2)
         return _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
-    if not options and scalar_array is None:
+    if scalar_array is None:
         _broadcast_rows_init(&broadcast_rows, a, b, result, size)
+        if mask is not None:
+            _broadcast_rows_init(&mask_rows, mask, mask, result, size)
         use_broadcast_rows = True
     for i in range(size):
-        if mask is not None and not _read_int(mask._storage, _fast_broadcast_offset(mask, result, i)):
-            continue
         if use_broadcast_rows:
             ai = broadcast_rows.ai + inner_pos * broadcast_rows.step_a
             bi = broadcast_rows.bi + inner_pos * broadcast_rows.step_b
+            active = (mask is None
+                      or _read_int(mask._storage, mask_rows.ai + inner_pos * mask_rows.step_a))
             inner_pos += 1
             if inner_pos == broadcast_rows.inner:
                 inner_pos = 0
                 _broadcast_rows_next(&broadcast_rows)
-        elif scalar_array is None:
-            ai = _fast_broadcast_offset(a, result, i)
-            bi = _fast_broadcast_offset(b, result, i)
-        elif scalar_contiguous:
-            ai = bi = scalar_array._offset + i
-        elif options:
-            ai = bi = _fast_broadcast_offset(scalar_array, result, i)
-        else:
-            ai = bi = scalar_array._linear_offset(i)
+                if mask is not None:
+                    _broadcast_rows_next(&mask_rows)
+            if not active:
+                continue
+        elif mask is not None and not _read_int(mask._storage, _fast_broadcast_offset(mask, result, i)):
+            continue
+        if not use_broadcast_rows:
+            if scalar_contiguous:
+                ai = bi = scalar_array._offset + i
+            elif options:
+                ai = bi = _fast_broadcast_offset(scalar_array, result, i)
+            else:
+                ai = bi = scalar_array._linear_offset(i)
         if integer:
             ix = scalar_int if reverse else _read_int(a._storage, ai)
             iy = scalar_int if scalar_array is not None and not reverse else _read_int(b._storage, bi)

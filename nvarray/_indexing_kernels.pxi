@@ -36,12 +36,19 @@ cdef tuple _advanced_offsets(nvarray source, object key):
         raise IndexError("too many indices for array")
     for part in keys:
         if part is Ellipsis:
-            expanded.extend([slice(None)] * (source.ndim - consumed))
+            if source.ndim == consumed:
+                # Even an empty ellipsis separates advanced indices in NumPy.
+                expanded.append(Ellipsis)
+            else:
+                expanded.extend([slice(None)] * (source.ndim - consumed))
         else:
             expanded.append(part)
     if not builtins.any(part is Ellipsis for part in keys):
         expanded.extend([slice(None)] * (source.ndim - consumed))
     for part in expanded:
+        if part is Ellipsis:
+            descriptors.append(("separator",))
+            continue
         if part is None:
             descriptors.append(("basic", 0, [0]))
             basics.append(len(descriptors) - 1)
@@ -94,7 +101,7 @@ cdef tuple _advanced_offsets(nvarray source, object key):
             placement_positions.append(len(descriptors) - 1)
             axis += 1
     separated = builtins.any(
-        descriptors[i][0] == "basic"
+        descriptors[i][0] in ("basic", "separator")
         for i in range(placement_positions[0], placement_positions[len(placement_positions) - 1] + 1)
     )
     count = 0 if separated else builtins.sum(pos < placement_positions[0] for pos in basics)
@@ -109,7 +116,9 @@ cdef tuple _advanced_offsets(nvarray source, object key):
         offset = source._offset
         j = 0
         for item in descriptors:
-            if item[0] == "scalar":
+            if item[0] == "separator":
+                continue
+            elif item[0] == "scalar":
                 offset += <Py_ssize_t>item[1] * <Py_ssize_t>item[2]
             elif item[0] == "basic":
                 coord = output_coord[j if j < count else j + len(advanced_shape)]
@@ -125,6 +134,40 @@ cdef tuple _advanced_offsets(nvarray source, object key):
                 offset += index * <Py_ssize_t>item[1]
         offsets.append(offset)
     return tuple(dims), offsets
+
+
+cdef object _gather_rows(nvarray source, object key):
+    cdef nvarray indices, result
+    cdef Py_ssize_t rows, columns, i, j, index, offset, width
+    cdef int64_t raw
+    cdef char *src
+    cdef char *dst
+    if source._ndim != 2 or not isinstance(key, (list, nvarray)) or not source._dims[1]:
+        return None
+    indices = _index_array(key)
+    if indices._ndim != 1 or indices._storage.kind != INT:
+        return None
+    rows = indices._dims[0]
+    columns = source._dims[1]
+    for i in range(rows):
+        raw = _read_int(indices._storage, indices._offset + i * indices._steps[0])
+        if raw < -source._dims[0] or raw >= source._dims[0]:
+            raise IndexError("array index out of range")
+    result = _new_array((rows, columns), source._storage.kind, False)
+    width = _itemsize(source._storage.kind)
+    src = <char *>source._storage.data
+    dst = <char *>result._storage.data
+    for i in range(rows):
+        raw = _read_int(indices._storage, indices._offset + i * indices._steps[0])
+        index = raw + source._dims[0] if raw < 0 else raw
+        offset = source._offset + index * source._steps[0]
+        if source._storage.kind == BOOL:
+            for j in range(columns):
+                dst[i * columns + j] = src[offset + j * source._steps[1]] != 0
+        else:
+            _copy_strided_bytes(src + offset * width, dst + i * columns * width,
+                                columns, source._steps[1], width)
+    return result
 
 
 cdef object _gather_columns(nvarray source, object key):
@@ -361,6 +404,8 @@ cdef object _gather(nvarray source, object key):
     cdef nvarray result
     cdef Py_ssize_t i
     cdef object fast_result = _gather_columns(source, key)
+    if fast_result is None:
+        fast_result = _gather_rows(source, key)
     if fast_result is None:
         fast_result = _gather_bool_mask(source, key)
     if fast_result is None:

@@ -41,10 +41,31 @@ NAMES = (
     "method.tolist.rows", "method.tolist.rows.int",
     "method.tolistoftuples", "method.tolistoftuples.int", "fromiter",
     "random.rand", "random.uniform", "random.randint", "random.seed",
+    "coplanar",
 )
 
 
+def _np_coplanar(points):
+    """NumPy coplanarity check using an absolute tolerance of 1e-12."""
+    if len(points) < 4:
+        return True
+    v0, v1, v2 = points[0], points[1], points[2]
+    normal = np.cross(v1 - v0, v2 - v0)
+    for v in points[3:]:
+        if abs(np.dot(normal, v - v0)) > 1e-12:
+            return False
+    return True
+
+
 def _case(name, size, module):
+    if name == "coplanar":
+        points = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]
+        points += [(float(i), float(i % 11), 0.0) for i in range(1 if size == 3 else size - 3)]
+        if size != 3:
+            points[-1] = (points[-1][0], points[-1][1], 1.0)
+        value = q.array(points) if module is q else np.array(points)
+        operation = q.coplanar if module is q else _np_coplanar
+        return lambda: operation(value)
     if name in ("float64", "int64", "intp", "bool"):
         return lambda: getattr(module, name)(size)
     if name in ("method.tolist.rows", "method.tolist.rows.int",
@@ -58,8 +79,22 @@ def _case(name, size, module):
             return value.tolistoftuples
         fmt = "=qqq" if is_int else "=ddd"
         return lambda: list(struct.iter_unpack(fmt, value))
-    if name in ("log", "log10", "log2", "log1p", "exp", "expm1",
-                "arcsin", "arcsinh", "arctan", "sinh", "trunc"):
+    predicate_values = {
+        "isnan": (-1.25, np.nan, 2.5),
+        "isinf": (-np.inf, 0.0, np.inf),
+        "isfinite": (-np.inf, 1.0, np.nan),
+        "signbit": (-0.0, -2.5, 1.5),
+        "isneginf": (-np.inf, -1.0, np.inf),
+        "isposinf": (np.inf, -1.0, np.nan),
+    }
+    if name in predicate_values:
+        source = np.resize(np.asarray(predicate_values[name]), size)
+    elif name in ("nansum", "nanmin", "nanmax"):
+        source = np.resize(np.array([-2.0, np.nan, 3.0]), size)
+    elif name in ("sort", "argsort"):
+        source = ((np.arange(size) * 7 + 3) % 11).astype(float)
+    elif name in ("log", "log10", "log2", "log1p", "exp", "expm1",
+                  "arcsin", "arcsinh", "arctan", "sinh", "trunc"):
         source = np.linspace(0.01, 0.9, size)
     else:
         source = np.arange(size, dtype=float)
@@ -85,7 +120,7 @@ def _case(name, size, module):
     if name == "operator.matmul":
         return lambda: value @ value
     if name in ("sort", "argsort"):
-        return lambda: getattr(module, name)(value[::-1], kind="stable")
+        return lambda: getattr(module, name)(value, kind="stable")
     if name == "vecdot":
         return lambda: module.vecdot(value, value)
     if name == "meshgrid":
@@ -122,10 +157,16 @@ def _case(name, size, module):
     if name in ("diagonal", "trace"):
         matrix = value.reshape(1, size) if size == 3 else value.reshape(32, 32)
         return lambda: getattr(module, name)(matrix)
-    if name == "moveaxis":
-        return lambda: module.moveaxis(value, 0, 0)
-    if name == "rollaxis":
-        return lambda: module.rollaxis(value, 0, 1)
+    if name in ("transpose", "moveaxis", "rollaxis", "squeeze"):
+        matrix = value.reshape(1, 3) if size == 3 else value.reshape(16, 64)
+        if name == "squeeze":
+            matrix = matrix if size == 3 else matrix.reshape(1, 16, 64)
+            return lambda: module.squeeze(matrix)
+        if name == "moveaxis":
+            return lambda: module.moveaxis(matrix, 0, 1)
+        if name == "rollaxis":
+            return lambda: module.rollaxis(matrix, 1, 0)
+        return lambda: module.transpose(matrix)
     if name == "expand_dims":
         return lambda: module.expand_dims(value, 0)
     if name == "reshape":
@@ -154,9 +195,17 @@ def _case(name, size, module):
         other_source = source[::-1].copy()
         other = q.array(other_source.tolist()) if module is q else other_source
         return lambda: module.fmin(value, other)
-    if name in ("array_equal", "array_equiv", "outer", "inner", "isclose", "allclose",
-                "fmax", "fmin", "copysign"):
-        other = value if name != "outer" else value[:3]
+    if name in ("array_equal", "array_equiv", "isclose", "allclose"):
+        other_source = source.copy()
+        other_source[::4] = np.nextafter(other_source[::4], np.inf)
+        other_source[1::4] += 0.25
+        other = q.array(other_source.tolist()) if module is q else other_source
+        return lambda: getattr(module, name)(value, other)
+    if name in ("outer", "inner", "fmax", "fmin", "copysign"):
+        other_source = (np.arange(size) * 7 % 13 - 2).astype(float)
+        if name == "outer":
+            other_source = other_source[:3]
+        other = q.array(other_source.tolist()) if module is q else other_source
         return lambda: getattr(module, name)(value, other)
     if name == "random.rand":
         return lambda: module.random.rand(size)

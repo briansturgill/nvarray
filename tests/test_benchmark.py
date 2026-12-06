@@ -288,13 +288,13 @@ def test_reverse_operator_benchmark(benchmark, backend, name, operation, integer
         ("float_compare", operator.lt, "float64", 3),
         ("integer_multiply", operator.mul, "int64", 3),
         ("integer_bitwise_or", operator.or_, "int64", 3),
-        ("boolean_bitwise_or", operator.or_, "bool", True),
+        ("boolean_bitwise_or", operator.or_, "bool", False),
     ],
 )
 def test_scalar_layout_benchmark(benchmark, backend, layout, name, operation, dtype, scalar):
     data = (np.arange(20_000, dtype=np.int64) % 3 + 1).astype(dtype)
     if dtype == "bool":
-        data[::2] = False
+        data = (np.arange(20_000) // 2) % 2 == 0
     original = qa.array(data.tolist()) if backend == "nvarray" else data
     selection = slice(None, None, 2) if layout == "strided" else slice(0, 10_000)
     result = benchmark.pedantic(
@@ -417,15 +417,15 @@ def test_index_benchmark(benchmark, backend, name, operation):
 def test_inplace_operator_benchmark(benchmark, backend, operand, name, operation):
     data = np.arange(1, 10_001, dtype=np.float64)
     original = qa.array(data.tolist()) if backend == "nvarray" else data
-    rhs = (qa.array([3.0] * len(data)) if backend == "nvarray"
-           else np.full_like(data, 3.0)) if operand == "array" else 3
+    expected_rhs = np.arange(len(data), dtype=np.float64) % 5 + 1 if operand == "array" else 3
+    rhs = qa.array(expected_rhs.tolist()) if operand == "array" and backend == "nvarray" else expected_rhs
     result = benchmark.pedantic(
         operation,
         setup=lambda: ((original.copy(), rhs), {}),
         rounds=30,
         warmup_rounds=2,
     )
-    expected = operation(data.copy(), 3)
+    expected = operation(data.copy(), expected_rhs)
     np.testing.assert_allclose(result.tolist(), expected)
 
 
@@ -447,12 +447,16 @@ def test_inplace_integer_operator_benchmark(benchmark, backend, operand, name, o
         data = data % 2
     data = data.astype(dtype)
     original = qa.array(data.tolist()) if backend == "nvarray" else data
-    rhs = (qa.array([scalar] * len(data)) if backend == "nvarray"
-           else np.full(data.shape, scalar, dtype=dtype)) if operand == "array" else scalar
+    if operand == "array":
+        expected_rhs = np.arange(len(data)) % (3 if dtype == "bool" else 5)
+        expected_rhs = expected_rhs.astype(dtype)
+        rhs = qa.array(expected_rhs.tolist()) if backend == "nvarray" else expected_rhs
+    else:
+        expected_rhs = rhs = scalar
     result = benchmark.pedantic(
         operation, setup=lambda: ((original.copy(), rhs), {}), rounds=30, warmup_rounds=2
     )
-    expected = operation(data.copy(), scalar)
+    expected = operation(data.copy(), expected_rhs)
     np.testing.assert_array_equal(result.tolist(), expected)
 
 
@@ -497,12 +501,14 @@ def test_method_benchmark(benchmark, backend, name, operation):
 )
 def test_module_function_benchmark(benchmark, backend, name):
     data = np.linspace(0.01, 0.99, 10_000)
+    other_data = 1.0 + 0.6 * np.cos(np.arange(10_000) * 0.013)
     values = data.tolist()
     numpy_array = data
     module = qa if backend == "nvarray" else np
     array = qa.array(values) if backend == "nvarray" else data
+    other_array = qa.array(other_data.tolist()) if backend == "nvarray" else other_data
 
-    def arguments(backend_module, operand):
+    def arguments(backend_module, operand, other_operand):
         if name == "array":
             return (values,), {}
         if name == "nvarray":
@@ -515,20 +521,24 @@ def test_module_function_benchmark(benchmark, backend, name):
             return (0.01, 0.99, 10_000), {}
         if name == "result_type":
             return (operand, int), {}
-        if name in ("arctan2", "hypot", "logical_and", "maximum", "minimum", "multiply", "divide", "dot"):
-            return (operand, operand), {}
+        if name == "logical_and":
+            return (operand > 0.5, other_operand > 0.5), {}
+        if name in ("arctan2", "hypot", "maximum", "minimum", "multiply", "divide", "dot"):
+            return (operand, other_operand), {}
         if name == "where":
             return (operand > 0.5, operand, -1.0), {}
         if name == "clip":
             return (operand, 0.25, 0.75), {}
         if name in ("stack", "hstack"):
-            return ((operand, operand),), {}
+            return ((operand, other_operand),), {}
         if name == "cross":
-            vectors = operand[:9_999].reshape(3_333, 3)
-            return (vectors, vectors), {}
+            left_vectors = operand[:9_999].reshape(3_333, 3)
+            right_vectors = other_operand[:9_999].reshape(3_333, 3)
+            return (left_vectors, right_vectors), {}
         if name == "ix_":
             indices = backend_module.arange(100)
-            return (indices, indices), {}
+            other_indices = backend_module.arange(61)
+            return (indices, other_indices), {}
         return (operand,), {}
 
     if name == "norm":
@@ -538,8 +548,8 @@ def test_module_function_benchmark(benchmark, backend, name):
         reference = np.ndarray
     else:
         operation, reference = getattr(module, name), getattr(np, name)
-    args, kwargs = arguments(module, array)
-    expected_args, expected_kwargs = arguments(np, numpy_array)
+    args, kwargs = arguments(module, array, other_array)
+    expected_args, expected_kwargs = arguments(np, numpy_array, other_data)
     result = benchmark.pedantic(operation, args=args, kwargs=kwargs, rounds=30, warmup_rounds=2)
     expected = reference(*expected_args, **expected_kwargs)
     if name in ("empty", "nvarray"):
@@ -553,6 +563,340 @@ def test_module_function_benchmark(benchmark, backend, name):
             np.testing.assert_allclose(actual_item.tolist(), expected_item)
     else:
         np.testing.assert_allclose(result.tolist() if hasattr(result, "tolist") else result, expected)
+
+
+@pytest.mark.parametrize("backend", ["numpy", "nvarray"])
+@pytest.mark.parametrize("size", [3, 1024])
+@pytest.mark.parametrize("name", ["nansum", "nanmin", "nanmax"])
+def test_nan_reduction_benchmark(benchmark, backend, size, name):
+    data = np.linspace(-1.0, 1.0, size)
+    data[::5] = np.nan
+    array = qa.array(data.tolist()) if backend == "nvarray" else data
+    operation = getattr(qa if backend == "nvarray" else np, name)
+    result = benchmark(operation, array)
+    expected = getattr(np, name)(data)
+    np.testing.assert_allclose(result, expected)
+
+
+@pytest.mark.parametrize("backend", ["numpy", "nvarray"])
+@pytest.mark.parametrize("size", [3, 1024])
+@pytest.mark.parametrize("dtype", [float, int, bool])
+@pytest.mark.parametrize("strided", [False, True], ids=["contiguous", "strided"])
+def test_sum_layout_benchmark(benchmark, backend, size, dtype, strided):
+    values = np.arange(size) % 7 - 3
+    values = values % 3 == 0 if dtype is bool else values.astype(dtype)
+    source = np.repeat(values, 2) if strided else values
+    array = qa.array(source.tolist(), dtype=dtype) if backend == "nvarray" else source
+    if strided:
+        array = array[::2]
+    result = benchmark((qa if backend == "nvarray" else np).sum, array)
+    np.testing.assert_equal(result, np.sum(values))
+
+
+@pytest.mark.parametrize("backend", ["numpy", "nvarray"])
+@pytest.mark.parametrize("size", [8, 512], ids=["small", "batch"])
+@pytest.mark.parametrize("dtype", [float, int], ids=["float64", "int64"])
+@pytest.mark.parametrize("reversed_view", [False, True], ids=["contiguous", "reversed"])
+@pytest.mark.parametrize("name", ["repeat", "unique"])
+def test_knot_operation_benchmark(benchmark, backend, size, dtype, reversed_view, name):
+    source = (np.arange(size) * 7 % 11).astype(dtype)
+    if dtype is float:
+        source = source / 10
+    array = qa.array(source.tolist(), dtype=dtype) if backend == "nvarray" else source
+    if reversed_view:
+        array, source = array[::-1], source[::-1]
+    module = qa if backend == "nvarray" else np
+    if name == "repeat":
+        repeats = (np.arange(size) % 4).tolist()
+        args, kwargs = (array, repeats), {}
+        expected = np.repeat(source, repeats)
+    else:
+        args, kwargs = (array,), {"return_inverse": True}
+        expected = np.unique(source, return_inverse=True)
+    result = benchmark.pedantic(getattr(module, name), args=args, kwargs=kwargs,
+                                rounds=20, warmup_rounds=2)
+    if name == "unique":
+        assert len(result) == len(expected)
+        for actual_item, expected_item in zip(result, expected):
+            np.testing.assert_array_equal(actual_item.tolist(), expected_item)
+            assert np.dtype(actual_item.dtype) == expected_item.dtype
+    else:
+        np.testing.assert_array_equal(result.tolist(), expected)
+        assert np.dtype(result.dtype) == expected.dtype
+
+
+@pytest.mark.parametrize("backend", ["numpy", "nvarray"])
+@pytest.mark.parametrize("rows", [8, 512], ids=["small", "batch"])
+@pytest.mark.parametrize("dtype", [float, int, bool], ids=["float64", "int64", "bool"])
+@pytest.mark.parametrize("reversed_view", [False, True], ids=["contiguous", "reversed"])
+@pytest.mark.parametrize("axis", [0, 1])
+def test_concatenate_unequal_shapes_benchmark(benchmark, backend, rows, dtype, reversed_view, axis):
+    left_data = np.arange(rows * 3).reshape(rows, 3) % 11 - 5
+    right_shape = (rows // 2, 3) if axis == 0 else (rows, 2)
+    right_data = np.arange(np.prod(right_shape)).reshape(right_shape) % 7 + 1
+    if dtype is bool:
+        left_data, right_data = left_data % 3 == 0, right_data % 2 == 0
+    else:
+        left_data, right_data = left_data.astype(dtype), right_data.astype(dtype)
+    if backend == "nvarray":
+        left = qa.array(left_data.tolist(), dtype=dtype)
+        right = qa.array(right_data.tolist(), dtype=dtype)
+        module = qa
+    else:
+        left, right, module = left_data, right_data, np
+    if reversed_view:
+        left, right = left[::-1, ::-1], right[::-1, ::-1]
+        left_data, right_data = left_data[::-1, ::-1], right_data[::-1, ::-1]
+    result = benchmark.pedantic(
+        module.concatenate, args=((left, right),), kwargs={"axis": axis},
+        rounds=20, warmup_rounds=2,
+    )
+    expected = np.concatenate((left_data, right_data), axis=axis)
+    np.testing.assert_array_equal(result.tolist(), expected)
+    assert np.dtype(result.dtype) == expected.dtype
+
+
+@pytest.mark.parametrize("backend", ["numpy", "nvarray"])
+@pytest.mark.parametrize("rows", [8, 512], ids=["small", "batch"])
+@pytest.mark.parametrize("dtype", [float, int], ids=["float64", "int64"])
+@pytest.mark.parametrize("reversed_view", [False, True], ids=["contiguous", "reversed"])
+def test_vector_batch_norm_benchmark(benchmark, backend, rows, dtype, reversed_view):
+    source = (np.arange(rows * 3).reshape(rows, 3) % 13 - 6).astype(dtype)
+    array = qa.array(source.tolist(), dtype=dtype) if backend == "nvarray" else source
+    if reversed_view:
+        array, source = array[::-1, ::-1], source[::-1, ::-1]
+    operation = qa.linalg.norm if backend == "nvarray" else np.linalg.norm
+    result = benchmark.pedantic(operation, args=(array,), kwargs={"axis": 1},
+                                rounds=20, warmup_rounds=2)
+    expected = np.linalg.norm(source, axis=1)
+    np.testing.assert_allclose(result.tolist(), expected)
+    assert np.dtype(result.dtype) == expected.dtype
+
+
+@pytest.mark.parametrize("backend", ["numpy", "nvarray"])
+@pytest.mark.parametrize("shape", [(6, 9), (48, 64)], ids=["small", "batch"])
+@pytest.mark.parametrize("dtype", [float, int, bool], ids=["float64", "int64", "bool"])
+@pytest.mark.parametrize("reversed_view", [False, True], ids=["contiguous", "reversed"])
+@pytest.mark.parametrize("axis", [0, 1])
+@pytest.mark.parametrize("keepdims", [False, True])
+@pytest.mark.parametrize("name", ["sum", "prod", "mean", "amin", "amax", "all", "any", "var", "std"])
+def test_axis_reduction_layout_benchmark(
+    benchmark, backend, shape, dtype, reversed_view, axis, keepdims, name
+):
+    row, col = np.indices(shape)
+    values = (row * 5 + col * 3) % 7 - 3
+    if name == "prod":
+        values = np.where(values < 0, -1, 1)
+        values[(row % 4 == 0) & (col % 4 == 0)] = 0
+    source = values % 3 == 0 if dtype is bool else values.astype(dtype)
+    array = qa.array(source.tolist(), dtype=dtype) if backend == "nvarray" else source
+    if reversed_view:
+        array, source = array[::-1, ::-1], source[::-1, ::-1]
+    operation = getattr(qa if backend == "nvarray" else np, name)
+    result = benchmark.pedantic(
+        operation, args=(array,), kwargs={"axis": axis, "keepdims": keepdims},
+        rounds=20, warmup_rounds=2,
+    )
+    expected = getattr(np, name)(source, axis=axis, keepdims=keepdims)
+    np.testing.assert_allclose(result.tolist(), expected, rtol=1e-12, atol=1e-12)
+    assert np.dtype(result.dtype) == expected.dtype
+
+
+@pytest.mark.parametrize("backend", ["numpy", "nvarray"])
+@pytest.mark.parametrize("rows", [8, 512], ids=["small", "batch"])
+@pytest.mark.parametrize("dtypes", [(float, int), (int, float), (int, int)],
+                         ids=["float-int", "int-float", "int-int"])
+@pytest.mark.parametrize("strided", [False, True], ids=["contiguous", "strided"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "add", "subtract", "multiply", "divide", "true_divide", "floor_divide", "remainder",
+        "mod", "power", "less", "less_equal", "greater", "greater_equal", "equal",
+        "not_equal", "logical_and", "logical_or", "logical_xor",
+    ],
+)
+def test_masked_broadcast_output_benchmark(benchmark, backend, rows, dtypes, strided, name):
+    left_dtype, right_dtype = dtypes
+    left_data = (np.arange(rows * 3).reshape(rows, 3) % 11 - 5).astype(left_dtype)
+    right_data = np.array([[1, 2, 4]], dtype=right_dtype)
+    mask_data = np.indices(left_data.shape).sum(axis=0) % 3 != 0
+    comparisons = {"less", "less_equal", "greater", "greater_equal", "equal", "not_equal"}
+    logical = {"logical_and", "logical_or", "logical_xor"}
+    output_dtype = bool if name in comparisons | logical else np.result_type(left_dtype, right_dtype)
+    if name in ("divide", "true_divide"):
+        output_dtype = float
+    fill_value = True if output_dtype is bool else -123
+    storage_shape = (rows, 6 if strided else 3)
+    expected_storage = np.full(storage_shape, fill_value, dtype=output_dtype)
+    expected = expected_storage[:, ::2] if strided else expected_storage
+    getattr(np, name)(left_data, right_data, out=expected, where=mask_data)
+    if backend == "nvarray":
+        module = qa
+        left = qa.array(left_data.tolist(), dtype=left_dtype)
+        right = qa.array(right_data.tolist(), dtype=right_dtype)
+        mask = qa.array(mask_data.tolist(), dtype=bool)
+        storage = qa.full(storage_shape, fill_value, dtype=output_dtype)
+    else:
+        module = np
+        left, right, mask = left_data, right_data, mask_data
+        storage = np.full(storage_shape, fill_value, dtype=output_dtype)
+    if strided:
+        left, right = left[::-1, ::-1], right[:, ::-1]
+        left_data, right_data = left_data[::-1, ::-1], right_data[:, ::-1]
+        getattr(np, name)(left_data, right_data, out=expected, where=mask_data)
+    out = storage[:, ::2] if strided else storage
+    result = benchmark.pedantic(
+        getattr(module, name), args=(left, right),
+        kwargs={"out": out, "where": mask}, rounds=20, warmup_rounds=2,
+    )
+    assert result is out
+    np.testing.assert_array_equal(storage.tolist(), expected_storage)
+    assert np.dtype(out.dtype) == expected.dtype
+
+
+@pytest.mark.parametrize("backend", ["numpy", "nvarray"])
+@pytest.mark.parametrize("shape", [(8, 12), (48, 64)], ids=["small", "batch"])
+@pytest.mark.parametrize("reversed_view", [False, True], ids=["contiguous", "reversed"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "sin", "cos", "tan", "arcsin", "arccos", "arctan", "sinh", "arcsinh",
+        "exp", "expm1", "log", "log1p", "log2", "log10", "sqrt",
+    ],
+)
+def test_transcendental_domain_layout_benchmark(benchmark, backend, shape, reversed_view, name):
+    source = ((np.arange(shape[0] * shape[1]).reshape(shape) % 161) - 80) / 100
+    if name in ("log", "log2", "log10", "sqrt"):
+        source = np.abs(source) + 0.125
+    array = qa.array(source.tolist()) if backend == "nvarray" else source
+    if reversed_view:
+        array, source = array[::-1, ::-1], source[::-1, ::-1]
+    operation = getattr(qa if backend == "nvarray" else np, name)
+    result = benchmark.pedantic(operation, args=(array,), rounds=20, warmup_rounds=2)
+    expected = getattr(np, name)(source)
+    np.testing.assert_allclose(result.tolist(), expected, rtol=1e-12, atol=1e-12)
+    assert np.dtype(result.dtype) == expected.dtype
+
+
+@pytest.mark.parametrize("backend", ["numpy", "nvarray"])
+@pytest.mark.parametrize("shape", [(8, 12), (48, 64)], ids=["small", "batch"])
+@pytest.mark.parametrize("dtype", [float, int, bool], ids=["float64", "int64", "bool"])
+@pytest.mark.parametrize("layout", ["contiguous", "reversed", "transposed-strided"])
+@pytest.mark.parametrize(
+    "name",
+    ["axis_sum", "take", "mask", "gather", "where", "add", "compare", "module_add", "module_less"],
+)
+def test_multidimensional_selection_layout_benchmark(benchmark, backend, shape, dtype, layout, name):
+    source = (np.arange(shape[0] * shape[1]).reshape(shape) % 17) - 8
+    source = (source % 3 == 0) if dtype is bool else source.astype(dtype)
+    original = qa.array(source.tolist(), dtype=dtype) if backend == "nvarray" else source
+    if layout == "reversed":
+        original, source = original[::-1, ::-1], source[::-1, ::-1]
+    elif layout == "transposed-strided":
+        original, source = original.T[::2, :], source.T[::2, :]
+    mask_data = np.indices(source.shape).sum(axis=0) % 3 == 0
+    indices_data = np.array([source.shape[1] - 1, 0, source.shape[1] // 2])
+    row_indices_data = np.array([source.shape[0] - 1, 0, source.shape[0] // 2])
+    module = qa if backend == "nvarray" else np
+    mask = qa.array(mask_data.tolist(), dtype=bool) if backend == "nvarray" else mask_data
+    indices = qa.array(indices_data.tolist(), dtype=int) if backend == "nvarray" else indices_data
+    row_indices = (
+        qa.array(row_indices_data.tolist(), dtype=int) if backend == "nvarray" else row_indices_data
+    )
+    operations = {
+        "axis_sum": (lambda a, m, i: m.sum(a, axis=1)),
+        "take": (lambda a, m, i: m.take(a, i, axis=1)),
+        "mask": (lambda a, m, i: a[i]),
+        "gather": (lambda a, m, i: a[i]),
+        "where": (lambda a, m, i: m.where(i, a, a[::-1])),
+        "add": (lambda a, m, i: a + a[::-1]),
+        "compare": (lambda a, m, i: a < a[::-1]),
+        "module_add": (lambda a, m, i: m.add(a, a[::-1])),
+        "module_less": (lambda a, m, i: m.less(a, a[::-1])),
+    }
+    operation = operations[name]
+    extra, reference_extra = {
+        "take": (indices, indices_data),
+        "gather": (row_indices, row_indices_data),
+    }.get(name, (mask, mask_data))
+    result = benchmark.pedantic(
+        operation, args=(original, module, extra), rounds=20, warmup_rounds=2
+    )
+    expected = operation(source, np, reference_extra)
+    np.testing.assert_array_equal(result.tolist(), expected)
+
+
+@pytest.mark.parametrize("backend", ["numpy", "nvarray"])
+@pytest.mark.parametrize("shape", [(8, 12), (48, 64)], ids=["small", "batch"])
+@pytest.mark.parametrize("reversed_view", [False, True], ids=["contiguous", "reversed"])
+@pytest.mark.parametrize(
+    "method",
+    ["__rfloordiv__", "__rdivmod__", "__rlshift__", "__rrshift__", "__rxor__", "__rmatmul__"],
+)
+def test_reflected_integer_layout_benchmark(benchmark, backend, shape, reversed_view, method):
+    source = np.arange(shape[0] * shape[1], dtype=int).reshape(shape) % 5 + 1
+    array = qa.array(source.tolist(), dtype=int) if backend == "nvarray" else source
+    if reversed_view:
+        array, source = array[::-1, ::-1], source[::-1, ::-1]
+    if method == "__rmatmul__":
+        left_data = np.arange(3 * shape[0], dtype=int).reshape(3, shape[0]) % 7 - 3
+        left = qa.array(left_data.tolist(), dtype=int) if backend == "nvarray" else left_data
+    else:
+        left_data = left = 17
+    result = benchmark.pedantic(getattr(array, method), args=(left,), rounds=20, warmup_rounds=2)
+    expected = getattr(source, method)(left_data)
+    if isinstance(expected, tuple):
+        for actual_item, expected_item in zip(result, expected):
+            np.testing.assert_array_equal(actual_item.tolist(), expected_item)
+    else:
+        np.testing.assert_array_equal(result.tolist(), expected)
+
+
+@pytest.mark.parametrize("backend", ["numpy", "nvarray"])
+@pytest.mark.parametrize("dtype", [float, int, bool], ids=["float64", "int64", "bool"])
+@pytest.mark.parametrize("reversed_view", [False, True], ids=["contiguous", "reversed"])
+@pytest.mark.parametrize("name", ["mask", "paired_indices", "negative_slice"])
+def test_multidimensional_assignment_benchmark(benchmark, backend, dtype, reversed_view, name):
+    source = np.arange(8 * 12).reshape(8, 12) % 7 - 3
+    source = source % 3 == 0 if dtype is bool else source.astype(dtype)
+    mask_data = np.indices(source.shape).sum(axis=0) % 3 == 0
+    rows_data = np.array([7, 0, 3])
+    cols_data = np.array([11, 1, 5])
+    if backend == "nvarray":
+        original = qa.array(source.tolist(), dtype=dtype)
+        mask = qa.array(mask_data.tolist(), dtype=bool)
+        rows = qa.array(rows_data.tolist(), dtype=int)
+        cols = qa.array(cols_data.tolist(), dtype=int)
+    else:
+        original, mask, rows, cols = source, mask_data, rows_data, cols_data
+    index = {
+        "mask": mask,
+        "paired_indices": (rows, cols),
+        "negative_slice": (slice(None, None, -2), slice(1, None, 2)),
+    }[name]
+    reference_index = {
+        "mask": mask_data,
+        "paired_indices": (rows_data, cols_data),
+        "negative_slice": (slice(None, None, -2), slice(1, None, 2)),
+    }[name]
+    expected = source.copy()
+    if reversed_view:
+        expected = expected[::-1, ::-1]
+    values = np.arange(expected[reference_index].size).reshape(expected[reference_index].shape) % 2
+    values = values.astype(dtype)
+    rhs = qa.array(values.tolist(), dtype=dtype) if backend == "nvarray" else values
+    expected[reference_index] = values
+
+    def setup():
+        array = original.copy()
+        return ((array[::-1, ::-1] if reversed_view else array, index, rhs), {})
+
+    def assign(array, key, value):
+        array[key] = value
+        return array
+
+    result = benchmark.pedantic(assign, setup=setup, rounds=20, warmup_rounds=2)
+    np.testing.assert_array_equal(result.tolist(), expected)
 
 
 @pytest.mark.parametrize("backend", ["numpy", "nvarray"])

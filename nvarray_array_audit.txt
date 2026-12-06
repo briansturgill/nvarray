@@ -1,0 +1,147 @@
+nvarray array, operator and protocol audit
+=========================================
+
+Scope: every public property and method of nvarray.nvarray, plus its
+implemented Python operators, indexing and interoperability. Compared with
+NumPy 2.5.5 ndarray on Python 3.15.2. This is separate from NumPy functions
+outside nvarray's public API. The array implementation is nvarray/_array.pxi;
+advanced indexing is in nvarray/_indexing_kernels.pxi.
+
+All arrays here have one to four dimensions and float64, int64 or Boolean
+storage. Scalar-producing operations return Python scalars, not NumPy 0-D
+arrays. Other NumPy dtypes and arrays over four dimensions are not supported.
+
+Array properties
+----------------
+Property       Status and differences
+shape          Tuple of dimensions. Read-only; NumPy permits assignment in
+               this version, though it is deprecated.
+ndim           Number of dimensions; read-only.
+size           Number of elements; read-only.
+dtype          Python float/int/bool class rather than a numpy.dtype object;
+               read-only. NumPy permits dtype assignment, now deprecated.
+strides        Tuple of byte strides; read-only. NumPy permits assignment in
+               this version, though it is deprecated.
+T              Shared transpose view; read-only property. Subject to the
+               four-dimensional limit.
+readonly       nvarray-specific Boolean property; ndarray uses flags.writeable.
+
+Other public ndarray properties/methods not provided on nvarray.nvarray:
+argmax, argmin, argpartition, argsort, base, byteswap, choose, clip, compress,
+conj, conjugate, ctypes, cumprod, cumsum, data, device, diagonal, dot, dump,
+dumps, fill, flags, flat, flatten, getfield, imag, item, itemsize, mT, nbytes,
+nonzero, partition, put, real, repeat, resize, round, searchsorted, setfield,
+setflags, sort, squeeze, std, swapaxes, take, to_device, tofile, trace, var,
+view. Some have nvarray module-level equivalents; the missing entry here is
+the array method or property, not necessarily that module-level operation.
+
+Array methods
+-------------
+Method          Supported behavior and missing NumPy method features
+tolist()        Nested lists of Python scalars; no order/options.
+tolistoftuples() nvarray extension: tuples at the innermost axis; ndarray
+                has no method of this name.
+copy()          Writable C-contiguous copy; NumPy order= is not accepted.
+astype(dtype)   New array in one supported dtype; NumPy order=, casting=,
+                subok= and copy= are not accepted. Float-to-int conversion
+                of NaN, infinity or overflow has undefined behavior.
+reshape(*shape) C-order reshape; accepts a shape tuple/list or separate
+                dimensions, with at most one -1. Empty shape returns a
+                Python scalar. Noncanonical strides can require a copy.
+                NumPy order= and copy= are not accepted.
+ravel()         C-order flattened view when possible, otherwise a copy;
+                NumPy order= is not accepted.
+transpose(*axes) Default reverses axes; a permutation may be a tuple/list
+                or separate arguments. Returns a shared view.
+tobytes()       Copies logical C-order data into bytes; NumPy order= is not
+                accepted. The bytes do not encode dtype, shape or byte order.
+sum(axis=None, keepdims=False)
+prod(axis=None, keepdims=False)
+mean(axis=None, keepdims=False)
+                One integer axis or None. NumPy dtype=, out=, where= and
+                other NumPy reduction options are not accepted. The second
+                positional argument means keepdims here, not NumPy dtype.
+min(axis=None, keepdims=False)
+max(axis=None, keepdims=False)
+                One integer axis or None. NumPy out=, initial= and where=
+                are not accepted; the second positional argument means
+                keepdims here, not NumPy out.
+all(axis=None, keepdims=False)
+any(axis=None, keepdims=False)
+                One integer axis or None. NumPy out= and where= are not
+                accepted; the second positional argument means keepdims,
+                not NumPy out. NumPy axis tuples are not supported.
+
+The reduction methods expose no tuple-of-axes support. See the separate
+logic/reduction audit for module-level variants, numerical details and tests.
+
+Operators
+---------
+Each line lists the ordinary, reflected and in-place variants present unless
+otherwise noted. Restrictions apply in both operand directions.
+
++  -  *         Numeric arithmetic.
+/               True division; in-place target must be float.
+//  %           Floor division and remainder; integer/Boolean zero division
+                and floating warnings follow the library's rules, not a
+                configurable NumPy seterr policy.
+**              Power; modular pow(a, b, mod) is rejected. Integer negative
+                powers and floating domain edge cases have restrictions.
+&  |  ^         Integer/Boolean bitwise operations; float is rejected.
+<<  >>          Integer/Boolean shifts; float is rejected.
+divmod(a, b)    Ordinary and reflected; no separate in-place divmod operator.
+< <= == != > >= Elementwise comparisons; result is Boolean.
+-a +a abs(a) ~a Unary operations; invert requires integer/Boolean; negating
+                a Boolean array is rejected.
+@               Vector/matrix products and reflected products up to 2-D;
+                batched matmul is not implemented. Scalar operands fail.
+@=              No __imatmul__; Python falls back to @ and rebinds the left
+                variable. An alias to the original array is not updated.
+
+In-place operations reject output casts incompatible with the existing dtype.
+Boolean subtraction is rejected. Boolean-only power and remainder use int64
+where NumPy may use int8. Floating power and warnings have additional known
+differences documented in NUMPY_DIFFERENCES.md.
+
+Indexing and Python protocols
+-----------------------------
+[] and []= implement basic and selected advanced integer/Boolean indexing.
+Basic slices produce views; advanced selections produce copies. Scalar Boolean
+indices, NumPy ndarray index arrays, tuple-valued advanced components and
+results above four dimensions are not supported. NOTE.txt specifies the
+supported forms, negative/reversed slices, ellipsis, None and assignment.
+
+len, iteration, reversed, containment, Boolean truth and repr are implemented.
+Empty or multi-element truth is ambiguous; one element uses its value.
+int(array), float(array), operator.index(array), and complex(array) are not
+implemented for nvarray arrays. Python scalars returned by the library have
+their normal Python conversion behavior.
+
+In the tested 2-D case copy.copy(x) creates another nvarray sharing x's
+storage, while copy.copy(ndarray) creates independent storage. Use x.copy()
+for an independent nvarray. copy.deepcopy(x) and pickle.dumps(x) raise
+TypeError; both work on the tested ndarray. Arrays are unhashable in both
+libraries. str/repr use nvarray's own formatting, not NumPy's.
+
+The buffer protocol is implemented, including shape, strides, read-only
+status and lifetime retention. On this Linux environment int64 exports PEP
+3118 format 'q', while NumPy int64 exports 'l'; both are 8-byte signed values
+here. Code requiring an identical format spelling must not assume it.
+__array__, __array_interface__, __array_struct__, __array_ufunc__,
+__array_function__, __array_priority__, __dlpack__ and __dlpack_device__ are
+not implemented. NumPy can still consume buffers, often returning ndarray.
+For example np.sum(x) and np.mean(x) fail on unsupported method keywords,
+np.add(x, 2, out=x) fails, and np.add(x, 2) returns ndarray.
+
+Evidence and scope
+------------------
+326 direct checks compared all listed public methods/properties and selected
+protocols using float, int and bool arrays, contiguous and reversed views,
+and supported and unsupported method arguments. Earlier operator tests cover
+both operand sides, dtype pairs, broadcasting and in-place operations; 1,482
+additional scalar edge cases and 45 matrix cases were compared with NumPy.
+The NumPy-only member list was checked against dir(ndarray) and dir(nvarray).
+See tests/test_array.py and numpy_operator_audit.txt for details.
+
+These are concrete feature and option findings, not proof for every numeric
+value, warning, platform, aliasing pattern or NumPy version.

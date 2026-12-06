@@ -1,0 +1,274 @@
+recommendation,difficulty,function,source,broad_count,scipy_spatial_count,rationale
+Should,Moderate,operator.matmul,Suggestion,,,"The @ operator and reflected operator already delegate to matrix multiplication; support is limited to one- and two-dimensional operands."
+Should,Moderate,np.asarray,Inventory,174,26,"Essential conversion boundary for spatial ports; no-copy, dtype, order, and readonly behavior must be specified. Existing array() copies; from_buffer() is a read-only float64 view."
+Should,Easy,np.empty_like,Inventory,12,10,Common like-constructors; match shape and supported dtype while documenting unsupported order/subclass options.
+Should,Moderate,np.vstack,Inventory,95,6,"Common assembly operations; handle axis, shape, dtype promotion and mixed layouts."
+Should,Moderate,np.ascontiguousarray,Inventory,23,5,"Spatial's cKDTree converts float64 and index arrays, then marks arrays read-only. Contiguity, supported dtypes, copying and writeability must all be handled."
+Should,Moderate,np.mean,Inventory,13,5,"Common statistics for geometry; handle axes, empty arrays, accumulation precision and variance degrees of freedom."
+Should,Moderate,np.concatenate,Inventory,112,4,"Common assembly operations; handle axis, shape, dtype promotion and mixed layouts."
+Should,Moderate,np.roll,Inventory,12,4,"Useful periodic indexing; handle axes, shifts and flattened behavior."
+Should,Moderate,np.cumsum,Inventory,29,3,"Useful cumulative operation; handle axis, overflow, supported dtype and strided data."
+Should,Easy,np.float64,Inventory,9,3,"A float alias helps simple source ports but is not a NumPy scalar type, dtype object, or C ABI."
+Should,Moderate,np.any,Inventory,126,2,"Core axis reductions; handle empty arrays, dtype, keepdims and strided inputs."
+Should,Easy,np.eye,Inventory,93,2,Identity matrices are basic geometry building blocks; limit dtype to supported types.
+Should,Moderate,np.allclose,Inventory,45,2,Common comparison; implement tolerances and equal_nan explicitly rather than testing exact equality.
+Should,Moderate,np.ptp,Inventory,43,2,"Useful reduction; define axis, empty input, dtype and integer overflow behavior."
+Should,Easy,np.atleast_1d,Inventory,20,2,Frequently needed shape adapters; preserve views where possible within the dimension limit.
+Should,Easy,np.identity,Inventory,18,2,Identity matrices are basic geometry building blocks; limit dtype to supported types.
+Should,Easy,np.atleast_2d,Inventory,1,2,Frequently needed shape adapters; preserve views where possible within the dimension limit.
+Should,Moderate,np.iscomplexobj,Inventory,,2,Needed by the spatial inventory. Detect complex inputs even though nvarray cannot store them; reject or report them correctly.
+Should,Moderate,np.column_stack,Inventory,94,1,"Common assembly operations; handle axis, shape, dtype promotion and mixed layouts."
+Should,Moderate,np.log,Inventory,62,1,"Useful numeric primitives; handle domains, non-finite values and floating-point warnings."
+Should,Moderate,np.tile,Inventory,55,1,"Useful construction and geometry transformations; validate axis, repeats, overflow and shapes."
+Should,Moderate,np.diff,Inventory,42,1,"Useful for geometric differences; handle axis, order, prepend/append and boolean or integer behavior."
+Should,Moderate,np.repeat,Inventory,42,1,"Useful construction and geometry transformations; validate axis, repeats, overflow and shapes."
+Should not,Hard,np.linalg.inv,Inventory,32,1,Use NumPy or SciPy through shared arrays; matrix inversion belongs outside nvarray's core scope.
+Should,Moderate,np.prod,Inventory,30,1,"Core axis reductions; handle empty arrays, dtype, keepdims and strided inputs."
+Should,Moderate,np.searchsorted,Inventory,23,1,"Useful sorted lookup; define left/right insertion, NaNs, sorting assumptions and sorter support."
+Should,Moderate,np.diag,Inventory,12,1,Common matrix construction and extraction; define offsets and view versus copy semantics.
+Should,Moderate,np.bincount,Inventory,10,1,"Useful integer counting; validate negatives, weights, output size and supported dtypes."
+Should,Moderate,np.argsort,Inventory,7,1,"Common data processing tools; handle axis, duplicates, NaNs, stability and index dtype."
+Should,Moderate,np.fabs,Inventory,3,1,Common unary operations; integer promotion and output semantics may differ from existing abs and power.
+Should,Moderate,np.square,Inventory,2,1,Common unary operations; integer promotion and output semantics may differ from existing abs and power.
+Should,Moderate,np.array_equal,Inventory,1,1,"Useful comparisons; spell out broadcasting, tolerances, equal-NaN and dtype semantics."
+Should,Easy,np.intp,Inventory,,1,A platform index alias helps simple ports; verify pointer-width and overflow assumptions rather than blindly aliasing int64.
+Should,Moderate,np.nansum,Inventory,,1,"Useful missing-value reductions; handle all-NaN or empty slices, warnings, axes and dtype."
+Should,Moderate,np.var,Inventory,,1,"Common statistics for geometry; handle axes, empty arrays, accumulation precision and variance degrees of freedom."
+Should,Moderate,np.isnan,Inventory,61,,Important numeric predicates; preserve special-value and signaling-NaN behavior.
+Should,Moderate,np.nonzero,Inventory,45,,Common selection and counting; distinguish index tuple and flattened indices and handle axes.
+Should,Moderate,np.broadcast_to,Inventory,44,,"Broadcast views need correct zero strides, bounds, aliasing and read-only semantics."
+Should,Moderate,np.exp,Inventory,44,,"Useful numeric primitives; handle domains, non-finite values and floating-point warnings."
+Should,Easy,np.shape,Inventory,42,,Convenient introspection for arrays and supported inputs; existing array properties cover much of this.
+Should,Easy,np.ones_like,Inventory,40,,Common like-constructors; match shape and supported dtype while documenting unsupported order/subclass options.
+Should,Moderate,np.isfinite,Inventory,39,,Important numeric predicates; preserve special-value and signaling-NaN behavior.
+Should,Moderate,np.broadcast_arrays,Inventory,32,,"Broadcast views need correct zero strides, bounds, aliasing and read-only semantics."
+Should,Moderate,np.frombuffer,Inventory,32,,"Existing from_buffer is a read-only view of compatible float64 buffers, not full NumPy frombuffer (dtype, offset, count and writeability)."
+Should,Easy,np.isscalar,Inventory,32,,Simple input introspection; distinguish scalars and arrays rather than treating every iterable alike.
+Should,Moderate,np.reshape,Inventory,30,,"Useful module-level wrapper around the existing method; document order, copy and zero-dimensional differences."
+Should,Easy,np.iterable,Inventory,26,,Simple input introspection; distinguish scalars and arrays rather than treating every iterable alike.
+Should,Moderate,np.sort,Inventory,26,,"Common data processing tools; handle axis, duplicates, NaNs, stability and index dtype."
+Should,Moderate,np.real,Inventory,25,,"Supported real arrays can return a view or scalar, but unsupported complex inputs cannot be treated as real without checking."
+Should,Moderate,np.isclose,Inventory,18,,"Useful comparisons; spell out broadcasting, tolerances, equal-NaN and dtype semantics."
+Should,Moderate,np.rollaxis,Inventory,18,,"Shape/view operations should preserve strides and aliasing, including axis validation and the four-dimensional limit."
+Should,Moderate,np.expand_dims,Inventory,17,,"Shape/view operations should preserve strides and aliasing, including axis validation and the four-dimensional limit."
+Should,Moderate,np.log10,Inventory,16,,"Useful numeric primitives; handle domains, non-finite values and floating-point warnings."
+Should,Easy,np.fliplr,Inventory,15,,Useful view transformations; preserve negative strides and ownership.
+Should,Moderate,np.moveaxis,Inventory,15,,"Shape/view operations should preserve strides and aliasing, including axis validation and the four-dimensional limit."
+Should,Easy,np.full,Inventory,14,,Basic constant-filled creation with supported dtypes and shape validation.
+Should not,Hard,np.linalg.solve,Inventory,12,,Use NumPy or SciPy through shared arrays; solving linear systems belongs outside nvarray's core scope.
+Should,Moderate,np.transpose,Inventory,12,,"Shape/view operations should preserve strides and aliasing, including axis validation and the four-dimensional limit."
+Should,Moderate,np.arcsin,Inventory,11,,"Useful geometry and numerical functions; handle domains, non-finite values and rounding."
+Should,Moderate,np.meshgrid,Inventory,11,,"Useful coordinate generation; control indexing, shape growth, sparse forms and memory use."
+Should,Easy,np.size,Inventory,11,,Convenient introspection for arrays and supported inputs; existing array properties cover much of this.
+Should,Moderate,np.unravel_index,Inventory,11,,"Useful index conversions; handle bounds, order, overflow and dimension limits."
+Should,Moderate,np.flatnonzero,Inventory,10,,Common selection and counting; distinguish index tuple and flattened indices and handle axes.
+Should,Easy,np.flip,Inventory,10,,Useful view transformations; preserve negative strides and ownership.
+Should,Moderate,np.arcsinh,Inventory,9,,"Useful geometry and numerical functions; handle domains, non-finite values and rounding."
+Should,Moderate,np.arctan,Inventory,9,,"Useful geometry and numerical functions; handle domains, non-finite values and rounding."
+Should,Moderate,np.broadcast_shapes,Inventory,9,,Useful shape validation without allocating; apply the existing four-dimensional constraint.
+Should,Moderate,np.interp,Inventory,9,,"Common one-dimensional interpolation; validate ordering, boundaries, period and supported real dtypes."
+Should,Easy,np.ndim,Inventory,9,,Convenient introspection for arrays and supported inputs; existing array properties cover much of this.
+Should,Moderate,np.outer,Inventory,9,,"Useful vector products; define flattening, dimensional behavior and dtype promotion."
+Should,Moderate,np.isinf,Inventory,8,,Important numeric predicates; preserve special-value and signaling-NaN behavior.
+Should,Moderate,np.ravel_multi_index,Inventory,7,,"Useful index conversions; handle bounds, order, overflow and dimension limits."
+Should,Moderate,np.split,Inventory,7,,"Useful axis slicing; validate indices, uneven partitions, view ownership and errors."
+Should,Moderate,np.squeeze,Inventory,6,,"Shape/view operations should preserve strides and aliasing, including axis validation and the four-dimensional limit."
+Should,Moderate,np.argmax,Inventory,5,,"Core index reductions; define axis, ties, NaNs, empty inputs and keepdims."
+Should,Easy,np.around,Inventory,5,,"Existing round is a starting point, but NumPy around also accepts decimals and out, which need deliberate semantics."
+Should,Moderate,np.count_nonzero,Inventory,5,,Common selection and counting; distinguish index tuple and flattened indices and handle axes.
+Should,Moderate,np.expm1,Inventory,5,,"Useful numeric primitives; handle domains, non-finite values and floating-point warnings."
+Should,Easy,np.full_like,Inventory,5,,Common like-constructors; match shape and supported dtype while documenting unsupported order/subclass options.
+Should,Moderate,np.nanmax,Inventory,5,,"Useful missing-value reductions; handle all-NaN or empty slices, warnings, axes and dtype."
+Should,Moderate,np.nanmin,Inventory,5,,"Useful missing-value reductions; handle all-NaN or empty slices, warnings, axes and dtype."
+Should,Moderate,np.sinh,Inventory,5,,"Useful geometry and numerical functions; handle domains, non-finite values and rounding."
+Should,Moderate,np.argmin,Inventory,4,,"Core index reductions; define axis, ties, NaNs, empty inputs and keepdims."
+Should,Moderate,np.copysign,Inventory,4,,"Useful numeric primitive; preserve sign bits, NaNs and signed zero."
+Should,Moderate,np.log2,Inventory,4,,"Useful numeric primitives; handle domains, non-finite values and floating-point warnings."
+Should,Moderate,np.trunc,Inventory,4,,"Common numeric unary operation; handle infinities, NaNs, signed zero and dtype."
+Should,Moderate,np.array_split,Inventory,3,,"Useful axis slicing; validate indices, uneven partitions, view ownership and errors."
+Should,Easy,np.conjugate,Inventory,3,,For supported real types conjugation is an identity; complex inputs are outside the current dtype scope.
+Should,Easy,np.rint,Inventory,3,,"Existing round is a starting point, but NumPy rint is an elementwise ufunc with out and floating-point behavior."
+Should,Moderate,np.take,Inventory,3,,"Useful indexed extraction; handle axis, negative indices, modes, output and dtype."
+Should,Moderate,np.trace,Inventory,3,,"Useful matrix operation; handle axes, diagonal offset, dtype and dimension limits."
+Should,Moderate,np.array_equiv,Inventory,1,,Useful array comparison; account for broadcasting and supported dtypes.
+Should,Easy,np.bool,Inventory,1,,A bool alias helps simple source ports but does not implement NumPy scalar or dtype behavior.
+Should,Moderate,np.diagflat,Inventory,1,,Common matrix construction and extraction; define offsets and view versus copy semantics.
+Should,Moderate,np.diagonal,Inventory,1,,Common matrix construction and extraction; define offsets and view versus copy semantics.
+Should,Moderate,np.fmax,Inventory,1,,Useful NaN-aware extrema; differ from existing maximum/minimum when NaNs occur.
+Should,Moderate,np.fmin,Inventory,1,,Useful NaN-aware extrema; differ from existing maximum/minimum when NaNs occur.
+Should,Moderate,np.imag,Inventory,1,,Supported real arrays produce zeros; unsupported complex inputs must not silently produce the wrong answer.
+Should,Moderate,np.indices,Inventory,1,,"Useful coordinate generation; control indexing, shape growth, sparse forms and memory use."
+Should,Moderate,np.inner,Inventory,1,,"Useful vector products; define flattening, dimensional behavior and dtype promotion."
+Should,Easy,np.int64,Inventory,1,,An int alias helps simple source ports but is not a fixed-width NumPy scalar type or dtype object.
+Should,Moderate,np.iscomplex,Inventory,1,,"For supported real dtypes, simple real/imaginary queries help porting; reject unsupported complex inputs explicitly."
+Should,Moderate,np.isneginf,Inventory,1,,Important numeric predicates; preserve special-value and signaling-NaN behavior.
+Should,Moderate,np.isposinf,Inventory,1,,Important numeric predicates; preserve special-value and signaling-NaN behavior.
+Should,Moderate,np.log1p,Inventory,1,,"Useful numeric primitives; handle domains, non-finite values and floating-point warnings."
+Should,Moderate,np.signbit,Inventory,1,,Important numeric predicates; preserve special-value and signaling-NaN behavior.
+Should,Moderate,np.std,Inventory,1,,"Common statistics for geometry; handle axes, empty arrays, accumulation precision and variance degrees of freedom."
+Should,Moderate,np.copy,Suggestion,,,A module-level copy complements the existing array method and is used by SciPy 1.18.1 spatial; define order and non-array input behavior.
+Should,Easy,np.inf,Suggestion,,,Basic floating-point constants are used in geometric bounds and missing values; Python float equivalents already exist.
+Should,Easy,np.nan,Suggestion,,,Basic floating-point constants are used in geometric bounds and missing values; Python float equivalents already exist.
+Should,Moderate,np.ndarray.any,Suggestion,,,Array methods complement module-level reductions; SciPy's cKDTree uses array.any(). Implement them with shared reduction logic.
+Should,Moderate,np.ndarray.mean,Suggestion,,,Array methods complement module-level reductions; SciPy's cKDTree uses array.any(). Implement them with shared reduction logic.
+Should,Moderate,np.ndarray.prod,Suggestion,,,Array methods complement module-level reductions; SciPy's cKDTree uses array.any(). Implement them with shared reduction logic.
+Should,Moderate,np.ndarray.transpose,Suggestion,,,"A method complements the existing T property and a proposed module-level transpose; preserve view, axes and strides."
+Should,Easy,np.newaxis,Suggestion,,,A None alias makes source ports clearer; nvarray already handles None in basic indexing.
+Should,Moderate,np.vecdot,Suggestion,,,SciPy 1.18.1 distance uses vecdot; real-valued axis-wise dot products and broadcasting are also useful for CAD. Complex conjugation is outside scope.
+Should,Moderate,np.fromiter,Inventory,1,,"Useful iterable construction, but must define count, inference, errors and supported dtypes."
+Should,Hard,np.random.randint,Inventory,2,,Random generation and reproducible state are a separate subsystem; use Python or an external generator and convert results.
+Should,Hard,np.random.rand,Inventory,1,,Random generation and reproducible state are a separate subsystem; use Python or an external generator and convert results.
+Should,Hard,np.random.uniform,Inventory,1,,Random generation and reproducible state are a separate subsystem; use Python or an external generator and convert results.
+Should,Hard,np.random.seed,Inventory,1,,Random generation and reproducible state are a separate subsystem; use Python or an external generator and convert results.
+Might,Hard,np.einsum,Inventory,17,5,"SciPy 1.18.1 includes row-wise dot (ij,ij->i), batched matrix-vector (ijk,ik->ij), and more complex rotation contractions. Specialized external port code may avoid a general einsum engine."
+Might,Hard,np.issubdtype,Inventory,32,2,Listed by spatial. NumPy's dtype hierarchy is broader than nvarray's three native types; a limited contract or call-site adaptation is needed.
+Might,Hard,np.promote_types,Inventory,1,2,"Listed by spatial. A documented three-type subset is plausible, but full NumPy dtype promotion and scalar rules are not."
+Might,Hard,np.errstate,Inventory,44,1,Listed by spatial. Implement actual scoped error policy or adapt the caller; a silent no-op would conceal numerical failures.
+Might,Moderate,np.cov,Inventory,1,1,"Sometimes useful for spatial statistics, but weights, axes, normalization and matrix output increase scope."
+Might,Hard,np.linalg.matrix_rank,Inventory,1,1,Listed by the spatial inventory. Usually requires a robust SVD/rank tolerance; consider an external backend rather than a simplistic determinant test.
+Might,Hard,np.linalg.qr,Inventory,,1,SciPy 1.18.1 geometric_slerp uses reduced QR on a transposed two-vector basis in arbitrary dimensions. A robust general QR remains hard; an external specialized basis may suffice.
+Might,Moderate,np.asanyarray,Inventory,309,,"Very frequent, but distinct from asarray mainly for ndarray subclasses. Adapt call sites or provide a deliberately limited alias; no subclass parity claimed."
+Might,Hard,np.dtype,Inventory,92,,A limited three-type metadata layer may aid ports; NumPy's dtype hierarchy and promotion rules are a much larger compatibility commitment.
+Might,Moderate,np.append,Inventory,45,,"Convenient copy-producing helpers, but assembly and slicing cover many use cases; specify axis and flattening."
+Might,Easy,np.finfo,Inventory,18,,Useful type limits for supported numeric types; a NumPy-compatible dtype metadata object is more involved.
+Might,Easy,np.iinfo,Inventory,12,,Useful type limits for supported numeric types; a NumPy-compatible dtype metadata object is more involved.
+Might,Hard,np.linalg.eig,Inventory,12,,"Useful advanced linear algebra and possibly spatial porting, but robust decompositions and rank decisions are a major numerical/backend project."
+Might,Moderate,np.array2string,Inventory,11,,"Helpful debugging and compatibility, but formatting policy and global/context state are secondary to numeric support."
+Might,Moderate,np.ndarray,Inventory,10,,"Exposing nvarray as an ndarray-like name may help type checks, but cannot satisfy NumPy's C API or full ndarray semantics."
+Might,Hard,np.linalg.svd,Inventory,9,,"Important for least squares, rank and geometry, but robust SVD is a major numerical/backend project."
+Might,Moderate,np.pad,Inventory,8,,"Useful boundary handling, but modes, axes and large inputs multiply the implementation and testing scope."
+Might,Moderate,np.insert,Inventory,7,,"Convenient copy-producing helpers, but assembly and slicing cover many use cases; specify axis and flattening."
+Might,Hard,np.median,Inventory,7,,"Useful statistics; selection, NaNs, interpolation methods, axes and memory behavior complicate correctness."
+Might,Moderate,np.select,Inventory,7,,"Useful conditional selection; cover broadcasting, bounds and dtype promotion or express via existing where."
+Might,Moderate,np.average,Inventory,6,,"Weighted mean is useful but adds weights, normalization, axes and zero-weight behavior beyond mean."
+Might,Moderate,np.lexsort,Inventory,6,,"Useful multi-key indexing; ordering, ties, NaNs and axes require a clear contract."
+Might,Moderate,np.isin,Inventory,5,,"Useful set operations; ordering, duplicates, NaNs and output dtype need explicit contracts."
+Might,Moderate,np.setdiff1d,Inventory,5,,"Useful set operations; ordering, duplicates, NaNs and output dtype need explicit contracts."
+Might,Moderate,np.choose,Inventory,4,,"Useful conditional selection; cover broadcasting, bounds and dtype promotion or express via existing where."
+Might,Moderate,np.copyto,Inventory,4,,"Potential mutation tools; tricky broadcasting, masks, overlap, read-only views and error behavior."
+Might,Moderate,np.delete,Inventory,4,,"Convenient copy-producing helpers, but assembly and slicing cover many use cases; specify axis and flattening."
+Might,Moderate,np.histogram,Inventory,4,,"Potential geometry/data analysis utility; bin edges, weights, boundary and dtype semantics take care."
+Might,Hard,np.linalg.lstsq,Inventory,4,,"Useful advanced linear algebra and possibly spatial porting, but robust decompositions and rank decisions are a major numerical/backend project."
+Might,Hard,np.logical_or.reduce,Inventory,4,,"Ufunc-method syntax needs dispatch objects and method semantics, not just another module-level function; source-level porting may be cheaper."
+Might,Moderate,np.nan_to_num,Inventory,4,,"Useful sanitation, but defaults and dtype-specific handling of infinities and NaNs need care."
+Might,Hard,np.add.reduceat,Inventory,3,,"Unbuffered repeated-index mutation and segmented reductions need substantial indexing, aliasing and ufunc compatibility work."
+Might,Moderate,np.array_str,Inventory,3,,"Helpful debugging and compatibility, but formatting policy and global/context state are secondary to numeric support."
+Might,Moderate,np.dstack,Inventory,3,,Convenient wrapper around assembly with special dimensional rules; not essential if concatenate and stacking are available.
+Might,Moderate,np.get_printoptions,Inventory,3,,"Helpful debugging and compatibility, but formatting policy and global/context state are secondary to numeric support."
+Might,Moderate,np.isreal,Inventory,3,,"For the supported real types this is simple, but complex inputs are outside scope and should not be misrepresented."
+Might,Hard,np.linalg.eigh,Inventory,3,,"Useful advanced linear algebra and possibly spatial porting, but robust decompositions and rank decisions are a major numerical/backend project."
+Might,Moderate,np.modf,Inventory,3,,"Useful real decomposition; requires two results, output handling and signed-zero behavior."
+Might,Moderate,np.ndindex,Inventory,3,,"Simple iteration helper, but less valuable for native bulk operations than array primitives."
+Might,Moderate,np.packbits,Inventory,3,,"NumPy returns uint8, unsupported today. Only consider after deciding whether to add a byte dtype or expose a clearly different bytes API."
+Might,Hard,np.percentile,Inventory,3,,"Useful statistics; selection, NaNs, interpolation methods, axes and memory behavior complicate correctness."
+Might,Moderate,np.place,Inventory,3,,"Potential mutation tools; tricky broadcasting, masks, overlap, read-only views and error behavior."
+Might,Moderate,np.unpackbits,Inventory,3,,"NumPy returns uint8, unsupported today. Only consider after deciding whether to add a byte dtype or expose a clearly different bytes API."
+Might,Hard,np.add.accumulate,Inventory,2,,Ufunc accumulation methods require a general method/dispatch design; dedicated cumulative functions may be a simpler alternative.
+Might,Hard,np.add.at,Inventory,2,,"Unbuffered repeated-index mutation and segmented reductions need substantial indexing, aliasing and ufunc compatibility work."
+Might,Hard,np.add.reduce,Inventory,2,,"Existing sum covers some additions, but dtype/axis/where and ufunc method syntax are not automatically equivalent."
+Might,Moderate,np.array_repr,Inventory,2,,"Helpful debugging and compatibility, but formatting policy and global/context state are secondary to numeric support."
+Might,Hard,np.can_cast,Inventory,2,,A limited three-type metadata layer may aid ports; NumPy's dtype hierarchy and promotion rules are a much larger compatibility commitment.
+Might,Moderate,np.fill_diagonal,Inventory,2,,"Potential mutation tools; tricky broadcasting, masks, overlap, read-only views and error behavior."
+Might,Hard,np.geterr,Inventory,2,,"Useful compatibility surface, but correct per-context floating-point policy and warnings need a coherent design; a no-op would be misleading."
+Might,Moderate,np.printoptions,Inventory,2,,"Helpful debugging and compatibility, but formatting policy and global/context state are secondary to numeric support."
+Might,Moderate,np.put,Inventory,2,,"Potential mutation tools; tricky broadcasting, masks, overlap, read-only views and error behavior."
+Might,Moderate,np.putmask,Inventory,2,,"Potential mutation tools; tricky broadcasting, masks, overlap, read-only views and error behavior."
+Might,Moderate,np.require,Inventory,2,,"May help native ports, but alignment, writable and ownership requirements cannot all be represented by current dtype and buffer APIs."
+Might,Moderate,np.set_printoptions,Inventory,2,,"Helpful debugging and compatibility, but formatting policy and global/context state are secondary to numeric support."
+Might,Hard,np.seterr,Inventory,2,,"Useful compatibility surface, but correct per-context floating-point policy and warnings need a coherent design; a no-op would be misleading."
+Might,Hard,np.bitwise_xor.reduce,Inventory,1,,"Ufunc-method syntax needs dispatch objects and method semantics, not just another module-level function; source-level porting may be cheaper."
+Might,Moderate,np.block,Inventory,1,,"Convenient structured assembly, but nested shape promotion and error rules add complexity."
+Might,Moderate,np.cbrt,Inventory,1,,Specialized real numeric functions; document exact accuracy and special-value behavior.
+Might,Moderate,np.convolve,Inventory,1,,Potential signal or geometric utility; modes and dtype handling add scope beyond core array operations.
+Might,Moderate,np.extract,Inventory,1,,Convenient condition-based selection; overlaps with supported Boolean indexing.
+Might,Moderate,np.histogram_bin_edges,Inventory,1,,"Potential geometry/data analysis utility; bin edges, weights, boundary and dtype semantics take care."
+Might,Hard,np.linalg.pinv,Inventory,1,,"Useful advanced linear algebra and possibly spatial porting, but robust decompositions and rank decisions are a major numerical/backend project."
+Might,Hard,np.logical_and.reduce,Inventory,1,,"Existing all covers some logical reductions, but dtype/axis/where and ufunc method syntax are not automatically equivalent."
+Might,Hard,np.logical_or.accumulate,Inventory,1,,Ufunc accumulation methods require a general method/dispatch design; dedicated cumulative functions may be a simpler alternative.
+Might,Hard,np.min_scalar_type,Inventory,1,,A limited three-type metadata layer may aid ports; NumPy's dtype hierarchy and promotion rules are a much larger compatibility commitment.
+Might,Hard,np.minimum.accumulate,Inventory,1,,Ufunc accumulation methods require a general method/dispatch design; dedicated cumulative functions may be a simpler alternative.
+Might,Hard,np.multiply.accumulate,Inventory,1,,Ufunc accumulation methods require a general method/dispatch design; dedicated cumulative functions may be a simpler alternative.
+Might,Hard,np.multiply.outer,Inventory,1,,"Outer products exist in other forms conceptually, but generic ufunc outer shape, dtype and output semantics need care."
+Might,Hard,np.nanmedian,Inventory,1,,"Useful statistics; selection, NaNs, interpolation methods, axes and memory behavior complicate correctness."
+Might,Moderate,np.sinc,Inventory,1,,Specialized real numeric functions; document exact accuracy and special-value behavior.
+Might,Moderate,np.spacing,Inventory,1,,Specialized real numeric functions; document exact accuracy and special-value behavior.
+Might,Moderate,np.take_along_axis,Inventory,1,,Useful indexed gathering; requires general axis-aligned broadcasting and index validation.
+Might,Moderate,np.nanargmax,Suggestion,,,"Useful complements to NaN-aware reductions; carefully define all-NaN slices, axes, warnings, precision and degrees of freedom."
+Might,Moderate,np.nanargmin,Suggestion,,,"Useful complements to NaN-aware reductions; carefully define all-NaN slices, axes, warnings, precision and degrees of freedom."
+Might,Moderate,np.nanmean,Suggestion,,,"Useful complements to NaN-aware reductions; carefully define all-NaN slices, axes, warnings, precision and degrees of freedom."
+Might,Moderate,np.nanstd,Suggestion,,,"Useful complements to NaN-aware reductions; carefully define all-NaN slices, axes, warnings, precision and degrees of freedom."
+Might,Moderate,np.nanvar,Suggestion,,,"Useful complements to NaN-aware reductions; carefully define all-NaN slices, axes, warnings, precision and degrees of freedom."
+Might,Moderate,np.nextafter,Suggestion,,,"Useful for geometric boundary and floating-point edge cases; handle direction, dtype, infinities and signed zero."
+Might,Moderate,np.tril,Suggestion,,,Triangular matrix construction can help linear algebra and geometric algorithms; support explicit offsets and dtype.
+Might,Moderate,np.triu,Suggestion,,,Triangular matrix construction can help linear algebra and geometric algorithms; support explicit offsets and dtype.
+Should not,Hard,np.ma.array,Inventory,26,,Masked arrays are a separate array model and subsystem; prefer explicit masks or an external package.
+Should not,Hard,np.fromstring,Inventory,15,,General binary or text parsing and byte-order/dtype semantics belong in I/O tools; use explicit buffer or external parsing.
+Should not,Hard,np.random.random,Inventory,15,,Random generation and reproducible state are a separate subsystem; use Python or an external generator and convert results.
+Should not,Hard,np.nditer,Inventory,13,,Broad NumPy iteration/protocol compatibility is expensive and generally avoids native vectorized execution; use targeted primitives instead.
+Should not,Moderate,np.get_include,Inventory,10,,NumPy-specific C-header or internal buffer-size APIs do not belong in this independent implementation.
+Should not,Hard,np.vectorize,Inventory,10,,Broad NumPy iteration/protocol compatibility is expensive and generally avoids native vectorized execution; use targeted primitives instead.
+Should not,Hard,np.broadcast,Inventory,8,,Broad NumPy iteration/protocol compatibility is expensive and generally avoids native vectorized execution; use targeted primitives instead.
+Should not,Hard,np.ma.MaskedArray,Inventory,8,,Masked arrays are a separate array model and subsystem; prefer explicit masks or an external package.
+Should not,Hard,np.ma.masked_array,Inventory,8,,Masked arrays are a separate array model and subsystem; prefer explicit masks or an external package.
+Should not,Hard,np.ma.is_masked,Inventory,7,,Masked arrays are a separate array model and subsystem; prefer explicit masks or an external package.
+Should not,Hard,np.ma.masked_invalid,Inventory,5,,Masked arrays are a separate array model and subsystem; prefer explicit masks or an external package.
+Should not,Hard,np.uint32,Inventory,5,,"Additional storage dtypes affect every operation, promotion, buffers and interoperability; unsupported in the current core."
+Should not,Hard,np.uint64,Inventory,5,,"Additional storage dtypes affect every operation, promotion, buffers and interoperability; unsupported in the current core."
+Should not,Hard,np.ma.masked_where,Inventory,4,,Masked arrays are a separate array model and subsystem; prefer explicit masks or an external package.
+Should not,Hard,np.random.permutation,Inventory,4,,Random generation and reproducible state are a separate subsystem; use Python or an external generator and convert results.
+Should not,Hard,np.recarray,Inventory,4,,Record and structured arrays require a separate structured-dtype subsystem.
+Should not,Hard,np.apply_along_axis,Inventory,3,,Broad NumPy iteration/protocol compatibility is expensive and generally avoids native vectorized execution; use targeted primitives instead.
+Should not,Hard,np.ma.isMaskedArray,Inventory,3,,Masked arrays are a separate array model and subsystem; prefer explicit masks or an external package.
+Should not,Hard,np.ma.make_mask_descr,Inventory,3,,Masked arrays are a separate array model and subsystem; prefer explicit masks or an external package.
+Should not,Hard,np.random.default_rng,Inventory,3,,Random generation and reproducible state are a separate subsystem; use Python or an external generator and convert results.
+Should not,Hard,np.strings.encode,Inventory,3,,String arrays and vectorized text manipulation are outside the numeric geometry core.
+Should not,Hard,np.uint8,Inventory,3,,"Additional storage dtypes affect every operation, promotion, buffers and interoperability; unsupported in the current core."
+Should not,Hard,np.char.str_len,Inventory,2,,String arrays and vectorized text manipulation are outside the numeric geometry core.
+Should not,Hard,np.char.strip,Inventory,2,,String arrays and vectorized text manipulation are outside the numeric geometry core.
+Should not,Hard,np.emath.sqrt,Inventory,2,,"Complex-domain math requires complex arrays, outside the current supported types."
+Should not,Hard,np.fft.ifft,Inventory,2,,FFT and complex output exceed this real-array core; prefer an external numerical package.
+Should not,Hard,np.int32,Inventory,2,,"Additional storage dtypes affect every operation, promotion, buffers and interoperability; unsupported in the current core."
+Should not,Hard,np.ma.count,Inventory,2,,Masked arrays are a separate array model and subsystem; prefer explicit masks or an external package.
+Should not,Hard,np.ma.default_fill_value,Inventory,2,,Masked arrays are a separate array model and subsystem; prefer explicit masks or an external package.
+Should not,Hard,np.ma.getdata,Inventory,2,,Masked arrays are a separate array model and subsystem; prefer explicit masks or an external package.
+Should not,Hard,np.ma.masked_values,Inventory,2,,Masked arrays are a separate array model and subsystem; prefer explicit masks or an external package.
+Should not,Hard,np.ma.sum,Inventory,2,,Masked arrays are a separate array model and subsystem; prefer explicit masks or an external package.
+Should not,Hard,np.ma.zeros,Inventory,2,,Masked arrays are a separate array model and subsystem; prefer explicit masks or an external package.
+Should not,Hard,np.rec.array,Inventory,2,,Record and structured arrays require a separate structured-dtype subsystem.
+Should not,Hard,np.rec.recarray.field,Inventory,2,,Record and structured arrays require a separate structured-dtype subsystem.
+Should not,Hard,np.strings.decode,Inventory,2,,String arrays and vectorized text manipulation are outside the numeric geometry core.
+Should not,Hard,np.uint16,Inventory,2,,"Additional storage dtypes affect every operation, promotion, buffers and interoperability; unsupported in the current core."
+Should not,Hard,np.bytes,Inventory,1,,Text and temporal dtypes are outside the numeric geometry core and require a distinct dtype model.
+Should not,Hard,np.char.array,Inventory,1,,String arrays and vectorized text manipulation are outside the numeric geometry core.
+Should not,Hard,np.char.ljust,Inventory,1,,String arrays and vectorized text manipulation are outside the numeric geometry core.
+Should not,Hard,np.char.replace,Inventory,1,,String arrays and vectorized text manipulation are outside the numeric geometry core.
+Should not,Hard,np.complex128,Inventory,1,,"Additional storage dtypes affect every operation, promotion, buffers and interoperability; unsupported in the current core."
+Should not,Hard,np.complex64,Inventory,1,,"Additional storage dtypes affect every operation, promotion, buffers and interoperability; unsupported in the current core."
+Should not,Hard,np.datetime64,Inventory,1,,Text and temporal dtypes are outside the numeric geometry core and require a distinct dtype model.
+Should not,Hard,np.datetime_as_string,Inventory,1,,Text and temporal dtypes are outside the numeric geometry core and require a distinct dtype model.
+Should not,Hard,np.fft.ifftshift,Inventory,1,,FFT and complex output exceed this real-array core; prefer an external numerical package.
+Should not,Hard,np.fft.rfft,Inventory,1,,FFT and complex output exceed this real-array core; prefer an external numerical package.
+Should not,Hard,np.float32,Inventory,1,,"Additional storage dtypes affect every operation, promotion, buffers and interoperability; unsupported in the current core."
+Should not,Hard,np.fromfile,Inventory,1,,General binary or text parsing and byte-order/dtype semantics belong in I/O tools; use explicit buffer or external parsing.
+Should not,Moderate,np.getbufsize,Inventory,1,,NumPy-specific C-header or internal buffer-size APIs do not belong in this independent implementation.
+Should not,Hard,np.int16,Inventory,1,,"Additional storage dtypes affect every operation, promotion, buffers and interoperability; unsupported in the current core."
+Should not,Hard,np.isnat,Inventory,1,,Text and temporal dtypes are outside the numeric geometry core and require a distinct dtype model.
+Should not,Hard,np.ma.abs,Inventory,1,,Masked arrays are a separate array model and subsystem; prefer explicit masks or an external package.
+Should not,Hard,np.ma.asanyarray,Inventory,1,,Masked arrays are a separate array model and subsystem; prefer explicit masks or an external package.
+Should not,Hard,np.ma.filled,Inventory,1,,Masked arrays are a separate array model and subsystem; prefer explicit masks or an external package.
+Should not,Hard,np.ma.getmask,Inventory,1,,Masked arrays are a separate array model and subsystem; prefer explicit masks or an external package.
+Should not,Hard,np.poly1d,Inventory,1,,Polynomial object models and fitting require a larger numerical API and robust linear algebra; better external.
+Should not,Hard,np.polyfit,Inventory,1,,Polynomial object models and fitting require a larger numerical API and robust linear algebra; better external.
+Should not,Hard,np.random.choice,Inventory,1,,Random generation and reproducible state are a separate subsystem; use Python or an external generator and convert results.
+Should not,Hard,np.random.get_state,Inventory,1,,Random generation and reproducible state are a separate subsystem; use Python or an external generator and convert results.
+Should not,Hard,np.random.multivariate_normal,Inventory,1,,Random generation and reproducible state are a separate subsystem; use Python or an external generator and convert results.
+Should not,Hard,np.random.poisson,Inventory,1,,Random generation and reproducible state are a separate subsystem; use Python or an external generator and convert results.
+Should not,Hard,np.random.randn,Inventory,1,,Random generation and reproducible state are a separate subsystem; use Python or an external generator and convert results.
+Should not,Hard,np.random.set_state,Inventory,1,,Random generation and reproducible state are a separate subsystem; use Python or an external generator and convert results.
+Should not,Hard,np.rec.find_duplicate,Inventory,1,,Record and structured arrays require a separate structured-dtype subsystem.
+Should not,Hard,np.rec.format_parser,Inventory,1,,Record and structured arrays require a separate structured-dtype subsystem.
+Should not,Hard,np.recarray.field,Inventory,1,,Record and structured arrays require a separate structured-dtype subsystem.
+Should not,Hard,np.str,Inventory,1,,Text and temporal dtypes are outside the numeric geometry core and require a distinct dtype model.
+Should not,Hard,np.strings.replace,Inventory,1,,String arrays and vectorized text manipulation are outside the numeric geometry core.
+Should not,Hard,np.strings.rstrip,Inventory,1,,String arrays and vectorized text manipulation are outside the numeric geometry core.
+Should not,Hard,np.timedelta64,Inventory,1,,Text and temporal dtypes are outside the numeric geometry core and require a distinct dtype model.
