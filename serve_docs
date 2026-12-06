@@ -1,0 +1,4 @@
+#To see documentation:
+cd docs
+python -m http.server 8001&
+echo Open browser to http://localhost:8001

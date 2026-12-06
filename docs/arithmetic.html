@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1">
+<meta name="generator" content="pdoc3 0.11.6">
+<title>nvarray.arithmetic API documentation</title>
+<meta name="description" content="Elementwise arithmetic, real-valued math, and interpolation …">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/10up-sanitize.css/13.0.0/sanitize.min.css" integrity="sha512-y1dtMcuvtTMJc1yPgEqF0ZjQbhnc/bFhyvIyVNb9Zk5mIGtqVaAB1Ttl28su8AvFMOY0EwRbAe+HCLqj6W7/KA==" crossorigin>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/10up-sanitize.css/13.0.0/typography.min.css" integrity="sha512-Y1DYSb995BAfxobCkKepB1BqJJTPrOp3zPL74AWFugHHmmdcvO+C48WLrUOlhGMc0QG7AE3f7gmvvcrmX2fDoA==" crossorigin>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/default.min.css" crossorigin>
+<style>:root{--highlight-color:#fe9}.flex{display:flex !important}body{line-height:1.5em}#content{padding:20px}#sidebar{padding:1.5em;overflow:hidden}#sidebar > *:last-child{margin-bottom:2cm}.http-server-breadcrumbs{font-size:130%;margin:0 0 15px 0}#footer{font-size:.75em;padding:5px 30px;border-top:1px solid #ddd;text-align:right}#footer p{margin:0 0 0 1em;display:inline-block}#footer p:last-child{margin-right:30px}h1,h2,h3,h4,h5{font-weight:300}h1{font-size:2.5em;line-height:1.1em}h2{font-size:1.75em;margin:2em 0 .50em 0}h3{font-size:1.4em;margin:1.6em 0 .7em 0}h4{margin:0;font-size:105%}h1:target,h2:target,h3:target,h4:target,h5:target,h6:target{background:var(--highlight-color);padding:.2em 0}a{color:#058;text-decoration:none;transition:color .2s ease-in-out}a:visited{color:#503}a:hover{color:#b62}.title code{font-weight:bold}h2[id^="header-"]{margin-top:2em}.ident{color:#900;font-weight:bold}pre code{font-size:.8em;line-height:1.4em;padding:1em;display:block}code{background:#f3f3f3;font-family:"DejaVu Sans Mono",monospace;padding:1px 4px;overflow-wrap:break-word}h1 code{background:transparent}pre{border-top:1px solid #ccc;border-bottom:1px solid #ccc;margin:1em 0}#http-server-module-list{display:flex;flex-flow:column}#http-server-module-list div{display:flex}#http-server-module-list dt{min-width:10%}#http-server-module-list p{margin-top:0}.toc ul,#index{list-style-type:none;margin:0;padding:0}#index code{background:transparent}#index h3{border-bottom:1px solid #ddd}#index ul{padding:0}#index h4{margin-top:.6em;font-weight:bold}@media (min-width:200ex){#index .two-column{column-count:2}}@media (min-width:300ex){#index .two-column{column-count:3}}dl{margin-bottom:2em}dl dl:last-child{margin-bottom:4em}dd{margin:0 0 1em 3em}#header-classes + dl > dd{margin-bottom:3em}dd dd{margin-left:2em}dd p{margin:10px 0}.name{background:#eee;font-size:.85em;padding:5px 10px;display:inline-block;min-width:40%}.name:hover{background:#e0e0e0}dt:target .name{background:var(--highlight-color)}.name > span:first-child{white-space:nowrap}.name.class > span:nth-child(2){margin-left:.4em}.inherited{color:#999;border-left:5px solid #eee;padding-left:1em}.inheritance em{font-style:normal;font-weight:bold}.desc h2{font-weight:400;font-size:1.25em}.desc h3{font-size:1em}.desc dt code{background:inherit}.source > summary,.git-link-div{color:#666;text-align:right;font-weight:400;font-size:.8em;text-transform:uppercase}.source summary > *{white-space:nowrap;cursor:pointer}.git-link{color:inherit;margin-left:1em}.source pre{max-height:500px;overflow:auto;margin:0}.source pre code{font-size:12px;overflow:visible;min-width:max-content}.hlist{list-style:none}.hlist li{display:inline}.hlist li:after{content:',\2002'}.hlist li:last-child:after{content:none}.hlist .hlist{display:inline;padding-left:1em}img{max-width:100%}td{padding:0 .5em}.admonition{padding:.1em 1em;margin:1em 0}.admonition-title{font-weight:bold}.admonition.note,.admonition.info,.admonition.important{background:#aef}.admonition.todo,.admonition.versionadded,.admonition.tip,.admonition.hint{background:#dfd}.admonition.warning,.admonition.versionchanged,.admonition.deprecated{background:#fd4}.admonition.error,.admonition.danger,.admonition.caution{background:lightpink}</style>
+<style media="screen and (min-width: 700px)">@media screen and (min-width:700px){#sidebar{width:30%;height:100vh;overflow:auto;position:sticky;top:0}#content{width:70%;max-width:100ch;padding:3em 4em;border-left:1px solid #ddd}pre code{font-size:1em}.name{font-size:1em}main{display:flex;flex-direction:row-reverse;justify-content:flex-end}.toc ul ul,#index ul ul{padding-left:1em}.toc > ul > li{margin-top:.5em}}</style>
+<style media="print">@media print{#sidebar h1{page-break-before:always}.source{display:none}}@media print{*{background:transparent !important;color:#000 !important;box-shadow:none !important;text-shadow:none !important}a[href]:after{content:" (" attr(href) ")";font-size:90%}a[href][title]:after{content:none}abbr[title]:after{content:" (" attr(title) ")"}.ir a:after,a[href^="javascript:"]:after,a[href^="#"]:after{content:""}pre,blockquote{border:1px solid #999;page-break-inside:avoid}thead{display:table-header-group}tr,img{page-break-inside:avoid}img{max-width:100% !important}@page{margin:0.5cm}p,h2,h3{orphans:3;widows:3}h1,h2,h3,h4,h5,h6{page-break-after:avoid}}</style>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js" integrity="sha512-D9gUyxqja7hBtkWpPWGt9wfbfaMGVt9gnyCvYa+jojwwPHLCzUm5i8rpk7vD7wNee9bA35eYIjobYPaQuKS1MQ==" crossorigin></script>
+<script>window.addEventListener('DOMContentLoaded', () => {
+hljs.configure({languages: ['bash', 'css', 'diff', 'graphql', 'ini', 'javascript', 'json', 'plaintext', 'python', 'python-repl', 'rust', 'shell', 'sql', 'typescript', 'xml', 'yaml']});
+hljs.highlightAll();
+/* Collapse source docstrings */
+setTimeout(() => {
+[...document.querySelectorAll('.hljs.language-python > .hljs-string')]
+.filter(el => el.innerHTML.length > 200 && ['"""', "'''"].includes(el.innerHTML.substring(0, 3)))
+.forEach(el => {
+let d = document.createElement('details');
+d.classList.add('hljs-string');
+d.innerHTML = '<summary>"""</summary>' + el.innerHTML.substring(3);
+el.replaceWith(d);
+});
+}, 100);
+})</script>
+<p>
+</p>
+<p style="margin-left: 20px;">
+<ul>
+<li><a href="https://github.com/briansturgill/Piecad">Github Project</a></li>
+<li><a href="qh.html">Quick Help</a></li>
+<li><a href="index.html">Documents Home</a></li>
+</ul
+</p>
+</head>
+<body>
+<main>
+<article id="content">
+<header>
+<h1 class="title">Module <code>nvarray.arithmetic</code></h1>
+</header>
+<section id="section-intro">
+<p>Elementwise arithmetic, real-valued math, and interpolation.</p>
+<p>Named arithmetic and unary operators with <code>out</code> and <code>where</code> do not evaluate
+masked-off elements; without <code>out</code>, those results are zero-filled. Most such
+operators accept a compatible broadcast output shape and dtype; <code><a title="nvarray.arithmetic.divide" href="#nvarray.arithmetic.divide">divide()</a></code>
+requires the exact broadcast shape and a float dtype. Some output paths write
+directly, so a warning treated as an exception can leave <code>out</code> partially
+modified. Other math functions do not generally support these options.</p>
+<p>Boolean floor-division and shift results are int64, as are Boolean-only power
+and remainder. For nonzero divisors, float floor division follows Python's
+floor-division behavior. Scalar power exponents 0, 1, 2, -1, and 0.5 use specialized
+operations and can differ from array exponents.</p>
+<p>On supported systems, vectorized trigonometric results can differ slightly
+from scalar results depending on array size and other elements.</p>
+</section>
+<section>
+</section>
+<section>
+</section>
+<section>
+<h2 class="section-title" id="header-functions">Functions</h2>
+<dl>
+<dt id="nvarray.arithmetic.abs"><code class="name flex">
+<span>def <span class="ident">abs</span></span>(<span>value, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return elementwise absolute values; <code><a title="nvarray.arithmetic.absolute" href="#nvarray.arithmetic.absolute">abs()</a></code> is an alias.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.absolute"><code class="name flex">
+<span>def <span class="ident">absolute</span></span>(<span>value, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return elementwise absolute values; <code><a title="nvarray.arithmetic.absolute" href="#nvarray.arithmetic.absolute">abs()</a></code> is an alias.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.add"><code class="name flex">
+<span>def <span class="ident">add</span></span>(<span>left, right, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Add elements, broadcasting operands.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.arccos"><code class="name flex">
+<span>def <span class="ident">arccos</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compute inverse cosines elementwise; vector results can differ slightly from scalar results.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.arcsin"><code class="name flex">
+<span>def <span class="ident">arcsin</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compute inverse sines elementwise.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.arcsinh"><code class="name flex">
+<span>def <span class="ident">arcsinh</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compute inverse hyperbolic sines elementwise.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.arctan"><code class="name flex">
+<span>def <span class="ident">arctan</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compute inverse tangents elementwise.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.arctan2"><code class="name flex">
+<span>def <span class="ident">arctan2</span></span>(<span>left, right)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return the quadrant-aware inverse tangent; vector results can differ slightly from scalar results.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.around"><code class="name flex">
+<span>def <span class="ident">around</span></span>(<span>value, decimals=0, out=None)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Round to decimal places with ties to even; <code><a title="nvarray.arithmetic.around" href="#nvarray.arithmetic.around">round()</a></code> is an alias.</p>
+<p>Scaling can differ from Python's scalar <code><a title="nvarray.arithmetic.round" href="#nvarray.arithmetic.round">round()</a></code> and can overflow for
+extreme magnitudes. <code>out</code> must be a writable same-shape array of a
+compatible dtype. Boolean input with zero decimals and no <code>out</code> retains
+Boolean dtype. Nonzero Boolean decimal rounding requires a float output;
+negative-decimal integer rounding also requires float <code>out</code> when supplied.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.ceil"><code class="name flex">
+<span>def <span class="ident">ceil</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Round elements toward positive infinity.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.clip"><code class="name flex">
+<span>def <span class="ident">clip</span></span>(<span>value, minimum_value, maximum_value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Limit values to the supplied lower and upper bounds.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.conjugate"><code class="name flex">
+<span>def <span class="ident">conjugate</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return the conjugate of supported real values.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.copysign"><code class="name flex">
+<span>def <span class="ident">copysign</span></span>(<span>left, right)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Copy each sign from <code>right</code> to the corresponding magnitude in <code>left</code>.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.cos"><code class="name flex">
+<span>def <span class="ident">cos</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compute cosines elementwise; vector results can differ slightly from scalar results.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.deg2rad"><code class="name flex">
+<span>def <span class="ident">deg2rad</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Convert angles from degrees to float64 radians; <code><a title="nvarray.arithmetic.deg2rad" href="#nvarray.arithmetic.deg2rad">radians()</a></code> is an alias.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.degrees"><code class="name flex">
+<span>def <span class="ident">degrees</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Convert angles from radians to float64 degrees; <code><a title="nvarray.arithmetic.rad2deg" href="#nvarray.arithmetic.rad2deg">degrees()</a></code> is an alias.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.diff"><code class="name flex">
+<span>def <span class="ident">diff</span></span>(<span>value, n=1, axis=-1)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compute <code>n</code> successive differences along an axis.</p>
+<p>NumPy's prepend and append arguments are not supported.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.divide"><code class="name flex">
+<span>def <span class="ident">divide</span></span>(<span>left, right, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Divide elementwise, producing floats; <code><a title="nvarray.arithmetic.true_divide" href="#nvarray.arithmetic.true_divide">divide()</a></code> is an alias.</p>
+<p><code>out</code>, when supplied, must be a writable float array of the exact
+broadcast shape. Without <code>out</code>, masked-off values are zero.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.divmod"><code class="name flex">
+<span>def <span class="ident">divmod</span></span>(<span>left, right, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return elementwise floor quotients and remainders.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.exp"><code class="name flex">
+<span>def <span class="ident">exp</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compute exponentials elementwise.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.expm1"><code class="name flex">
+<span>def <span class="ident">expm1</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compute exp(x) - 1 elementwise.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.fabs"><code class="name flex">
+<span>def <span class="ident">fabs</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return elementwise absolute values as floats.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.floor"><code class="name flex">
+<span>def <span class="ident">floor</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Round elements toward negative infinity.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.floor_divide"><code class="name flex">
+<span>def <span class="ident">floor_divide</span></span>(<span>left, right, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Divide elements, rounding quotients toward negative infinity.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.fmax"><code class="name flex">
+<span>def <span class="ident">fmax</span></span>(<span>left, right)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return elementwise maxima, ignoring a NaN when the other input is not NaN.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.fmin"><code class="name flex">
+<span>def <span class="ident">fmin</span></span>(<span>left, right)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return elementwise minima, ignoring a NaN when the other input is not NaN.</p>
+<p>If both inputs are NaNs, the second is returned. Signaling NaNs are also
+ignored when the other input is a number; NumPy may instead return a
+quieted NaN.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.hypot"><code class="name flex">
+<span>def <span class="ident">hypot</span></span>(<span>left, right)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return the elementwise Euclidean hypotenuse.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.imag"><code class="name flex">
+<span>def <span class="ident">imag</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return zeros for real inputs; complex inputs are not supported.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.interp"><code class="name flex">
+<span>def <span class="ident">interp</span></span>(<span>x, xp, fp, left=None, right=None, period=None)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Interpolate real values at <code>x</code> from one-dimensional samples.</p>
+<p><code>xp</code> and <code>fp</code> must be nonempty and have equal length. Query arrays retain
+their shape. Without a period, sample points are expected to increase and
+boundary values default to the first and last sample values. A nonzero
+period normalizes and stably sorts sample points and ignores <code>left</code> and
+<code>right</code>. Complex values are not supported.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.log"><code class="name flex">
+<span>def <span class="ident">log</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compute natural logarithms elementwise.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.log10"><code class="name flex">
+<span>def <span class="ident">log10</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compute base-10 logarithms elementwise.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.log1p"><code class="name flex">
+<span>def <span class="ident">log1p</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compute log(1 + x) elementwise.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.log2"><code class="name flex">
+<span>def <span class="ident">log2</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compute base-2 logarithms elementwise.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.maximum"><code class="name flex">
+<span>def <span class="ident">maximum</span></span>(<span>left, right)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return elementwise maxima, propagating NaNs.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.minimum"><code class="name flex">
+<span>def <span class="ident">minimum</span></span>(<span>left, right)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return elementwise minima, propagating NaNs.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.mod"><code class="name flex">
+<span>def <span class="ident">mod</span></span>(<span>left, right, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return elementwise remainders; <code><a title="nvarray.arithmetic.mod" href="#nvarray.arithmetic.mod">remainder()</a></code> is an alias.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.multiply"><code class="name flex">
+<span>def <span class="ident">multiply</span></span>(<span>left, right, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Multiply elements, broadcasting operands.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.negative"><code class="name flex">
+<span>def <span class="ident">negative</span></span>(<span>value, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Negate elements; Boolean inputs are unsupported.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.positive"><code class="name flex">
+<span>def <span class="ident">positive</span></span>(<span>value, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return a positive copy; Boolean inputs are unsupported.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.pow"><code class="name flex">
+<span>def <span class="ident">pow</span></span>(<span>left, right, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Raise elements to powers; <code><a title="nvarray.arithmetic.pow" href="#nvarray.arithmetic.pow">power()</a></code> is an alias.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.power"><code class="name flex">
+<span>def <span class="ident">power</span></span>(<span>left, right, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Raise elements to powers; <code><a title="nvarray.arithmetic.pow" href="#nvarray.arithmetic.pow">power()</a></code> is an alias.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.rad2deg"><code class="name flex">
+<span>def <span class="ident">rad2deg</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Convert angles from radians to float64 degrees; <code><a title="nvarray.arithmetic.rad2deg" href="#nvarray.arithmetic.rad2deg">degrees()</a></code> is an alias.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.radians"><code class="name flex">
+<span>def <span class="ident">radians</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Convert angles from degrees to float64 radians; <code><a title="nvarray.arithmetic.deg2rad" href="#nvarray.arithmetic.deg2rad">radians()</a></code> is an alias.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.real"><code class="name flex">
+<span>def <span class="ident">real</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return the real input; complex inputs are not supported.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.remainder"><code class="name flex">
+<span>def <span class="ident">remainder</span></span>(<span>left, right, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return elementwise remainders; <code><a title="nvarray.arithmetic.mod" href="#nvarray.arithmetic.mod">remainder()</a></code> is an alias.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.rint"><code class="name flex">
+<span>def <span class="ident">rint</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Round elements to the nearest integer as floats, with ties to even.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.round"><code class="name flex">
+<span>def <span class="ident">round</span></span>(<span>value, decimals=0, out=None)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Round to decimal places with ties to even; <code><a title="nvarray.arithmetic.around" href="#nvarray.arithmetic.around">round()</a></code> is an alias.</p>
+<p>Scaling can differ from Python's scalar <code><a title="nvarray.arithmetic.round" href="#nvarray.arithmetic.round">round()</a></code> and can overflow for
+extreme magnitudes. <code>out</code> must be a writable same-shape array of a
+compatible dtype. Boolean input with zero decimals and no <code>out</code> retains
+Boolean dtype. Nonzero Boolean decimal rounding requires a float output;
+negative-decimal integer rounding also requires float <code>out</code> when supplied.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.sign"><code class="name flex">
+<span>def <span class="ident">sign</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return the sign of each element.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.sin"><code class="name flex">
+<span>def <span class="ident">sin</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compute sines elementwise; vector results can differ slightly from scalar results.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.sinh"><code class="name flex">
+<span>def <span class="ident">sinh</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compute hyperbolic sines elementwise.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.sqrt"><code class="name flex">
+<span>def <span class="ident">sqrt</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compute square roots elementwise.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.square"><code class="name flex">
+<span>def <span class="ident">square</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return elementwise squares.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.subtract"><code class="name flex">
+<span>def <span class="ident">subtract</span></span>(<span>left, right, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Subtract elements, broadcasting operands.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.tan"><code class="name flex">
+<span>def <span class="ident">tan</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compute tangents elementwise.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.true_divide"><code class="name flex">
+<span>def <span class="ident">true_divide</span></span>(<span>left, right, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Divide elementwise, producing floats; <code><a title="nvarray.arithmetic.true_divide" href="#nvarray.arithmetic.true_divide">divide()</a></code> is an alias.</p>
+<p><code>out</code>, when supplied, must be a writable float array of the exact
+broadcast shape. Without <code>out</code>, masked-off values are zero.</p></div>
+</dd>
+<dt id="nvarray.arithmetic.trunc"><code class="name flex">
+<span>def <span class="ident">trunc</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Truncate elements toward zero.</p></div>
+</dd>
+</dl>
+</section>
+<section>
+</section>
+</article>
+<nav id="sidebar">
+<div class="toc">
+<ul></ul>
+</div>
+<ul id="index">
+<li><h3>Super-module</h3>
+<ul>
+<li><code><a title="nvarray" href="index.html">nvarray</a></code></li>
+</ul>
+</li>
+<li><h3><a href="#header-functions">Functions</a></h3>
+<ul class="two-column">
+<li><code><a title="nvarray.arithmetic.abs" href="#nvarray.arithmetic.abs">abs</a></code></li>
+<li><code><a title="nvarray.arithmetic.absolute" href="#nvarray.arithmetic.absolute">absolute</a></code></li>
+<li><code><a title="nvarray.arithmetic.add" href="#nvarray.arithmetic.add">add</a></code></li>
+<li><code><a title="nvarray.arithmetic.arccos" href="#nvarray.arithmetic.arccos">arccos</a></code></li>
+<li><code><a title="nvarray.arithmetic.arcsin" href="#nvarray.arithmetic.arcsin">arcsin</a></code></li>
+<li><code><a title="nvarray.arithmetic.arcsinh" href="#nvarray.arithmetic.arcsinh">arcsinh</a></code></li>
+<li><code><a title="nvarray.arithmetic.arctan" href="#nvarray.arithmetic.arctan">arctan</a></code></li>
+<li><code><a title="nvarray.arithmetic.arctan2" href="#nvarray.arithmetic.arctan2">arctan2</a></code></li>
+<li><code><a title="nvarray.arithmetic.around" href="#nvarray.arithmetic.around">around</a></code></li>
+<li><code><a title="nvarray.arithmetic.ceil" href="#nvarray.arithmetic.ceil">ceil</a></code></li>
+<li><code><a title="nvarray.arithmetic.clip" href="#nvarray.arithmetic.clip">clip</a></code></li>
+<li><code><a title="nvarray.arithmetic.conjugate" href="#nvarray.arithmetic.conjugate">conjugate</a></code></li>
+<li><code><a title="nvarray.arithmetic.copysign" href="#nvarray.arithmetic.copysign">copysign</a></code></li>
+<li><code><a title="nvarray.arithmetic.cos" href="#nvarray.arithmetic.cos">cos</a></code></li>
+<li><code><a title="nvarray.arithmetic.deg2rad" href="#nvarray.arithmetic.deg2rad">deg2rad</a></code></li>
+<li><code><a title="nvarray.arithmetic.degrees" href="#nvarray.arithmetic.degrees">degrees</a></code></li>
+<li><code><a title="nvarray.arithmetic.diff" href="#nvarray.arithmetic.diff">diff</a></code></li>
+<li><code><a title="nvarray.arithmetic.divide" href="#nvarray.arithmetic.divide">divide</a></code></li>
+<li><code><a title="nvarray.arithmetic.divmod" href="#nvarray.arithmetic.divmod">divmod</a></code></li>
+<li><code><a title="nvarray.arithmetic.exp" href="#nvarray.arithmetic.exp">exp</a></code></li>
+<li><code><a title="nvarray.arithmetic.expm1" href="#nvarray.arithmetic.expm1">expm1</a></code></li>
+<li><code><a title="nvarray.arithmetic.fabs" href="#nvarray.arithmetic.fabs">fabs</a></code></li>
+<li><code><a title="nvarray.arithmetic.floor" href="#nvarray.arithmetic.floor">floor</a></code></li>
+<li><code><a title="nvarray.arithmetic.floor_divide" href="#nvarray.arithmetic.floor_divide">floor_divide</a></code></li>
+<li><code><a title="nvarray.arithmetic.fmax" href="#nvarray.arithmetic.fmax">fmax</a></code></li>
+<li><code><a title="nvarray.arithmetic.fmin" href="#nvarray.arithmetic.fmin">fmin</a></code></li>
+<li><code><a title="nvarray.arithmetic.hypot" href="#nvarray.arithmetic.hypot">hypot</a></code></li>
+<li><code><a title="nvarray.arithmetic.imag" href="#nvarray.arithmetic.imag">imag</a></code></li>
+<li><code><a title="nvarray.arithmetic.interp" href="#nvarray.arithmetic.interp">interp</a></code></li>
+<li><code><a title="nvarray.arithmetic.log" href="#nvarray.arithmetic.log">log</a></code></li>
+<li><code><a title="nvarray.arithmetic.log10" href="#nvarray.arithmetic.log10">log10</a></code></li>
+<li><code><a title="nvarray.arithmetic.log1p" href="#nvarray.arithmetic.log1p">log1p</a></code></li>
+<li><code><a title="nvarray.arithmetic.log2" href="#nvarray.arithmetic.log2">log2</a></code></li>
+<li><code><a title="nvarray.arithmetic.maximum" href="#nvarray.arithmetic.maximum">maximum</a></code></li>
+<li><code><a title="nvarray.arithmetic.minimum" href="#nvarray.arithmetic.minimum">minimum</a></code></li>
+<li><code><a title="nvarray.arithmetic.mod" href="#nvarray.arithmetic.mod">mod</a></code></li>
+<li><code><a title="nvarray.arithmetic.multiply" href="#nvarray.arithmetic.multiply">multiply</a></code></li>
+<li><code><a title="nvarray.arithmetic.negative" href="#nvarray.arithmetic.negative">negative</a></code></li>
+<li><code><a title="nvarray.arithmetic.positive" href="#nvarray.arithmetic.positive">positive</a></code></li>
+<li><code><a title="nvarray.arithmetic.pow" href="#nvarray.arithmetic.pow">pow</a></code></li>
+<li><code><a title="nvarray.arithmetic.power" href="#nvarray.arithmetic.power">power</a></code></li>
+<li><code><a title="nvarray.arithmetic.rad2deg" href="#nvarray.arithmetic.rad2deg">rad2deg</a></code></li>
+<li><code><a title="nvarray.arithmetic.radians" href="#nvarray.arithmetic.radians">radians</a></code></li>
+<li><code><a title="nvarray.arithmetic.real" href="#nvarray.arithmetic.real">real</a></code></li>
+<li><code><a title="nvarray.arithmetic.remainder" href="#nvarray.arithmetic.remainder">remainder</a></code></li>
+<li><code><a title="nvarray.arithmetic.rint" href="#nvarray.arithmetic.rint">rint</a></code></li>
+<li><code><a title="nvarray.arithmetic.round" href="#nvarray.arithmetic.round">round</a></code></li>
+<li><code><a title="nvarray.arithmetic.sign" href="#nvarray.arithmetic.sign">sign</a></code></li>
+<li><code><a title="nvarray.arithmetic.sin" href="#nvarray.arithmetic.sin">sin</a></code></li>
+<li><code><a title="nvarray.arithmetic.sinh" href="#nvarray.arithmetic.sinh">sinh</a></code></li>
+<li><code><a title="nvarray.arithmetic.sqrt" href="#nvarray.arithmetic.sqrt">sqrt</a></code></li>
+<li><code><a title="nvarray.arithmetic.square" href="#nvarray.arithmetic.square">square</a></code></li>
+<li><code><a title="nvarray.arithmetic.subtract" href="#nvarray.arithmetic.subtract">subtract</a></code></li>
+<li><code><a title="nvarray.arithmetic.tan" href="#nvarray.arithmetic.tan">tan</a></code></li>
+<li><code><a title="nvarray.arithmetic.true_divide" href="#nvarray.arithmetic.true_divide">true_divide</a></code></li>
+<li><code><a title="nvarray.arithmetic.trunc" href="#nvarray.arithmetic.trunc">trunc</a></code></li>
+</ul>
+</li>
+</ul>
+</nav>
+</main>
+<footer id="footer">
+<p>Generated by <a href="https://pdoc3.github.io/pdoc" title="pdoc: Python API documentation generator"><cite>pdoc</cite> 0.11.6</a>.</p>
+</footer>
+</body>
+</html>

@@ -1,0 +1,318 @@
+cdef void _float_predicate_bits(double *source, unsigned char *target,
+                                Py_ssize_t length, Py_ssize_t step, int op) noexcept:
+    cdef Py_ssize_t i
+    cdef uint64_t bits, magnitude
+    if op == 3:
+        for i in range(length):
+            memcpy(&bits, source + i * step, sizeof(bits))
+            target[i] = bits >> 63
+    elif op == 0:
+        for i in range(length):
+            memcpy(&bits, source + i * step, sizeof(bits))
+            target[i] = (bits & <uint64_t>0x7fffffffffffffff) > <uint64_t>0x7ff0000000000000
+    elif op == 1:
+        for i in range(length):
+            memcpy(&bits, source + i * step, sizeof(bits))
+            target[i] = (bits & <uint64_t>0x7fffffffffffffff) == <uint64_t>0x7ff0000000000000
+    elif op == 2:
+        for i in range(length):
+            memcpy(&bits, source + i * step, sizeof(bits))
+            target[i] = (bits & <uint64_t>0x7fffffffffffffff) < <uint64_t>0x7ff0000000000000
+    else:
+        for i in range(length):
+            memcpy(&bits, source + i * step, sizeof(bits))
+            magnitude = bits & <uint64_t>0x7fffffffffffffff
+            target[i] = (magnitude == <uint64_t>0x7ff0000000000000
+                         and ((bits >> 63) != 0) == (op == 4))
+
+
+cdef object _numeric_predicate(object value, int op):
+    cdef nvarray a = _as_array(value)
+    cdef nvarray result = _new_array(a._shape, BOOL, False)
+    cdef Py_ssize_t i, offset, length = _shape_size(a._shape)
+    cdef double x
+    cdef uint64_t bits, magnitude
+    cdef bint negative, nan, infinity
+    if (a._storage.kind == FLOAT and NVARRAY_IEEE_BINARY64
+            and sizeof(double) == sizeof(uint64_t)
+            and (_is_contiguous(a) or a._ndim == 1)):
+        _float_predicate_bits(<double *>a._storage.data + a._offset,
+                              <unsigned char *>result._storage.data, length,
+                              1 if _is_contiguous(a) else a._steps[0], op)
+        return _scalar_result(result, _is_scalar_input(value))
+    for i in range(length):
+        offset = a._linear_offset(i)
+        if a._storage.kind == FLOAT:
+            x = _read_double(a._storage, offset)
+            if NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
+                memcpy(&bits, &x, sizeof(bits))
+                magnitude = bits & <uint64_t>0x7fffffffffffffff
+                negative = (bits >> 63) != 0
+                nan = magnitude > <uint64_t>0x7ff0000000000000
+                infinity = magnitude == <uint64_t>0x7ff0000000000000
+            else:
+                nan = c_isnan(x)
+                infinity = c_isinf(x)
+                negative = c_copysign(1.0, x) < 0
+        else:
+            nan = False
+            infinity = False
+            negative = _read_int(a._storage, offset) < 0
+        if op == 0:
+            _write_int(result._storage, i, nan)
+        elif op == 1:
+            _write_int(result._storage, i, infinity)
+        elif op == 2:
+            _write_int(result._storage, i, not nan and not infinity)
+        elif op == 3:
+            _write_int(result._storage, i, negative)
+        elif op == 4:
+            _write_int(result._storage, i, infinity and negative)
+        else:
+            _write_int(result._storage, i, infinity and not negative)
+    return _scalar_result(result, _is_scalar_input(value))
+
+
+def isnan(value):
+    """Test elementwise for NaN."""
+    return _numeric_predicate(value, 0)
+def isinf(value):
+    """Test elementwise for positive or negative infinity."""
+    return _numeric_predicate(value, 1)
+def isfinite(value):
+    """Test elementwise for finite values."""
+    return _numeric_predicate(value, 2)
+def signbit(value):
+    """Test the sign bit of each element."""
+    return _numeric_predicate(value, 3)
+def isneginf(value):
+    """Test elementwise for negative infinity."""
+    return _numeric_predicate(value, 4)
+def isposinf(value):
+    """Test elementwise for positive infinity."""
+    return _numeric_predicate(value, 5)
+
+
+def square(value):
+    """Return elementwise squares."""
+    cdef nvarray a = _as_array(value)
+    cdef nvarray direct
+    cdef Py_ssize_t i, length, start
+    cdef double *source
+    cdef double *target
+    cdef fexcept_t saved
+    if (type(value) is nvarray and a._storage.kind == FLOAT
+            and _is_contiguous(a)):
+        length = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+        direct = _new_array(a._shape, FLOAT, False)
+        source = <double *>a._storage.data + a._offset
+        target = <double *>direct._storage.data
+        _begin_float_errors(&saved)
+        start = nvarray_square_neon(source, target, length) if length >= 16 else 0
+        for i in range(start, length):
+            target[i] = source[i] * source[i]
+        _finish_float_errors(&saved, 2, False, False)
+        return direct
+    if a._storage.kind == BOOL:
+        a = a.astype(int)
+    result = multiply(a, a)
+    if _is_scalar_input(value):
+        return (<nvarray>result)._get(0)
+    return result
+
+
+def fabs(value):
+    """Return elementwise absolute values as floats."""
+    cdef nvarray a = _as_array(value)
+    if a._storage.kind != FLOAT:
+        a = a.astype(float)
+    result = abs(a)
+    if _is_scalar_input(value):
+        return (<nvarray>result)._get(0)
+    return result
+
+
+def conjugate(value):
+    """Return the conjugate of supported real values."""
+    cdef nvarray a = _as_array(value)
+    if _is_scalar_input(value):
+        return a._get(a._offset)
+    return a.copy()
+
+
+def array_equal(left, right, equal_nan=False):
+    """Test whether shapes and elements match, optionally considering NaNs equal."""
+    cdef nvarray a
+    cdef Py_ssize_t length
+    if type(left) is nvarray and left is right and type(equal_nan) is bool:
+        a = left
+        if a._storage.kind != FLOAT:
+            return True
+        if (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+                and _is_contiguous(a)):
+            length = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+            if not _contains_nan(<double *>a._storage.data + a._offset, length):
+                return True
+    if shape(left) != shape(right):
+        return False
+    result = equal(left, right)
+    if equal_nan:
+        result = logical_or(result, logical_and(isnan(left), isnan(right)))
+    return all(result)
+
+
+def array_equiv(left, right):
+    """Test whether broadcastable arrays have equal elements."""
+    try:
+        _broadcast_shape(shape(left), shape(right))
+    except ValueError:
+        return False
+    return all(equal(left, right))
+
+
+def isclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=False):
+    """Compare elements within scalar relative and absolute tolerances."""
+    cdef nvarray a = _as_array(left), b = _as_array(right)
+    cdef tuple dimensions = _broadcast_shape(a._shape, b._shape)
+    cdef nvarray result = _new_array(dimensions, BOOL, False)
+    cdef Py_ssize_t i, length = _shape_size(dimensions)
+    cdef double x, y, rel = rtol, absolute = atol
+    cdef fexcept_t saved
+    cdef int mask = FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW
+    if (a is b and a._storage.kind == FLOAT and _is_contiguous(a)
+            and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+            and type(equal_nan) is bool
+            and not _contains_nan(<double *>a._storage.data + a._offset, length)):
+        memset(result._storage.data, 1, length)
+        return _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
+    _begin_float_errors(&saved)
+    for i in range(length):
+        x = _read_double(a._storage, _broadcast_offset(a, dimensions, i))
+        y = _read_double(b._storage, _broadcast_offset(b, dimensions, i))
+        if x == y:
+            _write_int(result._storage, i, 1)
+        elif c_isnan(x) or c_isnan(y):
+            _write_int(result._storage, i, equal_nan and c_isnan(x) and c_isnan(y))
+        elif c_isinf(x) or c_isinf(y):
+            _write_int(result._storage, i, 0)
+        else:
+            _write_int(result._storage, i, c_fabs(x - y) <= absolute + rel * c_fabs(y))
+    if fesetexceptflag(&saved, mask) != 0:
+        raise RuntimeError("could not restore floating-point exception state")
+    return _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
+
+
+def allclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=False):
+    """Test whether all elements are close using scalar tolerances."""
+    return all(isclose(left, right, rtol=rtol, atol=atol, equal_nan=equal_nan))
+
+
+def outer(left, right):
+    """Compute the outer product of flattened inputs."""
+    cdef nvarray a = _as_array(left), b = _as_array(right), result
+    cdef Py_ssize_t i, j, rows, columns
+    cdef double *a_data
+    cdef double *b_data
+    cdef double *target
+    cdef fexcept_t saved
+    if (a._ndim == 1 and b._ndim == 1
+            and a._storage.kind == FLOAT and b._storage.kind == FLOAT):
+        rows, columns = a._dims[0], b._dims[0]
+        result = _new_array((rows, columns), FLOAT, False)
+        a_data = <double *>a._storage.data + a._offset
+        b_data = <double *>b._storage.data + b._offset
+        target = <double *>result._storage.data
+        _begin_float_errors(&saved)
+        for i in range(rows):
+            for j in range(columns):
+                target[i * columns + j] = a_data[i * a._steps[0]] * b_data[j * b._steps[0]]
+        _finish_float_errors(&saved, 2, False, False)
+        return result
+    a = a.ravel()
+    b = b.ravel()
+    return multiply(a.reshape((a.size, 1)), b.reshape((1, b.size)))
+
+
+def inner(left, right):
+    """Compute inner products along the last axes."""
+    cdef nvarray a = _as_array(left), b = _as_array(right), result
+    cdef tuple dimensions
+    cdef Py_ssize_t n, rows, columns, i, j, k, ao, bo
+    cdef int kind
+    cdef double total
+    cdef double *left_data
+    cdef double *right_data
+    cdef uint64_t integer_total
+    if _is_scalar_input(left) or _is_scalar_input(right):
+        return multiply(left, right)
+    n = a._dims[a._ndim - 1]
+    if n != b._dims[b._ndim - 1]:
+        raise ValueError("inner dimensions must match")
+    if (a._ndim == 1 and b._ndim == 1 and a._storage.kind == FLOAT
+            and b._storage.kind == FLOAT):
+        left_data = <double *>a._storage.data + a._offset
+        right_data = <double *>b._storage.data + b._offset
+        if n >= 32 and a._steps[0] == 1 and b._steps[0] == 1:
+            return _contiguous_float_dot(left_data, right_data, n)
+        total = 0
+        for k in range(n):
+            total += left_data[k * a._steps[0]] * right_data[k * b._steps[0]]
+        return total
+    dimensions = a._shape[:a._ndim - 1] + b._shape[:b._ndim - 1]
+    if len(dimensions) > 4:
+        raise ValueError("arrays support at most four dimensions")
+    kind = (FLOAT if a._storage.kind == FLOAT or b._storage.kind == FLOAT else
+            BOOL if a._storage.kind == BOOL and b._storage.kind == BOOL else INT)
+    result = _new_array(dimensions if dimensions else (1,), kind, False)
+    rows = _shape_size(a._shape[:a._ndim - 1])
+    columns = _shape_size(b._shape[:b._ndim - 1])
+    for i in range(rows):
+        for j in range(columns):
+            total = 0
+            integer_total = 0
+            if n:
+                ao = a._linear_offset(i * n)
+                bo = b._linear_offset(j * n)
+                for k in range(n):
+                    if kind == FLOAT:
+                        total += _read_double(a._storage, ao + k * a._steps[a._ndim - 1]) * \
+                                 _read_double(b._storage, bo + k * b._steps[b._ndim - 1])
+                    elif kind == BOOL:
+                        integer_total |= <uint64_t>(_read_int(a._storage, ao + k * a._steps[a._ndim - 1]) and
+                                                    _read_int(b._storage, bo + k * b._steps[b._ndim - 1]))
+                    else:
+                        integer_total += (<uint64_t>_read_int(a._storage, ao + k * a._steps[a._ndim - 1]) *
+                                          <uint64_t>_read_int(b._storage, bo + k * b._steps[b._ndim - 1]))
+            if kind == FLOAT:
+                _write_double(result._storage, i * columns + j, total)
+            else:
+                _write_int(result._storage, i * columns + j, <int64_t>integer_total)
+    return _scalar_result(result, not dimensions)
+
+
+def vecdot(left, right, axis=-1):
+    """Compute broadcasted real-valued vector dot products along `axis`."""
+    cdef nvarray a = _as_array(left), b = _as_array(right)
+    cdef Py_ssize_t ax1, ax2
+    cdef object product
+    if _is_scalar_input(left) or _is_scalar_input(right):
+        raise ValueError("vecdot requires arrays of at least one dimension")
+    if (a._ndim == 1 and b._ndim == 1 and type(axis) is int
+            and axis in (-1, 0)):
+        if a._dims[0] != b._dims[0]:
+            raise ValueError("vector dimensions must match")
+        product = _binary(a, b, 2)
+        return _reduce(product, -1, False,
+                       4 if a._storage.kind == BOOL and b._storage.kind == BOOL else 0)
+    ax1 = _axes_tuple(operator.index(axis), a._ndim)[0]
+    ax2 = _axes_tuple(operator.index(axis), b._ndim)[0]
+    if a._dims[ax1] != b._dims[ax2]:
+        raise ValueError("vector dimensions must match")
+    a = moveaxis(a, ax1, -1)
+    b = moveaxis(b, ax2, -1)
+    product = multiply(a, b)
+    if a._storage.kind == BOOL and b._storage.kind == BOOL:
+        return any(product, axis=-1)
+    return sum(product, axis=-1)
+
+

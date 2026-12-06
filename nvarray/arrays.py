@@ -1,0 +1,19 @@
+"""The array type, its metadata, and supported dtype aliases.
+
+Arrays store native float64, int64, or Boolean values and have one to four
+dimensions. `float64`, `int64`, `intp`, and `bool` are Python type aliases,
+not NumPy dtype objects. `inf`, `nan`, `pi`, and `newaxis` are convenience
+constants.
+"""
+
+from ._core import (
+    bool, copy, float64, inf, int64, intp, iterable, nan, ndim, newaxis,
+    nvarray, pi, result_type, shape, size,
+)
+
+__all__ = [
+    "nvarray", "copy", "shape", "ndim", "size", "iterable", "result_type",
+    "float64", "int64", "intp", "bool", "inf", "nan", "newaxis", "pi",
+]
+
+__pdoc__ = {name: False for name in ("bool", "float64", "int64", "intp")}

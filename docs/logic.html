@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1">
+<meta name="generator" content="pdoc3 0.11.6">
+<title>nvarray.logic API documentation</title>
+<meta name="description" content="Elementwise comparisons, predicates, logical and bitwise operations …">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/10up-sanitize.css/13.0.0/sanitize.min.css" integrity="sha512-y1dtMcuvtTMJc1yPgEqF0ZjQbhnc/bFhyvIyVNb9Zk5mIGtqVaAB1Ttl28su8AvFMOY0EwRbAe+HCLqj6W7/KA==" crossorigin>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/10up-sanitize.css/13.0.0/typography.min.css" integrity="sha512-Y1DYSb995BAfxobCkKepB1BqJJTPrOp3zPL74AWFugHHmmdcvO+C48WLrUOlhGMc0QG7AE3f7gmvvcrmX2fDoA==" crossorigin>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/default.min.css" crossorigin>
+<style>:root{--highlight-color:#fe9}.flex{display:flex !important}body{line-height:1.5em}#content{padding:20px}#sidebar{padding:1.5em;overflow:hidden}#sidebar > *:last-child{margin-bottom:2cm}.http-server-breadcrumbs{font-size:130%;margin:0 0 15px 0}#footer{font-size:.75em;padding:5px 30px;border-top:1px solid #ddd;text-align:right}#footer p{margin:0 0 0 1em;display:inline-block}#footer p:last-child{margin-right:30px}h1,h2,h3,h4,h5{font-weight:300}h1{font-size:2.5em;line-height:1.1em}h2{font-size:1.75em;margin:2em 0 .50em 0}h3{font-size:1.4em;margin:1.6em 0 .7em 0}h4{margin:0;font-size:105%}h1:target,h2:target,h3:target,h4:target,h5:target,h6:target{background:var(--highlight-color);padding:.2em 0}a{color:#058;text-decoration:none;transition:color .2s ease-in-out}a:visited{color:#503}a:hover{color:#b62}.title code{font-weight:bold}h2[id^="header-"]{margin-top:2em}.ident{color:#900;font-weight:bold}pre code{font-size:.8em;line-height:1.4em;padding:1em;display:block}code{background:#f3f3f3;font-family:"DejaVu Sans Mono",monospace;padding:1px 4px;overflow-wrap:break-word}h1 code{background:transparent}pre{border-top:1px solid #ccc;border-bottom:1px solid #ccc;margin:1em 0}#http-server-module-list{display:flex;flex-flow:column}#http-server-module-list div{display:flex}#http-server-module-list dt{min-width:10%}#http-server-module-list p{margin-top:0}.toc ul,#index{list-style-type:none;margin:0;padding:0}#index code{background:transparent}#index h3{border-bottom:1px solid #ddd}#index ul{padding:0}#index h4{margin-top:.6em;font-weight:bold}@media (min-width:200ex){#index .two-column{column-count:2}}@media (min-width:300ex){#index .two-column{column-count:3}}dl{margin-bottom:2em}dl dl:last-child{margin-bottom:4em}dd{margin:0 0 1em 3em}#header-classes + dl > dd{margin-bottom:3em}dd dd{margin-left:2em}dd p{margin:10px 0}.name{background:#eee;font-size:.85em;padding:5px 10px;display:inline-block;min-width:40%}.name:hover{background:#e0e0e0}dt:target .name{background:var(--highlight-color)}.name > span:first-child{white-space:nowrap}.name.class > span:nth-child(2){margin-left:.4em}.inherited{color:#999;border-left:5px solid #eee;padding-left:1em}.inheritance em{font-style:normal;font-weight:bold}.desc h2{font-weight:400;font-size:1.25em}.desc h3{font-size:1em}.desc dt code{background:inherit}.source > summary,.git-link-div{color:#666;text-align:right;font-weight:400;font-size:.8em;text-transform:uppercase}.source summary > *{white-space:nowrap;cursor:pointer}.git-link{color:inherit;margin-left:1em}.source pre{max-height:500px;overflow:auto;margin:0}.source pre code{font-size:12px;overflow:visible;min-width:max-content}.hlist{list-style:none}.hlist li{display:inline}.hlist li:after{content:',\2002'}.hlist li:last-child:after{content:none}.hlist .hlist{display:inline;padding-left:1em}img{max-width:100%}td{padding:0 .5em}.admonition{padding:.1em 1em;margin:1em 0}.admonition-title{font-weight:bold}.admonition.note,.admonition.info,.admonition.important{background:#aef}.admonition.todo,.admonition.versionadded,.admonition.tip,.admonition.hint{background:#dfd}.admonition.warning,.admonition.versionchanged,.admonition.deprecated{background:#fd4}.admonition.error,.admonition.danger,.admonition.caution{background:lightpink}</style>
+<style media="screen and (min-width: 700px)">@media screen and (min-width:700px){#sidebar{width:30%;height:100vh;overflow:auto;position:sticky;top:0}#content{width:70%;max-width:100ch;padding:3em 4em;border-left:1px solid #ddd}pre code{font-size:1em}.name{font-size:1em}main{display:flex;flex-direction:row-reverse;justify-content:flex-end}.toc ul ul,#index ul ul{padding-left:1em}.toc > ul > li{margin-top:.5em}}</style>
+<style media="print">@media print{#sidebar h1{page-break-before:always}.source{display:none}}@media print{*{background:transparent !important;color:#000 !important;box-shadow:none !important;text-shadow:none !important}a[href]:after{content:" (" attr(href) ")";font-size:90%}a[href][title]:after{content:none}abbr[title]:after{content:" (" attr(title) ")"}.ir a:after,a[href^="javascript:"]:after,a[href^="#"]:after{content:""}pre,blockquote{border:1px solid #999;page-break-inside:avoid}thead{display:table-header-group}tr,img{page-break-inside:avoid}img{max-width:100% !important}@page{margin:0.5cm}p,h2,h3{orphans:3;widows:3}h1,h2,h3,h4,h5,h6{page-break-after:avoid}}</style>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js" integrity="sha512-D9gUyxqja7hBtkWpPWGt9wfbfaMGVt9gnyCvYa+jojwwPHLCzUm5i8rpk7vD7wNee9bA35eYIjobYPaQuKS1MQ==" crossorigin></script>
+<script>window.addEventListener('DOMContentLoaded', () => {
+hljs.configure({languages: ['bash', 'css', 'diff', 'graphql', 'ini', 'javascript', 'json', 'plaintext', 'python', 'python-repl', 'rust', 'shell', 'sql', 'typescript', 'xml', 'yaml']});
+hljs.highlightAll();
+/* Collapse source docstrings */
+setTimeout(() => {
+[...document.querySelectorAll('.hljs.language-python > .hljs-string')]
+.filter(el => el.innerHTML.length > 200 && ['"""', "'''"].includes(el.innerHTML.substring(0, 3)))
+.forEach(el => {
+let d = document.createElement('details');
+d.classList.add('hljs-string');
+d.innerHTML = '<summary>"""</summary>' + el.innerHTML.substring(3);
+el.replaceWith(d);
+});
+}, 100);
+})</script>
+<p>
+</p>
+<p style="margin-left: 20px;">
+<ul>
+<li><a href="https://github.com/briansturgill/Piecad">Github Project</a></li>
+<li><a href="qh.html">Quick Help</a></li>
+<li><a href="index.html">Documents Home</a></li>
+</ul
+</p>
+</head>
+<body>
+<main>
+<article id="content">
+<header>
+<h1 class="title">Module <code>nvarray.logic</code></h1>
+</header>
+<section id="section-intro">
+<p>Elementwise comparisons, predicates, logical and bitwise operations.</p>
+<p>Comparison, logical, and bitwise operations that accept <code>out</code> and <code>where</code> do
+not evaluate masked-off elements; without <code>out</code>, masked results are zero.</p>
+</section>
+<section>
+</section>
+<section>
+</section>
+<section>
+<h2 class="section-title" id="header-functions">Functions</h2>
+<dl>
+<dt id="nvarray.logic.allclose"><code class="name flex">
+<span>def <span class="ident">allclose</span></span>(<span>left, right, rtol=1e-05, atol=1e-08, equal_nan=False)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Test whether all elements are close using scalar tolerances.</p></div>
+</dd>
+<dt id="nvarray.logic.array_equal"><code class="name flex">
+<span>def <span class="ident">array_equal</span></span>(<span>left, right, equal_nan=False)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Test whether shapes and elements match, optionally considering NaNs equal.</p></div>
+</dd>
+<dt id="nvarray.logic.array_equiv"><code class="name flex">
+<span>def <span class="ident">array_equiv</span></span>(<span>left, right)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Test whether broadcastable arrays have equal elements.</p></div>
+</dd>
+<dt id="nvarray.logic.bitwise_and"><code class="name flex">
+<span>def <span class="ident">bitwise_and</span></span>(<span>left, right, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compute elementwise integer or Boolean bitwise AND.</p></div>
+</dd>
+<dt id="nvarray.logic.bitwise_invert"><code class="name flex">
+<span>def <span class="ident">bitwise_invert</span></span>(<span>value, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Invert integer bits or Boolean values elementwise.</p></div>
+</dd>
+<dt id="nvarray.logic.bitwise_not"><code class="name flex">
+<span>def <span class="ident">bitwise_not</span></span>(<span>value, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Invert integer bits or Boolean values elementwise.</p></div>
+</dd>
+<dt id="nvarray.logic.bitwise_or"><code class="name flex">
+<span>def <span class="ident">bitwise_or</span></span>(<span>left, right, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compute elementwise integer or Boolean bitwise OR.</p></div>
+</dd>
+<dt id="nvarray.logic.bitwise_xor"><code class="name flex">
+<span>def <span class="ident">bitwise_xor</span></span>(<span>left, right, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compute elementwise integer or Boolean bitwise XOR.</p></div>
+</dd>
+<dt id="nvarray.logic.equal"><code class="name flex">
+<span>def <span class="ident">equal</span></span>(<span>left, right, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compare elements for equality.</p></div>
+</dd>
+<dt id="nvarray.logic.greater"><code class="name flex">
+<span>def <span class="ident">greater</span></span>(<span>left, right, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compare elements with greater-than.</p></div>
+</dd>
+<dt id="nvarray.logic.greater_equal"><code class="name flex">
+<span>def <span class="ident">greater_equal</span></span>(<span>left, right, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compare elements with greater-than-or-equal.</p></div>
+</dd>
+<dt id="nvarray.logic.invert"><code class="name flex">
+<span>def <span class="ident">invert</span></span>(<span>value, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Invert integer bits or Boolean values elementwise.</p></div>
+</dd>
+<dt id="nvarray.logic.isclose"><code class="name flex">
+<span>def <span class="ident">isclose</span></span>(<span>left, right, rtol=1e-05, atol=1e-08, equal_nan=False)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compare elements within scalar relative and absolute tolerances.</p></div>
+</dd>
+<dt id="nvarray.logic.iscomplex"><code class="name flex">
+<span>def <span class="ident">iscomplex</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return false for real inputs; complex inputs are not supported.</p></div>
+</dd>
+<dt id="nvarray.logic.iscomplexobj"><code class="name flex">
+<span>def <span class="ident">iscomplexobj</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Test whether a value, sequence, or dtype is complex.</p></div>
+</dd>
+<dt id="nvarray.logic.isfinite"><code class="name flex">
+<span>def <span class="ident">isfinite</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Test elementwise for finite values.</p></div>
+</dd>
+<dt id="nvarray.logic.isinf"><code class="name flex">
+<span>def <span class="ident">isinf</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Test elementwise for positive or negative infinity.</p></div>
+</dd>
+<dt id="nvarray.logic.isnan"><code class="name flex">
+<span>def <span class="ident">isnan</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Test elementwise for NaN.</p></div>
+</dd>
+<dt id="nvarray.logic.isneginf"><code class="name flex">
+<span>def <span class="ident">isneginf</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Test elementwise for negative infinity.</p></div>
+</dd>
+<dt id="nvarray.logic.isposinf"><code class="name flex">
+<span>def <span class="ident">isposinf</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Test elementwise for positive infinity.</p></div>
+</dd>
+<dt id="nvarray.logic.isscalar"><code class="name flex">
+<span>def <span class="ident">isscalar</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return whether <code>value</code> is treated as a scalar.</p></div>
+</dd>
+<dt id="nvarray.logic.left_shift"><code class="name flex">
+<span>def <span class="ident">left_shift</span></span>(<span>left, right, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Shift integer or Boolean operands left, producing integers.</p></div>
+</dd>
+<dt id="nvarray.logic.less"><code class="name flex">
+<span>def <span class="ident">less</span></span>(<span>left, right, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compare elements with less-than.</p></div>
+</dd>
+<dt id="nvarray.logic.less_equal"><code class="name flex">
+<span>def <span class="ident">less_equal</span></span>(<span>left, right, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compare elements with less-than-or-equal.</p></div>
+</dd>
+<dt id="nvarray.logic.logical_and"><code class="name flex">
+<span>def <span class="ident">logical_and</span></span>(<span>left, right, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compute elementwise logical AND.</p></div>
+</dd>
+<dt id="nvarray.logic.logical_not"><code class="name flex">
+<span>def <span class="ident">logical_not</span></span>(<span>value, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compute elementwise logical NOT.</p></div>
+</dd>
+<dt id="nvarray.logic.logical_or"><code class="name flex">
+<span>def <span class="ident">logical_or</span></span>(<span>left, right, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compute elementwise logical OR.</p></div>
+</dd>
+<dt id="nvarray.logic.logical_xor"><code class="name flex">
+<span>def <span class="ident">logical_xor</span></span>(<span>left, right, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compute elementwise logical XOR.</p></div>
+</dd>
+<dt id="nvarray.logic.not_equal"><code class="name flex">
+<span>def <span class="ident">not_equal</span></span>(<span>left, right, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compare elements for inequality.</p></div>
+</dd>
+<dt id="nvarray.logic.right_shift"><code class="name flex">
+<span>def <span class="ident">right_shift</span></span>(<span>left, right, out=None, *, where=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Shift integer or Boolean operands right, producing integers.</p></div>
+</dd>
+<dt id="nvarray.logic.signbit"><code class="name flex">
+<span>def <span class="ident">signbit</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Test the sign bit of each element.</p></div>
+</dd>
+</dl>
+</section>
+<section>
+</section>
+</article>
+<nav id="sidebar">
+<div class="toc">
+<ul></ul>
+</div>
+<ul id="index">
+<li><h3>Super-module</h3>
+<ul>
+<li><code><a title="nvarray" href="index.html">nvarray</a></code></li>
+</ul>
+</li>
+<li><h3><a href="#header-functions">Functions</a></h3>
+<ul class="two-column">
+<li><code><a title="nvarray.logic.allclose" href="#nvarray.logic.allclose">allclose</a></code></li>
+<li><code><a title="nvarray.logic.array_equal" href="#nvarray.logic.array_equal">array_equal</a></code></li>
+<li><code><a title="nvarray.logic.array_equiv" href="#nvarray.logic.array_equiv">array_equiv</a></code></li>
+<li><code><a title="nvarray.logic.bitwise_and" href="#nvarray.logic.bitwise_and">bitwise_and</a></code></li>
+<li><code><a title="nvarray.logic.bitwise_invert" href="#nvarray.logic.bitwise_invert">bitwise_invert</a></code></li>
+<li><code><a title="nvarray.logic.bitwise_not" href="#nvarray.logic.bitwise_not">bitwise_not</a></code></li>
+<li><code><a title="nvarray.logic.bitwise_or" href="#nvarray.logic.bitwise_or">bitwise_or</a></code></li>
+<li><code><a title="nvarray.logic.bitwise_xor" href="#nvarray.logic.bitwise_xor">bitwise_xor</a></code></li>
+<li><code><a title="nvarray.logic.equal" href="#nvarray.logic.equal">equal</a></code></li>
+<li><code><a title="nvarray.logic.greater" href="#nvarray.logic.greater">greater</a></code></li>
+<li><code><a title="nvarray.logic.greater_equal" href="#nvarray.logic.greater_equal">greater_equal</a></code></li>
+<li><code><a title="nvarray.logic.invert" href="#nvarray.logic.invert">invert</a></code></li>
+<li><code><a title="nvarray.logic.isclose" href="#nvarray.logic.isclose">isclose</a></code></li>
+<li><code><a title="nvarray.logic.iscomplex" href="#nvarray.logic.iscomplex">iscomplex</a></code></li>
+<li><code><a title="nvarray.logic.iscomplexobj" href="#nvarray.logic.iscomplexobj">iscomplexobj</a></code></li>
+<li><code><a title="nvarray.logic.isfinite" href="#nvarray.logic.isfinite">isfinite</a></code></li>
+<li><code><a title="nvarray.logic.isinf" href="#nvarray.logic.isinf">isinf</a></code></li>
+<li><code><a title="nvarray.logic.isnan" href="#nvarray.logic.isnan">isnan</a></code></li>
+<li><code><a title="nvarray.logic.isneginf" href="#nvarray.logic.isneginf">isneginf</a></code></li>
+<li><code><a title="nvarray.logic.isposinf" href="#nvarray.logic.isposinf">isposinf</a></code></li>
+<li><code><a title="nvarray.logic.isscalar" href="#nvarray.logic.isscalar">isscalar</a></code></li>
+<li><code><a title="nvarray.logic.left_shift" href="#nvarray.logic.left_shift">left_shift</a></code></li>
+<li><code><a title="nvarray.logic.less" href="#nvarray.logic.less">less</a></code></li>
+<li><code><a title="nvarray.logic.less_equal" href="#nvarray.logic.less_equal">less_equal</a></code></li>
+<li><code><a title="nvarray.logic.logical_and" href="#nvarray.logic.logical_and">logical_and</a></code></li>
+<li><code><a title="nvarray.logic.logical_not" href="#nvarray.logic.logical_not">logical_not</a></code></li>
+<li><code><a title="nvarray.logic.logical_or" href="#nvarray.logic.logical_or">logical_or</a></code></li>
+<li><code><a title="nvarray.logic.logical_xor" href="#nvarray.logic.logical_xor">logical_xor</a></code></li>
+<li><code><a title="nvarray.logic.not_equal" href="#nvarray.logic.not_equal">not_equal</a></code></li>
+<li><code><a title="nvarray.logic.right_shift" href="#nvarray.logic.right_shift">right_shift</a></code></li>
+<li><code><a title="nvarray.logic.signbit" href="#nvarray.logic.signbit">signbit</a></code></li>
+</ul>
+</li>
+</ul>
+</nav>
+</main>
+<footer id="footer">
+<p>Generated by <a href="https://pdoc3.github.io/pdoc" title="pdoc: Python API documentation generator"><cite>pdoc</cite> 0.11.6</a>.</p>
+</footer>
+</body>
+</html>

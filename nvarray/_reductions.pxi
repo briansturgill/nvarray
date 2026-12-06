@@ -1,0 +1,835 @@
+cdef _extreme_type _contiguous_extreme(_extreme_type *data, Py_ssize_t n, int op) noexcept:
+    cdef Py_ssize_t i
+    cdef _extreme_type a, b, c, d, x
+    a = data[0]
+    if n < 4:
+        for i in range(1, n):
+            x = data[i]
+            if (op == 1 and x < a) or (op == 2 and x > a):
+                a = x
+        return a
+    b, c, d = data[1], data[2], data[3]
+    i = 4
+    if op == 1:
+        while i <= n - 4:
+            if data[i] < a: a = data[i]
+            if data[i + 1] < b: b = data[i + 1]
+            if data[i + 2] < c: c = data[i + 2]
+            if data[i + 3] < d: d = data[i + 3]
+            i += 4
+        if b < a: a = b
+        if c < a: a = c
+        if d < a: a = d
+        while i < n:
+            if data[i] < a: a = data[i]
+            i += 1
+    else:
+        while i <= n - 4:
+            if data[i] > a: a = data[i]
+            if data[i + 1] > b: b = data[i + 1]
+            if data[i + 2] > c: c = data[i + 2]
+            if data[i + 3] > d: d = data[i + 3]
+            i += 4
+        if b > a: a = b
+        if c > a: a = c
+        if d > a: a = d
+        while i < n:
+            if data[i] > a: a = data[i]
+            i += 1
+    if _extreme_type is double:
+        if a == 0:
+            for i in range(n):
+                if data[i] == 0:
+                    return data[i]
+    return a
+
+
+cdef bint _contains_float_nan(double *data, Py_ssize_t n) noexcept:
+    cdef Py_ssize_t i
+    cdef uint64_t bits, found = 0
+    for i in range(n):
+        memcpy(&bits, data + i, sizeof(bits))
+        found |= ((bits & <uint64_t>0x7fffffffffffffff) > <uint64_t>0x7ff0000000000000)
+    return found != 0
+
+
+cdef int64_t _contiguous_sum_integer(_bitwise_type *data, Py_ssize_t n) noexcept:
+    cdef Py_ssize_t i
+    cdef int64_t total = 0
+    for i in range(n):
+        total += _numeric_value(data[i])
+    return total
+
+
+cdef double _contiguous_sum_float(double *data, Py_ssize_t n) noexcept:
+    cdef Py_ssize_t i, middle
+    cdef double total = 0
+    cdef double a = 0, b = 0, c = 0, d = 0
+    cdef double e = 0, f = 0, g = 0, h = 0
+    if n < 32:
+        for i in range(n):
+            total += data[i]
+        return total
+    if n > 128:
+        middle = (n // 2) & ~7
+        return (_contiguous_sum_float(data, middle)
+                + _contiguous_sum_float(data + middle, n - middle))
+    i = 0
+    while i <= n - 8:
+        a += data[i]
+        b += data[i + 1]
+        c += data[i + 2]
+        d += data[i + 3]
+        e += data[i + 4]
+        f += data[i + 5]
+        g += data[i + 6]
+        h += data[i + 7]
+        i += 8
+    total = ((a + b) + (c + d)) + ((e + f) + (g + h))
+    while i < n:
+        total += data[i]
+        i += 1
+    return total
+
+
+cdef double _contiguous_squared_sum(double *data, Py_ssize_t n) noexcept:
+    cdef double squares[128]
+    cdef Py_ssize_t i, middle
+    if n > 128:
+        middle = (n // 2) & ~7
+        return (_contiguous_squared_sum(data, middle)
+                + _contiguous_squared_sum(data + middle, n - middle))
+    for i in range(n):
+        squares[i] = data[i] * data[i]
+    return _contiguous_sum_float(squares, n)
+
+
+cdef int64_t _strided_sum_integer(_bitwise_type *data, Py_ssize_t n,
+                                   Py_ssize_t step) noexcept:
+    cdef Py_ssize_t i
+    cdef int64_t total = 0
+    for i in range(n):
+        total += _numeric_value(data[i * step])
+    return total
+
+
+cdef double _strided_sum_float(double *data, Py_ssize_t n, Py_ssize_t step) noexcept:
+    cdef Py_ssize_t i
+    cdef double total = 0
+    for i in range(n):
+        total += data[i * step]
+    return total
+
+
+cdef bint _all_float(double *data, Py_ssize_t n, Py_ssize_t step) noexcept:
+    cdef Py_ssize_t i
+    for i in range(n):
+        if data[i * step] == 0:
+            return False
+    return True
+
+
+cdef bint _all_integer(_bitwise_type *data, Py_ssize_t n, Py_ssize_t step) noexcept:
+    cdef Py_ssize_t i
+    for i in range(n):
+        if data[i * step] == 0:
+            return False
+    return True
+
+
+cdef bint _all_slice(nvarray a, Py_ssize_t offset, Py_ssize_t n, Py_ssize_t step) noexcept:
+    if not n:
+        return True
+    if a._storage.kind == FLOAT:
+        return _all_float(<double *>a._storage.data + offset, n, step)
+    if a._storage.kind == INT:
+        return _all_integer(<int64_t *>a._storage.data + offset, n, step)
+    return _all_integer(<unsigned char *>a._storage.data + offset, n, step)
+
+
+cdef double _float_extreme_accumulate(double result, double *data, Py_ssize_t n,
+                                      Py_ssize_t step, int op) noexcept:
+    cdef Py_ssize_t i
+    cdef double x
+    for i in range(n):
+        x = data[i * step]
+        if c_isnan(x) or (not c_isnan(result) and
+                        ((op == 1 and x < result) or (op == 2 and x > result))):
+            result = x
+    return result
+
+
+cdef double _small_float_extreme(double *data, Py_ssize_t n, Py_ssize_t step,
+                                  int op) noexcept:
+    cdef double result
+    if (n >= 8 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+            and nvarray_strided_float_extreme(data, n, step, op, &result) == 1):
+        return result
+    if n == 1:
+        return data[0]
+    return _float_extreme_accumulate(data[0], data + step, n - 1, step, op)
+
+
+cdef _bitwise_type _small_integer_extreme(_bitwise_type *data, Py_ssize_t n,
+                                          Py_ssize_t step, int op) noexcept:
+    cdef Py_ssize_t i
+    cdef _bitwise_type x, result = data[0]
+    if _bitwise_type is int64_t:
+        if n >= 8:
+            return nvarray_strided_int_extreme(data, n, step, op)
+        for i in range(1, n):
+            x = data[i * step]
+            if (op == 1 and x < result) or (op == 2 and x > result):
+                result = x
+        return result
+    else:
+        if op == 1:
+            for i in range(n):
+                if data[i * step] == 0:
+                    return 0
+            return 1
+        for i in range(n):
+            if data[i * step] != 0:
+                return 1
+        return 0
+
+
+cdef void _copy_reduction_identity(nvarray source, nvarray output, Py_ssize_t size) noexcept:
+    cdef Py_ssize_t axis, inner, rows, row, i, step, offset, itemsize
+    cdef char *src
+    cdef char *dst = <char *>output._storage.data
+    if not size:
+        return
+    axis = source._ndim - 1
+    while axis > 0 and source._dims[axis] == 1:
+        axis -= 1
+    inner = source._dims[axis]
+    rows = size // inner
+    step = source._steps[axis]
+    itemsize = _itemsize(source._storage.kind)
+    for row in range(rows):
+        offset = source._linear_offset(row * inner)
+        src = <char *>source._storage.data + offset * itemsize
+        if step == 1:
+            memcpy(dst + row * inner * itemsize, src, inner * itemsize)
+        elif source._storage.kind == INT:
+            for i in range(inner):
+                (<int64_t *>dst)[row * inner + i] = (<int64_t *>src)[i * step]
+        elif source._storage.kind == BOOL:
+            for i in range(inner):
+                (<unsigned char *>dst)[row * inner + i] = (<unsigned char *>src)[i * step]
+        else:
+            for i in range(inner):
+                memcpy((<double *>dst) + row * inner + i, (<double *>src) + i * step, sizeof(double))
+
+
+cdef object _reduce(object value, object axis, bint keepdims, int op):
+    cdef nvarray a = _as_array(value)
+    cdef Py_ssize_t ndim = len(a._shape), ax, i, j, k, n, size, linear, coord, offset, step
+    cdef Py_ssize_t inner, rows, row, inner_axis
+    cdef list shape = []
+    cdef tuple output_shape
+    cdef nvarray result = None
+    cdef int kind, extreme_status
+    cdef bint scalar_output
+    cdef double acc, x
+    cdef double *float_data
+    cdef int64_t *int_data
+    cdef unsigned char *bool_data
+    cdef int64_t iacc, ix
+    cdef uint64_t product
+    if (op in (1, 2) and axis is None and not keepdims and ndim == 1
+            and a._dims[0] > 0 and (a._dims[0] <= 3 or a._steps[0] != 1)):
+        n = a._dims[0]
+        step = a._steps[0]
+        if a._storage.kind == FLOAT:
+            return _small_float_extreme(<double *>a._storage.data + a._offset, n, step, op)
+        if a._storage.kind == INT:
+            return int(_small_integer_extreme(<int64_t *>a._storage.data + a._offset, n, step, op))
+        return bool(_small_integer_extreme(<unsigned char *>a._storage.data + a._offset, n, step, op))
+    if op == 3 and axis is None and not keepdims and (ndim == 1 or _is_contiguous(a)):
+        n = a._dims[0] if ndim == 1 else _shape_size(a._shape)
+        step = a._steps[0] if ndim == 1 else 1
+        return bool(_all_slice(a, a._offset, n, step))
+    if op == 0 and axis is None and not keepdims and (ndim == 1 or _is_contiguous(a)):
+        n = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+        step = a._steps[0] if ndim == 1 else 1
+        if a._storage.kind == FLOAT:
+            if n:
+                float_data = <double *>a._storage.data + a._offset
+                if step == 1:
+                    return _contiguous_sum_float(float_data, n)
+                return _strided_sum_float(float_data, n, step)
+            return 0.0
+        if n:
+            if a._storage.kind == INT:
+                if step == 1:
+                    return int(_contiguous_sum_integer(<int64_t *>a._storage.data + a._offset, n))
+                return int(_strided_sum_integer(<int64_t *>a._storage.data + a._offset, n, step))
+            if step == 1:
+                return int(_contiguous_sum_integer(<unsigned char *>a._storage.data + a._offset, n))
+            return int(_strided_sum_integer(<unsigned char *>a._storage.data + a._offset, n, step))
+        return 0
+    if op == 5 and axis is None and not keepdims and (ndim == 1 or _is_contiguous(a)):
+        n = a._dims[0] if ndim == 1 else _shape_size(a._shape)
+        step = a._steps[0] if ndim == 1 else 1
+        if a._storage.kind == FLOAT:
+            float_data = <double *>a._storage.data + a._offset
+            acc = 1.0
+            for i in range(n):
+                acc *= float_data[i * step]
+            return acc
+        product = 1
+        if a._storage.kind == INT:
+            int_data = <int64_t *>a._storage.data + a._offset
+            for i in range(n):
+                product *= <uint64_t>int_data[i * step]
+        else:
+            bool_data = <unsigned char *>a._storage.data + a._offset
+            for i in range(n):
+                product *= bool_data[i * step] != 0
+        return int(<int64_t>product)
+    if axis is None:
+        ax = -1
+        n = a.size
+        if keepdims:
+            shape = [1] * ndim
+    else:
+        ax = operator.index(axis)
+        if ax < 0:
+            ax += ndim
+        if ax < 0 or ax >= ndim:
+            raise ValueError("axis out of bounds")
+        n = a._shape[ax]
+        for i in range(ndim):
+            if i != ax:
+                shape.append(a._shape[i])
+            elif keepdims:
+                shape.append(1)
+    if op in (1, 2) and n == 0:
+        raise ValueError("zero-size array has no identity for min/max")
+    output_shape = tuple(shape)
+    kind = BOOL if op in (3, 4) else (INT if op in (0, 5) and a._storage.kind == BOOL else a._storage.kind)
+    scalar_output = not output_shape
+    if not scalar_output:
+        result = _new_array(output_shape, kind)
+    size = 1 if scalar_output else _shape_size(output_shape)
+    if op == 4:
+        for i in range(size):
+            offset = a._offset
+            if ax >= 0:
+                linear = i
+                for j in range(ndim - 1, -1, -1):
+                    if j == ax:
+                        continue
+                    coord = linear % a._dims[j]
+                    linear //= a._dims[j]
+                    offset += coord * a._steps[j]
+            iacc = 0
+            for k in range(n):
+                j = a._linear_offset(k) if ax < 0 else offset + k * a._steps[ax]
+                if _read_double(a._storage, j) != 0:
+                    iacc = 1
+                    break
+            if scalar_output:
+                return bool(iacc)
+            _write_int(result._storage, i, iacc)
+        return result
+    if op == 5:
+        for i in range(size):
+            offset = a._offset
+            if ax >= 0:
+                linear = i
+                for j in range(ndim - 1, -1, -1):
+                    if j == ax:
+                        continue
+                    coord = linear % a._dims[j]
+                    linear //= a._dims[j]
+                    offset += coord * a._steps[j]
+            acc = 1.0
+            product = 1
+            for k in range(n):
+                j = a._linear_offset(k) if ax < 0 else offset + k * a._steps[ax]
+                if kind == FLOAT:
+                    acc *= _read_double(a._storage, j)
+                else:
+                    product *= <uint64_t>_read_int(a._storage, j)
+            if scalar_output:
+                return acc if kind == FLOAT else int(<int64_t>product)
+            if kind == FLOAT:
+                _write_double(result._storage, i, acc)
+            else:
+                _write_int(result._storage, i, <int64_t>product)
+        return result
+    if op in (1, 2) and ax >= 0 and n == 1 and not scalar_output:
+        _copy_reduction_identity(a, result, size)
+        return result
+    if op == 3 and _is_contiguous(a) and (ax < 0 or ndim == 1):
+        iacc = _all_slice(a, a._offset, n, 1)
+        if scalar_output:
+            return bool(iacc)
+        _write_int(result._storage, 0, iacc)
+        return result
+    if op == 0 and _is_contiguous(a) and (ax < 0 or ndim == 1):
+        if kind == FLOAT:
+            acc = 0
+            if n:
+                float_data = <double *>a._storage.data + a._offset
+                acc = _contiguous_sum_float(float_data, n)
+            if scalar_output:
+                return acc
+            _write_double(result._storage, 0, acc)
+        else:
+            iacc = 0
+            if n:
+                if a._storage.kind == INT:
+                    iacc = _contiguous_sum_integer(<int64_t *>a._storage.data + a._offset, n)
+                else:
+                    iacc = _contiguous_sum_integer(<unsigned char *>a._storage.data + a._offset, n)
+            if scalar_output:
+                return int(iacc)
+            _write_int(result._storage, 0, iacc)
+        return result
+    if (op in (1, 2) and n and _is_contiguous(a)
+            and (ax < 0 or ndim == 1)):
+        if kind == FLOAT:
+            if NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
+                extreme_status = nvarray_extreme_neon(<double *>a._storage.data + a._offset, n, op, &acc)
+                if extreme_status == 0 and not _contains_float_nan(<double *>a._storage.data + a._offset, n):
+                    acc = _contiguous_extreme(<double *>a._storage.data + a._offset, n, op)
+                    extreme_status = 1
+                if extreme_status == 1:
+                    if scalar_output:
+                        return acc
+                    _write_double(result._storage, 0, acc)
+                    return result
+        else:
+            if kind == INT:
+                iacc = _small_integer_extreme(<int64_t *>a._storage.data + a._offset, n, 1, op)
+            else:
+                iacc = _small_integer_extreme(<unsigned char *>a._storage.data + a._offset, n, 1, op)
+            if scalar_output:
+                return bool(iacc) if kind == BOOL else int(iacc)
+            _write_int(result._storage, 0, iacc)
+            return result
+    if op in (0, 3) and ax < 0 and ndim > 1:
+        acc = 0
+        iacc = 1 if op == 3 else 0
+        if n:
+            inner_axis = ndim - 1
+            while inner_axis > 0 and a._dims[inner_axis] == 1:
+                inner_axis -= 1
+            inner = a._dims[inner_axis]
+            rows = n // inner
+            step = a._steps[inner_axis]
+            for row in range(rows):
+                offset = a._linear_offset(row * inner)
+                if op == 3:
+                    if not _all_slice(a, offset, inner, step):
+                        iacc = 0
+                        break
+                elif kind == FLOAT:
+                    float_data = <double *>a._storage.data + offset
+                    for k in range(inner):
+                        acc += float_data[k * step]
+                elif a._storage.kind == INT:
+                    for k in range(inner):
+                        iacc += (<int64_t *>a._storage.data)[offset + k * step]
+                else:
+                    for k in range(inner):
+                        iacc += ((<unsigned char *>a._storage.data)[offset + k * step] != 0)
+        if scalar_output:
+            if op == 3:
+                return bool(iacc)
+            return acc if kind == FLOAT else int(iacc)
+        if kind == FLOAT:
+            _write_double(result._storage, 0, acc)
+        else:
+            _write_int(result._storage, 0, iacc)
+        return result
+    if op in (1, 2) and ax < 0 and ndim > 1 and kind != FLOAT:
+        inner_axis = ndim - 1
+        while inner_axis > 0 and a._dims[inner_axis] == 1:
+            inner_axis -= 1
+        inner = a._dims[inner_axis]
+        rows = n // inner
+        step = a._steps[inner_axis]
+        iacc = _read_int(a._storage, a._offset)
+        for row in range(rows):
+            offset = a._linear_offset(row * inner)
+            if kind == INT:
+                ix = _small_integer_extreme(<int64_t *>a._storage.data + offset, inner, step, op)
+            else:
+                ix = _small_integer_extreme(<unsigned char *>a._storage.data + offset, inner, step, op)
+            if (op == 1 and ix < iacc) or (op == 2 and ix > iacc):
+                iacc = ix
+            if kind == BOOL and ((op == 1 and iacc == 0) or (op == 2 and iacc != 0)):
+                break
+        if scalar_output:
+            return bool(iacc) if kind == BOOL else int(iacc)
+        _write_int(result._storage, 0, iacc)
+        return result
+    if op in (1, 2) and ax < 0 and ndim > 1 and kind == FLOAT:
+        inner_axis = ndim - 1
+        while inner_axis > 0 and a._dims[inner_axis] == 1:
+            inner_axis -= 1
+        inner = a._dims[inner_axis]
+        rows = n // inner
+        step = a._steps[inner_axis]
+        acc = (<double *>a._storage.data)[a._offset]
+        for row in range(rows):
+            offset = a._linear_offset(row * inner)
+            float_data = <double *>a._storage.data + offset
+            if row == 0:
+                if inner > 1:
+                    acc = _float_extreme_accumulate(acc, float_data + step, inner - 1, step, op)
+            else:
+                acc = _float_extreme_accumulate(acc, float_data, inner, step, op)
+        if scalar_output:
+            return acc
+        _write_double(result._storage, 0, acc)
+        return result
+    for i in range(size):
+        offset = a._offset
+        if ax >= 0:
+            linear = i
+            for j in range(ndim - 1, -1, -1):
+                if j == ax:
+                    continue
+                coord = linear % a._dims[j]
+                linear //= a._dims[j]
+                offset += coord * a._steps[j]
+        acc = 1 if op == 3 else 0
+        iacc = 1 if op == 3 else 0
+        if op == 0 and (ax >= 0 or ndim == 1):
+            step = a._steps[ax] if ax >= 0 else a._steps[0]
+            if n:
+                if kind == FLOAT:
+                    float_data = <double *>a._storage.data + offset
+                    if step == 1:
+                        acc = _contiguous_sum_float(float_data, n)
+                    else:
+                        acc = _strided_sum_float(float_data, n, step)
+                elif a._storage.kind == INT:
+                    if step == 1:
+                        iacc = _contiguous_sum_integer(<int64_t *>a._storage.data + offset, n)
+                    else:
+                        iacc = _strided_sum_integer(<int64_t *>a._storage.data + offset, n, step)
+                else:
+                    if step == 1:
+                        iacc = _contiguous_sum_integer(<unsigned char *>a._storage.data + offset, n)
+                    else:
+                        iacc = _strided_sum_integer(<unsigned char *>a._storage.data + offset, n, step)
+        elif op == 3 and (ax >= 0 or ndim == 1):
+            step = a._steps[ax] if ax >= 0 else a._steps[0]
+            iacc = _all_slice(a, offset, n, step)
+        elif op in (1, 2) and (ax >= 0 or ndim == 1):
+            step = a._steps[ax] if ax >= 0 else a._steps[0]
+            if kind == FLOAT:
+                acc = _small_float_extreme(<double *>a._storage.data + offset, n, step, op)
+            elif kind == INT:
+                iacc = _small_integer_extreme(<int64_t *>a._storage.data + offset, n, step, op)
+            else:
+                iacc = _small_integer_extreme(<unsigned char *>a._storage.data + offset, n, step, op)
+        else:
+            for k in range(n):
+                j = a._linear_offset(k) if ax < 0 else offset + k * a._steps[ax]
+                if a._storage.kind == FLOAT:
+                    x = _read_double(a._storage, j)
+                    if op == 0: acc += x
+                    elif op == 3: iacc = iacc and x != 0
+                    elif k == 0 or c_isnan(x) or (not c_isnan(acc) and ((op == 1 and x < acc) or (op == 2 and x > acc))): acc = x
+                else:
+                    ix = _read_int(a._storage, j)
+                    if op == 0: iacc += ix
+                    elif op == 3: iacc = iacc and ix != 0
+                    elif k == 0 or (op == 1 and ix < iacc) or (op == 2 and ix > iacc): iacc = ix
+        if scalar_output:
+            if kind == FLOAT:
+                return acc
+            return bool(iacc) if kind == BOOL else int(iacc)
+        if kind == FLOAT:
+            _write_double(result._storage, i, acc)
+        else:
+            _write_int(result._storage, i, iacc)
+    return result
+
+
+def sum(value, axis=None, keepdims=False):
+    """Sum over one axis or the entire array."""
+    return _reduce(value, axis, keepdims, 0)
+
+
+def amin(value, axis=None, keepdims=False):
+    """Find the minimum over one axis or the entire array."""
+    return _reduce(value, axis, keepdims, 1)
+
+
+def amax(value, axis=None, keepdims=False):
+    """Find the maximum over one axis or the entire array."""
+    return _reduce(value, axis, keepdims, 2)
+
+
+def all(value, axis=None, keepdims=False):
+    """Test whether all elements are true over one axis or the entire array."""
+    return _reduce(value, axis, keepdims, 3)
+
+
+def any(value, axis=None, keepdims=False):
+    """Test whether any element is true over one axis or the entire array."""
+    return _reduce(value, axis, keepdims, 4)
+
+
+def prod(value, axis=None, keepdims=False):
+    """Multiply elements over one axis or the entire array."""
+    return _reduce(value, axis, keepdims, 5)
+
+
+cdef object _arg_extreme(object value, object axis, bint keepdims, bint find_max):
+    cdef nvarray a = _as_array(value)
+    cdef nvarray result
+    cdef Py_ssize_t ax = -1, n, length, i, j, k, offset, linear, coord, best
+    cdef double x, current
+    cdef int64_t ix, icurrent
+    cdef double *source
+    cdef list dimensions
+    cdef bint scalar_output
+    if axis is None:
+        n = _shape_size(a._shape)
+        dimensions = [1] * a._ndim if keepdims else []
+    else:
+        ax = _axes_tuple(operator.index(axis), a._ndim)[0]
+        n = a._dims[ax]
+        dimensions = list(a._shape)
+        if keepdims:
+            dimensions[ax] = 1
+        else:
+            dimensions.pop(ax)
+    if n == 0:
+        raise ValueError("attempt to get an index of an empty sequence")
+    scalar_output = not dimensions
+    if (ax < 0 and scalar_output and a._storage.kind == FLOAT
+            and _is_contiguous(a)):
+        source = <double *>a._storage.data + a._offset
+        if (n >= 32 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+                and nvarray_arg_extreme_neon(source, n, find_max, &best)):
+            return int(best)
+        current = source[0]
+        best = 0
+        for k in range(1, n):
+            x = source[k]
+            if not c_isnan(current) and (c_isnan(x) or (x > current if find_max else x < current)):
+                current, best = x, k
+        return int(best)
+    result = _new_array(tuple(dimensions) if dimensions else (1,), INT, False)
+    length = _shape_size(result._shape)
+    for i in range(length):
+        offset = a._offset
+        if ax >= 0:
+            linear = i
+            for j in range(a._ndim - 1, -1, -1):
+                if j == ax:
+                    continue
+                coord = linear % a._dims[j]
+                linear //= a._dims[j]
+                offset += coord * a._steps[j]
+        best = 0
+        if a._storage.kind == FLOAT:
+            current = _read_double(a._storage, offset)
+            for k in range(1, n):
+                x = _read_double(a._storage, a._linear_offset(k) if ax < 0 else offset + k * a._steps[ax])
+                if not c_isnan(current) and (c_isnan(x) or (x > current if find_max else x < current)):
+                    current, best = x, k
+        else:
+            icurrent = _read_int(a._storage, offset)
+            for k in range(1, n):
+                ix = _read_int(a._storage, a._linear_offset(k) if ax < 0 else offset + k * a._steps[ax])
+                if ix > icurrent if find_max else ix < icurrent:
+                    icurrent, best = ix, k
+        if scalar_output:
+            return int(best)
+        _write_int(result._storage, i, best)
+    return result
+
+
+def argmin(value, axis=None, keepdims=False):
+    """Return indices of minima over one axis or the flattened array."""
+    return _arg_extreme(value, axis, keepdims, False)
+
+
+def argmax(value, axis=None, keepdims=False):
+    """Return indices of maxima over one axis or the flattened array."""
+    return _arg_extreme(value, axis, keepdims, True)
+
+
+def ptp(value, axis=None, keepdims=False):
+    """Return the maximum minus the minimum over an axis or the whole array."""
+    cdef nvarray a
+    cdef double high, low, difference
+    cdef fexcept_t saved
+    if axis is None and not keepdims and isinstance(value, nvarray):
+        a = value
+        if a._storage.kind == FLOAT:
+            high = _reduce(a, None, False, 2)
+            low = _reduce(a, None, False, 1)
+            _begin_float_errors(&saved)
+            difference = high - low
+            _finish_float_errors(&saved, 1, False, False)
+            return difference
+    return subtract(_reduce(value, axis, keepdims, 2),
+                    _reduce(value, axis, keepdims, 1))
+
+
+def nansum(value, axis=None, keepdims=False):
+    """Sum over one axis or the whole array, treating NaNs as zero."""
+    cdef nvarray a = _as_array(value)
+    cdef nvarray cleaned
+    cdef Py_ssize_t i, length
+    cdef double x
+    if a._storage.kind != FLOAT:
+        return _reduce(a, axis, keepdims, 0)
+    if (axis is None and not keepdims and _is_contiguous(a)
+            and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
+        length = _shape_size(a._shape)
+        if not length:
+            return 0.0
+        if not _contains_nan(<double *>a._storage.data + a._offset, length):
+            return _contiguous_sum_float(<double *>a._storage.data + a._offset, length)
+    cleaned = _new_array(a._shape, FLOAT, False)
+    length = _shape_size(a._shape)
+    for i in range(length):
+        x = _read_double(a._storage, a._linear_offset(i))
+        _write_double(cleaned._storage, i, 0.0 if c_isnan(x) else x)
+    return _reduce(cleaned, axis, keepdims, 0)
+
+
+cdef object _nan_extreme(object value, object axis, bint keepdims, bint find_max):
+    cdef nvarray a = _as_array(value), cleaned
+    cdef Py_ssize_t i, length
+    cdef double x
+    cdef double best
+    cdef double *source
+    cdef bint found = False
+    cdef object missing, result
+    if a._storage.kind != FLOAT:
+        return _reduce(a, axis, keepdims, 2 if find_max else 1)
+    if axis is None and not keepdims and _is_contiguous(a):
+        length = _shape_size(a._shape)
+        if length == 0:
+            return _reduce(a, axis, keepdims, 2 if find_max else 1)
+        source = <double *>a._storage.data + a._offset
+        best = 0
+        for i in range(length):
+            x = source[i]
+            if not c_isnan(x):
+                if not found or (x > best if find_max else x < best):
+                    best = x
+                    found = True
+        if not found:
+            warnings.warn("All-NaN slice encountered", RuntimeWarning, stacklevel=2)
+            return float("nan")
+        return best
+    cleaned = _new_array(a._shape, FLOAT, False)
+    length = _shape_size(a._shape)
+    for i in range(length):
+        x = _read_double(a._storage, a._linear_offset(i))
+        _write_double(cleaned._storage, i, (-INFINITY if find_max else INFINITY) if c_isnan(x) else x)
+    result = _reduce(cleaned, axis, keepdims, 2 if find_max else 1)
+    missing = all(isnan(a), axis=axis, keepdims=keepdims)
+    if any(missing):
+        warnings.warn("All-NaN slice encountered", RuntimeWarning, stacklevel=2)
+        return where(missing, NAN, result)
+    return result
+
+
+def nanmin(value, axis=None, keepdims=False):
+    """Return minima ignoring NaNs; all-NaN slices warn and return NaN."""
+    return _nan_extreme(value, axis, keepdims, False)
+
+
+def nanmax(value, axis=None, keepdims=False):
+    """Return maxima ignoring NaNs; all-NaN slices warn and return NaN."""
+    return _nan_extreme(value, axis, keepdims, True)
+
+
+def mean(value, axis=None, keepdims=False):
+    """Return arithmetic means; integer and Boolean inputs use float64."""
+    cdef nvarray a = _as_array(value)
+    cdef Py_ssize_t ax, count, i
+    cdef object result
+    if axis is None:
+        count = _shape_size(a._shape)
+    else:
+        ax = operator.index(axis)
+        if ax < 0:
+            ax += a._ndim
+        if ax < 0 or ax >= a._ndim:
+            raise ValueError("axis out of bounds")
+        count = a._dims[ax]
+    if a._storage.kind != FLOAT:
+        a = a.astype(float)
+    result = _reduce(a, axis, keepdims, 0)
+    if count:
+        return result / count
+    warnings.warn("Mean of empty slice.", RuntimeWarning, stacklevel=2)
+    if isinstance(result, nvarray):
+        for i in range((<nvarray>result).size):
+            (<nvarray>result)._set(i, NAN)
+        return result
+    return float("nan")
+
+
+def var(value, axis=None, ddof=0, keepdims=False):
+    """Return variance over one axis or the entire array, with `ddof`."""
+    cdef nvarray a = _as_array(value)
+    cdef Py_ssize_t count, ax
+    cdef double denominator, delta = ddof
+    cdef object center, differences, total
+    if axis is None:
+        count = _shape_size(a._shape)
+    else:
+        ax = _axes_tuple(operator.index(axis), a._ndim)[0]
+        count = a._dims[ax]
+    if a._storage.kind != FLOAT:
+        a = a.astype(float)
+    if delta >= count:
+        warnings.warn("Degrees of freedom <= 0 for slice", RuntimeWarning, stacklevel=2)
+    center = mean(a, axis=axis, keepdims=True)
+    differences = subtract(a, center)
+    total = sum(multiply(differences, differences), axis=axis, keepdims=keepdims)
+    denominator = count - delta
+    if denominator < 0:
+        denominator = 0
+    return divide(total, denominator)
+
+
+@cython.cdivision(True)
+def std(value, axis=None, ddof=0, keepdims=False):
+    """Return standard deviation over one axis or the entire array, with `ddof`."""
+    cdef nvarray a, differences
+    cdef Py_ssize_t n, i
+    cdef double *source
+    cdef double *work
+    cdef double center, total
+    if (type(value) is nvarray and axis is None and type(ddof) is int and ddof == 0
+            and keepdims is False and NVARRAY_IEEE_BINARY64
+            and sizeof(double) == sizeof(uint64_t)):
+        a = value
+        if a._ndim == 1 and a._steps[0] == 1 and a._storage.kind == FLOAT:
+            n = a._dims[0]
+            source = <double *>a._storage.data + a._offset
+            if n and not _contains_nan(source, n):
+                for i in range(n):
+                    if c_fabs(source[i]) > 1e100:
+                        break
+                else:
+                    center = _contiguous_sum_float(source, n) / n
+                    differences = _new_array((n,), FLOAT, False)
+                    work = <double *>differences._storage.data
+                    for i in range(n):
+                        work[i] = source[i] - center
+                    total = _contiguous_squared_sum(work, n)
+                    return c_sqrt(total / n)
+    return sqrt(var(value, axis=axis, ddof=ddof, keepdims=keepdims))
+
+

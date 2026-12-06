@@ -1,0 +1,4 @@
+include DEVELOPMENT_ISSUES.md
+include NUMPY_DIFFERENCES.md
+include benchmark.py
+recursive-include tests *.py

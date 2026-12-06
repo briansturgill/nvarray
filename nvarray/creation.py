@@ -1,0 +1,22 @@
+"""Array creation, conversion, and zero-copy buffer interoperability.
+
+The like-constructors do not implement NumPy's order, subclass, or shape
+options.
+
+`asarray` can share compatible typed buffers, preserving their shape,
+strides, and read-only status. `frombuffer` instead interprets a contiguous
+buffer as a one-dimensional sequence of bytes in the requested dtype.
+"""
+
+from ._core import (
+    arange, array, asarray, ascontiguousarray, empty, empty_like, eye,
+    frombuffer, fromiter, full, full_like, identity, linspace,
+    ones, ones_like, zeros, zeros_like,
+)
+
+__all__ = [
+    "array", "asarray", "ascontiguousarray", "frombuffer",
+    "fromiter", "zeros", "zeros_like", "ones", "ones_like", "empty",
+    "empty_like", "full", "full_like", "eye", "identity", "arange",
+    "linspace",
+]

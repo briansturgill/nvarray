@@ -4,13 +4,27 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nvarray"
-version = "0.1.0"
-description = "Small native numeric arrays for SDF experiments"
+dynamic = ["version"]
+description = "Native NumPy-style arrays for small vectors and batch operations"
+readme = "README.md"
 requires-python = ">=3.12"
 
 [project.optional-dependencies]
 test = ["pytest", "pytest-benchmark", "numpy", "manifold3d"]
+docs = ["pdoc3"]
+packaging = ["build", "twine", "cibuildwheel"]
+
+[tool.setuptools.dynamic]
+version = {attr = "nvarray.__version__"}
+
+[tool.cibuildwheel]
+build = ["cp312-*", "cp313-*", "cp314-*", "cp315-*"]
+skip = ["*musllinux*"]
+archs = ["native"]
+test-extras = ["test"]
+test-command = "python -m pytest --benchmark-disable --import-mode=importlib -o pythonpath= {project}/tests/test_array.py"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+addopts = "--benchmark-disable"

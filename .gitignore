@@ -4,9 +4,13 @@
 /lib64
 /pyvenv.cfg
 /build/
+/dist/
+/wheelhouse/
 /*.egg-info/
 /*.so
+/nvarray/*.so
 /*.c
 __pycache__/
 .pytest_cache/
 *.cpp
+/docs/nvarray/

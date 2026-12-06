@@ -9,6 +9,7 @@ import pytest
 from manifold3d import Manifold
 
 import nvarray as qa
+from nvarray._core import _typed_buffer_view
 
 
 @pytest.mark.parametrize(
@@ -97,7 +98,7 @@ def test_copy_contiguous_and_strided_four_dimensional_views(dtype):
 def test_copy_readonly_buffer_preserves_bits_and_is_independent():
     bits = np.array([0x8000000000000000, 0x7FF8000000001234, 0x7FF0000000001234],
                     dtype=np.uint64)
-    view = qa.from_buffer(bits.view(np.float64))[::-1]
+    view = _typed_buffer_view(bits.view(np.float64))[::-1]
     copy = view.copy()
     assert not copy.readonly
     assert copy.tobytes() == bits[::-1].tobytes()
@@ -116,7 +117,7 @@ def test_ravel_preserves_canonical_view_and_noncanonical_copy_semantics():
     assert source[:0].ravel().shape == (0,)
 
     original = np.arange(6.0).reshape(2, 1, 3)
-    readonly = qa.from_buffer(original)
+    readonly = _typed_buffer_view(original)
     canonical = readonly.ravel()
     singleton_reversed = readonly[:, ::-1, :].ravel()
     assert canonical.readonly
@@ -165,7 +166,7 @@ def test_tobytes_readonly_buffer_preserves_bits_and_returns_copy():
     bits = np.array([0x8000000000000000, 0x7FF8000000001234, 0x3FF0000000000000],
                     dtype=np.uint64)
     source = bits.view(np.float64)
-    view = qa.from_buffer(source)
+    view = _typed_buffer_view(source)
     for selection in (slice(None), slice(1, None), slice(None, None, -1), slice(0, 0)):
         assert view[selection].tobytes() == source[selection].tobytes()
     result = view.tobytes()
@@ -190,7 +191,7 @@ def test_tobytes_strided_four_dimensional_views(dtype):
 def test_tobytes_broadcast_readonly_buffer_preserves_bits_and_snapshot():
     bits = np.array([0x8000000000000000, 0x7FF8000000001234], dtype=np.uint64)
     source = np.broadcast_to(bits.view(np.float64), (3, 2))
-    actual = qa.from_buffer(source)
+    actual = _typed_buffer_view(source)
     result = actual[::-1, ::-1].tobytes()
     assert result == source[::-1, ::-1].tobytes()
     bits[:] = 0
@@ -229,7 +230,7 @@ def test_small_storage_overlapping_assignment(dtype, size):
 def test_small_external_buffer_and_copy_have_independent_lifetimes(size):
     source = np.arange(size, dtype=np.float64)
     reference = weakref.ref(source)
-    imported = qa.from_buffer(source)
+    imported = _typed_buffer_view(source)
     view = imported[::-1]
     copy = imported.copy()
     del source, imported
@@ -247,7 +248,7 @@ def test_reused_storage_releases_exporters_and_resets_owned_state():
     for _ in range(24):
         source = np.array([1.0, 2.0, 3.0])
         reference = weakref.ref(source)
-        imported = qa.from_buffer(source)
+        imported = _typed_buffer_view(source)
         view = imported[::-1]
         del source, imported
         assert reference() is not None
@@ -278,9 +279,9 @@ def test_nvarray_subclass_cycle_can_be_collected():
     assert qa.zeros(3).tolist() == [0.0, 0.0, 0.0]
 
 
-def test_from_buffer_views_properties_and_copies_positions():
+def test_typed_buffer_view_views_properties_and_copies_positions():
     source = np.arange(20, dtype=np.float64).reshape(4, 5)
-    properties = qa.from_buffer(source)
+    properties = _typed_buffer_view(source)
     positions = properties[:, :3]
     assert properties.readonly and positions.readonly
     assert positions.shape == (4, 3)
@@ -296,10 +297,10 @@ def test_from_buffer_views_properties_and_copies_positions():
     assert source[0, 0] == 0
 
 
-def test_from_buffer_manifold_mesh_positions():
+def test_typed_buffer_view_manifold_mesh_positions():
     mesh = Manifold.cube().set_properties(2, lambda pos, old: [11.0, 22.0]).to_mesh64()
     expected = mesh.vert_properties[:, :3].copy()
-    view = qa.from_buffer(mesh.vert_properties)
+    view = _typed_buffer_view(mesh.vert_properties)
     assert view.shape == (len(expected), 5)
     assert view.readonly
     del mesh
@@ -310,9 +311,9 @@ def test_from_buffer_manifold_mesh_positions():
     np.testing.assert_array_equal(positions.tolist(), expected)
 
 
-def test_from_buffer_accepts_native_ctypes_double():
+def test_typed_buffer_view_accepts_native_ctypes_double():
     source = (ctypes.c_double * 2)(1.0, 2.0)
-    view = qa.from_buffer(source)
+    view = _typed_buffer_view(source)
     source[1] = 3.0
     assert view.tolist() == [1.0, 3.0]
 
@@ -324,12 +325,12 @@ def test_from_buffer_accepts_native_ctypes_double():
     lambda a: np.broadcast_to(a[:1, :1], (3, 5)),
     lambda a: a[:0],
 ])
-def test_from_buffer_preserves_strides_and_lifetime(selection):
+def test_typed_buffer_view_preserves_strides_and_lifetime(selection):
     source = np.arange(20, dtype=np.float64).reshape(4, 5)
     selected = selection(source)
     reference = selected.copy()
     source_ref = weakref.ref(selected)
-    view = qa.from_buffer(selected)
+    view = _typed_buffer_view(selected)
     expected_strides = selected.strides
     del selected, source
     assert source_ref() is not None
@@ -345,10 +346,10 @@ def test_from_buffer_preserves_strides_and_lifetime(selection):
     assert source_ref() is None
 
 
-def test_from_buffer_rejects_all_writes():
+def test_typed_buffer_view_rejects_all_writes():
     source = np.arange(10, dtype=np.float64).reshape(2, 5)
     source.flags.writeable = False
-    view = qa.from_buffer(source)
+    view = _typed_buffer_view(source)
     with pytest.raises(ValueError, match="read-only"):
         view[0, 0] = 2
     with pytest.raises(ValueError, match="read-only"):
@@ -373,20 +374,20 @@ def test_from_buffer_rejects_all_writes():
         qa.divide(view, 1, out=view)
 
 
-def test_from_buffer_rejects_incompatible_buffers():
+def test_typed_buffer_view_rejects_incompatible_buffers():
     nonnative = ">f8" if sys.byteorder == "little" else "<f8"
     for data in (np.arange(4, dtype=np.int64), np.arange(4, dtype=nonnative)):
         with pytest.raises(TypeError, match="native float64"):
-            qa.from_buffer(data)
+            _typed_buffer_view(data)
     with pytest.raises(ValueError, match="one to four dimensions"):
-        qa.from_buffer(np.array(1.0))
+        _typed_buffer_view(np.array(1.0))
     with pytest.raises(ValueError, match="aligned"):
-        qa.from_buffer(np.ndarray((2,), dtype=np.float64, buffer=bytearray(17), offset=1))
+        _typed_buffer_view(np.ndarray((2,), dtype=np.float64, buffer=bytearray(17), offset=1))
     with pytest.raises(ValueError, match="strides"):
-        qa.from_buffer(np.ndarray((2,), dtype=np.float64, buffer=bytearray(17), strides=(9,)))
+        _typed_buffer_view(np.ndarray((2,), dtype=np.float64, buffer=bytearray(17), strides=(9,)))
     data = bytearray(8)
     with pytest.raises(TypeError, match="native float64"):
-        qa.from_buffer(data)
+        _typed_buffer_view(data)
     data.extend(b"x")
 
 
@@ -484,7 +485,7 @@ def test_two_dimensional_row_view_matches_general_index(width, step):
             assert reference[0] == 123.0
     with pytest.raises(IndexError):
         _ = a[2]
-    readonly = qa.from_buffer(np.zeros((2, width)))
+    readonly = _typed_buffer_view(np.zeros((2, width)))
     assert readonly[0].readonly
     if width:
         with pytest.raises(ValueError, match="read-only"):
@@ -603,10 +604,10 @@ def test_contiguous_float_binary_matches_strided_flags_and_bits(operation):
                        0x7ff0000000000000, 0x3ff0000000000000, 0xffefffffffffffff], dtype=np.uint64)
     bits_b = np.array([0x3ff0000000000000, 0, 0xbff0000000000000,
                        0, 0x7ff8000000009876, 0x4000000000000000], dtype=np.uint64)
-    left = qa.from_buffer(bits_a.view(np.float64))
-    right = qa.from_buffer(bits_b.view(np.float64))
-    left_strided = qa.from_buffer(np.repeat(bits_a, 2).view(np.float64))[::2]
-    right_strided = qa.from_buffer(np.repeat(bits_b, 2).view(np.float64))[::2]
+    left = _typed_buffer_view(bits_a.view(np.float64))
+    right = _typed_buffer_view(bits_b.view(np.float64))
+    left_strided = _typed_buffer_view(np.repeat(bits_a, 2).view(np.float64))[::2]
+    right_strided = _typed_buffer_view(np.repeat(bits_b, 2).view(np.float64))[::2]
     saved = ctypes.c_int()
     assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
 
@@ -628,8 +629,8 @@ def test_contiguous_float_binary_matches_strided_flags_and_bits(operation):
 @pytest.mark.parametrize("operation", [qa.sin, qa.cos, qa.tan, qa.arccos])
 def test_contiguous_float_math_matches_strided(operation):
     data = np.array([-np.inf, -1.0, -0.0, 0.5, 1.0, np.inf, np.nan])
-    contiguous = qa.from_buffer(data)
-    strided = qa.from_buffer(np.repeat(data, 2))[::2]
+    contiguous = _typed_buffer_view(data)
+    strided = _typed_buffer_view(np.repeat(data, 2))[::2]
     assert operation(contiguous).tobytes() == operation(strided).tobytes()
 
 
@@ -637,8 +638,8 @@ def test_contiguous_float_math_matches_strided(operation):
 def test_contiguous_float_binary_math_matches_strided(operation):
     left = np.array([-np.inf, -1.0, -0.0, 0.5, 1.0, np.inf, np.nan])
     right = left[::-1].copy()
-    a, b = qa.from_buffer(left), qa.from_buffer(right)
-    sa, sb = qa.from_buffer(np.repeat(left, 2))[::2], qa.from_buffer(np.repeat(right, 2))[::2]
+    a, b = _typed_buffer_view(left), _typed_buffer_view(right)
+    sa, sb = _typed_buffer_view(np.repeat(left, 2))[::2], _typed_buffer_view(np.repeat(right, 2))[::2]
     assert operation(a, b).tobytes() == operation(sa, sb).tobytes()
 
 
@@ -657,8 +658,8 @@ def test_small_degrees_and_cast_match_batched_flags_and_bits(operation, bits, si
         pytest.skip("floating-point rounding modes are specific to Linux aarch64")
     fenv = ctypes.CDLL(None)
     data = np.array(bits[:size], dtype=np.uint64).view(np.float64)
-    value = qa.from_buffer(np.repeat(data, 2))[::2]
-    batched = qa.from_buffer(data.reshape(1, -1))
+    value = _typed_buffer_view(np.repeat(data, 2))[::2]
+    batched = _typed_buffer_view(data.reshape(1, -1))
     saved_rounding = fenv.fegetround()
     saved = ctypes.c_int()
     assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
@@ -694,7 +695,7 @@ def test_triangular_determinant_matches_general_path():
     large = np.zeros((16, 16))
     large[:15, :15] = small
     large[15, 15] = 1.0
-    a, b = qa.from_buffer(small), qa.from_buffer(large)
+    a, b = _typed_buffer_view(small), _typed_buffer_view(large)
     saved_rounding = fenv.fegetround()
     saved = ctypes.c_int()
     assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
@@ -741,9 +742,9 @@ def test_contiguous_extrema_match_strided_nan_bits_and_flags(operation):
             right = np.resize(bits, size)
             for bit in bits:
                 left = np.full(size, bit, dtype=np.uint64)
-                a, b = qa.from_buffer(left.view(np.float64)), qa.from_buffer(right.view(np.float64))
-                sa = qa.from_buffer(np.repeat(left, 2).view(np.float64))[::2]
-                sb = qa.from_buffer(np.repeat(right, 2).view(np.float64))[::2]
+                a, b = _typed_buffer_view(left.view(np.float64)), _typed_buffer_view(right.view(np.float64))
+                sa = _typed_buffer_view(np.repeat(left, 2).view(np.float64))[::2]
+                sb = _typed_buffer_view(np.repeat(right, 2).view(np.float64))[::2]
                 assert run(a, b) == run(sa, sb)
     finally:
         assert fenv.fesetexceptflag(ctypes.byref(saved), 31) == 0
@@ -756,8 +757,8 @@ def test_small_float_unary_matches_batched_path(operation, dimension):
         0x8000000000000000, 0xFFF0000000001234, 0x7FF8000000004321,
     ], dtype=np.uint64)[:dimension]
     data = np.repeat(bits, 2).view(np.float64)
-    vector = qa.from_buffer(data)[::-2]
-    reference = qa.from_buffer(np.copy(bits[::-1]).view(np.float64).reshape(1, dimension))
+    vector = _typed_buffer_view(data)[::-2]
+    reference = _typed_buffer_view(np.copy(bits[::-1]).view(np.float64).reshape(1, dimension))
     result = operation(vector)
     assert result.dtype is float and result.shape == (dimension,)
     assert result.tobytes() == operation(reference).tobytes()
@@ -775,8 +776,8 @@ def test_small_float_unary_matches_batched_path(operation, dimension):
 def test_small_float_arithmetic_matches_batched_path(operation, reverse, dimension, left, right):
     left = left[:dimension]
     right = right[:dimension]
-    vector = qa.from_buffer(np.repeat(left, 2))[::2]
-    other = qa.from_buffer(np.repeat(right, 2))[::2]
+    vector = _typed_buffer_view(np.repeat(left, 2))[::2]
+    other = _typed_buffer_view(np.repeat(right, 2))[::2]
     batched_vector = qa.array([left])
 
     def run(a, b):
@@ -839,8 +840,8 @@ def test_small_float_arithmetic_nan_flags_match_batched_path(operation, nan_bits
     fenv.fetestexcept.argtypes = [ctypes.c_int]
     fenv.feraiseexcept.argtypes = [ctypes.c_int]
     bits = np.array([nan_bits, 0x3FF0000000000000], dtype=np.uint64).view(np.float64)
-    a = qa.from_buffer(bits)
-    batched_a = qa.from_buffer(bits.reshape(1, 2))
+    a = _typed_buffer_view(bits)
+    batched_a = _typed_buffer_view(bits.reshape(1, 2))
     b = qa.array([2.0, 3.0])
     batched_b = qa.array([[2.0, 3.0]])
     saved = ctypes.c_int()
@@ -1075,10 +1076,10 @@ def test_vector_division_matches_strided_flags_and_warnings(size, zero_index):
     ], dtype=np.uint64), size)
     if zero_index is not None:
         right[zero_index] = 0x8000000000000000
-    a = qa.from_buffer(left.view(np.float64))
-    b = qa.from_buffer(right.view(np.float64))
-    a_strided = qa.from_buffer(np.repeat(left, 2).view(np.float64))[::2]
-    b_strided = qa.from_buffer(np.repeat(right, 2).view(np.float64))[::2]
+    a = _typed_buffer_view(left.view(np.float64))
+    b = _typed_buffer_view(right.view(np.float64))
+    a_strided = _typed_buffer_view(np.repeat(left, 2).view(np.float64))[::2]
+    b_strided = _typed_buffer_view(np.repeat(right, 2).view(np.float64))[::2]
     saved = ctypes.c_int()
     assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
 
@@ -1528,7 +1529,7 @@ def test_tuple_operand_row_augmented_assignment_and_chain():
     assert tuple(result) == (8.0, 12.0, 16.0)
     a[0] += (1, 2, 3)
     assert a[0].tolist() == [5.0, 7.0, 9.0]
-    readonly = qa.from_buffer(np.array([[4.0, 5.0, 6.0]]))
+    readonly = _typed_buffer_view(np.array([[4.0, 5.0, 6.0]]))
     with pytest.raises(ValueError, match="read-only"):
         readonly[0] += (1, 2, 3)
 
@@ -1782,14 +1783,14 @@ def test_absolute_step_two_float_vector_tails_preserve_bits(size, offset):
                          0xFFF0000000000000, 0xBFF8000000000000], dtype=np.uint64)
     bits = np.full(size * 2 + offset, 0x7FF0000000004321, dtype=np.uint64)
     bits[offset::2] = np.resize(patterns, size)
-    actual = qa.from_buffer(bits.view(np.float64))[offset::2]
+    actual = _typed_buffer_view(bits.view(np.float64))[offset::2]
     expected = bits[offset::2] & np.uint64(0x7FFFFFFFFFFFFFFF)
     assert qa.abs(actual).tobytes() == expected.tobytes()
 
 
 def test_absolute_step_two_float_multidimensional_vector_rows():
     source = np.arange(2 * 3 * 34, dtype=np.float64).reshape(2, 3, 34) - 50
-    actual = qa.from_buffer(source)[:, ::-1, 1::2]
+    actual = _typed_buffer_view(source)[:, ::-1, 1::2]
     assert qa.abs(actual).tobytes() == np.abs(source[:, ::-1, 1::2]).tobytes()
 
 
@@ -1882,7 +1883,7 @@ def test_small_normalize_float_flags_match_norm_and_divide():
     vectors = [
         qa.array([1.0000000000000002, -0.5, 1e-250]),
         qa.array([1e-250, -0.0, 0.0]),
-        qa.from_buffer(np.array([0x7ff0000000001234, 0x3ff0000000000000], dtype=np.uint64).view(np.float64)),
+        _typed_buffer_view(np.array([0x7ff0000000001234, 0x3ff0000000000000], dtype=np.uint64).view(np.float64)),
     ]
     saved = ctypes.c_int()
     assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
@@ -1910,7 +1911,7 @@ def test_coplanar_matches_lin_math_and_strided_buffers():
     assert qa.coplanar([(0, 0, 0)] * 3)
     points = np.array([[0, 0, 0, 9], [1, 0, 0, 9], [0, 1, 0, 9],
                        [1, 1, 0, 9], [1, 1, 1, 9]], dtype=np.float64)
-    view = qa.from_buffer(points)[:, :3]
+    view = _typed_buffer_view(points)[:, :3]
     assert qa.coplanar(view[:4])
     assert not qa.coplanar(view)
     assert qa.coplanar([(0, 0, 0), (1, 0, 0), (2, 0, 0), (0, 0, 1)])
@@ -1937,7 +1938,7 @@ def test_determinant_matches_numpy(matrix):
 def test_determinant_batched_strided_and_empty_matrices():
     rng = np.random.default_rng(42)
     matrices = rng.normal(size=(2, 3, 3, 3))
-    source = qa.from_buffer(matrices)
+    source = _typed_buffer_view(matrices)
     view = source[::-1, :, ::-1, ::-1]
     actual = qa.linalg.det(view)
     assert actual.shape == (2, 3)
@@ -1954,7 +1955,7 @@ def test_determinant_batched_strided_and_empty_matrices():
 
 def test_determinant_extreme_values_and_invalid_input():
     scaled = np.diag([1e200, 1e200, 1e-200, 1e-200])
-    assert qa.linalg.det(qa.from_buffer(scaled)) == pytest.approx(1.0)
+    assert qa.linalg.det(_typed_buffer_view(scaled)) == pytest.approx(1.0)
     tiny = [[1e-320, 0.0], [1e-320, 1.0]]
     assert qa.linalg.det(tiny) == pytest.approx(1e-320, abs=0)
     with pytest.warns(RuntimeWarning, match="overflow encountered in det"):
@@ -2014,8 +2015,8 @@ def test_squared_distance_matches_subtraction_and_dot(dtype, size):
 def test_squared_distance_float_results_and_warnings(left, right):
     import struct
 
-    a = qa.from_buffer(np.repeat(left, 2))[::2]
-    b = qa.from_buffer(np.repeat(right, 2))[::2]
+    a = _typed_buffer_view(np.repeat(left, 2))[::2]
+    b = _typed_buffer_view(np.repeat(right, 2))[::2]
 
     def run(operation):
         with warnings.catch_warnings(record=True) as caught:
@@ -2055,7 +2056,7 @@ def test_squared_distance_preserves_float_flags(value_bits):
     fenv.fetestexcept.argtypes = [ctypes.c_int]
     fenv.feraiseexcept.argtypes = [ctypes.c_int]
     bits = np.array([value_bits, 0x8000000000000000], dtype=np.uint64).view(np.float64)
-    left = qa.from_buffer(bits)
+    left = _typed_buffer_view(bits)
     right = qa.array([0.0, -2.0])
     saved = ctypes.c_int()
     assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
@@ -2093,8 +2094,8 @@ def test_small_vector_unary_and_dot_preserve_float_flags(nan_bits):
     fenv.fetestexcept.argtypes = [ctypes.c_int]
     fenv.feraiseexcept.argtypes = [ctypes.c_int]
     bits = np.array([nan_bits, 0x8000000000000000], dtype=np.uint64).view(np.float64)
-    vector = qa.from_buffer(bits)
-    batched = qa.from_buffer(bits.reshape(1, 2))
+    vector = _typed_buffer_view(bits)
+    batched = _typed_buffer_view(bits.reshape(1, 2))
     other = qa.array([1.0, -2.0])
     saved = ctypes.c_int()
     assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
@@ -2126,7 +2127,7 @@ def test_small_vector_unary_and_dot_preserve_float_flags(nan_bits):
 def test_small_float_norm_matches_original_operations(values):
     import struct
 
-    vector = qa.from_buffer(np.repeat(values, 2))[::2]
+    vector = _typed_buffer_view(np.repeat(values, 2))[::2]
 
     def run(operation):
         with warnings.catch_warnings(record=True) as caught:
@@ -2200,7 +2201,7 @@ def test_contiguous_float_norm_flags_and_exceptional_fallback():
     fenv.fetestexcept.argtypes = [ctypes.c_int]
     fenv.feraiseexcept.argtypes = [ctypes.c_int]
     safe = qa.array([1e-160, -1e-250, 3.0] * 43)
-    exceptional = qa.from_buffer(np.array(
+    exceptional = _typed_buffer_view(np.array(
         [0x7ff0000000001234, 0x7fefffffffffffff] + [0] * 127, dtype=np.uint64
     ).view(np.float64))
     saved = ctypes.c_int()
@@ -2265,8 +2266,8 @@ def test_all_preserves_float_short_circuit_flags(bits):
     fenv.fetestexcept.argtypes = [ctypes.c_int]
     fenv.feraiseexcept.argtypes = [ctypes.c_int]
     raw = np.array(bits, dtype=np.uint64)
-    contiguous = qa.from_buffer(raw.view(np.float64))
-    general = qa.from_buffer(np.repeat(raw, 2).reshape(1, -1).view(np.float64))[:, ::2]
+    contiguous = _typed_buffer_view(raw.view(np.float64))
+    general = _typed_buffer_view(np.repeat(raw, 2).reshape(1, -1).view(np.float64))[:, ::2]
     saved = ctypes.c_int()
     assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
 
@@ -2345,7 +2346,7 @@ def test_contiguous_sum_exception_flags():
     cases = [
         (qa.array([float("inf"), float("-inf")] + [0.0] * 127), math.isnan, 1),
         (qa.array([1e308] * 129), math.isinf, 4),
-        (qa.from_buffer(np.array([0x7ff0000000001234] + [0] * 128, dtype=np.uint64).view(np.float64)), math.isnan, 1),
+        (_typed_buffer_view(np.array([0x7ff0000000001234] + [0] * 128, dtype=np.uint64).view(np.float64)), math.isnan, 1),
     ]
     try:
         for array, check, flag in cases:
@@ -2376,7 +2377,7 @@ def test_sum_strided_and_axis_nan_bits_and_flags():
         [0x7ff0000000001234, 0x3ff0000000000000, 0xfff8000000005678, 0],
         [0x7fefffffffffffff, 0x7fefffffffffffff, 0xfff0000000000000, 0x8000000000000000],
     ], dtype=np.uint64)
-    base = qa.from_buffer(np.repeat(raw, 2, axis=1).view(np.float64))[:, ::2]
+    base = _typed_buffer_view(np.repeat(raw, 2, axis=1).view(np.float64))[:, ::2]
     saved = ctypes.c_int()
     assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
 
@@ -2440,8 +2441,8 @@ def test_small_extreme_matches_general_nan_bits_and_flags(operation, bits):
     fenv.fetestexcept.argtypes = [ctypes.c_int]
     fenv.feraiseexcept.argtypes = [ctypes.c_int]
     raw = np.array(bits, dtype=np.uint64)
-    contiguous = qa.from_buffer(raw.view(np.float64))
-    general = qa.from_buffer(np.repeat(raw, 2).reshape(1, -1).view(np.float64))[:, ::2]
+    contiguous = _typed_buffer_view(raw.view(np.float64))
+    general = _typed_buffer_view(np.repeat(raw, 2).reshape(1, -1).view(np.float64))[:, ::2]
     saved = ctypes.c_int()
     assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
 
@@ -2490,8 +2491,8 @@ def test_extreme_reduction_nan_bits_and_flags_match_strided(operation, bits):
     fenv.fetestexcept.argtypes = [ctypes.c_int]
     fenv.feraiseexcept.argtypes = [ctypes.c_int]
     raw = np.array(bits * 8, dtype=np.uint64)
-    contiguous = qa.from_buffer(raw.view(np.float64))
-    strided = qa.from_buffer(np.repeat(raw, 2).view(np.float64))[::2]
+    contiguous = _typed_buffer_view(raw.view(np.float64))
+    strided = _typed_buffer_view(np.repeat(raw, 2).view(np.float64))[::2]
     saved = ctypes.c_int()
     assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
 
@@ -2565,8 +2566,8 @@ def test_contiguous_float_unary_nan_bits_and_flags_match_strided(operation):
     fenv.feraiseexcept.argtypes = [ctypes.c_int]
     bits = np.array([0x7FF0000000001234, 0xFFF8000000004321, 0x8000000000000000,
                      0x3FE0000000000000] * 16, dtype=np.uint64)
-    contiguous = qa.from_buffer(bits.view(np.float64))
-    strided = qa.from_buffer(np.repeat(bits, 2).view(np.float64))[::2]
+    contiguous = _typed_buffer_view(bits.view(np.float64))
+    strided = _typed_buffer_view(np.repeat(bits, 2).view(np.float64))[::2]
     saved = ctypes.c_int()
     assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
 
@@ -2601,8 +2602,8 @@ def test_contiguous_round_preserves_rounding_modes_and_flags():
     bits = np.array([0x3fe0000000000000, 0xbfe0000000000000, 0x3ff8000000000000,
                      0xc004000000000000, 0x7ff0000000001234, 0x8000000000000000,
                      0x7ff8000000005678] * 5, dtype=np.uint64)
-    contiguous = qa.from_buffer(bits.view(np.float64))
-    strided = qa.from_buffer(np.repeat(bits, 2).view(np.float64))[::2]
+    contiguous = _typed_buffer_view(bits.view(np.float64))
+    strided = _typed_buffer_view(np.repeat(bits, 2).view(np.float64))[::2]
     saved = ctypes.c_int()
     assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
     saved_rounding = fenv.fegetround()
@@ -2688,11 +2689,11 @@ def test_where_contiguous_float_preserves_selected_nan_payloads():
                      0xFFF8000000004321, 0x3FF0000000000000] * 8, dtype=np.uint64)
     right = left[::-1].copy()
     condition = np.array([True, False, False, True] * 8)
-    actual = qa.where(qa.array(condition), qa.from_buffer(left.view(np.float64)),
-                      qa.from_buffer(right.view(np.float64)))
+    actual = qa.where(qa.array(condition), _typed_buffer_view(left.view(np.float64)),
+                      _typed_buffer_view(right.view(np.float64)))
     assert actual.tobytes() == np.where(condition, left, right).tobytes()
     scalar = struct.unpack("=d", struct.pack("=Q", 0x7FF0000000005678))[0]
-    actual = qa.where(qa.array(condition), qa.from_buffer(left.view(np.float64)), scalar)
+    actual = qa.where(qa.array(condition), _typed_buffer_view(left.view(np.float64)), scalar)
     assert actual.tobytes() == np.where(condition, left, np.uint64(0x7FF0000000005678)).tobytes()
 
 
@@ -2711,11 +2712,11 @@ def test_where_contiguous_float_flags_match_strided():
     bits = np.array([0x7ff0000000001234, 0x8000000000000000,
                      0xfff8000000004321, 0x3ff0000000000000] * 9, dtype=np.uint64)
     mask = np.array([False, True, True, False] * 9)
-    left = qa.from_buffer(bits.view(np.float64))
-    right = qa.from_buffer(bits[::-1].copy().view(np.float64))
+    left = _typed_buffer_view(bits.view(np.float64))
+    right = _typed_buffer_view(bits[::-1].copy().view(np.float64))
     condition = qa.array(mask)
-    left_strided = qa.from_buffer(np.repeat(bits, 2).view(np.float64))[::2]
-    right_strided = qa.from_buffer(np.repeat(bits[::-1], 2).view(np.float64))[::2]
+    left_strided = _typed_buffer_view(np.repeat(bits, 2).view(np.float64))[::2]
+    right_strided = _typed_buffer_view(np.repeat(bits[::-1], 2).view(np.float64))[::2]
     condition_strided = qa.array(np.repeat(mask, 2))[::2]
     scalar = struct.unpack("=d", struct.pack("=Q", 0x7ff0000000005678))[0]
     saved = ctypes.c_int()
@@ -2750,8 +2751,8 @@ def test_logical_and_float_nan_flags_match_strided():
                      0x7FF0000000001234] * 16, dtype=np.uint64)
     right = np.array([0x7FF0000000001234, 0x7FF0000000001234,
                       0, 0x3FF0000000000000] * 16, dtype=np.uint64)
-    contiguous = (qa.from_buffer(left.view(np.float64)), qa.from_buffer(right.view(np.float64)))
-    strided = tuple(qa.from_buffer(np.repeat(bits, 2).view(np.float64))[::2] for bits in (left, right))
+    contiguous = (_typed_buffer_view(left.view(np.float64)), _typed_buffer_view(right.view(np.float64)))
+    strided = tuple(_typed_buffer_view(np.repeat(bits, 2).view(np.float64))[::2] for bits in (left, right))
     saved = ctypes.c_int()
     assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
 
@@ -2764,8 +2765,8 @@ def test_logical_and_float_nan_flags_match_strided():
 
     try:
         assert run(contiguous) == run(strided)
-        zeros = qa.from_buffer(np.zeros(64))
-        snans = qa.from_buffer(np.full(64, 0x7FF0000000001234, dtype=np.uint64).view(np.float64))
+        zeros = _typed_buffer_view(np.zeros(64))
+        snans = _typed_buffer_view(np.full(64, 0x7FF0000000001234, dtype=np.uint64).view(np.float64))
         assert run((zeros, snans))[1] == 2
     finally:
         assert fenv.fesetexceptflag(ctypes.byref(saved), 31) == 0
@@ -2797,8 +2798,8 @@ def test_new_logical_functions_match_numpy_nan_flags_and_strides():
             numpy_operation = getattr(np, name)
             nleft = left.view(np.float64)
             nright = right.view(np.float64)
-            qleft = qa.from_buffer(nleft)
-            qright = qa.from_buffer(nright)
+            qleft = _typed_buffer_view(nleft)
+            qright = _typed_buffer_view(nright)
             numpy_args = (nleft,) if name == "logical_not" else (nleft, nright)
             qarray_args = (qleft,) if name == "logical_not" else (qleft, qright)
             expected, expected_flags = run(numpy_operation, numpy_args)
@@ -2808,8 +2809,8 @@ def test_new_logical_functions_match_numpy_nan_flags_and_strides():
 
             nleft_strided = np.repeat(left, 2).view(np.float64)[::2]
             nright_strided = np.repeat(right, 2).view(np.float64)[::2]
-            qleft_strided = qa.from_buffer(np.repeat(left, 2).view(np.float64))[::2]
-            qright_strided = qa.from_buffer(np.repeat(right, 2).view(np.float64))[::2]
+            qleft_strided = _typed_buffer_view(np.repeat(left, 2).view(np.float64))[::2]
+            qright_strided = _typed_buffer_view(np.repeat(right, 2).view(np.float64))[::2]
             numpy_args = (nleft_strided,) if name == "logical_not" else (
                 nleft_strided, nright_strided
             )
@@ -3203,7 +3204,7 @@ def test_stack_matching_contiguous_arrays(dtype, shape):
 def test_stack_matching_contiguous_preserves_float_bits_and_independence():
     bits = np.array([0x7ff0000000001234, 0x8000000000000000,
                      0xfff8000000005678, 0x3ff0000000000000], dtype=np.uint64)
-    source = qa.from_buffer(bits.view(np.float64))
+    source = _typed_buffer_view(bits.view(np.float64))
     result = qa.stack((source[:2], source[2:]), axis=1)
     assert result.tobytes() == np.stack((bits[:2], bits[2:]), axis=1).tobytes()
     before = result.tobytes()
@@ -3236,7 +3237,7 @@ def test_hstack_one_dimensional_strided_arrays_are_independent(dtype):
 def test_hstack_preserves_float_bits_and_mixed_dtype_fallback():
     bits = np.array([0x7ff0000000001234, 0x8000000000000000,
                      0xfff8000000005678], dtype=np.uint64)
-    source = qa.from_buffer(bits.view(np.float64))
+    source = _typed_buffer_view(bits.view(np.float64))
     assert qa.hstack((source[::-1], source[:1])).tobytes() == np.hstack(
         (bits[::-1], bits[:1])
     ).tobytes()
@@ -3273,7 +3274,7 @@ def test_hstack_contiguous_multidimensional(dtype, shape_a, shape_b):
 def test_hstack_multidimensional_offsets_bits_and_fallbacks():
     bits = np.array([0x7ff0000000001234, 0x8000000000000000,
                      0xfff8000000005678, 0x3ff0000000000000] * 6, dtype=np.uint64).reshape(4, 2, 3)
-    source = qa.from_buffer(bits.view(np.float64))
+    source = _typed_buffer_view(bits.view(np.float64))
     result = qa.hstack((source[1:3], source[2:4]))
     assert result.tobytes() == np.hstack((bits[1:3], bits[2:4])).tobytes()
     assert qa.hstack((qa.array([[1], [2]]), qa.array([[3.5], [4.5]]))).tolist() == [[1.0, 3.5], [2.0, 4.5]]
@@ -3285,7 +3286,7 @@ def test_hstack_multidimensional_offsets_bits_and_fallbacks():
 def test_cross_float_vectors_match_batched_path_for_strided_views(dimension):
     left_data = np.array([3.0, -0.0, 7.0, 2.0, -4.0, 5.0])[:dimension * 2]
     right_data = np.array([6.0, 1.0, -2.0, 8.0, 3.0, -1.0])[:dimension * 2]
-    left = qa.from_buffer(left_data)[::-2]
+    left = _typed_buffer_view(left_data)[::-2]
     right = qa.array(right_data)[::-2]
     expected = qa.cross(qa.array([left.tolist()]), qa.array([right.tolist()])).tolist()[0]
     result = qa.cross(left, right)
@@ -3345,7 +3346,7 @@ def test_cross_float_vectors_preserve_existing_float_flags():
     fenv.fetestexcept.argtypes = [ctypes.c_int]
     fenv.feraiseexcept.argtypes = [ctypes.c_int]
     bits = np.array([0x7FF8000000000001, 0x3FF0000000000000], dtype=np.uint64)
-    left = qa.from_buffer(bits.view(np.float64))
+    left = _typed_buffer_view(bits.view(np.float64))
     right = qa.array([1.0, 1.0])
     saved = ctypes.c_int()
     assert fenv.fegetexceptflag(ctypes.byref(saved), 3) == 0
@@ -3363,7 +3364,7 @@ def test_cross_float_vectors_preserve_existing_float_flags():
 
 def test_cross_float_vectors_signaling_nan_matches_scalar_operations():
     bits = np.array([0x7FF0000000000001, 0x3FF0000000000000], dtype=np.uint64)
-    left = qa.from_buffer(bits.view(np.float64))
+    left = _typed_buffer_view(bits.view(np.float64))
     right = qa.array([1.0, 1.0])
 
     def run(operation):

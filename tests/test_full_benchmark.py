@@ -21,7 +21,7 @@ _BINARY = (
 )
 _OTHER = (
     "all", "amax", "amin", "arange", "argwhere", "array", "clip", "cross",
-    "distance", "dot", "empty", "from_buffer", "hstack", "ix_", "linalg.norm",
+    "distance", "dot", "empty", "hstack", "ix_", "linalg.norm",
     "linspace", "matmul", "normalize", "ones", "nvarray", "result_type",
     "squared_distance", "squared_length", "stack", "sum", "unique", "where",
     "zeros", "zeros_like",
@@ -117,8 +117,6 @@ def _arguments(name, size, backend):
         return getattr(module, name), (value, value), {}
     if name in ("array",):
         return module.array, (data.tolist(),), {}
-    if name == "from_buffer":
-        return (qa.from_buffer if backend == "nvarray" else np.asarray), (memoryview(data),), {}
     if name == "nvarray":
         return (qa.nvarray if backend == "nvarray" else np.zeros), (size,), {}
     if name in ("zeros", "ones", "empty"):

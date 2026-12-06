@@ -1,0 +1,1029 @@
+@cython.cdivision(True)
+def argwhere(value):
+    """Return coordinates of nonzero elements as an integer array."""
+    cdef nvarray a = _as_array(value)
+    cdef Py_ssize_t i, j, linear, offset, count = 0
+    cdef Py_ssize_t size = _shape_size(a._shape), row = 0
+    cdef bint contiguous = _is_contiguous(a)
+    cdef nvarray result
+    cdef int64_t *target
+    cdef double *source
+    if size and a._ndim == 1 and contiguous and a._storage.kind == FLOAT:
+        source = <double *>a._storage.data + a._offset
+        for i in range(size):
+            count += source[i] != 0
+        result = _new_array((count, 1), INT, False)
+        target = <int64_t *>result._storage.data
+        for i in range(size):
+            if row == count:
+                break
+            # Zeros overwrite the slot until the next nonzero fills it.
+            target[row] = i
+            row += source[i] != 0
+        return result
+    for i in range(size):
+        offset = a._offset + i if contiguous else a._linear_offset(i)
+        count += _read_double(a._storage, offset) != 0
+    result = _new_array((count, a._ndim), INT, False)
+    target = <int64_t *>result._storage.data
+    for i in range(size):
+        offset = a._offset + i if contiguous else a._linear_offset(i)
+        if _read_double(a._storage, offset) != 0:
+            linear = i
+            for j in range(a._ndim - 1, -1, -1):
+                target[row * a._ndim + j] = linear % a._dims[j]
+                linear //= a._dims[j]
+            row += 1
+    return result
+
+
+ctypedef fused _nonzero_type:
+    double
+    int64_t
+    unsigned char
+
+
+cdef Py_ssize_t _count_nonzero_vector(_nonzero_type *data, Py_ssize_t n,
+                                       Py_ssize_t step) noexcept:
+    cdef Py_ssize_t i, count = 0
+    for i in range(n):
+        count += data[i * step] != 0
+    return count
+
+
+cdef void _write_nonzero_indices(_nonzero_type *data, Py_ssize_t n,
+                                 Py_ssize_t step, int64_t *target,
+                                 Py_ssize_t count) noexcept:
+    cdef Py_ssize_t i, position = 0
+    for i in range(n):
+        if position == count:
+            break
+        target[position] = i
+        position += data[i * step] != 0
+
+
+def nonzero(value):
+    """Return a tuple of integer coordinate arrays for nonzero elements."""
+    cdef nvarray a, result
+    cdef Py_ssize_t count, n, step
+    cdef int64_t *target
+    cdef double *floats = NULL
+    cdef int64_t *integers = NULL
+    cdef unsigned char *bools = NULL
+    cdef int kind
+    if _is_scalar_input(value):
+        raise ValueError("nonzero requires an array of at least one dimension")
+    a = _as_array(value)
+    if a._ndim == 1:
+        n = a._dims[0]
+        step = a._steps[0]
+        kind = a._storage.kind
+        if kind == FLOAT:
+            floats = <double *>a._storage.data + a._offset
+            count = _count_nonzero_vector(floats, n, step)
+        elif kind == INT:
+            integers = <int64_t *>a._storage.data + a._offset
+            count = _count_nonzero_vector(integers, n, step)
+        else:
+            bools = <unsigned char *>a._storage.data + a._offset
+            count = _count_nonzero_vector(bools, n, step)
+        result = _new_array((count,), INT, False)
+        target = <int64_t *>result._storage.data
+        if kind == FLOAT:
+            _write_nonzero_indices(floats, n, step, target, count)
+        elif kind == INT:
+            _write_nonzero_indices(integers, n, step, target, count)
+        else:
+            _write_nonzero_indices(bools, n, step, target, count)
+        return (result,)
+    indices = argwhere(a)
+    return tuple(indices[:, i] for i in range(indices.shape[1]))
+
+
+def flatnonzero(value):
+    """Return flattened indices of nonzero elements."""
+    return nonzero(_as_array(value).ravel())[0]
+
+
+def count_nonzero(value, axis=None, keepdims=False):
+    """Count nonzero elements over one axis or the entire array."""
+    cdef nvarray a
+    cdef Py_ssize_t n, step
+    if axis is None and not keepdims and type(value) is nvarray:
+        a = value
+        if a._ndim == 1:
+            n, step = a._dims[0], a._steps[0]
+            if a._storage.kind == FLOAT:
+                return _count_nonzero_vector(<double *>a._storage.data + a._offset, n, step)
+            if a._storage.kind == INT:
+                return _count_nonzero_vector(<int64_t *>a._storage.data + a._offset, n, step)
+            return _count_nonzero_vector(<unsigned char *>a._storage.data + a._offset, n, step)
+    return sum(not_equal(value, 0), axis=axis, keepdims=keepdims)
+
+
+def unravel_index(indices, shape, order="C"):
+    """Convert flat indices into coordinates in C or Fortran order."""
+    if type(shape) is not tuple:
+        try:
+            shape = (operator.index(shape),)
+        except TypeError:
+            pass
+    cdef tuple dimensions = _shape_tuple(shape)
+    cdef nvarray idx, output
+    cdef list outputs = [], coordinates
+    cdef Py_ssize_t total, length, i, j, current, dim, dim0, dim1, dim2
+    cdef Py_ssize_t ndims = len(dimensions)
+    cdef Py_ssize_t native_dims[4]
+    cdef int64_t *destinations[4]
+    cdef int64_t *source
+    cdef int64_t index
+    if type(indices) is int and -9223372036854775808 <= indices <= 9223372036854775807:
+        index = indices
+        total = _shape_size(dimensions)
+        if order not in ("C", "F"):
+            raise ValueError("order must be 'C' or 'F'")
+        if index < 0 or index >= total:
+            raise ValueError("index out of bounds")
+        if ndims == 3:
+            dim0, dim1, dim2 = dimensions
+            if order == "C":
+                return (index // (dim1 * dim2), (index // dim2) % dim1,
+                        index % dim2)
+            return (index % dim0, (index // dim0) % dim1,
+                    index // (dim0 * dim1))
+        coordinates = [0] * ndims
+        current = <Py_ssize_t>index
+        for j in (range(ndims - 1, -1, -1) if order == "C" else range(ndims)):
+            dim = dimensions[j]
+            coordinates[j] = current % dim
+            current //= dim
+        return tuple(coordinates)
+    idx = _index_array(indices)
+    total = _shape_size(dimensions)
+    if order not in ("C", "F"):
+        raise ValueError("order must be 'C' or 'F'")
+    if idx._storage.kind not in (INT, BOOL):
+        raise TypeError("indices must be integers")
+    length = _shape_size(idx._shape)
+    for j in range(len(dimensions)):
+        outputs.append(_new_array(idx._shape, INT, False))
+    if idx._storage.kind == INT and _is_contiguous(idx):
+        source = <int64_t *>idx._storage.data + idx._offset
+        for j in range(ndims):
+            output = outputs[j]
+            destinations[j] = <int64_t *>output._storage.data
+            native_dims[j] = dimensions[j]
+        if ndims == 1:
+            for i in range(length):
+                index = source[i]
+                if index < 0 or index >= total:
+                    raise ValueError("index out of bounds")
+                destinations[0][i] = index
+        elif ndims == 2 and order == "C" and native_dims[1] == 1:
+            for i in range(length):
+                index = source[i]
+                if index < 0 or index >= total:
+                    raise ValueError("index out of bounds")
+                destinations[0][i] = index
+                destinations[1][i] = 0
+        elif ndims == 2 and order == "F" and native_dims[0] == 1:
+            for i in range(length):
+                index = source[i]
+                if index < 0 or index >= total:
+                    raise ValueError("index out of bounds")
+                destinations[0][i] = 0
+                destinations[1][i] = index
+        elif order == "C":
+            for i in range(length):
+                index = source[i]
+                if index < 0 or index >= total:
+                    raise ValueError("index out of bounds")
+                current = <Py_ssize_t>index
+                for j in range(ndims - 1, -1, -1):
+                    dim = native_dims[j]
+                    if j == 0:
+                        destinations[j][i] = current
+                    elif dim == 1:
+                        destinations[j][i] = 0
+                    else:
+                        destinations[j][i] = current % dim
+                        current //= dim
+        else:
+            for i in range(length):
+                index = source[i]
+                if index < 0 or index >= total:
+                    raise ValueError("index out of bounds")
+                current = <Py_ssize_t>index
+                for j in range(ndims):
+                    dim = native_dims[j]
+                    if j == ndims - 1:
+                        destinations[j][i] = current
+                    elif dim == 1:
+                        destinations[j][i] = 0
+                    else:
+                        destinations[j][i] = current % dim
+                        current //= dim
+    else:
+        for i in range(length):
+            index = _read_int(idx._storage, idx._linear_offset(i))
+            if index < 0 or index >= total:
+                raise ValueError("index out of bounds")
+            current = <Py_ssize_t>index
+            for j in (range(len(dimensions) - 1, -1, -1) if order == "C" else range(len(dimensions))):
+                dim = dimensions[j]
+                output = outputs[j]
+                _write_int(output._storage, i, current % dim)
+                current //= dim
+    if _is_scalar_input(indices):
+        return tuple((<nvarray>output)._get(0) for output in outputs)
+    return tuple(outputs)
+
+
+def ravel_multi_index(multi_index, dims, mode="raise", order="C"):
+    """Convert coordinates to flat indices in C or Fortran order.
+
+    Out-of-bounds modes are `raise`, `wrap`, and `clip`.
+    """
+    if type(dims) is not tuple:
+        try:
+            dims = (operator.index(dims),)
+        except TypeError:
+            pass
+    cdef tuple dimensions = _shape_tuple(dims), result_shape = ()
+    cdef list arrays, modes, strides
+    cdef nvarray a, result
+    cdef Py_ssize_t i, j, length, stride = 1, dim, position
+    cdef Py_ssize_t ndims = len(dimensions)
+    cdef Py_ssize_t native_dims[4]
+    cdef Py_ssize_t native_strides[4]
+    cdef Py_ssize_t source_steps[4]
+    cdef char *sources[4]
+    cdef int kinds[4]
+    cdef int64_t *target
+    cdef int64_t *native_source
+    cdef Py_ssize_t first_dim, second_dim, native_length, multiplier, addend
+    cdef int64_t constant
+    cdef int64_t coordinate
+    cdef bint scalar = True, native = True
+    cdef object value
+    if order not in ("C", "F"):
+        raise ValueError("order must be 'C' or 'F'")
+    if len(multi_index) != len(dimensions):
+        raise ValueError("number of indices must match dimensions")
+    if (ndims == 2 and type(mode) is str and mode == "raise" and type(multi_index) in (tuple, list)
+            and type(multi_index[0]) is nvarray
+            and type(multi_index[1]) in (int, bool)):
+        a = multi_index[0]
+        if a._storage.kind == INT and _is_contiguous(a):
+            _shape_size(dimensions)
+            first_dim = dimensions[0]
+            second_dim = dimensions[1]
+            constant = multi_index[1]
+            native_length = _shape_size(a._shape)
+            if native_length and (constant < 0 or constant >= second_dim or first_dim == 0):
+                raise ValueError("invalid entry in coordinates array")
+            result = _new_array(a._shape, INT, False)
+            if not native_length:
+                return result
+            target = <int64_t *>result._storage.data
+            native_source = <int64_t *>a._storage.data + a._offset
+            multiplier = second_dim if order == "C" else 1
+            addend = <Py_ssize_t>constant if order == "C" else <Py_ssize_t>constant * first_dim
+            for i in range(native_length):
+                coordinate = native_source[i]
+                if coordinate < 0 or coordinate >= first_dim:
+                    raise ValueError("invalid entry in coordinates array")
+                target[i] = <Py_ssize_t>coordinate * multiplier + addend
+            return result
+    arrays = []
+    strides = [1] * len(dimensions)
+    modes = list(mode) if isinstance(mode, (tuple, list)) else [mode] * len(dimensions)
+    if len(modes) != len(dimensions) or builtins.any(m not in ("raise", "wrap", "clip") for m in modes):
+        raise ValueError("invalid mode")
+    _shape_size(dimensions)
+    for j in (range(len(dimensions) - 1, -1, -1) if order == "C" else range(len(dimensions))):
+        strides[j] = stride
+        if dimensions[j] and stride > PY_SSIZE_T_MAX // dimensions[j]:
+            raise OverflowError("array is too large")
+        stride *= dimensions[j]
+    for value in multi_index:
+        scalar = scalar and _is_scalar_input(value)
+        a = _index_array(value)
+        if a._storage.kind not in (INT, BOOL):
+            raise TypeError("indices must be integers")
+        arrays.append(a)
+        result_shape = _broadcast_shape(result_shape, a._shape)
+    result = _new_array(result_shape, INT, False)
+    length = _shape_size(result_shape)
+    if length and builtins.any(dim == 0 for dim in dimensions):
+        raise ValueError("cannot index into an empty dimension")
+    for j in range(ndims):
+        a = arrays[j]
+        if (modes[j] != "raise" or not _is_contiguous(a)
+                or (a._shape != result_shape and _shape_size(a._shape) != 1)):
+            native = False
+            break
+        native_dims[j] = dimensions[j]
+        native_strides[j] = strides[j]
+        kinds[j] = a._storage.kind
+        sources[j] = <char *>a._storage.data + a._offset * _itemsize(a._storage.kind)
+        source_steps[j] = 0 if _shape_size(a._shape) == 1 else 1
+    if native:
+        target = <int64_t *>result._storage.data
+        for i in range(length):
+            position = 0
+            for j in range(ndims):
+                if kinds[j] == INT:
+                    coordinate = (<int64_t *>sources[j])[i * source_steps[j]]
+                else:
+                    coordinate = (<unsigned char *>sources[j])[i * source_steps[j]] != 0
+                if coordinate < 0 or coordinate >= native_dims[j]:
+                    raise ValueError("invalid entry in coordinates array")
+                position += <Py_ssize_t>coordinate * native_strides[j]
+            target[i] = position
+        return _scalar_result(result, scalar)
+    for i in range(length):
+        position = 0
+        for j in range(len(dimensions)):
+            a = arrays[j]
+            coordinate = _read_int(a._storage, _broadcast_offset(a, result_shape, i))
+            dim = dimensions[j]
+            if modes[j] == "wrap":
+                coordinate %= dim
+            elif modes[j] == "clip":
+                coordinate = builtins.min(builtins.max(coordinate, 0), dim - 1)
+            elif coordinate < 0 or coordinate >= dim:
+                raise ValueError("invalid entry in coordinates array")
+            position += <Py_ssize_t>coordinate * <Py_ssize_t>strides[j]
+        _write_int(result._storage, i, position)
+    return _scalar_result(result, scalar)
+
+
+def bincount(value, weights=None, minlength=0):
+    """Count nonnegative one-dimensional integers, optionally using weights."""
+    cdef nvarray a = _as_array(value)
+    cdef nvarray w, result
+    cdef Py_ssize_t i, length, output_size = operator.index(minlength), index
+    cdef int64_t item, minimum, maximum
+    cdef int64_t *source
+    cdef int64_t *target
+    if _is_scalar_input(value) or a._ndim != 1:
+        raise ValueError("input must be one-dimensional")
+    if a._storage.kind == FLOAT and a.size:
+        raise TypeError("bincount input must contain integers")
+    if output_size < 0:
+        raise ValueError("minlength must not be negative")
+    length = a._dims[0]
+    if weights is None and a._storage.kind == INT and a._steps[0] == 1:
+        source = <int64_t *>a._storage.data + a._offset
+        if length >= 32 and nvarray_int_minmax(source, length, &minimum, &maximum):
+            if minimum < 0 or maximum >= PY_SSIZE_T_MAX:
+                for i in range(length):
+                    item = source[i]
+                    if item < 0:
+                        raise ValueError("bincount input must not contain negative values")
+                    if item >= PY_SSIZE_T_MAX:
+                        raise OverflowError("bincount result is too large")
+            if maximum >= output_size:
+                output_size = maximum + 1
+        else:
+            for i in range(length):
+                item = source[i]
+                if item < 0:
+                    raise ValueError("bincount input must not contain negative values")
+                if item >= PY_SSIZE_T_MAX:
+                    raise OverflowError("bincount result is too large")
+                if item >= output_size:
+                    output_size = item + 1
+        result = _new_array((output_size,), INT)
+        target = <int64_t *>result._storage.data
+        for i in range(length):
+            target[<Py_ssize_t>source[i]] += 1
+        return result
+    for i in range(length):
+        item = _read_int(a._storage, a._offset + i * a._steps[0])
+        if item < 0:
+            raise ValueError("bincount input must not contain negative values")
+        if item >= PY_SSIZE_T_MAX:
+            raise OverflowError("bincount result is too large")
+        if item >= output_size:
+            output_size = item + 1
+    if weights is not None:
+        w = _as_array(weights)
+        if _is_scalar_input(weights) or w._ndim != 1 or w._dims[0] != length:
+            raise ValueError("weights must be one-dimensional and match the input length")
+    result = _new_array((output_size,), FLOAT if weights is not None and length else INT)
+    for i in range(length):
+        index = <Py_ssize_t>_read_int(a._storage, a._offset + i * a._steps[0])
+        if weights is None:
+            (<int64_t *>result._storage.data)[index] += 1
+        else:
+            (<double *>result._storage.data)[index] += _read_double(w._storage, w._offset + i * w._steps[0])
+    return result
+
+
+def searchsorted(value, values, side="left"):
+    """Find insertion indices in sorted values; a sorter is not supported."""
+    cdef nvarray a = _as_array(value), v = _as_array(values), result
+    cdef Py_ssize_t i, length, low, high, mid, offset, j
+    cdef double x, y, previous
+    cdef int64_t ix, iy
+    cdef bint less, equal
+    cdef bint right = side == "right"
+    cdef double *source
+    cdef double *queries
+    cdef int64_t *target
+    cdef bint sorted_inputs
+    if _is_scalar_input(value) or a._ndim != 1:
+        raise ValueError("input must be one-dimensional")
+    if side not in ("left", "right"):
+        raise ValueError("side must be 'left' or 'right'")
+    result = _new_array(v._shape, INT, False)
+    length = _shape_size(v._shape)
+    if (a._storage.kind == FLOAT and v._storage.kind == FLOAT
+            and _is_contiguous(a) and _is_contiguous(v)):
+        source = <double *>a._storage.data + a._offset
+        queries = <double *>v._storage.data + v._offset
+        target = <int64_t *>result._storage.data
+        if length >= 64 and a._dims[0] >= 64:
+            sorted_inputs = True
+            previous = source[0]
+            for i in range(1, a._dims[0]):
+                x = source[i]
+                if (c_isnan(previous) and not c_isnan(x)
+                        or not c_isnan(previous) and not c_isnan(x) and x < previous):
+                    sorted_inputs = False
+                    break
+                previous = x
+            if sorted_inputs:
+                previous = queries[0]
+                for i in range(1, length):
+                    y = queries[i]
+                    if (c_isnan(previous) and not c_isnan(y)
+                            or not c_isnan(previous) and not c_isnan(y) and y < previous):
+                        sorted_inputs = False
+                        break
+                    previous = y
+            if sorted_inputs:
+                j = 0
+                for i in range(length):
+                    y = queries[i]
+                    while j < a._dims[0]:
+                        x = source[j]
+                        less = not c_isnan(x) and (c_isnan(y) or x < y)
+                        equal = (c_isnan(x) and c_isnan(y)) or x == y
+                        if not (less or (right and equal)):
+                            break
+                        j += 1
+                    target[i] = j
+                return _scalar_result(result, _is_scalar_input(values))
+        for i in range(length):
+            y = queries[i]
+            low, high = 0, a._dims[0]
+            while low < high:
+                mid = low + (high - low) // 2
+                x = source[mid]
+                less = not c_isnan(x) and (c_isnan(y) or x < y)
+                equal = (c_isnan(x) and c_isnan(y)) or x == y
+                if less or (right and equal):
+                    low = mid + 1
+                else:
+                    high = mid
+            target[i] = low
+        return _scalar_result(result, _is_scalar_input(values))
+    for i in range(length):
+        offset = v._linear_offset(i)
+        low, high = 0, a._dims[0]
+        while low < high:
+            mid = low + (high - low) // 2
+            if a._storage.kind != FLOAT and v._storage.kind != FLOAT:
+                ix = _read_int(a._storage, a._offset + mid * a._steps[0])
+                iy = _read_int(v._storage, offset)
+                less, equal = ix < iy, ix == iy
+            else:
+                x = _read_double(a._storage, a._offset + mid * a._steps[0])
+                y = _read_double(v._storage, offset)
+                less = not c_isnan(x) and (c_isnan(y) or x < y)
+                equal = (c_isnan(x) and c_isnan(y)) or x == y
+            if less or (side == "right" and equal):
+                low = mid + 1
+            else:
+                high = mid
+        _write_int(result._storage, i, low)
+    return _scalar_result(result, _is_scalar_input(values))
+
+
+@cython.cdivision(True)
+def interp(x, xp, fp, left=None, right=None, period=None):
+    """Interpolate real values at `x` from one-dimensional samples.
+
+    `xp` and `fp` must be nonempty and have equal length. Query arrays retain
+    their shape. Without a period, sample points are expected to increase and
+    boundary values default to the first and last sample values. A nonzero
+    period normalizes and stably sorts sample points and ignores `left` and
+    `right`. Complex values are not supported.
+    """
+    cdef nvarray points, values, queries, result, order, padded_points, padded_values
+    cdef Py_ssize_t n, count, i, low, high, mid, index, previous = 0, pstep, fstep
+    cdef double t, p0, p1, f0, f1, slope, y, left_value, right_value, cycle
+    cdef double grid_step, estimate
+    cdef bint uniform_grid = False, grid_checked = False
+    cdef double *p
+    cdef double *f
+    cdef double *query_data = NULL
+    cdef double *output
+    cdef fexcept_t saved_errors
+    cdef int error_mask = FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW
+    if _is_scalar_input(xp) or _is_scalar_input(fp):
+        raise ValueError("sample points and values must be one-dimensional")
+    points = _as_array(xp)
+    values = _as_array(fp)
+    if points._ndim != 1 or values._ndim != 1:
+        raise ValueError("sample points and values must be one-dimensional")
+    n = points._dims[0]
+    if n != values._dims[0]:
+        raise ValueError("sample points and values must have the same length")
+    if not n:
+        raise ValueError("array of sample points is empty")
+    queries = _as_array(x)
+    if period is not None:
+        cycle = c_fabs(float(period))
+        if cycle == 0:
+            raise ValueError("period must be a non-zero value")
+        points = remainder(points, cycle)
+        queries = remainder(queries, cycle)
+        order = argsort(points)
+        if n > PY_SSIZE_T_MAX - 2:
+            raise OverflowError("array is too large")
+        padded_points = _new_array((n + 2,), FLOAT, False)
+        padded_values = _new_array((n + 2,), FLOAT, False)
+        for i in range(n):
+            index = <Py_ssize_t>_read_int(order._storage, i)
+            _write_double(padded_points._storage, i + 1,
+                          _read_double(points._storage, points._offset + index * points._steps[0]))
+            _write_double(padded_values._storage, i + 1,
+                          _read_double(values._storage, values._offset + index * values._steps[0]))
+        _begin_float_errors(&saved_errors)
+        _write_double(padded_points._storage, 0,
+                      _read_double(padded_points._storage, n) - cycle)
+        _write_double(padded_points._storage, n + 1,
+                      _read_double(padded_points._storage, 1) + cycle)
+        if fesetexceptflag(&saved_errors, error_mask) != 0:
+            raise RuntimeError("could not restore floating-point exception state")
+        _write_double(padded_values._storage, 0, _read_double(padded_values._storage, n))
+        _write_double(padded_values._storage, n + 1, _read_double(padded_values._storage, 1))
+        points, values = padded_points, padded_values
+        n += 2
+        left_value = _read_double(values._storage, 0)
+        right_value = _read_double(values._storage, n - 1)
+    else:
+        left_value = (_read_double(values._storage, values._offset)
+                      if left is None else float(left))
+        right_value = (_read_double(values._storage, values._offset + (n - 1) * values._steps[0])
+                       if right is None else float(right))
+    if points._storage.kind != FLOAT:
+        points = points.astype(float)
+    if values._storage.kind != FLOAT:
+        values = values.astype(float)
+    p = <double *>points._storage.data + points._offset
+    f = <double *>values._storage.data + values._offset
+    pstep, fstep = points._steps[0], values._steps[0]
+    result = _new_array(queries._shape, FLOAT, False)
+    count = _shape_size(queries._shape)
+    if queries._ndim == 1 and queries._storage.kind == FLOAT:
+        query_data = <double *>queries._storage.data + queries._offset
+    output = <double *>result._storage.data
+    _begin_float_errors(&saved_errors)
+    for i in range(count):
+        if query_data != NULL:
+            t = query_data[i * queries._steps[0]]
+        else:
+            t = _read_double(queries._storage, queries._offset + i * queries._steps[0]
+                             if queries._ndim == 1 else queries._linear_offset(i))
+        if n == 1:
+            p0 = p[0]
+            y = left_value if t < p0 else right_value if t > p0 else f[0]
+        elif c_isnan(t):
+            y = t
+        elif t < p[0]:
+            y = left_value
+        elif t > p[(n - 1) * pstep]:
+            y = right_value
+        else:
+            if (previous + 1 < n
+                    and t >= p[(previous + 1) * pstep]
+                    and (previous + 2 == n or t < p[(previous + 2) * pstep])):
+                index = previous + 1
+            elif (t >= p[previous * pstep]
+                    and (previous == n - 1 or t < p[(previous + 1) * pstep])):
+                index = previous
+            else:
+                if not grid_checked:
+                    grid_checked = True
+                    if n >= 64 and count >= 64 and pstep == 1:
+                        grid_step = p[1] - p[0]
+                        if (grid_step > 0 and not c_isinf(grid_step)
+                                and not c_isinf(p[0]) and not c_isinf(p[n - 1])):
+                            uniform_grid = True
+                            for mid in range(1, n):
+                                if p[mid] - p[mid - 1] != grid_step:
+                                    uniform_grid = False
+                                    break
+                if uniform_grid:
+                    estimate = (t - p[0]) / grid_step
+                    if estimate >= n - 1:
+                        index = n - 1
+                    elif estimate <= 0:
+                        index = 0
+                    else:
+                        index = <Py_ssize_t>estimate
+                    while index > 0 and t < p[index]:
+                        index -= 1
+                    while index + 1 < n and t >= p[index + 1]:
+                        index += 1
+                else:
+                    low, high = 0, n
+                    while low < high:
+                        mid = low + (high - low) // 2
+                        if p[mid * pstep] <= t:
+                            low = mid + 1
+                        else:
+                            high = mid
+                    index = low - 1
+            if index >= 0:
+                previous = index
+            if index < 0:
+                y = left_value
+            elif index == n - 1:
+                y = f[index * fstep]
+            else:
+                p0 = p[index * pstep]
+                f0 = f[index * fstep]
+                if t == p0:
+                    y = f0
+                else:
+                    p1 = p[(index + 1) * pstep]
+                    f1 = f[(index + 1) * fstep]
+                    slope = (f1 - f0) / (p1 - p0)
+                    y = slope * (t - p0) + f0
+                    if c_isnan(y):
+                        y = slope * (t - p1) + f1
+                        if c_isnan(y) and f0 == f1:
+                            y = f0
+        output[i] = y
+    if fesetexceptflag(&saved_errors, error_mask) != 0:
+        raise RuntimeError("could not restore floating-point exception state")
+    return _scalar_result(result, _is_scalar_input(x))
+
+
+cdef object _sort_axis(object value, object axis, object kind, bint return_indices):
+    cdef nvarray a = _as_array(value), result, indices
+    cdef Py_ssize_t ax, n, size, rows, row, j, k, linear, coord, source, target, original
+    cdef Py_ssize_t width
+    cdef int direction
+    cdef int64_t *positions
+    cdef int64_t *integer_source
+    cdef int64_t *integer_target
+    cdef unsigned char *bool_source
+    cdef unsigned char *bool_target
+    cdef double *float_source
+    cdef double *float_target
+    if kind is not None and kind not in ("mergesort", "stable"):
+        raise ValueError("unsupported sort kind")
+    if axis is None:
+        a = a.ravel()
+        ax = 0
+    else:
+        if _is_scalar_input(value):
+            raise ValueError("sorting requires an array of at least one dimension")
+        if a._ndim == 1 and type(axis) is int and axis in (0, -1):
+            ax = 0
+        else:
+            ax = _axes_tuple(operator.index(axis), a._ndim)[0]
+    n = a._dims[ax]
+    result = _new_array(a._shape, INT if return_indices else a._storage.kind, False)
+    if not n:
+        return result
+    size = _shape_size(a._shape)
+    rows = size // n
+    if not rows:
+        return result
+    width = _itemsize(a._storage.kind)
+    if a._ndim == 1:
+        if (not return_indices and n >= 32 and a._storage.kind != BOOL
+                and (a._steps[0] == 1 or a._steps[0] == -1)):
+            direction = nvarray_sort_direction(
+                <char *>a._storage.data + a._offset * width,
+                a._steps[0], n, a._storage.kind)
+            if direction == a._steps[0]:
+                source = a._offset if direction == 1 else a._offset - n + 1
+                memcpy(result._storage.data, <char *>a._storage.data + source * width,
+                       n * width)
+                return result
+        if return_indices:
+            positions = <int64_t *>result._storage.data
+        else:
+            indices = _new_array((n,), INT, False)
+            positions = <int64_t *>indices._storage.data
+        nvarray_sort_indices(<char *>a._storage.data + a._offset * width,
+                             a._steps[0], n, a._storage.kind, positions)
+        if return_indices:
+            return result
+        if a._storage.kind == FLOAT:
+            float_source = <double *>a._storage.data + a._offset
+            float_target = <double *>result._storage.data
+            for k in range(n):
+                float_target[k] = float_source[positions[k] * a._steps[0]]
+        elif a._storage.kind == INT:
+            integer_source = <int64_t *>a._storage.data + a._offset
+            integer_target = <int64_t *>result._storage.data
+            for k in range(n):
+                integer_target[k] = integer_source[positions[k] * a._steps[0]]
+        else:
+            bool_source = <unsigned char *>a._storage.data + a._offset
+            bool_target = <unsigned char *>result._storage.data
+            for k in range(n):
+                bool_target[k] = bool_source[positions[k] * a._steps[0]] != 0
+        return result
+    indices = _new_array((n,), INT, False)
+    positions = <int64_t *>indices._storage.data
+    for row in range(rows):
+        linear = row
+        source = a._offset
+        target = 0
+        for j in range(a._ndim - 1, -1, -1):
+            if j == ax:
+                continue
+            coord = linear % a._dims[j]
+            linear //= a._dims[j]
+            source += coord * a._steps[j]
+            target += coord * result._steps[j]
+        nvarray_sort_indices(<char *>a._storage.data + source * width,
+                             a._steps[ax], n, a._storage.kind, positions)
+        for k in range(n):
+            original = <Py_ssize_t>positions[k]
+            if return_indices:
+                _write_int(result._storage, target + k * result._steps[ax], original)
+            elif a._storage.kind == FLOAT:
+                _write_double(result._storage, target + k * result._steps[ax],
+                              _read_double(a._storage, source + original * a._steps[ax]))
+            else:
+                _write_int(result._storage, target + k * result._steps[ax],
+                           _read_int(a._storage, source + original * a._steps[ax]))
+    return result
+
+
+def sort(value, axis=-1, kind=None):
+    """Return a stably sorted copy, with NaNs last.
+
+    `kind` may be `stable` or `mergesort`; other algorithms are unsupported.
+    """
+    return _sort_axis(value, axis, kind, False)
+
+
+def argsort(value, axis=-1, kind=None):
+    """Return stable sorting indices, with NaNs last.
+
+    `kind` may be `stable` or `mergesort`; other algorithms are unsupported.
+    """
+    return _sort_axis(value, axis, kind, True)
+
+
+def ix_(*values):
+    """Create an open mesh from one-dimensional numeric or Boolean inputs."""
+    cdef nvarray a, indices
+    cdef list result = [], shape
+    cdef Py_ssize_t i, j, count
+    cdef unsigned char *source
+    cdef int64_t *target
+    if len(values) > 4:
+        raise ValueError("arrays support at most four dimensions")
+    for i, value in enumerate(values):
+        if _is_scalar_input(value):
+            raise ValueError("ix_ inputs must be one-dimensional")
+        a = _as_array(value)
+        if a.ndim != 1:
+            raise ValueError("ix_ inputs must be one-dimensional")
+        if type(value) in (list, tuple) and not value:
+            a = _new_array((0,), INT, False)
+        if a._storage.kind == BOOL:
+            source = <unsigned char *>a._storage.data + a._offset
+            count = 0
+            for j in range(a._dims[0]):
+                count += source[j * a._steps[0]] != 0
+            indices = _new_array((count,), INT, False)
+            target = <int64_t *>indices._storage.data
+            count = 0
+            for j in range(a._dims[0]):
+                if source[j * a._steps[0]]:
+                    target[count] = j
+                    count += 1
+            a = indices
+        shape = [1] * len(values)
+        shape[i] = a.size
+        result.append(a.reshape(shape))
+    return tuple(result)
+
+
+cdef nvarray _unique_flat(nvarray a):
+    cdef Py_ssize_t i, count = 0, size = _shape_size(a._shape)
+    cdef int kind = a._storage.kind
+    cdef nvarray work, result
+    cdef double *floats
+    cdef int64_t *ints
+    cdef unsigned char *bools
+    cdef double x, first_zero = 0.0
+    cdef bint sorted_input = True, seen_zero = False
+    cdef bint seen_false = False, seen_true = False
+    if kind == BOOL:
+        for i in range(size):
+            if _read_int(a._storage, a._linear_offset(i)):
+                seen_true = True
+            else:
+                seen_false = True
+            if seen_false and seen_true:
+                break
+        count = seen_false + seen_true
+        result = _new_array((count,), BOOL, False)
+        bools = <unsigned char *>result._storage.data
+        if seen_false:
+            bools[0] = 0
+        if seen_true:
+            bools[count - 1] = 1
+        return result
+    work = _new_array((size,), kind, False)
+    if size == 0:
+        return work
+    if _is_contiguous(a):
+        memcpy(work._storage.data,
+               <char *>a._storage.data + a._offset * _itemsize(kind),
+               size * _itemsize(kind))
+    else:
+        _copy_strided_to_contiguous(a, <char *>work._storage.data, size, _itemsize(kind))
+    if kind == FLOAT:
+        floats = <double *>work._storage.data
+        for i in range(size):
+            x = floats[i]
+            if c_isnan(x):
+                raise NotImplementedError("unique with NaN values is not yet supported")
+            if x == 0 and not seen_zero:
+                first_zero = x
+                seen_zero = True
+            if i and x < floats[i - 1]:
+                sorted_input = False
+        if not sorted_input:
+            cpp_sort(floats, floats + size)
+            count = cpp_unique(floats, floats + size) - floats
+            if seen_zero:
+                # Sorting need not preserve which signed zero appeared first.
+                for i in range(count):
+                    if floats[i] == 0:
+                        floats[i] = first_zero
+                        break
+            result = _new_array((count,), FLOAT, False)
+            memcpy(result._storage.data, floats, count * sizeof(double))
+            return result
+        for i in range(size):
+            x = floats[i]
+            if count == 0 or x != floats[count - 1]:
+                floats[count] = first_zero if x == 0 else x
+                count += 1
+    else:
+        ints = <int64_t *>work._storage.data
+        for i in range(1, size):
+            if ints[i] < ints[i - 1]:
+                sorted_input = False
+                break
+        if not sorted_input:
+            cpp_sort(ints, ints + size)
+            count = cpp_unique(ints, ints + size) - ints
+            result = _new_array((count,), INT, False)
+            memcpy(result._storage.data, ints, count * sizeof(int64_t))
+            return result
+        for i in range(size):
+            if count == 0 or ints[i] != ints[count - 1]:
+                ints[count] = ints[i]
+                count += 1
+    result = _new_array((count,), kind, False)
+    memcpy(result._storage.data, work._storage.data, count * _itemsize(kind))
+    return result
+
+
+def unique(value, return_inverse=False, axis=None):
+    """Return sorted unique values, optionally with inverse indices.
+
+    `axis` may be None or 0. NaN values are not supported.
+    """
+    cdef nvarray a = _as_array(value)
+    cdef nvarray result, inverse
+    cdef list rows = [], ordered, shape
+    cdef dict positions
+    cdef Py_ssize_t i, j, width
+    if axis is None and return_inverse is False:
+        return _unique_flat(a)
+    if axis is None:
+        width = 1
+        for i in range(a.size):
+            rows.append((a._get(a._linear_offset(i)),))
+    elif axis == 0:
+        width = _shape_size(a._shape[1:])
+        for i in range(a._shape[0]):
+            rows.append(tuple(a._get(a._linear_offset(i * width + j)) for j in range(width)))
+    else:
+        raise NotImplementedError("unique supports axis=None or axis=0")
+    if a._storage.kind == FLOAT and builtins.any(
+        math.isnan(element) for row in rows for element in row
+    ):
+        raise NotImplementedError("unique with NaN values is not yet supported")
+    ordered = sorted(set(rows))
+    shape = [len(ordered)] if axis is None else [len(ordered)] + list(a._shape[1:])
+    result = _new_array(tuple(shape), a._storage.kind)
+    for i in range(len(ordered)):
+        for j in range(width):
+            result._set(i * width + j, ordered[i][j])
+    if not return_inverse:
+        return result
+    positions = {row: i for i, row in enumerate(ordered)}
+    shape = list(a._shape) if axis is None else [a._shape[0]]
+    inverse = _new_array(tuple(shape), INT)
+    for i in range(len(rows)):
+        _write_int(inverse._storage, i, positions[rows[i]])
+    return result, inverse
+
+
+@cython.cdivision(True)
+cdef double _determinant_lu(double *work, Py_ssize_t n,
+                            bint *invalid, bint *overflow) noexcept:
+    cdef Py_ssize_t i, j, k, pivot_row
+    cdef double pivot, candidate, factor, temp, mantissa = 1.0
+    cdef uint64_t bits, magnitude
+    cdef Py_ssize_t exponent = 0
+    cdef int part, adjustment
+    cdef int sign = 1
+    cdef bint infinite = False, triangular = False
+    if n >= 16 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
+        triangular = True
+        for i in range(n):
+            for j in range(n):
+                memcpy(&bits, work + i * n + j, sizeof(bits))
+                magnitude = bits & <uint64_t>0x7fffffffffffffff
+                if (magnitude >= <uint64_t>0x7ff0000000000000
+                        or (magnitude != 0 and magnitude < <uint64_t>0x0010000000000000)
+                        or (j < i and magnitude != 0)
+                        or (j == i and magnitude == 0)):
+                    triangular = False
+                    break
+            if not triangular:
+                break
+    for i in range(n * n):
+        if c_isnan(work[i]):
+            invalid[0] = True
+            return NAN
+    for k in range(n):
+        pivot_row = k
+        pivot = c_fabs(work[k * n + k])
+        for i in range(k + 1, n):
+            candidate = c_fabs(work[i * n + k])
+            if candidate > pivot:
+                pivot = candidate
+                pivot_row = i
+        if c_isnan(pivot):
+            invalid[0] = True
+            return NAN
+        if pivot == 0:
+            return 0.0
+        if pivot_row != k:
+            for j in range(n):
+                temp = work[k * n + j]
+                work[k * n + j] = work[pivot_row * n + j]
+                work[pivot_row * n + j] = temp
+            sign = -sign
+        pivot = work[k * n + k]
+        if pivot < 0:
+            sign = -sign
+        if c_isinf(pivot):
+            infinite = True
+        else:
+            factor = frexp(c_fabs(pivot), &part)
+            mantissa *= factor
+            mantissa = frexp(mantissa, &adjustment)
+            exponent += part + adjustment
+        if triangular:
+            continue
+        for i in range(k + 1, n):
+            factor = work[i * n + k] / pivot
+            for j in range(k + 1, n):
+                work[i * n + j] -= factor * work[k * n + j]
+                if c_isnan(work[i * n + j]):
+                    invalid[0] = True
+                    return NAN
+    if infinite:
+        return c_copysign(INFINITY, <double>sign)
+    if exponent > 1100:
+        overflow[0] = True
+        return c_copysign(INFINITY, <double>sign)
+    if exponent < -1200:
+        return c_copysign(0.0, <double>sign)
+    return ldexp(sign * mantissa, <int>exponent)
+
+

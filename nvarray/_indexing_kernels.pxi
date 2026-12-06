@@ -1,0 +1,501 @@
+def _has_advanced_index(key):
+    if not isinstance(key, tuple):
+        key = (key,)
+    return builtins.any(isinstance(part, (list, nvarray)) for part in key)
+
+
+cdef nvarray _index_array(object value):
+    if isinstance(value, list) and not value:
+        return array(value, dtype=int)
+    return _as_array(value)
+
+
+cdef tuple _advanced_offsets(nvarray source, object key):
+    cdef nvarray idx, mask
+    cdef Py_ssize_t axis = 0, i, j, count, linear, coord, index, offset
+    cdef tuple mask_shape, advanced_shape = ()
+    cdef list keys, expanded = [], descriptors = [], advanced_positions = [], placement_positions = []
+    cdef list basics = [], offsets = [], dims, coordinates, indexes
+    cdef object part, item, output_coord
+    cdef bint separated
+    if not isinstance(key, tuple):
+        key = (key,)
+    keys = list(key)
+    if builtins.sum(part is Ellipsis for part in keys) > 1:
+        raise IndexError("an index can only have a single ellipsis")
+    consumed = 0
+    for part in keys:
+        if part is None or part is Ellipsis:
+            continue
+        if isinstance(part, (list, nvarray)):
+            idx = _index_array(part)
+            consumed += idx.ndim if idx.dtype is bool else 1
+        else:
+            consumed += 1
+    if consumed > source.ndim:
+        raise IndexError("too many indices for array")
+    for part in keys:
+        if part is Ellipsis:
+            expanded.extend([slice(None)] * (source.ndim - consumed))
+        else:
+            expanded.append(part)
+    if not builtins.any(part is Ellipsis for part in keys):
+        expanded.extend([slice(None)] * (source.ndim - consumed))
+    for part in expanded:
+        if part is None:
+            descriptors.append(("basic", 0, [0]))
+            basics.append(len(descriptors) - 1)
+            continue
+        if axis >= source.ndim:
+            raise IndexError("too many indices for array")
+        if isinstance(part, (list, nvarray)):
+            idx = _index_array(part)
+            if idx._storage.kind == BOOL:
+                mask = idx
+                mask_shape = source._shape[axis:axis + mask.ndim]
+                if mask_shape != mask._shape:
+                    raise IndexError("Boolean index shape does not match array")
+                coordinates = [[] for _ in range(mask.ndim)]
+                for i in range(mask.size):
+                    if _read_int(mask._storage, mask._linear_offset(i)):
+                        linear = i
+                        for j in range(mask.ndim - 1, -1, -1):
+                            coordinates[j].append(linear % <Py_ssize_t>mask._shape[j])
+                            linear //= <Py_ssize_t>mask._shape[j]
+                for item in coordinates:
+                    idx = array(item, dtype=int)
+                    descriptors.append(("advanced", source._strides[axis], idx, source._shape[axis]))
+                    advanced_positions.append(len(descriptors) - 1)
+                    placement_positions.append(len(descriptors) - 1)
+                    advanced_shape = _broadcast_shape(advanced_shape, idx._shape)
+                    axis += 1
+            else:
+                if idx._storage.kind != INT:
+                    raise IndexError("array indices must be integers or Boolean")
+                descriptors.append(("advanced", source._strides[axis], idx, source._shape[axis]))
+                advanced_positions.append(len(descriptors) - 1)
+                placement_positions.append(len(descriptors) - 1)
+                advanced_shape = _broadcast_shape(advanced_shape, idx._shape)
+                axis += 1
+        elif isinstance(part, slice):
+            indexes = list(range(*part.indices(source._shape[axis])))
+            descriptors.append(("basic", source._strides[axis], indexes))
+            basics.append(len(descriptors) - 1)
+            axis += 1
+        else:
+            if isinstance(part, bool):
+                raise IndexError("scalar Boolean indices are not supported")
+            index = operator.index(part)
+            if index < 0:
+                index += <Py_ssize_t>source._shape[axis]
+            if index < 0 or index >= <Py_ssize_t>source._shape[axis]:
+                raise IndexError("array index out of range")
+            descriptors.append(("scalar", source._strides[axis], index))
+            placement_positions.append(len(descriptors) - 1)
+            axis += 1
+    separated = builtins.any(
+        descriptors[i][0] == "basic"
+        for i in range(placement_positions[0], placement_positions[len(placement_positions) - 1] + 1)
+    )
+    count = 0 if separated else builtins.sum(pos < placement_positions[0] for pos in basics)
+    dims = [len(descriptors[pos][2]) for pos in basics]
+    dims[count:count] = advanced_shape
+    if len(dims) > 4:
+        raise IndexError("indexed result exceeds four dimensions")
+    for output_coord in itertools.product(*(range(dim) for dim in dims)):
+        linear = 0
+        for i in range(len(advanced_shape)):
+            linear = linear * <Py_ssize_t>advanced_shape[i] + output_coord[count + i]
+        offset = source._offset
+        j = 0
+        for item in descriptors:
+            if item[0] == "scalar":
+                offset += <Py_ssize_t>item[1] * <Py_ssize_t>item[2]
+            elif item[0] == "basic":
+                coord = output_coord[j if j < count else j + len(advanced_shape)]
+                offset += <Py_ssize_t>item[1] * <Py_ssize_t>item[2][coord]
+                j += 1
+            else:
+                idx = item[2]
+                index = _read_int(idx._storage, _broadcast_offset(idx, advanced_shape, linear))
+                if index < 0:
+                    index += <Py_ssize_t>item[3]
+                if index < 0 or index >= <Py_ssize_t>item[3]:
+                    raise IndexError("array index out of range")
+                offset += index * <Py_ssize_t>item[1]
+        offsets.append(offset)
+    return tuple(dims), offsets
+
+
+cdef object _gather_columns(nvarray source, object key):
+    cdef nvarray indices, normalized, result
+    cdef Py_ssize_t start, stop, step, rows, columns, i, j, index
+    cdef Py_ssize_t row_offset, row_step, column_step, width
+    cdef int64_t *column_indices
+    cdef char *src
+    cdef char *dst
+    if (source._ndim != 2 or not isinstance(key, tuple) or len(key) != 2
+            or not isinstance(key[0], slice) or not isinstance(key[1], (list, nvarray))):
+        return None
+    indices = _index_array(key[1])
+    if indices._ndim != 1 or indices._storage.kind != INT:
+        return None
+    PySlice_GetIndicesEx(key[0], source._dims[0], &start, &stop, &step, &rows)
+    columns = indices._dims[0]
+    if not rows:
+        return None
+    normalized = _new_array((columns,), INT, False)
+    column_indices = <int64_t *>normalized._storage.data
+    column_step = source._steps[1]
+    for j in range(columns):
+        index = _read_int(indices._storage, indices._linear_offset(j))
+        if index < 0:
+            index += source._dims[1]
+        if index < 0 or index >= source._dims[1]:
+            raise IndexError("array index out of range")
+        column_indices[j] = index * column_step
+    result = _new_array((rows, columns), source._storage.kind, False)
+    width = _itemsize(source._storage.kind)
+    row_offset = source._offset + start * source._steps[0]
+    row_step = source._steps[0] * step if rows > 1 else 0
+    src = <char *>source._storage.data
+    dst = <char *>result._storage.data
+    if width == 8 and columns == 2:
+        for i in range(rows):
+            memcpy(dst + (2 * i) * 8, src + (row_offset + column_indices[0]) * 8, 8)
+            memcpy(dst + (2 * i + 1) * 8, src + (row_offset + column_indices[1]) * 8, 8)
+            row_offset += row_step
+    elif width == 8:
+        for i in range(rows):
+            for j in range(columns):
+                memcpy(dst + (i * columns + j) * 8, src + (row_offset + column_indices[j]) * 8, 8)
+            row_offset += row_step
+    else:
+        for i in range(rows):
+            for j in range(columns):
+                dst[i * columns + j] = src[row_offset + column_indices[j]]
+            row_offset += row_step
+    return result
+
+
+cdef object _gather_int_arrays(nvarray source, object key):
+    cdef tuple parts, shape = None
+    cdef list arrays = []
+    cdef object part
+    cdef nvarray idx, result
+    cdef Py_ssize_t nd, n, i, ax, index, offset
+    cdef int64_t *indices[4]
+    cdef Py_ssize_t dims[4]
+    cdef Py_ssize_t strides[4]
+    cdef int64_t *wide_source
+    cdef int64_t *wide_target
+    cdef unsigned char *narrow_source
+    cdef unsigned char *narrow_target
+    parts = key if isinstance(key, tuple) else (key,)
+    nd = source._ndim
+    if len(parts) != nd:
+        return None
+    for part in parts:
+        if not isinstance(part, (list, nvarray)):
+            return None
+        idx = _index_array(part)
+        if idx._storage.kind != INT:
+            return None
+        if shape is None:
+            shape = idx._shape
+        elif idx._shape != shape:
+            return None
+        if not _is_contiguous(idx):
+            idx = idx.copy()
+        arrays.append(idx)
+    if len(shape) > 4:
+        return None
+    n = _shape_size(shape)
+    for ax in range(nd):
+        idx = arrays[ax]
+        indices[ax] = <int64_t *>idx._storage.data + idx._offset
+        dims[ax] = source._dims[ax]
+        strides[ax] = source._steps[ax]
+    result = _new_array(shape, source._storage.kind, False)
+    if source._storage.kind == BOOL:
+        narrow_source = <unsigned char *>source._storage.data
+        narrow_target = <unsigned char *>result._storage.data
+        for i in range(n):
+            offset = source._offset
+            for ax in range(nd):
+                index = indices[ax][i]
+                if index < 0:
+                    index += dims[ax]
+                if index < 0 or index >= dims[ax]:
+                    raise IndexError("array index out of range")
+                offset += index * strides[ax]
+            narrow_target[i] = narrow_source[offset]
+    else:
+        wide_source = <int64_t *>source._storage.data
+        wide_target = <int64_t *>result._storage.data
+        for i in range(n):
+            offset = source._offset
+            for ax in range(nd):
+                index = indices[ax][i]
+                if index < 0:
+                    index += dims[ax]
+                if index < 0 or index >= dims[ax]:
+                    raise IndexError("array index out of range")
+                offset += index * strides[ax]
+            wide_target[i] = wide_source[offset]
+    return result
+
+
+cdef object _gather_bool_mask(nvarray source, object key):
+    cdef nvarray mask, result
+    cdef Py_ssize_t i, n, offset, count = 0, position = 0
+    cdef bint source_contiguous
+    cdef unsigned char *mask_data
+    cdef int64_t *wide_source
+    cdef int64_t *wide_target
+    cdef unsigned char *narrow_source
+    cdef unsigned char *narrow_target
+    if not isinstance(key, nvarray):
+        return None
+    mask = key
+    if mask._storage.kind != BOOL or mask._shape != source._shape:
+        return None
+    if not _is_contiguous(mask):
+        mask = mask.copy()
+    mask_data = <unsigned char *>mask._storage.data + mask._offset
+    n = _shape_size(source._shape)
+    for i in range(n):
+        count += mask_data[i] != 0
+    source_contiguous = _is_contiguous(source)
+    result = _new_array((count,), source._storage.kind, False)
+    if source._storage.kind == BOOL:
+        narrow_source = <unsigned char *>source._storage.data
+        narrow_target = <unsigned char *>result._storage.data
+        for i in range(n):
+            if mask_data[i]:
+                offset = source._offset + i if source_contiguous else source._linear_offset(i)
+                narrow_target[position] = narrow_source[offset]
+                position += 1
+    else:
+        wide_source = <int64_t *>source._storage.data
+        wide_target = <int64_t *>result._storage.data
+        for i in range(n):
+            if mask_data[i]:
+                offset = source._offset + i if source_contiguous else source._linear_offset(i)
+                wide_target[position] = wide_source[offset]
+                position += 1
+    return result
+
+
+cdef object _scatter_bool_mask(nvarray target, object key, object value):
+    cdef nvarray mask, other
+    cdef Py_ssize_t i, n, offset, count = 0, position = 0
+    cdef bint target_contiguous, scalar = False
+    cdef int kind
+    cdef double float_fill = 0.0
+    cdef int64_t int_fill = 0
+    cdef unsigned char *mask_data
+    cdef int64_t *wide_values = NULL
+    cdef unsigned char *narrow_values = NULL
+    if not isinstance(key, nvarray):
+        return None
+    mask = key
+    if mask._storage.kind != BOOL or mask._shape != target._shape:
+        return None
+    kind = target._storage.kind
+    if _is_scalar_input(value):
+        scalar = True
+        if kind == FLOAT:
+            float_fill = <double>float(value)
+        elif kind == INT and isinstance(value, int):
+            int_fill = <int64_t>value
+        elif kind == BOOL and isinstance(value, bool):
+            int_fill = value is True
+        else:
+            return None
+    else:
+        other = _as_array(value)
+        if other._storage.kind != kind:
+            return None
+        if other._storage is target._storage or not _is_contiguous(other):
+            other = other.copy()
+    if mask._storage is target._storage or not _is_contiguous(mask):
+        mask = mask.copy()
+    mask_data = <unsigned char *>mask._storage.data + mask._offset
+    n = _shape_size(target._shape)
+    for i in range(n):
+        count += mask_data[i] != 0
+    if not scalar:
+        if other._ndim != 1 or other._dims[0] != count:
+            return None
+        if kind == BOOL:
+            narrow_values = <unsigned char *>other._storage.data + other._offset
+        else:
+            wide_values = <int64_t *>other._storage.data + other._offset
+    target_contiguous = _is_contiguous(target)
+    if kind == BOOL:
+        for i in range(n):
+            if mask_data[i]:
+                offset = target._offset + i if target_contiguous else target._linear_offset(i)
+                (<unsigned char *>target._storage.data)[offset] = (
+                    <unsigned char>int_fill if scalar else narrow_values[position])
+                position += 1
+    elif kind == FLOAT and scalar:
+        for i in range(n):
+            if mask_data[i]:
+                offset = target._offset + i if target_contiguous else target._linear_offset(i)
+                (<double *>target._storage.data)[offset] = float_fill
+    else:
+        for i in range(n):
+            if mask_data[i]:
+                offset = target._offset + i if target_contiguous else target._linear_offset(i)
+                (<int64_t *>target._storage.data)[offset] = (
+                    int_fill if scalar else wide_values[position])
+                position += 1
+    return True
+
+
+cdef object _gather(nvarray source, object key):
+    cdef tuple shape
+    cdef list offsets
+    cdef nvarray result
+    cdef Py_ssize_t i
+    cdef object fast_result = _gather_columns(source, key)
+    if fast_result is None:
+        fast_result = _gather_bool_mask(source, key)
+    if fast_result is None:
+        fast_result = _gather_int_arrays(source, key)
+    if fast_result is not None:
+        return fast_result
+    shape, offsets = _advanced_offsets(source, key)
+    result = _new_array(shape, source._storage.kind)
+    for i in range(len(offsets)):
+        result._set(i, source._get(offsets[i]))
+    return result
+
+
+cdef void _scatter(nvarray target, object key, object value) except *:
+    cdef tuple shape
+    cdef list offsets, values
+    cdef nvarray other
+    cdef Py_ssize_t i
+    if _scatter_bool_mask(target, key, value) is not None:
+        return
+    other = _as_array(value)
+    shape, offsets = _advanced_offsets(target, key)
+    if _broadcast_shape(shape, other._shape) != shape:
+        raise ValueError("assignment value cannot be broadcast to indexed shape")
+    values = [other._get(_broadcast_offset(other, shape, i)) for i in range(len(offsets))]
+    for i in range(len(offsets)):
+        target._set(offsets[i], values[i])
+
+
+cdef bint _is_scalar_input(object value):
+    if isinstance(value, nvarray) or isinstance(value, (tuple, list)):
+        return False
+    if type(value) in (int, float, bool):
+        return True
+    return getattr(value, "shape", None) == ()
+
+
+cdef object _scalar_result(nvarray result, bint scalar):
+    if scalar and result.size == 1:
+        return result._get(result._linear_offset(0))
+    return result
+
+
+cdef nvarray _as_array(object value):
+    cdef object result
+    if isinstance(value, nvarray):
+        return value
+    result = array(value)
+    if isinstance(result, nvarray):
+        return result
+    return array([result])
+
+
+cdef bint _broadcasts_to(nvarray source, nvarray target) noexcept:
+    cdef Py_ssize_t axis, target_axis
+    if source._ndim > target._ndim:
+        return False
+    for axis in range(source._ndim):
+        target_axis = axis + target._ndim - source._ndim
+        if source._dims[axis] != 1 and source._dims[axis] != target._dims[target_axis]:
+            return False
+    return True
+
+
+cdef tuple _broadcast_shape(tuple a, tuple b):
+    cdef Py_ssize_t ndim = builtins.max(len(a), len(b))
+    cdef Py_ssize_t i, ai, bi
+    cdef list shape = [1] * ndim
+    for i in range(1, ndim + 1):
+        ai = a[len(a) - i] if i <= len(a) else 1
+        bi = b[len(b) - i] if i <= len(b) else 1
+        if ai != bi and ai != 1 and bi != 1:
+            raise ValueError(f"operands could not be broadcast together: {a} and {b}")
+        shape[ndim - i] = bi if ai == 1 else ai
+    return tuple(shape)
+
+
+cdef Py_ssize_t _broadcast_offset(nvarray value, tuple shape, Py_ssize_t linear) except? -1:
+    cdef Py_ssize_t i, j, coordinate, dim
+    cdef Py_ssize_t offset = value._offset
+    for i in range(len(shape) - 1, -1, -1):
+        dim = shape[i]
+        coordinate = linear % dim
+        linear //= dim
+        j = i - (len(shape) - len(value._shape))
+        if j >= 0 and value._shape[j] != 1:
+            offset += coordinate * <Py_ssize_t>value._strides[j]
+    return offset
+
+
+@cython.cdivision(True)
+cdef Py_ssize_t _fast_broadcast_offset(nvarray value, nvarray target, Py_ssize_t linear) noexcept:
+    cdef Py_ssize_t i, j, coordinate, dim
+    cdef Py_ssize_t offset = value._offset
+    for i in range(target._ndim - 1, -1, -1):
+        dim = target._dims[i]
+        coordinate = linear % dim
+        linear //= dim
+        j = i - (target._ndim - value._ndim)
+        if j >= 0 and value._dims[j] != 1:
+            offset += coordinate * value._steps[j]
+    return offset
+
+
+cdef double _read_double(_Storage storage, Py_ssize_t offset) noexcept:
+    if storage.kind == FLOAT:
+        return (<double *>storage.data)[offset]
+    if storage.kind == INT:
+        return <double>(<int64_t *>storage.data)[offset]
+    return <double>((<unsigned char *>storage.data)[offset] != 0)
+
+
+cdef int64_t _read_int(_Storage storage, Py_ssize_t offset) noexcept:
+    if storage.kind == BOOL:
+        return (<unsigned char *>storage.data)[offset] != 0
+    return (<int64_t *>storage.data)[offset]
+
+
+cdef void _write_double(_Storage storage, Py_ssize_t offset, double value) noexcept:
+    (<double *>storage.data)[offset] = value
+
+
+cdef void _write_int(_Storage storage, Py_ssize_t offset, int64_t value) noexcept:
+    if storage.kind == BOOL:
+        (<unsigned char *>storage.data)[offset] = value != 0
+    else:
+        (<int64_t *>storage.data)[offset] = value
+
+
+cdef bint _is_contiguous(nvarray value) noexcept:
+    cdef Py_ssize_t axis, stride = 1
+    for axis in range(value._ndim - 1, -1, -1):
+        if value._dims[axis] > 1 and value._steps[axis] != stride:
+            return False
+        stride *= value._dims[axis]
+    return True
+
+

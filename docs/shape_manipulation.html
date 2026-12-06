@@ -1,0 +1,290 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1">
+<meta name="generator" content="pdoc3 0.11.6">
+<title>nvarray.shape_manipulation API documentation</title>
+<meta name="description" content="Shape, layout, broadcasting, and assembly operations.">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/10up-sanitize.css/13.0.0/sanitize.min.css" integrity="sha512-y1dtMcuvtTMJc1yPgEqF0ZjQbhnc/bFhyvIyVNb9Zk5mIGtqVaAB1Ttl28su8AvFMOY0EwRbAe+HCLqj6W7/KA==" crossorigin>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/10up-sanitize.css/13.0.0/typography.min.css" integrity="sha512-Y1DYSb995BAfxobCkKepB1BqJJTPrOp3zPL74AWFugHHmmdcvO+C48WLrUOlhGMc0QG7AE3f7gmvvcrmX2fDoA==" crossorigin>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/default.min.css" crossorigin>
+<style>:root{--highlight-color:#fe9}.flex{display:flex !important}body{line-height:1.5em}#content{padding:20px}#sidebar{padding:1.5em;overflow:hidden}#sidebar > *:last-child{margin-bottom:2cm}.http-server-breadcrumbs{font-size:130%;margin:0 0 15px 0}#footer{font-size:.75em;padding:5px 30px;border-top:1px solid #ddd;text-align:right}#footer p{margin:0 0 0 1em;display:inline-block}#footer p:last-child{margin-right:30px}h1,h2,h3,h4,h5{font-weight:300}h1{font-size:2.5em;line-height:1.1em}h2{font-size:1.75em;margin:2em 0 .50em 0}h3{font-size:1.4em;margin:1.6em 0 .7em 0}h4{margin:0;font-size:105%}h1:target,h2:target,h3:target,h4:target,h5:target,h6:target{background:var(--highlight-color);padding:.2em 0}a{color:#058;text-decoration:none;transition:color .2s ease-in-out}a:visited{color:#503}a:hover{color:#b62}.title code{font-weight:bold}h2[id^="header-"]{margin-top:2em}.ident{color:#900;font-weight:bold}pre code{font-size:.8em;line-height:1.4em;padding:1em;display:block}code{background:#f3f3f3;font-family:"DejaVu Sans Mono",monospace;padding:1px 4px;overflow-wrap:break-word}h1 code{background:transparent}pre{border-top:1px solid #ccc;border-bottom:1px solid #ccc;margin:1em 0}#http-server-module-list{display:flex;flex-flow:column}#http-server-module-list div{display:flex}#http-server-module-list dt{min-width:10%}#http-server-module-list p{margin-top:0}.toc ul,#index{list-style-type:none;margin:0;padding:0}#index code{background:transparent}#index h3{border-bottom:1px solid #ddd}#index ul{padding:0}#index h4{margin-top:.6em;font-weight:bold}@media (min-width:200ex){#index .two-column{column-count:2}}@media (min-width:300ex){#index .two-column{column-count:3}}dl{margin-bottom:2em}dl dl:last-child{margin-bottom:4em}dd{margin:0 0 1em 3em}#header-classes + dl > dd{margin-bottom:3em}dd dd{margin-left:2em}dd p{margin:10px 0}.name{background:#eee;font-size:.85em;padding:5px 10px;display:inline-block;min-width:40%}.name:hover{background:#e0e0e0}dt:target .name{background:var(--highlight-color)}.name > span:first-child{white-space:nowrap}.name.class > span:nth-child(2){margin-left:.4em}.inherited{color:#999;border-left:5px solid #eee;padding-left:1em}.inheritance em{font-style:normal;font-weight:bold}.desc h2{font-weight:400;font-size:1.25em}.desc h3{font-size:1em}.desc dt code{background:inherit}.source > summary,.git-link-div{color:#666;text-align:right;font-weight:400;font-size:.8em;text-transform:uppercase}.source summary > *{white-space:nowrap;cursor:pointer}.git-link{color:inherit;margin-left:1em}.source pre{max-height:500px;overflow:auto;margin:0}.source pre code{font-size:12px;overflow:visible;min-width:max-content}.hlist{list-style:none}.hlist li{display:inline}.hlist li:after{content:',\2002'}.hlist li:last-child:after{content:none}.hlist .hlist{display:inline;padding-left:1em}img{max-width:100%}td{padding:0 .5em}.admonition{padding:.1em 1em;margin:1em 0}.admonition-title{font-weight:bold}.admonition.note,.admonition.info,.admonition.important{background:#aef}.admonition.todo,.admonition.versionadded,.admonition.tip,.admonition.hint{background:#dfd}.admonition.warning,.admonition.versionchanged,.admonition.deprecated{background:#fd4}.admonition.error,.admonition.danger,.admonition.caution{background:lightpink}</style>
+<style media="screen and (min-width: 700px)">@media screen and (min-width:700px){#sidebar{width:30%;height:100vh;overflow:auto;position:sticky;top:0}#content{width:70%;max-width:100ch;padding:3em 4em;border-left:1px solid #ddd}pre code{font-size:1em}.name{font-size:1em}main{display:flex;flex-direction:row-reverse;justify-content:flex-end}.toc ul ul,#index ul ul{padding-left:1em}.toc > ul > li{margin-top:.5em}}</style>
+<style media="print">@media print{#sidebar h1{page-break-before:always}.source{display:none}}@media print{*{background:transparent !important;color:#000 !important;box-shadow:none !important;text-shadow:none !important}a[href]:after{content:" (" attr(href) ")";font-size:90%}a[href][title]:after{content:none}abbr[title]:after{content:" (" attr(title) ")"}.ir a:after,a[href^="javascript:"]:after,a[href^="#"]:after{content:""}pre,blockquote{border:1px solid #999;page-break-inside:avoid}thead{display:table-header-group}tr,img{page-break-inside:avoid}img{max-width:100% !important}@page{margin:0.5cm}p,h2,h3{orphans:3;widows:3}h1,h2,h3,h4,h5,h6{page-break-after:avoid}}</style>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js" integrity="sha512-D9gUyxqja7hBtkWpPWGt9wfbfaMGVt9gnyCvYa+jojwwPHLCzUm5i8rpk7vD7wNee9bA35eYIjobYPaQuKS1MQ==" crossorigin></script>
+<script>window.addEventListener('DOMContentLoaded', () => {
+hljs.configure({languages: ['bash', 'css', 'diff', 'graphql', 'ini', 'javascript', 'json', 'plaintext', 'python', 'python-repl', 'rust', 'shell', 'sql', 'typescript', 'xml', 'yaml']});
+hljs.highlightAll();
+/* Collapse source docstrings */
+setTimeout(() => {
+[...document.querySelectorAll('.hljs.language-python > .hljs-string')]
+.filter(el => el.innerHTML.length > 200 && ['"""', "'''"].includes(el.innerHTML.substring(0, 3)))
+.forEach(el => {
+let d = document.createElement('details');
+d.classList.add('hljs-string');
+d.innerHTML = '<summary>"""</summary>' + el.innerHTML.substring(3);
+el.replaceWith(d);
+});
+}, 100);
+})</script>
+<p>
+</p>
+<p style="margin-left: 20px;">
+<ul>
+<li><a href="https://github.com/briansturgill/Piecad">Github Project</a></li>
+<li><a href="qh.html">Quick Help</a></li>
+<li><a href="index.html">Documents Home</a></li>
+</ul
+</p>
+</head>
+<body>
+<main>
+<article id="content">
+<header>
+<h1 class="title">Module <code>nvarray.shape_manipulation</code></h1>
+</header>
+<section id="section-intro">
+<p>Shape, layout, broadcasting, and assembly operations.</p>
+</section>
+<section>
+</section>
+<section>
+</section>
+<section>
+<h2 class="section-title" id="header-functions">Functions</h2>
+<dl>
+<dt id="nvarray.shape_manipulation.array_split"><code class="name flex">
+<span>def <span class="ident">array_split</span></span>(<span>value, indices_or_sections, axis=0)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Split an array along an axis, allowing unequal section sizes.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.atleast_1d"><code class="name flex">
+<span>def <span class="ident">atleast_1d</span></span>(<span>*values)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Convert inputs to arrays of at least one dimension.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.atleast_2d"><code class="name flex">
+<span>def <span class="ident">atleast_2d</span></span>(<span>*values)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Convert inputs to arrays of at least two dimensions.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.broadcast_arrays"><code class="name flex">
+<span>def <span class="ident">broadcast_arrays</span></span>(<span>*values)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return read-only views broadcast to a common shape.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.broadcast_shapes"><code class="name flex">
+<span>def <span class="ident">broadcast_shapes</span></span>(<span>*shapes)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return the common broadcast shape, limited to four dimensions.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.broadcast_to"><code class="name flex">
+<span>def <span class="ident">broadcast_to</span></span>(<span>value, shape)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return a read-only broadcast view of <code>value</code>.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.column_stack"><code class="name flex">
+<span>def <span class="ident">column_stack</span></span>(<span>arrays)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Stack one-dimensional inputs as columns alongside two-dimensional inputs.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.concatenate"><code class="name flex">
+<span>def <span class="ident">concatenate</span></span>(<span>arrays, axis=0)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Join arrays along an existing axis.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.diag"><code class="name flex">
+<span>def <span class="ident">diag</span></span>(<span>value, k=0)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Construct a diagonal matrix from a vector or view a matrix diagonal.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.diagflat"><code class="name flex">
+<span>def <span class="ident">diagflat</span></span>(<span>value, k=0)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Construct a diagonal matrix from flattened values.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.diagonal"><code class="name flex">
+<span>def <span class="ident">diagonal</span></span>(<span>value, offset=0, axis1=0, axis2=1)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return a read-only shared diagonal view along two axes.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.expand_dims"><code class="name flex">
+<span>def <span class="ident">expand_dims</span></span>(<span>value, axis)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Insert singleton axes and return a shared view.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.flip"><code class="name flex">
+<span>def <span class="ident">flip</span></span>(<span>value, axis=None)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Reverse the specified axes, or all axes, as a shared view.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.fliplr"><code class="name flex">
+<span>def <span class="ident">fliplr</span></span>(<span>value)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Reverse axis 1 of an array with at least two dimensions.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.hstack"><code class="name flex">
+<span>def <span class="ident">hstack</span></span>(<span>arrays)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Stack arrays horizontally along their first or second axis.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.indices"><code class="name flex">
+<span>def <span class="ident">indices</span></span>(<span>dimensions, dtype=builtins.int, sparse=False)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return coordinate grids for the given dimensions.</p>
+<p>Sparse output is a tuple; dense output is stacked and must fit within
+the four-dimensional array limit.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.meshgrid"><code class="name flex">
+<span>def <span class="ident">meshgrid</span></span>(<span>*values, indexing='xy', sparse=False, copy=True)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Create coordinate grids using <code>xy</code> or <code>ij</code> indexing.</p>
+<p>With <code>sparse=True</code> each grid has singleton dimensions where possible.
+Non-sparse <code>copy=False</code> results are read-only broadcast views.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.moveaxis"><code class="name flex">
+<span>def <span class="ident">moveaxis</span></span>(<span>value, source, destination)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Move axes to new positions and return a shared view.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.repeat"><code class="name flex">
+<span>def <span class="ident">repeat</span></span>(<span>value, repeats, axis=None)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Repeat elements along an axis, or in flattened order if axis is None.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.reshape"><code class="name flex">
+<span>def <span class="ident">reshape</span></span>(<span>value, newshape)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Reshape in C order; see <code><a title="nvarray.arrays.nvarray.reshape" href="arrays.html#nvarray.arrays.nvarray.reshape">nvarray.reshape()</a></code> for sharing rules.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.roll"><code class="name flex">
+<span>def <span class="ident">roll</span></span>(<span>value, shift, axis=None)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Roll elements, copying in logical C order.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.rollaxis"><code class="name flex">
+<span>def <span class="ident">rollaxis</span></span>(<span>value, axis, start=0)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Roll an axis backward to <code>start</code>, returning a shared view.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.split"><code class="name flex">
+<span>def <span class="ident">split</span></span>(<span>value, indices_or_sections, axis=0)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Split an array along an axis; integer sections must divide evenly.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.squeeze"><code class="name flex">
+<span>def <span class="ident">squeeze</span></span>(<span>value, axis=None)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Remove singleton axes, returning a shared view or a Python scalar.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.stack"><code class="name flex">
+<span>def <span class="ident">stack</span></span>(<span>arrays, axis=0)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Join matching-shape arrays along a new axis.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.tile"><code class="name flex">
+<span>def <span class="ident">tile</span></span>(<span>value, reps)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Repeat an array according to <code>reps</code>.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.trace"><code class="name flex">
+<span>def <span class="ident">trace</span></span>(<span>value, offset=0, axis1=0, axis2=1)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Sum a diagonal along the specified axes.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.transpose"><code class="name flex">
+<span>def <span class="ident">transpose</span></span>(<span>value, axes=None)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return a shared view with reordered axes, reversed by default.</p></div>
+</dd>
+<dt id="nvarray.shape_manipulation.vstack"><code class="name flex">
+<span>def <span class="ident">vstack</span></span>(<span>arrays)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Stack arrays vertically after promoting one-dimensional inputs.</p></div>
+</dd>
+</dl>
+</section>
+<section>
+</section>
+</article>
+<nav id="sidebar">
+<div class="toc">
+<ul></ul>
+</div>
+<ul id="index">
+<li><h3>Super-module</h3>
+<ul>
+<li><code><a title="nvarray" href="index.html">nvarray</a></code></li>
+</ul>
+</li>
+<li><h3><a href="#header-functions">Functions</a></h3>
+<ul class="two-column">
+<li><code><a title="nvarray.shape_manipulation.array_split" href="#nvarray.shape_manipulation.array_split">array_split</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.atleast_1d" href="#nvarray.shape_manipulation.atleast_1d">atleast_1d</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.atleast_2d" href="#nvarray.shape_manipulation.atleast_2d">atleast_2d</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.broadcast_arrays" href="#nvarray.shape_manipulation.broadcast_arrays">broadcast_arrays</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.broadcast_shapes" href="#nvarray.shape_manipulation.broadcast_shapes">broadcast_shapes</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.broadcast_to" href="#nvarray.shape_manipulation.broadcast_to">broadcast_to</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.column_stack" href="#nvarray.shape_manipulation.column_stack">column_stack</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.concatenate" href="#nvarray.shape_manipulation.concatenate">concatenate</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.diag" href="#nvarray.shape_manipulation.diag">diag</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.diagflat" href="#nvarray.shape_manipulation.diagflat">diagflat</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.diagonal" href="#nvarray.shape_manipulation.diagonal">diagonal</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.expand_dims" href="#nvarray.shape_manipulation.expand_dims">expand_dims</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.flip" href="#nvarray.shape_manipulation.flip">flip</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.fliplr" href="#nvarray.shape_manipulation.fliplr">fliplr</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.hstack" href="#nvarray.shape_manipulation.hstack">hstack</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.indices" href="#nvarray.shape_manipulation.indices">indices</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.meshgrid" href="#nvarray.shape_manipulation.meshgrid">meshgrid</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.moveaxis" href="#nvarray.shape_manipulation.moveaxis">moveaxis</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.repeat" href="#nvarray.shape_manipulation.repeat">repeat</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.reshape" href="#nvarray.shape_manipulation.reshape">reshape</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.roll" href="#nvarray.shape_manipulation.roll">roll</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.rollaxis" href="#nvarray.shape_manipulation.rollaxis">rollaxis</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.split" href="#nvarray.shape_manipulation.split">split</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.squeeze" href="#nvarray.shape_manipulation.squeeze">squeeze</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.stack" href="#nvarray.shape_manipulation.stack">stack</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.tile" href="#nvarray.shape_manipulation.tile">tile</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.trace" href="#nvarray.shape_manipulation.trace">trace</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.transpose" href="#nvarray.shape_manipulation.transpose">transpose</a></code></li>
+<li><code><a title="nvarray.shape_manipulation.vstack" href="#nvarray.shape_manipulation.vstack">vstack</a></code></li>
+</ul>
+</li>
+</ul>
+</nav>
+</main>
+<footer id="footer">
+<p>Generated by <a href="https://pdoc3.github.io/pdoc" title="pdoc: Python API documentation generator"><cite>pdoc</cite> 0.11.6</a>.</p>
+</footer>
+</body>
+</html>

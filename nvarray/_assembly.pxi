@@ -1,0 +1,471 @@
+def result_type(*values):
+    """Return the supported Python dtype resulting from the supplied values."""
+    cdef nvarray a
+    cdef int kind = BOOL
+    if not values:
+        raise TypeError("result_type requires at least one argument")
+    for value in values:
+        if value is float or value is int or value is bool or isinstance(value, str):
+            current = _dtype_code(value)
+        else:
+            a = _as_array(value)
+            current = a._storage.kind
+        if current == FLOAT:
+            kind = FLOAT
+        elif current == INT and kind != FLOAT:
+            kind = INT
+    return _dtype_object(kind)
+
+
+def atleast_1d(*values):
+    """Convert inputs to arrays of at least one dimension."""
+    if not values:
+        raise TypeError("at least one argument is required")
+    result = [_as_array(value) if _is_scalar_input(value) else asarray(value) for value in values]
+    return result[0] if len(result) == 1 else result
+
+
+def atleast_2d(*values):
+    """Convert inputs to arrays of at least two dimensions."""
+    cdef nvarray a
+    cdef list result = []
+    if not values:
+        raise TypeError("at least one argument is required")
+    for value in values:
+        a = _as_array(value) if _is_scalar_input(value) else asarray(value)
+        if a._ndim == 1:
+            a = _view(a._storage, (1, a._dims[0]), (0, a._steps[0]), a._offset)
+        result.append(a)
+    return result[0] if len(result) == 1 else result
+
+
+def concatenate(arrays, axis=0):
+    """Join arrays along an existing axis."""
+    cdef list items, values, shape, key
+    cdef nvarray a, item, result
+    cdef Py_ssize_t ax, i, offset = 0, end
+    cdef object value
+    if (type(arrays) in (tuple, list) and arrays
+            and (axis is None or (type(axis) is int and axis in (0, -1)))):
+        for value in arrays:
+            if type(value) is not nvarray:
+                break
+            item = value
+            if item._ndim != 1:
+                break
+        else:
+            return hstack(arrays)
+    items = list(arrays)
+    if not items:
+        raise ValueError("need at least one array to concatenate")
+    if builtins.any(_is_scalar_input(value) for value in items):
+        raise ValueError("scalar arrays cannot be concatenated")
+    values = [_as_array(value) for value in items]
+    if axis is None:
+        values = [value.ravel() for value in values]
+        ax = 0
+    else:
+        ax = operator.index(axis)
+    a = values[0]
+    if ax < 0:
+        ax += a._ndim
+    if ax < 0 or ax >= a._ndim:
+        raise ValueError("axis out of bounds")
+    if a._ndim == 1 and ax == 0:
+        return hstack(values)
+    shape = list(a._shape)
+    shape[ax] = 0
+    for item in values:
+        if item._ndim != a._ndim or builtins.any(
+            item._shape[i] != a._shape[i] for i in range(a._ndim) if i != ax
+        ):
+            raise ValueError("array shapes do not match for concatenation")
+        if item._dims[ax] > PY_SSIZE_T_MAX - shape[ax]:
+            raise OverflowError("array is too large")
+        shape[ax] += item._dims[ax]
+    result = _new_array(tuple(shape), _dtype_code(result_type(*values)), False)
+    for item in values:
+        end = offset + item._dims[ax]
+        key = [slice(None)] * a._ndim
+        key[ax] = slice(offset, end)
+        result[tuple(key)] = item
+        offset = end
+    return result
+
+
+def vstack(arrays):
+    """Stack arrays vertically after promoting one-dimensional inputs."""
+    cdef list values
+    cdef nvarray a, b
+    if (type(arrays) in (tuple, list) and len(arrays) == 2
+            and type(arrays[0]) is nvarray and type(arrays[1]) is nvarray):
+        a, b = arrays[0], arrays[1]
+        if a._ndim == 1 and b._ndim == 1:
+            return stack(arrays, axis=0)
+    values = list(arrays)
+    if values and builtins.all(isinstance(value, nvarray) and value.ndim == 1 for value in values):
+        return stack(values, axis=0)
+    return concatenate([atleast_2d(value) for value in values], axis=0)
+
+
+def column_stack(arrays):
+    """Stack one-dimensional inputs as columns alongside two-dimensional inputs."""
+    cdef list items = list(arrays)
+    cdef list values = []
+    cdef nvarray a
+    if items and builtins.all(isinstance(value, nvarray) and value.ndim == 1 for value in items):
+        return stack(items, axis=1)
+    for value in items:
+        a = _as_array(value) if _is_scalar_input(value) else asarray(value)
+        if a._ndim == 1:
+            a = _view(a._storage, (a._dims[0], 1), (a._steps[0], 0), a._offset)
+        values.append(a)
+    return concatenate(values, axis=1)
+
+
+cdef object _stack_vector_columns(object arrays, object axis):
+    cdef nvarray a, b, c = None, result
+    cdef Py_ssize_t n, count, i, astep, bstep, cstep = 0, width
+    cdef char *ap
+    cdef char *bp
+    cdef char *cp = NULL
+    cdef char *out
+    if type(arrays) not in (tuple, list) or type(axis) is not int or axis not in (1, -1):
+        return None
+    count = len(arrays)
+    if count not in (2, 3) or type(arrays[0]) is not nvarray or type(arrays[1]) is not nvarray:
+        return None
+    a, b = arrays[0], arrays[1]
+    if a._ndim != 1 or b._shape != a._shape or b._storage.kind != a._storage.kind:
+        return None
+    if count == 3:
+        if type(arrays[2]) is not nvarray:
+            return None
+        c = arrays[2]
+        if c._shape != a._shape or c._storage.kind != a._storage.kind:
+            return None
+    n = a._dims[0]
+    result = _new_array((n, count), a._storage.kind, False)
+    if not n:
+        return result
+    width = _itemsize(a._storage.kind)
+    ap = <char *>a._storage.data + a._offset * width
+    bp = <char *>b._storage.data + b._offset * width
+    astep, bstep = a._steps[0] * width, b._steps[0] * width
+    if count == 3:
+        cp = <char *>c._storage.data + c._offset * width
+        cstep = c._steps[0] * width
+    out = <char *>result._storage.data
+    if width == 8:
+        if count == 2:
+            for i in range(n):
+                memcpy(out + (i * 2) * 8, ap + i * astep, 8)
+                memcpy(out + (i * 2 + 1) * 8, bp + i * bstep, 8)
+        else:
+            for i in range(n):
+                memcpy(out + (i * 3) * 8, ap + i * astep, 8)
+                memcpy(out + (i * 3 + 1) * 8, bp + i * bstep, 8)
+                memcpy(out + (i * 3 + 2) * 8, cp + i * cstep, 8)
+    elif count == 2:
+        for i in range(n):
+            out[i * 2] = ap[i * astep]
+            out[i * 2 + 1] = bp[i * bstep]
+    else:
+        for i in range(n):
+            out[i * 3] = ap[i * astep]
+            out[i * 3 + 1] = bp[i * bstep]
+            out[i * 3 + 2] = cp[i * cstep]
+    return result
+
+
+def stack(arrays, axis=0):
+    """Join matching-shape arrays along a new axis."""
+    cdef nvarray a, item, result
+    cdef object value
+    cdef list shape, key
+    cdef Py_ssize_t i, ax, outer, inner, row, offset, width, j, size
+    cdef int kind
+    cdef object fast_result = _stack_vector_columns(arrays, axis)
+    if fast_result is not None:
+        return fast_result
+    if (type(arrays) is tuple or type(arrays) is list) and len(arrays):
+        if type(arrays[0]) is nvarray:
+            a = arrays[0]
+            if a._ndim < 4 and _is_contiguous(a):
+                kind = a._storage.kind
+                for value in arrays:
+                    if type(value) is not nvarray:
+                        break
+                    item = value
+                    if (item._shape != a._shape or item._storage.kind != kind
+                            or not _is_contiguous(item)):
+                        break
+                else:
+                    ax = operator.index(axis)
+                    if ax < 0:
+                        ax += a._ndim + 1
+                    if ax < 0 or ax > a._ndim:
+                        raise ValueError("axis out of bounds")
+                    shape = list(a._shape)
+                    shape.insert(ax, len(arrays))
+                    result = _new_array(_shape_tuple(shape), kind, False)
+                    size = _shape_size(result._shape)
+                    if size:
+                        outer = 1
+                        inner = 1
+                        for j in range(ax):
+                            outer *= a._dims[j]
+                        for j in range(ax, a._ndim):
+                            inner *= a._dims[j]
+                        width = _itemsize(kind)
+                        offset = 0
+                        for row in range(outer):
+                            for value in arrays:
+                                item = value
+                                memcpy(<char *>result._storage.data + offset * width,
+                                       <char *>item._storage.data + (item._offset + row * inner) * width,
+                                       inner * width)
+                                offset += inner
+                    return result
+    if ((type(arrays) is tuple or type(arrays) is list) and len(arrays)
+            and type(arrays[0]) is nvarray and type(axis) is int):
+        a = arrays[0]
+        if a._ndim < 4 and axis in (0, -a._ndim - 1):
+            kind = a._storage.kind
+            for value in arrays:
+                if type(value) is not nvarray:
+                    break
+                item = value
+                if item._shape != a._shape or item._storage.kind != kind:
+                    break
+            else:
+                shape = [len(arrays)] + list(a._shape)
+                result = _new_array(_shape_tuple(shape), kind, False)
+                size = _shape_size(a._shape)
+                if size:
+                    width = _itemsize(kind)
+                    offset = 0
+                    for value in arrays:
+                        item = value
+                        _copy_strided_to_contiguous(
+                            item, <char *>result._storage.data + offset * width, size, width)
+                        offset += size
+                return result
+    cdef list items = list(arrays)
+    cdef list values = [_as_array(value) for value in items]
+    if not values:
+        raise ValueError("need at least one array to stack")
+    a = values[0]
+    scalar_items = builtins.all(_is_scalar_input(value) for value in items)
+    if builtins.any(_is_scalar_input(value) != scalar_items for value in items):
+        raise ValueError("all arrays must have the same shape")
+    if not scalar_items and builtins.any((<nvarray>value)._shape != a._shape for value in values):
+        raise ValueError("all arrays must have the same shape")
+    if scalar_items:
+        shape = []
+    else:
+        shape = list(a._shape)
+    ax = operator.index(axis)
+    if ax < 0:
+        ax += len(shape) + 1
+    if ax < 0 or ax > len(shape):
+        raise ValueError("axis out of bounds")
+    shape.insert(ax, len(values))
+    result = _new_array(_shape_tuple(shape), _dtype_code(result_type(*values)))
+    for i in range(len(values)):
+        key = [slice(None)] * len(shape)
+        key[ax] = i
+        result[tuple(key)] = items[i] if scalar_items else values[i]
+    return result
+
+
+def hstack(arrays):
+    """Stack arrays horizontally along their first or second axis."""
+    cdef nvarray a, item, result
+    cdef Py_ssize_t axis, offset = 0, end, size = 0, width, row, inner, j, chunk
+    cdef int kind
+    cdef object value
+    cdef list shape, key
+    if (type(arrays) is tuple or type(arrays) is list) and len(arrays):
+        if type(arrays[0]) is nvarray:
+            a = arrays[0]
+            kind = a._storage.kind
+            if a._ndim == 1:
+                for value in arrays:
+                    if type(value) is not nvarray:
+                        break
+                    item = value
+                    if (item._ndim != 1 or item._storage.kind != kind
+                            or item._dims[0] > PY_SSIZE_T_MAX - size):
+                        break
+                    size += item._dims[0]
+                else:
+                    result = _new_array((size,), kind, False)
+                    width = _itemsize(kind)
+                    for value in arrays:
+                        item = value
+                        end = item._dims[0]
+                        if end:
+                            _copy_strided_bytes(
+                                <char *>item._storage.data + item._offset * width,
+                                <char *>result._storage.data + offset * width,
+                                end, item._steps[0], width)
+                        offset += end
+                    return result
+            else:
+                for value in arrays:
+                    if type(value) is not nvarray:
+                        break
+                    item = value
+                    if (item._ndim != a._ndim or item._storage.kind != kind
+                            or item._dims[0] != a._dims[0]
+                            or item._dims[1] > PY_SSIZE_T_MAX - size):
+                        break
+                    for j in range(2, a._ndim):
+                        if item._dims[j] != a._dims[j]:
+                            break
+                    else:
+                        size += item._dims[1]
+                        continue
+                    break
+                else:
+                    shape = list(a._shape)
+                    shape[1] = size
+                    result = _new_array(tuple(shape), kind, False)
+                    if _shape_size(result._shape):
+                        width = _itemsize(kind)
+                        inner = 1
+                        for j in range(2, a._ndim):
+                            inner *= a._dims[j]
+                        for row in range(a._dims[0]):
+                            offset = row * size * inner
+                            for value in arrays:
+                                item = value
+                                chunk = item._dims[1] * inner
+                                if chunk and _is_contiguous(item):
+                                    memcpy(<char *>result._storage.data + offset * width,
+                                           <char *>item._storage.data
+                                           + (item._offset + row * chunk) * width, chunk * width)
+                                elif chunk:
+                                    for j in range(0, chunk, item._dims[item._ndim - 1]):
+                                        _copy_strided_bytes(
+                                            <char *>item._storage.data
+                                            + item._linear_offset(row * chunk + j) * width,
+                                            <char *>result._storage.data + (offset + j) * width,
+                                            item._dims[item._ndim - 1],
+                                            item._steps[item._ndim - 1], width)
+                                offset += chunk
+                    return result
+    cdef list items = list(arrays)
+    cdef list values = [_as_array(value) for value in items]
+    offset = 0
+    if not values:
+        raise ValueError("need at least one array to concatenate")
+    if builtins.any(_is_scalar_input(value) for value in items):
+        raise ValueError("scalar arrays cannot be concatenated")
+    a = values[0]
+    axis = 0 if a.ndim == 1 else 1
+    shape = list(a._shape)
+    shape[axis] = 0
+    for item in values:
+        if item.ndim != a.ndim or builtins.any(
+            item._shape[i] != a._shape[i] for i in range(a.ndim) if i != axis
+        ):
+            raise ValueError("array shapes do not match for concatenation")
+        shape[axis] += item._shape[axis]
+    result = _new_array(tuple(shape), _dtype_code(result_type(*values)))
+    for item in values:
+        end = offset + <Py_ssize_t>item._shape[axis]
+        key = [slice(None)] * a.ndim
+        key[axis] = slice(offset, end)
+        result[tuple(key)] = item
+        offset = end
+    return result
+
+
+cdef object _cross_float_vectors(nvarray a, nvarray b):
+    cdef double ax = (<double *>a._storage.data)[a._offset]
+    cdef double ay = (<double *>a._storage.data)[a._offset + a._steps[0]]
+    cdef double bx = (<double *>b._storage.data)[b._offset]
+    cdef double by = (<double *>b._storage.data)[b._offset + b._steps[0]]
+    cdef double az, bz
+    cdef volatile double first, second
+    cdef nvarray result
+    cdef double *out
+    if not (_small_float_safe(ax) and _small_float_safe(ay)
+            and _small_float_safe(bx) and _small_float_safe(by)):
+        return None
+    if a._dims[0] == 2:
+        first = ax * by
+        second = ay * bx
+        return first - second
+    az = (<double *>a._storage.data)[a._offset + 2 * a._steps[0]]
+    bz = (<double *>b._storage.data)[b._offset + 2 * b._steps[0]]
+    if not (_small_float_safe(az) and _small_float_safe(bz)):
+        return None
+    result = _new_array((3,), FLOAT, False)
+    out = <double *>result._storage.data
+    first, second = ay * bz, az * by
+    out[0] = first - second
+    first, second = az * bx, ax * bz
+    out[1] = first - second
+    first, second = ax * by, ay * bx
+    out[2] = first - second
+    return result
+
+
+cdef object _cross_contiguous_float(nvarray a, nvarray b):
+    cdef Py_ssize_t i, size = _shape_size(a._shape)
+    cdef double *ap = NULL
+    cdef double *bp = NULL
+    cdef double limit = 1e150
+    cdef uint64_t bad = 0, limit_bits = _float_magnitude_bits(limit)
+    cdef nvarray result
+    if size:
+        ap = <double *>a._storage.data + a._offset
+        bp = <double *>b._storage.data + b._offset
+        for i in range(size):
+            bad |= ((_float_magnitude_bits(ap[i]) > limit_bits)
+                    | (_float_magnitude_bits(bp[i]) > limit_bits))
+        if bad:
+            return None
+    result = _new_array(a._shape, FLOAT, False)
+    if size:
+        nvarray_cross_float(ap, bp, <double *>result._storage.data, size // 3)
+    return result
+
+
+def cross(left, right):
+    """Compute cross products of two- or three-component vectors."""
+    cdef nvarray a = _as_array(left)
+    cdef nvarray b = _as_array(right)
+    cdef object fast
+    if a._dims[a._ndim - 1] not in (2, 3) or b._dims[b._ndim - 1] not in (2, 3):
+        raise ValueError("cross product requires vectors of length 2 or 3")
+    # Keep the generic path's per-operation warnings for large or non-finite inputs.
+    if (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+            and a._ndim == 1 and b._ndim == 1 and a._dims[0] == b._dims[0]
+            and a._storage.kind == FLOAT and b._storage.kind == FLOAT):
+        fast = _cross_float_vectors(a, b)
+        if fast is not None:
+            return fast
+    if (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+            and a._ndim > 1 and a._dims[a._ndim - 1] == 3
+            and a._shape == b._shape and a._storage.kind == FLOAT
+            and b._storage.kind == FLOAT and _is_contiguous(a) and _is_contiguous(b)):
+        fast = _cross_contiguous_float(a, b)
+        if fast is not None:
+            return fast
+    ax, ay = a[..., 0], a[..., 1]
+    bx, by = b[..., 0], b[..., 1]
+    az = a[..., 2] if a._dims[a._ndim - 1] == 3 else 0
+    bz = b[..., 2] if b._dims[b._ndim - 1] == 3 else 0
+    if a._dims[a._ndim - 1] == 2 and b._dims[b._ndim - 1] == 2:
+        return _binary(_binary(ax, by, 2), _binary(ay, bx, 2), 1)
+    return stack((
+        _binary(_binary(ay, bz, 2), _binary(az, by, 2), 1),
+        _binary(_binary(az, bx, 2), _binary(ax, bz, 2), 1),
+        _binary(_binary(ax, by, 2), _binary(ay, bx, 2), 1),
+    ), axis=-1)
+
+
