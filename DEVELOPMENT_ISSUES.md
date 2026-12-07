@@ -3,6 +3,23 @@
 The package version is defined once as `nvarray.__version__`; setuptools
 reads it from there for distribution metadata.
 
+## Intel handoff
+
+The existing timings and `CURRENT_BENCHMARK.md` are from an AArch64 machine,
+not an Intel baseline. On Intel, build locally and measure before choosing
+optimization targets. NEON-specific techniques need portable fallbacks or
+separately justified x86 implementations; do not assume an ARM improvement
+will also improve Intel.
+
+Run correctness tests separately from timed benchmarks. Compare repeated,
+focused measurements on the same machine and preserve behavior for exceptional
+values, floating-point flags, rounding modes, strides, masks, and overlapping
+outputs. Record useful successes and unsuccessful experiments here.
+
+The full benchmark overwrites `CURRENT_BENCHMARK.md`; the original AArch64
+report is available in Git history. Use the Intel report as a separate
+machine-specific baseline rather than comparing absolute times across machines.
+
 ## Performance experiments
 
 For one-dimensional `unique` with index, inverse, or count options, reuse the
@@ -510,13 +527,19 @@ from about 149 to 85 ns for three elements and 352 to 282 ns for 1,024.
 
 ## Build and test
 
-This directory is also the project virtual environment:
+On the original machine, this directory is also the project virtual
+environment:
 
 ```sh
 ./bin/python -m pip install -e '.[test]'
 ./bin/python -m pytest -q
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 ./bin/python -m pytest -q tests/test_benchmark.py --benchmark-enable --benchmark-only
 ```
+
+For a fresh clone, create a local environment with `python -m venv .venv`,
+select it in VS Code, and use its Python executable in place of `./bin/python`.
+Install the test dependencies with `python -m pip install -e '.[test]'`
+after activating the environment.
 
 By default, pytest collects from `tests/` and runs benchmark tests without
 timing. Use `--benchmark-enable` to measure them.

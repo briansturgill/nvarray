@@ -3,6 +3,7 @@
 /lib/
 /lib64
 /pyvenv.cfg
+/.venv/
 /build/
 /dist/
 /wheelhouse/
