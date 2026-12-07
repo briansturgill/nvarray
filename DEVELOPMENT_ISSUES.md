@@ -1,3 +1,7 @@
+# Handoff 'phrase'
+
+Read DEVELOPMENT_ISSUES.md and CURRENT_BENCHMARK.md before optimizing. Establish an Intel baseline; ARM timings may not apply.
+
 # Development issues and notes
 
 The package version is defined once as `nvarray.__version__`; setuptools
