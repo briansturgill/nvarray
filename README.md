@@ -1,5 +1,7 @@
 # nvarray
 
+THIS IS NOT REALLY READY FOR PUBLIC USE YET. FEEL FREE TO LOOK AROUND.
+
 **nvarray** is a Cython-backed, NumPy-style array library for native `float64`,
 `int64`, and Boolean data, with no NumPy runtime dependency.
 
