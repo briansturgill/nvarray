@@ -109,11 +109,31 @@ cdef extern from *:
         std::stable_sort(indices.begin(), indices.end(), less);
         for (Py_ssize_t i = 0; i < count; ++i) out[i] = indices[i];
     }
+    static void nvarray_sort_rows(const void *source, Py_ssize_t row_stride,
+                                  Py_ssize_t col_stride, Py_ssize_t rows,
+                                  Py_ssize_t cols, int kind, int64_t *out) {
+        std::vector<Py_ssize_t> indices(rows);
+        for (Py_ssize_t i = 0; i < rows; ++i) indices[i] = i;
+        auto less = [=](Py_ssize_t i, Py_ssize_t j) {
+            for (Py_ssize_t k = 0; k < cols; ++k) {
+                if (nvarray_sort_less(source, 1, kind, i * row_stride + k * col_stride,
+                                     j * row_stride + k * col_stride)) return true;
+                if (nvarray_sort_less(source, 1, kind, j * row_stride + k * col_stride,
+                                     i * row_stride + k * col_stride)) return false;
+            }
+            return false;
+        };
+        std::stable_sort(indices.begin(), indices.end(), less);
+        for (Py_ssize_t i = 0; i < rows; ++i) out[i] = indices[i];
+    }
     """
     int nvarray_sort_direction(const void *source, Py_ssize_t stride,
                                Py_ssize_t count, int kind) noexcept
     void nvarray_sort_indices(const void *source, Py_ssize_t stride,
                               Py_ssize_t count, int kind, int64_t *out) except +
+    void nvarray_sort_rows(const void *source, Py_ssize_t row_stride,
+                           Py_ssize_t col_stride, Py_ssize_t rows,
+                           Py_ssize_t cols, int kind, int64_t *out) except +
 
 cdef extern from "math.h":
     bint isless(double, double) noexcept
@@ -189,10 +209,10 @@ cdef extern from "Python.h":
 
 cdef extern from *:
     """
-    static PyObject *nvarray_rows_to_python(const void *data, Py_ssize_t offset,
-                                             Py_ssize_t rows, Py_ssize_t columns,
-                                             Py_ssize_t row_step, Py_ssize_t column_step,
-                                             int kind, int tuples) {
+    template<int kind, bool tuples>
+    static PyObject *nvarray_rows_to_python_impl(const void *data, Py_ssize_t offset,
+                                                  Py_ssize_t rows, Py_ssize_t columns,
+                                                  Py_ssize_t row_step, Py_ssize_t column_step) {
         PyObject *outer = PyList_New(rows);
         if (!outer) return NULL;
         for (Py_ssize_t i = 0; i < rows; ++i) {
@@ -217,6 +237,22 @@ cdef extern from *:
             }
         }
         return outer;
+    }
+
+    static PyObject *nvarray_rows_to_python(const void *data, Py_ssize_t offset,
+                                             Py_ssize_t rows, Py_ssize_t columns,
+                                             Py_ssize_t row_step, Py_ssize_t column_step,
+                                             int kind, int tuples) {
+        if (kind == 0) {
+            if (tuples) return nvarray_rows_to_python_impl<0, true>(data, offset, rows, columns, row_step, column_step);
+            return nvarray_rows_to_python_impl<0, false>(data, offset, rows, columns, row_step, column_step);
+        }
+        if (kind == 1) {
+            if (tuples) return nvarray_rows_to_python_impl<1, true>(data, offset, rows, columns, row_step, column_step);
+            return nvarray_rows_to_python_impl<1, false>(data, offset, rows, columns, row_step, column_step);
+        }
+        if (tuples) return nvarray_rows_to_python_impl<2, true>(data, offset, rows, columns, row_step, column_step);
+        return nvarray_rows_to_python_impl<2, false>(data, offset, rows, columns, row_step, column_step);
     }
 
     """
@@ -256,6 +292,36 @@ cdef extern from *:
     #define NVARRAY_AARCH64_GLIBC_239 0
     #endif
 
+    static int nvarray_norm_guard_neon(const double *source, Py_ssize_t size) {
+    #if defined(__aarch64__) && defined(__ARM_NEON) && NVARRAY_IEEE_BINARY64
+        double low_value = 1e-50, high_value = 1e50;
+        uint64_t low_bits, high_bits, bits;
+        memcpy(&low_bits, &low_value, sizeof(low_bits));
+        memcpy(&high_bits, &high_value, sizeof(high_bits));
+        uint64x2_t magnitude_mask = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
+        uint64x2_t low = vdupq_n_u64(low_bits);
+        uint64x2_t high = vdupq_n_u64(high_bits);
+        uint64x2_t zero = vdupq_n_u64(0);
+        uint64x2_t bad = zero;
+        Py_ssize_t i = 0;
+        for (; i <= size - 2; i += 2) {
+            uint64x2_t value = vandq_u64(vreinterpretq_u64_f64(vld1q_f64(source + i)),
+                                         magnitude_mask);
+            bad = vorrq_u64(bad, vorrq_u64(vcgtq_u64(value, high),
+                vandq_u64(vcltq_u64(value, low), vcgtq_u64(value, zero))));
+        }
+        if (vgetq_lane_u64(bad, 0) || vgetq_lane_u64(bad, 1)) return 0;
+        if (i < size) {
+            memcpy(&bits, source + i, sizeof(bits));
+            bits &= UINT64_C(0x7fffffffffffffff);
+            if (bits > high_bits || (bits && bits < low_bits)) return 0;
+        }
+        return 1;
+    #else
+        return -1;
+    #endif
+    }
+
     static Py_ssize_t nvarray_trunc_neon(const double *source, double *target,
                                          Py_ssize_t size) {
     #if defined(__aarch64__) && defined(__ARM_NEON)
@@ -269,6 +335,57 @@ cdef extern from *:
         return 0;
     #endif
     }
+
+    static Py_ssize_t nvarray_directed_round_neon(const double *source, double *target,
+                                                  Py_ssize_t size, Py_ssize_t step,
+                                                  int op) {
+    #if defined(__aarch64__) && defined(__ARM_NEON) && NVARRAY_IEEE_BINARY64 && \
+        (defined(__GNUC__) || defined(__clang__))
+        uint64_t fpcr;
+        __asm__ volatile ("mrs %0, fpcr" : "=r"(fpcr));
+        if ((step != 1 && step != -1) ||
+            (fpcr & (UINT64_C(0x1f) << 8 | UINT64_C(1) << 15 |
+                     UINT64_C(3) << 24 | UINT64_C(3)))) return 0;
+        Py_ssize_t i = 0;
+        for (; i <= size - 4; i += 4) {
+            float64x2_t a, b;
+            if (step == 1) {
+                a = vld1q_f64(source + i);
+                b = vld1q_f64(source + i + 2);
+            } else {
+                a = vld1q_f64(source - i - 1);
+                b = vld1q_f64(source - i - 3);
+                a = vextq_f64(a, a, 1);
+                b = vextq_f64(b, b, 1);
+            }
+            if (op == 6) {
+                a = vrndmq_f64(a);
+                b = vrndmq_f64(b);
+            } else if (op == 7) {
+                a = vrndpq_f64(a);
+                b = vrndpq_f64(b);
+            } else {
+                a = vrndq_f64(a);
+                b = vrndq_f64(b);
+            }
+            vst1q_f64(target + i, a);
+            vst1q_f64(target + i + 2, b);
+        }
+        return i;
+    #else
+        return 0;
+    #endif
+    }
+
+    #if NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64 && \
+        (defined(__GNUC__) || defined(__clang__))
+    static int nvarray_vector_trig_zeros(
+        const double *source, double *target, Py_ssize_t size,
+        __typeof__(&_ZGVnN2v_tan) fn, double (*scalar_fn)(double), uint64_t high_bits);
+    #endif
+
+    static int nvarray_cached_scalar_libm(const double *source, double *target,
+                                          Py_ssize_t size, Py_ssize_t step, int op);
 
     static Py_ssize_t nvarray_vector_libm(const double *source, double *target,
                                           Py_ssize_t size, int op) {
@@ -295,11 +412,166 @@ cdef extern from *:
             errno = saved_errno;
         }
         if (!functions[op]) return 0;
-        for (Py_ssize_t i = 0; i < size; ++i) {
+        bool vector_screened = false;
+        bool scalar_special_pairs = false;
+    #if defined(__GNUC__) || defined(__clang__)
+        if (op == 3 || op == 4 || op == 5) {
+            uint64_t fpcr;
+            __asm__ volatile ("mrs %0, fpcr" : "=r"(fpcr));
+            if (!(fpcr & (UINT64_C(0x1f) << 8 | UINT64_C(1) << 15 |
+                          UINT64_C(3) << 22 | UINT64_C(3) << 24 | UINT64_C(3)))) {
+                const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
+                const uint64x2_t normal = vdupq_n_u64(UINT64_C(0x0010000000000000));
+                const uint64x2_t zero = vdupq_n_u64(0);
+                const uint64x2_t positive_high = vdupq_n_u64(
+                    op == 3 ? UINT64_C(0x4090000000000000) : UINT64_C(0x4040000000000000));
+                const uint64x2_t negative_high = vdupq_n_u64(
+                    op == 3 ? UINT64_C(0x3fefffffffffffff) : UINT64_C(0x4040000000000000));
+                const uint64x2_t negative_vector_high = vdupq_n_u64(UINT64_C(0x3fe0000000000000));
+                uint64x2_t special = zero;
+                Py_ssize_t i = 0;
+                bool fallback = false;
+                for (; i <= size - 8; i += 8) {
+                    uint64x2_t bad = zero, subnormal = zero;
+                    for (int j = 0; j < 8; j += 2) {
+                        uint64x2_t bits = vreinterpretq_u64_f64(vld1q_f64(source + i + j));
+                        uint64x2_t abs_bits = vandq_u64(bits, magnitude);
+                        uint64x2_t sign = vreinterpretq_u64_s64(
+                            vshrq_n_s64(vreinterpretq_s64_u64(bits), 63));
+                        uint64x2_t high = vbslq_u64(sign, negative_high, positive_high);
+                        uint64x2_t is_zero = vceqq_u64(abs_bits, zero);
+                        special = vorrq_u64(special, is_zero);
+                        if (op == 3)
+                            special = vorrq_u64(special, vandq_u64(
+                                sign, vcgtq_u64(abs_bits, negative_vector_high)));
+                        bad = vorrq_u64(bad, vcgtq_u64(abs_bits, high));
+                        subnormal = vorrq_u64(subnormal, vandq_u64(
+                            vcltq_u64(abs_bits, normal), vcgtq_u64(abs_bits, zero)));
+                    }
+                    if (vgetq_lane_u64(subnormal, 0) | vgetq_lane_u64(subnormal, 1)) {
+                        fallback = true;
+                        break;
+                    }
+                    if (vgetq_lane_u64(bad, 0) | vgetq_lane_u64(bad, 1)) return 0;
+                }
+                for (; !fallback && i < size; ++i) {
+                    uint64_t bits;
+                    memcpy(&bits, source + i, sizeof(bits));
+                    uint64_t abs_bits = bits & UINT64_C(0x7fffffffffffffff);
+                    uint64_t high = op == 3
+                        ? (bits >> 63 ? UINT64_C(0x3fefffffffffffff) : UINT64_C(0x4090000000000000))
+                        : UINT64_C(0x4040000000000000);
+                    if (abs_bits && abs_bits < UINT64_C(0x0010000000000000)) {
+                        fallback = true;
+                        break;
+                    }
+                    if (abs_bits > high) return 0;
+                    if (!abs_bits || (op == 3 && bits >> 63 &&
+                            abs_bits > UINT64_C(0x3fe0000000000000)))
+                        scalar_special_pairs = true;
+                }
+                scalar_special_pairs |= (vgetq_lane_u64(special, 0) |
+                                         vgetq_lane_u64(special, 1)) != 0;
+                vector_screened = !fallback;
+                if (vector_screened && op == 3 && scalar_special_pairs && size >= 2048 &&
+                        nvarray_cached_scalar_libm(source, target, size, 1, op))
+                    return size;
+            }
+        }
+        if (op == 7 || op == 9) {
+            uint64_t fpcr;
+            __asm__ volatile ("mrs %0, fpcr" : "=r"(fpcr));
+            if (!(fpcr & (UINT64_C(0x1f) << 8 | UINT64_C(1) << 15 |
+                          UINT64_C(3) << 22 | UINT64_C(3) << 24 | UINT64_C(3)))) {
+                const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
+                const uint64x2_t low = vdupq_n_u64(UINT64_C(0x3f1a36e2eb1c432d));
+                const uint64x2_t high = vdupq_n_u64(UINT64_C(0x3ff0000000000000));
+                const uint64x2_t zero = vdupq_n_u64(0);
+                uint64x2_t zeros = zero;
+                Py_ssize_t i = 0;
+                for (; i <= size - 8; i += 8) {
+                    uint64x2_t bad = zero;
+                    for (int j = 0; j < 8; j += 2) {
+                        uint64x2_t bits = vandq_u64(
+                            vreinterpretq_u64_f64(vld1q_f64(source + i + j)), magnitude);
+                        zeros = vorrq_u64(zeros, vceqq_u64(bits, zero));
+                        bad = vorrq_u64(bad, vorrq_u64(
+                            vandq_u64(vcltq_u64(bits, low), vcgtq_u64(bits, zero)),
+                            vcgtq_u64(bits, high)));
+                    }
+                    if (vgetq_lane_u64(bad, 0) | vgetq_lane_u64(bad, 1)) return 0;
+                }
+                for (; i < size; ++i) {
+                    uint64_t bits;
+                    memcpy(&bits, source + i, sizeof(bits));
+                    bits &= UINT64_C(0x7fffffffffffffff);
+                    if ((bits && bits < UINT64_C(0x3f1a36e2eb1c432d)) ||
+                        bits > UINT64_C(0x3ff0000000000000)) return 0;
+                    if (!bits) scalar_special_pairs = true;
+                }
+                scalar_special_pairs |= (vgetq_lane_u64(zeros, 0) | vgetq_lane_u64(zeros, 1)) != 0;
+                if (op == 7 && scalar_special_pairs && size >= 2048 &&
+                        nvarray_cached_scalar_libm(source, target, size, 1, op))
+                    return size;
+                vector_screened = true;
+            }
+        }
+        if (op == 8) {
+            uint64_t fpcr;
+            __asm__ volatile ("mrs %0, fpcr" : "=r"(fpcr));
+            if (!(fpcr & (UINT64_C(0x1f) << 8 | UINT64_C(1) << 15 |
+                          UINT64_C(3) << 22 | UINT64_C(3) << 24 | UINT64_C(3)))) {
+                const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
+                const uint64x2_t low = vdupq_n_u64(UINT64_C(0x3f50000000000000));
+                const uint64x2_t high = vdupq_n_u64(UINT64_C(0x4090000000000000));
+                const uint64x2_t zero = vdupq_n_u64(0);
+                uint64x2_t zeros = zero, small = zero;
+                Py_ssize_t i = 0;
+                for (; i <= size - 8; i += 8) {
+                    uint64x2_t bad = zero;
+                    for (int j = 0; j < 8; j += 2) {
+                        uint64x2_t bits = vandq_u64(
+                            vreinterpretq_u64_f64(vld1q_f64(source + i + j)), magnitude);
+                        zeros = vorrq_u64(zeros, vceqq_u64(bits, zero));
+                        small = vorrq_u64(small, vandq_u64(vcltq_u64(bits, low),
+                                                            vcgtq_u64(bits, zero)));
+                        bad = vorrq_u64(bad, vcgtq_u64(bits, high));
+                    }
+                    if (vgetq_lane_u64(bad, 0) | vgetq_lane_u64(bad, 1)) return 0;
+                }
+                bool has_zero = (vgetq_lane_u64(zeros, 0) | vgetq_lane_u64(zeros, 1)) != 0;
+                bool has_small = (vgetq_lane_u64(small, 0) | vgetq_lane_u64(small, 1)) != 0;
+                for (; i < size; ++i) {
+                    uint64_t bits;
+                    memcpy(&bits, source + i, sizeof(bits));
+                    bits &= UINT64_C(0x7fffffffffffffff);
+                    if (bits > UINT64_C(0x4090000000000000)) return 0;
+                    has_zero |= bits == 0;
+                    has_small |= bits && bits < UINT64_C(0x3f50000000000000);
+                }
+                if (has_zero && has_small) return 0;
+                scalar_special_pairs = has_zero;
+                vector_screened = true;
+            }
+        }
+    #endif
+        for (Py_ssize_t i = 0; !vector_screened && i < size; ++i) {
             uint64_t bits;
             memcpy(&bits, source + i, sizeof(bits));
             uint64_t magnitude = bits & UINT64_C(0x7fffffffffffffff);
-            if (!magnitude || magnitude >= UINT64_C(0x7ff0000000000000)) return 0;
+            if (!magnitude) {
+            #if defined(__GNUC__) || defined(__clang__)
+                if ((op == 6 || op == 8) &&
+                    nvarray_vector_trig_zeros(
+                        source, target, size, functions[op],
+                        op == 6 ? static_cast<double (*)(double)>(asin)
+                                : static_cast<double (*)(double)>(atan),
+                        op == 6 ? UINT64_C(0x3fefae147ae147ae) : UINT64_C(0x4090000000000000)))
+                    return size;
+            #endif
+                return 0;
+            }
+            if (magnitude >= UINT64_C(0x7ff0000000000000)) return 0;
             double x = source[i];
             if (op <= 2) {
                 if (x < 0.0009765625 || x > 1024.0) return 0;
@@ -318,6 +590,36 @@ cdef extern from *:
         Py_ssize_t i = 0;
         for (; i <= size - 2; i += 2) {
             float64x2_t input = vld1q_f64(source + i);
+            if (scalar_special_pairs) {
+                uint64_t a, b;
+                memcpy(&a, source + i, sizeof(a));
+                memcpy(&b, source + i + 1, sizeof(b));
+                if (!(a & UINT64_C(0x7fffffffffffffff)) ||
+                    !(b & UINT64_C(0x7fffffffffffffff)) ||
+                    (op == 3 && (a > UINT64_C(0xbfe0000000000000) ||
+                                 b > UINT64_C(0xbfe0000000000000)))) {
+                    if (op == 7) {
+                        target[i] = asinh(source[i]);
+                        target[i + 1] = asinh(source[i + 1]);
+                    } else if (op == 9) {
+                        target[i] = sinh(source[i]);
+                        target[i + 1] = sinh(source[i + 1]);
+                    } else if (op == 3) {
+                        target[i] = log1p(source[i]);
+                        target[i + 1] = log1p(source[i + 1]);
+                    } else if (op == 4) {
+                        target[i] = exp(source[i]);
+                        target[i + 1] = exp(source[i + 1]);
+                    } else if (op == 8) {
+                        target[i] = atan(source[i]);
+                        target[i + 1] = atan(source[i + 1]);
+                    } else {
+                        target[i] = expm1(source[i]);
+                        target[i + 1] = expm1(source[i + 1]);
+                    }
+                    continue;
+                }
+            }
             float64x2_t result;
             if (op == 7 || op == 9) {
                 float64x2_t x = vabsq_f64(input);
@@ -343,6 +645,55 @@ cdef extern from *:
         return 0;
     #endif
     }
+
+    #if NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64 && \
+        (defined(__GNUC__) || defined(__clang__))
+    static int nvarray_vector_trig_zeros(
+            const double *source, double *target, Py_ssize_t size,
+            __typeof__(&_ZGVnN2v_tan) fn, double (*scalar_fn)(double), uint64_t high_bits) {
+        uint64_t fpcr;
+        __asm__ volatile ("mrs %0, fpcr" : "=r"(fpcr));
+        if (fpcr & (UINT64_C(0x1f) << 8 | UINT64_C(1) << 15 |
+                    UINT64_C(3) << 22 | UINT64_C(3) << 24 | UINT64_C(3))) return 0;
+        const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
+        const uint64x2_t low = vdupq_n_u64(UINT64_C(0x3f50000000000000));
+        const uint64x2_t high = vdupq_n_u64(high_bits);
+        const uint64x2_t zero = vdupq_n_u64(0);
+        uint64x2_t bad = zero;
+        Py_ssize_t i = 0;
+        for (; i <= size - 2; i += 2) {
+            uint64x2_t bits = vandq_u64(
+                vreinterpretq_u64_f64(vld1q_f64(source + i)), magnitude);
+            uint64x2_t too_small = vandq_u64(vcltq_u64(bits, low), vcgtq_u64(bits, zero));
+            bad = vorrq_u64(bad, vorrq_u64(too_small, vcgtq_u64(bits, high)));
+            if ((i & 127) == 126 &&
+                (vgetq_lane_u64(bad, 0) | vgetq_lane_u64(bad, 1))) return 0;
+        }
+        if (vgetq_lane_u64(bad, 0) | vgetq_lane_u64(bad, 1)) return 0;
+        if (i < size) {
+            uint64_t bits;
+            memcpy(&bits, source + i, sizeof(bits));
+            bits &= UINT64_C(0x7fffffffffffffff);
+            if ((bits && bits < UINT64_C(0x3f50000000000000)) || bits > high_bits)
+                return 0;
+        }
+        for (i = 0; i <= size - 2; i += 2) {
+            uint64_t a, b;
+            memcpy(&a, source + i, sizeof(a));
+            memcpy(&b, source + i + 1, sizeof(b));
+            if (!(a & UINT64_C(0x7fffffffffffffff)) ||
+                !(b & UINT64_C(0x7fffffffffffffff))) {
+                target[i] = scalar_fn(source[i]);
+                target[i + 1] = scalar_fn(source[i + 1]);
+            } else {
+                vst1q_f64(target + i, fn(vld1q_f64(source + i)));
+            }
+        }
+        if (i < size)
+            target[i] = scalar_fn(source[i]);
+        return 1;
+    }
+    #endif
 
     static int nvarray_vector_trig(const double *left, const double *right,
                                    double *target, Py_ssize_t size, int op) {
@@ -372,6 +723,9 @@ cdef extern from *:
         }
         int index = op == 1 ? 0 : op == 2 ? 1 : 2;
         if (op == 5 ? !binary : !unary[index]) return 0;
+        double (*scalar_fn)(double) = op == 1 ? static_cast<double (*)(double)>(sin)
+                                    : op == 2 ? static_cast<double (*)(double)>(cos)
+                                              : static_cast<double (*)(double)>(acos);
         const uint64_t high_bits = op == 4 ? UINT64_C(0x3fefae147ae147ae)
                                  : op == 5 ? UINT64_C(0x4000000000000000)
                                            : UINT64_C(0x3ff0000000000000);
@@ -391,13 +745,21 @@ cdef extern from *:
                     bad = vorrq_u64(bad, vorrq_u64(vcltq_u64(bits, low), vcgtq_u64(bits, high)));
                 }
             }
+            if ((i & 127) == 120 &&
+                (vgetq_lane_u64(bad, 0) | vgetq_lane_u64(bad, 1)))
+                return op == 5 ? 0 : nvarray_vector_trig_zeros(
+                    left, target, size, unary[index], scalar_fn, high_bits);
         }
-        if (vgetq_lane_u64(bad, 0) | vgetq_lane_u64(bad, 1)) return 0;
+        if (vgetq_lane_u64(bad, 0) | vgetq_lane_u64(bad, 1))
+            return op == 5 ? 0 : nvarray_vector_trig_zeros(
+                left, target, size, unary[index], scalar_fn, high_bits);
         for (; i < size; ++i) {
             uint64_t bits;
             memcpy(&bits, left + i, sizeof(bits));
             bits &= UINT64_C(0x7fffffffffffffff);
-            if (bits < UINT64_C(0x3f50000000000000) || bits > high_bits) return 0;
+            if (bits < UINT64_C(0x3f50000000000000) || bits > high_bits)
+                return op == 5 ? 0 : nvarray_vector_trig_zeros(
+                    left, target, size, unary[index], scalar_fn, high_bits);
             if (op == 5) {
                 memcpy(&bits, right + i, sizeof(bits));
                 bits &= UINT64_C(0x7fffffffffffffff);
@@ -448,18 +810,142 @@ cdef extern from *:
                     vreinterpretq_u64_f64(vld1q_f64(source + i + j)), magnitude);
                 bad = vorrq_u64(bad, vorrq_u64(vcltq_u64(bits, low), vcgtq_u64(bits, high)));
             }
+            if ((i & 127) == 120 &&
+                (vgetq_lane_u64(bad, 0) | vgetq_lane_u64(bad, 1))) {
+            #if defined(__GNUC__) || defined(__clang__)
+                return nvarray_vector_trig_zeros(
+                    source, target, size, vector_tan, tan, UINT64_C(0x3ff0000000000000));
+            #else
+                return 0;
+            #endif
+            }
         }
-        if (vgetq_lane_u64(bad, 0) | vgetq_lane_u64(bad, 1)) return 0;
+        if (vgetq_lane_u64(bad, 0) | vgetq_lane_u64(bad, 1)) {
+        #if defined(__GNUC__) || defined(__clang__)
+            return nvarray_vector_trig_zeros(
+                source, target, size, vector_tan, tan, UINT64_C(0x3ff0000000000000));
+        #else
+            return 0;
+        #endif
+        }
         for (; i < size; i++) {
             uint64_t bits;
             memcpy(&bits, source + i, sizeof(bits));
             bits &= UINT64_C(0x7fffffffffffffff);
             if (bits < UINT64_C(0x3f50000000000000) ||
-                    bits > UINT64_C(0x3ff0000000000000)) return 0;
+                    bits > UINT64_C(0x3ff0000000000000)) {
+            #if defined(__GNUC__) || defined(__clang__)
+                return nvarray_vector_trig_zeros(
+                    source, target, size, vector_tan, tan, UINT64_C(0x3ff0000000000000));
+            #else
+                return 0;
+            #endif
+            }
         }
         for (i = 0; i <= size - 2; i += 2)
             vst1q_f64(target + i, vector_tan(vld1q_f64(source + i)));
         if (i < size) target[i] = tan(source[i]);
+        return 1;
+    #else
+        return 0;
+    #endif
+    }
+
+    static int nvarray_copy_reversed_for_vector(const double *source, double *target,
+                                                 Py_ssize_t size) {
+    #if NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64 && \
+        (defined(__GNUC__) || defined(__clang__))
+        uint64_t fpcr;
+        if (size < 16) return 0;
+        __asm__ volatile ("mrs %0, fpcr" : "=r"(fpcr));
+        if (fpcr & (UINT64_C(0x1f) << 8 | UINT64_C(1) << 15 |
+                    UINT64_C(3) << 22 | UINT64_C(3) << 24 | UINT64_C(3))) return 0;
+        for (Py_ssize_t i = 0; i < size; ++i)
+            target[i] = source[-i];
+        return 1;
+    #else
+        return 0;
+    #endif
+    }
+
+    static int nvarray_reversed_vector_trig(const double *source, double *target,
+                                            Py_ssize_t size, int op) {
+        if (!nvarray_copy_reversed_for_vector(source, target, size)) return 0;
+        return op == 3 ? nvarray_vector_tan(target, target, size)
+                       : nvarray_vector_trig(target, NULL, target, size, op);
+    }
+
+    static Py_ssize_t nvarray_reversed_vector_libm(const double *source, double *target,
+                                                    Py_ssize_t size, int op) {
+        if (!nvarray_copy_reversed_for_vector(source, target, size)) return 0;
+        return nvarray_vector_libm(target, target, size, op);
+    }
+
+    static inline size_t nvarray_libm_cache_index(uint64_t bits) {
+        uint64_t hash = bits ^ (bits >> 33);
+        hash *= UINT64_C(0xff51afd7ed558ccd);
+        return (hash ^ (hash >> 33)) & 511;
+    }
+
+    static int nvarray_cached_scalar_libm(const double *source, double *target,
+                                          Py_ssize_t size, Py_ssize_t step, int op) {
+    #if NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64 && \
+        (defined(__GNUC__) || defined(__clang__))
+        if (size < 2048) return 0;
+        uint64_t fpcr;
+        __asm__ volatile ("mrs %0, fpcr" : "=r"(fpcr));
+        if (fpcr & (UINT64_C(0x1f) << 8 | UINT64_C(1) << 15 |
+                    UINT64_C(3) << 22 | UINT64_C(3) << 24 | UINT64_C(3))) return 0;
+        uint64_t keys[512];
+        double values[512];
+        memset(keys, 0xff, sizeof(keys));
+        unsigned int repeats = 0;
+        for (Py_ssize_t i = 0; i < 192; ++i) {
+            uint64_t bits;
+            memcpy(&bits, source + i * step, sizeof(bits));
+            size_t index = nvarray_libm_cache_index(bits);
+            repeats += keys[index] == bits;
+            keys[index] = bits;
+        }
+        if (repeats < 12) return 0;
+        repeats = 0;
+        for (Py_ssize_t i = size - 192; i < size; ++i) {
+            uint64_t bits;
+            memcpy(&bits, source + i * step, sizeof(bits));
+            size_t index = nvarray_libm_cache_index(bits);
+            repeats += keys[index] == bits;
+            keys[index] = bits;
+        }
+        if (repeats < 12) return 0;
+        /* In this range scalar libm has no domain/range errors; with traps off,
+           repeated evaluations can only set flags already set by the first. */
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            uint64_t bits;
+            memcpy(&bits, source + i * step, sizeof(bits));
+            uint64_t magnitude = bits & UINT64_C(0x7fffffffffffffff);
+            if ((magnitude && magnitude < UINT64_C(0x3f1a36e2eb1c432d)) ||
+                magnitude > UINT64_C(0x3ff0000000000000) ||
+                (op <= 2 && (!magnitude || (bits >> 63))) ||
+                (op == 3 && bits == UINT64_C(0xbff0000000000000))) return 0;
+        }
+        double (*fn)(double) = op == 0 ? static_cast<double (*)(double)>(log)
+                             : op == 1 ? static_cast<double (*)(double)>(log10)
+                             : op == 2 ? static_cast<double (*)(double)>(log2)
+                             : op == 3 ? static_cast<double (*)(double)>(log1p)
+                             : op == 5 ? static_cast<double (*)(double)>(expm1)
+                             : op == 7 ? static_cast<double (*)(double)>(asinh)
+                                       : static_cast<double (*)(double)>(sinh);
+        memset(keys, 0xff, sizeof(keys));
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            uint64_t bits;
+            memcpy(&bits, source + i * step, sizeof(bits));
+            size_t index = nvarray_libm_cache_index(bits);
+            if (keys[index] != bits) {
+                keys[index] = bits;
+                values[index] = fn(source[i * step]);
+            }
+            target[i] = values[index];
+        }
         return 1;
     #else
         return 0;
@@ -485,6 +971,34 @@ cdef extern from *:
                 uint64x2_t valid = vcltq_u64(vreinterpretq_u64_s64(counts), limit);
                 counts = vbslq_s64(valid, counts, max_shift);
                 vst1q_s64(out + i, vshlq_s64(vld1q_s64(left + i), vnegq_s64(counts)));
+            }
+        }
+        return i;
+    #else
+        return 0;
+    #endif
+    }
+
+    static Py_ssize_t nvarray_reflected_shift_neon(const int64_t *counts, int64_t *out,
+                                                    Py_ssize_t size, Py_ssize_t step,
+                                                    int64_t scalar, int op) {
+    #if defined(__aarch64__) && defined(__ARM_NEON)
+        const uint64x2_t limit = vdupq_n_u64(64);
+        const int64x2_t max_shift = vdupq_n_s64(63);
+        const int64x2_t values = vdupq_n_s64(scalar);
+        Py_ssize_t i = 0;
+        if (step != 1 && step != -1) return 0;
+        for (; i + 2 <= size; i += 2) {
+            int64x2_t shifts = step == 1 ? vld1q_s64(counts + i)
+                                        : vld1q_s64(counts - i - 1);
+            if (step == -1) shifts = vextq_s64(shifts, shifts, 1);
+            uint64x2_t valid = vcltq_u64(vreinterpretq_u64_s64(shifts), limit);
+            if (op == 16) {
+                uint64x2_t shifted = vshlq_u64(vreinterpretq_u64_s64(values), shifts);
+                vst1q_s64(out + i, vreinterpretq_s64_u64(vandq_u64(shifted, valid)));
+            } else {
+                shifts = vbslq_s64(valid, shifts, max_shift);
+                vst1q_s64(out + i, vshlq_s64(values, vnegq_s64(shifts)));
             }
         }
         return i;
@@ -800,6 +1314,26 @@ cdef extern from *:
             *signaling = (vgetq_lane_u64(invalid, 0) | vgetq_lane_u64(invalid, 1)) != 0;
             return i;
         }
+        // A combined magnitude no greater than infinity excludes signaling NaNs.
+        // False positives fall back to the full per-element check.
+        for (; i <= size - 8; i += 8) {
+            uint32x2_t values[4];
+            uint64x2_t combined = zero;
+            for (int j = 0; j < 4; j++) {
+                uint64x2_t a = vandq_u64(vreinterpretq_u64_f64(vld1q_f64(left + i + 2*j)), magnitude);
+                uint64x2_t b = vandq_u64(vreinterpretq_u64_f64(vld1q_f64(right + i + 2*j)), magnitude);
+                uint64x2_t at = vcgtq_u64(a, zero);
+                uint64x2_t bt = vcgtq_u64(b, zero);
+                combined = vorrq_u64(combined, vorrq_u64(a, b));
+                values[j] = vmovn_u64(vandq_u64(at, bt));
+            }
+            if (vgetq_lane_u64(combined, 0) > UINT64_C(0x7ff0000000000000) ||
+                    vgetq_lane_u64(combined, 1) > UINT64_C(0x7ff0000000000000))
+                break;
+            uint16x4_t lo = vmovn_u32(vcombine_u32(values[0], values[1]));
+            uint16x4_t hi = vmovn_u32(vcombine_u32(values[2], values[3]));
+            vst1_u8(out + i, vand_u8(vmovn_u16(vcombine_u16(lo, hi)), vdup_n_u8(1)));
+        }
         for (; i <= size - 8; i += 8) {
             uint32x2_t values[4];
             for (int j = 0; j < 4; j++) {
@@ -823,7 +1357,133 @@ cdef extern from *:
     #endif
     }
 
-    static Py_ssize_t nvarray_sqrt_neon(const double *source, double *target, Py_ssize_t size) {
+    static Py_ssize_t nvarray_logical_xor_neon(const double *left, const double *right,
+                                               unsigned char *out, Py_ssize_t size,
+                                               int *signaling) {
+    #if defined(__aarch64__) && defined(__ARM_NEON) && NVARRAY_IEEE_BINARY64
+        const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
+        const uint64x2_t snan_base = vdupq_n_u64(UINT64_C(0x7ff0000000000001));
+        const uint64x2_t snan_count = vdupq_n_u64(UINT64_C(0x0007ffffffffffff));
+        const uint64x2_t zero = vdupq_n_u64(0);
+        uint64x2_t invalid = zero;
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            uint32x2_t values[4];
+            for (int j = 0; j < 4; ++j) {
+                uint64x2_t a = vandq_u64(vreinterpretq_u64_f64(vld1q_f64(left + i + 2*j)), magnitude);
+                uint64x2_t b = vandq_u64(vreinterpretq_u64_f64(vld1q_f64(right + i + 2*j)), magnitude);
+                invalid = vorrq_u64(invalid, vorrq_u64(
+                    vcltq_u64(vsubq_u64(a, snan_base), snan_count),
+                    vcltq_u64(vsubq_u64(b, snan_base), snan_count)));
+                values[j] = vmovn_u64(veorq_u64(vcgtq_u64(a, zero), vcgtq_u64(b, zero)));
+            }
+            uint16x4_t lo = vmovn_u32(vcombine_u32(values[0], values[1]));
+            uint16x4_t hi = vmovn_u32(vcombine_u32(values[2], values[3]));
+            vst1_u8(out + i, vand_u8(vmovn_u16(vcombine_u16(lo, hi)), vdup_n_u8(1)));
+        }
+        *signaling = (vgetq_lane_u64(invalid, 0) | vgetq_lane_u64(invalid, 1)) != 0;
+        return i;
+    #else
+        return 0;
+    #endif
+    }
+
+    static Py_ssize_t nvarray_logical_not_neon(const double *source, unsigned char *out,
+                                               Py_ssize_t size, int *signaling) {
+    #if defined(__aarch64__) && defined(__ARM_NEON) && NVARRAY_IEEE_BINARY64
+        const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
+        const uint64x2_t snan_base = vdupq_n_u64(UINT64_C(0x7ff0000000000001));
+        const uint64x2_t snan_count = vdupq_n_u64(UINT64_C(0x0007ffffffffffff));
+        const uint64x2_t zero = vdupq_n_u64(0);
+        uint64x2_t invalid = zero;
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            uint32x2_t values[4];
+            for (int j = 0; j < 4; ++j) {
+                uint64x2_t a = vandq_u64(vreinterpretq_u64_f64(vld1q_f64(source + i + 2*j)), magnitude);
+                invalid = vorrq_u64(invalid, vcltq_u64(vsubq_u64(a, snan_base), snan_count));
+                values[j] = vmovn_u64(vceqq_u64(a, zero));
+            }
+            uint16x4_t lo = vmovn_u32(vcombine_u32(values[0], values[1]));
+            uint16x4_t hi = vmovn_u32(vcombine_u32(values[2], values[3]));
+            vst1_u8(out + i, vand_u8(vmovn_u16(vcombine_u16(lo, hi)), vdup_n_u8(1)));
+        }
+        *signaling = (vgetq_lane_u64(invalid, 0) | vgetq_lane_u64(invalid, 1)) != 0;
+        return i;
+    #else
+        return 0;
+    #endif
+    }
+
+    static Py_ssize_t nvarray_normalize_bool_neon(const unsigned char *source,
+                                                  unsigned char *target,
+                                                  Py_ssize_t size, Py_ssize_t step) {
+    #if defined(__aarch64__) && defined(__ARM_NEON)
+        const uint8x16_t zero = vdupq_n_u8(0);
+        const uint8x16_t one = vdupq_n_u8(1);
+        Py_ssize_t i = 0;
+        for (; i <= size - 16; i += 16) {
+            uint8x16_t values;
+            if (step == 1) {
+                values = vld1q_u8(source + i);
+            } else {
+                values = vld1q_u8(source - i - 15);
+                values = vrev64q_u8(values);
+                values = vextq_u8(values, values, 8);
+            }
+            vst1q_u8(target + i, vandq_u8(vcgtq_u8(values, zero), one));
+        }
+        return i;
+    #else
+        return 0;
+    #endif
+    }
+
+    static Py_ssize_t nvarray_where_bool_neon(const unsigned char *left,
+                                              const unsigned char *right,
+                                              const unsigned char *condition,
+                                              unsigned char *out, Py_ssize_t size,
+                                              Py_ssize_t step) {
+    #if defined(__aarch64__) && defined(__ARM_NEON)
+        const uint8x16_t zero = vdupq_n_u8(0);
+        Py_ssize_t i = 0;
+        for (; i <= size - 16; i += 16) {
+            uint8x16_t mask = vcgtq_u8(vld1q_u8(condition + i), zero);
+            uint8x16_t a, b;
+            if (step == 1) {
+                a = vld1q_u8(left + i);
+                b = vld1q_u8(right + i);
+            } else {
+                a = vrev64q_u8(vld1q_u8(left - i - 15));
+                b = vrev64q_u8(vld1q_u8(right - i - 15));
+                a = vextq_u8(a, a, 8);
+                b = vextq_u8(b, b, 8);
+            }
+            vst1q_u8(out + i, vbslq_u8(mask, a, b));
+        }
+        return i;
+    #else
+        return 0;
+    #endif
+    }
+
+    static Py_ssize_t nvarray_integer_add_neon(const uint64_t *left, const uint64_t *right,
+                                                uint64_t *target, Py_ssize_t size) {
+    #if defined(__aarch64__) && defined(__ARM_NEON)
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            for (int j = 0; j < 8; j += 2)
+                vst1q_u64(target + i + j, vaddq_u64(vld1q_u64(left + i + j),
+                                                     vld1q_u64(right + i + j)));
+        }
+        return i;
+    #else
+        return 0;
+    #endif
+    }
+
+    static Py_ssize_t nvarray_sqrt_neon(const double *source, double *target,
+                                       Py_ssize_t size, Py_ssize_t step) {
     #if defined(__aarch64__) && defined(__ARM_NEON) && NVARRAY_IEEE_BINARY64
         const uint64x2_t zero = vdupq_n_u64(0);
         Py_ssize_t i = 0;
@@ -831,7 +1491,12 @@ cdef extern from *:
             float64x2_t values[8];
             uint64x2_t bad = zero;
             for (int j = 0; j < 8; j++) {
-                values[j] = vld1q_f64(source + i + 2*j);
+                if (step == 1) {
+                    values[j] = vld1q_f64(source + i + 2*j);
+                } else {
+                    values[j] = vld1q_f64(source - i - 2*j - 1);
+                    values[j] = vextq_f64(values[j], values[j], 1);
+                }
                 bad = vorrq_u64(bad, vreinterpretq_u64_f64(values[j]));
             }
             /* OR can produce false positives, so verify before falling back to libc. */
@@ -1113,6 +1778,83 @@ cdef extern from *:
         return signaling != 0;
     }
 
+    static int nvarray_axis0_reduce(const double *source, double *target,
+                                   Py_ssize_t rows, Py_ssize_t columns,
+                                   Py_ssize_t row_step, int multiply) {
+    #if defined(__aarch64__) && defined(__ARM_NEON) && NVARRAY_IEEE_BINARY64
+        uint64_t fpcr;
+        __asm__ volatile ("mrs %0, fpcr" : "=r"(fpcr));
+        if (fpcr & (UINT64_C(0x1f) << 8 | UINT64_C(1) << 15)) return 0;
+        Py_ssize_t column = 0;
+        for (; column + 1 < columns; column += 2) {
+            float64x2_t acc = vdupq_n_f64(multiply ? 1.0 : 0.0);
+            if (multiply) {
+                for (Py_ssize_t row = 0; row < rows; ++row)
+                    acc = vmulq_f64(acc, vld1q_f64(source + row * row_step + column));
+            } else {
+                for (Py_ssize_t row = 0; row < rows; ++row)
+                    acc = vaddq_f64(acc, vld1q_f64(source + row * row_step + column));
+            }
+            vst1q_f64(target + column, acc);
+        }
+        if (column < columns) {
+            double acc = multiply ? 1.0 : 0.0;
+            if (multiply) {
+                for (Py_ssize_t row = 0; row < rows; ++row)
+                    acc *= source[row * row_step + column];
+            } else {
+                for (Py_ssize_t row = 0; row < rows; ++row)
+                    acc += source[row * row_step + column];
+            }
+            target[column] = acc;
+        }
+        return 1;
+    #else
+        return 0;
+    #endif
+    }
+
+    static int nvarray_axis1_integer_sum(const void *source, int64_t *target,
+                                         Py_ssize_t rows, Py_ssize_t columns,
+                                         Py_ssize_t row_step, Py_ssize_t column_step,
+                                         int is_bool) {
+    #if defined(__aarch64__) && defined(__ARM_NEON)
+        if (column_step != 1 && column_step != -1) return 0;
+        for (Py_ssize_t row = 0; row < rows; ++row) {
+            uint64_t total = 0;
+            Py_ssize_t column = 0;
+            if (is_bool) {
+                const unsigned char *values = (const unsigned char *)source + row * row_step;
+                const uint8x16_t zero = vdupq_n_u8(0), one = vdupq_n_u8(1);
+                for (; column <= columns - 16; column += 16) {
+                    const unsigned char *block = column_step == 1
+                        ? values + column : values - column - 15;
+                    uint8x16_t truth = vandq_u8(vcgtq_u8(vld1q_u8(block), zero), one);
+                    total += vaddlvq_u8(truth);
+                }
+                for (; column < columns; ++column)
+                    total += values[column * column_step] != 0;
+            } else {
+                const int64_t *values = (const int64_t *)source + row * row_step;
+                uint64x2_t acc = vdupq_n_u64(0);
+                for (; column <= columns - 4; column += 4) {
+                    const int64_t *block = column_step == 1
+                        ? values + column : values - column - 3;
+                    acc = vaddq_u64(acc, vreinterpretq_u64_s64(vld1q_s64(block)));
+                    acc = vaddq_u64(acc, vreinterpretq_u64_s64(vld1q_s64(block + 2)));
+                }
+                total = vaddvq_u64(acc);
+                for (; column < columns; ++column)
+                    total += (uint64_t)values[column * column_step];
+            }
+            memcpy(target + row, &total, sizeof(total));
+        }
+        return 1;
+    #else
+        return 0;
+    #endif
+    }
+
     static void nvarray_row_norm(const double *source, double *target,
                                  Py_ssize_t rows, Py_ssize_t cols) {
         Py_ssize_t i = 0;
@@ -1224,6 +1966,33 @@ cdef extern from *:
         }
         if (vgetq_lane_u64(found, 0) | vgetq_lane_u64(found, 1)) return -1;
         return i;
+    #else
+        return 0;
+    #endif
+    }
+
+    static Py_ssize_t nvarray_integral_float_53_neon(const double *data, Py_ssize_t size) {
+    #if defined(__aarch64__) && defined(__ARM_NEON) && NVARRAY_IEEE_BINARY64
+        const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
+        const uint64x2_t maximum = vdupq_n_u64(UINT64_C(0x4340000000000000));
+        const uint64x2_t zero = vdupq_n_u64(0);
+        uint64x2_t invalid = zero;
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            for (int j = 0; j < 8; j += 2) {
+                uint64x2_t bits = vandq_u64(vreinterpretq_u64_f64(vld1q_f64(data + i + j)),
+                                             magnitude);
+                uint64x2_t exponent = vshrq_n_u64(bits, 52);
+                uint64x2_t shifted = vshlq_u64(
+                    bits, vreinterpretq_s64_u64(vsubq_u64(exponent, vdupq_n_u64(1011))));
+                uint64x2_t valid = vorrq_u64(vceqq_u64(bits, zero),
+                    vandq_u64(vandq_u64(vcgeq_u64(exponent, vdupq_n_u64(1023)),
+                                         vcleq_u64(bits, maximum)),
+                              vceqq_u64(shifted, zero)));
+                invalid = vorrq_u64(invalid, veorq_u64(valid, vdupq_n_u64(UINT64_MAX)));
+            }
+        }
+        return (vgetq_lane_u64(invalid, 0) | vgetq_lane_u64(invalid, 1)) ? -1 : i;
     #else
         return 0;
     #endif
@@ -1592,11 +2361,17 @@ cdef extern from *:
         Py_ssize_t i = 0;
         for (; i <= size - 8; i += 8) {
             uint64x2_t a[4], b[4];
-            uint64x2_t nan = vdupq_n_u64(0);
+            uint64x2_t combined = vdupq_n_u64(0);
             for (int j = 0; j < 4; ++j) {
                 a[j] = vreinterpretq_u64_f64(vld1q_f64(left + i + 2*j));
                 b[j] = vreinterpretq_u64_f64(vld1q_f64(right + i + 2*j));
-                nan = vorrq_u64(nan, vcgtq_u64(vandq_u64(a[j], magnitude), infinity));
+                combined = vorrq_u64(combined, a[j]);
+            }
+            uint64x2_t nan = vcgtq_u64(vandq_u64(combined, magnitude), infinity);
+            if (vgetq_lane_u64(nan, 0) | vgetq_lane_u64(nan, 1)) {
+                nan = vdupq_n_u64(0);
+                for (int j = 0; j < 4; ++j)
+                    nan = vorrq_u64(nan, vcgtq_u64(vandq_u64(a[j], magnitude), infinity));
             }
             if (!(vgetq_lane_u64(nan, 0) | vgetq_lane_u64(nan, 1))) {
                 for (int j = 0; j < 4; ++j) {
@@ -1789,13 +2564,25 @@ cdef extern from *:
     void nvarray_abs_step2_double(const double *source, double *target,
                                  Py_ssize_t size) noexcept
     int NVARRAY_AARCH64_GLIBC_239
+    int nvarray_norm_guard_neon(const double *source, Py_ssize_t size) noexcept
     Py_ssize_t nvarray_trunc_neon(const double *source, double *target, Py_ssize_t size) noexcept
+    Py_ssize_t nvarray_directed_round_neon(const double *source, double *target,
+                                           Py_ssize_t size, Py_ssize_t step, int op) noexcept
     Py_ssize_t nvarray_vector_libm(const double *source, double *target, Py_ssize_t size, int op) noexcept
     int nvarray_vector_trig(const double *left, const double *right, double *target,
                             Py_ssize_t size, int op) noexcept
     int nvarray_vector_tan(const double *source, double *target, Py_ssize_t size) noexcept
+    int nvarray_reversed_vector_trig(const double *source, double *target,
+                                     Py_ssize_t size, int op) noexcept
+    Py_ssize_t nvarray_reversed_vector_libm(const double *source, double *target,
+                                            Py_ssize_t size, int op) noexcept
+    int nvarray_cached_scalar_libm(const double *source, double *target,
+                                   Py_ssize_t size, Py_ssize_t step, int op) noexcept
     Py_ssize_t nvarray_shift_neon(const int64_t *left, const int64_t *right,
                                  int64_t *out, Py_ssize_t size, int op) noexcept
+    Py_ssize_t nvarray_reflected_shift_neon(const int64_t *counts, int64_t *out,
+                                           Py_ssize_t size, Py_ssize_t step,
+                                           int64_t scalar, int op) noexcept
     int nvarray_dot_neon(const double *left, const double *right,
                         Py_ssize_t size, double *out) noexcept
     int nvarray_extreme_neon(const double *source, Py_ssize_t size,
@@ -1812,7 +2599,21 @@ cdef extern from *:
     Py_ssize_t nvarray_logical_and_neon(const double *left, const double *right,
                                       unsigned char *out, Py_ssize_t size,
                                       int *signaling) noexcept
-    Py_ssize_t nvarray_sqrt_neon(const double *source, double *target, Py_ssize_t size) noexcept
+    Py_ssize_t nvarray_logical_xor_neon(const double *left, const double *right,
+                                       unsigned char *out, Py_ssize_t size,
+                                       int *signaling) noexcept
+    Py_ssize_t nvarray_logical_not_neon(const double *source, unsigned char *out,
+                                       Py_ssize_t size, int *signaling) noexcept
+    Py_ssize_t nvarray_normalize_bool_neon(const unsigned char *source,
+                                          unsigned char *target, Py_ssize_t size,
+                                          Py_ssize_t step) noexcept
+    Py_ssize_t nvarray_where_bool_neon(const unsigned char *left, const unsigned char *right,
+                                      const unsigned char *condition, unsigned char *out,
+                                      Py_ssize_t size, Py_ssize_t step) noexcept
+    Py_ssize_t nvarray_sqrt_neon(const double *source, double *target,
+                                 Py_ssize_t size, Py_ssize_t step) noexcept
+    Py_ssize_t nvarray_integer_add_neon(const uint64_t *left, const uint64_t *right,
+                                        uint64_t *target, Py_ssize_t size) noexcept
     Py_ssize_t nvarray_round_neon(const double *source, double *target, Py_ssize_t size) noexcept
     Py_ssize_t nvarray_divide_neon(const double *left, const double *right,
                                   double *out, Py_ssize_t size) noexcept
@@ -1827,6 +2628,11 @@ cdef extern from *:
     Py_ssize_t nvarray_contains_nan_neon(const double *data, Py_ssize_t size) noexcept
     Py_ssize_t nvarray_clip_scalar_neon(const double *source, double *target,
                                         Py_ssize_t size, double low, double high) noexcept
+    int nvarray_axis0_reduce(const double *source, double *target, Py_ssize_t rows,
+                             Py_ssize_t columns, Py_ssize_t row_step, int multiply) noexcept
+    int nvarray_axis1_integer_sum(const void *source, int64_t *target, Py_ssize_t rows,
+                                 Py_ssize_t columns, Py_ssize_t row_step,
+                                 Py_ssize_t column_step, int is_bool) noexcept
     void nvarray_row_norm(const double *source, double *target,
                           Py_ssize_t rows, Py_ssize_t cols) noexcept
     Py_ssize_t nvarray_contains_nan_strided_neon(const double *data, Py_ssize_t size,
@@ -1843,6 +2649,7 @@ cdef extern from *:
         Py_ssize_t size, Py_ssize_t left_step, Py_ssize_t right_step,
         Py_ssize_t out_step, Py_ssize_t mask_step, int op) noexcept
     Py_ssize_t nvarray_nonzero_divisors_neon(const double *data, Py_ssize_t size) noexcept
+    Py_ssize_t nvarray_integral_float_53_neon(const double *data, Py_ssize_t size) noexcept
     Py_ssize_t nvarray_where_float_neon(const double *left, const double *right,
                                       const unsigned char *condition, double *out,
                                       Py_ssize_t size, Py_ssize_t right_step) noexcept
@@ -1884,6 +2691,8 @@ cdef extern from "fenv.h":
     int FE_INVALID
     int FE_DIVBYZERO
     int FE_OVERFLOW
+    int FE_TONEAREST
+    int fegetround()
     int fegetexceptflag(fexcept_t *flagp, int excepts)
     int feclearexcept(int excepts)
     int fetestexcept(int excepts)

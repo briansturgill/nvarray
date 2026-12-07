@@ -3,6 +3,511 @@
 The package version is defined once as `nvarray.__version__`; setuptools
 reads it from there for distribution metadata.
 
+## Performance experiments
+
+For one-dimensional `unique` with index, inverse, or count options, reuse the
+stable native index sort and build the requested arrays in native loops rather
+than constructing Python sets and dictionaries. Focused 512-element medians
+fell from roughly 53 to 6.8 us for indices and 62 to 8.7 us for all three
+options. Counts alone fell from roughly 52 to 8.1 us, still slower than NumPy's
+7.4 us in the first focused comparison. A counts-only path sorts copied values
+directly instead of sorting indices; the next focused medians were 6.2 us
+versus NumPy's 7.8 us. Floating-point signed zero still uses the first input
+zero, because the value sort is not stable.
+For 2D `unique(axis=0)`, a native stable lexicographic row-index sort avoids
+constructing Python tuples, sets and dictionaries while preserving first
+indices. The focused 512-by-2 cases fell from about 151-163 us to 15 us,
+versus NumPy's 142-156 us.
+
+For two-dimensional `nonzero` and one-argument `where`, fill the two output
+coordinate arrays directly from the strided input instead of creating an
+`argwhere` array and slicing its columns. Focused 8-by-2 and 512-by-2
+medians fell from about 2.0/7.1 us to 0.34/1.75 us, versus NumPy's
+0.50/4.38 us.
+
+For unmasked `sin`/`sqrt` with a distinct, writable, contiguous float output,
+write directly to that output and reuse the checked contiguous square-root
+kernel; shared storage and exported buffers retain the temporary-output path.
+Focused 512-element `sqrt(out=...)` fell from about 2.1 to 0.35 us versus
+NumPy's 0.50 us; `sin(out=...)` fell from about 3.5 to 2.18 us but is still
+below the 1.2x target against NumPy's 2.37 us.
+For unmasked sine output, guarded 32-element chunks can reuse the existing
+vector trigonometry kernel and fall back per chunk to scalar sine. The focused
+512-element median fell to about 1.94 us versus NumPy's 2.37 us; as documented
+for vector sine, results may differ slightly from scalar sine. An earlier
+64-element chunk measured about 1.97 us against NumPy's 2.25 us.
+The same direct-output strategy with an equal-shape contiguous Boolean mask
+preserves unselected output elements and only evaluates selected inputs.
+Focused 512-element masked `sqrt`/`sin` medians fell from about 3.9/5.0 us
+to 0.55/1.66 us, versus NumPy's 1.96/2.97 us.
+With no supplied output, use the same masked loop with a newly zeroed result;
+focused 512-element `sqrt(where=...)`/`sin(where=...)` medians were
+0.66/1.78 us versus NumPy's 2.05/3.08 us.
+
+For scalar `linspace` options, avoid constructing endpoint and step arrays
+when both endpoints are Python floats; retain the general conversion for other
+scalar types and the original float-then-cast behavior. Focused 512-sample
+`endpoint=False` and `retstep=True` medians fell from about 3.3/3.3 us to
+0.73/0.91 us, versus NumPy's 3.06/3.31 us.
+
+Ordinary finite float matrix norms can accumulate Frobenius values directly
+with compensated summation and reuse the checked vector norm for row and
+column sums. Preserve the existing fallback for exceptional magnitudes,
+nondefault rounding and singular-value orders. Focused 2-by-8-by-8 matrix
+norm medians fell from several microseconds to about 0.85-1.3 us, versus
+NumPy's 1.9-2.4 us.
+
+Moving the one-sided Jacobi singular-value rotations to native loops reduced
+focused 3-by-3 matrix-norm medians from about 55 to 2.4 us and 8-by-8 medians
+from about 560 to 28 us. The larger case is still slower than NumPy's 14 us;
+repeated scalar `hypot` calls in the native loop were a cost. On guarded
+ordinary magnitudes, summing squared scaled columns and taking one square
+root per column brought the 8-by-8 medians to about 11.4-11.6 us. Exceptional,
+ill-conditioned, unusually sized or nonconvergent cases use the earlier
+implementation.
+
+Nondefault vector norms build Python lists and, for general orders, call the
+generic `power` dispatch once per element. The 512-element `ord=-1` case
+measured about 1.10 ms versus NumPy's 2.28 us in repeated batches; avoiding
+per-element Python dispatch is the first optimization target. For ordinary
+float inputs, a checked native loop with compensated summation preserves the
+prior result while avoiding those calls; exceptional values retain the old
+path. Non-default rounding also falls back: a direct `ord=3` reciprocal
+exponent was rounded differently under upward rounding. Repeated 512-element
+`ord=-1` timings fell to about 1.17 us; `ord=-2`
+and `ord=3` fell from about 1.1 ms to 4.1 us.
+Specializing the nonnegative compensated sum for `ord=1` avoids repeated
+absolute-value comparisons of the accumulator. The 512-element median fell
+from about 1.34 to 1.23 us, but remained below the 1.2x target in the focused
+comparison (NumPy approximately 1.37 us).
+An AArch64 integer-SIMD magnitude guard reduced the same median further to
+about 1.14 us without performing floating-point operations during validation;
+NumPy measured about 1.36 us, still marginal relative to the 1.2x target.
+Unrolling that SIMD guard by eight values showed no further improvement and
+was reverted.
+Dispatching an ordinary one-dimensional vector directly to the existing
+checked norm helper avoids allocating a one-element result and preparing
+generic axes. The focused 512-element `ord=1` median fell to 0.85 us versus
+NumPy's 1.29 us.
+Option-enabled sum and mean previously decoded each input coordinate several
+times and performed Python tuple membership tests per dimension. Precompute
+reduced-axis and broadcast-mask strides, then derive input, mask and output
+offsets together. Repeated 512-by-4-by-3 tuple-axis sum/mean timings improved
+from about 282/279 us to 39/40 us; the masked combined mean improved from
+about 243 to 35 us.
+Replacing that decoding with rolling coordinates was slower: the focused
+tuple-axis sum increased from about 39 to 44 us and integer-dtype sum from
+about 56 to 68 us. The experiment was reverted.
+A separate generic nested-loop 3D unmasked reduction also did not improve
+the tuple-axis or integer-dtype cases (about 39 and 55 us respectively), so
+it too was reverted. Specializing those nested loops by storage type and
+accessing typed input/output buffers did help: 512-by-4-by-3 sum with
+float/int dtype fell to about 5.6/6.7 us and tuple-axis sum to about 21.5 us,
+versus NumPy's 27.8/27.8/28.5 us in the focused comparison.
+Applying typed 3D loops to broadcast masks as well reduced 512-by-4-by-3
+masked sum from around 40-45 to 10 us and combined tuple-axis sum/mean to
+around 15 us, versus NumPy's roughly 53/53/87 us.
+
+Caching small integer divisors separately for each strided row did not improve
+the 48-by-64 reversed reflected floor-division benchmark (about 3.9 us before
+and 4.0 us after), so the experiment was reverted.
+Specializing two-dimensional strided Boolean-mask assignment with row offsets
+also showed no clear improvement on the 8-by-12 reversed benchmark and was
+reverted.
+For 2D axis-1 `take` with 1D integer indices in raise mode, validate the
+original indices and pass them to the existing checked column gather. This
+avoids allocating and normalizing an intermediate index array; focused
+8-by-12 timings improved from roughly 1.4-1.5 us to 0.9-1.0 us.
+For 2D strided Boolean-mask selection, iterate by row instead of decoding each
+selected linear index. Focused 48-by-64 float and integer timings improved
+from about 5.3 to 3.7 us reversed and 3.3 to 2.2 us transposed-strided.
+Scalar Boolean-mask assignment does not need the selected-element count.
+Skipping that pass and traversing strided 2D targets by row improved the
+48-by-64 reversed cases from about 4.7-5.4 us to 3.3-3.4 us.
+Equal-shape assignments do not need a broadcast-shape calculation; checking
+equality first reduced 8-by-12 negative-stride assignment medians from about
+0.8 us to 0.6-0.7 us.
+Direct list and nvarray indices are already known to be advanced indices;
+dispatching them without constructing a tuple and scanning it with a generator
+reduced small mask selection and assignment medians from about 0.9 to 0.5-0.6 us.
+Matching-type 2D comparisons can use the existing row comparison kernels
+directly without constructing a general broadcast iterator; focused small
+strided cases improved from roughly 1.1-1.2 us to 0.9-1.0 us.
+The same row-dispatch approach also applies to matching integer/Boolean 2D
+arithmetic; focused reversed Boolean addition improved from about 2.5 to
+1.9 us for 48-by-64 inputs.
+Replacing the square-root SIMD block's OR-and-verify exceptional-value check
+with lane-wise unsigned comparisons was slower on the 48-by-64 benchmark, so
+that experiment was reverted.
+A specialized three-column tuple converter barely changed float timings and
+improved integer medians only from about 54 to 51 us; it was reverted rather
+than retaining a duplicate allocation loop.
+For integer matrix products with unit-stride output columns, accumulating across
+columns for each contracted element improves locality. Unsigned arithmetic
+preserves int64 wraparound; focused reflected 3-by-48 times 48-by-64 products
+improved from about 5.1 to 4.4 us contiguous and 5.0 to 3.8 us reversed.
+Separating the true-division branch from the mixed integral division loop did
+not improve the focused 512-by-3 masked float/int benchmark (about 6.4 us
+both before and after), so it was reverted.
+Scanning contiguous or fully reversed integral float inputs with integer SIMD
+bit tests can avoid a scalar validation pass without changing floating-point
+flags. The focused 512-by-3 reversed masked float/int true-division median
+improved from about 6.4 to 4.7 us.
+Using the existing ordered SIMD arithmetic kernel per 2D row did not improve
+the 48-by-64 reversed addition benchmark and slowed the contiguous-row case
+from about 2.1 to 2.3 us, so it was reverted.
+Loading and reversing a contiguous SIMD pair for negative unit strides did
+not improve the focused reversed 2D addition benchmark and was reverted.
+When equal-shape float extrema inputs have already been checked as contiguous,
+call the existing row kernel directly rather than repeating those checks.
+Full-benchmark 1,024-element minimum/maximum medians decreased from about
+489/466 ns to 469/451 ns; short timings are noisy.
+Specializing the checked column gather for three indices showed no consistent
+benefit on the 48-by-64 `take` cases, so the duplicate loops were reverted.
+Precomputing a small divisor lookup per row for reflected integer floor
+division was much slower (about 7.2-8.6 us versus 3.8-4.0 us), so it was
+reverted.
+Using four independent SIMD signaling-NaN accumulators in float logical AND
+showed no reliable benefit for distinct 1,024-element arrays and was reverted.
+Unrolling the SIMD array shift loop by eight elements slowed the focused
+1,024-element right-shift case (roughly 545 to 680 ns), so it was reverted.
+Specializing the shared float row kernel for two negative unit strides lets
+the compiler optimize reversed traversal. The focused 48-by-64 reversed
+addition median improved from about 3.0 to 2.4 us.
+Caching up to 16 checked paired-index destinations on the stack showed no
+consistent benefit in the small assignment benchmark and was reverted.
+Dispatching contiguous, equal-shape nvarray comparisons before general operand
+conversion reuses the same comparison kernels while reducing focused `less`
+times from about 195 to 109 ns for three elements and 350 to 262 ns for 1,024.
+The same early dispatch for matching strided 2D comparisons reuses the row
+kernels and reduced focused small reversed/transposed cases from roughly
+0.9 to 0.8 us.
+Early dispatch for matching 2D integer and Boolean arithmetic likewise reuses
+the row kernels; focused small addition medians fell from roughly 0.9-1.0 to
+0.7-0.8 us. Boolean subtraction continues through its error path.
+One full run reported 184 us for 1,024-by-3 float `tolist`, versus 93 us for
+NumPy. Subsequent repeated `timeit` measurements were about 83-85 us versus
+87-88 us; the isolated full-run slowdown did not reproduce, and its cause is
+unknown.
+For matching 2D sliced assignment from disjoint owned storage, normalize
+builtin slice bounds and copy directly without constructing a temporary view.
+Keep overlapping, broadcast, buffer-backed and custom-index cases on the
+existing path. Repeated small float assignment timings fell from about
+0.34 to 0.26 us, compared with about 0.26 us for NumPy.
+Doubling the pairwise float minimum/maximum SIMD block from eight to sixteen
+elements showed no reliable gain for 1,024 elements and was reverted.
+Reusing the strided libm loop to hoist operation selection out of the
+contiguous scalar fallback showed no reliable improvement in the finite-domain
+benchmarks and was reverted.
+The finite-domain inputs for several operations contain zero, which makes the
+existing guarded libmvec path reject the entire contiguous input. On
+AArch64/glibc 2.39, comparing the
+same 320 nonzero values with and without an appended zero produced different
+result bits for 32 `arcsin`, 128 `arcsinh`, 64 `arctan`, 32 `expm1`, and 160
+`sinh` elements (up to two ULPs). Vectorizing otherwise eligible segments
+therefore changes existing results for zero-containing inputs.
+The benchmark's 48-by-64 inputs span -0.8 through 0.8, including zero (with
+positive offsets for logarithms and square root). For its nonzero values,
+the vector paths for sin, cos, tan, arccos, exp and the functions above also
+differ from the existing scalar/NumPy results, by up to two ULPs. Although
+log1p happened to match on those particular values, a 300,000-value probe over
+varied finite ranges found 58,518 differing results, including within
+[-0.5, 0.5]; matching the benchmark values alone is not sufficient evidence
+for a generally bit-preserving vector path.
+Zero is not the only blocker for log1p: the 48-by-64 fixture has 19 zero
+elements and 583 values below the vector guard's -0.5 lower bound. The
+8-by-12 fixture has one zero and 30 values below -0.5. The large fixture
+repeats only 161 distinct values across 3,072 elements, so its distribution
+should not be assumed representative of general finite inputs.
+In an input-sensitivity experiment, replacing zeros (and, for log1p, values
+below -0.5) with guard-eligible values changed the workload: it showed
+potential from 1.05x for arctan to 2.83x for sin, not a measured optimization
+of the original input. The existing scalar/vector numerical differences still
+apply.
+The sin/cos/arccos and tan vector guards originally scanned the complete
+input before rejecting it. Checking the accumulated invalid-lane mask every
+128 elements can stop early without evaluating any floating-point math.
+On the original 48-by-64 inputs, medians of seven 4,000-call batches improved
+from 12.43 to 11.60 us for sin, 11.80 to 11.09 us for cos, 12.42 to 11.65 us
+for tan, and 14.33 to 13.88 us for arccos. Guard-eligible controls remained
+similar (4.27-6.37 us before and 4.40-6.33 us after); these measurements vary
+between runs. Late failures still require a full scan.
+The user previously accepted small implementation-dependent trigonometric
+differences for guarded vector math. Contiguous sin, cos, tan, arcsin, arccos
+and arctan now use their existing vector implementations when the only guard
+exceptions are signed zeros, evaluating each zero-containing pair with scalar
+libm. Other guard exceptions, nondefault floating-point modes and traps still
+use the original scalar path. On the original 48-by-64 fixture, repeated
+medians measured 5.35, 5.82, 7.56, 5.83, 6.27 and 7.44 us respectively,
+versus NumPy's 12.36, 11.69, 12.42, 12.34, 13.74 and 9.59 us. Nonzero
+results can differ slightly from the old scalar fallback.
+For fully reversed contiguous sin, cos, tan, arcsin, arccos and arctan inputs,
+copying into the result buffer in logical order allows the same guarded vector
+paths to operate in place; a rejected guard recomputes from the original input.
+With default floating-point handling, the 48-by-64 fixture improved from
+12.12/11.23/11.68/12.21/13.34/9.47 us to
+5.88/6.35/7.97/6.29/6.54/7.80 us respectively. Signed zeros still use scalar
+libm, and other floating-point modes and traps fall back.
+Screening `arctan` eligibility in eight-element NEON blocks avoids the scalar
+scan and a second scan for zero-containing arrays. It preserves the previous
+domain decision and computes pairs containing zero with scalar libm. Repeated
+8x12 contiguous timings improved from 452 to 367 ns versus NumPy's 495 ns;
+the 1,024-element case improved from 3.00 to 2.42 us versus 3.56 us.
+
+The full benchmark once reported 1,024-element `negative` at 643.5 ns versus
+NumPy's 378.9 ns. Nine alternating 100,000-call batches on the same inputs
+measured medians of 277.7 ns versus 369.4 ns, so the apparent 1.70x slowdown
+did not reproduce. For three-element `asarray`, nine alternating 300,000-call
+batches measured 72.8 ns versus 71.3 ns (1.02x slower), below the 1.05x
+object-creation threshold. Repeat short benchmark rows before optimizing them.
+The next full run reported 1,024-element `minimum` at 557.3 ns versus NumPy's
+461.2 ns, but nine alternating 100,000-call batches measured medians of
+394.0 ns versus 429.9 ns; that 1.21x slowdown also did not reproduce. A
+second alternating `asarray` check remained 1.02x slower.
+A two-pass extrema experiment scanned the entire left input for NaNs before a
+simple SIMD compare/select pass, falling back when a NaN was found. It slowed
+the 1,024-element finite `minimum` from about 376 ns to 510 ns, and also
+regressed larger and NaN-containing inputs; it was reverted.
+One full run reported 3- and 1,024-element `var` at 12.2 and 9.5 us,
+respectively, slower than NumPy. Seven alternating 30,000-call batches
+instead measured about 3.0/3.6 us versus NumPy's 5.0/5.8 us, so the apparent
+slowdowns did not reproduce.
+Returning an exact nvarray immediately from `asarray(value)` when dtype is
+unspecified avoids the general instance and dtype checks. Direct identity-call
+medians improved from about 38 ns to 35 ns; subtype and dtype-conversion cases
+continue through the existing code.
+Special-casing the default float dtype in the one-dimensional nvarray
+constructor did not produce a reliable improvement for tiny allocations and
+was reverted.
+Dispatching distinct, matching contiguous 1D float arrays directly to the
+existing extrema row kernel avoids scalar-operand and general-layout dispatch.
+On the original 1,024-element finite fixture, repeated `minimum`/`maximum`
+medians fell from about 376/380 ns to 299/310 ns; NaN-containing inputs also
+improved. Other shapes, dtypes, strides and identical operands retain their
+existing paths.
+For contiguous `sinh` and `arcsinh`, the existing vector-domain guard can
+screen IEEE binary64 magnitudes in eight-element NEON blocks under default
+floating-point handling, with the original guard retained for other modes.
+This only changes screening, not the chosen scalar/vector math or its domain.
+On the 8-by-12 finite-domain input, repeated medians fell from roughly
+895/908 ns to 828/861 ns, but this remains below the 1.2x NumPy target.
+Allowing signed zeros in the default-mode hyperbolic guard and evaluating
+zero-containing pairs with scalar libm lets the other pairs use the existing
+vector formulas. The 8x12 zero-containing `sinh`/`arcsinh` medians fell to
+about 379/547 ns versus NumPy's 770/841 ns. Other output elements may differ
+slightly from the former scalar fallback. On repeated 48x64 inputs, `arcsinh`
+retains the scalar-result cache when it applies: the vector formula measured
+about 13.0 us on unique input, while the cache-backed repeated input measured
+10.4 us; `sinh` vectorized the repeated fixture in about 8.0 us.
+The same approach allows signed zeros in `exp`, `expm1`, and `log1p`, and
+uses scalar pairs for `log1p` values below -0.5 but above -1. On the 8x12
+fixture, `expm1` and `log1p` measured about 352 and 533 ns versus NumPy's
+537 and 673 ns. The 48x64 `log1p` fixture was slower than its scalar cache
+when vectorized, so that cache remains preferred when repeated values qualify.
+The same vector paths can operate on a copy of fully reversed inputs, retaining
+the original source for fallback. On the 8x12 reversed fixture, `exp`, `expm1`,
+`log1p`, `sinh`, and `arcsinh` measured about 316, 333, 557, 397, and 552 ns
+versus NumPy's 642, 707, 864, 995, and 1,075 ns. Repeated large reversed
+`log1p` and `arcsinh` inputs keep their pre-existing scalar-cache path.
+An additional full-input SIMD screen followed by a direct, exception-free
+scalar hyperbolic loop did not help the small zero-containing fixture and
+regressed the large fixture and vector-eligible controls; it was reverted.
+After adding guard regression cases, the existing directed-round flag probe
+twice reported an extra inexact flag in the full suite but passed in isolation.
+Setting up warning capture before clearing flags and disabling automatic GC
+during that probe made repeated full runs pass; the original source of the
+extra flag was not established.
+An experiment screening small contiguous 2D libm inputs for a provably safe
+scalar fallback, then skipping floating-point error save/restore, did not
+reliably help: for the 8-by-12 fixture, median `log1p` rose from 651 to 731 ns
+and `sinh` from 866 to 924 ns. The extra scan outweighed the saved work, so
+the experiment was reverted.
+A standalone scalar-libm prototype memoizing repeated exact input bit patterns
+in a 512-entry table measured 2.58-5.06x faster on the repeating 3,072-element
+fixture for sin, log1p, sinh, asinh, and expm1. This is only a prototype on
+one distribution, not an nvarray optimization: table saturation, ordinary
+unique-valued inputs, floating-point traps and flags, errno, and NaN behavior
+must be addressed before it could be used safely.
+A bounded direct-mapped cache accelerates scalar `log1p`, `expm1`, `arcsinh`
+and `sinh` fallbacks, and fully reversed scalar `log`, `log2` and `log10`,
+for large inputs after sampling both ends for repeated input bits and checking
+the complete input for ordinary finite domains. It
+requires default floating-point handling with traps disabled; other inputs and
+modes retain the existing scalar fallback. On the repeated 48-by-64 fixture,
+alternating medians improved from about 11.6-22.1 us to 7.0-9.7 us. Distinct
+3,072-element controls incurred small, variable overhead; inputs below 2,048
+elements are not cached. Focused checks covered result bits, flags, errno,
+warnings, rounding modes, collisions, exceptional inputs and enabled traps.
+For the reversed logarithm fixture, repeated medians were 5.61/5.26/5.91 us
+for log/log2/log10 versus NumPy's 11.65/11.25/17.44 us, with scalar result
+bits retained.
+
+Reflected integer floor division can similarly reuse exact quotients when a
+scalar numerator meets repeated array divisors. Sampling eight divisors and
+using a small collision-checked cache avoids repeated hardware division while
+retaining zero and overflow warnings. For 48x64 arrays repeating divisors 1
+through 5, alternating measurements improved contiguous/reversed execution
+from roughly 3.33/3.62 us to 2.04/2.94 us. Unique-divisor and colliding
+controls fall back to ordinary division; their relative NumPy timings stayed
+near the previous results.
+
+Typing the slice objects in the shared two-dimensional slice checks lets Cython
+read their fields directly rather than performing repeated Python attribute
+lookups. A float64 8x12 negative-stride assignment improved from approximately
+216 ns to 127 ns in alternating measurements; NumPy measured 233-255 ns.
+The same typed access for single-axis views reduced 2D row-reversal slicing
+from about 217 ns to 119 ns. Including that slice, 8x12 addition improved
+from 558/593 ns to 462/478 ns for operator/function forms respectively.
+For matching-size contiguous operands, screening one complete operand for NaNs
+before the row loop avoids repeated per-row screens while preserving the
+two-NaN payload fallback. Reversed-row 48x64 float addition improved from
+about 1.62-1.63 us to 1.46-1.48 us in repeated timings.
+Fusing NaN screening with ordered SIMD row arithmetic improved the 8x12 case
+but regressed the 48x64 case to about 1.68 us, so that experiment was reverted.
+
+The 8x12 zero-containing `expm1` case remains slower than NumPy in repeated
+measurements (about 616 ns versus 541 ns). Dispatching its scalar fallback
+through an operation-specialized loop did not produce a reliable improvement.
+The existing vector alternative changes nonzero result bits, so it was not
+enabled for this input. Reducing the square-root SIMD unroll from 16 to 8
+likewise did not measurably improve the 48x64 case and was reverted.
+Moving the single zero in that same 96-value input from index 80 to index 0,
+40, or 95 changed nvarray medians to 528, 561, 583, or 594 ns respectively,
+with NumPy around 534-553 ns. This isolates a substantial vector-eligibility
+scan cost even though every arrangement ultimately takes the scalar path.
+Replacing the zero with 0.01 made nvarray take about 436 ns on the changed
+workload, but five of the other 95 outputs then differed from the scalar
+fallback by one ULP. On the original input, nvarray and NumPy both matched
+scalar glibc `expm1` bit-for-bit in this probe.
+Identical 96-element contiguous 1D and 8x12 inputs revealed a shared 2D
+overhead: `expm1` measured 479 versus 573 ns, `arctan` 410 versus 490 ns,
+and `sinh` 685 versus 795 ns. A separate `empty_like` probe measured 86 ns
+for 1D versus 163 ns for 2D, while NumPy measured 178 versus 184 ns. The
+2D allocation path builds contiguous strides and initializes layout through
+the general multidimensional path; this is a shared optimization opportunity,
+not evidence that the operations are inherently slow.
+Specializing the common 2D result allocation to build cached dimensions,
+strides, and checked element count directly reduced `empty_like` from about
+163 to 106 ns. On the same finite-domain input, `expm1` fell from 573 to
+512 ns, `arctan` from 490 to 433 ns, and `sinh` from 795 to 711 ns.
+For eligible `exp`, `expm1`, and `log1p` inputs under default AArch64 FP
+handling, NEON integer-bit domain screening replaces scalar screening while
+retaining the same vector/scalar decision; subnormals and nondefault modes use
+the previous screen. On the changed zero-free 8x12 `expm1` control, the
+combined 2D allocation and screening changes reduced approximately 436 to
+315 ns. This does not claim that result for the original zero-containing case.
+One subsequent full run reported about 14 us for mixed-type masked logical
+operations. Repeated alternating measurements of the same 512x3 logical-or
+fixtures instead measured 5.34/5.42 us for contiguous/strided nvarray versus
+7.56/7.44 us for NumPy; that chart outlier did not reproduce.
+Dispatching a 2D assignment with two nvarray indices directly to the existing
+scatter path avoids constructing and evaluating the generic advanced-index
+generator. Three-pair assignments measured about 82-86 ns versus NumPy's
+447-473 ns. A subsequent identical-harness comparison with preconstructed
+index tuples and array values measured 68-69 ns versus 371-404 ns before the
+change; NumPy measured 429-455 ns.
+Specializing the existing 2D Python conversion loop by element kind and row
+container moves those choices out of the per-element loop. For 1,024 float
+rows of three, repeated `tolist`/`tolistoftuples` medians decreased from
+about 86.8/68.5 us to 83.6/65.9 us; integer-row gains were not consistent.
+A separate shared 1D conversion-helper experiment gave no reliable gain and
+was reverted.
+Specializing the row-conversion loop for three contiguous columns also gave
+no reliable gain: seven alternating processes measured float/int list
+85.51/72.49 us before and 85.59/71.18 us after, and tuple conversion
+67.10/52.60 us before and 66.06/52.99 us after. It was reverted.
+On 1,024 three-element float/int rows, directly applying `struct.iter_unpack`
+to the nvarray buffer and converting the tuples to lists measured 130.51/115.32
+us versus 85.52/72.48 us for `tolist`. Keeping the unpacked tuples measured
+73.98/59.75 us versus 67.05/53.47 us for `tolistoftuples`; this alternative
+did not improve the existing converters.
+Native CPU sampling of 1,024x3 float conversions with GC disabled and each
+result immediately discarded found about 3.8% of samples in the nvarray row
+loop for `tolist` and 3.1% for `tolistoftuples`. CPython allocation,
+construction, and deallocation functions accounted for much of the remaining
+time. These are sampling estimates of this workload, including result disposal,
+not a hard upper bound on achievable improvements.
+Replacing the 1,024 three-float row construction with `Py_BuildValue`
+increased list/tuple conversion medians from about 85.5/67.1 us to
+110.6/93.1 us, so the experiment was reverted.
+Revisiting operation-specialized scalar unary loops after the subsequent
+allocation and dispatch changes initially showed lower 8x12 `sinh` and
+`log1p` timings, but later measurements did not confirm a reliable gain. The
+experiment and an early `log1p` rejection check were reverted.
+Screening the hyperbolic domain from both ends in 16-element batches can
+find an ineligible value near the end sooner, without changing the domain
+decision. On the 8x12 zero-containing fixture, however, repeated `sinh` and
+`arcsinh` timings were about 810 and 803 ns versus 818 and 812 ns for the
+original scan; controls varied more than the small difference. The experiment
+was reverted.
+The existing exact-nvarray float `sqrt` fast dispatch can also handle
+contiguous 2D inputs, reusing the allocated result's length and the same
+square-root kernel. Repeated 8x12 timings fell from about 175 to 151 ns;
+the 48x64 case measured about 1.22-1.27 us and remained below 1.2x NumPy.
+Pre-screening large square-root inputs in a separate SIMD pass before an
+unchecked vector loop regressed the 48x64 contiguous case from approximately
+1.22 to 1.41 us and the reversed case from 1.36 to 1.42 us, so it was reverted.
+Specializing the existing vector loop by forward/reversed stride likewise had
+no reliable large-case benefit: alternating process medians were 1.179/1.288
+us before and 1.183/1.297 us after, so that experiment was reverted.
+A standalone NEON reciprocal-square-root estimate with three refinement steps
+was slower than hardware square root on the 3,072-element fixture (1.44 versus
+1.03 us for the kernel). It also returned values one ULP below the exact roots
+of 1 and 4 and raised inexact for them, so it was not integrated.
+The next full chart reported 32x32 determinant and 1,024x3 float `tolist`
+at 11.55 and 104.28 us versus NumPy's 6.66 and 93.49 us. Nine alternating
+repeats measured 4.68 and 90.04 us versus 6.84 and 93.42 us, respectively:
+the reported slowdowns did not reproduce, though `tolist` remains below 1.2x.
+The fully reversed 48-by-64 log, log2 and log10 cases miss the existing
+contiguous vector path even though all their inputs pass its domain guard.
+Repeated measurements with a reversed copy followed by the existing operation
+indicate potential speedups of 1.24x, 1.23x and 2.18x, respectively, including
+the copy. However, that approach changed 995, 1,070 and 1,221 result bits
+respectively, by at most one ULP on these 3,072-element inputs. It is not a
+bit-preserving replacement for the existing reversed scalar path.
+Dispatch matching contiguous integer/Boolean bitwise arrays and integer shifts
+before general operand conversion, reusing the existing kernels and fallback
+for converted inputs. Repeated three-element timings fell from about 200 to
+112-118 ns; 1,024-element cases fell from about 389-497 to 309-401 ns.
+Early matching integer floor-division dispatch reuses the same checked kernel
+and warning path; repeated three-element timings fell from about 196-203 to
+121 ns, while 1,024-element timings remained approximately 1.1 us.
+The full-chart `operator.floordiv` fixture uses two integer arrays, unlike the
+float operands in its `add` and `multiply` rows. Its 1,024 positive divisors
+repeat 3, 1, 2; the general array-divisor path still performs a scalar integer
+division per element. Repeated timing was 1.06 us versus NumPy's 1.25 us.
+An array filled with ones took about 1.10 us, while an integer scalar divisor
+of one took 0.32 us via the existing power-of-two shortcut. Recognizing
+repeated or power-of-two array divisors may be worth investigating, with
+negative operands, overflow, zero divisors and general-input overhead checked.
+The same early dispatch for matching contiguous float floor division preserves
+the existing floating-point error path; repeated three-element timings fell
+from about 245 to 153 ns.
+For SIMD pairwise float extrema, OR the left operand bits for a block before
+testing for NaNs, then verify individual lanes on a possible match. This avoids
+most per-vector checks without missing NaNs; repeated 1,024-element timings
+improved from roughly 407-419 ns to 377-409 ns on the tested inputs.
+Moving contiguous 2D square-root dispatch earlier showed no meaningful
+improvement for the 8-by-12 case (about 221 versus 220 ns) and was reverted.
+Matching strided 2D float arithmetic can also reach the existing broadcast
+kernel before general dispatch, retaining its NaN-payload checks and fallback.
+Repeated 8-by-12 add/subtract/multiply timings fell from about 429/360/402 ns
+to 397/333/379 ns.
+Initializing the cached dimensions and strides directly for 2D views avoids
+the general layout loop. Repeated reverse-view timings fell from about 222 to
+195 ns and reverse-view addition from about 601 to 541 ns.
+A separate first-axis view constructor showed no further reliable improvement
+and was reverted.
+Early matching contiguous logical-AND dispatch uses the existing typed kernels
+without general conversion; repeated 1,024-element float timings decreased from
+about 676 to 640 ns.
+One full run measured strided masked int/float `divide` and `true_divide`
+at 7.05 and 8.20 us. A focused rerun measured both at 4.9 us versus 7.6 us
+for NumPy. The full-run slowdown did not reproduce; its cause is unknown.
+Create `ones_like` directly from the existing array shape and reuse the `ones`
+fill loop rather than converting the known shape again. Repeated timings fell
+from about 149 to 85 ns for three elements and 352 to 282 ns for 1,024.
+
 ## Build and test
 
 This directory is also the project virtual environment:
@@ -112,9 +617,10 @@ top-level `random` and `linalg` objects.
 
 ### Reusable optimization patterns
 
-These are 20 optimization examples recovered from earlier work. Available
-session history does not establish their exact chronological order. Reuse the
-mechanism, not a fixture-specific assumption, and preserve the noted guards.
+These examples include patterns recovered from earlier work and later additions.
+Available session history does not establish the exact order of the older
+examples. Reuse the mechanism, not a fixture-specific assumption, and preserve
+the noted guards.
 
 1. Variable-count `repeat` and first-axis integer gathering: copy typed,
    strided rows natively after validating counts or indices.
@@ -136,6 +642,142 @@ mechanism, not a fixture-specific assumption, and preserve the noted guards.
    using a faster algorithm; retain general paths for other inputs.
 10. `stack` and `hstack`: use direct copies for compatible types and layouts,
     while retaining safe general paths for mixed types and overlap.
+11. Two-dimensional same-type concatenation copies rows directly, using a single
+    strided copy for contiguous or fully reversed axis-0 blocks; Boolean copies normalize noncanonical bytes.
+12. Paired integer assignment: validate every index before writing, then scatter
+    directly for same-type, disjoint owned storage. Preserve assignment order
+    for duplicate indices and use the general path for possible overlap.
+13. Full or reversed first-axis 2D slices: construct the shared view directly
+    instead of parsing a general index. This also reduces overhead in operations
+    that first obtain a row-reversed operand.
+14. Reflected integer shifts: broadcast the scalar into NEON lanes and load
+    forward or reversed count vectors. Preserve out-of-range count semantics
+    and use scalar loops for other strides or platforms.
+15. Masked integer remainder and floor division: share a typed broadcast-row
+    loop and skip masked elements before arithmetic. Accumulate warnings before
+    merging the temporary result into the output, preserving overlap behavior.
+16. Basic two-dimensional slice pairs: derive view dimensions and strides with
+    the slice C API, avoiding general index parsing for common small steps while
+    retaining the general path for other slice steps.
+17. For homogeneous 2D concatenation, validate native arrays and shapes before
+    constructing generic conversion lists; use separate forward and reversed
+    Boolean loops so normalization does not require a variable-stride loop.
+18. Matching-type masked comparisons can write broadcast rows directly to a
+    compatible strided Boolean output when all input, mask and output storage
+    is separately owned; use a temporary for possible overlap.
+19. Matching-shape 2D `where` inputs can reuse typed row kernels directly,
+    skipping generic broadcast-shape and iterator setup while retaining strided
+    inputs and a freshly allocated output.
+20. Mixed float/integer masked division, remainder, floor division and power can
+    share typed broadcast-row loops, converting only unmasked operands and
+    preserving floating-point error reporting before merging results into the
+    output.
+21. Strided transcendental functions can traverse typed inner rows rather than
+    computing a multidimensional offset for every element; retain scalar libm
+    and the existing floating-point warning and exception handling.
+22. Masked integer power and true division reuse typed broadcast-row traversal,
+    evaluating only active elements. Compute into a temporary before merging
+    into `out` to preserve overlap and exception behavior; true division also
+    retains floating-point flag and warning handling.
+23. A contiguous SIMD kernel can also process reversed rows by loading each
+    adjacent pair backward and swapping lanes. Retain the scalar fallback for
+    exceptional inputs and unsupported platforms. When every non-singleton
+    stride describes a fully reversed contiguous array, flatten its traversal.
+24. Boolean concatenation can normalize noncanonical bytes in SIMD blocks,
+    reversing the byte lanes for reversed inputs and keeping a scalar tail and
+    a portable fallback.
+25. Masked integer addition, subtraction and multiplication can write directly
+    to compatible strided broadcast outputs using unsigned arithmetic for
+    wrapping. Require writable, nonoverlapping owned storage; use the temporary
+    path when those guards do not hold.
+26. For masked integer power and division with a much smaller broadcast right
+    operand, precheck that operand for exceptional exponents or divisors before
+    writing directly. Retain the temporary path for potential exceptions,
+    overlapping storage, and less favorable broadcast sizes.
+27. For disjoint same-type 2D strided assignment, specialize byte copies by
+    item width so the compiler can inline them. Copy bits rather than evaluating
+    floating-point values, and retain the overlap and external-buffer fallback.
+28. For short-row vector norms, reuse the fused contiguous row kernel after
+    copying strided float inputs or applying the existing integer/Boolean cast.
+    Preserve the cast's rounding behavior, and fall back for exceptional float
+    inputs so intermediate warnings and floating-point flags remain unchanged.
+29. For NaN-cleaning before reduction, traverse contiguous, 1D strided, or
+    2D strided float data directly into the cleaned array; retain the same NaN
+    test and reduction order, and use general indexing for other layouts.
+30. For direct 2D masked broadcast output, compute each row's output offset
+    from its row stride instead of repeatedly decoding a linear index. Retain
+    general offset calculation for other dimensions or row groupings.
+31. For masked logical operations on matching integer or Boolean inputs, use
+    typed broadcast-row loops that write directly to separately owned outputs.
+    Preserve Boolean truth normalization and retain the general float path.
+32. Specialize one-argument integer `arange` when its length is exactly
+    representable, avoiding Python arithmetic while retaining the general path
+    for other argument types, strides, and large integer bounds.
+33. For 2D typed casts, advance rows using the first-axis stride instead of
+    decoding each linear row offset. Preserve the existing conversion order,
+    range checks, floating-point state, and higher-dimensional fallback.
+34. For direct masked integer equality and inequality, use a dedicated typed
+    row loop to avoid per-element general comparison dispatch; retain the
+    existing output-overlap and broadcast guards.
+35. For strided integer-to-float casts, combine exact-representability checks
+    with writes to the private result. If any value needs the general Python
+    conversion, discard partial writes and use the original fallback; keep the
+    faster separate scan and vectorizable conversion for contiguous inputs.
+36. For 2D float sums and products along axis 0, SIMD lanes can accumulate
+    adjacent columns independently while retaining each column's original
+    operation order and identity.
+    Keep the scalar path for incompatible strides, enabled traps, and other
+    platforms, and preserve rounding modes and exceptional-value behavior.
+37. Masked mixed float/integer remainder, floor division, and true division can
+    use a shared direct-output path in either operand order when all values are
+    integral within ±2**53 and broadcast divisors are nonzero. Use integer
+    arithmetic for remainder and floor division, but perform floating division
+    for true division and zero floor quotients to preserve flags and signed zero.
+    Check float bit patterns before comparing or converting; retain the temporary
+    path for traps, other inputs, or potentially overlapping output. This also
+    pays off for small arrays with a much smaller divisor.
+38. Contiguous float logical XOR can compare magnitude bits in SIMD lanes and
+    pack the Boolean results, while detecting signaling NaNs by their bit
+    patterns and raising the invalid flag as in the scalar path. Retain the
+    scalar tail and non-SIMD fallback.
+39. Float floor, ceil, and reversed truncation can use directed SIMD rounding
+    on forward or reversed unit-stride rows. Reverse the loaded lanes for
+    negative strides, retain scalar tails, and fall back when floating-point
+    traps or nonstandard controls are enabled.
+40. For an unknown-length iterator, allocate the initial storage only after
+    retrieving its first item and use the iterator's C API to detect exhaustion.
+    Allocate the empty result on exhaustion and propagate iteration errors.
+41. For concatenating short two-dimensional numeric rows, copy up to four
+    elements directly instead of dispatching a generic strided-copy helper for
+    every row. Use bit-preserving copies and retain the general and Boolean paths.
+42. Hoist scalar libm operation selection out of strided element loops. This
+    avoids per-element dispatch while retaining the same libm calls, iteration
+    order, exceptional values, and floating-point state.
+43. Boolean `where` can select bytes in SIMD for matching unit-stride inputs.
+    Convert condition bytes to lane masks but preserve the selected bytes,
+    including noncanonical Boolean values; reverse lanes for negative strides.
+44. Floating-point flag probes must isolate unrelated Python work: a garbage
+    collection finalizer that performs floating-point arithmetic can set
+    `FE_INEXACT` between clearing and reading flags. Set up warning capture
+    before clearing flags and prevent automatic collection during comparisons.
+    An intermittent axis-zero sum mismatch also disappeared after isolating its
+    probe, but the original mismatch's cause has not been conclusively proven.
+45. Two-dimensional integer and Boolean row sums can process each row in SIMD
+    for either unit-stride direction. Accumulate integer lanes modulo 2**64 and
+    count every nonzero Boolean byte as one; preserve the general strided path.
+46. Contiguous float logical NOT can compare magnitude bits in SIMD and pack
+    Boolean results while detecting signaling NaNs for the invalid flag.
+47. Masked mixed integer/float powers can write directly to separate output
+    after checking integral bases within ±2**53 and integral exponents from
+    zero through four. Keep using `pow` to preserve results and inexact flags;
+    retain the temporary path for unsafe inputs, overlap, and FP traps.
+48. Masked integer true division can write to separate strided float output
+    after checking the smaller broadcast divisor for zeros. Preserve the
+    original integer-to-float conversions and division for rounding and flags;
+    retain the temporary path for overlap, FP traps, and unsafe divisors.
+49. Fully reversed contiguous unary inputs can be traversed as one descending
+    linear sequence rather than recalculating each row offset. Continue using
+    the same scalar libm calls in the same order, not vector libm.
 
 The same patterns recur in the current int-to-float casts, axis products,
 two-dimensional concatenation, inverse-index `unique`, masked output, and
@@ -246,12 +888,50 @@ contiguous positive normal float inputs. Contiguous `sin` and `cos` inputs
 with magnitudes between 2**-10 and 1, matching `arctan2` inputs with
 magnitudes between 2**-10 and 2, and `arccos` inputs with magnitudes between
 2**-10 and 0.99 can use the system vector math library for arrays of at least
-16 elements. This path requires default
-floating-point handling and disabled traps. Its results can differ slightly
+16 elements. Sin, cos and arccos arrays containing zeros can use vector math
+for eligible pairs, with zero-containing pairs evaluated by scalar libm. This
+path requires default floating-point handling and disabled traps. Its results can differ slightly
 from scalar libm or NumPy, depending on array size and other elements.
 Contiguous `tan` has a similar vector path under round-to-nearest; results can
 differ from scalar C `tan` by several ULPs. Other inputs and platforms use the
-scalar path.
+scalar path. Tan, arcsin and arctan also use their existing vector routines
+for eligible pairs in zero-containing arrays under default floating-point
+handling; zero-containing pairs still use scalar libm. Fully reversed
+contiguous sin, cos, tan, arcsin, arccos and arctan arrays can use the same
+guarded paths after copying to the result buffer in logical order.
+
+### AArch64 vector-math audit
+
+The "internal" vector math used here is the system glibc `libmvec`, not a
+private NumPy implementation. On AArch64 with glibc 2.39 or newer and IEEE
+binary64, the current dispatch uses its two-lane functions for eligible
+contiguous float64 `sin`, `cos`, `tan`, `arcsin`, `arccos`, `arctan`,
+`arctan2`, `log`, `log2`, `log10`, `log1p`, `exp` and `expm1`.
+`arcsinh` and `sinh` use guarded formulas involving vector `log1p` and
+`expm1`, respectively. Under default floating-point handling, `exp`, `expm1`,
+`log1p`, `sinh`, and `arcsinh` can vectorize zero-containing arrays, with
+zero-containing pairs evaluated by scalar libm. `log1p` also evaluates pairs
+containing values below -0.5 and above -1 with scalar libm. These operations
+also support fully reversed contiguous inputs through a copy to the result;
+large repeated `log1p` and `arcsinh` inputs may use the scalar cache instead.
+Their vector results can differ slightly from scalar libm or NumPy.
+Signed-zero pairs in the unary trigonometric paths use scalar libm;
+`arctan2` still rejects zeros for the entire vector path.
+Small inputs, unsupported layouts or dtypes, rejected domains and unavailable
+vector symbols generally use scalar libm. Specific guards and FP-mode
+requirements differ by operation; these fallbacks are intentional.
+
+The installed glibc 2.39 AArch64 `libmvec` exposes no two-lane double
+`pow`, `hypot`, `sinh` or `asinh` symbol. General float `power` and `hypot`
+therefore use scalar libm; power has separate integer and common-exponent
+specializations. `sqrt` and directed rounding have AArch64 NEON instruction
+paths rather than libmvec calls, while scalar tails and unsupported cases use
+libm. `fmod` remains scalar in remainder and floor-division algorithms;
+changing it, or substituting vector approximations for other non-trigonometric
+functions, requires separate numerical and floating-point-state validation.
+Internal reductions and vector norms may also use scalar `sqrt` after their
+reduction. `abs`, sign, comparisons and degree/radian conversion use simple
+native operations rather than transcendental libmvec functions.
 Strided unary math, angle conversion, negation, inversion, and logical NOT
 also use native row loops when no output or mask is specified.
 When paired with a nvarray, Python scalar
@@ -646,6 +1326,78 @@ current scalar-returning behavior.
 With direct first-axis indexing, separate 30-round measurements of 10,000 rows
 improved from 9.45 ms to 0.95 ms forward and 9.43 ms to 0.95 ms reverse;
 NumPy measured 0.39 ms and 0.42 ms in the latter run. Rows remain views.
+
+## Benchmark variability and reshape experiment
+
+Two consecutive full reports measured the 1,024-element `maximum` at 1,219 ns
+and 419 ns, respectively. Repeated isolated timings on the same inputs measured
+377-392 ns for nvarray. The second report measured three-element `expm1` at
+461 ns, while seven isolated batches measured 137-140 ns. The cause is
+unknown; short supplemental cases use only five batches of 200 calls, and
+individual layout cases use 20 single-call rounds. Confirm candidates and
+changes with longer repeated measurements rather than relying on one report.
+
+For the contiguous 8 × 12 float64 sqrt fixture, one report showed 500 ns for
+both libraries, but 11 alternating batches of 100,000 calls measured medians
+of 128 ns for nvarray and 211 ns for NumPy. In this environment, consecutive
+clock readings were typically quantized in approximately 100 ns increments,
+despite the clock's reported 1 ns resolution. Use longer batches when comparing
+operations this short.
+
+Alternating seven 20,000-call batches confirmed missing int64 fast paths:
+at 1,024 elements, true division took about 6.39 us versus NumPy's 1.18 us,
+operator absolute value 4.50 us versus 0.42 us, and vector matrix multiplication
+4.49 us versus 1.36 us. The absolute-value operator uses a generic per-element
+loop, while the module function already has a strided native kernel; integer
+vector dot also reads each element through generic storage accessors.
+Early matching 1D int64 dispatch, contiguous extrema, native int64 dot, and
+the existing absolute-value kernel reduced the 1,024-element cases in the same
+measurement harness: add/subtract/multiply about 608/608/744 to 441/269/469 ns,
+true division 6.39 us to 633 ns, minimum/maximum 873/873 to 275/277 ns,
+operator absolute 4.50 us to 254 ns, and vector matmul 4.49 us to 1.04 us.
+The division path checks divisors and retains the existing zero/warning and
+floating-point-state handling; dot uses unsigned arithmetic for defined wrap.
+The compiler's initial integer-add loop remained near 441 ns for 1,024
+elements. Explicit eight-element NEON addition reduced it to 222 ns, versus
+438 ns for NumPy, without affecting the three-element case.
+Special-casing integer exponents zero through three inside the power kernel
+slowed 1,024-element repeated small-exponent inputs from 1.31 to 1.58 us,
+and also slowed larger exponent controls; it was reverted.
+Early matching 1D int64 dispatch to the existing power and remainder kernels
+reduced three-element timings to 92 and 89 ns, and 1,024-element timings to
+1.21 and 1.11 us, respectively, compared with about 1.31 and 1.23 us previously
+at 1,024 elements. Negative-exponent and zero-divisor checks remain in the kernels.
+Handling per-element floor divisors of one without hardware division reduced
+the 1,024-element unit-rich case from about 1.13 to 0.98 us. Non-unit and
+mixed-sign divisor controls did not regress in the same seven-batch comparison.
+Applying the same per-element divisor-one shortcut to integer remainder
+instead slowed the unit-rich case from about 1.18 to 1.63 us and also slowed
+non-unit and mixed-sign controls; the remainder experiment was reverted.
+For distinct contiguous float operands, logical AND checks signaling NaNs
+while OR's corresponding path does not; the 1,024-element chart fixture
+measured about 621 ns for AND, 412 ns for OR, 593 ns for XOR, and 731 ns for
+NumPy AND in five longer batches. At 32,768 elements, AND measured about
+17.0 us versus NumPy's 15.6 us. Preserve the existing operand-dependent
+invalid-flag behavior when considering an ordinary-input fast path.
+Screening each eight-element block using the OR of magnitude bits, then
+switching permanently to the existing signaling-NaN kernel on a possible
+exception, reduced AND to about 403 ns for the 1,024-element chart fixture
+and 10.0 us for 32,768 elements. Mixed exceptional inputs remained about
+616 ns and 16.8 us, respectively. A separate whole-array prescan was rejected:
+late exceptional values required rescanning most of the input and slowed
+32,768 elements to about 22 us.
+
+Special-casing the one-dimensional contiguity check in two-dimensional
+`reshape` showed no reliable gain in repeated CPU-pinned timings (roughly
+143-149 ns both before and after), so it was reverted.
+
+## Shared 1D concatenation experiment
+
+Extracting the same-kind 1D `hstack` validation and copy path into a shared
+helper avoided repeated validation in `concatenate`, but on short float arrays
+improved `concatenate` only from about 220 ns to 211 ns while slowing `hstack`
+from about 145 ns to 183 ns (best of five 100,000-call repeats). The change was
+reverted; any future attempt should avoid adding overhead to `hstack`.
 
 ## Earlier fast-math experiment
 

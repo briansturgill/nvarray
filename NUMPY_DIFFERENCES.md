@@ -24,6 +24,15 @@
   copied back when a warning raises.
 - This is not a complete implementation of the Python Array API standard.
   It does not expose NumPy dtype objects or implement NumPy ufunc dispatch.
+- `sum` and `mean` preserve their original positional `keepdims` argument;
+  their `dtype`, `out`, and `where` options are keyword-only. `linalg.norm`
+  likewise keeps positional `axis` and `keepdims`, with keyword-only `ord`.
+  `unique` retains positional `return_inverse` and `axis`, with
+  `return_index` and `return_counts` keyword-only. Scalar reduction output
+  arrays are unavailable because nvarray does not support 0-D arrays.
+- Singular-value-based matrix norms use Jacobi rotations rather than LAPACK;
+  rounding can differ from NumPy. They reject non-finite matrices and raise
+  an error if the iteration fails to converge.
 
 Reference semantics: NumPy's documentation for
 [creation](https://numpy.org/doc/stable/reference/routines.array-creation.html),

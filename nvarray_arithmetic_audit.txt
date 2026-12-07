@@ -1,4 +1,7 @@
 nvarray arithmetic / NumPy compatibility audit
+Historical snapshot: later changes added out and where to sqrt and sin. The
+recorded signatures and probe results below describe the earlier audit.
+
 Interpreter: /home/brian/work/nvarray/bin/python; Python 3.15.2; NumPy 2.5.5; nvarray 0.5.0
 Live coverage: 56 arithmetic.__all__ names, 56 unique, 56 appear exactly once in top-level __all__, 56 identical reexports. Missing 0; duplicate omissions 0; NumPy counterparts 56.
 1583 direct paired probes below; each record includes return/container/dtype or exception, captured warnings and mutated outputs. Direct probes are examples, not exhaustive proofs; where-only NumPy results have uninitialized masked positions, so those results are omitted.

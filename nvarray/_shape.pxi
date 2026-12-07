@@ -791,6 +791,13 @@ def take(value, indices, axis=None, mode="raise"):
     count = _shape_size(idx._shape)
     if count and not n:
         raise IndexError("cannot take from an empty axis")
+    if (a._ndim == 2 and ax == 1 and a._dims[0] and idx._ndim == 1
+            and idx._storage.kind == INT and mode == "raise"):
+        for i in range(count):
+            raw = _read_int(idx._storage, idx._linear_offset(i))
+            if raw < -n or raw >= n:
+                raise IndexError("index out of bounds")
+        return _gather_columns(a, (slice(None), idx))
     if a._ndim == 1 and idx._storage.kind == INT and _is_contiguous(idx):
         mode_code = 1 if mode == "wrap" else 2 if mode == "clip" else 0
         result = _new_array(idx._shape, a._storage.kind, False)

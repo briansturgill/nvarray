@@ -304,11 +304,24 @@ cdef class nvarray:
         return bool(self._get(self._offset))
 
     def __getitem__(self, key):
-        if self._ndim == 1 and type(key) is slice and key.start is None and key.stop is None:
-            if key.step is None or (type(key.step) is int and key.step == 1):
+        cdef slice simple_slice
+        if self._ndim == 1 and type(key) is slice:
+            simple_slice = key
+            if simple_slice.start is None and simple_slice.stop is None and (
+                    simple_slice.step is None or (type(simple_slice.step) is int and simple_slice.step == 1)):
                 return _view_1d_same(self)
-            if type(key.step) is int and key.step == -1:
+            if (simple_slice.start is None and simple_slice.stop is None
+                    and type(simple_slice.step) is int and simple_slice.step == -1):
                 return _view(self._storage, self._shape, (-self._steps[0],),
+                             self._offset + (self._dims[0] - 1) * self._steps[0])
+        if self._ndim == 2 and type(key) is slice:
+            simple_slice = key
+            if simple_slice.start is None and simple_slice.stop is None and (
+                    simple_slice.step is None or (type(simple_slice.step) is int and simple_slice.step == 1)):
+                return _view(self._storage, self._shape, self._strides, self._offset)
+            if (simple_slice.start is None and simple_slice.stop is None
+                    and type(simple_slice.step) is int and simple_slice.step == -1):
+                return _view(self._storage, self._shape, (-self._steps[0], self._steps[1]),
                              self._offset + (self._dims[0] - 1) * self._steps[0])
         if self._ndim == 1 and type(key) is int:
             return self._get(self._scalar_offset(key))
@@ -317,7 +330,9 @@ cdef class nvarray:
         if self._ndim > 1 and type(key) is int:
             return _view(self._storage, self._shape[1:], self._strides[1:],
                          self._scalar_offset(key))
-        if _has_advanced_index(key):
+        if self._ndim == 2 and _simple_2d_slices(key):
+            return _slice_view_2d(self, key[0], key[1])
+        if isinstance(key, (list, nvarray)) or _has_advanced_index(key):
             return _gather(self, key)
         cdef object selected = self._select(key)
         if isinstance(selected, nvarray):
@@ -329,7 +344,16 @@ cdef class nvarray:
         if self._ndim == 1 and type(key) is int:
             self._set_scalar(self._scalar_offset(key), value)
             return
-        if _has_advanced_index(key):
+        if self._ndim == 2 and _simple_2d_slices(key):
+            if _assign_simple_2d_slices(self, key, value):
+                return
+            _slice_view_2d(self, key[0], key[1])._assign(value)
+            return
+        if (self._ndim == 2 and type(key) is tuple and len(key) == 2
+                and isinstance(key[0], nvarray) and isinstance(key[1], nvarray)):
+            _scatter(self, key, value)
+            return
+        if isinstance(key, (list, nvarray)) or _has_advanced_index(key):
             _scatter(self, key, value)
             return
         cdef object selected = self._select(key)
@@ -405,7 +429,8 @@ cdef class nvarray:
         self._require_writable()
         if isinstance(value, nvarray):
             other = value
-            if _broadcast_shape(self._shape, other._shape) != self._shape:
+            if (self._shape != other._shape
+                    and _broadcast_shape(self._shape, other._shape) != self._shape):
                 raise ValueError("assignment value cannot be broadcast to target shape")
             if self._shape == other._shape and self._storage.kind == other._storage.kind:
                 if size == 0:
@@ -418,12 +443,10 @@ cdef class nvarray:
                 if (self._storage is not other._storage
                         and not self._storage.has_buffer and not other._storage.has_buffer):
                     if self._ndim == 2:
-                        for x in range(self._dims[0]):
-                            src = other._offset + x * other._steps[0]
-                            dst = self._offset + x * self._steps[0]
-                            for y in range(self._dims[1]):
-                                memcpy(<char *>self._storage.data + (dst + y * self._steps[1]) * width,
-                                       <char *>other._storage.data + (src + y * other._steps[1]) * width, width)
+                        _copy_disjoint_2d(self._storage.data, self._offset,
+                                          self._dims[0], self._dims[1],
+                                          self._steps[0], self._steps[1],
+                                          other, width)
                         return
                     for i in range(size):
                         memcpy(<char *>self._storage.data + self._linear_offset(i) * width,
@@ -487,7 +510,7 @@ cdef class nvarray:
         cdef int kind = _dtype_code(dtype)
         cdef nvarray result
         cdef Py_ssize_t i, offset, row, inner, rows, step
-        cdef bint exactly_representable
+        cdef bint exactly_representable, contiguous
         cdef Py_ssize_t size = self._dims[0] if self._ndim == 1 else _shape_size(self._shape)
         cdef double *source
         cdef int64_t *target
@@ -526,7 +549,8 @@ cdef class nvarray:
                 rows = size // inner
                 step = self._steps[self._ndim - 1]
                 for row in range(rows):
-                    offset = self._linear_offset(row * inner)
+                    offset = (self._offset + row * self._steps[0] if self._ndim == 2
+                              else self._linear_offset(row * inner))
                     for i in range(inner):
                         target[row * inner + i] = <int64_t>source[offset + i * step]
             invalid = fetestexcept(FE_INVALID)
@@ -540,7 +564,8 @@ cdef class nvarray:
             rows = size // inner
             step = self._steps[self._ndim - 1]
             for row in range(rows):
-                offset = self._linear_offset(row * inner)
+                offset = (self._offset + row * self._steps[0] if self._ndim == 2
+                          else self._linear_offset(row * inner))
                 if kind == BOOL:
                     bool_target = <unsigned char *>result._storage.data + row * inner
                     if self._storage.kind == FLOAT:
@@ -566,21 +591,24 @@ cdef class nvarray:
             inner = self._dims[self._ndim - 1]
             rows = size // inner
             step = self._steps[self._ndim - 1]
+            contiguous = _is_contiguous(self)
             exactly_representable = True
             for row in range(rows):
-                offset = self._linear_offset(row * inner)
+                offset = (self._offset + row * self._steps[0] if self._ndim == 2
+                          else self._linear_offset(row * inner))
                 for i in range(inner):
                     if (target[offset + i * step] < -<int64_t>9007199254740992
                             or target[offset + i * step] > <int64_t>9007199254740992):
                         exactly_representable = False
                         break
+                    if not contiguous:
+                        source[row * inner + i] = <double>target[offset + i * step]
                 if not exactly_representable:
                     break
             if exactly_representable:
-                for row in range(rows):
-                    offset = self._linear_offset(row * inner)
-                    for i in range(inner):
-                        source[row * inner + i] = <double>target[offset + i * step]
+                if contiguous:
+                    for i in range(size):
+                        source[i] = <double>target[self._offset + i]
                 return result
         for i in range(size):
             result._set(i, self._get(self._linear_offset(i)))
@@ -682,9 +710,11 @@ cdef class nvarray:
         result._steps[0] = 1
         return result
 
-    def sum(self, axis=None, keepdims=False):
-        """Sum elements over one axis or the entire array."""
-        return _reduce(self, axis, keepdims, 0)
+    def sum(self, axis=None, keepdims=False, *, dtype=None, out=None, where=True):
+        """Sum elements over axes with optional dtype, output and mask."""
+        if dtype is None and out is None and where is True and not isinstance(axis, tuple):
+            return _reduce(self, axis, keepdims, 0)
+        return sum(self, axis=axis, keepdims=keepdims, dtype=dtype, out=out, where=where)
 
     def min(self, axis=None, keepdims=False):
         """Return the minimum over one axis or the entire array."""
@@ -702,9 +732,9 @@ cdef class nvarray:
         """Test whether any element is true over an axis or the entire array."""
         return _reduce(self, axis, keepdims, 4)
 
-    def mean(self, axis=None, keepdims=False):
-        """Return the arithmetic mean over one axis or the entire array."""
-        return mean(self, axis=axis, keepdims=keepdims)
+    def mean(self, axis=None, keepdims=False, *, dtype=None, out=None, where=True):
+        """Return means over axes with optional dtype, output and mask."""
+        return mean(self, axis=axis, keepdims=keepdims, dtype=dtype, out=out, where=where)
 
     def prod(self, axis=None, keepdims=False):
         """Multiply elements over one axis or the entire array."""
@@ -811,7 +841,7 @@ cdef class nvarray:
         return _unary(self, 3)
 
     def __abs__(self):
-        return _unary(self, 1)
+        return _math_unary(self, 0)
 
     def __invert__(self):
         return _unary(self, 2)
@@ -983,6 +1013,79 @@ cdef nvarray _copy_array(nvarray value):
     return result
 
 
+cdef inline bint _simple_2d_slices(object key):
+    cdef object step
+    cdef slice part
+    if (type(key) is not tuple or len(key) != 2
+            or type(key[0]) is not slice or type(key[1]) is not slice):
+        return False
+    for part in key:
+        step = part.step
+        if step is not None and (type(step) is not int or step < -4 or step > 4):
+            return False
+    return True
+
+
+cdef void _copy_disjoint_2d(void *data, Py_ssize_t offset, Py_ssize_t rows,
+                            Py_ssize_t columns, Py_ssize_t row_step,
+                            Py_ssize_t column_step, nvarray other,
+                            Py_ssize_t width) noexcept:
+    cdef Py_ssize_t x, y, src, dst
+    if ((columns <= 1 or column_step == 1)
+            and (rows <= 1 or row_step == columns) and _is_contiguous(other)):
+        memcpy(<char *>data + offset * width,
+               <char *>other._storage.data + other._offset * width,
+               rows * columns * width)
+        return
+    for x in range(rows):
+        src = other._offset + x * other._steps[0]
+        dst = offset + x * row_step
+        if width == 8:
+            for y in range(columns):
+                memcpy(<char *>data + (dst + y * column_step) * 8,
+                       <char *>other._storage.data + (src + y * other._steps[1]) * 8, 8)
+        else:
+            for y in range(columns):
+                (<char *>data)[dst + y * column_step] = (
+                    <char *>other._storage.data)[src + y * other._steps[1]]
+
+
+cdef bint _assign_simple_2d_slices(nvarray target, tuple key, object value) except -1:
+    cdef nvarray other
+    cdef slice part
+    cdef Py_ssize_t start0, stop0, step0, length0, start1, stop1, step1, length1
+    if not isinstance(value, nvarray):
+        return False
+    other = value
+    if (other._ndim != 2 or target._storage.kind != other._storage.kind
+            or target._storage is other._storage or target._storage.has_buffer
+            or other._storage.has_buffer):
+        return False
+    for part in key:
+        if ((part.start is not None and type(part.start) is not int)
+                or (part.stop is not None and type(part.stop) is not int)):
+            return False
+    PySlice_GetIndicesEx(key[0], target._dims[0], &start0, &stop0, &step0, &length0)
+    PySlice_GetIndicesEx(key[1], target._dims[1], &start1, &stop1, &step1, &length1)
+    if length0 != other._dims[0] or length1 != other._dims[1]:
+        return False
+    if length0 and length1:
+        _copy_disjoint_2d(target._storage.data,
+                          target._offset + start0 * target._steps[0] + start1 * target._steps[1],
+                          length0, length1, step0 * target._steps[0],
+                          step1 * target._steps[1], other, _itemsize(target._storage.kind))
+    return True
+
+
+cdef nvarray _slice_view_2d(nvarray source, object first, object second):
+    cdef Py_ssize_t start0, stop0, step0, length0, start1, stop1, step1, length1
+    PySlice_GetIndicesEx(first, source._dims[0], &start0, &stop0, &step0, &length0)
+    PySlice_GetIndicesEx(second, source._dims[1], &start1, &stop1, &step1, &length1)
+    return _view(source._storage, (length0, length1),
+                 (source._steps[0] * step0, source._steps[1] * step1),
+                 source._offset + start0 * source._steps[0] + start1 * source._steps[1])
+
+
 cdef nvarray _view(_Storage storage, tuple shape, tuple strides, Py_ssize_t offset):
     cdef nvarray result = nvarray.__new__(nvarray)
     result._storage = storage
@@ -992,6 +1095,12 @@ cdef nvarray _view(_Storage storage, tuple shape, tuple strides, Py_ssize_t offs
         result._ndim = 1
         result._dims[0] = shape[0]
         result._steps[0] = strides[0]
+    elif len(shape) == 2:
+        result._ndim = 2
+        result._dims[0] = shape[0]
+        result._dims[1] = shape[1]
+        result._steps[0] = strides[0]
+        result._steps[1] = strides[1]
     else:
         result._set_layout()
     result._offset = offset
@@ -1085,6 +1194,7 @@ cdef class _ReverseSequence:
 
 cdef nvarray _new_array(tuple shape, int dtype, bint zero_fill=True):
     cdef nvarray result = nvarray.__new__(nvarray)
+    cdef Py_ssize_t length
     if not shape:
         raise ValueError("arrays must have one to four dimensions")
     result._shape = shape
@@ -1093,15 +1203,27 @@ cdef nvarray _new_array(tuple shape, int dtype, bint zero_fill=True):
         result._ndim = 1
         result._dims[0] = shape[0]
         result._steps[0] = 1
+        length = result._dims[0] if result._dims[0] >= 0 else _shape_size(shape)
+    elif len(shape) == 2:
+        result._ndim = 2
+        result._dims[0] = shape[0]
+        result._dims[1] = shape[1]
+        result._steps[0] = result._dims[1]
+        result._steps[1] = 1
+        result._strides = (result._dims[1], 1)
+        if result._dims[0] < 0 or result._dims[1] < 0:
+            length = _shape_size(shape)
+        else:
+            if result._dims[1] and result._dims[0] > PY_SSIZE_T_MAX // result._dims[1]:
+                raise OverflowError("array is too large")
+            length = result._dims[0] * result._dims[1]
     else:
         result._strides = _contiguous_strides(shape)
         result._set_layout()
+        length = _shape_size(shape)
     result._offset = 0
     result._storage = _Storage()
-    result._storage.allocate(
-        result._dims[0] if result._ndim == 1 and result._dims[0] >= 0 else _shape_size(shape),
-        dtype, zero_fill,
-    )
+    result._storage.allocate(length, dtype, zero_fill)
     return result
 
 

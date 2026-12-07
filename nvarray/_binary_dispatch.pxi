@@ -1,3 +1,226 @@
+cdef bint _masked_integral_mixed_arithmetic(nvarray a, nvarray b, nvarray mask,
+                                            nvarray output, int op) except -1:
+    cdef Py_ssize_t size, right_size, i, row, output_offset, scanned
+    cdef int64_t iy
+    cdef double *ap
+    cdef _BroadcastRows broadcast_rows, mask_rows
+    cdef fexcept_t saved_errors
+    if (output._storage.readonly or not NVARRAY_IEEE_BINARY64
+            or sizeof(double) != sizeof(uint64_t) or not nvarray_can_defer_divide()
+            or a._ndim != 2 or output._ndim != 2 or b._ndim == 0 or mask._ndim == 0
+            or a._shape != output._shape or output._storage.kind != FLOAT
+            or mask._storage.kind != BOOL
+            or not ((a._storage.kind == FLOAT and b._storage.kind == INT)
+                    or (a._storage.kind == INT and b._storage.kind == FLOAT))
+            or not _direct_output_layout(output) or not _broadcasts_to(b, output)
+            or not _broadcasts_to(mask, output)
+            or output._storage.has_buffer or a._storage.has_buffer
+            or b._storage.has_buffer or mask._storage.has_buffer
+            or output._storage is a._storage or output._storage is b._storage
+            or output._storage is mask._storage):
+        return False
+    size = _shape_size(output._shape)
+    right_size = _shape_size(b._shape)
+    if size < 16 or right_size > size // 4:
+        return False
+    for i in range(right_size):
+        if b._storage.kind == INT:
+            iy = (<int64_t *>b._storage.data)[b._linear_offset(i)]
+            if ((op == 5 and (iy < 0 or iy > 4))
+                    or (op != 5 and (iy == 0 or iy < -<int64_t>9007199254740992
+                                     or iy > <int64_t>9007199254740992))):
+                return False
+        else:
+            ap = <double *>b._storage.data + b._linear_offset(i)
+            if (not _finite_integral_float_53(ap)
+                    or (op == 5 and (ap[0] < 0 or ap[0] > 4))
+                    or (op != 5 and ap[0] == 0)):
+                return False
+    if (a._storage.kind == FLOAT
+            and (_is_contiguous(a) or
+                 (a._steps[1] == -1 and a._steps[0] == -a._dims[1]))):
+        ap = <double *>a._storage.data + a._offset
+        if not _is_contiguous(a):
+            ap -= size - 1
+        scanned = nvarray_integral_float_53_neon(ap, size)
+        if scanned < 0:
+            return False
+        for i in range(scanned, size):
+            if not _finite_integral_float_53(ap + i):
+                return False
+    else:
+        for row in range(a._dims[0]):
+            for i in range(a._dims[1]):
+                if a._storage.kind == FLOAT:
+                    ap = <double *>a._storage.data + a._offset + row * a._steps[0] + i * a._steps[1]
+                    if not _finite_integral_float_53(ap):
+                        return False
+                else:
+                    iy = (<int64_t *>a._storage.data)[a._offset + row * a._steps[0] + i * a._steps[1]]
+                    if iy < -<int64_t>9007199254740992 or iy > <int64_t>9007199254740992:
+                        return False
+    _broadcast_rows_init(&broadcast_rows, a, b, output, size)
+    _broadcast_rows_init(&mask_rows, mask, mask, output, size)
+    _begin_float_errors(&saved_errors)
+    for row in range(broadcast_rows.rows):
+        if broadcast_rows.inner == output._dims[1]:
+            output_offset = output._offset + row * output._steps[0]
+        else:
+            output_offset = output._linear_offset(row * broadcast_rows.inner)
+        if op == 5 and a._storage.kind == FLOAT:
+            _masked_integral_mixed_power(
+                <double *>a._storage.data + broadcast_rows.ai,
+                <int64_t *>b._storage.data + broadcast_rows.bi,
+                <unsigned char *>mask._storage.data + mask_rows.ai,
+                <double *>output._storage.data + output_offset,
+                broadcast_rows.inner, broadcast_rows.step_a, broadcast_rows.step_b,
+                mask_rows.step_a, output._steps[1], False)
+        elif op == 5:
+            _masked_integral_mixed_power(
+                <double *>b._storage.data + broadcast_rows.bi,
+                <int64_t *>a._storage.data + broadcast_rows.ai,
+                <unsigned char *>mask._storage.data + mask_rows.ai,
+                <double *>output._storage.data + output_offset,
+                broadcast_rows.inner, broadcast_rows.step_b, broadcast_rows.step_a,
+                mask_rows.step_a, output._steps[1], True)
+        elif a._storage.kind == FLOAT:
+            _masked_integral_float_division(
+                <double *>a._storage.data + broadcast_rows.ai,
+                <int64_t *>b._storage.data + broadcast_rows.bi,
+                <unsigned char *>mask._storage.data + mask_rows.ai,
+                <double *>output._storage.data + output_offset,
+                broadcast_rows.inner, broadcast_rows.step_a, broadcast_rows.step_b,
+                mask_rows.step_a, output._steps[1], op, False)
+        else:
+            _masked_integral_float_division(
+                <double *>b._storage.data + broadcast_rows.bi,
+                <int64_t *>a._storage.data + broadcast_rows.ai,
+                <unsigned char *>mask._storage.data + mask_rows.ai,
+                <double *>output._storage.data + output_offset,
+                broadcast_rows.inner, broadcast_rows.step_b, broadcast_rows.step_a,
+                mask_rows.step_a, output._steps[1], op, True)
+        _broadcast_rows_next(&broadcast_rows)
+        _broadcast_rows_next(&mask_rows)
+    _finish_float_errors(&saved_errors, op, False, False)
+    return True
+
+
+cdef inline nvarray _contiguous_array_comparison(nvarray a, nvarray b, int op):
+    cdef Py_ssize_t size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+    cdef nvarray result = _new_array(a._shape, BOOL, False)
+    if a._storage.kind == FLOAT:
+        _array_compare(<double *>a._storage.data + a._offset,
+                       <double *>b._storage.data + b._offset,
+                       <unsigned char *>result._storage.data, size, op)
+    elif a._storage.kind == INT:
+        _array_compare(<int64_t *>a._storage.data + a._offset,
+                       <int64_t *>b._storage.data + b._offset,
+                       <unsigned char *>result._storage.data, size, op)
+    else:
+        _array_compare(<unsigned char *>a._storage.data + a._offset,
+                       <unsigned char *>b._storage.data + b._offset,
+                       <unsigned char *>result._storage.data, size, op)
+    return result
+
+
+cdef nvarray _strided_2d_comparison(nvarray a, nvarray b, int op):
+    cdef nvarray result = _new_array(a._shape, BOOL, False)
+    cdef Py_ssize_t row
+    cdef unsigned char *output
+    if not a._dims[1]:
+        return result
+    for row in range(a._dims[0]):
+        output = <unsigned char *>result._storage.data + row * a._dims[1]
+        if a._storage.kind == FLOAT:
+            _broadcast_compare_row(
+                <double *>a._storage.data + a._offset + row * a._steps[0],
+                <double *>b._storage.data + b._offset + row * b._steps[0],
+                output, a._dims[1], a._steps[1], b._steps[1], op)
+        elif a._storage.kind == INT:
+            _broadcast_compare_row(
+                <int64_t *>a._storage.data + a._offset + row * a._steps[0],
+                <int64_t *>b._storage.data + b._offset + row * b._steps[0],
+                output, a._dims[1], a._steps[1], b._steps[1], op)
+        else:
+            _broadcast_compare_row(
+                <unsigned char *>a._storage.data + a._offset + row * a._steps[0],
+                <unsigned char *>b._storage.data + b._offset + row * b._steps[0],
+                output, a._dims[1], a._steps[1], b._steps[1], op)
+    return result
+
+
+cdef nvarray _integer_2d_arithmetic(nvarray a, nvarray b, int op):
+    cdef nvarray result = _new_array(a._shape, a._storage.kind, False)
+    cdef Py_ssize_t row
+    if not a._dims[1]:
+        return result
+    for row in range(a._dims[0]):
+        if a._storage.kind == INT:
+            _broadcast_integer_arithmetic_row(
+                <int64_t *>a._storage.data + a._offset + row * a._steps[0],
+                <int64_t *>b._storage.data + b._offset + row * b._steps[0],
+                <int64_t *>result._storage.data + row * a._dims[1],
+                a._dims[1], a._steps[1], b._steps[1], op)
+        else:
+            _broadcast_integer_arithmetic_row(
+                <unsigned char *>a._storage.data + a._offset + row * a._steps[0],
+                <unsigned char *>b._storage.data + b._offset + row * b._steps[0],
+                <unsigned char *>result._storage.data + row * a._dims[1],
+                a._dims[1], a._steps[1], b._steps[1], op)
+    return result
+
+
+cdef nvarray _contiguous_integer_bitwise(nvarray a, nvarray b, int op):
+    cdef Py_ssize_t size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+    cdef nvarray result = _new_array(a._shape, a._storage.kind, False)
+    if op in (16, 17):
+        if size:
+            _contiguous_shift(<int64_t *>a._storage.data + a._offset,
+                              <int64_t *>b._storage.data + b._offset,
+                              <int64_t *>result._storage.data, size, op)
+    elif a._storage.kind == INT:
+        _array_bitwise(<int64_t *>a._storage.data + a._offset,
+                       <int64_t *>b._storage.data + b._offset,
+                       <int64_t *>result._storage.data, size, op)
+    else:
+        _array_bitwise(<unsigned char *>a._storage.data + a._offset,
+                       <unsigned char *>b._storage.data + b._offset,
+                       <unsigned char *>result._storage.data, size, op)
+    return result
+
+
+cdef nvarray _integer_array_floor_divide(nvarray a, nvarray b):
+    cdef Py_ssize_t size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+    cdef bint divide_by_zero = False, overflow = False
+    cdef nvarray result = _new_array(a._shape, INT, False)
+    if size:
+        _contiguous_floor_divide_int(
+            <int64_t *>a._storage.data + a._offset,
+            <int64_t *>b._storage.data + b._offset,
+            <int64_t *>result._storage.data, size,
+            a._steps[0] if a._ndim == 1 else 1,
+            b._steps[0] if b._ndim == 1 else 1, &divide_by_zero, &overflow)
+        if divide_by_zero:
+            warnings.warn("divide by zero encountered in floor_divide", RuntimeWarning, stacklevel=2)
+        if overflow:
+            warnings.warn("overflow encountered in floor_divide", RuntimeWarning, stacklevel=2)
+    return result
+
+
+cdef nvarray _float_array_floor_divide(nvarray a, nvarray b):
+    cdef Py_ssize_t size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+    cdef nvarray result = _new_array(a._shape, FLOAT, False)
+    cdef fexcept_t saved_errors
+    if size:
+        _begin_float_errors(&saved_errors)
+        _contiguous_floor_divide_float(
+            <double *>a._storage.data + a._offset,
+            <double *>b._storage.data + b._offset,
+            <double *>result._storage.data, size, 1, 1)
+        _finish_float_errors(&saved_errors, 14, False, False)
+    return result
+
+
 cdef object _binary(object left, object right, int op, object out=None, object where=True):
     cdef nvarray a = None, b = None, result, scalar_array = None, mask = None, output = None
     cdef object scalar_value = None
@@ -23,7 +246,85 @@ cdef object _binary(object left, object right, int op, object out=None, object w
     cdef object fast
     cdef _BroadcastRows broadcast_rows, mask_rows
     cdef Py_ssize_t inner_pos = 0, row, output_offset, output_step
-    cdef bint use_broadcast_rows = False, active
+    cdef bint use_broadcast_rows = False, active, direct_integer_safe
+    cdef Py_ssize_t right_size
+    cdef uint64_t *int_left
+    cdef uint64_t *int_right
+    cdef uint64_t *int_result
+    if (not options and op <= 3
+            and type(left) is nvarray and type(right) is nvarray):
+        a, b = left, right
+        if (a._ndim == 1 and b._ndim == 1 and a._shape == b._shape
+                and a._storage.kind == b._storage.kind == INT
+                and a._steps[0] == b._steps[0] == 1):
+            size = a._dims[0]
+            result = _new_array(a._shape, FLOAT if op == 3 else INT, False)
+            if not size:
+                return result
+            int_left = <uint64_t *>a._storage.data + a._offset
+            int_right = <uint64_t *>b._storage.data + b._offset
+            if op == 3:
+                _begin_float_errors(&saved_errors)
+                _contiguous_integer_true_division(
+                    <int64_t *>int_left, <int64_t *>int_right,
+                    <double *>result._storage.data, size, &divide_by_zero, &invalid)
+                _finish_float_errors(&saved_errors, op, divide_by_zero, invalid)
+            else:
+                int_result = <uint64_t *>result._storage.data
+                if op == 0:
+                    i = nvarray_integer_add_neon(int_left, int_right, int_result, size)
+                    for i in range(i, size): int_result[i] = int_left[i] + int_right[i]
+                elif op == 1:
+                    for i in range(size): int_result[i] = int_left[i] - int_right[i]
+                else:
+                    for i in range(size): int_result[i] = int_left[i] * int_right[i]
+            return result
+    if (not options and op in (4, 5)
+            and type(left) is nvarray and type(right) is nvarray):
+        a, b = left, right
+        if (a._ndim == 1 and b._ndim == 1 and a._shape == b._shape
+                and a._storage.kind == b._storage.kind == INT
+                and a._steps[0] == b._steps[0] == 1):
+            size = a._dims[0]
+            result = _new_array(a._shape, INT, False)
+            if size:
+                if op == 5:
+                    _contiguous_power_int(
+                        <int64_t *>a._storage.data + a._offset,
+                        <int64_t *>b._storage.data + b._offset,
+                        <int64_t *>result._storage.data, size, 1, 1)
+                else:
+                    _contiguous_remainder_int(
+                        <int64_t *>a._storage.data + a._offset,
+                        <int64_t *>b._storage.data + b._offset,
+                        <int64_t *>result._storage.data, size, 1, 1, &divide_by_zero)
+                    if divide_by_zero:
+                        warnings.warn("divide by zero encountered in remainder", RuntimeWarning, stacklevel=2)
+            return result
+    if (not options and op == 14
+            and isinstance(left, nvarray) and isinstance(right, nvarray)):
+        a, b = left, right
+        if (a._storage.kind == b._storage.kind == INT and a._shape == b._shape
+                and (a._ndim == 1 or (_is_contiguous(a) and _is_contiguous(b)))):
+            return _integer_array_floor_divide(a, b)
+        if (a._storage.kind == b._storage.kind == FLOAT and a._shape == b._shape
+                and _is_contiguous(a) and _is_contiguous(b)):
+            return _float_array_floor_divide(a, b)
+    if (not options and op in (6, 7, 15, 16, 17)
+            and isinstance(left, nvarray) and isinstance(right, nvarray)):
+        a, b = left, right
+        if (a._storage.kind == b._storage.kind and a._shape == b._shape
+                and (a._storage.kind == INT or (a._storage.kind == BOOL and op < 16))
+                and _is_contiguous(a) and _is_contiguous(b)):
+            return _contiguous_integer_bitwise(a, b, op)
+    if (not options and 8 <= op <= 13
+            and isinstance(left, nvarray) and isinstance(right, nvarray)):
+        a, b = left, right
+        if a._storage.kind == b._storage.kind and a._shape == b._shape:
+            if _is_contiguous(a) and _is_contiguous(b):
+                return _contiguous_array_comparison(a, b, op)
+            if a._ndim == 2:
+                return _strided_2d_comparison(a, b, op)
     if (not options and op <= 2 and type(left) is nvarray and type(right) is nvarray
             and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
         a, b = left, right
@@ -45,6 +346,25 @@ cdef object _binary(object left, object right, int op, object out=None, object w
                 for i in range(size): out_data[i] = ap[i] * bp[i]
             _finish_float_errors(&saved_errors, op, False, False)
             return result
+    if (not options and op <= 2
+            and isinstance(left, nvarray) and isinstance(right, nvarray)):
+        a, b = left, right
+        if (a._ndim == 2 and a._shape == b._shape and a._storage.kind == b._storage.kind
+                and (a._storage.kind == INT or (a._storage.kind == BOOL and op != 1))):
+            return _integer_2d_arithmetic(a, b, op)
+        if (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+                and a._ndim == 2 and a._shape == b._shape
+                and a._storage.kind == b._storage.kind == FLOAT
+                and not (_is_contiguous(a) and _is_contiguous(b))):
+            size = _shape_size(a._shape)
+            result = _new_array(a._shape, FLOAT, False)
+            if not size:
+                return result
+            _begin_float_errors(&saved_errors)
+            if _broadcast_binary_native(a, b, result, size, op):
+                _finish_float_errors(&saved_errors, op, False, False)
+                return result
+            _finish_float_errors(&saved_errors, op, False, False)
     if (out is not None and where is True and op <= 2
             and isinstance(left, nvarray) and isinstance(right, nvarray)):
         if isinstance(out, nvarray):
@@ -299,6 +619,125 @@ cdef object _binary(object left, object right, int op, object out=None, object w
             output = out
         elif isinstance(out, tuple) and len(out) == 1 and isinstance(out[0], nvarray):
             output = out[0]
+        if (output is not None and (op <= 2 or op in (4, 5, 14))
+                and not output._storage.readonly
+                and a._ndim > 0 and b._ndim > 0 and mask._ndim > 0 and output._ndim > 0
+                and a._storage.kind == b._storage.kind == output._storage.kind == INT
+                and mask._storage.kind == BOOL and _direct_output_layout(output)
+                and _broadcasts_to(a, output) and _broadcasts_to(b, output)
+                and _broadcasts_to(mask, output)
+                and not output._storage.has_buffer and not a._storage.has_buffer
+                and not b._storage.has_buffer and not mask._storage.has_buffer
+                and output._storage is not a._storage and output._storage is not b._storage
+                and output._storage is not mask._storage):
+            size = _shape_size(output._shape)
+            direct_integer_safe = True
+            if size and op > 2:
+                right_size = _shape_size(b._shape)
+                if right_size > size // 4:
+                    direct_integer_safe = False
+                else:
+                    for i in range(right_size):
+                        iy = (<int64_t *>b._storage.data)[b._linear_offset(i)]
+                        if (op == 5 and iy < 0) or (op != 5 and iy in (0, -1)):
+                            direct_integer_safe = False
+                            break
+            if size and direct_integer_safe:
+                _broadcast_rows_init(&broadcast_rows, a, b, output, size)
+                _broadcast_rows_init(&mask_rows, mask, mask, output, size)
+                output_step = output._steps[output._ndim - 1]
+                for row in range(broadcast_rows.rows):
+                    if output._ndim == 2 and broadcast_rows.inner == output._dims[1]:
+                        output_offset = output._offset + row * output._steps[0]
+                    else:
+                        output_offset = output._linear_offset(row * broadcast_rows.inner)
+                    if op <= 2:
+                        _masked_integer_output(
+                            <uint64_t *>a._storage.data + broadcast_rows.ai,
+                            <uint64_t *>b._storage.data + broadcast_rows.bi,
+                            <unsigned char *>mask._storage.data + mask_rows.ai,
+                            <uint64_t *>output._storage.data + output_offset,
+                            broadcast_rows.inner, broadcast_rows.step_a, broadcast_rows.step_b,
+                            mask_rows.step_a, output_step, op)
+                    elif op == 5:
+                        _masked_integer_power(
+                            <int64_t *>a._storage.data + broadcast_rows.ai,
+                            <int64_t *>b._storage.data + broadcast_rows.bi,
+                            <unsigned char *>mask._storage.data + mask_rows.ai,
+                            <int64_t *>output._storage.data + output_offset,
+                            broadcast_rows.inner, broadcast_rows.step_a, broadcast_rows.step_b,
+                            mask_rows.step_a, output_step)
+                    else:
+                        _masked_integer_division(
+                            <int64_t *>a._storage.data + broadcast_rows.ai,
+                            <int64_t *>b._storage.data + broadcast_rows.bi,
+                            <unsigned char *>mask._storage.data + mask_rows.ai,
+                            <int64_t *>output._storage.data + output_offset,
+                            broadcast_rows.inner, broadcast_rows.step_a, broadcast_rows.step_b,
+                            mask_rows.step_a, output_step, op, &divide_by_zero, &overflow)
+                    _broadcast_rows_next(&broadcast_rows)
+                    _broadcast_rows_next(&mask_rows)
+            if direct_integer_safe:
+                if divide_by_zero:
+                    name = "floor_divide" if op == 14 else "remainder"
+                    warnings.warn(f"divide by zero encountered in {name}", RuntimeWarning, stacklevel=2)
+                if overflow:
+                    warnings.warn("overflow encountered in floor_divide", RuntimeWarning, stacklevel=2)
+                return output
+        if (output is not None and op in (3, 4, 5, 14)
+                and _masked_integral_mixed_arithmetic(a, b, mask, output, op)):
+            return output
+        if (output is not None and 8 <= op <= 13 and not output._storage.readonly
+                and a._ndim > 0 and b._ndim > 0 and mask._ndim > 0 and output._ndim > 0
+                and mask._storage.kind == output._storage.kind == BOOL
+                and a._storage.kind == b._storage.kind
+                and _direct_output_layout(output) and _broadcasts_to(a, output)
+                and _broadcasts_to(b, output) and _broadcasts_to(mask, output)
+                and not output._storage.has_buffer and not a._storage.has_buffer
+                and not b._storage.has_buffer and not mask._storage.has_buffer
+                and output._storage is not a._storage and output._storage is not b._storage
+                and output._storage is not mask._storage):
+            size = _shape_size(output._shape)
+            if size == 0:
+                return output
+            _broadcast_rows_init(&broadcast_rows, a, b, output, size)
+            _broadcast_rows_init(&mask_rows, mask, mask, output, size)
+            output_step = output._steps[output._ndim - 1]
+            for row in range(broadcast_rows.rows):
+                if output._ndim == 2 and broadcast_rows.inner == output._dims[1]:
+                    output_offset = output._offset + row * output._steps[0]
+                else:
+                    output_offset = output._linear_offset(row * broadcast_rows.inner)
+                comparison_out = <unsigned char *>output._storage.data + output_offset
+                if a._storage.kind == FLOAT:
+                    _masked_compare(<double *>a._storage.data + broadcast_rows.ai,
+                                    <double *>b._storage.data + broadcast_rows.bi,
+                                    comparison_out, <unsigned char *>mask._storage.data + mask_rows.ai,
+                                    broadcast_rows.inner, op, broadcast_rows.step_a, broadcast_rows.step_b,
+                                    mask_rows.step_a, output_step)
+                elif a._storage.kind == INT:
+                    if op == 10 or op == 11:
+                        _masked_integer_equality(
+                            <int64_t *>a._storage.data + broadcast_rows.ai,
+                            <int64_t *>b._storage.data + broadcast_rows.bi,
+                            <unsigned char *>mask._storage.data + mask_rows.ai,
+                            comparison_out, broadcast_rows.inner, broadcast_rows.step_a,
+                            broadcast_rows.step_b, mask_rows.step_a, output_step, op == 11)
+                    else:
+                        _masked_compare(<int64_t *>a._storage.data + broadcast_rows.ai,
+                                        <int64_t *>b._storage.data + broadcast_rows.bi,
+                                        comparison_out, <unsigned char *>mask._storage.data + mask_rows.ai,
+                                        broadcast_rows.inner, op, broadcast_rows.step_a, broadcast_rows.step_b,
+                                        mask_rows.step_a, output_step)
+                else:
+                    _masked_compare(<unsigned char *>a._storage.data + broadcast_rows.ai,
+                                    <unsigned char *>b._storage.data + broadcast_rows.bi,
+                                    comparison_out, <unsigned char *>mask._storage.data + mask_rows.ai,
+                                    broadcast_rows.inner, op, broadcast_rows.step_a, broadcast_rows.step_b,
+                                    mask_rows.step_a, output_step)
+                _broadcast_rows_next(&broadcast_rows)
+                _broadcast_rows_next(&mask_rows)
+            return output
         if (output is not None and mask._storage.kind == BOOL
                 and a._storage.kind == b._storage.kind
                 and a._shape == b._shape == mask._shape == output._shape
@@ -323,17 +762,17 @@ cdef object _binary(object left, object right, int op, object out=None, object w
                         _masked_compare(<double *>a._storage.data + a._offset,
                                         <double *>b._storage.data + b._offset,
                                         <unsigned char *>result._storage.data,
-                                        <unsigned char *>mask._storage.data + mask._offset, size, op, 1, 1, 1)
+                                        <unsigned char *>mask._storage.data + mask._offset, size, op, 1, 1, 1, 1)
                     elif a._storage.kind == INT:
                         _masked_compare(<int64_t *>a._storage.data + a._offset,
                                         <int64_t *>b._storage.data + b._offset,
                                         <unsigned char *>result._storage.data,
-                                        <unsigned char *>mask._storage.data + mask._offset, size, op, 1, 1, 1)
+                                        <unsigned char *>mask._storage.data + mask._offset, size, op, 1, 1, 1, 1)
                     else:
                         _masked_compare(<unsigned char *>a._storage.data + a._offset,
                                         <unsigned char *>b._storage.data + b._offset,
                                         <unsigned char *>result._storage.data,
-                                        <unsigned char *>mask._storage.data + mask._offset, size, op, 1, 1, 1)
+                                        <unsigned char *>mask._storage.data + mask._offset, size, op, 1, 1, 1, 1)
                 elif a._storage.kind == FLOAT:
                     _begin_float_errors(&saved_errors)
                     _masked_float_arithmetic(<double *>a._storage.data + a._offset,
@@ -384,21 +823,21 @@ cdef object _binary(object left, object right, int op, object out=None, object w
                                         <unsigned char *>result._storage.data + row * broadcast_rows.inner,
                                         <unsigned char *>mask._storage.data + mask_rows.ai,
                                         broadcast_rows.inner, op, broadcast_rows.step_a,
-                                        broadcast_rows.step_b, mask_rows.step_a)
+                                        broadcast_rows.step_b, mask_rows.step_a, 1)
                     elif a._storage.kind == INT:
                         _masked_compare(<int64_t *>a._storage.data + broadcast_rows.ai,
                                         <int64_t *>b._storage.data + broadcast_rows.bi,
                                         <unsigned char *>result._storage.data + row * broadcast_rows.inner,
                                         <unsigned char *>mask._storage.data + mask_rows.ai,
                                         broadcast_rows.inner, op, broadcast_rows.step_a,
-                                        broadcast_rows.step_b, mask_rows.step_a)
+                                        broadcast_rows.step_b, mask_rows.step_a, 1)
                     else:
                         _masked_compare(<unsigned char *>a._storage.data + broadcast_rows.ai,
                                         <unsigned char *>b._storage.data + broadcast_rows.bi,
                                         <unsigned char *>result._storage.data + row * broadcast_rows.inner,
                                         <unsigned char *>mask._storage.data + mask_rows.ai,
                                         broadcast_rows.inner, op, broadcast_rows.step_a,
-                                        broadcast_rows.step_b, mask_rows.step_a)
+                                        broadcast_rows.step_b, mask_rows.step_a, 1)
                 elif a._storage.kind == FLOAT:
                     _masked_float_arithmetic(<double *>a._storage.data + broadcast_rows.ai,
                                              <double *>b._storage.data + broadcast_rows.bi,
@@ -446,7 +885,10 @@ cdef object _binary(object left, object right, int op, object out=None, object w
             if op <= 2:
                 _begin_float_errors(&saved_errors)
             for row in range(broadcast_rows.rows):
-                output_offset = output._linear_offset(row * broadcast_rows.inner)
+                if output._ndim == 2 and broadcast_rows.inner == output._dims[1]:
+                    output_offset = output._offset + row * output._steps[0]
+                else:
+                    output_offset = output._linear_offset(row * broadcast_rows.inner)
                 out_data = (<double *>output._storage.data + output_offset
                             if op <= 2 else NULL)
                 comparison_out = (<unsigned char *>output._storage.data + output_offset
@@ -972,11 +1414,10 @@ cdef object _binary(object left, object right, int op, object out=None, object w
                 for row in range(broadcast_rows.rows):
                     integer_out = <int64_t *>result._storage.data + row * broadcast_rows.inner
                     if op in (16, 17):
-                        for i in range(broadcast_rows.inner):
-                            ix = (<int64_t *>scalar_array._storage.data)[
-                                broadcast_rows.ai + i * broadcast_rows.step_a]
-                            integer_out[i] = (_shift_integer(scalar_int, ix, op) if reverse
-                                              else _shift_integer(ix, scalar_int, op))
+                        _strided_scalar_shift(
+                            <int64_t *>scalar_array._storage.data + broadcast_rows.ai,
+                            integer_out, broadcast_rows.inner, broadcast_rows.step_a,
+                            scalar_int, op, reverse)
                     elif reverse:
                         if op == 4:
                             _contiguous_remainder_int(
@@ -1286,32 +1727,32 @@ cdef object _binary(object left, object right, int op, object out=None, object w
                             _masked_compare(&scalar,
                                             <double *>scalar_array._storage.data + scalar_array._offset,
                                             <unsigned char *>output._storage.data + output._offset,
-                                            <unsigned char *>mask._storage.data + mask._offset, size, op, 0, 1, 1)
+                                            <unsigned char *>mask._storage.data + mask._offset, size, op, 0, 1, 1, 1)
                         else:
                             _masked_compare(<double *>scalar_array._storage.data + scalar_array._offset,
                                             &scalar, <unsigned char *>output._storage.data + output._offset,
-                                            <unsigned char *>mask._storage.data + mask._offset, size, op, 1, 0, 1)
+                                            <unsigned char *>mask._storage.data + mask._offset, size, op, 1, 0, 1, 1)
                     elif scalar_array._storage.kind == INT:
                         if reverse:
                             _masked_compare(&scalar_int,
                                             <int64_t *>scalar_array._storage.data + scalar_array._offset,
                                             <unsigned char *>output._storage.data + output._offset,
-                                            <unsigned char *>mask._storage.data + mask._offset, size, op, 0, 1, 1)
+                                            <unsigned char *>mask._storage.data + mask._offset, size, op, 0, 1, 1, 1)
                         else:
                             _masked_compare(<int64_t *>scalar_array._storage.data + scalar_array._offset,
                                             &scalar_int, <unsigned char *>output._storage.data + output._offset,
-                                            <unsigned char *>mask._storage.data + mask._offset, size, op, 1, 0, 1)
+                                            <unsigned char *>mask._storage.data + mask._offset, size, op, 1, 0, 1, 1)
                     else:
                         scalar_bool = <unsigned char>scalar_int
                         if reverse:
                             _masked_compare(&scalar_bool,
                                             <unsigned char *>scalar_array._storage.data + scalar_array._offset,
                                             <unsigned char *>output._storage.data + output._offset,
-                                            <unsigned char *>mask._storage.data + mask._offset, size, op, 0, 1, 1)
+                                            <unsigned char *>mask._storage.data + mask._offset, size, op, 0, 1, 1, 1)
                         else:
                             _masked_compare(<unsigned char *>scalar_array._storage.data + scalar_array._offset,
                                             &scalar_bool, <unsigned char *>output._storage.data + output._offset,
-                                            <unsigned char *>mask._storage.data + mask._offset, size, op, 1, 0, 1)
+                                            <unsigned char *>mask._storage.data + mask._offset, size, op, 1, 0, 1, 1)
                     return output
         if (not options and op <= 2 and scalar_array._storage.kind == INT
                 and scalar_kind != FLOAT):
@@ -1550,53 +1991,17 @@ cdef object _binary(object left, object right, int op, object out=None, object w
                 and ((_is_contiguous(a) and _is_contiguous(b))
                      or (a._storage.kind == INT and a._ndim == 1))
                 and not (_is_scalar_input(left) and _is_scalar_input(right))):
-            size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
-            result = _new_array(a._shape, a._storage.kind, False)
-            if size:
-                if a._storage.kind == INT:
-                    _contiguous_floor_divide_int(
-                        <int64_t *>a._storage.data + a._offset,
-                        <int64_t *>b._storage.data + b._offset,
-                        <int64_t *>result._storage.data, size,
-                        a._steps[0] if a._ndim == 1 else 1,
-                        b._steps[0] if b._ndim == 1 else 1, &divide_by_zero, &overflow)
-                    if divide_by_zero:
-                        warnings.warn("divide by zero encountered in floor_divide", RuntimeWarning, stacklevel=2)
-                    if overflow:
-                        warnings.warn("overflow encountered in floor_divide", RuntimeWarning, stacklevel=2)
-                else:
-                    _begin_float_errors(&saved_errors)
-                    _contiguous_floor_divide_float(
-                        <double *>a._storage.data + a._offset,
-                        <double *>b._storage.data + b._offset,
-                        <double *>result._storage.data, size, 1, 1)
-                    _finish_float_errors(&saved_errors, op, divide_by_zero, invalid)
-            return result
+            if a._storage.kind == INT:
+                return _integer_array_floor_divide(a, b)
+            return _float_array_floor_divide(a, b)
         if (not options and op in (16, 17) and a._storage.kind == INT
                 and b._storage.kind == INT and a._shape == b._shape
                 and _is_contiguous(a) and _is_contiguous(b)):
-            size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
-            result = _new_array(a._shape, INT, False)
-            if size:
-                _contiguous_shift(
-                    <int64_t *>a._storage.data + a._offset,
-                    <int64_t *>b._storage.data + b._offset,
-                    <int64_t *>result._storage.data, size, op,
-                )
-            return result
+            return _contiguous_integer_bitwise(a, b, op)
         if (not options and op in (6, 7, 15) and a._storage.kind != FLOAT
                 and a._storage.kind == b._storage.kind and a._shape == b._shape
                 and _is_contiguous(a) and _is_contiguous(b)):
-            size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
-            result = _new_array(a._shape, a._storage.kind, False)
-            if a._storage.kind == INT:
-                _array_bitwise(<int64_t *>a._storage.data + a._offset,
-                               <int64_t *>b._storage.data + b._offset,
-                               <int64_t *>result._storage.data, size, op)
-            else:
-                _array_bitwise(<unsigned char *>a._storage.data + a._offset,
-                               <unsigned char *>b._storage.data + b._offset,
-                               <unsigned char *>result._storage.data, size, op)
+            result = _contiguous_integer_bitwise(a, b, op)
             if _is_scalar_input(left) and _is_scalar_input(right):
                 return _scalar_result(result, True)
             return result
@@ -1608,23 +2013,18 @@ cdef object _binary(object left, object right, int op, object out=None, object w
             return result
         if (not options and 8 <= op <= 13 and a._storage.kind == b._storage.kind
                 and a._shape == b._shape and _is_contiguous(a) and _is_contiguous(b)):
-            size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
-            result = _new_array(a._shape, BOOL, False)
-            if a._storage.kind == FLOAT:
-                _array_compare(<double *>a._storage.data + a._offset,
-                               <double *>b._storage.data + b._offset,
-                               <unsigned char *>result._storage.data, size, op)
-            elif a._storage.kind == INT:
-                _array_compare(<int64_t *>a._storage.data + a._offset,
-                               <int64_t *>b._storage.data + b._offset,
-                               <unsigned char *>result._storage.data, size, op)
-            else:
-                _array_compare(<unsigned char *>a._storage.data + a._offset,
-                               <unsigned char *>b._storage.data + b._offset,
-                               <unsigned char *>result._storage.data, size, op)
+            result = _contiguous_array_comparison(a, b, op)
             if _is_scalar_input(left) and _is_scalar_input(right):
                 return _scalar_result(result, True)
             return result
+        if (not options and 8 <= op <= 13 and a._ndim == 2
+                and a._storage.kind == b._storage.kind and a._shape == b._shape):
+            return _strided_2d_comparison(a, b, op)
+        if (not options and a._ndim == 2 and a._shape == b._shape
+                and a._storage.kind == b._storage.kind
+                and ((a._storage.kind == INT and op <= 2)
+                     or (a._storage.kind == BOOL and op in (0, 2)))):
+            return _integer_2d_arithmetic(a, b, op)
         shape = _broadcast_shape(a._shape, b._shape)
         size = _shape_size(shape)
         akind, bkind = a._storage.kind, b._storage.kind
@@ -1659,6 +2059,75 @@ cdef object _binary(object left, object right, int op, object out=None, object w
         result = _new_array(shape, kind)
     if size == 0:
         return output if output is not None else result
+    if (mask is not None and scalar_array is None and op in (4, 5, 14)
+            and a._storage.kind == INT and b._storage.kind == INT and kind == INT):
+        _broadcast_rows_init(&broadcast_rows, a, b, result, size)
+        _broadcast_rows_init(&mask_rows, mask, mask, result, size)
+        for row in range(broadcast_rows.rows):
+            if op == 5:
+                _masked_integer_power(
+                    <int64_t *>a._storage.data + broadcast_rows.ai,
+                    <int64_t *>b._storage.data + broadcast_rows.bi,
+                    <unsigned char *>mask._storage.data + mask_rows.ai,
+                    <int64_t *>result._storage.data + row * broadcast_rows.inner,
+                    broadcast_rows.inner, broadcast_rows.step_a, broadcast_rows.step_b,
+                    mask_rows.step_a, 1)
+            else:
+                _masked_integer_division(
+                    <int64_t *>a._storage.data + broadcast_rows.ai,
+                    <int64_t *>b._storage.data + broadcast_rows.bi,
+                    <unsigned char *>mask._storage.data + mask_rows.ai,
+                    <int64_t *>result._storage.data + row * broadcast_rows.inner,
+                    broadcast_rows.inner, broadcast_rows.step_a, broadcast_rows.step_b,
+                    mask_rows.step_a, 1, op, &divide_by_zero, &overflow)
+            _broadcast_rows_next(&broadcast_rows)
+            _broadcast_rows_next(&mask_rows)
+        if divide_by_zero:
+            name = "floor_divide" if op == 14 else "remainder"
+            warnings.warn(f"divide by zero encountered in {name}", RuntimeWarning, stacklevel=2)
+        if overflow:
+            warnings.warn("overflow encountered in floor_divide", RuntimeWarning, stacklevel=2)
+        return _elementwise_output(result, mask, output)
+    if (mask is not None and scalar_array is None and op in (4, 5, 14)
+            and (a._storage.kind == FLOAT) != (b._storage.kind == FLOAT)):
+        _begin_float_errors(&saved_errors)
+        _broadcast_rows_init(&broadcast_rows, a, b, result, size)
+        _broadcast_rows_init(&mask_rows, mask, mask, result, size)
+        for row in range(broadcast_rows.rows):
+            out_data = <double *>result._storage.data + row * broadcast_rows.inner
+            if a._storage.kind == FLOAT:
+                if b._storage.kind == INT:
+                    _masked_mixed_float_division(
+                        <double *>a._storage.data + broadcast_rows.ai,
+                        <int64_t *>b._storage.data + broadcast_rows.bi,
+                        <unsigned char *>mask._storage.data + mask_rows.ai, out_data,
+                        broadcast_rows.inner, broadcast_rows.step_a, broadcast_rows.step_b,
+                        mask_rows.step_a, op, False, &divide_by_zero, &invalid)
+                else:
+                    _masked_mixed_float_division(
+                        <double *>a._storage.data + broadcast_rows.ai,
+                        <unsigned char *>b._storage.data + broadcast_rows.bi,
+                        <unsigned char *>mask._storage.data + mask_rows.ai, out_data,
+                        broadcast_rows.inner, broadcast_rows.step_a, broadcast_rows.step_b,
+                        mask_rows.step_a, op, False, &divide_by_zero, &invalid)
+            elif a._storage.kind == INT:
+                _masked_mixed_float_division(
+                    <double *>b._storage.data + broadcast_rows.bi,
+                    <int64_t *>a._storage.data + broadcast_rows.ai,
+                    <unsigned char *>mask._storage.data + mask_rows.ai, out_data,
+                    broadcast_rows.inner, broadcast_rows.step_b, broadcast_rows.step_a,
+                    mask_rows.step_a, op, True, &divide_by_zero, &invalid)
+            else:
+                _masked_mixed_float_division(
+                    <double *>b._storage.data + broadcast_rows.bi,
+                    <unsigned char *>a._storage.data + broadcast_rows.ai,
+                    <unsigned char *>mask._storage.data + mask_rows.ai, out_data,
+                    broadcast_rows.inner, broadcast_rows.step_b, broadcast_rows.step_a,
+                    mask_rows.step_a, op, True, &divide_by_zero, &invalid)
+            _broadcast_rows_next(&broadcast_rows)
+            _broadcast_rows_next(&mask_rows)
+        _finish_float_errors(&saved_errors, op, False, False)
+        return _elementwise_output(result, mask, output)
     float_errors = not integer and (op <= 5 or op == 14)
     if float_errors:
         _begin_float_errors(&saved_errors)

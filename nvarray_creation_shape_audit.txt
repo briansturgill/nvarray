@@ -1,5 +1,9 @@
 NVARRAY CREATION, SHAPE, INDEXING AND RANDOM AUDIT
 
+Historical snapshot: later changes added zeros_like dtype, linspace options,
+one-argument where, and unique return_index/return_counts. The recorded
+signatures and probe results below describe the earlier audit.
+
 Runtime: Python 3.15.2 (main, Nov 21 2026, 16:46:05) [GCC 13.3.0]; nvarray 0.5.0; NumPy 2.5.5; extension /home/brian/work/nvarray/nvarray/_core.cpython-315-aarch64-linux-gnu.so
 Scope: 74 distinct exported callable names; 148 qualified paths; 74 identical alias pairs. Each path is one CSV row; five module __all__ lists and runtime attributes checked with identity (bound random methods compared by equality). CSV also includes actual NumPy signatures where introspection succeeds; when it does not, documented text is included instead.
 Modules: nvarray.arrays, creation, shape_manipulation, indexing, random_sampling, their top-level reexports and nvarray.random methods. Random sampling functions are not top-level seed/rand/uniform/randint. Excluded noncallable constants inf/nan/newaxis/pi; random object itself is not callable; not a NumPy-wide missing-API catalog. Callable dtype aliases included.

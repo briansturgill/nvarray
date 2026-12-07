@@ -134,12 +134,13 @@ def empty(shape, dtype=float):
     return _new_shape_array(shape, dtype, False)
 
 
-def zeros_like(value):
-    """Create zeros with the shape and dtype of `value`."""
-    if _is_scalar_input(value):
-        return _dtype_object(_dtype_code(type(array(value))))(0)
-    cdef nvarray a = _as_array(value)
-    return _new_array(a._shape, a._storage.kind)
+def zeros_like(value, dtype=None):
+    """Create zeros with the shape and optional dtype of `value`."""
+    cdef object converted = array(value) if _is_scalar_input(value) else _as_array(value)
+    if not isinstance(converted, nvarray):
+        return _dtype_object(_dtype_code(dtype if dtype is not None else type(converted)))(0)
+    cdef nvarray a = converted
+    return _new_array(a._shape, a._storage.kind if dtype is None else _dtype_code(dtype))
 
 
 def empty_like(value, dtype=None):
@@ -157,7 +158,10 @@ def ones_like(value, dtype=None):
     if not isinstance(converted, nvarray):
         return _dtype_object(_dtype_code(dtype if dtype is not None else type(converted)))(1)
     cdef nvarray a = converted
-    return ones(a._shape, dtype=_dtype_object(a._storage.kind) if dtype is None else dtype)
+    cdef nvarray result = _new_array(
+        a._shape, a._storage.kind if dtype is None else _dtype_code(dtype), False)
+    _fill_ones(result)
+    return result
 
 
 def full(shape, fill_value, dtype=None):
@@ -246,12 +250,8 @@ def identity(n, dtype=float):
     return eye(n, dtype=dtype)
 
 
-def ones(shape, dtype=float):
-    """Create ones of the given shape and dtype; an empty shape is a scalar."""
-    if isinstance(shape, (tuple, list)) and not shape:
-        return _dtype_object(_dtype_code(dtype))(1)
-    cdef nvarray result = _new_shape_array(shape, dtype, False)
-    cdef Py_ssize_t i, size = _shape_size(result._shape)
+cdef void _fill_ones(nvarray result) except *:
+    cdef Py_ssize_t i, size = result._dims[0] if result._ndim == 1 else _shape_size(result._shape)
     cdef double *float_data
     cdef int64_t *int_data
     if result._storage.kind == FLOAT:
@@ -264,25 +264,115 @@ def ones(shape, dtype=float):
             int_data[i] = 1
     else:
         memset(result._storage.data, 1, size)
+
+
+def ones(shape, dtype=float):
+    """Create ones of the given shape and dtype; an empty shape is a scalar."""
+    if isinstance(shape, (tuple, list)) and not shape:
+        return _dtype_object(_dtype_code(dtype))(1)
+    cdef nvarray result = _new_shape_array(shape, dtype, False)
+    _fill_ones(result)
     return result
 
 
-def linspace(start, stop, num=50):
-    """Return `num` evenly spaced values between scalar endpoints, inclusive."""
+def linspace(start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis=0):
+    """Return evenly spaced samples between broadcastable endpoints."""
     cdef Py_ssize_t n = operator.index(num)
-    cdef Py_ssize_t i
-    cdef double first = float(start), last = float(stop), step
-    cdef nvarray result
+    cdef Py_ssize_t i, k, ax, inner, base_size, position, divisor
+    cdef double first, last, step, delta
+    cdef double *target
+    cdef nvarray result, starts, stops, steps
+    cdef tuple base_shape, output_shape
+    cdef list dims
+    cdef bint start_scalar = _is_scalar_input(start)
+    cdef bint stop_scalar = _is_scalar_input(stop)
+    cdef object step_result
     if n < 0:
         raise ValueError("number of samples must be non-negative")
-    result = _new_array((n,), FLOAT)
-    if n == 1:
-        _write_double(result._storage, 0, first)
-    elif n > 1:
-        step = (last - first) / (n - 1)
-        for i in range(n):
-            _write_double(result._storage, i, first + i * step)
-        _write_double(result._storage, n - 1, last)
+    if start_scalar and stop_scalar and endpoint is True and retstep is False and dtype is None and axis == 0:
+        first, last = float(start), float(stop)
+        result = _new_array((n,), FLOAT)
+        if n == 1:
+            _write_double(result._storage, 0, first)
+        elif n > 1:
+            step = (last - first) / (n - 1)
+            for i in range(n):
+                _write_double(result._storage, i, first + i * step)
+            _write_double(result._storage, n - 1, last)
+        return result
+    if start_scalar and stop_scalar:
+        if type(start) is float and type(stop) is float:
+            first = PyFloat_AS_DOUBLE(start)
+            last = PyFloat_AS_DOUBLE(stop)
+        else:
+            starts = _as_array(start)
+            stops = _as_array(stop)
+            first = _read_double(starts._storage, starts._offset)
+            last = _read_double(stops._storage, stops._offset)
+        ax = operator.index(axis)
+        if ax != 0 and ax != -1:
+            raise ValueError("axis out of bounds")
+        result = _new_array((n,), FLOAT, False)
+        target = <double *>result._storage.data
+        delta = last - first
+        divisor = n - 1 if endpoint else n
+        step = delta / divisor if divisor > 0 else NAN
+        for k in range(n):
+            if endpoint and n > 1 and k == n - 1:
+                target[k] = last
+            elif divisor <= 0:
+                target[k] = first + k * delta
+            elif step == 0:
+                target[k] = first + (<double>k / divisor) * delta
+            else:
+                target[k] = first + k * step
+        if dtype is not None:
+            if _dtype_code(dtype) == INT:
+                result = floor(result)
+            result = result.astype(dtype)
+        if retstep:
+            return result, step
+        return result
+    starts = _as_array(start)
+    stops = _as_array(stop)
+    base_shape = _broadcast_shape(() if start_scalar else starts._shape,
+                                  () if stop_scalar else stops._shape)
+    ax = operator.index(axis)
+    if ax < 0:
+        ax += len(base_shape) + 1
+    if ax < 0 or ax > len(base_shape):
+        raise ValueError("axis out of bounds")
+    dims = list(base_shape)
+    dims.insert(ax, n)
+    output_shape = tuple(dims)
+    result = _new_array(output_shape, FLOAT, False)
+    steps = _new_array(base_shape if base_shape else (1,), FLOAT, False)
+    base_size = _shape_size(base_shape) if base_shape else 1
+    inner = _shape_size(base_shape[ax:]) if ax < len(base_shape) else 1
+    divisor = n - 1 if endpoint else n
+    for i in range(base_size):
+        first = _read_double(starts._storage, starts._offset if start_scalar else _broadcast_offset(starts, base_shape, i))
+        last = _read_double(stops._storage, stops._offset if stop_scalar else _broadcast_offset(stops, base_shape, i))
+        delta = last - first
+        step = delta / divisor if divisor > 0 else NAN
+        _write_double(steps._storage, i, step)
+        for k in range(n):
+            position = (i // inner * n + k) * inner + i % inner
+            if endpoint and n > 1 and k == n - 1:
+                _write_double(result._storage, position, last)
+            elif divisor <= 0:
+                _write_double(result._storage, position, first + k * delta)
+            elif step == 0:
+                _write_double(result._storage, position, first + (<double>k / divisor) * delta)
+            else:
+                _write_double(result._storage, position, first + k * step)
+    if dtype is not None:
+        if _dtype_code(dtype) == INT:
+            result = floor(result)
+        result = result.astype(dtype)
+    if retstep:
+        step_result = NAN if divisor <= 0 else steps if base_shape else steps._get(0)
+        return result, step_result
     return result
 
 
@@ -294,6 +384,15 @@ def arange(start, stop=None, step=1, dtype=None):
     cdef object delta, last
     cdef int64_t first, stride
     cdef int64_t *target
+    if (stop is None and type(start) is int and type(step) is int and step == 1
+            and (dtype is None or dtype is int)
+            and -(1 << 53) <= start <= (1 << 53) and start <= PY_SSIZE_T_MAX):
+        n = start if start > 0 else 0
+        result = _new_array((n,), INT, False)
+        target = <int64_t *>result._storage.data
+        for i in range(n):
+            target[i] = i
+        return result
     if stop is None:
         start, stop = 0, start
     if step == 0:

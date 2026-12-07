@@ -159,7 +159,7 @@ def divide(left, right, out=None, *, where=True):
     cdef bint fast_reverse = False, fast_valid_divisors
     cdef bint fast_divide_by_zero = False, fast_invalid = False
     cdef bint fast_contiguous, fast_temporary
-    cdef Py_ssize_t fast_i, fast_row
+    cdef Py_ssize_t fast_i, fast_row, fast_right_size, fast_output_offset
     cdef _BroadcastRows fast_rows, fast_mask_rows
     cdef fexcept_t saved_errors
     if out is None and where is True:
@@ -175,6 +175,107 @@ def divide(left, right, out=None, *, where=True):
         elif type(left) is float and isinstance(right, nvarray):
             fast_a, fast_scalar = right, PyFloat_AS_DOUBLE(left)
             fast_left_step, fast_right_step = 0, 1
+        if (fast_a is not None and fast_b is not None
+                and _masked_integral_mixed_arithmetic(fast_a, fast_b, fast_mask, fast_out, 3)):
+            return fast_out
+        if (fast_a is not None and fast_b is not None
+                and fast_a._ndim == fast_out._ndim == 2 and fast_b._ndim > 0
+                and fast_mask._ndim > 0 and not fast_out._storage.readonly
+                and fast_a._storage.kind == fast_b._storage.kind == INT
+                and fast_out._storage.kind == FLOAT and fast_mask._storage.kind == BOOL
+                and fast_a._shape == fast_out._shape and _direct_output_layout(fast_out)
+                and _broadcasts_to(fast_b, fast_out) and _broadcasts_to(fast_mask, fast_out)
+                and not fast_out._storage.has_buffer and not fast_a._storage.has_buffer
+                and not fast_b._storage.has_buffer and not fast_mask._storage.has_buffer
+                and fast_out._storage is not fast_a._storage
+                and fast_out._storage is not fast_b._storage
+                and fast_out._storage is not fast_mask._storage
+                and nvarray_can_defer_divide()):
+            fast_size = _shape_size(fast_out._shape)
+            fast_right_size = _shape_size(fast_b._shape)
+            if fast_size >= 16 and fast_right_size <= fast_size // 4:
+                fast_valid_divisors = True
+                for fast_i in range(fast_right_size):
+                    if (<int64_t *>fast_b._storage.data)[fast_b._linear_offset(fast_i)] == 0:
+                        fast_valid_divisors = False
+                        break
+                if fast_valid_divisors:
+                    _broadcast_rows_init(&fast_rows, fast_a, fast_b, fast_out, fast_size)
+                    _broadcast_rows_init(&fast_mask_rows, fast_mask, fast_mask, fast_out, fast_size)
+                    _begin_float_errors(&saved_errors)
+                    for fast_row in range(fast_rows.rows):
+                        if fast_rows.inner == fast_out._dims[1]:
+                            fast_output_offset = fast_out._offset + fast_row * fast_out._steps[0]
+                        else:
+                            fast_output_offset = fast_out._linear_offset(fast_row * fast_rows.inner)
+                        _masked_integer_true_division(
+                            <int64_t *>fast_a._storage.data + fast_rows.ai,
+                            <int64_t *>fast_b._storage.data + fast_rows.bi,
+                            <unsigned char *>fast_mask._storage.data + fast_mask_rows.ai,
+                            <double *>fast_out._storage.data + fast_output_offset,
+                            fast_rows.inner, fast_rows.step_a, fast_rows.step_b,
+                            fast_mask_rows.step_a, fast_out._steps[1],
+                            &fast_divide_by_zero, &fast_invalid)
+                        _broadcast_rows_next(&fast_rows)
+                        _broadcast_rows_next(&fast_mask_rows)
+                    _finish_float_errors(&saved_errors, 3, fast_divide_by_zero, fast_invalid)
+                    return fast_out
+        if (fast_a is not None and fast_b is not None and fast_out._ndim > 0
+                and fast_a._ndim > 0 and fast_b._ndim > 0 and fast_mask._ndim > 0
+                and fast_out._storage.kind == FLOAT and fast_mask._storage.kind == BOOL
+                and ((fast_a._storage.kind == FLOAT) != (fast_b._storage.kind == FLOAT)
+                     or fast_a._storage.kind == fast_b._storage.kind == INT)
+                and _broadcast_shape(_broadcast_shape(fast_a._shape, fast_b._shape),
+                                     fast_mask._shape) == fast_out._shape):
+            fast_result = _copy_array(fast_out)
+            fast_size = _shape_size(fast_out._shape)
+            if fast_size:
+                _broadcast_rows_init(&fast_rows, fast_a, fast_b, fast_result, fast_size)
+                _broadcast_rows_init(&fast_mask_rows, fast_mask, fast_mask, fast_result, fast_size)
+                _begin_float_errors(&saved_errors)
+                for fast_row in range(fast_rows.rows):
+                    fast_result_data = <double *>fast_result._storage.data + fast_row * fast_rows.inner
+                    if fast_a._storage.kind == fast_b._storage.kind == INT:
+                        _masked_integer_true_division(
+                            <int64_t *>fast_a._storage.data + fast_rows.ai,
+                            <int64_t *>fast_b._storage.data + fast_rows.bi,
+                            <unsigned char *>fast_mask._storage.data + fast_mask_rows.ai,
+                            fast_result_data, fast_rows.inner, fast_rows.step_a, fast_rows.step_b,
+                            fast_mask_rows.step_a, 1, &fast_divide_by_zero, &fast_invalid)
+                    elif fast_a._storage.kind == FLOAT:
+                        if fast_b._storage.kind == INT:
+                            _masked_mixed_float_division(
+                                <double *>fast_a._storage.data + fast_rows.ai,
+                                <int64_t *>fast_b._storage.data + fast_rows.bi,
+                                <unsigned char *>fast_mask._storage.data + fast_mask_rows.ai,
+                                fast_result_data, fast_rows.inner, fast_rows.step_a, fast_rows.step_b,
+                                fast_mask_rows.step_a, 3, False, &fast_divide_by_zero, &fast_invalid)
+                        else:
+                            _masked_mixed_float_division(
+                                <double *>fast_a._storage.data + fast_rows.ai,
+                                <unsigned char *>fast_b._storage.data + fast_rows.bi,
+                                <unsigned char *>fast_mask._storage.data + fast_mask_rows.ai,
+                                fast_result_data, fast_rows.inner, fast_rows.step_a, fast_rows.step_b,
+                                fast_mask_rows.step_a, 3, False, &fast_divide_by_zero, &fast_invalid)
+                    elif fast_a._storage.kind == INT:
+                        _masked_mixed_float_division(
+                            <double *>fast_b._storage.data + fast_rows.bi,
+                            <int64_t *>fast_a._storage.data + fast_rows.ai,
+                            <unsigned char *>fast_mask._storage.data + fast_mask_rows.ai,
+                            fast_result_data, fast_rows.inner, fast_rows.step_b, fast_rows.step_a,
+                            fast_mask_rows.step_a, 3, True, &fast_divide_by_zero, &fast_invalid)
+                    else:
+                        _masked_mixed_float_division(
+                            <double *>fast_b._storage.data + fast_rows.bi,
+                            <unsigned char *>fast_a._storage.data + fast_rows.ai,
+                            <unsigned char *>fast_mask._storage.data + fast_mask_rows.ai,
+                            fast_result_data, fast_rows.inner, fast_rows.step_b, fast_rows.step_a,
+                            fast_mask_rows.step_a, 3, True, &fast_divide_by_zero, &fast_invalid)
+                    _broadcast_rows_next(&fast_rows)
+                    _broadcast_rows_next(&fast_mask_rows)
+                _finish_float_errors(&saved_errors, 3, fast_divide_by_zero, fast_invalid)
+            fast_out._assign(fast_result)
+            return fast_out
         if (fast_a is not None and fast_a._storage.kind == FLOAT
                 and fast_out._storage.kind == FLOAT and not fast_out._storage.readonly
                 and fast_mask._storage.kind == BOOL

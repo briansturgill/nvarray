@@ -291,7 +291,7 @@ cdef object _gather_int_arrays(nvarray source, object key):
 
 cdef object _gather_bool_mask(nvarray source, object key):
     cdef nvarray mask, result
-    cdef Py_ssize_t i, n, offset, count = 0, position = 0
+    cdef Py_ssize_t i, j, n, offset, row_offset, count = 0, position = 0
     cdef bint source_contiguous
     cdef unsigned char *mask_data
     cdef int64_t *wide_source
@@ -314,6 +314,14 @@ cdef object _gather_bool_mask(nvarray source, object key):
     if source._storage.kind == BOOL:
         narrow_source = <unsigned char *>source._storage.data
         narrow_target = <unsigned char *>result._storage.data
+        if not source_contiguous and source._ndim == 2:
+            for i in range(source._dims[0]):
+                row_offset = source._offset + i * source._steps[0]
+                for j in range(source._dims[1]):
+                    if mask_data[i * source._dims[1] + j]:
+                        narrow_target[position] = narrow_source[row_offset + j * source._steps[1]]
+                        position += 1
+            return result
         for i in range(n):
             if mask_data[i]:
                 offset = source._offset + i if source_contiguous else source._linear_offset(i)
@@ -322,6 +330,14 @@ cdef object _gather_bool_mask(nvarray source, object key):
     else:
         wide_source = <int64_t *>source._storage.data
         wide_target = <int64_t *>result._storage.data
+        if not source_contiguous and source._ndim == 2:
+            for i in range(source._dims[0]):
+                row_offset = source._offset + i * source._steps[0]
+                for j in range(source._dims[1]):
+                    if mask_data[i * source._dims[1] + j]:
+                        wide_target[position] = wide_source[row_offset + j * source._steps[1]]
+                        position += 1
+            return result
         for i in range(n):
             if mask_data[i]:
                 offset = source._offset + i if source_contiguous else source._linear_offset(i)
@@ -332,7 +348,7 @@ cdef object _gather_bool_mask(nvarray source, object key):
 
 cdef object _scatter_bool_mask(nvarray target, object key, object value):
     cdef nvarray mask, other
-    cdef Py_ssize_t i, n, offset, count = 0, position = 0
+    cdef Py_ssize_t i, j, n, offset, row_offset, count = 0, position = 0
     cdef bint target_contiguous, scalar = False
     cdef int kind
     cdef double float_fill = 0.0
@@ -360,15 +376,17 @@ cdef object _scatter_bool_mask(nvarray target, object key, object value):
         other = _as_array(value)
         if other._storage.kind != kind:
             return None
-        if other._storage is target._storage or not _is_contiguous(other):
+        if (other._storage is target._storage or target._storage.has_buffer
+                or other._storage.has_buffer or not _is_contiguous(other)):
             other = other.copy()
-    if mask._storage is target._storage or not _is_contiguous(mask):
+    if (mask._storage is target._storage or target._storage.has_buffer
+            or mask._storage.has_buffer or not _is_contiguous(mask)):
         mask = mask.copy()
     mask_data = <unsigned char *>mask._storage.data + mask._offset
     n = _shape_size(target._shape)
-    for i in range(n):
-        count += mask_data[i] != 0
     if not scalar:
+        for i in range(n):
+            count += mask_data[i] != 0
         if other._ndim != 1 or other._dims[0] != count:
             return None
         if kind == BOOL:
@@ -376,6 +394,19 @@ cdef object _scatter_bool_mask(nvarray target, object key, object value):
         else:
             wide_values = <int64_t *>other._storage.data + other._offset
     target_contiguous = _is_contiguous(target)
+    if scalar and not target_contiguous and target._ndim == 2:
+        for i in range(target._dims[0]):
+            row_offset = target._offset + i * target._steps[0]
+            for j in range(target._dims[1]):
+                if mask_data[i * target._dims[1] + j]:
+                    offset = row_offset + j * target._steps[1]
+                    if kind == BOOL:
+                        (<unsigned char *>target._storage.data)[offset] = <unsigned char>int_fill
+                    elif kind == FLOAT:
+                        (<double *>target._storage.data)[offset] = float_fill
+                    else:
+                        (<int64_t *>target._storage.data)[offset] = int_fill
+        return True
     if kind == BOOL:
         for i in range(n):
             if mask_data[i]:
@@ -419,11 +450,62 @@ cdef object _gather(nvarray source, object key):
     return result
 
 
+cdef bint _scatter_integer_pairs(nvarray target, object key, object value) except -1:
+    cdef nvarray rows, columns, values
+    cdef Py_ssize_t n, i, destination, source
+    cdef int64_t row, column
+    cdef int kind
+    if (target._ndim != 2 or type(key) is not tuple or len(key) != 2
+            or not isinstance(key[0], nvarray) or not isinstance(key[1], nvarray)
+            or not isinstance(value, nvarray)):
+        return False
+    rows, columns, values = key[0], key[1], value
+    if rows._ndim != 1 or columns._ndim != 1 or values._ndim != 1:
+        return False
+    n = rows._dims[0]
+    kind = target._storage.kind
+    if (rows._storage.kind != INT or columns._storage.kind != INT
+            or columns._dims[0] != n or (values._dims[0] != 1 and values._dims[0] != n)
+            or values._storage.kind != kind
+            or target._storage.has_buffer or rows._storage.has_buffer
+            or columns._storage.has_buffer or values._storage.has_buffer
+            or target._storage is rows._storage or target._storage is columns._storage
+            or target._storage is values._storage):
+        return False
+    for i in range(n):
+        row = (<int64_t *>rows._storage.data)[rows._offset + i * rows._steps[0]]
+        column = (<int64_t *>columns._storage.data)[columns._offset + i * columns._steps[0]]
+        if row < 0:
+            row += target._dims[0]
+        if column < 0:
+            column += target._dims[1]
+        if row < 0 or row >= target._dims[0] or column < 0 or column >= target._dims[1]:
+            raise IndexError("array index out of range")
+    for i in range(n):
+        row = (<int64_t *>rows._storage.data)[rows._offset + i * rows._steps[0]]
+        column = (<int64_t *>columns._storage.data)[columns._offset + i * columns._steps[0]]
+        if row < 0:
+            row += target._dims[0]
+        if column < 0:
+            column += target._dims[1]
+        destination = target._offset + row * target._steps[0] + column * target._steps[1]
+        source = values._offset + (0 if values._dims[0] == 1 else i * values._steps[0])
+        if kind == BOOL:
+            (<unsigned char *>target._storage.data)[destination] = (
+                (<unsigned char *>values._storage.data)[source] != 0)
+        else:
+            memcpy(<char *>target._storage.data + destination * 8,
+                   <char *>values._storage.data + source * 8, 8)
+    return True
+
+
 cdef void _scatter(nvarray target, object key, object value) except *:
     cdef tuple shape
     cdef list offsets, values
     cdef nvarray other
     cdef Py_ssize_t i
+    if _scatter_integer_pairs(target, key, value):
+        return
     if _scatter_bool_mask(target, key, value) is not None:
         return
     other = _as_array(value)

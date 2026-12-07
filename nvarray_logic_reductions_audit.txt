@@ -1,4 +1,8 @@
 NVARRAY LOGIC / REDUCTIONS / LINEAR ALGEBRA NUMPY COMPATIBILITY AUDIT
+Historical snapshot: later changes added sum/mean dtype, out, where and axis
+tuples, and norm orders and matrix axes. The recorded signatures and probe
+results below describe the earlier audit.
+
 Runtime: nvarray 0.5.0; NumPy 2.5.5; project ./bin/python.
 Scope: exported callables in three category __all__, top-level reexports, and linalg methods. No blanket claim of complete input-space verification; unprobed combinations remain unverified.
 Runtime inventory: logic 31, reductions 17, linear_algebra 14; linalg methods det/norm. Top-level det and norm are not exported; determinant is.

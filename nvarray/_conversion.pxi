@@ -27,12 +27,13 @@ def fromiter(iterable, dtype, count=-1):
             size += 1
         return result
     capacity = 0
-    result = _new_array((0,), kind, False)
+    result = None
     while True:
-        try:
-            item = next(iterator)
-        except StopIteration:
+        next_item = _PyIter_Next(iterator)
+        if next_item == NULL:
             break
+        item = <object>next_item
+        Py_DECREF(item)
         if size == capacity:
             if capacity == limit:
                 raise OverflowError("array is too large")
@@ -45,6 +46,8 @@ def fromiter(iterable, dtype, count=-1):
             capacity = new_capacity
         result._set(size, item)
         size += 1
+    if result is None:
+        return _new_array((0,), kind, False)
     result._shape = (size,)
     result._dims[0] = size
     return result
@@ -293,6 +296,8 @@ def asarray(value, dtype=None):
     cdef nvarray a
     cdef object view, target
     cdef int kind
+    if dtype is None and type(value) is nvarray:
+        return value
     if isinstance(value, nvarray):
         a = value
         if dtype is None or _dtype_code(dtype) == a._storage.kind:

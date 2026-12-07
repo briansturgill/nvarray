@@ -1,8 +1,10 @@
 """Reductions and statistics.
 
-Reductions accept a single integer axis or `None`; those with `keepdims` retain
-the reduced dimension when requested. Floating-point results and warnings can
-differ from NumPy. Long contiguous sums may use a different accumulation order.
+`sum` and `mean` accept tuples of axes and optional `dtype`, `out`, and
+`where`. Other reductions accept a single integer axis or `None`. The legacy
+third positional argument of `sum` and `mean` remains `keepdims`; their new
+options are keyword-only. Floating-point results and warnings can differ from
+NumPy. Long contiguous sums may use a different accumulation order.
 """
 
 from ._core import (

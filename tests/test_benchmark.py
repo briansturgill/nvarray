@@ -6,6 +6,7 @@ import pytest
 
 import benchmark as sdf_benchmark
 import nvarray as qa
+from full_benchmark import OPTION_CASES, OPTION_SIZES
 from lin_math import Vec2, Vec3
 
 
@@ -772,10 +773,153 @@ def test_transcendental_domain_layout_benchmark(benchmark, backend, shape, rever
     if reversed_view:
         array, source = array[::-1, ::-1], source[::-1, ::-1]
     operation = getattr(qa if backend == "nvarray" else np, name)
-    result = benchmark.pedantic(operation, args=(array,), rounds=20, warmup_rounds=2)
+    result = benchmark.pedantic(
+        operation, args=(array,), rounds=20, warmup_rounds=2,
+        iterations=1000 if name == "sqrt" else 1,
+    )
     expected = getattr(np, name)(source)
     np.testing.assert_allclose(result.tolist(), expected, rtol=1e-12, atol=1e-12)
     assert np.dtype(result.dtype) == expected.dtype
+
+
+def _new_option_arguments(case, size, backend):
+    module = qa if backend == "nvarray" else np
+
+    def array(values):
+        return qa.array(values.tolist()) if backend == "nvarray" else values.copy()
+
+    if case.startswith(("sin_", "sqrt_")):
+        name, option = case.split("_", 1)
+        values = np.linspace(0.125, 2.0, size)
+        mask = array(np.arange(size) % 3 != 0)
+        kwargs = {}
+        if "out" in option:
+            kwargs["out"] = module.full(size, -7.0)
+        elif option == "where":
+            kwargs["out"] = None
+        if "where" in option:
+            kwargs["where"] = mask
+        return getattr(module, name), (array(values),), kwargs
+
+    if case.startswith(("sum_", "mean_")):
+        name, form, option = case.split("_", 2)
+        values = np.linspace(0.125, 2.0, size * 12).reshape(size, 4, 3)
+        source = array(values)
+        mask = array(np.indices(values.shape).sum(axis=0) % 3 != 0)
+        axes = (0, 2) if option in ("axis_tuple", "combined") else 1
+        kwargs = {"axis": axes}
+        if option.startswith("dtype_"):
+            kwargs["dtype"] = {"dtype_int": int, "dtype_float": float, "dtype_bool": bool}[option]
+        elif option == "combined":
+            kwargs["dtype"] = float
+        if option in ("where", "combined"):
+            kwargs["where"] = mask
+        if option in ("out", "combined"):
+            kwargs["out"] = module.zeros((4,) if option == "combined" else (size, 3))
+        operation = getattr(source, name) if form == "method" else getattr(module, name)
+        return operation, () if form == "method" else (source,), kwargs
+
+    if case.startswith("unique_"):
+        option = case.removeprefix("unique_")
+        values = np.arange(size, dtype=np.int64) % 11
+        if option.startswith("axis0_"):
+            values = np.stack((values, values % 3), axis=1)
+            option = option.removeprefix("axis0_")
+            kwargs = {"axis": 0}
+        else:
+            kwargs = {}
+        if "index" in option:
+            kwargs["return_index"] = True
+        if "counts" in option:
+            kwargs["return_counts"] = True
+        if "inverse" in option:
+            kwargs["return_inverse"] = True
+        return module.unique, (array(values),), kwargs
+
+    if case.startswith("linspace_"):
+        option = case.removeprefix("linspace_")
+        if option in ("axis", "combined"):
+            args = (array(np.array([-3.0, 1.0, 5.0])),
+                    array(np.array([2.0, 4.0, 9.0])))
+            kwargs = {"num": size, "axis": 1}
+        else:
+            args = (-3.0, 9.0)
+            kwargs = {"num": size}
+        if option in ("endpoint", "combined"):
+            kwargs["endpoint"] = False
+        if option in ("retstep", "combined"):
+            kwargs["retstep"] = True
+        if option.startswith("dtype_"):
+            kwargs["dtype"] = {"dtype_int": int, "dtype_float": float, "dtype_bool": bool}[option]
+        elif option == "combined":
+            kwargs["dtype"] = int
+        return module.linspace, args, kwargs
+
+    if case.startswith("zeros_like_"):
+        dtype = {"zeros_like_int": int, "zeros_like_float": float, "zeros_like_bool": bool}[case]
+        values = array(np.arange(size) if dtype is float else np.linspace(0.125, 2.0, size))
+        return module.zeros_like, (values,), {"dtype": dtype}
+
+    if case.startswith("where_nonzero_"):
+        values = np.arange(size * (2 if case.endswith("_2d") else 1)) % 3
+        if case.endswith("_2d"):
+            values = values.reshape(size, 2)
+        return module.where, (array(values),), {}
+
+    if case.startswith(("vector_norm_", "matrix_norm_")):
+        vector = case.startswith("vector_")
+        option = case.removeprefix("vector_norm_" if vector else "matrix_norm_")
+        orders = {
+            "0": 0, "1": 1, "minus1": -1, "2": 2, "minus2": -2, "3": 3,
+            "inf": float("inf"), "minusinf": -float("inf"),
+            "default": None, "fro": "fro", "nuc": "nuc", "swapped_axes": None,
+        }
+        if vector:
+            values = np.linspace(0.125, 2.0, size)
+            kwargs = {"axis": 0, "ord": orders[option]}
+        else:
+            side = 3 if size == 8 else 8
+            matrix = np.eye(side) * 4 + np.arange(side * side).reshape(side, side) / (side * side)
+            values = np.stack((matrix, matrix + np.eye(side)))
+            kwargs = {"axis": (2, 0) if option == "swapped_axes" else (1, 2),
+                      "ord": orders[option]}
+        return module.linalg.norm, (array(values),), kwargs
+    raise ValueError(f"Unknown option benchmark: {case}")
+
+
+def _assert_option_result(actual, expected):
+    if isinstance(expected, tuple):
+        assert isinstance(actual, tuple)
+        assert len(actual) == len(expected)
+        for left, right in zip(actual, expected):
+            _assert_option_result(left, right)
+        return
+    actual, expected = np.asarray(actual), np.asarray(expected)
+    assert actual.shape == expected.shape
+    assert actual.dtype == expected.dtype
+    if expected.dtype.kind == "f":
+        np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=1e-12, equal_nan=True)
+    else:
+        np.testing.assert_array_equal(actual, expected)
+
+
+@pytest.mark.parametrize("backend", ["numpy", "nvarray"])
+@pytest.mark.parametrize("size", OPTION_SIZES, ids=["small", "batch"])
+@pytest.mark.parametrize("case", OPTION_CASES)
+def test_new_option_benchmark(benchmark, backend, size, case):
+    operation, args, kwargs = _new_option_arguments(case, size, backend)
+    reference, reference_args, reference_kwargs = _new_option_arguments(case, size, "numpy")
+    expected = reference(*reference_args, **reference_kwargs)
+    result = benchmark.pedantic(operation, args=args, kwargs=kwargs,
+                                rounds=20, iterations=10, warmup_rounds=2)
+    if kwargs.get("out") is not None:
+        assert result is kwargs["out"]
+    if case in ("sin_where", "sqrt_where"):
+        mask = np.asarray(kwargs["where"], dtype=bool)
+        assert np.asarray(result).shape == np.asarray(expected).shape
+        _assert_option_result(np.asarray(result)[mask], np.asarray(expected)[mask])
+    else:
+        _assert_option_result(result, expected)
 
 
 @pytest.mark.parametrize("backend", ["numpy", "nvarray"])
@@ -896,6 +1040,35 @@ def test_multidimensional_assignment_benchmark(benchmark, backend, dtype, revers
         return array
 
     result = benchmark.pedantic(assign, setup=setup, rounds=20, warmup_rounds=2)
+    np.testing.assert_array_equal(result.tolist(), expected)
+
+
+@pytest.mark.parametrize("backend", ["numpy", "nvarray"])
+@pytest.mark.parametrize("dtype", [float, int, bool], ids=["float64", "int64", "bool"])
+@pytest.mark.parametrize("reversed_view", [False, True], ids=["contiguous", "reversed"])
+def test_scalar_mask_assignment_benchmark(benchmark, backend, dtype, reversed_view):
+    source = (np.arange(48 * 64).reshape(48, 64) % 7).astype(dtype)
+    mask_data = np.indices(source.shape).sum(axis=0) % 3 == 0
+    scalar = dtype(1)
+    if backend == "nvarray":
+        original = qa.array(source.tolist(), dtype=dtype)
+        mask = qa.array(mask_data.tolist(), dtype=bool)
+    else:
+        original, mask = source, mask_data
+    expected = source.copy()
+    if reversed_view:
+        expected = expected[::-1, ::-1]
+    expected[mask_data] = scalar
+
+    def setup():
+        array = original.copy()
+        return ((array[::-1, ::-1] if reversed_view else array, mask, scalar), {})
+
+    def assign(array, key, value):
+        array[key] = value
+        return array
+
+    result = benchmark.pedantic(assign, setup=setup, rounds=100, warmup_rounds=5)
     np.testing.assert_array_equal(result.tolist(), expected)
 
 

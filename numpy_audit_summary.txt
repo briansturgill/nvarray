@@ -1,6 +1,12 @@
 nvarray NumPy compatibility and benchmark audit
 ================================================
 
+Historical snapshot: the signatures and probe results below predate later
+support for sqrt/sin out and where, sum/mean options and axis tuples, unique
+indices and counts, linspace options, zeros_like dtype, one-argument where,
+and norm orders and matrix axes. See the current API documentation and tests
+for their present behavior.
+
 Scope and evidence
 ------------------
 This audit covers the public features nvarray exposes, not every feature in

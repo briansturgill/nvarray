@@ -5,6 +5,9 @@ listed below. `determinant` is also an alias for `linalg.det`. Matrix solves
 and inversion are outside the library's scope; NumPy and SciPy can use shared
 buffers. Long contiguous float vector dot products can use a different
 accumulation order from sequential summation.
+`linalg.norm` retains its existing positional `axis` and `keepdims` arguments;
+`ord` is keyword-only. Singular-value-based norms use Jacobi rotations rather
+than LAPACK.
 """
 
 from ._core import (

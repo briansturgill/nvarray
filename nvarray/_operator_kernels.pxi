@@ -337,18 +337,19 @@ cdef void _masked_boolean_arithmetic(unsigned char *left, unsigned char *right,
 cdef void _masked_compare(_comparison_type *left, _comparison_type *right,
                           unsigned char *out, unsigned char *mask,
                           Py_ssize_t size, int op, Py_ssize_t left_step,
-                          Py_ssize_t right_step, Py_ssize_t mask_step) noexcept:
+                          Py_ssize_t right_step, Py_ssize_t mask_step,
+                          Py_ssize_t output_step) noexcept:
     cdef Py_ssize_t i
     cdef volatile _comparison_type x, y
     for i in range(size):
         if mask[i * mask_step]:
             x, y = _numeric_value(left[i * left_step]), _numeric_value(right[i * right_step])
-            if op == 8: out[i] = x < y
-            elif op == 9: out[i] = x <= y
-            elif op == 10: out[i] = x == y
-            elif op == 11: out[i] = x != y
-            elif op == 12: out[i] = x > y
-            else: out[i] = x >= y
+            if op == 8: out[i * output_step] = x < y
+            elif op == 9: out[i * output_step] = x <= y
+            elif op == 10: out[i * output_step] = x == y
+            elif op == 11: out[i * output_step] = x != y
+            elif op == 12: out[i * output_step] = x > y
+            else: out[i * output_step] = x >= y
 
 
 cdef void _contiguous_shift(int64_t *left, int64_t *right, int64_t *out,
@@ -364,19 +365,27 @@ cdef void _contiguous_shift(int64_t *left, int64_t *right, int64_t *out,
             out[i] = _shift_integer(left[i], right[i], 17)
 
 
+cdef void _strided_scalar_shift(int64_t *source, int64_t *out,
+                                Py_ssize_t size, Py_ssize_t step,
+                                int64_t scalar, int op, bint reverse) noexcept:
+    cdef Py_ssize_t i, start = 0
+    if reverse:
+        if size >= 16:
+            start = nvarray_reflected_shift_neon(source, out, size, step, scalar, op)
+        if op == 16:
+            for i in range(start, size): out[i] = _shift_integer(scalar, source[i * step], 16)
+        else:
+            for i in range(start, size): out[i] = _shift_integer(scalar, source[i * step], 17)
+    elif op == 16:
+        for i in range(size): out[i] = _shift_integer(source[i * step], scalar, 16)
+    else:
+        for i in range(size): out[i] = _shift_integer(source[i * step], scalar, 17)
+
+
 cdef void _contiguous_scalar_shift(int64_t *source, int64_t *out,
                                    Py_ssize_t size, int64_t scalar,
                                    int op, bint reverse) noexcept:
-    cdef Py_ssize_t i
-    if reverse:
-        if op == 16:
-            for i in range(size): out[i] = _shift_integer(scalar, source[i], 16)
-        else:
-            for i in range(size): out[i] = _shift_integer(scalar, source[i], 17)
-    elif op == 16:
-        for i in range(size): out[i] = _shift_integer(source[i], scalar, 16)
-    else:
-        for i in range(size): out[i] = _shift_integer(source[i], scalar, 17)
+    _strided_scalar_shift(source, out, size, 1, scalar, op, reverse)
 
 
 cdef void _array_bitwise(_bitwise_type *left, _bitwise_type *right,
@@ -829,6 +838,15 @@ cdef void _broadcast_float_row(double *left, double *right, double *out,
             for i in range(size): out[i] = left[i] * right[i]
         else:
             _float_array_divide(left, right, out, size)
+    elif astep == -1 and bstep == -1:
+        if op == 0:
+            for i in range(size): out[i] = left[-i] + right[-i]
+        elif op == 1:
+            for i in range(size): out[i] = left[-i] - right[-i]
+        elif op == 2:
+            for i in range(size): out[i] = left[-i] * right[-i]
+        else:
+            for i in range(size): out[i] = left[-i] / right[-i]
     elif op == 0:
         for i in range(size): out[i] = left[i * astep] + right[i * bstep]
     elif op == 1:
@@ -1388,11 +1406,11 @@ cdef bint _broadcast_binary_native(nvarray a, nvarray b, nvarray result,
         # Commutative vector instructions can select a different NaN payload.
         if _is_contiguous(b):
             operand_size = _shape_size(b._shape)
-            if operand_size < size:
+            if operand_size <= size:
                 nan_checked = not _contains_nan(<double *>b._storage.data + b._offset, operand_size)
         if not nan_checked and _is_contiguous(a):
             operand_size = _shape_size(a._shape)
-            if operand_size < size:
+            if operand_size <= size:
                 nan_checked = not _contains_nan(<double *>a._storage.data + a._offset, operand_size)
         if not nan_checked:
             for row in range(it.rows):

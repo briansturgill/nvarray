@@ -260,6 +260,58 @@ def test_full_operation_benchmark(benchmark, name, size, backend):
 
 @pytest.mark.parametrize("backend", ["numpy", "nvarray"])
 @pytest.mark.parametrize("size", [3, 1024])
+@pytest.mark.parametrize(("name", "operation", "unary"), [
+    *((name, None, False) for name in (
+        "add", "subtract", "multiply", "divide", "true_divide", "floor_divide",
+        "mod", "remainder", "power", "pow", "divmod", "equal", "not_equal",
+        "less", "less_equal", "greater", "greater_equal", "minimum", "maximum",
+    )),
+    *((name, None, True) for name in ("negative", "positive", "abs", "absolute")),
+    ("operator.add", operator.add, False),
+    ("operator.subtract", operator.sub, False),
+    ("operator.multiply", operator.mul, False),
+    ("operator.true_divide", operator.truediv, False),
+    ("operator.remainder", operator.mod, False),
+    ("operator.power", operator.pow, False),
+    ("operator.bitwise_and", operator.and_, False),
+    ("operator.bitwise_or", operator.or_, False),
+    ("operator.less", operator.lt, False),
+    ("operator.less_equal", operator.le, False),
+    ("operator.equal", operator.eq, False),
+    ("operator.not_equal", operator.ne, False),
+    ("operator.greater", operator.gt, False),
+    ("operator.greater_equal", operator.ge, False),
+    ("operator.matmul", operator.matmul, False),
+    ("operator.negative", operator.neg, True),
+    ("operator.positive", operator.pos, True),
+    ("operator.absolute", operator.abs, True),
+    ("operator.invert", operator.invert, True),
+])
+def test_integer_operator_benchmark(benchmark, backend, size, name, operation, unary):
+    data = np.arange(size, dtype=np.int64) % 7 + 1
+    other_data = (np.arange(size, dtype=np.int64) + 2) % 3 + 1
+    if name.removeprefix("operator.") in (
+        "equal", "not_equal", "less", "less_equal", "greater", "greater_equal",
+    ):
+        data = np.resize(np.array([1, 2, 3], dtype=np.int64), size)
+        other_data = np.resize(np.array([2, 2, 1], dtype=np.int64), size)
+    module = qa if backend == "nvarray" else np
+    value = qa.array(data.tolist(), dtype=int) if backend == "nvarray" else data
+    other = qa.array(other_data.tolist(), dtype=int) if backend == "nvarray" else other_data
+    args = (value,) if unary else (value, other)
+    expected_args = (data,) if unary else (data, other_data)
+    result = benchmark(operation or getattr(module, name), *args)
+    expected = (operation or getattr(np, name))(*expected_args)
+    np.testing.assert_array_equal(_as_numpy(result), _as_numpy(expected))
+    results = result if isinstance(result, tuple) else (result,)
+    references = expected if isinstance(expected, tuple) else (expected,)
+    for actual, reference in zip(results, references):
+        actual_dtype = actual.dtype if hasattr(actual, "dtype") else np.asarray(actual).dtype
+        assert np.dtype(actual_dtype) == np.asarray(reference).dtype
+
+
+@pytest.mark.parametrize("backend", ["numpy", "nvarray"])
+@pytest.mark.parametrize("size", [3, 1024])
 @pytest.mark.parametrize(
     ("name", "operation"),
     [

@@ -17,6 +17,23 @@ import should_benchmark
 
 ROOT = Path(__file__).resolve().parent
 REPORT = ROOT / "CURRENT_BENCHMARK.md"
+OPTION_CASES = (
+    *(f"{name}_{option}" for name in ("sin", "sqrt")
+      for option in ("out", "where", "out_where")),
+    *(f"{name}_{form}_{option}" for name in ("sum", "mean")
+      for form in ("function", "method")
+      for option in ("dtype_int", "dtype_float", "dtype_bool", "out", "where", "axis_tuple", "combined")),
+    *(f"unique_{option}" for option in (
+        "index", "counts", "index_counts_inverse",
+        "axis0_index", "axis0_counts", "axis0_index_counts_inverse")),
+    *(f"linspace_{option}" for option in (
+        "endpoint", "retstep", "dtype_int", "dtype_float", "dtype_bool", "axis", "combined")),
+    "zeros_like_int", "zeros_like_float", "zeros_like_bool", "where_nonzero_1d", "where_nonzero_2d",
+    *(f"vector_norm_{order}" for order in ("0", "1", "minus1", "2", "minus2", "3", "inf", "minusinf")),
+    *(f"matrix_norm_{order}" for order in (
+        "default", "fro", "nuc", "1", "minus1", "2", "minus2", "inf", "minusinf", "swapped_axes")),
+)
+OPTION_SIZES = (8, 512)
 VECTOR_OPERATIONS = {
     "abs": "absolute value",
     "absolute": "absolute value",
@@ -44,6 +61,67 @@ VECTOR_OPERATIONS = {
     "squared_length": "squared length",
     "squaredLength": "squared length",
 }
+
+
+def _option_benchmark_key(case, size):
+    if case.startswith("matrix_norm_"):
+        side = 3 if size == 8 else 8
+        inputs = f"2 × {side} × {side}, float64"
+    elif case.startswith(("sum_", "mean_")):
+        inputs = f"{size} × 4 × 3, float64"
+    elif case.startswith("linspace_"):
+        inputs = f"{size} samples"
+    elif case == "where_nonzero_2d" or case.startswith("unique_axis0_"):
+        inputs = f"{size} × 2"
+    else:
+        inputs = f"{size} elements"
+    if case.startswith(("sum_", "mean_")):
+        name, form, option = case.split("_", 2)
+        options = {
+            "dtype_int": "dtype=int64",
+            "dtype_float": "dtype=float64",
+            "dtype_bool": "dtype=bool",
+            "out": "out",
+            "where": "where mask",
+            "axis_tuple": "axis=(0,2)",
+            "combined": "axis=(0,2), dtype=float64, out, where mask",
+        }
+        label = f"{name} {form}: {options[option]}"
+    elif case.startswith("linspace_"):
+        options = {
+            "endpoint": "endpoint=False",
+            "retstep": "retstep=True",
+            "dtype_int": "dtype=int64",
+            "dtype_float": "dtype=float64",
+            "dtype_bool": "dtype=bool",
+            "axis": "array endpoints, axis=1",
+            "combined": "array endpoints, axis=1, endpoint=False, retstep=True, dtype=int64",
+        }
+        label = f'linspace: {options[case.removeprefix("linspace_")]}'
+    elif case.startswith("unique_"):
+        option = case.removeprefix("unique_")
+        axis = "axis=0, " if option.startswith("axis0_") else ""
+        option = option.removeprefix("axis0_")
+        options = {
+            "index": "return_index",
+            "counts": "return_counts",
+            "index_counts_inverse": "return_index, return_counts, return_inverse",
+        }
+        label = f"unique: {axis}{options[option]}"
+    elif case.startswith(("vector_norm_", "matrix_norm_")):
+        vector = case.startswith("vector_")
+        order = case.removeprefix("vector_norm_" if vector else "matrix_norm_")
+        order = order.replace("minusinf", "-inf").replace("minus", "-")
+        axis = "(2,0)" if order == "swapped_axes" else "0" if vector else "(1,2)"
+        order = "None" if order in ("default", "swapped_axes") else order
+        label = f'{"vector" if vector else "matrix"} norm: ord={order}, axis={axis}'
+    elif case.startswith("zeros_like_"):
+        label = f'zeros_like: dtype={case.removeprefix("zeros_like_")}'
+    elif case.startswith("where_nonzero_"):
+        label = f'where(condition): {case.removeprefix("where_nonzero_")}'
+    else:
+        label = case.replace("_", " ")
+    return label, inputs, "option"
 
 
 def _layout_benchmark_key(fullname, params):
@@ -185,6 +263,11 @@ def chart(data):
             name, size = params["name"], params["size"]
             label = name.removeprefix("inplace.").replace("_", " ")
             key = (f"in-place {label}", f"{size:,} elements", "full")
+        elif benchmark["fullname"].startswith("tests/test_full_benchmark.py::test_integer_operator_benchmark"):
+            name, size = params["name"], params["size"]
+            key = (f"integer {name.replace('_', ' ')}", f"{size:,} elements, int64", "full")
+        elif benchmark["fullname"].startswith("tests/test_benchmark.py::test_new_option_benchmark"):
+            key = _option_benchmark_key(params["case"], params["size"])
         elif benchmark["fullname"].startswith("tests/test_benchmark.py::test_"):
             key = _layout_benchmark_key(benchmark["fullname"], params)
         else:
@@ -235,6 +318,10 @@ def chart(data):
         for value in inputs:
             if (name, value, "full") not in groups:
                 raise ValueError(f"Missing benchmark for {name} ({value})")
+    for case in OPTION_CASES:
+        for size in OPTION_SIZES:
+            if _option_benchmark_key(case, size) not in groups:
+                raise ValueError(f"Missing option benchmark for {case} ({size})")
 
     rows = []
     for (name, inputs, category), times in groups.items():
@@ -310,9 +397,15 @@ def chart(data):
         "Supplemental cases use medians of five 200-call timeit batches;",
         "shape cases reorder or remove axes; sorts use non-monotonic input.",
         "2D layout, reduction, masked-output, reflected-operator, assignment,",
-        "and CAD-style cases use 20 single-call benchmark rounds. Assignment",
+        "and CAD-style cases use 20 single-call benchmark rounds. The 2D",
+        "finite-domain sqrt cases instead use 20 rounds of 1,000 calls. Assignment",
+        "New option cases use 20 rounds of 10 calls, with inputs and output buffers",
+        "prepared outside timing; labels identify the options being exercised.",
         "destination copies are prepared outside timing; some operations include",
         "view creation. Short operations can be sensitive to timer resolution.",
+        "The added integer operator and function cases are marked `int64`; the original",
+        "`add`, `subtract`, and `multiply` cases use float64 inputs. Existing",
+        "bitwise, shift, `operator.floordiv`, and `operator.divmod` cases use int64.",
         "`fromiter` includes iterator creation. Random streams differ between libraries.",
         "`tolistoftuples` compares with `struct.iter_unpack` directly on NumPy's",
         "contiguous buffer, using three float64 or int64 values per row.",
@@ -338,9 +431,11 @@ def main():
                 "tests/test_full_benchmark.py",
                 "-k", "(test_linear_math_comparison or test_linear_math_tuple_comparison or "
                 "test_full_operation_benchmark or test_inplace_new_operator_benchmark or "
+                "test_integer_operator_benchmark or "
                 "test_multidimensional_selection_layout_benchmark or "
                 "test_multidimensional_assignment_benchmark or test_reflected_integer_layout_benchmark or "
                 "test_axis_reduction_layout_benchmark or test_masked_broadcast_output_benchmark or "
+                "test_new_option_benchmark or "
                 "test_transcendental_domain_layout_benchmark or test_knot_operation_benchmark or "
                 "test_concatenate_unequal_shapes_benchmark or test_vector_batch_norm_benchmark) "
                 "and not lin_math and not coplanar",

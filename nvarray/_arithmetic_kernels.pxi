@@ -11,9 +11,44 @@ cdef void _contiguous_floor_divide_int(const int64_t *left, const int64_t *right
                                        int64_t *out, Py_ssize_t size,
                                        Py_ssize_t left_step, Py_ssize_t right_step,
                                        bint *divide_by_zero, bint *overflow) noexcept:
-    cdef Py_ssize_t i, shift = 0
+    cdef Py_ssize_t i, shift = 0, slot, repeats
     cdef int64_t x, y
-    cdef uint64_t magnitude, quotient, mask
+    cdef int64_t keys[32]
+    cdef int64_t values[32]
+    cdef unsigned char valid[32]
+    cdef uint64_t magnitude, quotient, mask, sampled
+    if left_step == 0 and size >= 64 and (right_step == 1 or right_step == -1):
+        sampled = 0
+        repeats = 0
+        for i in range(8):
+            y = right[i * right_step]
+            slot = <Py_ssize_t>(<uint64_t>y & 31)
+            mask = (<uint64_t>1) << slot
+            if sampled & mask and keys[slot] == y:
+                repeats += 1
+            keys[slot] = y
+            sampled |= mask
+        if repeats >= 2:
+            memset(valid, 0, sizeof(valid))
+            x = left[0]
+            for i in range(size):
+                y = right[i * right_step]
+                slot = <Py_ssize_t>(<uint64_t>y & 31)
+                if valid[slot] and keys[slot] == y:
+                    out[i] = values[slot]
+                else:
+                    if y == 0:
+                        out[i] = 0
+                        divide_by_zero[0] = True
+                    elif x == INT64_MIN and y == -1:
+                        out[i] = x
+                        overflow[0] = True
+                    else:
+                        out[i] = _floor_divide_int(x, y)
+                    keys[slot] = y
+                    values[slot] = out[i]
+                    valid[slot] = 1
+            return
     if right_step == 0:
         y = right[0]
         magnitude = <uint64_t>y if y >= 0 else <uint64_t>0 - <uint64_t>y
@@ -46,7 +81,9 @@ cdef void _contiguous_floor_divide_int(const int64_t *left, const int64_t *right
     for i in range(size):
         x = left[i * left_step]
         y = right[i * right_step]
-        if y == 0:
+        if y == 1:
+            out[i] = x
+        elif y == 0:
             out[i] = 0
             divide_by_zero[0] = True
         elif x == INT64_MIN and y == -1:
@@ -89,6 +126,31 @@ cdef inline int64_t _remainder_int(int64_t x, int64_t y) noexcept:
     return result
 
 
+cdef void _masked_integer_division(const int64_t *left, const int64_t *right,
+                                   const unsigned char *mask, int64_t *out,
+                                   Py_ssize_t size, Py_ssize_t left_step,
+                                   Py_ssize_t right_step, Py_ssize_t mask_step,
+                                   Py_ssize_t out_step, int op,
+                                   bint *divide_by_zero, bint *overflow) noexcept:
+    cdef Py_ssize_t i
+    cdef int64_t x, y
+    for i in range(size):
+        if not mask[i * mask_step]:
+            continue
+        x, y = left[i * left_step], right[i * right_step]
+        if y == 0:
+            out[i * out_step] = 0
+            divide_by_zero[0] = True
+        elif x == INT64_MIN and y == -1:
+            out[i * out_step] = x if op == 14 else 0
+            if op == 14:
+                overflow[0] = True
+        elif op == 14:
+            out[i * out_step] = _floor_divide_int(x, y)
+        else:
+            out[i * out_step] = _remainder_int(x, y)
+
+
 cdef void _contiguous_remainder_int(const int64_t *left, const int64_t *right,
                                     int64_t *out, Py_ssize_t size,
                                     Py_ssize_t left_step, Py_ssize_t right_step,
@@ -120,6 +182,172 @@ cdef inline double _remainder_float(double x, double y) noexcept:
     return result
 
 
+cdef bint _finite_integral_float_53(const double *value) noexcept:
+    cdef uint64_t bits, magnitude, fraction_mask
+    cdef int exponent
+    memcpy(&bits, value, sizeof(bits))
+    magnitude = bits & <uint64_t>0x7fffffffffffffff
+    if magnitude == 0:
+        return True
+    exponent = <int>(magnitude >> 52)
+    if exponent < 1023 or exponent > 1076:
+        return False
+    if exponent == 1076:
+        return magnitude == <uint64_t>0x4340000000000000
+    if exponent >= 1075:
+        return True
+    fraction_mask = (<uint64_t>1 << (1075 - exponent)) - 1
+    return (magnitude & fraction_mask) == 0
+
+
+@cython.cdivision(True)
+cdef void _masked_integral_float_division(
+        const double *floats, const int64_t *integers, const unsigned char *mask,
+        double *out, Py_ssize_t size, Py_ssize_t float_step, Py_ssize_t integer_step,
+        Py_ssize_t mask_step, Py_ssize_t out_step, int op, bint reverse) noexcept:
+    cdef Py_ssize_t i
+    cdef int64_t x, y, result
+    cdef double dividend, divisor
+    for i in range(size):
+        if mask[i * mask_step]:
+            if reverse:
+                x = integers[i * integer_step]
+                y = <int64_t>floats[i * float_step]
+            else:
+                x = <int64_t>floats[i * float_step]
+                y = integers[i * integer_step]
+            if op == 3:
+                if reverse:
+                    dividend = <double>x
+                    divisor = floats[i * float_step]
+                else:
+                    dividend = floats[i * float_step]
+                    divisor = <double>y
+                out[i * out_step] = dividend / divisor
+                continue
+            result = _floor_divide_int(x, y) if op == 14 else _remainder_int(x, y)
+            if result:
+                out[i * out_step] = <double>result
+            elif op == 14:
+                if reverse:
+                    dividend = <double>x
+                    divisor = floats[i * float_step]
+                else:
+                    dividend = floats[i * float_step]
+                    divisor = <double>y
+                out[i * out_step] = c_copysign(0.0, dividend / divisor)
+            else:
+                out[i * out_step] = c_copysign(0.0, <double>y)
+
+
+cdef void _masked_integer_output(const uint64_t *left, const uint64_t *right,
+                                const unsigned char *mask, uint64_t *out,
+                                Py_ssize_t size, Py_ssize_t left_step,
+                                Py_ssize_t right_step, Py_ssize_t mask_step,
+                                Py_ssize_t out_step, int op) noexcept:
+    cdef Py_ssize_t i
+    if op == 0:
+        for i in range(size):
+            if mask[i * mask_step]:
+                out[i * out_step] = left[i * left_step] + right[i * right_step]
+    elif op == 1:
+        for i in range(size):
+            if mask[i * mask_step]:
+                out[i * out_step] = left[i * left_step] - right[i * right_step]
+    else:
+        for i in range(size):
+            if mask[i * mask_step]:
+                out[i * out_step] = left[i * left_step] * right[i * right_step]
+
+
+cdef void _masked_integer_equality(const int64_t *left, const int64_t *right,
+                                   const unsigned char *mask, unsigned char *out,
+                                   Py_ssize_t size, Py_ssize_t left_step,
+                                   Py_ssize_t right_step, Py_ssize_t mask_step,
+                                   Py_ssize_t out_step, bint unequal) noexcept:
+    cdef Py_ssize_t i
+    for i in range(size):
+        if mask[i * mask_step]:
+            out[i * out_step] = (left[i * left_step] == right[i * right_step]) != unequal
+
+
+@cython.cdivision(True)
+cdef void _contiguous_integer_true_division(const int64_t *left, const int64_t *right,
+                                             double *out, Py_ssize_t size,
+                                             bint *divide_by_zero, bint *invalid) noexcept:
+    cdef Py_ssize_t i
+    for i in range(size):
+        if right[i] == 0:
+            break
+    else:
+        for i in range(size):
+            out[i] = <double>left[i] / <double>right[i]
+        return
+    for i in range(size):
+        out[i] = _divide_with_zero(<double>left[i], <double>right[i],
+                                   divide_by_zero, invalid)
+
+
+cdef void _masked_integer_true_division(const int64_t *left, const int64_t *right,
+                                       const unsigned char *mask, double *out,
+                                       Py_ssize_t size, Py_ssize_t left_step,
+                                       Py_ssize_t right_step, Py_ssize_t mask_step,
+                                       Py_ssize_t output_step,
+                                       bint *divide_by_zero, bint *invalid) noexcept:
+    cdef Py_ssize_t i
+    cdef double x, y
+    for i in range(size):
+        if mask[i * mask_step]:
+            x = <double>left[i * left_step]
+            y = <double>right[i * right_step]
+            out[i * output_step] = _divide_with_zero(x, y, divide_by_zero, invalid)
+
+
+cdef void _masked_mixed_float_division(double *floats, _bitwise_type *other,
+                                      unsigned char *mask, double *out,
+                                      Py_ssize_t size, Py_ssize_t float_step,
+                                      Py_ssize_t other_step, Py_ssize_t mask_step,
+                                      int op, bint reverse,
+                                      bint *divide_by_zero, bint *invalid) noexcept:
+    cdef Py_ssize_t i
+    cdef double x, y
+    for i in range(size):
+        if not mask[i * mask_step]:
+            continue
+        if reverse:
+            x = <double>_numeric_value(other[i * other_step])
+            y = floats[i * float_step]
+        else:
+            x = floats[i * float_step]
+            y = <double>_numeric_value(other[i * other_step])
+        if op == 3:
+            out[i] = _divide_with_zero(x, y, divide_by_zero, invalid)
+        elif op == 4:
+            out[i] = _remainder_float(x, y)
+        elif op == 14:
+            out[i] = _floor_divide_float(x, y)
+        else:
+            out[i] = c_pow(x, y)
+
+
+cdef void _masked_integral_mixed_power(double *floats, int64_t *integers,
+                                       unsigned char *mask, double *out,
+                                       Py_ssize_t size, Py_ssize_t float_step,
+                                       Py_ssize_t integer_step, Py_ssize_t mask_step,
+                                       Py_ssize_t output_step, bint reverse) noexcept:
+    cdef Py_ssize_t i
+    if reverse:
+        for i in range(size):
+            if mask[i * mask_step]:
+                out[i * output_step] = c_pow(<double>integers[i * integer_step],
+                                             floats[i * float_step])
+    else:
+        for i in range(size):
+            if mask[i * mask_step]:
+                out[i * output_step] = c_pow(floats[i * float_step],
+                                             <double>integers[i * integer_step])
+
+
 cdef void _contiguous_remainder_float(const double *left, const double *right,
                                       double *out, Py_ssize_t size,
                                       Py_ssize_t left_step, Py_ssize_t right_step) noexcept:
@@ -136,6 +364,21 @@ cdef inline int64_t _power_int(int64_t x, int64_t y) noexcept:
         base *= base
         exponent >>= 1
     return <int64_t>result
+
+
+cdef void _masked_integer_power(const int64_t *left, const int64_t *right,
+                                const unsigned char *mask, int64_t *out,
+                                Py_ssize_t size, Py_ssize_t left_step,
+                                Py_ssize_t right_step, Py_ssize_t mask_step,
+                                Py_ssize_t out_step) except *:
+    cdef Py_ssize_t i
+    cdef int64_t exponent
+    for i in range(size):
+        if mask[i * mask_step]:
+            exponent = right[i * right_step]
+            if exponent < 0:
+                raise ValueError("integers to negative powers are not supported")
+            out[i * out_step] = _power_int(left[i * left_step], exponent)
 
 
 cdef void _contiguous_power_int(const int64_t *left, const int64_t *right,

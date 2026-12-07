@@ -28,6 +28,9 @@ cdef object _dot_vectors(nvarray a, nvarray b):
     cdef double *left
     cdef double *right
     cdef int64_t total_int = 0
+    cdef uint64_t total_bits = 0
+    cdef uint64_t *left_int
+    cdef uint64_t *right_int
     if n != b._dims[0]:
         raise ValueError("shapes are not aligned for dot product")
     if a._storage.kind == FLOAT and b._storage.kind == FLOAT:
@@ -45,6 +48,16 @@ cdef object _dot_vectors(nvarray a, nvarray b):
             total += (_read_double(a._storage, a._offset + k * a._steps[0]) *
                       _read_double(b._storage, b._offset + k * b._steps[0]))
         return total
+    if a._storage.kind == b._storage.kind == INT:
+        left_int = <uint64_t *>a._storage.data + a._offset
+        right_int = <uint64_t *>b._storage.data + b._offset
+        if a._steps[0] == 1 and b._steps[0] == 1:
+            for k in range(n):
+                total_bits += left_int[k] * right_int[k]
+        else:
+            for k in range(n):
+                total_bits += left_int[k * a._steps[0]] * right_int[k * b._steps[0]]
+        return int(<int64_t>total_bits)
     for k in range(n):
         total_int += (_read_int(a._storage, a._offset + k * a._steps[0]) *
                       _read_int(b._storage, b._offset + k * b._steps[0]))
@@ -200,6 +213,21 @@ cdef void _matrix_integer_rows(_bitwise_type *left, _matrix_int_right_type *righ
                 out[i * columns + j] = total
 
 
+cdef void _matrix_integer_columns(uint64_t *left, uint64_t *right, uint64_t *out,
+                                  Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t n,
+                                  Py_ssize_t ar, Py_ssize_t ac, Py_ssize_t br,
+                                  Py_ssize_t bc) noexcept:
+    cdef Py_ssize_t i, j, k
+    cdef uint64_t x
+    for i in range(rows):
+        for j in range(columns):
+            out[i * columns + j] = 0
+        for k in range(n):
+            x = left[i * ar + k * ac]
+            for j in range(columns):
+                out[i * columns + j] += x * right[k * br + j * bc]
+
+
 cdef nvarray _matrix_rows(nvarray a, nvarray b, Py_ssize_t n):
     cdef Py_ssize_t rows = a._dims[0], columns = b._dims[1]
     cdef Py_ssize_t ar = a._steps[0], ac = a._steps[1]
@@ -233,9 +261,15 @@ cdef nvarray _matrix_rows(nvarray a, nvarray b, Py_ssize_t n):
                                <double *>b._storage.data + b._offset,
                                out, rows, columns, n, ar, ac, br, bc)
     elif ak == INT and bk == INT:
-        _matrix_integer_rows(<int64_t *>a._storage.data + a._offset,
-                             <int64_t *>b._storage.data + b._offset,
-                             int_out, bool_out, rows, columns, n, ar, ac, br, bc, False)
+        if rows and columns >= 8 and n >= 8 and (bc == 1 or bc == -1):
+            _matrix_integer_columns(<uint64_t *>a._storage.data + a._offset,
+                                    <uint64_t *>b._storage.data + b._offset,
+                                    <uint64_t *>result._storage.data,
+                                    rows, columns, n, ar, ac, br, bc)
+        else:
+            _matrix_integer_rows(<int64_t *>a._storage.data + a._offset,
+                                 <int64_t *>b._storage.data + b._offset,
+                                 int_out, bool_out, rows, columns, n, ar, ac, br, bc, False)
     elif ak == INT:
         _matrix_integer_rows(<int64_t *>a._storage.data + a._offset,
                              <unsigned char *>b._storage.data + b._offset,

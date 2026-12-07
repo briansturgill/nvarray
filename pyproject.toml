@@ -28,3 +28,7 @@ test-command = "python -m pytest --benchmark-disable --import-mode=importlib -o 
 testpaths = ["tests"]
 pythonpath = ["."]
 addopts = "--benchmark-disable"
+
+[tool.black]
+preview = true
+include = '\.(py|pyi|pyx|pxd|pxi)$'
