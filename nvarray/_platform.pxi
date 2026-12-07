@@ -269,11 +269,127 @@ cdef extern from *:
         defined(__BYTE_ORDER__) && __FLOAT_WORD_ORDER__ == __BYTE_ORDER__ && \
         FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024
     #define NVARRAY_IEEE_BINARY64 1
+    #elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64)) && \
+        FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024
+    /* MSVC does not define __STDC_IEC_559__ or the byte-order macros, but
+       x64 and ARM64 Windows use little-endian IEEE binary64 throughout. */
+    #define NVARRAY_IEEE_BINARY64 1
     #else
     #define NVARRAY_IEEE_BINARY64 0
     #endif
+    #if (defined(_M_X64) || defined(__x86_64__)) && NVARRAY_IEEE_BINARY64
+    /* SSE2 is part of the x86-64 baseline on every toolchain. */
+    #define NVARRAY_X64_SSE2 1
+    #include <emmintrin.h>
+    #else
+    #define NVARRAY_X64_SSE2 0
+    #endif
+    #if NVARRAY_X64_SSE2
+    static inline __m128d nvarray_load_pair_sse2(const double *p, Py_ssize_t step) {
+        if (step == 1) return _mm_loadu_pd(p);
+        if (step == 0) return _mm_set1_pd(*p);
+        return _mm_set_pd(p[step], p[0]);
+    }
+    #endif
+
+    /* Writes 0/1 bytes for float predicates (0 isnan, 1 isinf, 2 isfinite,
+       3 signbit, 4 isneginf, 5 isposinf) using quiet compares only. */
+    static Py_ssize_t nvarray_float_predicate(const double *source, unsigned char *target,
+                                              Py_ssize_t size, int op) {
+    #if NVARRAY_X64_SSE2
+        const __m128d magnitude = _mm_castsi128_pd(_mm_set1_epi64x(INT64_C(0x7fffffffffffffff)));
+        const __m128d infinity = _mm_castsi128_pd(_mm_set1_epi64x(INT64_C(0x7ff0000000000000)));
+        const __m128i select = _mm_setr_epi8(1, 2, 4, 8, 16, 32, 64, (char)128,
+                                             0, 0, 0, 0, 0, 0, 0, 0);
+        const __m128i one = _mm_set1_epi8(1);
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            int mask = 0;
+            for (int j = 0; j < 4; ++j) {
+                __m128d v = _mm_loadu_pd(source + i + 2*j);
+                int part;
+                if (op == 3) {
+                    part = _mm_movemask_pd(v);
+                } else if (op == 0) {
+                    part = _mm_movemask_pd(_mm_cmpunord_pd(v, v));
+                } else {
+                    int inf = _mm_movemask_pd(
+                        _mm_cmpeq_pd(_mm_and_pd(v, magnitude), infinity));
+                    if (op == 1)
+                        part = inf;
+                    else if (op == 2)
+                        part = ~(inf | _mm_movemask_pd(_mm_cmpunord_pd(v, v))) & 3;
+                    else if (op == 4)
+                        part = inf & _mm_movemask_pd(v);
+                    else
+                        part = inf & ~_mm_movemask_pd(v) & 3;
+                }
+                mask |= part << (2*j);
+            }
+            __m128i spread = _mm_set1_epi8((char)mask);
+            __m128i bytes = _mm_and_si128(
+                _mm_cmpeq_epi8(_mm_and_si128(spread, select), select), one);
+            _mm_storel_epi64((__m128i *)(target + i), bytes);
+        }
+        return i;
+    #else
+        return 0;
+    #endif
+    }
+    /* Writes 0/1 bytes for double comparisons (ops 8 <, 9 <=, 10 ==, 11 !=,
+       12 >, 13 >=). CMPPD signaling behavior matches the scalar operators. */
+    #if NVARRAY_X64_SSE2
+    template <int op>
+    static Py_ssize_t nvarray_double_compare_loop_sse2(const double *left, const double *right,
+                                                       unsigned char *out, Py_ssize_t size) {
+        const __m128i select = _mm_setr_epi8(1, 2, 4, 8, 16, 32, 64, (char)128,
+                                             0, 0, 0, 0, 0, 0, 0, 0);
+        const __m128i one = _mm_set1_epi8(1);
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            int mask = 0;
+            for (int j = 0; j < 4; ++j) {
+                __m128d a = _mm_loadu_pd(left + i + 2*j);
+                __m128d b = _mm_loadu_pd(right + i + 2*j);
+                __m128d m;
+                if (op == 8) m = _mm_cmplt_pd(a, b);
+                else if (op == 9) m = _mm_cmple_pd(a, b);
+                else if (op == 10) m = _mm_cmpeq_pd(a, b);
+                else if (op == 11) m = _mm_cmpneq_pd(a, b);
+                else if (op == 12) m = _mm_cmpgt_pd(a, b);
+                else m = _mm_cmpge_pd(a, b);
+                mask |= _mm_movemask_pd(m) << (2*j);
+            }
+            __m128i spread = _mm_set1_epi8((char)mask);
+            __m128i bytes = _mm_and_si128(
+                _mm_cmpeq_epi8(_mm_and_si128(spread, select), select), one);
+            _mm_storel_epi64((__m128i *)(out + i), bytes);
+        }
+        return i;
+    }
+    #endif
+
+    static Py_ssize_t nvarray_double_compare(const double *left, const double *right,
+                                             unsigned char *out, Py_ssize_t size, int op) {
+    #if NVARRAY_X64_SSE2
+        switch (op) {
+            case 8: return nvarray_double_compare_loop_sse2<8>(left, right, out, size);
+            case 9: return nvarray_double_compare_loop_sse2<9>(left, right, out, size);
+            case 10: return nvarray_double_compare_loop_sse2<10>(left, right, out, size);
+            case 11: return nvarray_double_compare_loop_sse2<11>(left, right, out, size);
+            case 12: return nvarray_double_compare_loop_sse2<12>(left, right, out, size);
+            default: return nvarray_double_compare_loop_sse2<13>(left, right, out, size);
+        }
+    #else
+        return 0;
+    #endif
+    }
     """
     int NVARRAY_IEEE_BINARY64
+    Py_ssize_t nvarray_float_predicate(const double *source, unsigned char *target,
+                                       Py_ssize_t size, int op) noexcept
+    Py_ssize_t nvarray_double_compare(const double *left, const double *right,
+                                      unsigned char *out, Py_ssize_t size, int op) noexcept
 
 cdef extern from *:
     """
@@ -322,6 +438,46 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_X64_SSE2 && defined(_MSC_VER)
+    #include <smmintrin.h>
+    #include <intrin.h>
+    static int nvarray_sse41_available(void) {
+        static int available = -1;
+        if (available < 0) {
+            int info[4];
+            __cpuid(info, 1);
+            available = (info[2] & (1 << 19)) != 0;
+        }
+        return available;
+    }
+
+    /* Rounds NaN-free chunks; stops at the first chunk containing a NaN so
+       the scalar fallback preserves libm's exception-flag behavior. */
+    template <int rounding>
+    static Py_ssize_t nvarray_round_loop_sse41(const double *source, double *target,
+                                               Py_ssize_t size, Py_ssize_t step) {
+        Py_ssize_t i = 0;
+        for (; i <= size - 4; i += 4) {
+            __m128d a, b;
+            if (step == 1) {
+                a = _mm_loadu_pd(source + i);
+                b = _mm_loadu_pd(source + i + 2);
+            } else {
+                a = _mm_loadu_pd(source - i - 1);
+                b = _mm_loadu_pd(source - i - 3);
+                a = _mm_shuffle_pd(a, a, 1);
+                b = _mm_shuffle_pd(b, b, 1);
+            }
+            if (_mm_movemask_pd(_mm_or_pd(_mm_cmpunord_pd(a, a),
+                                          _mm_cmpunord_pd(b, b))))
+                break;
+            _mm_storeu_pd(target + i, _mm_round_pd(a, rounding | _MM_FROUND_NO_EXC));
+            _mm_storeu_pd(target + i + 2, _mm_round_pd(b, rounding | _MM_FROUND_NO_EXC));
+        }
+        return i;
+    }
+    #endif
+
     static Py_ssize_t nvarray_trunc_neon(const double *source, double *target,
                                          Py_ssize_t size) {
     #if defined(__aarch64__) && defined(__ARM_NEON)
@@ -331,6 +487,9 @@ cdef extern from *:
             vst1q_f64(target + i + 2, vrndq_f64(vld1q_f64(source + i + 2)));
         }
         return i;
+    #elif NVARRAY_X64_SSE2 && defined(_MSC_VER)
+        if (!nvarray_sse41_available()) return 0;
+        return nvarray_round_loop_sse41<_MM_FROUND_TO_ZERO>(source, target, size, 1);
     #else
         return 0;
     #endif
@@ -372,6 +531,13 @@ cdef extern from *:
             vst1q_f64(target + i + 2, b);
         }
         return i;
+    #elif NVARRAY_X64_SSE2 && defined(_MSC_VER)
+        if ((step != 1 && step != -1) || !nvarray_sse41_available()) return 0;
+        if (op == 6)
+            return nvarray_round_loop_sse41<_MM_FROUND_TO_NEG_INF>(source, target, size, step);
+        if (op == 7)
+            return nvarray_round_loop_sse41<_MM_FROUND_TO_POS_INF>(source, target, size, step);
+        return nvarray_round_loop_sse41<_MM_FROUND_TO_ZERO>(source, target, size, step);
     #else
         return 0;
     #endif
@@ -1120,6 +1286,141 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_X64_SSE2
+    static inline __m128d nvarray_extreme_load_sse2(const double *source, __m128d *nan) {
+        __m128d value = _mm_loadu_pd(source);
+        __m128d mask = _mm_cmpunord_pd(value, value);
+        *nan = _mm_or_pd(*nan, mask);
+        /* Clear NaN lanes so min/max never operates on (signaling) NaNs. */
+        return _mm_andnot_pd(mask, value);
+    }
+
+    static inline __m128d nvarray_extreme_strided_load_sse2(const double *source,
+                                                            Py_ssize_t step, __m128d *nan) {
+        __m128d value = step == 1 ? _mm_loadu_pd(source)
+                                  : _mm_set_pd(source[step], source[0]);
+        __m128d mask = _mm_cmpunord_pd(value, value);
+        *nan = _mm_or_pd(*nan, mask);
+        return _mm_andnot_pd(mask, value);
+    }
+
+    /* Mirrors nvarray_extreme_loop<false, true>: returns 1 with the extreme,
+       or 2 when a NaN was seen so the caller takes the general path. */
+    static int nvarray_extreme_loop_sse2(const double *source, Py_ssize_t size,
+                                         int op, double *result) {
+        __m128d nan = _mm_setzero_pd();
+        __m128d a = nvarray_extreme_load_sse2(source, &nan);
+        __m128d b = nvarray_extreme_load_sse2(source + 2, &nan);
+        __m128d c = nvarray_extreme_load_sse2(source + 4, &nan);
+        __m128d d = nvarray_extreme_load_sse2(source + 6, &nan);
+        Py_ssize_t i = 8;
+        if (op == 1) {
+            for (; i <= size - 8; i += 8) {
+                a = _mm_min_pd(a, nvarray_extreme_load_sse2(source + i, &nan));
+                b = _mm_min_pd(b, nvarray_extreme_load_sse2(source + i + 2, &nan));
+                c = _mm_min_pd(c, nvarray_extreme_load_sse2(source + i + 4, &nan));
+                d = _mm_min_pd(d, nvarray_extreme_load_sse2(source + i + 6, &nan));
+            }
+            a = _mm_min_pd(_mm_min_pd(a, b), _mm_min_pd(c, d));
+        } else {
+            for (; i <= size - 8; i += 8) {
+                a = _mm_max_pd(a, nvarray_extreme_load_sse2(source + i, &nan));
+                b = _mm_max_pd(b, nvarray_extreme_load_sse2(source + i + 2, &nan));
+                c = _mm_max_pd(c, nvarray_extreme_load_sse2(source + i + 4, &nan));
+                d = _mm_max_pd(d, nvarray_extreme_load_sse2(source + i + 6, &nan));
+            }
+            a = _mm_max_pd(_mm_max_pd(a, b), _mm_max_pd(c, d));
+        }
+        if (_mm_movemask_pd(nan)) return 2;
+        double x = _mm_cvtsd_f64(a);
+        double y = _mm_cvtsd_f64(_mm_unpackhi_pd(a, a));
+        if ((op == 1 && y < x) || (op == 2 && y > x)) x = y;
+        for (; i < size; i++) {
+            uint64_t bits;
+            memcpy(&bits, source + i, sizeof(bits));
+            if ((bits & UINT64_C(0x7fffffffffffffff)) > UINT64_C(0x7ff0000000000000)) return 2;
+            y = source[i];
+            if ((op == 1 && y < x) || (op == 2 && y > x)) x = y;
+        }
+        if (x == 0.0) {
+            /* Equal zeros retain the sign of the first occurrence. */
+            for (i = 0; i < size; i++) {
+                if (source[i] == 0.0) {
+                    x = source[i];
+                    break;
+                }
+            }
+        }
+        *result = x;
+        return 1;
+    }
+
+    /* Row-streaming axis-0 extreme for contiguous columns: accumulates
+       column-wise min/max across rows. Returns 2 on any NaN so the caller
+       recomputes with its NaN-aware per-column path. */
+    static int nvarray_axis0_extreme_sse2(const double *source, double *target,
+                                          Py_ssize_t rows, Py_ssize_t columns,
+                                          Py_ssize_t row_step, int op) {
+        __m128d nan = _mm_setzero_pd();
+        Py_ssize_t full = columns & ~(Py_ssize_t)1;
+        for (Py_ssize_t column = 0; column < full; column += 2) {
+            __m128d value = _mm_loadu_pd(source + column);
+            __m128d mask = _mm_cmpunord_pd(value, value);
+            nan = _mm_or_pd(nan, mask);
+            _mm_storeu_pd(target + column, _mm_andnot_pd(mask, value));
+        }
+        for (Py_ssize_t row = 1; row < rows; ++row) {
+            const double *p = source + row * row_step;
+            for (Py_ssize_t column = 0; column < full; column += 2) {
+                __m128d value = _mm_loadu_pd(p + column);
+                __m128d mask = _mm_cmpunord_pd(value, value);
+                nan = _mm_or_pd(nan, mask);
+                value = _mm_andnot_pd(mask, value);
+                __m128d acc = _mm_loadu_pd(target + column);
+                _mm_storeu_pd(target + column,
+                              op == 1 ? _mm_min_pd(acc, value) : _mm_max_pd(acc, value));
+            }
+        }
+        if (_mm_movemask_pd(nan)) return 2;
+        if (full < columns) {
+            double x = 0.0;
+            for (Py_ssize_t row = 0; row < rows; ++row) {
+                const double *p = source + row * row_step + full;
+                uint64_t bits;
+                memcpy(&bits, p, sizeof(bits));
+                if ((bits & UINT64_C(0x7fffffffffffffff)) > UINT64_C(0x7ff0000000000000))
+                    return 2;
+                double y = *p;
+                if (row == 0 || (op == 1 ? y < x : y > x)) x = y;
+            }
+            target[full] = x;
+        }
+        for (Py_ssize_t column = 0; column < columns; ++column) {
+            if (target[column] == 0.0) {
+                /* Equal zeros retain the sign of the first occurrence. */
+                for (Py_ssize_t row = 0; row < rows; ++row) {
+                    double y = source[row * row_step + column];
+                    if (y == 0.0) {
+                        target[column] = y;
+                        break;
+                    }
+                }
+            }
+        }
+        return 1;
+    }
+    #endif
+
+    static int nvarray_axis0_extreme(const double *source, double *target,
+                                     Py_ssize_t rows, Py_ssize_t columns,
+                                     Py_ssize_t row_step, int op) {
+    #if NVARRAY_X64_SSE2
+        return nvarray_axis0_extreme_sse2(source, target, rows, columns, row_step, op);
+    #else
+        return 0;
+    #endif
+    }
+
     static int nvarray_extreme_neon(const double *source, Py_ssize_t size,
                                    int op, double *result) {
     #if defined(__aarch64__) && defined(__ARM_NEON)
@@ -1137,6 +1438,9 @@ cdef extern from *:
         }
     #endif
         return nvarray_extreme_loop<false, true>(source, size, op, result);
+    #elif NVARRAY_X64_SSE2
+        if (size < 8) return 0;
+        return nvarray_extreme_loop_sse2(source, size, op, result);
     #else
         return 0;
     #endif
@@ -1165,6 +1469,33 @@ cdef extern from *:
                 vorrq_u64(vceqq_f64(vld1q_f64(source + i + 4), target),
                            vceqq_f64(vld1q_f64(source + i + 6), target)));
             if (vgetq_lane_u64(matches, 0) | vgetq_lane_u64(matches, 1)) {
+                for (Py_ssize_t j = 0; j < 8; j++) {
+                    if (source[i + j] == extreme) {
+                        *index = i + j;
+                        return 1;
+                    }
+                }
+            }
+        }
+        for (; i < size; i++) {
+            if (source[i] == extreme) {
+                *index = i;
+                return 1;
+            }
+        }
+    #elif NVARRAY_X64_SSE2
+        double extreme;
+        if (size < 8 || nvarray_extreme_loop_sse2(source, size, find_max ? 2 : 1, &extreme) != 1)
+            return 0;
+        __m128d target = _mm_set1_pd(extreme);
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            __m128d matches = _mm_or_pd(
+                _mm_or_pd(_mm_cmpeq_pd(_mm_loadu_pd(source + i), target),
+                          _mm_cmpeq_pd(_mm_loadu_pd(source + i + 2), target)),
+                _mm_or_pd(_mm_cmpeq_pd(_mm_loadu_pd(source + i + 4), target),
+                          _mm_cmpeq_pd(_mm_loadu_pd(source + i + 6), target)));
+            if (_mm_movemask_pd(matches)) {
                 for (Py_ssize_t j = 0; j < 8; j++) {
                     if (source[i + j] == extreme) {
                         *index = i + j;
@@ -1352,6 +1683,47 @@ cdef extern from *:
         }
         *signaling = (vgetq_lane_u64(invalid, 0) | vgetq_lane_u64(invalid, 1)) != 0;
         return i;
+    #elif NVARRAY_X64_SSE2
+        const __m128i magnitude = _mm_set1_epi64x(INT64_C(0x7fffffffffffffff));
+        const __m128i quiet = _mm_set1_epi64x(INT64_C(0x0008000000000000));
+        const __m128i select = _mm_setr_epi8(1, 2, 4, 8, 16, 32, 64, (char)128,
+                                             0, 0, 0, 0, 0, 0, 0, 0);
+        const __m128i one = _mm_set1_epi8(1);
+        const __m128i izero = _mm_setzero_si128();
+        __m128i invalid = izero;
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            int mask = 0;
+            for (int j = 0; j < 4; ++j) {
+                __m128d av = _mm_loadu_pd(left + i + 2*j);
+                __m128d bv = _mm_loadu_pd(right + i + 2*j);
+                __m128i snan_a = _mm_castpd_si128(_mm_cmpunord_pd(av, av));
+                __m128i snan_b = _mm_castpd_si128(_mm_cmpunord_pd(bv, bv));
+                __m128i qa = _mm_cmpeq_epi32(
+                    _mm_and_si128(_mm_castpd_si128(av), quiet), izero);
+                __m128i qb = _mm_cmpeq_epi32(
+                    _mm_and_si128(_mm_castpd_si128(bv), quiet), izero);
+                snan_a = _mm_and_si128(snan_a, _mm_shuffle_epi32(qa, _MM_SHUFFLE(3, 3, 1, 1)));
+                snan_b = _mm_and_si128(snan_b, _mm_shuffle_epi32(qb, _MM_SHUFFLE(3, 3, 1, 1)));
+                __m128i za = _mm_cmpeq_epi32(
+                    _mm_and_si128(_mm_castpd_si128(av), magnitude), izero);
+                za = _mm_and_si128(za, _mm_shuffle_epi32(za, _MM_SHUFFLE(2, 3, 0, 1)));
+                __m128i zb = _mm_cmpeq_epi32(
+                    _mm_and_si128(_mm_castpd_si128(bv), magnitude), izero);
+                zb = _mm_and_si128(zb, _mm_shuffle_epi32(zb, _MM_SHUFFLE(2, 3, 0, 1)));
+                /* Right-side signaling NaNs count only when the left is true. */
+                invalid = _mm_or_si128(invalid, _mm_or_si128(
+                    snan_a, _mm_andnot_si128(za, snan_b)));
+                mask |= (~_mm_movemask_pd(_mm_castsi128_pd(
+                    _mm_or_si128(za, zb))) & 3) << (2*j);
+            }
+            __m128i spread = _mm_set1_epi8((char)mask);
+            __m128i bytes = _mm_and_si128(
+                _mm_cmpeq_epi8(_mm_and_si128(spread, select), select), one);
+            _mm_storel_epi64((__m128i *)(out + i), bytes);
+        }
+        *signaling = _mm_movemask_epi8(invalid) != 0;
+        return i;
     #else
         return 0;
     #endif
@@ -1382,6 +1754,84 @@ cdef extern from *:
             vst1_u8(out + i, vand_u8(vmovn_u16(vcombine_u16(lo, hi)), vdup_n_u8(1)));
         }
         *signaling = (vgetq_lane_u64(invalid, 0) | vgetq_lane_u64(invalid, 1)) != 0;
+        return i;
+    #elif NVARRAY_X64_SSE2
+        const __m128i magnitude = _mm_set1_epi64x(INT64_C(0x7fffffffffffffff));
+        const __m128i quiet = _mm_set1_epi64x(INT64_C(0x0008000000000000));
+        const __m128i select = _mm_setr_epi8(1, 2, 4, 8, 16, 32, 64, (char)128,
+                                             0, 0, 0, 0, 0, 0, 0, 0);
+        const __m128i one = _mm_set1_epi8(1);
+        const __m128i izero = _mm_setzero_si128();
+        __m128i invalid = izero;
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            int mask = 0;
+            for (int j = 0; j < 4; ++j) {
+                __m128d av = _mm_loadu_pd(left + i + 2*j);
+                __m128d bv = _mm_loadu_pd(right + i + 2*j);
+                __m128i nan_a = _mm_castpd_si128(_mm_cmpunord_pd(av, av));
+                __m128i nan_b = _mm_castpd_si128(_mm_cmpunord_pd(bv, bv));
+                __m128i qa = _mm_cmpeq_epi32(
+                    _mm_and_si128(_mm_castpd_si128(av), quiet), izero);
+                __m128i qb = _mm_cmpeq_epi32(
+                    _mm_and_si128(_mm_castpd_si128(bv), quiet), izero);
+                qa = _mm_shuffle_epi32(qa, _MM_SHUFFLE(3, 3, 1, 1));
+                qb = _mm_shuffle_epi32(qb, _MM_SHUFFLE(3, 3, 1, 1));
+                invalid = _mm_or_si128(invalid, _mm_or_si128(
+                    _mm_and_si128(nan_a, qa), _mm_and_si128(nan_b, qb)));
+                /* Truth is a nonzero magnitude, computed with integer ops. */
+                __m128i za = _mm_cmpeq_epi32(
+                    _mm_and_si128(_mm_castpd_si128(av), magnitude), izero);
+                za = _mm_and_si128(za, _mm_shuffle_epi32(za, _MM_SHUFFLE(2, 3, 0, 1)));
+                __m128i zb = _mm_cmpeq_epi32(
+                    _mm_and_si128(_mm_castpd_si128(bv), magnitude), izero);
+                zb = _mm_and_si128(zb, _mm_shuffle_epi32(zb, _MM_SHUFFLE(2, 3, 0, 1)));
+                mask |= _mm_movemask_pd(_mm_castsi128_pd(
+                    _mm_xor_si128(za, zb))) << (2*j);
+            }
+            __m128i spread = _mm_set1_epi8((char)mask);
+            __m128i bytes = _mm_and_si128(
+                _mm_cmpeq_epi8(_mm_and_si128(spread, select), select), one);
+            _mm_storel_epi64((__m128i *)(out + i), bytes);
+        }
+        *signaling = _mm_movemask_epi8(invalid) != 0;
+        return i;
+    #else
+        return 0;
+    #endif
+    }
+
+    /* SSE2-only AND/OR of float truth values; the scalar loop raises nothing
+       for these operations, so no signaling state is tracked. */
+    static Py_ssize_t nvarray_logical_float_pair(const double *left, const double *right,
+                                                 unsigned char *out, Py_ssize_t size,
+                                                 int op) {
+    #if NVARRAY_X64_SSE2
+        const __m128i magnitude = _mm_set1_epi64x(INT64_C(0x7fffffffffffffff));
+        const __m128i select = _mm_setr_epi8(1, 2, 4, 8, 16, 32, 64, (char)128,
+                                             0, 0, 0, 0, 0, 0, 0, 0);
+        const __m128i one = _mm_set1_epi8(1);
+        const __m128i izero = _mm_setzero_si128();
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            int mask = 0;
+            for (int j = 0; j < 4; ++j) {
+                __m128i za = _mm_cmpeq_epi32(_mm_and_si128(
+                    _mm_castpd_si128(_mm_loadu_pd(left + i + 2*j)), magnitude), izero);
+                za = _mm_and_si128(za, _mm_shuffle_epi32(za, _MM_SHUFFLE(2, 3, 0, 1)));
+                __m128i zb = _mm_cmpeq_epi32(_mm_and_si128(
+                    _mm_castpd_si128(_mm_loadu_pd(right + i + 2*j)), magnitude), izero);
+                zb = _mm_and_si128(zb, _mm_shuffle_epi32(zb, _MM_SHUFFLE(2, 3, 0, 1)));
+                /* za/zb mark zero lanes; AND of truths is NOR of zero masks. */
+                __m128i truth = op == 0 ? _mm_or_si128(za, zb)
+                                        : _mm_and_si128(za, zb);
+                mask |= (~_mm_movemask_pd(_mm_castsi128_pd(truth)) & 3) << (2*j);
+            }
+            __m128i spread = _mm_set1_epi8((char)mask);
+            __m128i bytes = _mm_and_si128(
+                _mm_cmpeq_epi8(_mm_and_si128(spread, select), select), one);
+            _mm_storel_epi64((__m128i *)(out + i), bytes);
+        }
         return i;
     #else
         return 0;
@@ -1512,6 +1962,26 @@ cdef extern from *:
                 vst1q_f64(target + i + 2*j, vsqrtq_f64(values[j]));
         }
         return i;
+    #elif NVARRAY_X64_SSE2
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            __m128d values[4];
+            __m128d nan = _mm_setzero_pd();
+            for (int j = 0; j < 4; j++) {
+                if (step == 1) {
+                    values[j] = _mm_loadu_pd(source + i + 2*j);
+                } else {
+                    values[j] = _mm_loadu_pd(source - i - 2*j - 1);
+                    values[j] = _mm_shuffle_pd(values[j], values[j], 1);
+                }
+                nan = _mm_or_pd(nan, _mm_cmpunord_pd(values[j], values[j]));
+            }
+            /* NaN payloads fall back to libc for identical propagation. */
+            if (_mm_movemask_pd(nan)) return i;
+            for (int j = 0; j < 4; j++)
+                _mm_storeu_pd(target + i + 2*j, _mm_sqrt_pd(values[j]));
+        }
+        return i;
     #else
         return 0;
     #endif
@@ -1527,6 +1997,9 @@ cdef extern from *:
             vst1q_f64(target + i + 6, vrndiq_f64(vld1q_f64(source + i + 6)));
         }
         return i;
+    #elif NVARRAY_X64_SSE2 && defined(_MSC_VER)
+        if (!nvarray_sse41_available()) return 0;
+        return nvarray_round_loop_sse41<_MM_FROUND_CUR_DIRECTION>(source, target, size, 1);
     #else
         return 0;
     #endif
@@ -1541,6 +2014,15 @@ cdef extern from *:
             vst1q_f64(out + i + 2, vdivq_f64(vld1q_f64(left + i + 2), vld1q_f64(right + i + 2)));
             vst1q_f64(out + i + 4, vdivq_f64(vld1q_f64(left + i + 4), vld1q_f64(right + i + 4)));
             vst1q_f64(out + i + 6, vdivq_f64(vld1q_f64(left + i + 6), vld1q_f64(right + i + 6)));
+        }
+        return i;
+    #elif NVARRAY_X64_SSE2
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            _mm_storeu_pd(out + i, _mm_div_pd(_mm_loadu_pd(left + i), _mm_loadu_pd(right + i)));
+            _mm_storeu_pd(out + i + 2, _mm_div_pd(_mm_loadu_pd(left + i + 2), _mm_loadu_pd(right + i + 2)));
+            _mm_storeu_pd(out + i + 4, _mm_div_pd(_mm_loadu_pd(left + i + 4), _mm_loadu_pd(right + i + 4)));
+            _mm_storeu_pd(out + i + 6, _mm_div_pd(_mm_loadu_pd(left + i + 6), _mm_loadu_pd(right + i + 6)));
         }
         return i;
     #else
@@ -1688,6 +2170,52 @@ cdef extern from *:
         }
         if (vgetq_lane_u64(nan, 0) | vgetq_lane_u64(nan, 1)) return 2;
         double x = vgetq_lane_f64(a, 0), y = vgetq_lane_f64(a, 1);
+        if ((op == 1 && y < x) || (op == 2 && y > x)) x = y;
+        for (; i < size; i++) {
+            uint64_t bits;
+            memcpy(&bits, data + i * step, sizeof(bits));
+            if ((bits & UINT64_C(0x7fffffffffffffff)) > UINT64_C(0x7ff0000000000000)) return 2;
+            y = data[i * step];
+            if ((op == 1 && y < x) || (op == 2 && y > x)) x = y;
+        }
+        if (x == 0.0) {
+            for (i = 0; i < size; i++) {
+                if (data[i * step] == 0.0) {
+                    x = data[i * step];
+                    break;
+                }
+            }
+        }
+        *result = x;
+        return 1;
+    #elif NVARRAY_X64_SSE2
+        if (size < 8) return 0;
+        __m128d nan = _mm_setzero_pd();
+        __m128d a = nvarray_extreme_strided_load_sse2(data, step, &nan);
+        __m128d b = nvarray_extreme_strided_load_sse2(data + 2 * step, step, &nan);
+        __m128d c = nvarray_extreme_strided_load_sse2(data + 4 * step, step, &nan);
+        __m128d d = nvarray_extreme_strided_load_sse2(data + 6 * step, step, &nan);
+        Py_ssize_t i = 8;
+        if (op == 1) {
+            for (; i <= size - 8; i += 8) {
+                a = _mm_min_pd(a, nvarray_extreme_strided_load_sse2(data + i * step, step, &nan));
+                b = _mm_min_pd(b, nvarray_extreme_strided_load_sse2(data + (i + 2) * step, step, &nan));
+                c = _mm_min_pd(c, nvarray_extreme_strided_load_sse2(data + (i + 4) * step, step, &nan));
+                d = _mm_min_pd(d, nvarray_extreme_strided_load_sse2(data + (i + 6) * step, step, &nan));
+            }
+            a = _mm_min_pd(_mm_min_pd(a, b), _mm_min_pd(c, d));
+        } else {
+            for (; i <= size - 8; i += 8) {
+                a = _mm_max_pd(a, nvarray_extreme_strided_load_sse2(data + i * step, step, &nan));
+                b = _mm_max_pd(b, nvarray_extreme_strided_load_sse2(data + (i + 2) * step, step, &nan));
+                c = _mm_max_pd(c, nvarray_extreme_strided_load_sse2(data + (i + 4) * step, step, &nan));
+                d = _mm_max_pd(d, nvarray_extreme_strided_load_sse2(data + (i + 6) * step, step, &nan));
+            }
+            a = _mm_max_pd(_mm_max_pd(a, b), _mm_max_pd(c, d));
+        }
+        if (_mm_movemask_pd(nan)) return 2;
+        double x = _mm_cvtsd_f64(a);
+        double y = _mm_cvtsd_f64(_mm_unpackhi_pd(a, a));
         if ((op == 1 && y < x) || (op == 2 && y > x)) x = y;
         for (; i < size; i++) {
             uint64_t bits;
@@ -1905,6 +2433,21 @@ cdef extern from *:
             }
         }
         return i;
+    #elif NVARRAY_X64_SSE2
+        /* Zero-valued bounds need fmax/fmin signed-zero tie handling. */
+        if (low == 0.0 || high == 0.0) return 0;
+        const __m128d lower = _mm_set1_pd(low);
+        const __m128d upper = _mm_set1_pd(high);
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            for (int j = 0; j < 8; j += 2) {
+                __m128d values = _mm_loadu_pd(source + i + j);
+                values = _mm_max_pd(values, lower);
+                values = _mm_min_pd(values, upper);
+                _mm_storeu_pd(target + i + j, values);
+            }
+        }
+        return i;
     #else
         return 0;
     #endif
@@ -1923,6 +2466,16 @@ cdef extern from *:
             }
         }
         return (vgetq_lane_u64(found, 0) | vgetq_lane_u64(found, 1)) ? -1 : i;
+    #elif NVARRAY_X64_SSE2
+        __m128d found = _mm_setzero_pd();
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            for (int j = 0; j < 8; j += 2) {
+                __m128d values = _mm_loadu_pd(data + i + j);
+                found = _mm_or_pd(found, _mm_cmpunord_pd(values, values));
+            }
+        }
+        return _mm_movemask_pd(found) ? -1 : i;
     #else
         return 0;
     #endif
@@ -1944,6 +2497,16 @@ cdef extern from *:
             }
         }
         return (vgetq_lane_u64(found, 0) | vgetq_lane_u64(found, 1)) ? -1 : i;
+    #elif NVARRAY_X64_SSE2
+        __m128d found = _mm_setzero_pd();
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            for (int j = 0; j < 8; j += 2) {
+                __m128d values = nvarray_load_pair_sse2(data + (i + j) * step, step);
+                found = _mm_or_pd(found, _mm_cmpunord_pd(values, values));
+            }
+        }
+        return _mm_movemask_pd(found) ? -1 : i;
     #else
         return 0;
     #endif
@@ -2393,6 +2956,160 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_X64_SSE2
+    /* Mirrors nvarray_extreme_vector_bits: left NaN wins with its payload,
+       otherwise a right NaN propagates through the ordered compare. */
+    template <int op>
+    static inline __m128d nvarray_extreme_select_sse2(__m128d a, __m128d b,
+                                                      __m128i *signals) {
+        __m128d nan = _mm_cmpunord_pd(a, a);
+        __m128i quiet = _mm_and_si128(_mm_castpd_si128(a),
+                                      _mm_set1_epi64x(INT64_C(0x0008000000000000)));
+        __m128i quiet_zero = _mm_cmpeq_epi32(quiet, _mm_setzero_si128());
+        quiet_zero = _mm_shuffle_epi32(quiet_zero, _MM_SHUFFLE(3, 3, 1, 1));
+        *signals = _mm_or_si128(*signals,
+                                _mm_and_si128(_mm_castpd_si128(nan), quiet_zero));
+        __m128d x = _mm_andnot_pd(nan, a);
+        __m128d y = _mm_andnot_pd(nan, b);
+        __m128d select = op == 0 ? _mm_cmpgt_pd(x, y) : _mm_cmplt_pd(x, y);
+        select = _mm_or_pd(select, nan);
+        return _mm_or_pd(_mm_and_pd(select, a), _mm_andnot_pd(select, b));
+    }
+
+    template <int op>
+    static Py_ssize_t nvarray_pair_extreme_loop_sse2(const double *left, const double *right,
+                                                     double *out, Py_ssize_t size,
+                                                     int *signaling) {
+        __m128i signals = _mm_setzero_si128();
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            __m128d a[4], b[4];
+            __m128d nan = _mm_setzero_pd();
+            for (int j = 0; j < 4; ++j) {
+                a[j] = _mm_loadu_pd(left + i + 2*j);
+                b[j] = _mm_loadu_pd(right + i + 2*j);
+                nan = _mm_or_pd(nan, _mm_cmpunord_pd(a[j], a[j]));
+            }
+            if (!_mm_movemask_pd(nan)) {
+                for (int j = 0; j < 4; ++j) {
+                    __m128d select = op == 0 ? _mm_cmpgt_pd(a[j], b[j])
+                                             : _mm_cmplt_pd(a[j], b[j]);
+                    _mm_storeu_pd(out + i + 2*j, _mm_or_pd(
+                        _mm_and_pd(select, a[j]), _mm_andnot_pd(select, b[j])));
+                }
+            } else {
+                for (int j = 0; j < 4; ++j)
+                    _mm_storeu_pd(out + i + 2*j,
+                                  nvarray_extreme_select_sse2<op>(a[j], b[j], &signals));
+            }
+        }
+        for (; i <= size - 2; i += 2)
+            _mm_storeu_pd(out + i, nvarray_extreme_select_sse2<op>(
+                _mm_loadu_pd(left + i), _mm_loadu_pd(right + i), &signals));
+        *signaling = _mm_movemask_epi8(signals) != 0;
+        return i;
+    }
+
+    template <int op>
+    static Py_ssize_t nvarray_scalar_extreme_loop_sse2(const double *left, const double *right,
+                                                       double *out, Py_ssize_t size,
+                                                       Py_ssize_t left_step, Py_ssize_t right_step,
+                                                       int *signaling) {
+        __m128i signals = _mm_setzero_si128();
+        Py_ssize_t i = 0;
+        if (left_step == 0) {
+            uint64_t bits;
+            memcpy(&bits, left, sizeof(bits));
+            if ((bits & UINT64_C(0x7fffffffffffffff)) > UINT64_C(0x7ff0000000000000)) {
+                __m128d value = _mm_set1_pd(*left);
+                for (; i <= size - 8; i += 8)
+                    for (int j = 0; j < 4; ++j)
+                        _mm_storeu_pd(out + i + 2*j, value);
+                *signaling = (bits & UINT64_C(0x0008000000000000)) == 0;
+                return i;
+            }
+        }
+        for (; i <= size - 8; i += 8) {
+            __m128d a[4], b[4];
+            __m128d nan = _mm_setzero_pd();
+            for (int j = 0; j < 4; ++j) {
+                a[j] = nvarray_load_pair_sse2(left + (i + 2*j) * left_step, left_step);
+                b[j] = nvarray_load_pair_sse2(right + (i + 2*j) * right_step, right_step);
+                if (left_step != 0)
+                    nan = _mm_or_pd(nan, _mm_cmpunord_pd(a[j], a[j]));
+            }
+            if (!_mm_movemask_pd(nan)) {
+                for (int j = 0; j < 4; ++j) {
+                    __m128d select = op == 0 ? _mm_cmpgt_pd(a[j], b[j])
+                                             : _mm_cmplt_pd(a[j], b[j]);
+                    _mm_storeu_pd(out + i + 2*j, _mm_or_pd(
+                        _mm_and_pd(select, a[j]), _mm_andnot_pd(select, b[j])));
+                }
+            } else {
+                for (int j = 0; j < 4; ++j)
+                    _mm_storeu_pd(out + i + 2*j,
+                                  nvarray_extreme_select_sse2<op>(a[j], b[j], &signals));
+            }
+        }
+        *signaling = _mm_movemask_epi8(signals) != 0;
+        return i;
+    }
+
+    /* Mirrors _binary_special_float for fmax/fmin: NaNs lose to the other
+       operand without raising, and both-zero lanes resolve by sign. All
+       compares run on NaN-cleared lanes, so no exception is raised. */
+    template <int op>
+    static inline __m128d nvarray_fextreme_vector_sse2(__m128d a, __m128d b) {
+        const __m128d zero = _mm_setzero_pd();
+        __m128d nan_a = _mm_cmpunord_pd(a, a);
+        __m128d nan_b = _mm_cmpunord_pd(b, b);
+        __m128d nan = _mm_or_pd(nan_a, nan_b);
+        __m128d x = _mm_andnot_pd(nan, a);
+        __m128d y = _mm_andnot_pd(nan, b);
+        __m128d select = op == 0 ? _mm_cmpgt_pd(x, y) : _mm_cmplt_pd(x, y);
+        __m128d base = _mm_or_pd(_mm_and_pd(select, x), _mm_andnot_pd(select, y));
+        __m128d zero_pair = _mm_and_pd(_mm_cmpeq_pd(x, zero), _mm_cmpeq_pd(y, zero));
+        __m128d patched = op == 0 ? _mm_and_pd(x, y) : _mm_or_pd(x, y);
+        base = _mm_or_pd(_mm_and_pd(zero_pair, patched),
+                         _mm_andnot_pd(zero_pair, base));
+        base = _mm_or_pd(_mm_and_pd(nan_b, a), _mm_andnot_pd(nan_b, base));
+        return _mm_or_pd(_mm_and_pd(nan_a, b), _mm_andnot_pd(nan_a, base));
+    }
+
+    template <int op>
+    static Py_ssize_t nvarray_fextreme_pair_sse2(const double *left, const double *right,
+                                                 double *out, Py_ssize_t size) {
+        const __m128d zero = _mm_setzero_pd();
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            __m128d a[4], b[4];
+            __m128d bad = zero;
+            for (int j = 0; j < 4; ++j) {
+                a[j] = _mm_loadu_pd(left + i + 2*j);
+                b[j] = _mm_loadu_pd(right + i + 2*j);
+                /* NaN in either lane, or a both-zero lane needing sign logic. */
+                bad = _mm_or_pd(bad, _mm_or_pd(
+                    _mm_cmpunord_pd(a[j], b[j]),
+                    _mm_cmpeq_pd(_mm_or_pd(a[j], b[j]), zero)));
+            }
+            if (!_mm_movemask_pd(bad)) {
+                for (int j = 0; j < 4; ++j)
+                    _mm_storeu_pd(out + i + 2*j,
+                                  op == 0 ? _mm_max_pd(a[j], b[j])
+                                          : _mm_min_pd(a[j], b[j]));
+            } else {
+                for (int j = 0; j < 4; ++j)
+                    _mm_storeu_pd(out + i + 2*j,
+                                  nvarray_fextreme_vector_sse2<op>(a[j], b[j]));
+            }
+        }
+        for (; i <= size - 2; i += 2)
+            _mm_storeu_pd(out + i, nvarray_fextreme_vector_sse2<op>(
+                _mm_loadu_pd(left + i), _mm_loadu_pd(right + i)));
+        return i;
+    }
+    #endif
+
     static Py_ssize_t nvarray_fextreme_pair_neon(const double *left, const double *right,
                                                  double *out, Py_ssize_t size, int op) {
     #if defined(__aarch64__) && defined(__ARM_NEON) && NVARRAY_IEEE_BINARY64 && \
@@ -2469,6 +3186,11 @@ cdef extern from *:
             }
         }
         return i;
+    #elif NVARRAY_X64_SSE2
+        /* Flush-to-zero or denormals-are-zero alters both-zero sign handling. */
+        if (_mm_getcsr() & 0x8040) return -1;
+        return op == 0 ? nvarray_fextreme_pair_sse2<0>(left, right, out, size)
+                       : nvarray_fextreme_pair_sse2<1>(left, right, out, size);
     #else
         return -1;
     #endif
@@ -2480,6 +3202,9 @@ cdef extern from *:
     #if defined(__aarch64__) && defined(__ARM_NEON) && NVARRAY_IEEE_BINARY64
         return op == 0 ? nvarray_pair_extreme_loop<0>(left, right, out, size, signaling)
                        : nvarray_pair_extreme_loop<1>(left, right, out, size, signaling);
+    #elif NVARRAY_X64_SSE2
+        return op == 0 ? nvarray_pair_extreme_loop_sse2<0>(left, right, out, size, signaling)
+                       : nvarray_pair_extreme_loop_sse2<1>(left, right, out, size, signaling);
     #else
         *signaling = 0;
         return 0;
@@ -2494,6 +3219,11 @@ cdef extern from *:
         return op == 0 ? nvarray_scalar_extreme_loop<0>(
             left, right, out, size, left_step, right_step, signaling)
                        : nvarray_scalar_extreme_loop<1>(
+            left, right, out, size, left_step, right_step, signaling);
+    #elif NVARRAY_X64_SSE2
+        return op == 0 ? nvarray_scalar_extreme_loop_sse2<0>(
+            left, right, out, size, left_step, right_step, signaling)
+                       : nvarray_scalar_extreme_loop_sse2<1>(
             left, right, out, size, left_step, right_step, signaling);
     #else
         *signaling = 0;
@@ -2522,6 +3252,31 @@ cdef extern from *:
             vst1q_f64(target + i, vreinterpretq_f64_u64(vbslq_u64(nan, bits, value)));
         }
         *signaling = (vgetq_lane_u64(invalid, 0) | vgetq_lane_u64(invalid, 1)) != 0;
+        return i;
+    #elif NVARRAY_X64_SSE2
+        const __m128d magnitude = _mm_castsi128_pd(_mm_set1_epi64x(INT64_C(0x7fffffffffffffff)));
+        const __m128d sign = _mm_castsi128_pd(_mm_set1_epi64x((int64_t)UINT64_C(0x8000000000000000)));
+        const __m128d one = _mm_castsi128_pd(_mm_set1_epi64x(INT64_C(0x3ff0000000000000)));
+        const __m128i quiet = _mm_set1_epi64x(INT64_C(0x0008000000000000));
+        const __m128d zero = _mm_setzero_pd();
+        __m128i invalid = _mm_setzero_si128();
+        Py_ssize_t i = 0;
+        for (; i <= size - 2; i += 2) {
+            __m128d v = _mm_loadu_pd(source + i);
+            __m128d nan = _mm_cmpunord_pd(v, v);
+            __m128d abs_v = _mm_and_pd(v, magnitude);
+            /* NaN lanes compare unordered-true here but are overridden below. */
+            __m128d nonzero = _mm_cmpneq_pd(abs_v, zero);
+            __m128d value = _mm_and_pd(nonzero, _mm_or_pd(one, _mm_and_pd(v, sign)));
+            __m128i quiet_zero = _mm_cmpeq_epi32(
+                _mm_and_si128(_mm_castpd_si128(v), quiet), _mm_setzero_si128());
+            quiet_zero = _mm_shuffle_epi32(quiet_zero, _MM_SHUFFLE(3, 3, 1, 1));
+            invalid = _mm_or_si128(invalid,
+                                   _mm_and_si128(_mm_castpd_si128(nan), quiet_zero));
+            _mm_storeu_pd(target + i, _mm_or_pd(_mm_and_pd(nan, v),
+                                                _mm_andnot_pd(nan, value)));
+        }
+        *signaling = _mm_movemask_epi8(invalid) != 0;
         return i;
     #else
         return 0;
@@ -2587,6 +3342,9 @@ cdef extern from *:
                         Py_ssize_t size, double *out) noexcept
     int nvarray_extreme_neon(const double *source, Py_ssize_t size,
                             int op, double *result) noexcept
+    int nvarray_axis0_extreme(const double *source, double *target,
+                              Py_ssize_t rows, Py_ssize_t columns,
+                              Py_ssize_t row_step, int op) noexcept
     int nvarray_arg_extreme_neon(const double *source, Py_ssize_t size,
                                 int find_max, Py_ssize_t *index) noexcept
     int NVARRAY_HAVE_NEON_COPY_NAN
@@ -2602,6 +3360,9 @@ cdef extern from *:
     Py_ssize_t nvarray_logical_xor_neon(const double *left, const double *right,
                                        unsigned char *out, Py_ssize_t size,
                                        int *signaling) noexcept
+    Py_ssize_t nvarray_logical_float_pair(const double *left, const double *right,
+                                          unsigned char *out, Py_ssize_t size,
+                                          int op) noexcept
     Py_ssize_t nvarray_logical_not_neon(const double *source, unsigned char *out,
                                        Py_ssize_t size, int *signaling) noexcept
     Py_ssize_t nvarray_normalize_bool_neon(const unsigned char *source,

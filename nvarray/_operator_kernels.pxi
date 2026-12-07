@@ -252,19 +252,21 @@ ctypedef fused _comparison_type:
 
 cdef void _array_compare(_comparison_type *left, _comparison_type *right,
                          unsigned char *out, Py_ssize_t size, int op) noexcept:
-    cdef Py_ssize_t i
+    cdef Py_ssize_t i, start = 0
+    if _comparison_type is double:
+        start = nvarray_double_compare(left, right, out, size, op)
     if op == 8:
-        for i in range(size): out[i] = _numeric_value(left[i]) < _numeric_value(right[i])
+        for i in range(start, size): out[i] = _numeric_value(left[i]) < _numeric_value(right[i])
     elif op == 9:
-        for i in range(size): out[i] = _numeric_value(left[i]) <= _numeric_value(right[i])
+        for i in range(start, size): out[i] = _numeric_value(left[i]) <= _numeric_value(right[i])
     elif op == 10:
-        for i in range(size): out[i] = _numeric_value(left[i]) == _numeric_value(right[i])
+        for i in range(start, size): out[i] = _numeric_value(left[i]) == _numeric_value(right[i])
     elif op == 11:
-        for i in range(size): out[i] = _numeric_value(left[i]) != _numeric_value(right[i])
+        for i in range(start, size): out[i] = _numeric_value(left[i]) != _numeric_value(right[i])
     elif op == 12:
-        for i in range(size): out[i] = _numeric_value(left[i]) > _numeric_value(right[i])
+        for i in range(start, size): out[i] = _numeric_value(left[i]) > _numeric_value(right[i])
     else:
-        for i in range(size): out[i] = _numeric_value(left[i]) >= _numeric_value(right[i])
+        for i in range(start, size): out[i] = _numeric_value(left[i]) >= _numeric_value(right[i])
 
 
 ctypedef fused _bitwise_type:

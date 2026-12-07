@@ -224,6 +224,8 @@ cdef void _logical_float_binary(double *left, double *right, unsigned char *out,
     if op == 2 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
         i = nvarray_logical_xor_neon(left, right, out, size, &vector_signaling)
         signaling = vector_signaling
+    elif op < 2 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
+        i = nvarray_logical_float_pair(left, right, out, size, op)
     for i in range(i, size):
         memcpy(&a, left + i, sizeof(a))
         memcpy(&b, right + i, sizeof(b))

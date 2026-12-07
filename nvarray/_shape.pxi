@@ -120,17 +120,25 @@ ctypedef fused _grid_type:
 
 cdef void _fill_index_grid(_grid_type *target, Py_ssize_t length,
                            Py_ssize_t dim, Py_ssize_t stride) noexcept:
-    cdef Py_ssize_t block, coordinate, i, position = 0
+    cdef Py_ssize_t block, coordinate, i
+    cdef _grid_type value
     if not length:
         return
     for block in range(length // (dim * stride)):
         for coordinate in range(dim):
-            for i in range(stride):
-                if _grid_type is double or _grid_type is int64_t:
-                    target[position] = coordinate
-                else:
-                    target[position] = coordinate != 0
-                position += 1
+            if _grid_type is double or _grid_type is int64_t:
+                value = <_grid_type>coordinate
+            else:
+                value = coordinate != 0
+            i = 0
+            while i + 2 <= stride:
+                target[0] = value
+                target[1] = value
+                target += 2
+                i += 2
+            if i < stride:
+                target[0] = value
+                target += 1
 
 
 def indices(dimensions, dtype=int, sparse=False):
@@ -378,9 +386,36 @@ def cumsum(value, axis=None):
     cdef Py_ssize_t i, j, k, n, slices, linear, coord, source, target
     cdef uint64_t integer_total
     cdef double float_total
+    cdef double *float_source
+    cdef double *float_target
+    cdef int64_t *int_source
+    cdef int64_t *int_target
+    cdef unsigned char *bool_source
     cdef int kind = FLOAT if a._storage.kind == FLOAT else INT
     if axis is None:
         result = _new_array((size,), kind, False)
+        if size and _is_contiguous(a):
+            float_total = 0
+            integer_total = 0
+            if a._storage.kind == FLOAT:
+                float_source = <double *>a._storage.data + a._offset
+                float_target = <double *>result._storage.data
+                for i in range(size):
+                    float_total += float_source[i]
+                    float_target[i] = float_total
+            elif a._storage.kind == INT:
+                int_source = <int64_t *>a._storage.data + a._offset
+                int_target = <int64_t *>result._storage.data
+                for i in range(size):
+                    integer_total += <uint64_t>int_source[i]
+                    int_target[i] = <int64_t>integer_total
+            else:
+                bool_source = <unsigned char *>a._storage.data + a._offset
+                int_target = <int64_t *>result._storage.data
+                for i in range(size):
+                    integer_total += bool_source[i] != 0
+                    int_target[i] = <int64_t>integer_total
+            return result
         integer_total = 0
         float_total = 0
         for i in range(size):
@@ -650,22 +685,43 @@ def repeat(value, repeats, axis=None):
             float_target = <double *>result._storage.data
             for i in range(length):
                 float_value = float_source[offset + i * a._steps[0]]
-                for j in range(count):
-                    float_target[i * count + j] = float_value
+                j = 0
+                while j + 2 <= count:
+                    float_target[0] = float_value
+                    float_target[1] = float_value
+                    float_target += 2
+                    j += 2
+                if j < count:
+                    float_target[0] = float_value
+                    float_target += 1
         elif a._storage.kind == INT:
             int_source = <int64_t *>a._storage.data
             int_target = <int64_t *>result._storage.data
             for i in range(length):
                 int_value = int_source[offset + i * a._steps[0]]
-                for j in range(count):
-                    int_target[i * count + j] = int_value
+                j = 0
+                while j + 2 <= count:
+                    int_target[0] = int_value
+                    int_target[1] = int_value
+                    int_target += 2
+                    j += 2
+                if j < count:
+                    int_target[0] = int_value
+                    int_target += 1
         else:
             bool_source = <unsigned char *>a._storage.data
             bool_target = <unsigned char *>result._storage.data
             for i in range(length):
                 bool_value = bool_source[offset + i * a._steps[0]] != 0
-                for j in range(count):
-                    bool_target[i * count + j] = bool_value
+                j = 0
+                while j + 2 <= count:
+                    bool_target[0] = bool_value
+                    bool_target[1] = bool_value
+                    bool_target += 2
+                    j += 2
+                if j < count:
+                    bool_target[0] = bool_value
+                    bool_target += 1
         return result
     if axis is None:
         a = a.ravel()
@@ -709,8 +765,15 @@ def repeat(value, repeats, axis=None):
                 count = counts[i]
                 if count:
                     float_value = float_source[offset + i * a._steps[0]]
-                    for j in range(count):
-                        float_target[end + j] = float_value
+                    j = 0
+                    while j + 2 <= count:
+                        float_target[0] = float_value
+                        float_target[1] = float_value
+                        float_target += 2
+                        j += 2
+                    if j < count:
+                        float_target[0] = float_value
+                        float_target += 1
                 end += count
         elif a._storage.kind == INT:
             int_source = <int64_t *>a._storage.data
@@ -719,8 +782,15 @@ def repeat(value, repeats, axis=None):
                 count = counts[i]
                 if count:
                     int_value = int_source[offset + i * a._steps[0]]
-                    for j in range(count):
-                        int_target[end + j] = int_value
+                    j = 0
+                    while j + 2 <= count:
+                        int_target[0] = int_value
+                        int_target[1] = int_value
+                        int_target += 2
+                        j += 2
+                    if j < count:
+                        int_target[0] = int_value
+                        int_target += 1
                 end += count
         else:
             bool_source = <unsigned char *>a._storage.data
@@ -729,8 +799,15 @@ def repeat(value, repeats, axis=None):
                 count = counts[i]
                 if count:
                     bool_value = bool_source[offset + i * a._steps[0]] != 0
-                    for j in range(count):
-                        bool_target[end + j] = bool_value
+                    j = 0
+                    while j + 2 <= count:
+                        bool_target[0] = bool_value
+                        bool_target[1] = bool_value
+                        bool_target += 2
+                        j += 2
+                    if j < count:
+                        bool_target[0] = bool_value
+                        bool_target += 1
                 end += count
         return result
     for i in range(len(counts)):

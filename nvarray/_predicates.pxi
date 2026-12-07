@@ -1,25 +1,27 @@
 cdef void _float_predicate_bits(double *source, unsigned char *target,
                                 Py_ssize_t length, Py_ssize_t step, int op) noexcept:
-    cdef Py_ssize_t i
+    cdef Py_ssize_t i, start = 0
     cdef uint64_t bits, magnitude
+    if step == 1:
+        start = nvarray_float_predicate(source, target, length, op)
     if op == 3:
-        for i in range(length):
+        for i in range(start, length):
             memcpy(&bits, source + i * step, sizeof(bits))
             target[i] = bits >> 63
     elif op == 0:
-        for i in range(length):
+        for i in range(start, length):
             memcpy(&bits, source + i * step, sizeof(bits))
             target[i] = (bits & <uint64_t>0x7fffffffffffffff) > <uint64_t>0x7ff0000000000000
     elif op == 1:
-        for i in range(length):
+        for i in range(start, length):
             memcpy(&bits, source + i * step, sizeof(bits))
             target[i] = (bits & <uint64_t>0x7fffffffffffffff) == <uint64_t>0x7ff0000000000000
     elif op == 2:
-        for i in range(length):
+        for i in range(start, length):
             memcpy(&bits, source + i * step, sizeof(bits))
             target[i] = (bits & <uint64_t>0x7fffffffffffffff) < <uint64_t>0x7ff0000000000000
     else:
-        for i in range(length):
+        for i in range(start, length):
             memcpy(&bits, source + i * step, sizeof(bits))
             magnitude = bits & <uint64_t>0x7fffffffffffffff
             target[i] = (magnitude == <uint64_t>0x7ff0000000000000

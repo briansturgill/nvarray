@@ -3,6 +3,7 @@
 import json
 import math
 import os
+import platform
 import statistics
 import subprocess
 import sys
@@ -16,7 +17,9 @@ import should_benchmark
 
 
 ROOT = Path(__file__).resolve().parent
-REPORT = ROOT / "CURRENT_BENCHMARK.md"
+REPORT = ROOT / (
+    f"CURRENT_BENCHMARK_{platform.machine().lower()}_{platform.system().lower()}.md"
+)
 OPTION_CASES = (
     *(f"{name}_{option}" for name in ("sin", "sqrt")
       for option in ("out", "where", "out_where")),
@@ -353,7 +356,7 @@ def chart(data):
     q_faster_numpy = sum(row[0] is not None and row[0] < 1 for row in rows)
     numpy_count = len(speeds)
     lines = [
-        "# nvarray full benchmark",
+        f"# nvarray full benchmark ({platform.machine().lower()}, {platform.system().lower()})",
         "",
         f'**{datetime.now().astimezone():%Y-%m-%d %H:%M %Z}** · '
         f'**{len(data["benchmarks"])} benchmark measurements** · **{numpy_count} NumPy comparisons**',

@@ -424,6 +424,13 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
                 <int64_t *>result._storage.data, size, n, a._steps[0], a._steps[1],
                 a._storage.kind == BOOL)):
         return result
+    if (op in (1, 2) and kind == FLOAT and ndim == 2 and ax == 0 and n
+            and size >= 2 and a._steps[1] == 1
+            and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+            and nvarray_axis0_extreme(<double *>a._storage.data + a._offset,
+                                      <double *>result._storage.data, n, size,
+                                      a._steps[0], op) == 1):
+        return result
     if (op in (1, 2) and n and _is_contiguous(a)
             and (ax < 0 or ndim == 1)):
         if kind == FLOAT:

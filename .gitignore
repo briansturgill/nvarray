@@ -10,6 +10,8 @@
 /*.egg-info/
 /*.so
 /nvarray/*.so
+/*.pyd
+/nvarray/*.pyd
 /*.c
 __pycache__/
 .pytest_cache/

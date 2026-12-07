@@ -1,6 +1,6 @@
 # Handoff 'phrase'
 
-Read DEVELOPMENT_ISSUES.md and CURRENT_BENCHMARK.md before optimizing. Establish an Intel baseline; ARM timings may not apply.
+Read DEVELOPMENT_ISSUES.md and the machine's `CURRENT_BENCHMARK_<arch>_<platform>.md` before optimizing. Establish an Intel baseline; ARM timings may not apply.
 
 # Development issues and notes
 
@@ -9,7 +9,7 @@ reads it from there for distribution metadata.
 
 ## Intel handoff
 
-The existing timings and `CURRENT_BENCHMARK.md` are from an AArch64 machine,
+The original timings were taken on an AArch64 machine,
 not an Intel baseline. On Intel, build locally and measure before choosing
 optimization targets. NEON-specific techniques need portable fallbacks or
 separately justified x86 implementations; do not assume an ARM improvement
@@ -20,9 +20,121 @@ focused measurements on the same machine and preserve behavior for exceptional
 values, floating-point flags, rounding modes, strides, masks, and overlapping
 outputs. Record useful successes and unsuccessful experiments here.
 
-The full benchmark overwrites `CURRENT_BENCHMARK.md`; the original AArch64
-report is available in Git history. Use the Intel report as a separate
-machine-specific baseline rather than comparing absolute times across machines.
+The full benchmark writes a machine-specific
+`CURRENT_BENCHMARK_<arch>_<platform>.md` (for example
+`CURRENT_BENCHMARK_amd64_windows.md` or `CURRENT_BENCHMARK_aarch64_linux.md`),
+overwriting only that machine class's previous chart; the original AArch64
+report was restored from Git history as `CURRENT_BENCHMARK_aarch64_linux.md`.
+Treat each report as a separate machine-specific baseline rather than
+comparing absolute times across machines.
+
+### Intel baseline (Windows x86-64, MSVC, Python 3.15.1, NumPy 2.5.5)
+
+A fresh `.venv` build passes all 6297 correctness tests. The full benchmark
+baseline shows nvarray faster on 1474/1705 comparisons (median 2.15× faster),
+versus 1694/1705 on AArch64. The largest losses are paths whose native fast
+paths are compile-time disabled on this toolchain, not Intel-specific slowness:
+
+- `NVARRAY_IEEE_BINARY64` evaluates to 0 under MSVC because MSVC does not
+  define `__STDC_IEC_559__`, `__FLOAT_WORD_ORDER__`, or `__BYTE_ORDER__`.
+  Every ordinary-value fast path gated on it falls back to the slow generic
+  path (e.g., 512-element vector norm `ord=-1` is 1.63 ms vs NumPy's 5.0 us,
+  325× slower; `ord=±2`, `ord=3` are ~111× slower).
+- Many kernels are additionally gated on `__GNUC__ || __clang__` or on
+  `__aarch64__ && __ARM_NEON`, so MSVC x86-64 gets neither the vector
+  kernels nor the guarded native loops. Notable fallbacks: matrix norms
+  (22-24× slower), `signbit`/`isinf`/`isfinite`/`isnan` (15-23×),
+  `maximum`/`minimum` (~11×), float `divide` (~10.5×), reversed-row 2D
+  addition (4-8×), `amin`/`amax` reductions (~3×), `fmin`/`fmax` (~3.4×),
+  `floor`/`ceil`/`trunc`/`rint` (~3-4×).
+
+First optimization lever on MSVC: extend the `NVARRAY_IEEE_BINARY64` detection
+(for example, `_MSC_VER` with `_M_X64` implies IEEE binary64 little-endian) and
+provide portable or SSE2/MSVC-intrinsic equivalents for the GCC/Clang-only and
+NEON-only guards, re-measuring each change on this machine. The build uses
+setuptools' default MSVC flags (no `-march=native` equivalent); distributed
+wheels would see the same flags.
+
+Extending `NVARRAY_IEEE_BINARY64` to MSVC x64/ARM64 (`_MSC_VER` with `_M_X64`
+or `_M_ARM64`, keeping the `float.h` checks) re-enabled every portable
+bit-pattern fast path at once; the NEON helpers' compiled fallbacks already
+return "not handled" safely. All 6297 tests pass. Focused medians: 512-element
+vector norm `ord=-1` fell from 1.63 ms to 2.1 us (NumPy 5.0 us), `ord=-2`/`3`
+from 1.63 ms to ~12.5 us (NumPy ~15.7 us), 2×8×8 matrix norm `ord=2` from
+640 us to parity, `signbit` from 16.8 us to 0.66 us, float `divide` from
+11.9 us to parity. Still slow afterward: `maximum`/`minimum` (~4.3× slower,
+NEON-only kernels) and `isnan` (~1.4×).
+Note `linalg.norm` takes `ord` keyword-only: `norm(value, axis=None,
+keepdims=False, *, ord=None)`; positional NumPy-style calls measure the
+wrong path.
+
+SSE2 ports of the NEON kernels (guarded by `NVARRAY_X64_SSE2`, defined for
+x86-64 with IEEE binary64; `emmintrin.h` intrinsics are baseline on every
+x86-64 toolchain) preserved scalar-path semantics exactly: NaN screening uses
+quiet `_mm_cmpunord_pd`, selects are compare/and/or (not `maxpd`, whose
+second-operand NaN and signed-zero behavior differs), signaling-NaN detection
+masks the quiet bit with integer compares, and both-zero lanes resolve by
+sign masks mirroring `_binary_special_float`. The fmax/fmin kernel bails via
+MXCSR when flush-to-zero or denormals-are-zero would alter both-zero
+handling. Focused 1,024-element medians: `maximum`/`minimum` fell from
+3.7/3.8 us to 0.73 us (NumPy 0.88), `fmax`/`fmin` from 3.9/4.6 to 1.63
+(NumPy 0.83, still behind), `amax`/`amin` from 4.8 to 0.42 (NumPy 1.76),
+`argmin`/`argmax` from 5.9/3.9 to 0.46/0.43, `ptp` from 10.4 to 0.83.
+A row-streaming `nvarray_axis0_extreme` kernel for contiguous columns
+(accumulating column-wise min/max across rows, NaN chunks returning 2 for
+the caller's general path, first-occurrence zero-sign fixup pass) took
+48-by-64 axis-0 amax/amin from 4.3 us to 1.8 us versus NumPy's 4.3 us;
+per-column strided reduction had only reached parity.
+Rounding uses SSE4.1 `_mm_round_pd` behind a cached `__cpuid` runtime check
+(MSVC-only; intrinsics need no /arch flag). Chunks containing NaN stop the
+vector loop so the scalar tail preserves libm exception flags; `NO_EXC`
+keeps `nearbyint`-style no-inexact semantics. `trunc`/`floor`/`ceil`/`rint`
+fell from 2.4/2.5/2.0/2.2 us to 0.52-0.61 us (NumPy ~0.8). `_mm_sqrt_pd` and
+`_mm_div_pd` ports (flag-identical to scalar) brought 1,024-element `sqrt`
+to 0.97 us versus NumPy's 1.36.
+A stale in-place `_core*.pyd` can silently mask rebuilds when a process
+still holds the old file: `build_ext --inplace` may fail to copy while
+reporting success. Verify the `.pyd` timestamp after rebuilding before
+timing.
+
+MSVC /O2 converts an inner fill loop (`for j in range(count): out[i * count
++ j] = v`) into an idiom with roughly 18 ns fixed startup per outer
+iteration (`rep stos`-class), making 1,024-element `repeat` about 19 times
+slower than the same C code under GCC. Writing through a running output
+pointer with a pairwise-unrolled inner loop (`out[0] = v; out[1] = v;
+out += 2` plus a single-element tail) defeats the idiom and runs at normal
+speed for every count. A standalone `cl /O2` micro-benchmark reproduces
+both behaviors; check for this pattern wherever a variable-count inner
+loop fills values. The same fix applied to `_fill_index_grid`; 1,024-element
+`repeat` fell from 18.4 to 1.35 us (NumPy 7.6) and 32×32 `indices` from 8.6
+to 1.64 us (NumPy 4.4). A contiguous typed-pointer `cumsum` fast path
+replaced per-element `_linear_offset`/`_read_double` calls: 13.9 to 1.3 us
+(NumPy 4.5).
+
+MSVC also fails to hoist a runtime `op` switch out of SSE2 compare loops:
+`greater` ran 1.6× slower than `less` from the same kernel. Dispatching to
+a `template <int op>` loop specialization restores uniform speed; prefer
+compile-time op templates for any multi-op SSE2 kernel under MSVC.
+
+Boolean-output kernels (float predicates, double comparisons, logical
+and/or/xor) pack eight results at a time: accumulate four `_mm_movemask_pd`
+bit pairs into one byte, broadcast it with `_mm_set1_epi8`, and expand to
+0/1 bytes via `_mm_cmpeq_epi8` against per-byte bit selectors and a single
+8-byte store. Truth tests use integer magnitude compares (DAZ-immune) and
+NaN checks use quiet `_mm_cmpunord_pd`; comparison kernels keep CMPPD's
+signaling predicates, which match the scalar operators' comisd behavior.
+After the fextreme screened fast chunk (`_mm_cmpunord_pd(a, b)` plus a
+both-zero screen via `cmpeq(or_pd(a, b), 0)`), focused 1,024-element
+medians versus NumPy: fmax/fmin 0.75 us vs 0.94; clip 0.78 vs 3.16 (SSE2
+max/min with nonzero bounds, zero bounds falling back for signed-zero
+ties); isnan/signbit/isfinite 0.66-0.71× of NumPy's time; sign 1.63 vs
+2.70; logical and/or/xor 0.57-0.86× of NumPy; comparisons roughly parity
+(fixed dispatch overhead dominates).
+
+Remaining Intel losses after this round (worst 1.8×): masked-broadcast
+mixed-dtype arithmetic (`_masked_*_arithmetic` volatile scalar loops),
+bool reversed-row 2D ops, sort/argsort/searchsorted, and transcendentals,
+which would need a vector math library on Windows (no libmvec analog).
 
 ## Performance experiments
 
@@ -559,8 +671,10 @@ This benchmarks the public functions and array methods on small and
 The chart uses shorter per-case calibration than pytest-benchmark's default;
 individual timings can vary between runs.
 The `logical_or` case uses distinct arrays with mixed truth values.
-It writes `CURRENT_BENCHMARK.md` in the project root, replacing the previous
-chart. Rows are ranked by nvarray versus NumPy. The header's median and
+It writes `CURRENT_BENCHMARK_<arch>_<platform>.md` in the project root, named
+from lowercase `platform.machine()` and `platform.system()` and replacing that
+machine class's previous chart. Rows are ranked by nvarray versus NumPy. The
+header's median and
 arithmetic mean summarize the NumPy-time / nvarray-time ratios across rows
 with NumPy comparisons.
 

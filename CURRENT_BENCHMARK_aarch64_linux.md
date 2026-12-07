@@ -1,4 +1,4 @@
-# nvarray full benchmark
+# nvarray full benchmark (aarch64, linux)
 
 **2026-12-07 00:20 MST** · **3410 benchmark measurements** · **1705 NumPy comparisons**
 
