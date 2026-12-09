@@ -813,10 +813,16 @@ The files are written to `dist/`. The source distribution includes the Cython
 sources and can be built on a compatible Python with a C++ compiler. A local
 Linux wheel is not automatically
 a portable manylinux wheel. `make wheels` uses cibuildwheel to produce and
-test distributable wheels; Linux requires Docker or Podman. The GitHub Actions
-wheel workflow builds and tests wheels for the configured platforms and makes
-them and the source distribution available as workflow artifacts. It does not
-publish to PyPI.
+test distributable wheels in `dist/`. Linux requires Docker or Podman. The
+GitHub Actions workflow runs when you push a version tag such as `v0.5.0`
+or start it manually. It builds into `dist/` on each runner and uploads the
+wheels and source archive as separate artifacts. With the GitHub CLI installed
+and signed in, run `make download` to collect the packages from the latest
+successful wheel build into your local `dist/` directory. Use
+`make download RUN_ID=123456789` to choose a specific run. The download leaves
+unrelated files in `dist/` in place, so check that you select only the files
+for the release you intend to upload. Use `make check-package` to check package
+metadata and install a compatible wheel in a test environment for manual checks.
 
 Before publishing, choose a project license, set up a PyPI account, and
 confirm ownership of the package name. To try an upload without publishing
