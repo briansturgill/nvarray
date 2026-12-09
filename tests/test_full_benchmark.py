@@ -1,4 +1,5 @@
 import operator
+from importlib import import_module
 
 import numpy as np
 import pytest
@@ -6,6 +7,25 @@ import pytest
 import nvarray as qa
 from benchmarks.full_benchmark import SUPPLEMENTAL_CASES, _supplemental_case
 from lin_math import Geom, Mat3, Vec3
+
+
+@pytest.mark.parametrize("platform, expected_misses", [("windows", 4), ("linux", 0)])
+def test_target_report_uses_transcendental_threshold_for_measured_platform(tmp_path, platform, expected_misses):
+    target_reports = import_module("AI Files.tools.benchmark_targets")
+    operations = [
+        ("Output reuse: cos", "512 × 3, float64"),
+        ("2D log1p finite-domain", "48 × 64, float64, contiguous"),
+        ("sin out", "512 elements"),
+        ("2D power with broadcast output", "8 × 3, float64/int64, contiguous"),
+        ("2D power with broadcast output", "8 × 3, int64/int64, contiguous"),
+        ("logical not", "512 elements"),
+    ]
+    rows = [f"| {name} | {inputs} | 122 | 100 | 1.22× faster |" for name, inputs in operations]
+    source = tmp_path / "benchmark.md"
+    source.write_text(f"# nvarray full benchmark (amd64, {platform})\n" + "\n".join(rows), encoding="utf-8")
+    for report in (target_reports.report(source), target_reports.report(source, repeats=(source, source))):
+        assert f"{len(rows) - expected_misses}/{len(rows)} comparisons meet their target" in report
+        assert report.count("| ≥1.25× faster |") == expected_misses
 
 
 _UNARY = (

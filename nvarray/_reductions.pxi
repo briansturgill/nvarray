@@ -646,15 +646,27 @@ cdef void _sum_mean_3d(nvarray a, nvarray result,
 
 
 
+cdef enum:
+    _ROW_MIN = 9
+    _ROW_MAX = 10
+    _ROW_ALL = 11
+    _ROW_ANY = 12
+    _ROW_PROD = 13
+
+
 cdef object _short_row_reduce(object value, object axis, bint keepdims,
                                object dtype, object out, int op, double correction=0):
     # Ops: sum, mean, argmin, argmax, nanmin, nanmax, nansum, var, std.
     cdef nvarray a, result, output = None
     cdef tuple shape
     cdef Py_ssize_t i, j, n, rows, best, start = 0
+    cdef int kind, result_kind
     cdef double *source
     cdef double *target
     cdef int64_t *indices
+    cdef int64_t *integer_source
+    cdef unsigned char *truth
+    cdef uint64_t product
     cdef double x, total, center, denominator
     cdef double squares[16]
     cdef volatile double difference
@@ -662,15 +674,17 @@ cdef object _short_row_reduce(object value, object axis, bint keepdims,
     if type(value) is not nvarray or type(axis) is not int:
         return _ARG_MISSING
     a = value
+    kind = a._storage.kind
     if (a._ndim < 2 or axis not in (-1, a._ndim - 1)
-            or a._storage.kind != FLOAT or not _is_contiguous(a)):
+            or (kind != FLOAT and not (op == _ROW_PROD and kind == INT))
+            or not _is_contiguous(a)):
         return _ARG_MISSING
     if dtype is not None and _dtype_code(dtype) != FLOAT:
         return _ARG_MISSING
     n = a._dims[a._ndim - 1]
-    if n == 0 or n > 16 or (op >= 7 and correction >= n):
+    if n == 0 or n > 16 or (op in (7, 8) and correction >= n):
         return _ARG_MISSING
-    if op >= 7:
+    if op in (7, 8):
         if not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t) or (c_isnan(correction) or c_isinf(correction)):
             return _ARG_MISSING
         source = <double *>a._storage.data + a._offset
@@ -679,21 +693,56 @@ cdef object _short_row_reduce(object value, object axis, bint keepdims,
                 return _ARG_MISSING
     shape = a._shape[:a._ndim - 1] + ((1,) if keepdims else ())
     rows = _shape_size(shape)
+    result_kind = BOOL if op in (_ROW_ALL, _ROW_ANY) else INT if op in (2, 3) else kind
     if out is not None:
-        out = _normalize_out(out)
+        if op < _ROW_MIN:
+            out = _normalize_out(out)
         if type(out) is not nvarray:
             return _ARG_MISSING
         output = out
-        if (output._shape != shape or output._storage.kind != (INT if op in (2, 3) else FLOAT)
+        if (output._shape != shape or output._storage.kind != result_kind
+                or (op >= _ROW_MIN and output._storage.readonly)
                 or not _is_contiguous(output)
                 or _strided_storage_overlaps_output(a, output, rows)):
             return _ARG_MISSING
         output._require_writable()
         result = output
     else:
-        result = _new_array(shape, INT if op in (2, 3) else FLOAT, False)
+        result = _new_array(shape, result_kind, False)
+    if not rows:
+        return result
+    if kind == INT:
+        integer_source = <int64_t *>a._storage.data + a._offset
+        indices = <int64_t *>result._storage.data + result._offset
+        for i in range(rows):
+            product = 1
+            for j in range(n):
+                product *= <uint64_t>integer_source[i * n + j]
+            indices[i] = <int64_t>product
+        return result
     source = <double *>a._storage.data + a._offset
+    if op in (_ROW_ALL, _ROW_ANY):
+        truth = <unsigned char *>result._storage.data + result._offset
+        for i in range(rows):
+            found = op == _ROW_ALL
+            for j in range(n):
+                if (source[i * n + j] != 0) != found:
+                    found = not found
+                    break
+            truth[i] = found
+        return result
     target = <double *>result._storage.data + result._offset
+    if op in (_ROW_MIN, _ROW_MAX):
+        for i in range(rows):
+            target[i] = _small_float_extreme(source + i * n, n, 1, 1 if op == _ROW_MIN else 2)
+        return result
+    if op == _ROW_PROD:
+        for i in range(rows):
+            total = 1.0
+            for j in range(n):
+                total *= source[i * n + j]
+            target[i] = total
+        return result
     indices = <int64_t *>result._storage.data + result._offset
     denominator = n - correction
     if n == 3 and op in (2, 3):
@@ -881,6 +930,9 @@ def amin(value, axis=None, keepdims=False, out=None):
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
     """
+    direct_rows = _short_row_reduce(value, axis, keepdims, None, out, _ROW_MIN)
+    if direct_rows is not _ARG_MISSING:
+        return direct_rows
     if out is not None:
         return _store_result(amin(value, axis=axis, keepdims=keepdims), out, "unsafe", False)
 
@@ -895,6 +947,9 @@ def amax(value, axis=None, keepdims=False, out=None):
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
     """
+    direct_rows = _short_row_reduce(value, axis, keepdims, None, out, _ROW_MAX)
+    if direct_rows is not _ARG_MISSING:
+        return direct_rows
     if out is not None:
         return _store_result(amax(value, axis=axis, keepdims=keepdims), out, "unsafe", False)
 
@@ -909,6 +964,9 @@ def all(value, axis=None, keepdims=False, out=None):
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
     """
+    direct_rows = _short_row_reduce(value, axis, keepdims, None, out, _ROW_ALL)
+    if direct_rows is not _ARG_MISSING:
+        return direct_rows
     if out is not None:
         return _store_result(all(value, axis=axis, keepdims=keepdims), out, "unsafe", False)
 
@@ -923,6 +981,9 @@ def any(value, axis=None, keepdims=False, out=None):
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
     """
+    direct_rows = _short_row_reduce(value, axis, keepdims, None, out, _ROW_ANY)
+    if direct_rows is not _ARG_MISSING:
+        return direct_rows
     if out is not None:
         return _store_result(any(value, axis=axis, keepdims=keepdims), out, "unsafe", False)
 
@@ -938,12 +999,19 @@ def prod(value, axis=None, keepdims=False, out=None, *, dtype=None):
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
     """
+    if dtype is None:
+        direct_rows = _short_row_reduce(value, axis, keepdims, None, out, _ROW_PROD)
+        if direct_rows is not _ARG_MISSING:
+            return direct_rows
     if out is not None:
         return _store_result(prod(value, axis=axis, keepdims=keepdims, dtype=dtype), out, "unsafe", False)
 
     if dtype is None:
         return _reduce(value, axis, keepdims, 5)
     a = _as_array(value).astype(dtype)
+    direct_rows = _short_row_reduce(a, axis, keepdims, None, None, _ROW_PROD)
+    if direct_rows is not _ARG_MISSING:
+        return direct_rows
     result = _reduce(a, axis, keepdims, 5)
     return asarray(result, dtype=dtype)
 
@@ -1080,8 +1148,7 @@ def ptp(value, axis=None, keepdims=False, out=None):
             difference = high - low
             _finish_float_errors(&saved, 1, False, False)
             return difference
-    return subtract(_reduce(value, axis, keepdims, 2),
-                    _reduce(value, axis, keepdims, 1))
+    return subtract(amax(value, axis, keepdims), amin(value, axis, keepdims))
 
 
 def nansum(value, axis=None, keepdims=False, out=None, *, dtype=None):

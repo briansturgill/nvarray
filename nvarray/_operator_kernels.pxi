@@ -1197,6 +1197,16 @@ cdef void _broadcast_mixed_float_arrays(nvarray a, nvarray b, nvarray result,
     cdef double *out
     cdef unsigned char *comparison
     _broadcast_rows_init(&it, a, b, result, size)
+    if (NVARRAY_MSVC_X64 and op == 5 and output_supplied and it.ndim == 2
+            and it.a_steps[0] != 0 and it.b_steps[0] == 0
+            and a._storage.kind != BOOL and b._storage.kind != BOOL
+            and nvarray_cached_mixed_pow(
+                <char *>a._storage.data + it.ai * sizeof(double),
+                <char *>b._storage.data + it.bi * sizeof(double),
+                <double *>result._storage.data + result._offset, it.rows, it.inner,
+                it.a_steps[0], it.step_a, it.step_b,
+                result._steps[0], result._steps[1], a._storage.kind == FLOAT)):
+        return
     columns = (output_supplied and it.ndim == 2 and it.rows >= 32
                and nvarray_can_reorder_float_columns(
                    op <= 3 or 8 <= op <= 13, result._steps[0], result._steps[1], result._dims[1])

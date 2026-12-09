@@ -131,7 +131,10 @@ cdef void _contiguous_floor_divide_float(const double *left, const double *right
 
 @cython.cdivision(True)
 cdef inline int64_t _remainder_int(int64_t x, int64_t y) noexcept:
-    cdef int64_t result = x % y
+    cdef int64_t result
+    if NVARRAY_MSVC_X64 and x >= 0 and y > 0 and (<uint64_t>x | <uint64_t>y) <= <uint64_t>0xffffffff:
+        return <uint32_t>x % <uint32_t>y
+    result = x % y
     if result != 0 and ((x < 0) != (y < 0)):
         result += y
     return result

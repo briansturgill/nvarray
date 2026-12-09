@@ -53,6 +53,13 @@ cdef Py_ssize_t _count_nonzero_vector(_nonzero_type *data, Py_ssize_t n,
     return count
 
 
+cdef void _count_nonzero_rows(_nonzero_type *source, int64_t *target,
+                               Py_ssize_t rows, Py_ssize_t width) noexcept:
+    cdef Py_ssize_t row
+    for row in range(rows):
+        target[row] = _count_nonzero_vector(source + row * width, width, 1)
+
+
 cdef void _write_nonzero_indices(_nonzero_type *data, Py_ssize_t n,
                                  Py_ssize_t step, int64_t *target,
                                  Py_ssize_t count) noexcept:
@@ -144,8 +151,28 @@ def count_nonzero(value, axis=None, keepdims=False):
     """Count nonzero elements.
 
     Count nonzero elements over one axis or the entire array."""
-    cdef nvarray a
-    cdef Py_ssize_t n, step
+    cdef nvarray a, result
+    cdef Py_ssize_t n, step, rows
+    cdef int64_t *target
+    cdef tuple shape
+    if type(value) is nvarray and type(axis) is int and axis in (-1, 1):
+        a = value
+        if a._ndim == 2 and _is_contiguous(a):
+            rows, n = a._dims[0], a._dims[1]
+            if keepdims:
+                shape = (rows, 1)
+            else:
+                shape = (rows,)
+            result = _new_array(shape, INT, not n)
+            if rows and n:
+                target = <int64_t *>result._storage.data
+                if a._storage.kind == FLOAT:
+                    _count_nonzero_rows(<double *>a._storage.data + a._offset, target, rows, n)
+                elif a._storage.kind == INT:
+                    _count_nonzero_rows(<int64_t *>a._storage.data + a._offset, target, rows, n)
+                else:
+                    _count_nonzero_rows(<unsigned char *>a._storage.data + a._offset, target, rows, n)
+            return result
     if axis is None and not keepdims and type(value) is nvarray:
         a = value
         if a._ndim == 1:
@@ -478,6 +505,20 @@ def bincount(value, weights=None, minlength=0):
     return result
 
 
+cdef bint _ordered_float_without_nan(double *data, Py_ssize_t size) noexcept:
+    cdef Py_ssize_t i
+    cdef double previous = data[0], current
+    if _float_magnitude_bits(previous) > <uint64_t>0x7ff0000000000000:
+        return False
+    for i in range(1, size):
+        current = data[i]
+        if (_float_magnitude_bits(current) > <uint64_t>0x7ff0000000000000
+                or current < previous):
+            return False
+        previous = current
+    return True
+
+
 def searchsorted(value, values, side="left"):
     """Find insertion positions in sorted values.
 
@@ -504,6 +545,24 @@ def searchsorted(value, values, side="left"):
         queries = <double *>v._storage.data + v._offset
         target = <int64_t *>result._storage.data
         if length >= 64 and a._dims[0] >= 64:
+            if (NVARRAY_MSVC_X64 and nvarray_default_mxcsr()
+                    and _ordered_float_without_nan(source, a._dims[0])
+                    and ((source == queries and length == a._dims[0])
+                         or _ordered_float_without_nan(queries, length))):
+                j = 0
+                if right:
+                    for i in range(length):
+                        y = queries[i]
+                        while j < a._dims[0] and source[j] <= y:
+                            j += 1
+                        target[i] = j
+                else:
+                    for i in range(length):
+                        y = queries[i]
+                        while j < a._dims[0] and source[j] < y:
+                            j += 1
+                        target[i] = j
+                return result
             sorted_inputs = True
             previous = source[0]
             for i in range(1, a._dims[0]):

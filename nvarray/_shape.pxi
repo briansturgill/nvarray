@@ -770,17 +770,51 @@ def diagflat(value, k=0):
     return diag(_as_array(value).ravel(), k)
 
 
+cdef object _batched_float_trace(nvarray a, object out):
+    cdef nvarray result
+    cdef Py_ssize_t rows = a._dims[0], length = min(a._dims[1], a._dims[2])
+    cdef Py_ssize_t row, diagonal_step = a._steps[1] + a._steps[2]
+    cdef double *source
+    cdef double *target
+    if out is None:
+        result = _new_array((rows,), FLOAT, False)
+    else:
+        if type(out) is not nvarray:
+            return _ARG_MISSING
+        result = out
+        if (result._ndim != 1 or result._dims[0] != rows or result._storage.kind != FLOAT
+                or result._storage.readonly or not _is_contiguous(result)
+                or _strided_storage_overlaps_output(a, result, rows)):
+            return _ARG_MISSING
+    if rows:
+        target = <double *>result._storage.data + result._offset
+        if length == 0:
+            memset(target, 0, rows * sizeof(double))
+        else:
+            source = <double *>a._storage.data + a._offset
+            for row in range(rows):
+                target[row] = _strided_sum_float(source + row * a._steps[0], length, diagonal_step)
+    return result
+
+
 def trace(value, offset=0, axis1=0, axis2=1, *, dtype=None, out=None):
     """Sum a diagonal along the specified axes.
 
     `dtype` selects accumulation. `out` requires the exact result shape.
     """
+    cdef nvarray a
+    cdef Py_ssize_t length
+    if (type(value) is nvarray and dtype is None and type(offset) is int and offset == 0
+            and type(axis1) is int and type(axis2) is int and axis1 == 1 and axis2 == 2):
+        a = value
+        if a._ndim == 3 and a._storage.kind == FLOAT and _is_contiguous(a):
+            direct = _batched_float_trace(a, out)
+            if direct is not _ARG_MISSING:
+                return direct
     if out is not None:
         return _store_result(trace(value, offset, axis1, axis2, dtype=dtype), out, "unsafe", False)
     if dtype is not None:
         return sum(diagonal(value, offset, axis1, axis2), axis=-1, dtype=dtype)
-    cdef nvarray a
-    cdef Py_ssize_t length
     if (type(value) is nvarray and type(offset) is int and offset == 0
             and type(axis1) is int and axis1 == 0
             and type(axis2) is int and axis2 == 1):
