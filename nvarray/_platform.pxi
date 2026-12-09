@@ -71,8 +71,9 @@ cdef extern from *:
     #include <cmath>
     #include <cstdint>
     #include <vector>
+    template <int kind>
     static inline bool nvarray_sort_less(const void *source, Py_ssize_t stride,
-                                         int kind, Py_ssize_t i, Py_ssize_t j) {
+                                         Py_ssize_t i, Py_ssize_t j) {
         if (kind == 0) {
             double a = static_cast<const double *>(source)[i * stride];
             double b = static_cast<const double *>(source)[j * stride];
@@ -84,6 +85,12 @@ cdef extern from *:
         }
         const unsigned char *p = static_cast<const unsigned char *>(source);
         return (p[i * stride] != 0) < (p[j * stride] != 0);
+    }
+    static inline bool nvarray_sort_less(const void *source, Py_ssize_t stride,
+                                         int kind, Py_ssize_t i, Py_ssize_t j) {
+        if (kind == 0) return nvarray_sort_less<0>(source, stride, i, j);
+        if (kind == 1) return nvarray_sort_less<1>(source, stride, i, j);
+        return nvarray_sort_less<2>(source, stride, i, j);
     }
     static int nvarray_sort_direction(const void *source, Py_ssize_t stride,
                                       Py_ssize_t count, int kind) {
@@ -108,6 +115,24 @@ cdef extern from *:
                 out[j] = i;
             }
     }
+    template <int kind, bool descending>
+    static void nvarray_stable_sort_indices(const void *source, Py_ssize_t stride,
+                                            Py_ssize_t count, int64_t *out) {
+        for (Py_ssize_t i = 0; i < count; ++i) out[i] = i;
+        auto less = [=](int64_t i, int64_t j) {
+            if (descending) std::swap(i, j);
+            return nvarray_sort_less<kind>(source, stride,
+                                           static_cast<Py_ssize_t>(i),
+                                           static_cast<Py_ssize_t>(j));
+        };
+        std::stable_sort(out, out + count, less);
+    }
+    template <int kind>
+    static void nvarray_sort_indices_ordered(const void *source, Py_ssize_t stride,
+                                              Py_ssize_t count, int64_t *out, bool descending) {
+        if (descending) nvarray_stable_sort_indices<kind, true>(source, stride, count, out);
+        else nvarray_stable_sort_indices<kind, false>(source, stride, count, out);
+    }
     static void nvarray_sort_indices(const void *source, Py_ssize_t stride,
                                      Py_ssize_t count, int kind, int64_t *out, bool descending) {
         if (count <= 16) {
@@ -120,14 +145,9 @@ cdef extern from *:
                 out[i] = direction == 1 ? i : count - i - 1;
             return;
         }
-        auto less = [=](Py_ssize_t i, Py_ssize_t j) {
-            return descending ? nvarray_sort_less(source, stride, kind, j, i)
-                              : nvarray_sort_less(source, stride, kind, i, j);
-        };
-        std::vector<Py_ssize_t> indices(count);
-        for (Py_ssize_t i = 0; i < count; ++i) indices[i] = i;
-        std::stable_sort(indices.begin(), indices.end(), less);
-        for (Py_ssize_t i = 0; i < count; ++i) out[i] = indices[i];
+        if (kind == 0) nvarray_sort_indices_ordered<0>(source, stride, count, out, descending);
+        else if (kind == 1) nvarray_sort_indices_ordered<1>(source, stride, count, out, descending);
+        else nvarray_sort_indices_ordered<2>(source, stride, count, out, descending);
     }
     static void nvarray_sort_rows(const void *source, Py_ssize_t row_stride,
                                   Py_ssize_t col_stride, Py_ssize_t rows,
@@ -445,12 +465,50 @@ cdef extern from *:
         return 0;
     #endif
     }
+
+    #if NVARRAY_X64_SSE2
+    template <int op>
+    static Py_ssize_t nvarray_bool_binary_sse2(const unsigned char *left, const unsigned char *right,
+                                              unsigned char *out, Py_ssize_t size) {
+        const __m128i zero = _mm_setzero_si128();
+        const __m128i one = _mm_set1_epi8(1);
+        Py_ssize_t i = 0;
+        for (; i <= size - 16; i += 16) {
+            const __m128i a = _mm_loadu_si128(reinterpret_cast<const __m128i *>(left + i));
+            const __m128i b = _mm_loadu_si128(reinterpret_cast<const __m128i *>(right + i));
+            __m128i result;
+            if (op == 0) {
+                result = _mm_andnot_si128(_mm_cmpeq_epi8(_mm_or_si128(a, b), zero), one);
+            } else if (op == 2) {
+                result = _mm_andnot_si128(_mm_or_si128(_mm_cmpeq_epi8(a, zero), _mm_cmpeq_epi8(b, zero)), one);
+            } else {
+                result = _mm_andnot_si128(_mm_cmpeq_epi8(b, zero),
+                                          _mm_and_si128(_mm_cmpeq_epi8(a, zero), one));
+            }
+            _mm_storeu_si128(reinterpret_cast<__m128i *>(out + i), result);
+        }
+        return i;
+    }
+    #endif
+
+    static Py_ssize_t nvarray_bool_binary(const unsigned char *left, const unsigned char *right,
+                                         unsigned char *out, Py_ssize_t size, int op) {
+    #if NVARRAY_X64_SSE2
+        if (op == 0) return nvarray_bool_binary_sse2<0>(left, right, out, size);
+        if (op == 2) return nvarray_bool_binary_sse2<2>(left, right, out, size);
+        return nvarray_bool_binary_sse2<8>(left, right, out, size);
+    #else
+        return 0;
+    #endif
+    }
     """
     int NVARRAY_IEEE_BINARY64
     Py_ssize_t nvarray_float_predicate(const double *source, unsigned char *target,
                                        Py_ssize_t size, int op) noexcept
     Py_ssize_t nvarray_double_compare(const double *left, const double *right,
                                       unsigned char *out, Py_ssize_t size, int op) noexcept
+    Py_ssize_t nvarray_bool_binary(const unsigned char *left, const unsigned char *right,
+                                 unsigned char *out, Py_ssize_t size, int op) noexcept
 
 cdef extern from *:
     """
@@ -2102,6 +2160,18 @@ cdef extern from *:
     #endif
     }
 
+    static int nvarray_can_reorder_float_columns(int simple_operation, Py_ssize_t row_step,
+                                                  Py_ssize_t column_step, Py_ssize_t columns) {
+    #if NVARRAY_X64_SSE2
+        // Keep row order for libm calls, potentially overlapping output rows,
+        // and floating-point modes in which an exception can trap.
+        return simple_operation && column_step > 0 && row_step / column_step >= columns &&
+               (_mm_getcsr() & _MM_MASK_MASK) == _MM_MASK_MASK;
+    #else
+        return nvarray_can_defer_divide();
+    #endif
+    }
+
     static int nvarray_divide_deferred_neon(const double *left, const double *right,
                                             double *out, Py_ssize_t size) {
     #if defined(__aarch64__) && defined(__ARM_NEON) && NVARRAY_IEEE_BINARY64 && \
@@ -3391,6 +3461,8 @@ cdef extern from *:
     Py_ssize_t nvarray_divide_neon(const double *left, const double *right,
                                   double *out, Py_ssize_t size) noexcept
     int nvarray_can_defer_divide() noexcept
+    int nvarray_can_reorder_float_columns(bint simple_operation, Py_ssize_t row_step,
+                                           Py_ssize_t column_step, Py_ssize_t columns) noexcept
     int nvarray_divide_deferred_neon(const double *left, const double *right,
                                    double *out, Py_ssize_t size) noexcept
     Py_ssize_t nvarray_divide_with_zeros_neon(const double *left, const double *right,
@@ -3621,6 +3693,34 @@ cdef extern from *:
     #if defined(__aarch64__) && NVARRAY_IEEE_BINARY64
     #include <arm_neon.h>
     #endif
+    #if NVARRAY_X64_SSE2
+    template <bool find_max, bool prefer_bound>
+    static Py_ssize_t nvarray_special_scalar_sse2(const double *source, double scalar,
+                                                 double *target, Py_ssize_t count) noexcept {
+        const __m128i magnitude = _mm_set1_epi64x(INT64_C(0x7fffffffffffffff));
+        const __m128i infinity = _mm_set1_epi64x(INT64_C(0x7ff0000000000000));
+        const __m128d bound = _mm_set1_pd(scalar);
+        Py_ssize_t i = 0;
+        for (; count - i >= 8; i += 8) {
+            __m128d values[4];
+            __m128i nan_signs = _mm_setzero_si128();
+            for (int j = 0; j < 4; ++j) {
+                values[j] = _mm_loadu_pd(source + i + 2 * j);
+                const __m128i bits = _mm_and_si128(_mm_castpd_si128(values[j]), magnitude);
+                // Infinity minus the magnitude bits is negative exactly for NaNs.
+                nan_signs = _mm_or_si128(nan_signs, _mm_sub_epi64(infinity, bits));
+            }
+            if (_mm_movemask_pd(_mm_castsi128_pd(nan_signs))) break;
+            for (int j = 0; j < 4; ++j) {
+                const __m128d a = prefer_bound ? values[j] : bound;
+                const __m128d b = prefer_bound ? bound : values[j];
+                _mm_storeu_pd(target + i + 2 * j, find_max ? _mm_max_pd(a, b) : _mm_min_pd(a, b));
+            }
+        }
+        return i;
+    }
+    #endif
+
     static Py_ssize_t nvarray_special_scalar_neon(const double *source, double scalar,
                                                    double *target, Py_ssize_t count, int op) noexcept {
     #if defined(__aarch64__) && NVARRAY_IEEE_BINARY64
@@ -3654,6 +3754,23 @@ cdef extern from *:
             }
         }
         return i;
+    #elif NVARRAY_X64_SSE2
+        uint64_t bits;
+        memcpy(&bits, &scalar, sizeof(bits));
+        if ((bits & UINT64_C(0x7fffffffffffffff)) >= UINT64_C(0x7ff0000000000000))
+            return 0;
+        if ((_mm_getcsr() & (_MM_MASK_MASK | UINT32_C(0x8040))) != _MM_MASK_MASK)
+            return 0;
+        // SSE2 selects its second operand on ties. Favor a zero bound only
+        // when it has the sign that wins a mixed-sign zero tie.
+        if (op == 0) {
+            return bits == 0
+                ? nvarray_special_scalar_sse2<true, true>(source, scalar, target, count)
+                : nvarray_special_scalar_sse2<true, false>(source, scalar, target, count);
+        }
+        return bits == UINT64_C(0x8000000000000000)
+            ? nvarray_special_scalar_sse2<false, true>(source, scalar, target, count)
+            : nvarray_special_scalar_sse2<false, false>(source, scalar, target, count);
     #else
         return 0;
     #endif

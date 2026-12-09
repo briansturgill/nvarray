@@ -161,6 +161,66 @@ mixed-dtype arithmetic (`_masked_*_arithmetic` volatile scalar loops),
 bool reversed-row 2D ops, sort/argsort/searchsorted, and transcendentals,
 which would need a vector math library on Windows (no libmvec analog).
 
+### Intel follow-up (2026-12-09)
+
+The new full baseline contains 2,009 comparisons, with 1,747 meeting
+target and a 2.45× median speedup. Mixed float/int broadcast output was
+still using one kernel call per row on x64 because it shared the ARM-only
+deferred-division guard. Column traversal needs a separate guard. For x64
+simple arithmetic and comparisons, require masked MXCSR exceptions and
+disjoint output rows. Keep row traversal for libm operations on x64 and
+leave the existing deferred-division guard in place.
+
+Reversing rows leaves each Boolean row contiguous. SSE2 can test byte
+lanes for nonzero and store normalized 0/1 results, including when a
+buffer supplies true bytes other than 1. Stable index sorting can select
+dtype and order once outside the comparator, and sort directly into the
+existing index buffer while preserving stable ties and NaN ordering.
+
+The baseline suite exposed two platform-sensitive expectations. Hardware
+division and software-generated invalid results need not use the same
+NaN sign bit. NumPy's signed-zero ties in fmax/fmin vary by platform,
+whereas nvarray's maximum selects positive zero and its minimum selects
+negative zero on mixed-sign zero ties. The tests still check all non-NaN
+division signs and use nvarray's zero tie rule in the overlap case.
+
+Focused medians for the 512 × 3 mixed add, subtract, equal, not-equal
+and divide cases improved from 7.8–12.7 µs to 2.5–3.3 µs, using
+contiguous and strided outputs. Contiguous Boolean row add and less
+improved from 6.89 and 4.52 µs to 1.42 and 1.18 µs. Stable sort and
+argsort improved from 56.0 and 51.6 µs to 37.3 and 35.7 µs and still
+missed the 1.2× target in the focused run.
+
+For a finite scalar fmax/fmin bound, SSE2 min/max can implement the
+signed-zero rule by selecting the second operand on ties. Put the bound
+second for fmax with positive zero or fmin with negative zero. Before
+applying min/max, subtract each lane's magnitude bits from the infinity
+encoding with integer arithmetic. The sign marks NaNs and permits scalar
+fallback before FP comparisons touch them. Use the scalar fallback in
+unmasked exception modes or when DAZ or FTZ is active.
+
+On the 512 × 3 zero-bound output fixtures, repeated medians were
+4.95 → 0.82 µs for fmax and 4.48 → 0.83 µs for fmin (2.23× and
+2.13× NumPy). Before/after checks matched output bytes, warnings, and UCRT
+floating-point status in all four rounding modes for the sampled mixed
+broadcast and scalar extrema cases, including signaling NaN inputs.
+
+The final Windows run met 1,805/2,009 targets and won 1,905 comparisons,
+up from 1,747 targets and 1,845 wins. The overall median ratio was 2.40×
+versus 2.45× in the baseline. The full run showed len below parity, but
+21 alternating focused batches measured 1.03× for three elements and
+1.02× for 1,024 elements. The native length slot is unchanged.
+
+The largest remaining in-scope gaps are mixed broadcast power and
+transcendentals on scalar Windows libm, and batched trace output, which
+still reduces a diagonal view into a temporary before copying it.
+Product output likewise uses a temporary, and explicit product dtype
+adds a conversion. The integer remainder fixture uses general signed
+divisors and still executes scalar integer division. Stable sorting
+still has index indirection and stable merge work. See the full Windows
+chart and the target report for individual timings and near-threshold
+cases. Final validation passed 10,407 tests with 893 skips.
+
 ## Unmasked reduction output
 
 When every slice is fully reduced, compute its mean denominator once from
