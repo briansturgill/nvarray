@@ -102,16 +102,17 @@ cdef object _libm_unary(object value, int op, object out=None):
         for i in range(start, length):
             target[i] = c_trunc(source[i])
     elif contiguous:
-        if (not start and op in (3, 5, 7, 9)
+        if (not start and (NVARRAY_MSVC_SCALAR_LIBM or op in (3, 5, 7, 9))
                 and nvarray_cached_scalar_libm(source, target, length, 1, op)):
             start = length
-        for i in range(start, length):
-            target[i] = _libm_unary_value(source[i], op)
+        if start < length:
+            _strided_libm_unary(source + start, target + start, length - start, 1, op)
     elif op != 10 and a._ndim > 0 and length and _is_reversed_contiguous_unary(a):
         target = <double *>result._storage.data + result._offset
         if a._storage.kind == FLOAT:
             source = <double *>a._storage.data + a._offset
-            if op in (3, 7) and nvarray_cached_scalar_libm(source, target, length, -1, op):
+            if ((NVARRAY_MSVC_SCALAR_LIBM or op in (3, 7))
+                    and nvarray_cached_scalar_libm(source, target, length, -1, op)):
                 start = length
             elif op in (3, 4, 5, 6, 7, 8, 9):
                 start = nvarray_reversed_vector_libm(source, target, length, op)
@@ -122,7 +123,7 @@ cdef object _libm_unary(object value, int op, object out=None):
             if start:
                 for i in range(start, length):
                     target[i] = _libm_unary_value(source[-i], op)
-            elif (op not in (0, 1, 2, 3, 5, 7, 9) or op in (3, 7) or
+            elif (NVARRAY_MSVC_SCALAR_LIBM or op not in (0, 1, 2, 3, 5, 7, 9) or op in (3, 7) or
                   not nvarray_cached_scalar_libm(source, target, length, -1, op)):
                 _strided_libm_unary(source, target, length, -1, op)
         elif a._storage.kind == INT:

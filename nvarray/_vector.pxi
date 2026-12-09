@@ -213,13 +213,51 @@ cdef void _matrix_integer_rows(_bitwise_type *left, _matrix_int_right_type *righ
                 out[i * columns + j] = total
 
 
+cdef Py_ssize_t _matrix_integer_row_tiles(uint64_t *left, uint64_t *right, uint64_t *out,
+                                         Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t n,
+                                         Py_ssize_t ar, Py_ssize_t ac, Py_ssize_t br,
+                                         Py_ssize_t bc) noexcept:
+    cdef Py_ssize_t i = 0, j, k
+    cdef uint64_t x, y, z, value
+    cdef uint64_t *first
+    cdef uint64_t *second
+    cdef uint64_t *third
+    cdef uint64_t *right_row
+    while i <= rows - 3:
+        first = out + i * columns
+        second = first + columns
+        third = second + columns
+        memset(first, 0, 3 * columns * sizeof(uint64_t))
+        for k in range(n):
+            x = left[i * ar + k * ac]
+            y = left[(i + 1) * ar + k * ac]
+            z = left[(i + 2) * ar + k * ac]
+            right_row = right + k * br
+            if bc == 1:
+                for j in range(columns):
+                    value = right_row[j]
+                    first[j] += x * value
+                    second[j] += y * value
+                    third[j] += z * value
+            else:
+                for j in range(columns):
+                    value = right_row[-j]
+                    first[j] += x * value
+                    second[j] += y * value
+                    third[j] += z * value
+        i += 3
+    return i
+
+
 cdef void _matrix_integer_columns(uint64_t *left, uint64_t *right, uint64_t *out,
                                   Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t n,
                                   Py_ssize_t ar, Py_ssize_t ac, Py_ssize_t br,
                                   Py_ssize_t bc) noexcept:
-    cdef Py_ssize_t i, j, k
+    cdef Py_ssize_t i, j, k, start = 0
     cdef uint64_t x
-    for i in range(rows):
+    if NVARRAY_MSVC_X64 and rows >= 3:
+        start = _matrix_integer_row_tiles(left, right, out, rows, columns, n, ar, ac, br, bc)
+    for i in range(start, rows):
         for j in range(columns):
             out[i * columns + j] = 0
         for k in range(n):

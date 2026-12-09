@@ -10,11 +10,44 @@ reads it from there for distribution metadata.
 ## Optimization targets
 
 - Most benchmarks should be at least 1.2× faster than NumPy.
+- On Windows, trigonometric, hyperbolic, exponential, logarithmic, and
+  floating-point power operations should be at least 1.25× faster than NumPy.
 - For known allocation-heavy exceptions, mainly calls that create empty or
   small arrays, allow up to 5% more time than NumPy.
 - Aim for parity on `tobytes` and the `tolist*` family.
 
 ## Intel handoff
+
+The Linux x86-64 vector math backend resolves glibc's four-double
+`_ZGVdN4` libmvec symbols at runtime. Check AVX2 and FMA support before
+entering compiler-targeted code so the extension can still load on
+baseline x86-64. Restrict vector calls to bounded ordinary inputs.
+Substitute safe inputs for zero and exact logarithm lanes, then
+replace those lanes with scalar results. This keeps neighboring lanes
+on the same vector path. Check the tail before vectorizing the prefix.
+If a vector attempt encounters an out-of-range lane or an unexpected math error,
+restore the floating-point environment and errno before replaying the
+disjoint inputs through the scalar path. Overlapping outputs keep the
+scalar path so the original inputs remain available.
+
+Windows and x86-64 Ubuntu under WSL with glibc 2.43 each passed 10,435
+tests with 893 skips. Focused WSL checks matched scalar floating-point
+flags in all four rounding modes for the 14 unary operations. The
+512 × 3 cosine output fixture measured 3.39 µs versus NumPy's 11.71 µs
+in one focused WSL run. Measure again on the native Linux Intel machine
+before using that comparison as its baseline.
+
+On Intel and Apple Silicon Macs, Accelerate vForce provides array-oriented
+trig, exp, and log entry points through the same guarded dispatch. Resolve
+the symbols from the system framework and send bounded blocks. On a missing
+symbol or a floating-point state mismatch, use scalar libm. For Windows
+ARM64, reuse the exact-bit UCRT result cache on repetitive inputs and check
+FPCR with the MSVC status-register intrinsic. This keeps UCRT scalar
+evaluation for cache misses and avoids guessing an external vector ABI.
+Windows x64 and Linux x86-64 under WSL both passed 10,435 tests after
+adding the adapters. Local C++ smoke checks used a mock vForce provider
+and simulated ARM64 FPCR values. Native macOS and Windows ARM64 builds,
+floating-point checks, and benchmarks remain to be run.
 
 The original timings were taken on an AArch64 machine,
 not an Intel baseline. On Intel, build locally and measure before choosing
@@ -220,6 +253,106 @@ divisors and still executes scalar integer division. Stable sorting
 still has index indirection and stable merge work. See the full Windows
 chart and the target report for individual timings and near-threshold
 cases. Final validation passed 10,407 tests with 893 skips.
+
+### Second Windows Intel pass
+
+Use typed contiguous last-axis loops for short reductions. A matching
+disjoint output can be written directly. Keep the original per-row
+floating-point order and the short-circuit behavior of all and any. Keep
+the fallback for aliases, output casts, and nonstandard layouts. Counting
+nonzero elements can write native counts directly without allocating a
+Boolean array. Batched trace can sum each diagonal at its native stride
+without allocating a diagonal view and a temporary result.
+
+The scalar libm cache can reuse UCRT results for repeated arguments in
+the screened ordinary range. Guard on default x64 MXCSR, including
+masked traps and gradual underflow, and hash the exact input bits so
+positive and negative zero keep their individual results. Evaluate
+unusual values with the original scalar loop. Choose the scalar libm
+operation before traversing the remainder of a contiguous array.
+
+Use 32-bit hardware remainder for nonnegative operands that fit in
+uint32 on MSVC x64. Keep signed 64-bit remainder and divisor-sign
+adjustment for other operands.
+
+For a repeated broadcast exponent row, cache UCRT pow results by exact
+base bits in each column. Use a short repeat sample before activating
+the cache. Exact small integer exponents and bounded bases keep cached
+results free of domain and range errors. Evaluate exceptional pairs at
+every occurrence and preserve row order. Check the MXCSR mode before
+reusing any result.
+
+For ordered floating-point search queries, check each input once for
+NaNs and monotonic order, then merge with a plain comparison per element.
+Reuse the order check when source and queries share the same contiguous
+span. Keep the NaN-aware and binary-search paths for the other cases.
+
+Scalar maximum and minimum can reuse the SSE2 magnitude-bit NaN
+screen from fmax/fmin. For ordinary lanes keep the right operand on
+ties, including opposite-signed zeros, and use the existing NaN
+selection and invalid-flag handling from the first exceptional block.
+
+Repeated focused timings on the i7-10710U, before and after this pass,
+put 512-row trace output at 14.19 → 1.51 µs and product output at
+13.27 → 1.27 µs. Mixed broadcast power was 28–34 → 4.8–5.3 µs.
+The narrow integer remainder fixture was 10.55 → 4.58 µs. A separate
+wide signed fixture was 12.23 → 11.60 µs and still trails NumPy.
+Sampled before/after output bytes, warnings, floating-point status, and
+UCRT errno matched across all four rounding modes for the changed
+floating-point paths. The final test run passed 10,432 with 893 skips.
+
+For forward scalar shifts, SSE2 can shift both int64
+lanes by the same count. For signed right shift, XOR the sign mask
+before and after a logical shift to sign-extend without a dedicated
+packed arithmetic instruction. Clamp counts to match the scalar policy.
+
+Focused searchsorted with 1,024 ordered queries took 20.41 → 4.15 µs.
+Scalar maximum and minimum into reused outputs took about 0.73 µs
+each, down from 1.67 and 1.78 µs. After a relink slowed scalar left
+shift, the SSE2 path brought its reusable-output timing to 0.75 µs
+versus NumPy's 1.68 µs. Reflected shifts use the variable-count scalar
+path on this build.
+
+Moving SSE2 predicate dispatch outside the loop was tried and reverted.
+It improved isfinite output from 1.18 to 1.05 µs, but moved signbit
+from 0.60 to 0.87–0.91 µs and isinf from 0.84 to 1.03 µs in
+alternating runs. The original predicate implementation was restored.
+
+The two final full runs on the unchanged build met 1,843 and 1,834 of
+2,009 targets. Per-backend medians met 1,847 targets and won 1,948
+comparisons, versus 1,805 targets and 1,905 wins in the starting
+report. The overall median rose from 2.40× to 2.54×. Using the same
+criteria, 83 rows newly met target and 41 moved below it. The 1,024-item
+len case measured 0.990× in the repeat medians and the three-item case
+1.004×. Both retain the parity target.
+
+Remaining misses include x64 isfinite and logical output throughput,
+the scalar quotient/remainder work in divmod, and reflected variable
+shifts. The 512-row mixed-power gain applies to repeated inputs with
+bounded integral exponents. Unique arctan inputs still take scalar UCRT
+time. The current Windows chart holds the latest raw run.
+
+Alternating focused runs also found slower reusable-output argmin
+(5.1 → 5.7 µs) and invert (0.82 → 1.07–1.21 µs). Both still beat
+NumPy in those focused timings.
+
+### Confirmed misses in the next Windows pass
+
+Classify an initial run of normal float64 values from their exponent bits
+and fill its isfinite output bytes in one write. Use the established
+comparisons from the first block with zeros, subnormals, infinities, or
+NaNs. This keeps the existing floating-point flags and scalar tails.
+For integer matrix multiplication, share each right-hand load across
+three output rows while keeping modular arithmetic and signed strides.
+Focused medians moved from 1.26 to 0.53 µs for isfinite with a reused
+normal-float output and from 7.88 to 5.13 µs for the reflected integer
+product. The alternating mixed-value isfinite allocation case still
+trails NumPy and got about 0.1 µs slower. Before/after Windows checks
+matched result bytes and flags across all four rounding modes.
+Both focused cases cleared the 1.25× cutoff. The full Windows rerun had
+1,818/2,009 cases meet their configured targets, versus 1,829 in the
+previous snapshot. The overall median remained 2.47×. Correctness
+validation passed 10,435 tests with 893 platform skips.
 
 ## Unmasked reduction output
 

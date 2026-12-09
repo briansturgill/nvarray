@@ -8,6 +8,109 @@ import pytest
 import nvarray as nv
 
 
+def test_isfinite_normal_prefix_and_exceptional_tail():
+    data = np.linspace(0.2, 0.8, 83)
+    data.view(np.uint64)[64:70] = [
+        0, 0x8000000000000000, 1, 0x7ff0000000000000,
+        0x7ff0000000000001, 0xfff8000000000001,
+    ]
+    out = nv.empty(85, dtype=bool)[1:-1]
+    assert nv.isfinite(nv.array(data), out=out) is out
+    np.testing.assert_array_equal(out, np.isfinite(data))
+
+
+@pytest.mark.parametrize('name', ['amin', 'amax', 'prod', 'all', 'any', 'ptp', 'count_nonzero'])
+def test_contiguous_row_reductions_match_strided_values(name):
+    values = np.resize(np.array([0., -0., 0., -0., 0., -0., 1., np.nan, -2.,
+                                 3., -4., 5., -1., 2., 0.]), (40, 3))
+    source = nv.array(values)
+    padded = nv.array(np.repeat(values, 2, axis=1))[:, ::2]
+    operation = getattr(nv, name)
+    reference = operation(padded, axis=1, keepdims=True)
+    if name == 'count_nonzero':
+        result = operation(source, axis=-1, keepdims=True)
+    else:
+        storage = nv.empty(42, dtype=reference.dtype)
+        result = storage[1:-1].reshape(40, 1)
+        assert operation(source, axis=-1, keepdims=True, out=result) is result
+    assert result.tobytes() == reference.tobytes()
+
+
+@pytest.mark.parametrize('name', ['amin', 'amax', 'prod'])
+def test_contiguous_row_reduction_overlapping_output(name):
+    values = np.arange(1., 121.).reshape(40, 3)
+    source = nv.array(values)
+    out = source.ravel()[3:43]
+    assert getattr(nv, name)(source, axis=1, out=out) is out
+    np.testing.assert_array_equal(out, getattr(np, name)(values, axis=1))
+
+
+def test_batched_float_trace_with_offset_and_overlapping_outputs():
+    values = np.arange(41 * 9, dtype=float).reshape(41, 3, 3)
+    source = nv.array(values)[1:]
+    expected = np.trace(values[1:], axis1=1, axis2=2)
+    disjoint = nv.empty(42)[1:-1]
+    overlapping = source.ravel()[9:49]
+    for out in (disjoint, overlapping):
+        assert nv.trace(source, axis1=1, axis2=2, out=out) is out
+        np.testing.assert_array_equal(out, expected)
+
+
+@pytest.mark.parametrize('base_dtype, exponent_dtype', [(float, int), (int, float)])
+@pytest.mark.parametrize('strided', [False, True])
+def test_mixed_broadcast_power_repeated_and_exceptional_bases(base_dtype, exponent_dtype, strided):
+    base_values = np.resize(np.array([-2., -1., -0., 0., 2., 3.]), (160, 3)).astype(base_dtype)
+    base_values[-1, 0] = 0
+    base_values[-2, 1] = np.nan if base_dtype is float else 2**54 + 1
+    exponent_values = np.array([[-2, 3, 4]], dtype=exponent_dtype)
+    base = nv.array(base_values, dtype=base_dtype)
+    exponent = nv.array(exponent_values, dtype=exponent_dtype)
+    source = nv.full((160, 6), -123.)
+    out = source[:, ::2]
+    if strided:
+        base, exponent, out = base[::-1, ::-1], exponent[:, ::-1], out[::-1, :]
+        exponent_values = exponent_values[:, ::-1]
+    full_exponents = nv.array(np.repeat(exponent_values, 160, axis=0), dtype=exponent_dtype)
+    with pytest.warns(RuntimeWarning, match='divide by zero'):
+        expected = nv.power(base, full_exponents, out=nv.empty((160, 3)))
+    with pytest.warns(RuntimeWarning, match='divide by zero'):
+        assert nv.power(base, exponent, out=out) is out
+    assert out.tobytes() == expected.tobytes()
+    np.testing.assert_array_equal(source[:, 1::2], -123.)
+
+
+@pytest.mark.parametrize('side', ['left', 'right'])
+def test_large_ordered_searchsorted_with_ties_and_endpoints(side):
+    subnormal = np.nextafter(0., 1.)
+    values = np.repeat([-np.inf, -2., -subnormal, -0., 0., subnormal, 2., np.inf], 24)
+    queries = np.repeat([-np.inf, -3., -subnormal, -0., 0., subnormal, 1., np.inf], 16)
+    source = nv.array(values)
+    np.testing.assert_array_equal(nv.searchsorted(source, source, side=side),
+                                  np.searchsorted(values, values, side=side))
+    np.testing.assert_array_equal(nv.searchsorted(source, nv.array(queries), side=side),
+                                  np.searchsorted(values, queries, side=side))
+    with_nan = np.append(values, np.nan)
+    np.testing.assert_array_equal(nv.searchsorted(nv.array(with_nan), nv.array(queries), side=side),
+                                  np.searchsorted(with_nan, queries, side=side))
+
+
+@pytest.mark.parametrize('name', ['maximum', 'minimum'])
+@pytest.mark.parametrize('scalar_first', [False, True])
+def test_scalar_extrema_vector_prefix_matches_strided_fallback(name, scalar_first):
+    data = np.resize(np.array([-0., 0., -1., 1., np.inf, -np.inf]), 65)
+    data.view(np.uint64)[19] = 0x7ff0000000000123
+    source = nv.array(data)
+    fallback = nv.array(np.repeat(data, 2))[::2]
+    actual, expected = nv.empty(65), nv.empty(65)
+    op = getattr(nv, name)
+    for scalar in (-0., 0., 0.3):
+        args = (scalar, source) if scalar_first else (source, scalar)
+        reference_args = (scalar, fallback) if scalar_first else (fallback, scalar)
+        assert op(*args, out=actual) is actual
+        op(*reference_args, out=expected)
+        assert actual.tobytes() == expected.tobytes()
+
+
 @pytest.mark.parametrize('name', ['fmax', 'fmin', 'copysign'])
 @pytest.mark.parametrize('shape', [(12,), (4, 3), (2, 2, 3)])
 @pytest.mark.parametrize('dtype', [float, int, bool])
@@ -130,12 +233,13 @@ def test_multidimensional_scalar_shift_output(name, count, reverse, repeat):
     assert storage[0] == 99 and storage[-1] == 99
 
 
-def test_scalar_shift_output_hazardous_alias():
-    values = np.arange(13, dtype=np.int64)
+@pytest.mark.parametrize('length', [12, 33])
+def test_scalar_shift_output_hazardous_alias(length):
+    values = np.arange(length + 1, dtype=np.int64)
     source = nv.array(values.tolist(), dtype=int)
-    left, output = source[:-1].reshape(4, 3), source[1:].reshape(4, 3)
+    left, output = source[:-1].reshape(-1, 3), source[1:].reshape(-1, 3)
     assert nv.left_shift(left, 2, out=output) is output
-    np.testing.assert_array_equal(output, (values[:-1] << 2).reshape(4, 3))
+    np.testing.assert_array_equal(output, (values[:-1] << 2).reshape(-1, 3))
 
 
 @pytest.mark.parametrize('name', ['fmax', 'fmin', 'copysign'])
@@ -968,7 +1072,7 @@ def test_direct_product_method_defaults_and_options(dtype, axis, keepdims):
 @pytest.mark.parametrize('name', ['left_shift', 'right_shift'])
 @pytest.mark.parametrize('count', [-2**63, -1, 0, 1, 62, 63, 64, 2**63-1])
 @pytest.mark.parametrize('length', [15, 16, 17, 31, 32, 129])
-def test_forward_scalar_neon_shift_limits_and_tail(name, count, length):
+def test_forward_scalar_vector_shift_limits_and_tail(name, count, length):
     values = np.resize(np.array([-2**63, 2**63-1, -7, 0, 1, 17], dtype=np.int64), length)
     a = nv.array(values.tolist())
     backing = nv.zeros(length + 2, dtype=int)

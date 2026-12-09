@@ -2568,7 +2568,10 @@ def test_named_matmul_matches_operator():
 @pytest.mark.parametrize("right_slice", [slice(None), slice(None, None, -1)])
 def test_integer_matrix_product_strided_columns_wraparound(left_slice, right_slice):
     left_data = np.array([[2**62, -3, 5, -2**63, 7, 9, -11, 13, 17, -19],
-                          [-5, 2**62, 3, 7, 11, -13, 17, 19, -23, 29]], dtype=np.int64)
+                          [-5, 2**62, 3, 7, 11, -13, 17, 19, -23, 29],
+                          [2, 3, 5, 7, 11, 13, -2**63, 19, 23, 29],
+                          [29, 23, 19, 17, -13, 11, 7, 5, 3, -2],
+                          [0, 3, -5, 7, -11, 2**62, 17, 19, 23, -29]], dtype=np.int64)
     right_data = np.arange(120, dtype=np.int64).reshape(10, 12) - 60
     right_data[3, 4] = 2**62
     left = qa.array(left_data.tolist())[:, left_slice]
@@ -4362,7 +4365,8 @@ def test_repeated_scalar_libm_matches_strided_state(name, layout, special, initi
             gc.enable()
 
 
-@pytest.mark.parametrize("name", ["log", "log2", "log10", "log1p", "expm1", "arcsinh", "sinh"])
+@pytest.mark.parametrize("name", ["log", "log2", "log10", "log1p", "exp", "expm1",
+                                  "arcsin", "arcsinh", "arctan", "sinh"])
 def test_repeated_scalar_libm_cache_collisions(name):
     rng = np.random.default_rng(42)
     common = np.linspace(-0.8, 0.8, 128)
@@ -4381,7 +4385,7 @@ def test_repeated_scalar_libm_cache_collisions(name):
     fallback = _typed_buffer_view(np.repeat(values, 2))[::2]
     actual = getattr(qa, name)(source).tobytes()
     expected = getattr(qa, name)(fallback).tobytes()
-    if name in ("sinh", "expm1"):
+    if sys.platform != "win32" and name in ("sinh", "expm1", "exp", "arcsin", "arctan"):
         np.testing.assert_array_max_ulp(
             np.frombuffer(actual, dtype=np.float64),
             np.frombuffer(expected, dtype=np.float64), maxulp=4,
