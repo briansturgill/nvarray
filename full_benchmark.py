@@ -21,11 +21,10 @@ REPORT = ROOT / (
     f"CURRENT_BENCHMARK_{platform.machine().lower()}_{platform.system().lower()}.md"
 )
 OPTION_CASES = (
-    *(f"{name}_{option}" for name in ("sin", "sqrt")
-      for option in ("out", "where", "out_where")),
+    "sin_out", "sqrt_out",
     *(f"{name}_{form}_{option}" for name in ("sum", "mean")
       for form in ("function", "method")
-      for option in ("dtype_int", "dtype_float", "dtype_bool", "out", "where", "axis_tuple", "combined")),
+      for option in ("dtype_int", "dtype_float", "dtype_bool", "out", "axis_tuple", "combined")),
     *(f"unique_{option}" for option in (
         "index", "counts", "index_counts_inverse",
         "axis0_index", "axis0_counts", "axis0_index_counts_inverse")),
@@ -85,9 +84,8 @@ def _option_benchmark_key(case, size):
             "dtype_float": "dtype=float64",
             "dtype_bool": "dtype=bool",
             "out": "out",
-            "where": "where mask",
             "axis_tuple": "axis=(0,2)",
-            "combined": "axis=(0,2), dtype=float64, out, where mask",
+            "combined": "axis=(0,2), dtype=float64, out",
         }
         label = f"{name} {form}: {options[option]}"
     elif case.startswith("linspace_"):
@@ -185,8 +183,8 @@ def _layout_benchmark_key(fullname, params):
         inputs = (f'{shape(params["shape"])}, {dtype(params["dtype"])}, '
                   f'{layout(params["reversed_view"])}, axis {params["axis"]}, '
                   f'keepdims={params["keepdims"]}')
-    elif test == "test_masked_broadcast_output_benchmark":
-        name = f'2D {params["name"]} with masked broadcast output'
+    elif test == "test_broadcast_output_benchmark":
+        name = f'2D {params["name"]} with broadcast output'
         left, right = (dtype(value) for value in params["dtypes"])
         layout_name = "reversed inputs, strided output" if params["strided"] else "contiguous"
         inputs = f'{params["rows"]} × 3, {left}/{right}, {layout_name}'
@@ -437,7 +435,7 @@ def main():
                 "test_integer_operator_benchmark or "
                 "test_multidimensional_selection_layout_benchmark or "
                 "test_multidimensional_assignment_benchmark or test_reflected_integer_layout_benchmark or "
-                "test_axis_reduction_layout_benchmark or test_masked_broadcast_output_benchmark or "
+                "test_axis_reduction_layout_benchmark or test_broadcast_output_benchmark or "
                 "test_new_option_benchmark or "
                 "test_transcendental_domain_layout_benchmark or test_knot_operation_benchmark or "
                 "test_concatenate_unequal_shapes_benchmark or test_vector_batch_norm_benchmark) "

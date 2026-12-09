@@ -522,7 +522,7 @@ def test_typed_buffer_view_rejects_all_writes():
     with pytest.raises(ValueError, match="read-only"):
         qa.add(view, 1, out=view)
     with pytest.raises(ValueError, match="read-only"):
-        qa.negative(view, out=view, where=False)
+        qa.negative(view, out=view)
     with pytest.raises(ValueError, match="read-only"):
         qa.divide(view, 1, out=view)
 
@@ -2054,11 +2054,11 @@ def test_added_logical_functions_match_numpy(name, numpy_name, values):
     assert result.dtype is bool
 
 
-def test_added_ufunc_out_where_matches_numpy():
+def test_added_ufunc_out_matches_numpy():
     actual_out = qa.array([False, True, False])
     expected_out = np.array([False, True, False])
-    result = qa.logical_xor([0, 1, 2], 1, out=actual_out, where=[True, False, True])
-    reference = np.logical_xor([0, 1, 2], 1, out=expected_out, where=[True, False, True])
+    result = qa.logical_xor([0, 1, 2], 1, out=actual_out)
+    reference = np.logical_xor([0, 1, 2], 1, out=expected_out)
     assert result is actual_out
     np.testing.assert_array_equal(actual_out.tolist(), reference)
 
@@ -2066,9 +2066,9 @@ def test_added_ufunc_out_where_matches_numpy():
     remainder_out = qa.array([0, 0, 0])
     quotient_reference = np.array([0, 0, 0])
     remainder_reference = np.array([0, 0, 0])
-    result = qa.divmod([-7, 7, 8], 3, out=(quotient_out, remainder_out), where=[True, False, True])
+    result = qa.divmod([-7, 7, 8], 3, out=(quotient_out, remainder_out))
     reference = np.divmod(
-        [-7, 7, 8], 3, out=(quotient_reference, remainder_reference), where=[True, False, True]
+        [-7, 7, 8], 3, out=(quotient_reference, remainder_reference)
     )
     assert result[0] is quotient_out
     assert result[1] is remainder_out
@@ -2150,72 +2150,108 @@ def test_added_inplace_operators_match_numpy(operation, numpy_operation, values,
     "bitwise_and", "bitwise_or", "less", "less_equal", "equal", "not_equal",
     "greater", "greater_equal",
 ])
-def test_named_binary_options_broadcast_and_preserve_output(name):
+def test_named_binary_output(name):
     values = [[1, 2, 3], [4, 5, 6]]
-    mask = [True, False, True]
-    actual = qa.array([[19.5] * 3, [19.5] * 3])
-    expected = np.full((2, 3), 19.5)
-    result = getattr(qa, name)(qa.array(values), 2, out=actual, where=qa.array(mask))
-    reference = getattr(np, name)(np.array(values), 2, out=expected, where=mask)
+    reference = getattr(np, name)(np.array(values), 2)
+    actual = qa.zeros(reference.shape, dtype=bool if reference.dtype.kind == "b" else int)
+    result = getattr(qa, name)(qa.array(values), 2, out=actual)
     assert result is actual
     np.testing.assert_array_equal(result.tolist(), reference)
 
 
 @pytest.mark.parametrize("name", ["abs", "absolute", "negative", "invert", "bitwise_not", "bitwise_invert"])
-def test_named_unary_options_broadcast_and_preserve_output(name):
+def test_named_unary_output(name):
     values = [-1, 2, -3]
-    mask = [True, False, True]
-    actual = qa.array([[19.5] * 3, [19.5] * 3])
-    expected = np.full((2, 3), 19.5)
-    result = getattr(qa, name)(qa.array(values), out=actual, where=mask)
-    reference = getattr(np, name)(np.array(values), out=expected, where=mask)
+    actual = qa.zeros(3, dtype=int)
+    result = getattr(qa, name)(qa.array(values), out=actual)
+    reference = getattr(np, name)(np.array(values))
     assert result is actual
     np.testing.assert_array_equal(result.tolist(), reference)
 
 
-def test_operator_options_skip_masked_errors_and_initialize_result():
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", RuntimeWarning)
-        assert qa.remainder([7, 9], [0, 2], where=[False, True]).tolist() == [0, 1]
-        assert qa.power([-4.0, 4.0], 0.5, where=[False, True]).tolist() == [0.0, 2.0]
-        assert qa.power([2, 3], [-1, 2], where=[False, True]).tolist() == [0, 9]
-    assert qa.add([1, 2], 3, where=False).tolist() == [0, 0]
-    assert qa.negative(2, where=[[True], [False]]).tolist() == [[-2], [0]]
-
-
-def test_operator_options_overlap_casts_and_validation():
+def test_output_overlap_and_validation():
     actual = qa.array([1, 2, 3, 4])
     expected = np.array([1, 2, 3, 4])
     qa.add(actual[:-1], 10, out=actual[1:])
     np.add(expected[:-1], 10, out=expected[1:])
     np.testing.assert_array_equal(actual.tolist(), expected)
 
-    actual_mask = qa.array([True, True, False])
-    expected_mask = np.array([True, True, False])
-    qa.equal([1, 0, 0], 0, out=actual_mask, where=actual_mask)
-    np.equal([1, 0, 0], 0, out=expected_mask, where=expected_mask)
-    np.testing.assert_array_equal(actual_mask.tolist(), expected_mask)
-
-    output = qa.array([3.5, 4.5])
-    assert qa.less(qa.array([1, 2]), 2**64, out=(output,), where=[True, False]) is output
-    assert output.tolist() == [1.0, 4.5]
-    assert qa.add([1, 2], 3, out=(None,)).tolist() == [4, 5]
+    output = qa.array([False, False])
+    assert qa.less(qa.array([1, 2]), 2**64, out=output) is output
+    assert output.tolist() == [True, True]
     assert qa.add([], 1, out=qa.array([], dtype=float)).tolist() == []
-    with pytest.raises(TypeError):
+    with pytest.raises(TypeError, match="must be a nvarray"):
+        qa.add([1, 2], 3, out=(output,))
+    with pytest.raises(TypeError, match="result dtype"):
         qa.add([1.5], 2, out=qa.array([0]))
-    with pytest.raises(TypeError):
-        qa.add([1, 2], 2, where=qa.array([0, 1]))
-    with pytest.raises(ValueError):
+    with pytest.raises(TypeError, match="result dtype"):
+        qa.add([1], 2, out=qa.array([0.0]))
+    with pytest.raises(ValueError, match="incompatible shape"):
         qa.add([1, 2], 2, out=qa.array([0]))
+    with pytest.raises(ValueError, match="scalar result"):
+        qa.add(1, 2, out=qa.array([0]))
+    empty = qa.zeros((3, 0, 2))[::-1, :, ::-1]
+    assert qa.add(empty, 1, out=empty) is empty
+
+
+@pytest.mark.parametrize("name", ["add", "less", "divide"])
+def test_output_cannot_expand_broadcast_result(name):
+    a = qa.array([[1.0], [2.0]])
+    b = qa.array([[1.0, 2.0]])
+    dtype = bool if name == "less" else float
+    output = qa.zeros((3, 2, 2), dtype=dtype)
+    with pytest.raises(ValueError, match="incompatible shape"):
+        getattr(qa, name)(a, b, out=output)
+
+
+def test_output_rejects_repeated_elements_and_overlapping_divmod_destinations():
+    buffer = np.arange(6, dtype=np.int64)
+    view = np.lib.stride_tricks.as_strided(buffer, shape=(2, 2), strides=(8, 8))
+    with pytest.raises(ValueError, match="out elements must not overlap"):
+        qa.add(qa.ones((2, 2), dtype=int), 1, out=qa.asarray(view))
+    target = qa.zeros(6, dtype=int)
+    with pytest.raises(ValueError, match="out arrays must not overlap"):
+        qa.divmod([3, 7, 11], 2, out=(target[:3], target[1:4]))
+    q, r = target[::2], target[1::2]
+    result = qa.divmod([3, 7, 11], 2, out=(q, r))
+    assert result[0] is q and result[1] is r
+    assert target.tolist() == [1, 1, 3, 1, 5, 1]
+
+
+def test_divmod_output_views_and_input_overlap():
+    values = [3, 7, 11]
+    q_target = qa.array([0, *values, 0])
+    r_target = qa.zeros(5, dtype=int)
+    q, r = q_target[1:-1], r_target[1:-1]
+    result = qa.divmod(q, 2, out=(q, r))
+    assert result[0] is q and result[1] is r
+    assert q_target.tolist() == [0, 1, 3, 5, 0]
+    assert r_target.tolist() == [0, 1, 1, 1, 0]
+
+
+@pytest.mark.parametrize("dtype, decimals", [(int, -1), (bool, 0), (float, 1)])
+def test_round_output_matches_result_dtype(dtype, decimals):
+    source = qa.array([4, 18, 29], dtype=dtype)
+    expected = qa.round(source, decimals)
+    output = qa.zeros(source.shape, dtype=dtype)
+    assert qa.round(source, decimals, out=output) is output
+    assert output.tolist() == expected.tolist()
+
+
+def test_where_keyword_removed_and_selection_retained():
+    for operation, args in ((qa.add, ([1], 1)), (qa.negative, ([1],)),
+                            (qa.sum, ([1],)), (qa.array([1]).mean, ())):
+        with pytest.raises(TypeError, match="where"):
+            operation(*args, where=True)
+    assert qa.where([True, False], [1, 2], 0).tolist() == [1, 0]
 
 
 @pytest.mark.parametrize("name", ["add", "subtract", "multiply"])
 @pytest.mark.parametrize("layout", ["contiguous", "strided", "reversed"])
-def test_masked_integer_arithmetic_broadcast_strided_output(name, layout):
+def test_integer_arithmetic_broadcast_strided_output(name, layout):
     values = np.arange(24, dtype=np.int64).reshape(3, 2, 4) - 7
     values[0, 0, :2] = [2**63 - 1, -(2**63)]
     right = np.array([3, -2, 2**63 - 1, -(2**63)], dtype=np.int64)
-    mask = np.array([True, True, False, True])
     storage_shape = (3, 2, 4 if layout == "contiguous" else 8)
     actual_storage = qa.full(storage_shape, 37, dtype=int)
     expected_storage = np.full(storage_shape, 37, dtype=np.int64)
@@ -2227,227 +2263,33 @@ def test_masked_integer_arithmetic_broadcast_strided_output(name, layout):
     actual, expected = actual_storage[selection], expected_storage[selection]
     a = qa.array(values)[:, ::-1, ::-1]
     b = qa.array(right)[::-1]
-    condition = qa.array(mask)[::-1]
-    result = getattr(qa, name)(a, b, out=(actual,), where=condition)
-    getattr(np, name)(values[:, ::-1, ::-1], right[::-1], out=expected, where=mask[::-1])
+    result = getattr(qa, name)(a, b, out=actual)
+    getattr(np, name)(values[:, ::-1, ::-1], right[::-1], out=expected)
     assert result is actual
     np.testing.assert_array_equal(actual_storage.tolist(), expected_storage)
 
 
 @pytest.mark.parametrize("name", ["add", "subtract", "multiply"])
 @pytest.mark.parametrize("external", [False, True])
-def test_masked_integer_arithmetic_overlapping_output(name, external):
+def test_integer_arithmetic_overlapping_output(name, external):
     source = np.array([1, -2, 3, 2**63 - 1, -5, 6, 7], dtype=np.int64)
     expected = source.copy()
     actual = _typed_buffer_view(source, dtype=int, writable=True) if external else qa.array(source)
     other = qa.array([3, 4, 5, 6, 7, 8])
-    mask = qa.array([True, False, True, True, False, True])
-    getattr(qa, name)(actual[:-1], other, out=actual[1:], where=mask)
+    getattr(qa, name)(actual[:-1], other, out=actual[1:])
     getattr(np, name)(expected[:-1], [3, 4, 5, 6, 7, 8],
-                      out=expected[1:], where=[True, False, True, True, False, True])
+                      out=expected[1:])
     np.testing.assert_array_equal(actual.tolist(), expected)
 
 
-@pytest.mark.parametrize("name", ["power", "remainder", "mod", "floor_divide"])
-@pytest.mark.parametrize("reverse", [False, True])
-def test_masked_integer_broadcast_power_and_division_output(name, reverse):
-    values = np.arange(24, dtype=np.int64).reshape(8, 3) - 7
-    values[0, :2] = [2**63 - 1, -(2**63)]
-    right = np.array([0, 2, 63] if name == "power" else [2, -3, 5], dtype=np.int64)
-    mask = np.array([[True, False, True], [False, True, True]] * 4)
-    storage = qa.full((8, 6), 91, dtype=int)
-    expected_storage = np.full((8, 6), 91, dtype=np.int64)
-    out, expected = storage[:, ::2], expected_storage[:, ::2]
-    a, b, condition = qa.array(values), qa.array(right), qa.array(mask)
-    if reverse:
-        a, b, condition, out = a[::-1, ::-1], b[::-1], condition[::-1, ::-1], out[::-1, ::-1]
-        values, right, mask, expected = (
-            values[::-1, ::-1], right[::-1], mask[::-1, ::-1], expected[::-1, ::-1]
-        )
-    assert getattr(qa, name)(a, b, out=out, where=condition) is out
-    getattr(np, name)(values, right, out=expected, where=mask)
-    np.testing.assert_array_equal(storage.tolist(), expected_storage)
-
-
-@pytest.mark.parametrize("base_dtype", [float, int])
-@pytest.mark.parametrize("reverse", [False, True])
-def test_masked_mixed_integral_power_matches_general_path(base_dtype, reverse):
-    import gc
-    import platform
-
-    if sys.platform != "linux" or platform.machine() != "aarch64":
-        pytest.skip("floating-point exception flags are specific to Linux aarch64")
-    fenv = ctypes.CDLL(None)
-    fenv.fegetexceptflag.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int]
-    fenv.fesetexceptflag.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int]
-    fenv.feclearexcept.argtypes = [ctypes.c_int]
-    fenv.fetestexcept.argtypes = [ctypes.c_int]
-    fenv.fegetround.restype = ctypes.c_int
-    fenv.fesetround.argtypes = [ctypes.c_int]
-    values = np.resize(np.array([-(2**53), -7, 0, 3, 2**53], dtype=base_dtype), (8, 5))
-    if base_dtype is float:
-        values[0, 2] = -0.0
-    exponents = np.arange(5, dtype=int if base_dtype is float else float)
-    fast = qa.array(values, dtype=base_dtype)
-    general = _typed_buffer_view(values, dtype=base_dtype)
-    right = qa.array(exponents, dtype=int if base_dtype is float else float)
-    mask = qa.array((np.arange(40).reshape(8, 5) % 3 != 0).tolist())
-    if reverse:
-        fast, general, right, mask = fast[::-1, ::-1], general[::-1, ::-1], right[::-1], mask[::-1, ::-1]
-    fast_storage = qa.full((8, 10), -123.0)
-    slow_storage = qa.full((8, 10), -123.0)
-    fast_out, slow_out = fast_storage[:, ::2], slow_storage[:, ::2]
-    saved = ctypes.c_int()
-    assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
-    rounding = fenv.fegetround()
-    was_enabled = gc.isenabled()
-    gc.disable()
-
-    def run(source, output):
-        assert fenv.feclearexcept(31) == 0
-        qa.power(source, right, out=output, where=mask)
-        flags = fenv.fetestexcept(31)
-        return output.tobytes(), flags
-
-    try:
-        for mode in (0, 0x400000, 0x800000, 0xC00000):
-            assert fenv.fesetround(mode) == 0
-            assert run(fast, fast_out) == run(general, slow_out)
-    finally:
-        assert fenv.fesetround(rounding) == 0
-        assert fenv.fesetexceptflag(ctypes.byref(saved), 31) == 0
-        if was_enabled:
-            gc.enable()
-
-
-@pytest.mark.parametrize("name", ["divide", "floor_divide", "remainder", "power"])
-@pytest.mark.parametrize("layout", ["forward", "reversed", "singleton"])
-@pytest.mark.parametrize("value", [
-    0.0, -0.0, 0.5, -1.5, 2**53, -(2**53),
-    np.nextafter(float(2**53), np.inf), np.nextafter(1.0, 0.0),
-    float("inf"), float("nan"),
-])
-def test_masked_mixed_integral_scan_matches_general_path(name, layout, value):
-    shape = (33, 1) if layout == "singleton" else (7, 5)
-    values = np.full(shape, 3.0)
-    values.flat[-1] = value
-    fast = qa.array(values.tolist())
-    general = _typed_buffer_view(values, dtype=float)
-    if layout == "reversed":
-        fast, general = fast[::-1, ::-1], general[::-1, ::-1]
-    elif layout == "singleton":
-        fast, general = fast[:, ::-1], general[:, ::-1]
-    right = qa.array([2] * shape[1], dtype=int)
-    mask = qa.full(shape, True, dtype=bool)
-    fast_out = qa.full(shape, -123.0)
-    general_out = qa.full(shape, -123.0)
-    with warnings.catch_warnings(record=True) as actual_warnings:
-        warnings.simplefilter("always")
-        getattr(qa, name)(fast, right, out=fast_out, where=mask)
-    with warnings.catch_warnings(record=True) as expected_warnings:
-        warnings.simplefilter("always")
-        getattr(qa, name)(general, right, out=general_out, where=mask)
-    assert fast_out.tobytes() == general_out.tobytes()
-    assert [str(w.message) for w in actual_warnings] == [str(w.message) for w in expected_warnings]
-
-
-@pytest.mark.parametrize(("base", "exponent"), [(0.0, -1), (0, -1.0), (-2, 0.5)])
-def test_masked_mixed_power_unsafe_exponents_preserve_output_on_error(base, exponent):
-    values = qa.full((8, 3), base)
-    right = qa.full(3, exponent)
-    out = qa.full((8, 3), 91.0)
-    mask = qa.full((8, 3), True, dtype=bool)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", RuntimeWarning)
-        with pytest.raises(RuntimeWarning):
-            qa.power(values, right, out=out, where=mask)
-    assert out.tolist() == [[91.0] * 3] * 8
-
-
-@pytest.mark.parametrize(("base", "exponent"), [(0.5, 2), (-2, 5.0)])
-def test_masked_mixed_power_unsafe_values_fall_back(base, exponent):
-    values = qa.full((8, 3), base)
-    right = qa.full(3, exponent)
-    out = qa.full((8, 3), 91.0)
-    mask = qa.full((8, 3), True, dtype=bool)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", RuntimeWarning)
-        qa.power(values, right, out=out, where=mask)
-    assert out.tolist() == [[base ** exponent] * 3] * 8
-
-
-def test_masked_mixed_power_overlapping_output():
+def test_mixed_power_overlapping_output():
     values = np.arange(40, dtype=float).reshape(8, 5) % 5 - 2
     expected = values.copy()
     actual = qa.array(values)
-    mask = qa.array([True, False, True, True])
     qa.power(actual[:, :-1], qa.array([0, 1, 2, 4]),
-             out=actual[:, 1:], where=mask)
-    np.power(expected[:, :-1], [0, 1, 2, 4], out=expected[:, 1:],
-             where=[True, False, True, True])
+             out=actual[:, 1:])
+    np.power(expected[:, :-1], [0, 1, 2, 4], out=expected[:, 1:])
     np.testing.assert_array_equal(actual.tolist(), expected)
-
-
-@pytest.mark.parametrize("name", ["divide", "true_divide"])
-@pytest.mark.parametrize("reverse", [False, True])
-def test_masked_integer_division_direct_output_matches_general_flags(name, reverse):
-    import gc
-    import platform
-
-    if sys.platform != "linux" or platform.machine() != "aarch64":
-        pytest.skip("floating-point rounding modes are specific to Linux aarch64")
-    fenv = ctypes.CDLL(None)
-    fenv.fegetexceptflag.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int]
-    fenv.fesetexceptflag.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int]
-    fenv.feclearexcept.argtypes = [ctypes.c_int]
-    fenv.fetestexcept.argtypes = [ctypes.c_int]
-    fenv.fesetround.argtypes = [ctypes.c_int]
-    values = np.resize(np.array([-(2**63), 2**63 - 1, 2**53 + 1, -7, 0],
-                                dtype=np.int64), (8, 5))
-    fast = qa.array(values)
-    general = _typed_buffer_view(values, dtype=int)
-    right = qa.array([-1, 3, 7, 2, 1], dtype=int)
-    mask = qa.array((np.arange(40).reshape(8, 5) % 3 != 0).tolist())
-    if reverse:
-        fast, general, right, mask = fast[::-1, ::-1], general[::-1, ::-1], right[::-1], mask[::-1, ::-1]
-    fast_storage = qa.full((8, 10), -123.0)
-    slow_storage = qa.full((8, 10), -123.0)
-    fast_out, slow_out = fast_storage[:, ::-2], slow_storage[:, ::-2]
-    saved = ctypes.c_int()
-    assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
-    rounding = fenv.fegetround()
-    was_enabled = gc.isenabled()
-    gc.disable()
-
-    def run(source, output):
-        assert fenv.feclearexcept(31) == 0
-        getattr(qa, name)(source, right, out=output, where=mask)
-        flags = fenv.fetestexcept(31)
-        return output.tobytes(), flags
-
-    try:
-        for mode in (0, 0x400000, 0x800000, 0xC00000):
-            assert fenv.fesetround(mode) == 0
-            assert run(fast, fast_out) == run(general, slow_out)
-    finally:
-        assert fenv.fesetround(rounding) == 0
-        assert fenv.fesetexceptflag(ctypes.byref(saved), 31) == 0
-        if was_enabled:
-            gc.enable()
-
-
-@pytest.mark.parametrize("name", ["divide", "true_divide"])
-def test_masked_integer_division_zero_preserves_output_on_warning_error(name):
-    source = qa.ones((8, 3), dtype=int)
-    right = qa.array([0, 2, 3])
-    out = qa.full((8, 3), 91.0)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", RuntimeWarning)
-        getattr(qa, name)(source, right, out=out, where=qa.array([False, True, True]))
-        before = out.tobytes()
-        with pytest.raises(RuntimeWarning):
-            getattr(qa, name)(source, right, out=out, where=qa.array([True, True, True]))
-    assert out.tobytes() == before
 
 
 @pytest.mark.parametrize("name", ["sin", "cos", "tan", "arccos", "log", "log10",
@@ -2525,17 +2367,16 @@ def test_reversed_contiguous_unary_multidimensional_inputs(name, dtype, shape):
     ("add", False), ("floor_divide", False), ("equal", False), ("not_equal", False),
     ("add", True), ("equal", True),
 ])
-def test_masked_broadcast_transposed_reversed_output(name, mixed):
+def test_broadcast_transposed_reversed_output(name, mixed):
     values = np.arange(12, dtype=np.int64).reshape(4, 3) - 5
     right = np.array([2, 3, 5], dtype=float if mixed else int)
-    mask = np.array([[True, False, True], [False, True, True]] * 2)
     dtype = bool if name in ("equal", "not_equal") else float if mixed else int
     storage = qa.full((3, 8), 1, dtype=dtype)
     expected_storage = np.full((3, 8), 1, dtype=dtype)
     out = storage.T[::-2, ::-1]
     expected = expected_storage.T[::-2, ::-1]
-    result = getattr(qa, name)(qa.array(values), qa.array(right), out=out, where=qa.array(mask))
-    getattr(np, name)(values, right, out=expected, where=mask)
+    result = getattr(qa, name)(qa.array(values), qa.array(right), out=out)
+    getattr(np, name)(values, right, out=expected)
     assert result is out
     np.testing.assert_array_equal(storage.tolist(), expected_storage)
 
@@ -2543,19 +2384,18 @@ def test_masked_broadcast_transposed_reversed_output(name, mixed):
 @pytest.mark.parametrize("name", ["logical_and", "logical_or", "logical_xor"])
 @pytest.mark.parametrize("dtype", [int, bool])
 @pytest.mark.parametrize("ndim", [2, 3])
-def test_masked_integer_logical_broadcast_strided_output(name, dtype, ndim):
+def test_integer_logical_broadcast_strided_output(name, dtype, ndim):
     shape = (4, 3) if ndim == 2 else (2, 4, 3)
     values = (np.arange(np.prod(shape)).reshape(shape) % 5 - 2).astype(dtype)
     right = np.array([0, 1, 2], dtype=dtype)
-    mask = np.array([True, False, True])
     storage_shape = shape[:-1] + (6,)
     storage = qa.full(storage_shape, True, dtype=bool)
     expected_storage = np.full(storage_shape, True, dtype=bool)
     out, expected = storage[::-1, ..., ::-2], expected_storage[::-1, ..., ::-2]
     a = qa.array(values)[::-1, ..., ::-1]
     b = qa.array(right)[::-1]
-    assert getattr(qa, name)(a, b, out=out, where=qa.array(mask)) is out
-    getattr(np, name)(values[::-1, ..., ::-1], right[::-1], out=expected, where=mask)
+    assert getattr(qa, name)(a, b, out=out) is out
+    getattr(np, name)(values[::-1, ..., ::-1], right[::-1], out=expected)
     np.testing.assert_array_equal(storage.tolist(), expected_storage)
 
 
@@ -2600,231 +2440,26 @@ def test_logical_xor_float_simd_matches_strided_flags(size, signaling_position):
         assert fenv.fesetexceptflag(ctypes.byref(saved), 31) == 0
 
 
-@pytest.mark.parametrize("name", ["divide", "true_divide", "remainder", "mod", "floor_divide"])
-@pytest.mark.parametrize("reverse", [False, True])
-@pytest.mark.parametrize("rows", [8, 48])
-@pytest.mark.parametrize("case", ["integral", "fractional", "signaling_nan",
-                                  "large_divisor", "zero_divisor"])
-def test_masked_integral_float_remainder_matches_general_path(name, reverse, rows, case):
-    import gc
-    import platform
-
-    if sys.platform != "linux" or platform.machine() != "aarch64":
-        pytest.skip("floating-point rounding modes are specific to Linux aarch64")
-    fenv = ctypes.CDLL(None)
-    fenv.fegetexceptflag.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int]
-    fenv.fesetexceptflag.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int]
-    fenv.feclearexcept.argtypes = [ctypes.c_int]
-    fenv.fetestexcept.argtypes = [ctypes.c_int]
-    fenv.feraiseexcept.argtypes = [ctypes.c_int]
-    fenv.fesetround.argtypes = [ctypes.c_int]
-    values = np.resize(np.array([
-        0.0, -0.0, -7.0, 7.0, 2**53, -(2**53), 3.0, -3.0,
-    ], dtype=float), (rows, 3))
-    if case == "fractional":
-        values[0, 1] = -1.5
-    elif case == "signaling_nan":
-        values.view(np.uint64)[0, 1] = 0x7FF0000000001234
-    divisors = [1, -3, 2**53]
-    if case == "large_divisor":
-        divisors[1] = 2**53 + 1
-    elif case == "zero_divisor":
-        divisors[1] = 0
-    right = qa.array(divisors, dtype=int)
-    mask = qa.array(np.indices(values.shape).sum(axis=0) % 3 != 0)
-    fast = _typed_buffer_view(values).copy()
-    fallback = _typed_buffer_view(values)
-    if reverse:
-        fast, fallback = fast[::-1, ::-1], fallback[::-1, ::-1]
-        right, mask = right[::-1], mask[::-1, ::-1]
-    saved = ctypes.c_int()
-    assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
-    saved_rounding = fenv.fegetround()
-
-    def run(vector):
-        storage = qa.full((rows, 6), -123.0)
-        out = storage[:, ::2]
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            assert fenv.feclearexcept(31) == 0
-            assert fenv.feraiseexcept(2) == 0
-            result = getattr(qa, name)(vector, right, out=out, where=mask)
-            flags = fenv.fetestexcept(31)
-        assert result is out
-        return storage.tobytes(), flags, [(w.category, str(w.message)) for w in caught]
-
-    gc_enabled = gc.isenabled()
-    gc.disable()
-    try:
-        for mode in (0, 0x400000, 0x800000, 0xc00000):
-            assert fenv.fesetround(mode) == 0
-            assert run(fast) == run(fallback)
-    finally:
-        assert fenv.fesetround(saved_rounding) == 0
-        assert fenv.fesetexceptflag(ctypes.byref(saved), 31) == 0
-        if gc_enabled:
-            gc.enable()
-
-
-@pytest.mark.parametrize("name", ["divide", "true_divide", "remainder", "mod", "floor_divide"])
-@pytest.mark.parametrize("reverse", [False, True])
-@pytest.mark.parametrize("rows", [8, 48])
-@pytest.mark.parametrize("case", ["integral", "fractional", "signaling_nan",
-                                  "large_dividend", "zero_divisor"])
-def test_masked_integer_float_remainder_matches_general_path(name, reverse, rows, case):
-    import gc
-    import platform
-
-    if sys.platform != "linux" or platform.machine() != "aarch64":
-        pytest.skip("floating-point rounding modes are specific to Linux aarch64")
-    fenv = ctypes.CDLL(None)
-    fenv.fegetexceptflag.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int]
-    fenv.fesetexceptflag.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int]
-    fenv.feclearexcept.argtypes = [ctypes.c_int]
-    fenv.fetestexcept.argtypes = [ctypes.c_int]
-    fenv.feraiseexcept.argtypes = [ctypes.c_int]
-    fenv.fesetround.argtypes = [ctypes.c_int]
-    values = np.resize(np.array([0, -7, 7, 2**53, -(2**53), 3, -3], dtype=np.int64),
-                       (rows, 3))
-    if case == "large_dividend":
-        values[0, 1] = 2**53 + 1
-    divisors = np.array([1.0, -3.0, float(2**53)])
-    if case == "fractional":
-        divisors[1] = -1.5
-    elif case == "signaling_nan":
-        divisors.view(np.uint64)[1] = 0x7FF0000000001234
-    elif case == "zero_divisor":
-        divisors[1] = -0.0
-    right = _typed_buffer_view(divisors).copy()
-    mask = qa.array(np.indices(values.shape).sum(axis=0) % 3 != 0)
-    fast = _typed_buffer_view(values, dtype=int).copy()
-    fallback = _typed_buffer_view(values, dtype=int)
-    if reverse:
-        fast, fallback = fast[::-1, ::-1], fallback[::-1, ::-1]
-        right, mask = right[::-1], mask[::-1, ::-1]
-    saved = ctypes.c_int()
-    assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
-    saved_rounding = fenv.fegetround()
-
-    def run(vector):
-        storage = qa.full((rows, 6), -123.0)
-        out = storage[:, ::2]
-        with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter("always")
-            assert fenv.feclearexcept(31) == 0
-            assert fenv.feraiseexcept(2) == 0
-            result = getattr(qa, name)(vector, right, out=out, where=mask)
-            flags = fenv.fetestexcept(31)
-        assert result is out
-        return storage.tobytes(), flags, [(w.category, str(w.message)) for w in caught]
-
-    gc_enabled = gc.isenabled()
-    gc.disable()
-    try:
-        for mode in (0, 0x400000, 0x800000, 0xc00000):
-            assert fenv.fesetround(mode) == 0
-            assert run(fast) == run(fallback)
-    finally:
-        assert fenv.fesetround(saved_rounding) == 0
-        assert fenv.fesetexceptflag(ctypes.byref(saved), 31) == 0
-        if gc_enabled:
-            gc.enable()
-
-
-@pytest.mark.parametrize("integer_first", [False, True])
-def test_masked_floor_divide_integral_zero_quotient_flags(integer_first):
-    import platform
-
-    if sys.platform != "linux" or platform.machine() != "aarch64":
-        pytest.skip("floating-point exception flags are specific to Linux aarch64")
-    fenv = ctypes.CDLL(None)
-    fenv.fegetexceptflag.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int]
-    fenv.fesetexceptflag.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int]
-    fenv.feclearexcept.argtypes = [ctypes.c_int]
-    fenv.fetestexcept.argtypes = [ctypes.c_int]
-    dtype = np.int64 if integer_first else np.float64
-    data = np.ones((48, 3), dtype=dtype)
-    fast = _typed_buffer_view(data, dtype=int if integer_first else float).copy()
-    fallback = _typed_buffer_view(data, dtype=int if integer_first else float)
-    divisor = qa.array([3, -3, 3], dtype=float if integer_first else int)
-    mask = qa.full((48, 3), True, dtype=bool)
-    saved = ctypes.c_int()
-    assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
-
-    def run(source):
-        out = qa.full((48, 3), -123.0)
-        assert fenv.feclearexcept(31) == 0
-        qa.floor_divide(source, divisor, out=out, where=mask)
-        flags = fenv.fetestexcept(31)
-        return out.tobytes(), flags
-
-    try:
-        assert run(fast) == run(fallback)
-    finally:
-        assert fenv.fesetexceptflag(ctypes.byref(saved), 31) == 0
-
-
 @pytest.mark.parametrize("name", ["remainder", "mod", "floor_divide"])
-def test_masked_float_remainder_zero_divisor_keeps_output_on_warning(name):
-    source = qa.ones((48, 3))
-    out = qa.full((48, 3), -123.0)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", RuntimeWarning)
-        with pytest.raises(RuntimeWarning):
-            getattr(qa, name)(source, qa.array([1, 0, 2]), out=out,
-                              where=qa.full((48, 3), True, dtype=bool))
-    assert out.tolist() == [[-123.0] * 3] * 48
-
-
-@pytest.mark.parametrize("name", ["remainder", "mod", "floor_divide"])
-def test_masked_float_remainder_overlapping_output(name):
+def test_float_remainder_overlapping_output(name):
     values = (np.arange(48 * 4).reshape(48, 4) % 17 - 8).astype(float)
     expected = values.copy()
     actual = qa.array(values)
-    mask = np.array([True, False, True])
     getattr(qa, name)(actual[:, :-1], qa.array([1, -3, 5]),
-                      out=actual[:, 1:], where=qa.array(mask))
-    getattr(np, name)(expected[:, :-1], [1, -3, 5], out=expected[:, 1:], where=mask)
+                      out=actual[:, 1:])
+    getattr(np, name)(expected[:, :-1], [1, -3, 5], out=expected[:, 1:])
     np.testing.assert_array_equal(actual.tolist(), expected)
-
-
-@pytest.mark.parametrize("name", ["power", "remainder", "mod", "floor_divide"])
-def test_masked_integer_broadcast_exceptions_preserve_output(name):
-    a = qa.full((8, 3), 5, dtype=int)
-    right = qa.array([-1, 2, 3] if name == "power" else [0, 2, 3])
-    out = qa.full((8, 3), 91, dtype=int)
-    with warnings.catch_warnings():
-        warnings.simplefilter("error", RuntimeWarning)
-        getattr(qa, name)(a, right, out=out, where=qa.array([False, True, True]))
-    expected = qa.full((8, 3), 91, dtype=int)
-    with pytest.raises(ValueError if name == "power" else RuntimeWarning):
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", RuntimeWarning)
-            getattr(qa, name)(a, right, out=expected, where=qa.array([True, True, True]))
-    assert expected.tolist() == [[91, 91, 91]] * 8
-    assert all(row[0] == 91 for row in out.tolist())
-
-
-def test_masked_floor_divide_overflow_warning_preserves_output():
-    a = qa.full((8, 3), -(2**63), dtype=int)
-    out = qa.full((8, 3), 91, dtype=int)
-    with pytest.raises(RuntimeWarning, match="overflow"):
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", RuntimeWarning)
-            qa.floor_divide(a, qa.array([-1, 2, 3]), out=out, where=qa.array([True, True, True]))
-    assert out.tolist() == [[91, 91, 91]] * 8
 
 
 @pytest.mark.parametrize("name", ["power", "remainder", "floor_divide"])
 @pytest.mark.parametrize("external", [False, True])
-def test_masked_integer_broadcast_overlapping_output(name, external):
+def test_integer_broadcast_overlapping_output(name, external):
     values = np.array([3, -2, 4, 5, 6, 7, 8], dtype=np.int64)
     expected = values.copy()
     actual = _typed_buffer_view(values, dtype=int, writable=True) if external else qa.array(values)
-    right, mask = qa.array([2]), qa.array([True, False, True, True, False, True])
-    getattr(qa, name)(actual[:-1], right, out=actual[1:], where=mask)
-    getattr(np, name)(expected[:-1], [2], out=expected[1:],
-                      where=[True, False, True, True, False, True])
+    right = qa.array([2])
+    getattr(qa, name)(actual[:-1], right, out=actual[1:])
+    getattr(np, name)(expected[:-1], [2], out=expected[1:])
     np.testing.assert_array_equal(actual.tolist(), expected)
 
 
@@ -3415,8 +3050,8 @@ def test_positive_copies_and_supports_output_options(dtype):
         result[0] = 9
         assert a[0] == dtype(3)
     out = qa.array([8, 8, 8], dtype=dtype)
-    assert qa.positive(a, out=out, where=[True, False, True]) is out
-    assert out.tolist() == [dtype(3), dtype(8), dtype(1)]
+    assert qa.positive(a, out=out) is out
+    assert out.tolist() == [dtype(3), dtype(-2), dtype(1)]
     with pytest.raises(TypeError, match="Boolean"):
         qa.positive(qa.array([True]))
 
@@ -5066,12 +4701,11 @@ def test_contiguous_integer_rounding_flags_match_strided(operation):
         assert fenv.fesetexceptflag(ctypes.byref(saved), 31) == 0
 
 
-def test_where_clip_and_masked_divide():
+def test_where_clip_and_divide_output():
     a = qa.array([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]])
-    mask = qa.array([True, False, True])
     out = qa.ones((2, 3))
-    assert qa.divide(a, [1.0, 0.0, 2.0], out=out, where=mask) is out
-    assert out.tolist() == [[1.0, 1.0, 1.5], [4.0, 1.0, 3.0]]
+    assert qa.divide(a, [1.0, 1.0, 2.0], out=out) is out
+    assert out.tolist() == [[1.0, 2.0, 1.5], [4.0, 5.0, 3.0]]
     assert qa.where(a > 3, a, 0).tolist() == np.where(np.array(a.tolist()) > 3, a.tolist(), 0).tolist()
     assert qa.clip(a, 2, 5).tolist() == np.clip(a.tolist(), 2, 5).tolist()
     with pytest.warns(RuntimeWarning):
@@ -5081,61 +4715,93 @@ def test_where_clip_and_masked_divide():
 
 @pytest.mark.parametrize("name", ["divide", "true_divide"])
 @pytest.mark.parametrize(("left_dtype", "right_dtype"), [(float, int), (int, float), (int, int)])
-def test_masked_mixed_division_strided_output_and_warning_atomicity(name, left_dtype, right_dtype):
+def test_mixed_division_strided_output(name, left_dtype, right_dtype):
     values = np.arange(1, 13).reshape(4, 3).astype(left_dtype)
-    divisors = np.array([1, 0, 2], dtype=right_dtype)
+    divisors = np.array([1, 3, 2], dtype=right_dtype)
     storage = qa.full((4, 6), 91.0)
     expected_storage = np.full((4, 6), 91.0)
     out, expected = storage[:, ::-2], expected_storage[:, ::-2]
     a, b = qa.array(values), qa.array(divisors)
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)
-        assert getattr(qa, name)(a, b, out=out, where=qa.array([True, False, True])) is out
-    getattr(np, name)(values, divisors, out=expected, where=[True, False, True])
+        assert getattr(qa, name)(a, b, out=out) is out
+    getattr(np, name)(values, divisors, out=expected)
     np.testing.assert_array_equal(storage.tolist(), expected_storage)
 
-    snapshot = storage.tobytes()
-    with pytest.raises(RuntimeWarning, match="divide by zero"):
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", RuntimeWarning)
-            getattr(qa, name)(a, b, out=out, where=qa.array([True, True, True]))
-    assert storage.tobytes() == snapshot
+
+@pytest.mark.parametrize(("left_dtype", "right_dtype"), [(float, int), (int, float)])
+@pytest.mark.parametrize("repetitions", [1, 32])
+def test_broadcast_division_output_with_zero_divisors(left_dtype, right_dtype, repetitions):
+    left = np.tile(np.array([[0, 4, 6], [-2, 0, 8]], dtype=left_dtype), (repetitions, 1))
+    right = np.array([[0, -0.0, 2]], dtype=right_dtype)
+    storage = qa.full((left.shape[0], 6), -17.0)
+    expected = np.full(storage.shape, -17.0)
+    out = storage[::-1, ::-2]
+    with pytest.warns(RuntimeWarning) as warnings_seen:
+        assert qa.divide(qa.array(left), qa.array(right), out=out) is out
+    assert {str(w.message) for w in warnings_seen} == {
+        "divide by zero encountered in divide", "invalid value encountered in divide",
+    }
+    with np.errstate(divide="ignore", invalid="ignore"):
+        np.divide(left, right, out=expected[::-1, ::-2])
+    np.testing.assert_array_equal(storage, expected)
+    valid = ~np.isnan(expected)
+    np.testing.assert_array_equal(np.signbit(np.asarray(storage)[valid]), np.signbit(expected[valid]))
+
+
+def test_tall_broadcast_output_overlapping_repeated_operand():
+    values = np.arange(65 * 3, dtype=float).reshape(65, 3)
+    source = qa.array(values)
+    right = source[1:2]
+    out = source[1:]
+    expected = values[:-1] + values[1:2]
+    assert qa.add(source[:-1], right, out=out) is out
+    np.testing.assert_array_equal(out, expected)
+
+
+@pytest.mark.parametrize("name", ["floor_divide", "remainder", "power"])
+@pytest.mark.parametrize("reversed_output", [False, True])
+def test_repeated_integer_output_preserves_boundary_values(name, reversed_output):
+    values = np.tile(np.array([-(2**63), -9, -1, 0, 5, 2**63 - 1], dtype=np.int64), 32)
+    values = values.reshape(48, 4)
+    values[10, 1] = -(2**63)
+    repeated = [0, -1, -(2**63), -3] if name != "power" else [0, 2, 4, 7]
+    buffer = qa.full((48, 8), 99, dtype=int)
+    expected = np.full((48, 8), 99, dtype=np.int64)
+    selection = (slice(None, None, -1), slice(None, None, -2)) if reversed_output else (
+        slice(None), slice(None, None, 2),
+    )
+    out = buffer[selection]
+    with np.errstate(divide="ignore", over="ignore"):
+        getattr(np, name)(values[::-1], repeated, out=expected[selection])
+    if name == "power":
+        assert qa.power(qa.array(values)[::-1], qa.array(repeated), out=out) is out
+    else:
+        with pytest.warns(RuntimeWarning) as notices:
+            assert getattr(qa, name)(qa.array(values)[::-1], qa.array(repeated), out=out) is out
+        expected_warnings = {f"divide by zero encountered in {name}"}
+        if name == "floor_divide":
+            expected_warnings.add("overflow encountered in floor_divide")
+        assert {str(notice.message) for notice in notices} == expected_warnings
+    np.testing.assert_array_equal(buffer, expected)
+
+
+def test_repeated_integer_negative_exponent_leaves_output_unchanged():
+    source = qa.full((64, 3), 2, dtype=int)
+    output = qa.full(source.shape, 91, dtype=int)
+    with pytest.raises(ValueError, match="negative powers"):
+        qa.power(source, qa.array([1, 2, -1]), out=output)
+    assert (output == 91).all()
 
 
 @pytest.mark.parametrize("name", ["divide", "true_divide"])
-def test_masked_mixed_division_overlapping_input_output(name):
+def test_mixed_division_overlapping_input_output(name):
     values = np.array([2.0, 4.0, 8.0, 16.0, 32.0, 64.0])
     actual, expected = qa.array(values), values.copy()
     right = [1, 2, 1, 4, 2]
-    mask = [True, False, True, True, True]
-    getattr(qa, name)(actual[:-1], qa.array(right), out=actual[1:], where=qa.array(mask))
-    getattr(np, name)(expected[:-1], right, out=expected[1:], where=mask)
+    getattr(qa, name)(actual[:-1], qa.array(right), out=actual[1:])
+    getattr(np, name)(expected[:-1], right, out=expected[1:])
     np.testing.assert_array_equal(actual.tolist(), expected)
-
-
-@pytest.mark.parametrize("name", ["divide", "true_divide"])
-def test_masked_mixed_division_preserves_masked_float_bits(name):
-    import platform
-
-    if sys.platform != "linux" or platform.machine() != "aarch64":
-        pytest.skip("floating-point exception flags are specific to Linux aarch64")
-    fenv = ctypes.CDLL(None)
-    bits = np.full((8, 6), 0x7FF0000000001234, dtype=np.uint64)
-    storage = _typed_buffer_view(bits.view(np.float64)).copy()
-    out = storage[:, ::2]
-    source = qa.ones((8, 3))
-    right = qa.array([1, 2, 4])
-    mask = qa.array([True, False, True])
-    untouched = out[:, 1].tobytes()
-    saved = ctypes.c_int()
-    assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
-    try:
-        assert fenv.feclearexcept(31) == 0
-        getattr(qa, name)(source, right, out=out, where=mask)
-        assert fenv.fetestexcept(31) == 0
-        assert out[:, 1].tobytes() == untouched
-    finally:
-        assert fenv.fesetexceptflag(ctypes.byref(saved), 31) == 0
 
 
 @pytest.mark.parametrize("dtype", [float, int, bool])
@@ -5675,13 +5341,12 @@ def test_strided_bitwise_multidimensional_views(name, op, dtype):
 
 @pytest.mark.parametrize("name", ["bitwise_and", "bitwise_or"])
 @pytest.mark.parametrize("dtype", [int, bool])
-def test_bitwise_array_mask_and_overlapping_output(name, dtype):
+def test_bitwise_array_overlapping_output(name, dtype):
     values = [dtype(x) for x in (1, 0, 3, 1, 0, 2, 1)]
     actual, expected = qa.array(values), np.array(values)
-    mask = [True, False, True, True, False, True]
     output = actual[1:]
-    result = getattr(qa, name)(actual[:-1], actual[1:], out=output, where=mask)
-    getattr(np, name)(expected[:-1], expected[1:], out=expected[1:], where=mask)
+    result = getattr(qa, name)(actual[:-1], actual[1:], out=output)
+    getattr(np, name)(expected[:-1], expected[1:], out=expected[1:])
     assert result is output
     np.testing.assert_array_equal(actual.tolist(), expected)
 
@@ -5698,13 +5363,12 @@ def test_bitwise_scalar_and_sequence_results(name):
 
 
 @pytest.mark.parametrize("name", ["less", "less_equal", "equal", "not_equal", "greater", "greater_equal"])
-def test_array_comparisons_with_overlapping_masked_output(name):
+def test_array_comparisons_with_overlapping_output(name):
     values = [True, False, True, True, False, False, True]
     actual, expected = qa.array(values), np.array(values)
-    mask = [True, False, True, True, False, True]
     output = actual[1:]
-    result = getattr(qa, name)(actual[:-1], actual[1:], out=output, where=mask)
-    reference = getattr(np, name)(expected[:-1], expected[1:], out=expected[1:], where=mask)
+    result = getattr(qa, name)(actual[:-1], actual[1:], out=output)
+    reference = getattr(np, name)(expected[:-1], expected[1:], out=expected[1:])
     assert result is output
     np.testing.assert_array_equal(result.tolist(), reference)
     np.testing.assert_array_equal(actual.tolist(), expected)
@@ -6384,14 +6048,13 @@ def test_creation_index_helpers_and_unique():
 
 
 @pytest.mark.parametrize("operation", ["sqrt", "sin"])
-def test_transcendental_out_where_broadcast_and_overlap(operation):
-    source = qa.array([[1.0, 4.0, 9.0], [16.0, -1.0, 25.0]])
+def test_transcendental_out_overlap(operation):
+    source = qa.array([[1.0, 4.0, 9.0], [16.0, 1.0, 25.0]])
     expected_source = np.array(source)
-    mask = [[True, False, True]]
     out = qa.full((2, 3), -7.0)
     expected = np.full((2, 3), -7.0)
-    assert getattr(qa, operation)(source, out=out, where=mask) is out
-    getattr(np, operation)(expected_source, out=expected, where=mask)
+    assert getattr(qa, operation)(source, out=out) is out
+    getattr(np, operation)(expected_source, out=expected)
     np.testing.assert_allclose(out, expected)
 
     source = qa.array([1.0, 4.0, 9.0, 16.0])
@@ -6406,34 +6069,43 @@ def test_transcendental_out_where_broadcast_and_overlap(operation):
 @pytest.mark.parametrize("dtype", [float, int, bool])
 def test_sum_mean_options(operation, axis, dtype):
     data = np.arange(24, dtype=float).reshape(2, 3, 4)[:, ::-1, :]
-    mask = np.array([[[True, False, True, True]]])
     source = qa.array(data.tolist())
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
         actual = getattr(qa, operation)(source, axis=axis, keepdims=True,
-                                        dtype=dtype, where=mask.tolist())
+                                        dtype=dtype)
         expected = getattr(np, operation)(data, axis=axis, keepdims=True,
-                                           dtype=dtype, where=mask)
+                                           dtype=dtype)
         method_result = getattr(source, operation)(axis=axis, keepdims=True,
-                                                   dtype=dtype, where=mask.tolist())
+                                                   dtype=dtype)
     np.testing.assert_allclose(actual, expected)
     np.testing.assert_allclose(method_result, expected)
 
 
 @pytest.mark.parametrize("operation", ["sum", "mean"])
-def test_sum_mean_out_mask_and_invalid_axes(operation):
+def test_sum_mean_out_and_invalid_axes(operation):
     data = [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]
     source = qa.array(data)
     out_base = qa.zeros(4)
     out = out_base[::2]
-    expected = getattr(np, operation)(data, axis=1, where=[[True, False, True]])
-    assert getattr(qa, operation)(source, axis=1, out=out,
-                                  where=[[True, False, True]]) is out
+    expected = getattr(np, operation)(data, axis=1)
+    assert getattr(qa, operation)(source, axis=1, out=out) is out
     np.testing.assert_allclose(out, expected)
     with pytest.raises(ValueError):
         getattr(qa, operation)(source, axis=(0, 0))
     with pytest.raises(ValueError):
         getattr(qa, operation)(source, axis=1, out=qa.zeros(3))
+
+
+@pytest.mark.parametrize("operation", ["sum", "mean"])
+def test_sum_mean_output_at_nonzero_offset(operation):
+    values = np.arange(24, dtype=float).reshape(2, 3, 4)
+    source = qa.array(values)
+    buffer = qa.full(5, -1.0)
+    out = buffer[1:4]
+    assert getattr(qa, operation)(source, axis=(0, 2), out=out) is out
+    expected = getattr(np, operation)(values, axis=(0, 2))
+    np.testing.assert_array_equal(buffer, [-1.0, *expected, -1.0])
 
 
 @pytest.mark.parametrize("axis", [None, 0])
@@ -6568,22 +6240,6 @@ def test_transcendental_out_contiguous_and_overlapping(operation):
     assert np.signbit(np.asarray(output)[1])
 
 
-@pytest.mark.parametrize("operation", ["sin", "sqrt"])
-def test_transcendental_out_mask_retains_unselected(operation):
-    values = np.array([0.0, -0.0, 1.0, np.inf, np.nan, 4.0])
-    mask = np.array([True, True, False, False, False, True])
-    source = qa.array(values)
-    output = qa.full(values.shape, -7.0)
-    expected = np.full(values.shape, -7.0)
-    getattr(np, operation)(values, out=expected, where=mask)
-    assert getattr(qa, operation)(source, out=output, where=qa.array(mask)) is output
-    np.testing.assert_array_equal(output, expected)
-    assert np.signbit(np.asarray(output)[1])
-    result = getattr(qa, operation)(source, where=qa.array(mask))
-    np.testing.assert_array_equal(np.asarray(result)[mask], expected[mask])
-    np.testing.assert_array_equal(np.asarray(result)[~mask], 0.0)
-
-
 @pytest.mark.parametrize("special", [0.0, -0.0, 3.0, float("inf"), float("nan")])
 def test_sin_out_chunk_boundaries_and_exceptional_values(special):
     values = np.linspace(-0.9, 0.9, 257)
@@ -6689,22 +6345,19 @@ def test_linspace_scalar_options(num, endpoint, dtype):
     assert np.dtype(actual.dtype) == expected.dtype
 
 
-def test_sum_mean_out_conversion_before_division():
+def test_sum_mean_require_result_dtype():
     data = [[1.9, 1.9], [-1.9, -1.9]]
     for operation in ("sum", "mean"):
         out = qa.zeros(2, dtype=int)
-        expected = np.zeros(2, dtype=int)
-        getattr(qa, operation)(data, axis=1, out=out)
-        getattr(np, operation)(data, axis=1, out=expected)
-        np.testing.assert_array_equal(out, expected)
+        with pytest.raises(TypeError, match="result dtype"):
+            getattr(qa, operation)(data, axis=1, out=out)
+        getattr(qa, operation)(data, axis=1, dtype=int, out=out)
+        np.testing.assert_array_equal(out, getattr(np, operation)(data, axis=1, dtype=int))
     for data in ([2**63 - 1, 0], [-(2**63) + 1, 0]):
         assert qa.mean(data, dtype=int) == np.mean(data, dtype=int)
 
 
-def test_mean_empty_mask_warns_and_reduction_out_overlap():
-    with pytest.warns(RuntimeWarning, match="Mean of empty slice"):
-        result = qa.mean([[1.0, 2.0], [3.0, 4.0]], axis=1, where=False)
-    assert all(np.isnan(result))
+def test_mean_empty_axis_warns_and_reduction_out_overlap():
     with pytest.warns(RuntimeWarning, match="Mean of empty slice"):
         assert qa.mean(qa.zeros((0, 0)), axis=(1,)).shape == (0,)
     for operation in ("sum", "mean"):
@@ -6718,33 +6371,17 @@ def test_mean_empty_mask_warns_and_reduction_out_overlap():
 @pytest.mark.parametrize("operation", ["sum", "mean"])
 @pytest.mark.parametrize("axis", [(), (0, 2), (1,), (0, 1, 2)])
 @pytest.mark.parametrize("dtype", [float, int, bool])
-def test_sum_mean_option_strided_input_and_broadcast_mask(operation, axis, dtype):
+def test_sum_mean_option_strided_input(operation, axis, dtype):
     values = np.arange(60, dtype=float).reshape(3, 4, 5)
     data = values[::-1, ::-1, ::2]
     source = qa.array(values)[::-1, ::-1, ::2]
-    mask_values = np.array([True, False, True, True, False])
-    mask = qa.array(mask_values)[::-2]
-    kwargs = {"axis": axis, "dtype": dtype, "keepdims": True, "where": mask}
-    numpy_kwargs = {**kwargs, "where": mask_values[::-2]}
+    kwargs = {"axis": axis, "dtype": dtype, "keepdims": True}
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
-        expected = getattr(np, operation)(data, **numpy_kwargs)
+        expected = getattr(np, operation)(data, **kwargs)
         actual = getattr(qa, operation)(source, **kwargs)
     np.testing.assert_array_equal(actual, expected)
     assert np.dtype(actual.dtype) == expected.dtype
-
-
-@pytest.mark.parametrize("operation", ["sum", "mean"])
-@pytest.mark.parametrize("axis", [(), 0, 1, 2, (0, 2), (0, 1, 2)])
-@pytest.mark.parametrize("dtype", [float, int, bool])
-def test_sum_mean_unmasked_3d_matches_masked_path(operation, axis, dtype):
-    values = np.arange(60).reshape(3, 4, 5) - 25
-    source = qa.array(values, dtype=dtype)[::-1, ::2, ::-1]
-    mask = qa.ones(source.shape, dtype=bool)
-    kwargs = {"axis": axis, "dtype": dtype, "keepdims": True}
-    actual = getattr(qa, operation)(source, **kwargs)
-    expected = getattr(qa, operation)(source, where=mask, **kwargs)
-    np.testing.assert_array_equal(actual, expected)
 
 
 def test_norm_rejects_invalid_axes_and_nonfinite_singular_values():

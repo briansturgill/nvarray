@@ -1,7 +1,7 @@
 """Elementwise comparisons, predicates, logical and bitwise operations.
 
-Comparison, logical, and bitwise operations that accept `out` and `where` do
-not evaluate masked-off elements; without `out`, masked results are zero.
+When supported, `out` is a writable nvarray with the exact result shape
+and dtype.
 """
 
 from ._core import (

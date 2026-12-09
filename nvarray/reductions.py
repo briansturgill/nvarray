@@ -1,10 +1,10 @@
 """Reductions and statistics.
 
-`sum` and `mean` accept tuples of axes and optional `dtype`, `out`, and
-`where`. Other reductions accept a single integer axis or `None`. The legacy
-third positional argument of `sum` and `mean` remains `keepdims`; their new
-options are keyword-only. Floating-point results and warnings can differ from
-NumPy. Long contiguous sums may use a different accumulation order.
+`sum` and `mean` accept tuples of axes and optional `dtype` and `out`.
+An output array must match the result shape and dtype. Other reductions accept
+a single integer axis or `None`. The third positional argument of `sum` and
+`mean` is `keepdims`. Their `dtype` and `out` options are keyword-only.
+Floating-point results and warnings can differ from NumPy. Long contiguous sums may use a different accumulation order.
 """
 
 from ._core import (

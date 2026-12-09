@@ -577,108 +577,60 @@ cdef object _math_unary(object value, int op):
     return _scalar_result(result, _is_scalar_input(value))
 
 
-cdef inline void _masked_float_transcendental(double *source, double *target,
-                                              unsigned char *selected,
-                                              Py_ssize_t size, int op) noexcept:
-    cdef Py_ssize_t i
-    if op == 5:
-        for i in range(size):
-            if selected[i]:
-                target[i] = c_sqrt(source[i])
-    else:
-        for i in range(size):
-            if selected[i]:
-                target[i] = c_sin(source[i])
-
-
-cdef object _masked_transcendental(object value, int op, object out, object where):
-    cdef nvarray a = _as_array(value), result, mask, output
+cdef object _transcendental_output(object value, int op, object out):
+    cdef nvarray a = _as_array(value), result, output
     cdef Py_ssize_t i, j, block, offset, size
     cdef double x
     cdef double *source
     cdef double *target
-    cdef unsigned char *selected
-    if out is None and isinstance(where, nvarray):
-        mask = where
-        if (a._storage.kind == FLOAT and mask._storage.kind == BOOL
-                and a._shape == mask._shape
-                and _is_contiguous(a) and _is_contiguous(mask)):
-            result = _new_array(a._shape, FLOAT)
-            size = _shape_size(a._shape)
-            source = <double *>a._storage.data + a._offset
-            target = <double *>result._storage.data
-            selected = <unsigned char *>mask._storage.data + mask._offset
-            _masked_float_transcendental(source, target, selected, size, op)
-            return result
-    if isinstance(where, nvarray) and isinstance(out, nvarray):
-        mask, output = where, out
-        if (a._storage.kind == FLOAT and output._storage.kind == FLOAT
-                and mask._storage.kind == BOOL
-                and a._shape == output._shape == mask._shape
-                and _is_contiguous(a) and _is_contiguous(output) and _is_contiguous(mask)
-                and a._storage is not output._storage
-                and mask._storage is not output._storage
-                and not a._storage.has_buffer and not output._storage.has_buffer
-                and not mask._storage.has_buffer):
-            output._require_writable()
-            size = _shape_size(a._shape)
-            source = <double *>a._storage.data + a._offset
-            target = <double *>output._storage.data + output._offset
-            selected = <unsigned char *>mask._storage.data + mask._offset
-            _masked_float_transcendental(source, target, selected, size, op)
-            return output
-    if where is True and isinstance(out, nvarray):
-        output = out
-        if (a._storage.kind == FLOAT and output._storage.kind == FLOAT
-                and a._shape == output._shape
-                and _is_contiguous(a) and _is_contiguous(output)
-                and a._storage is not output._storage
-                and not a._storage.has_buffer and not output._storage.has_buffer):
-            output._require_writable()
-            size = _shape_size(a._shape)
-            source = <double *>a._storage.data + a._offset
-            target = <double *>output._storage.data + output._offset
-            if op == 5 and size:
-                _contiguous_sqrt_float(source, target, size)
-            elif op == 1:
-                for i in range(0, size, 32):
-                    block = size - i if size - i < 32 else 32
-                    if not nvarray_vector_trig(source + i, NULL, target + i, block, op):
-                        for j in range(block):
-                            target[i + j] = c_sin(source[i + j])
-            return output
-    result, mask, output = _elementwise_options(a._shape, FLOAT, out, where)
-    for i in range(result.size):
-        if mask is not None and not _read_int(mask._storage, _fast_broadcast_offset(mask, result, i)):
-            continue
-        offset = _fast_broadcast_offset(a, result, i)
+    output = _validated_output(out, a._shape, FLOAT, _is_scalar_input(value))
+    size = _shape_size(a._shape)
+    if (a._storage.kind == FLOAT
+            and _is_contiguous(a) and _is_contiguous(output)
+            and a._storage is not output._storage
+            and not a._storage.has_buffer and not output._storage.has_buffer):
+        source = <double *>a._storage.data + a._offset
+        target = <double *>output._storage.data + output._offset
+        if op == 5 and size:
+            _contiguous_sqrt_float(source, target, size)
+        elif op == 1:
+            for i in range(0, size, 32):
+                block = size - i if size - i < 32 else 32
+                if not nvarray_vector_trig(source + i, NULL, target + i, block, op):
+                    for j in range(block):
+                        target[i + j] = c_sin(source[i + j])
+        return output
+    result = output if _strided_output_safe(a, output, size) else _new_array(a._shape, FLOAT, False)
+    for i in range(size):
+        offset = a._linear_offset(i)
         x = _read_double(a._storage, offset)
-        _write_double(result._storage, i, c_sin(x) if op == 1 else c_sqrt(x))
-    return _elementwise_output(result, mask, output)
+        _write_double(result._storage, result._linear_offset(i),
+                      c_sin(x) if op == 1 else c_sqrt(x))
+    return _copy_output(result, output)
 
 
-def abs(value, out=None, *, where=True):
+def abs(value, out=None):
     """Return elementwise absolute values; `absolute` is an alias."""
-    if out is None and where is True:
+    if out is None:
         return _math_unary(value, 0)
-    return _unary(value, 1, out, where)
+    return _unary(value, 1, out)
 absolute = abs
-def negative(value, out=None, *, where=True):
+def negative(value, out=None):
     """Negate elements; Boolean inputs are unsupported."""
-    return _unary(value, 0, out, where)
-def positive(value, out=None, *, where=True):
+    return _unary(value, 0, out)
+def positive(value, out=None):
     """Return a positive copy; Boolean inputs are unsupported."""
-    return _unary(value, 3, out, where)
-def invert(value, out=None, *, where=True):
+    return _unary(value, 3, out)
+def invert(value, out=None):
     """Invert integer bits or Boolean values elementwise."""
-    return _unary(value, 2, out, where)
+    return _unary(value, 2, out)
 bitwise_not = invert
 bitwise_invert = invert
-def sin(value, out=None, *, where=True):
+def sin(value, out=None):
     """Compute sines elementwise; vector results can differ slightly from scalar results."""
-    if out is None and where is True:
+    if out is None:
         return _math_unary(value, 1)
-    return _masked_transcendental(value, 1, out, where)
+    return _transcendental_output(value, 1, out)
 def cos(value):
     """Compute cosines elementwise; vector results can differ slightly from scalar results."""
     return _math_unary(value, 2)
@@ -688,11 +640,11 @@ def tan(value):
 def arccos(value):
     """Compute inverse cosines elementwise; vector results can differ slightly from scalar results."""
     return _math_unary(value, 4)
-def sqrt(value, out=None, *, where=True):
+def sqrt(value, out=None):
     """Compute square roots elementwise."""
-    if out is None and where is True:
+    if out is None:
         return _math_unary(value, 5)
-    return _masked_transcendental(value, 5, out, where)
+    return _transcendental_output(value, 5, out)
 def floor(value):
     """Round elements toward negative infinity."""
     return _math_unary(value, 6)
@@ -793,10 +745,7 @@ def round(value, decimals=0, out=None):
     """Round to decimal places with ties to even; `around` is an alias.
 
     Scaling can differ from Python's scalar `round` and can overflow for
-    extreme magnitudes. `out` must be a writable same-shape array of a
-    compatible dtype. Boolean input with zero decimals and no `out` retains
-    Boolean dtype. Nonzero Boolean decimal rounding requires a float output;
-    negative-decimal integer rounding also requires float `out` when supplied.
+    extreme magnitudes. `out` must match the shape and dtype of the result.
     """
     cdef object digits
     cdef nvarray a, output = None
@@ -808,21 +757,10 @@ def round(value, decimals=0, out=None):
     digits = operator.index(decimals)
     a = _as_array(value)
     input_kind = a._storage.kind
-    if out is not None:
-        if not isinstance(out, nvarray):
-            raise TypeError("out must be a nvarray")
-        output = out
-        if _is_scalar_input(value) or output._shape != a._shape:
-            raise ValueError("out has an incompatible shape")
-        output._require_writable()
-        if output._storage.kind > a._storage.kind:
-            raise TypeError("cannot cast result to out dtype")
-        if digits < 0 and a._storage.kind == INT and output._storage.kind != FLOAT:
-            raise TypeError("cannot round integers to negative decimals into an integer out")
-        if input_kind == BOOL and output._storage.kind != FLOAT:
-            raise TypeError("cannot round Boolean values into a non-float out")
-    if input_kind == BOOL and digits != 0 and output is None:
+    if input_kind == BOOL and digits != 0:
         raise TypeError("decimal rounding is not supported for Boolean arrays")
+    if out is not None:
+        output = _validated_output(out, a._shape, input_kind, _is_scalar_input(value))
     if digits == 0 or (a._storage.kind == INT and digits > 0):
         result = _math_unary(value, 9)
     else:
@@ -833,13 +771,12 @@ def round(value, decimals=0, out=None):
             result = divide(rint(multiply(a, scale)), scale)
         else:
             result = multiply(rint(divide(a, scale)), scale)
-        if input_kind == INT and output is None:
+        if input_kind == INT:
             result = (<nvarray>result).astype(int)
         if _is_scalar_input(value):
             result = _scalar_result(result, True)
     if output is not None:
-        output._assign(result)
-        return output
+        return _copy_output(result, output)
     return result
 
 

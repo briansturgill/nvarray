@@ -19,13 +19,18 @@
   check each value for NaN, infinity, or integer overflow; converting such
   values has undefined behavior. A `RuntimeWarning` is emitted when hardware
   reports an invalid conversion.
+- Operations that accept `out=` require writable nvarray destinations with
+  exactly the result shape and dtype. Single-result calls accept one array,
+  and `divmod` accepts a pair of disjoint arrays. Use `keepdims=True` where
+  available to request an array result from a full reduction.
+- Conditional selection uses standalone `where(condition, x, y)`.
 - A warning treated as an exception can leave a directly written output
   modified; when a temporary is used for hazardous overlaps, it may not be
   copied back when a warning raises.
 - This is not a complete implementation of the Python Array API standard.
   It does not expose NumPy dtype objects or implement NumPy ufunc dispatch.
 - `sum` and `mean` preserve their original positional `keepdims` argument;
-  their `dtype`, `out`, and `where` options are keyword-only. `linalg.norm`
+  their `dtype` and `out` options are keyword-only. `linalg.norm`
   likewise keeps positional `axis` and `keepdims`, with keyword-only `ord`.
   `unique` retains positional `return_inverse` and `axis`, with
   `return_index` and `return_counts` keyword-only. Scalar reduction output

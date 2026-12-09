@@ -2534,33 +2534,6 @@ cdef extern from *:
     #endif
     }
 
-    static Py_ssize_t nvarray_integral_float_53_neon(const double *data, Py_ssize_t size) {
-    #if defined(__aarch64__) && defined(__ARM_NEON) && NVARRAY_IEEE_BINARY64
-        const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
-        const uint64x2_t maximum = vdupq_n_u64(UINT64_C(0x4340000000000000));
-        const uint64x2_t zero = vdupq_n_u64(0);
-        uint64x2_t invalid = zero;
-        Py_ssize_t i = 0;
-        for (; i <= size - 8; i += 8) {
-            for (int j = 0; j < 8; j += 2) {
-                uint64x2_t bits = vandq_u64(vreinterpretq_u64_f64(vld1q_f64(data + i + j)),
-                                             magnitude);
-                uint64x2_t exponent = vshrq_n_u64(bits, 52);
-                uint64x2_t shifted = vshlq_u64(
-                    bits, vreinterpretq_s64_u64(vsubq_u64(exponent, vdupq_n_u64(1011))));
-                uint64x2_t valid = vorrq_u64(vceqq_u64(bits, zero),
-                    vandq_u64(vandq_u64(vcgeq_u64(exponent, vdupq_n_u64(1023)),
-                                         vcleq_u64(bits, maximum)),
-                              vceqq_u64(shifted, zero)));
-                invalid = vorrq_u64(invalid, veorq_u64(valid, vdupq_n_u64(UINT64_MAX)));
-            }
-        }
-        return (vgetq_lane_u64(invalid, 0) | vgetq_lane_u64(invalid, 1)) ? -1 : i;
-    #else
-        return 0;
-    #endif
-    }
-
     static Py_ssize_t nvarray_arithmetic_strided_neon(
             const double *left, const double *right, double *out, Py_ssize_t size,
             Py_ssize_t left_step, Py_ssize_t right_step, Py_ssize_t out_step, int op) {
@@ -2605,27 +2578,6 @@ cdef extern from *:
         return size;
     #else
         return 0;
-    #endif
-    }
-
-    static int nvarray_has_ordered_arithmetic(void) {
-    #if defined(__aarch64__) && defined(__ARM_NEON) && NVARRAY_IEEE_BINARY64
-        return 1;
-    #else
-        return 0;
-    #endif
-    }
-
-    static void nvarray_masked_ordered_arithmetic(
-            const double *left, const double *right, double *out, const unsigned char *mask,
-            Py_ssize_t size, Py_ssize_t left_step, Py_ssize_t right_step,
-            Py_ssize_t out_step, Py_ssize_t mask_step, int op) {
-    #if defined(__aarch64__) && defined(__ARM_NEON) && NVARRAY_IEEE_BINARY64
-        for (Py_ssize_t i = 0; i < size; i++) {
-            if (mask[i * mask_step])
-                out[i * out_step] = nvarray_ordered_arithmetic(
-                    left[i * left_step], right[i * right_step], op);
-        }
     #endif
     }
 
@@ -3404,13 +3356,7 @@ cdef extern from *:
                                               double *out, Py_ssize_t size,
                                               Py_ssize_t left_step, Py_ssize_t right_step,
                                               Py_ssize_t out_step, int op) noexcept
-    int nvarray_has_ordered_arithmetic() noexcept
-    void nvarray_masked_ordered_arithmetic(
-        const double *left, const double *right, double *out, const unsigned char *mask,
-        Py_ssize_t size, Py_ssize_t left_step, Py_ssize_t right_step,
-        Py_ssize_t out_step, Py_ssize_t mask_step, int op) noexcept
     Py_ssize_t nvarray_nonzero_divisors_neon(const double *data, Py_ssize_t size) noexcept
-    Py_ssize_t nvarray_integral_float_53_neon(const double *data, Py_ssize_t size) noexcept
     Py_ssize_t nvarray_where_float_neon(const double *left, const double *right,
                                       const unsigned char *condition, double *out,
                                       Py_ssize_t size, Py_ssize_t right_step) noexcept

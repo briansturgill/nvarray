@@ -1,11 +1,10 @@
 """Elementwise arithmetic, real-valued math, and interpolation.
 
-Named arithmetic and unary operators with `out` and `where` do not evaluate
-masked-off elements; without `out`, those results are zero-filled. Most such
-operators accept a compatible broadcast output shape and dtype; `divide`
-requires the exact broadcast shape and a float dtype. Some output paths write
-directly, so a warning treated as an exception can leave `out` partially
-modified. Other math functions do not generally support these options.
+When supported, `out` is a writable nvarray with the exact result shape
+and dtype. Single-result calls take one destination. `divmod` takes two
+destinations in a tuple, and the destinations must occupy disjoint storage.
+Some kernels write directly, so a floating-point warning promoted to an
+exception can leave the destination modified.
 
 Boolean floor-division and shift results are int64, as are Boolean-only power
 and remainder. For nonzero divisors, float floor division follows Python's

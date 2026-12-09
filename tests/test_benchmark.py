@@ -716,11 +716,10 @@ def test_axis_reduction_layout_benchmark(
         "not_equal", "logical_and", "logical_or", "logical_xor",
     ],
 )
-def test_masked_broadcast_output_benchmark(benchmark, backend, rows, dtypes, strided, name):
+def test_broadcast_output_benchmark(benchmark, backend, rows, dtypes, strided, name):
     left_dtype, right_dtype = dtypes
     left_data = (np.arange(rows * 3).reshape(rows, 3) % 11 - 5).astype(left_dtype)
     right_data = np.array([[1, 2, 4]], dtype=right_dtype)
-    mask_data = np.indices(left_data.shape).sum(axis=0) % 3 != 0
     comparisons = {"less", "less_equal", "greater", "greater_equal", "equal", "not_equal"}
     logical = {"logical_and", "logical_or", "logical_xor"}
     output_dtype = bool if name in comparisons | logical else np.result_type(left_dtype, right_dtype)
@@ -730,25 +729,24 @@ def test_masked_broadcast_output_benchmark(benchmark, backend, rows, dtypes, str
     storage_shape = (rows, 6 if strided else 3)
     expected_storage = np.full(storage_shape, fill_value, dtype=output_dtype)
     expected = expected_storage[:, ::2] if strided else expected_storage
-    getattr(np, name)(left_data, right_data, out=expected, where=mask_data)
+    getattr(np, name)(left_data, right_data, out=expected)
     if backend == "nvarray":
         module = qa
         left = qa.array(left_data.tolist(), dtype=left_dtype)
         right = qa.array(right_data.tolist(), dtype=right_dtype)
-        mask = qa.array(mask_data.tolist(), dtype=bool)
         storage = qa.full(storage_shape, fill_value, dtype=output_dtype)
     else:
         module = np
-        left, right, mask = left_data, right_data, mask_data
+        left, right = left_data, right_data
         storage = np.full(storage_shape, fill_value, dtype=output_dtype)
     if strided:
         left, right = left[::-1, ::-1], right[:, ::-1]
         left_data, right_data = left_data[::-1, ::-1], right_data[:, ::-1]
-        getattr(np, name)(left_data, right_data, out=expected, where=mask_data)
+        getattr(np, name)(left_data, right_data, out=expected)
     out = storage[:, ::2] if strided else storage
     result = benchmark.pedantic(
         getattr(module, name), args=(left, right),
-        kwargs={"out": out, "where": mask}, rounds=20, warmup_rounds=2,
+        kwargs={"out": out}, rounds=20, warmup_rounds=2,
     )
     assert result is out
     np.testing.assert_array_equal(storage.tolist(), expected_storage)
@@ -789,31 +787,20 @@ def _new_option_arguments(case, size, backend):
         return qa.array(values.tolist()) if backend == "nvarray" else values.copy()
 
     if case.startswith(("sin_", "sqrt_")):
-        name, option = case.split("_", 1)
+        name = case.split("_", 1)[0]
         values = np.linspace(0.125, 2.0, size)
-        mask = array(np.arange(size) % 3 != 0)
-        kwargs = {}
-        if "out" in option:
-            kwargs["out"] = module.full(size, -7.0)
-        elif option == "where":
-            kwargs["out"] = None
-        if "where" in option:
-            kwargs["where"] = mask
-        return getattr(module, name), (array(values),), kwargs
+        return getattr(module, name), (array(values),), {"out": module.full(size, -7.0)}
 
     if case.startswith(("sum_", "mean_")):
         name, form, option = case.split("_", 2)
         values = np.linspace(0.125, 2.0, size * 12).reshape(size, 4, 3)
         source = array(values)
-        mask = array(np.indices(values.shape).sum(axis=0) % 3 != 0)
         axes = (0, 2) if option in ("axis_tuple", "combined") else 1
         kwargs = {"axis": axes}
         if option.startswith("dtype_"):
             kwargs["dtype"] = {"dtype_int": int, "dtype_float": float, "dtype_bool": bool}[option]
         elif option == "combined":
             kwargs["dtype"] = float
-        if option in ("where", "combined"):
-            kwargs["where"] = mask
         if option in ("out", "combined"):
             kwargs["out"] = module.zeros((4,) if option == "combined" else (size, 3))
         operation = getattr(source, name) if form == "method" else getattr(module, name)
@@ -914,12 +901,7 @@ def test_new_option_benchmark(benchmark, backend, size, case):
                                 rounds=20, iterations=10, warmup_rounds=2)
     if kwargs.get("out") is not None:
         assert result is kwargs["out"]
-    if case in ("sin_where", "sqrt_where"):
-        mask = np.asarray(kwargs["where"], dtype=bool)
-        assert np.asarray(result).shape == np.asarray(expected).shape
-        _assert_option_result(np.asarray(result)[mask], np.asarray(expected)[mask])
-    else:
-        _assert_option_result(result, expected)
+    _assert_option_result(result, expected)
 
 
 @pytest.mark.parametrize("backend", ["numpy", "nvarray"])

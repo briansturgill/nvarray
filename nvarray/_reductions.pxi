@@ -597,24 +597,28 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
 
 
 @cython.cdivision(True)
-cdef void _sum_mean_unmasked_3d(nvarray a, nvarray result, nvarray counts,
-                                bint *reduced, int kind, bint is_mean) except *:
-    cdef Py_ssize_t i, j, k, offset, target, count = 1, stride = 1
+cdef void _sum_mean_3d(nvarray a, nvarray result,
+                       bint *reduced, int kind) noexcept:
+    cdef Py_ssize_t i, j, k, offset, target, stride = 1
     cdef Py_ssize_t steps[3]
     cdef double *floats = <double *>a._storage.data
-    cdef double *float_result = <double *>result._storage.data
+    cdef double *float_result = <double *>result._storage.data + result._offset
     cdef int64_t *ints = <int64_t *>a._storage.data
-    cdef int64_t *int_result = <int64_t *>result._storage.data
+    cdef int64_t *int_result = <int64_t *>result._storage.data + result._offset
     cdef unsigned char *bools = <unsigned char *>a._storage.data
-    cdef unsigned char *bool_result = <unsigned char *>result._storage.data
-    cdef int64_t *count_data
+    cdef unsigned char *bool_result = <unsigned char *>result._storage.data + result._offset
     for i in range(2, -1, -1):
         steps[i] = 0 if reduced[i] else stride
-        if reduced[i]:
-            count *= a._dims[i]
-        else:
+        if not reduced[i]:
             stride *= a._dims[i]
-    if kind == FLOAT:
+    if kind == FLOAT and not reduced[2] and a._steps[2] == 1:
+        for i in range(a._dims[0]):
+            for j in range(a._dims[1]):
+                offset = a._offset + i * a._steps[0] + j * a._steps[1]
+                target = i * steps[0] + j * steps[1]
+                for k in range(a._dims[2]):
+                    float_result[target + k] += floats[offset + k]
+    elif kind == FLOAT:
         for i in range(a._dims[0]):
             for j in range(a._dims[1]):
                 offset = a._offset + i * a._steps[0] + j * a._steps[1]
@@ -639,125 +643,63 @@ cdef void _sum_mean_unmasked_3d(nvarray a, nvarray result, nvarray counts,
                     bool_result[target + k * steps[2]] = (
                         bool_result[target + k * steps[2]] != 0
                         or bools[offset + k * a._steps[2]] != 0)
-    if is_mean:
-        count_data = <int64_t *>counts._storage.data
-        for i in range(_shape_size(result._shape)):
-            count_data[i] = count
-
-
-cdef void _sum_mean_masked_3d(nvarray a, nvarray result, nvarray counts,
-                              nvarray mask, Py_ssize_t *mask_steps,
-                              bint *reduced, int kind, bint is_mean) noexcept:
-    cdef Py_ssize_t i, j, k, offset, target, mask_offset, index, stride = 1
-    cdef Py_ssize_t steps[3]
-    cdef double *floats = <double *>a._storage.data
-    cdef double *float_result = <double *>result._storage.data
-    cdef int64_t *ints = <int64_t *>a._storage.data
-    cdef int64_t *int_result = <int64_t *>result._storage.data
-    cdef unsigned char *bools = <unsigned char *>a._storage.data
-    cdef unsigned char *bool_result = <unsigned char *>result._storage.data
-    cdef unsigned char *selected = <unsigned char *>mask._storage.data
-    cdef int64_t *count_data = NULL
-    if is_mean:
-        count_data = <int64_t *>counts._storage.data
-    for i in range(2, -1, -1):
-        steps[i] = 0 if reduced[i] else stride
-        if not reduced[i]:
-            stride *= a._dims[i]
-    for i in range(a._dims[0]):
-        for j in range(a._dims[1]):
-            offset = a._offset + i * a._steps[0] + j * a._steps[1]
-            target = i * steps[0] + j * steps[1]
-            mask_offset = mask._offset + i * mask_steps[0] + j * mask_steps[1]
-            for k in range(a._dims[2]):
-                if not selected[mask_offset + k * mask_steps[2]]:
-                    continue
-                index = target + k * steps[2]
-                if kind == FLOAT:
-                    float_result[index] += floats[offset + k * a._steps[2]]
-                elif kind == INT:
-                    int_result[index] = <int64_t>(
-                        <uint64_t>int_result[index] + <uint64_t>ints[offset + k * a._steps[2]])
-                else:
-                    bool_result[index] = bool_result[index] != 0 or bools[offset + k * a._steps[2]] != 0
-                if is_mean:
-                    count_data[index] += 1
 
 
 cdef object _sum_mean_options(object value, object axis, bint keepdims,
-                               object dtype, object out, object where, bint is_mean):
-    cdef nvarray a = _as_array(value), mask = None, result, counts = None, output, invalid_cast
+                               object dtype, object out, bint is_mean):
+    cdef nvarray a = _as_array(value), result, output = None, invalid_cast
     cdef tuple axes = tuple(range(a._ndim)) if axis is None else _axes_tuple(axis, a._ndim)
     cdef list dims = []
     cdef tuple shape
-    cdef Py_ssize_t i, j, linear, coord, target, offset, mask_offset, count, size, mask_axis
-    cdef Py_ssize_t mask_steps[4]
+    cdef Py_ssize_t i, j, linear, coord, target, offset, count, size, mean_count = 1, output_size
     cdef bint reduced[4]
     cdef int kind
     cdef uint64_t total
     cdef int64_t integer, invalid_integer = 0
     cdef double x
-    cdef bint empty_mean = False
     if dtype is None:
         kind = FLOAT if is_mean or a._storage.kind == FLOAT else INT
     else:
         kind = _dtype_code(dtype)
     if a._storage.kind != kind:
         a = a.astype(_dtype_object(kind))
-    if where is not True:
-        mask = _as_array(where)
-        if mask._storage.kind != BOOL:
-            if isinstance(where, nvarray):
-                raise TypeError("where must be a Boolean array")
-            mask = mask.astype(bool)
-        if _broadcast_shape(a._shape, mask._shape) != a._shape:
-            raise ValueError("where cannot be broadcast to input shape")
     for j in range(a._ndim):
         reduced[j] = j in axes
-        mask_steps[j] = 0
-        if mask is not None:
-            mask_axis = j - (a._ndim - mask._ndim)
-            if mask_axis >= 0 and mask._dims[mask_axis] != 1:
-                mask_steps[j] = mask._steps[mask_axis]
         if reduced[j]:
+            if is_mean:
+                mean_count *= a._dims[j]
             if keepdims:
                 dims.append(1)
         else:
             dims.append(a._dims[j])
     shape = tuple(dims)
-    result = _new_array(shape if shape else (1,), kind)
-    if is_mean:
-        counts = _new_array(result._shape, INT)
-    if out is not None:
-        if not isinstance(out, nvarray):
-            raise TypeError("out must be a nvarray")
-        output = out
-        if not shape or output._shape != shape:
-            raise ValueError("out has an incompatible shape")
-        output._require_writable()
     size = _shape_size(a._shape)
+    if out is not None:
+        output = _validated_output(out, shape, kind, not shape)
+    if (output is not None and _is_contiguous(output)
+            and not _strided_storage_overlaps_output(a, output, _shape_size(shape))):
+        result = output
+        output_size = _shape_size(shape)
+        if output_size:
+            memset(<char *>result._storage.data + result._offset * _itemsize(kind),
+                   0, output_size * _itemsize(kind))
+    else:
+        result = _new_array(shape if shape else (1,), kind)
     if size and a._ndim == 3:
-        if mask is None:
-            _sum_mean_unmasked_3d(a, result, counts, reduced, kind, is_mean)
-        else:
-            _sum_mean_masked_3d(a, result, counts, mask, mask_steps, reduced, kind, is_mean)
+        _sum_mean_3d(a, result, reduced, kind)
         size = 0
     for i in range(size):
         linear = i
-        target = 0
+        target = result._offset
         count = 1
         offset = a._offset
-        mask_offset = mask._offset if mask is not None else 0
         for j in range(a._ndim - 1, -1, -1):
             coord = linear % a._dims[j]
             linear //= a._dims[j]
             offset += coord * a._steps[j]
-            mask_offset += coord * mask_steps[j]
             if not reduced[j]:
                 target += coord * count
                 count *= a._dims[j]
-        if mask is not None and not _read_int(mask._storage, mask_offset):
-            continue
         if kind == FLOAT:
             x = _read_double(result._storage, target) + _read_double(a._storage, offset)
             _write_double(result._storage, target, x)
@@ -766,48 +708,38 @@ cdef object _sum_mean_options(object value, object axis, bint keepdims,
             _write_int(result._storage, target, <int64_t>total)
         else:
             _write_int(result._storage, target, _read_int(result._storage, target) or _read_int(a._storage, offset))
-        if is_mean:
-            _write_int(counts._storage, target, _read_int(counts._storage, target) + 1)
     if is_mean:
-        if out is not None and output._storage.kind != kind:
-            result = result.astype(_dtype_object(output._storage.kind))
-            kind = output._storage.kind
-        if result.size == 0 and mask is None:
-            empty_mean = builtins.any(a._shape[j] == 0 for j in axes)
-        for i in range(result.size):
-            count = _read_int(counts._storage, i)
-            if not count:
-                if not empty_mean and kind == INT:
-                    invalid_cast = _new_array((1,), FLOAT, False)
-                    _write_double(invalid_cast._storage, 0, NAN)
-                    invalid_cast = invalid_cast.astype(int)
-                    invalid_integer = _read_int(invalid_cast._storage, 0)
-                empty_mean = True
+        if not mean_count:
+            if result.size and kind == INT:
+                invalid_cast = _new_array((1,), FLOAT, False)
+                _write_double(invalid_cast._storage, 0, NAN)
+                invalid_cast = invalid_cast.astype(int)
+                invalid_integer = _read_int(invalid_cast._storage, 0)
+            for i in range(result._offset, result._offset + result.size):
                 if kind == FLOAT:
                     _write_double(result._storage, i, NAN)
                 elif kind == INT:
                     _write_int(result._storage, i, invalid_integer)
                 else:
                     _write_int(result._storage, i, 1)
-                continue
-            if kind == FLOAT:
-                _write_double(result._storage, i, _read_double(result._storage, i) / count)
-            elif kind == INT:
-                integer = _read_int(result._storage, i)
-                _write_int(result._storage, i, <int64_t>(<double>integer / count))
-        if empty_mean:
             warnings.warn("Mean of empty slice.", RuntimeWarning, stacklevel=2)
-    if out is not None:
-        output._assign(result)
-        return output
+        elif kind == FLOAT:
+            for i in range(result._offset, result._offset + result.size):
+                _write_double(result._storage, i, _read_double(result._storage, i) / mean_count)
+        elif kind == INT:
+            for i in range(result._offset, result._offset + result.size):
+                integer = _read_int(result._storage, i)
+                _write_int(result._storage, i, <int64_t>(<double>integer / mean_count))
+    if output is not None:
+        return _copy_output(result, output)
     return result if shape else result._get(0)
 
 
-def sum(value, axis=None, keepdims=False, *, dtype=None, out=None, where=True):
-    """Sum over axes, optionally selecting values and specifying dtype or output."""
-    if dtype is None and out is None and where is True and not isinstance(axis, tuple):
+def sum(value, axis=None, keepdims=False, *, dtype=None, out=None):
+    """Sum over axes, with optional dtype and output."""
+    if dtype is None and out is None and not isinstance(axis, tuple):
         return _reduce(value, axis, keepdims, 0)
-    return _sum_mean_options(value, axis, keepdims, dtype, out, where, False)
+    return _sum_mean_options(value, axis, keepdims, dtype, out, False)
 
 
 def amin(value, axis=None, keepdims=False):
@@ -1020,13 +952,13 @@ def nanmax(value, axis=None, keepdims=False):
     return _nan_extreme(value, axis, keepdims, True)
 
 
-def mean(value, axis=None, keepdims=False, *, dtype=None, out=None, where=True):
+def mean(value, axis=None, keepdims=False, *, dtype=None, out=None):
     """Return arithmetic means; integer and Boolean inputs use float64."""
     cdef nvarray a = _as_array(value)
     cdef Py_ssize_t ax, count, i
     cdef object result
-    if dtype is not None or out is not None or where is not True or isinstance(axis, tuple):
-        return _sum_mean_options(value, axis, keepdims, dtype, out, where, True)
+    if dtype is not None or out is not None or isinstance(axis, tuple):
+        return _sum_mean_options(value, axis, keepdims, dtype, out, True)
     if axis is None:
         count = _shape_size(a._shape)
     else:

@@ -46,8 +46,8 @@ el.replaceWith(d);
 </header>
 <section id="section-intro">
 <p>Elementwise comparisons, predicates, logical and bitwise operations.</p>
-<p>Comparison, logical, and bitwise operations that accept <code>out</code> and <code>where</code> do
-not evaluate masked-off elements; without <code>out</code>, masked results are zero.</p>
+<p>When supported, <code>out</code> is a writable nvarray with the exact result shape
+and dtype.</p>
 </section>
 <section>
 </section>
@@ -75,55 +75,55 @@ not evaluate masked-off elements; without <code>out</code>, masked results are z
 <div class="desc"><p>Test whether broadcastable arrays have equal elements.</p></div>
 </dd>
 <dt id="nvarray.logic.bitwise_and"><code class="name flex">
-<span>def <span class="ident">bitwise_and</span></span>(<span>left, right, out=None, *, where=True)</span>
+<span>def <span class="ident">bitwise_and</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute elementwise integer or Boolean bitwise AND.</p></div>
 </dd>
 <dt id="nvarray.logic.bitwise_invert"><code class="name flex">
-<span>def <span class="ident">bitwise_invert</span></span>(<span>value, out=None, *, where=True)</span>
+<span>def <span class="ident">bitwise_invert</span></span>(<span>value, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Invert integer bits or Boolean values elementwise.</p></div>
 </dd>
 <dt id="nvarray.logic.bitwise_not"><code class="name flex">
-<span>def <span class="ident">bitwise_not</span></span>(<span>value, out=None, *, where=True)</span>
+<span>def <span class="ident">bitwise_not</span></span>(<span>value, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Invert integer bits or Boolean values elementwise.</p></div>
 </dd>
 <dt id="nvarray.logic.bitwise_or"><code class="name flex">
-<span>def <span class="ident">bitwise_or</span></span>(<span>left, right, out=None, *, where=True)</span>
+<span>def <span class="ident">bitwise_or</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute elementwise integer or Boolean bitwise OR.</p></div>
 </dd>
 <dt id="nvarray.logic.bitwise_xor"><code class="name flex">
-<span>def <span class="ident">bitwise_xor</span></span>(<span>left, right, out=None, *, where=True)</span>
+<span>def <span class="ident">bitwise_xor</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute elementwise integer or Boolean bitwise XOR.</p></div>
 </dd>
 <dt id="nvarray.logic.equal"><code class="name flex">
-<span>def <span class="ident">equal</span></span>(<span>left, right, out=None, *, where=True)</span>
+<span>def <span class="ident">equal</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compare elements for equality.</p></div>
 </dd>
 <dt id="nvarray.logic.greater"><code class="name flex">
-<span>def <span class="ident">greater</span></span>(<span>left, right, out=None, *, where=True)</span>
+<span>def <span class="ident">greater</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compare elements with greater-than.</p></div>
 </dd>
 <dt id="nvarray.logic.greater_equal"><code class="name flex">
-<span>def <span class="ident">greater_equal</span></span>(<span>left, right, out=None, *, where=True)</span>
+<span>def <span class="ident">greater_equal</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compare elements with greater-than-or-equal.</p></div>
 </dd>
 <dt id="nvarray.logic.invert"><code class="name flex">
-<span>def <span class="ident">invert</span></span>(<span>value, out=None, *, where=True)</span>
+<span>def <span class="ident">invert</span></span>(<span>value, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Invert integer bits or Boolean values elementwise.</p></div>
@@ -183,55 +183,55 @@ not evaluate masked-off elements; without <code>out</code>, masked results are z
 <div class="desc"><p>Return whether <code>value</code> is treated as a scalar.</p></div>
 </dd>
 <dt id="nvarray.logic.left_shift"><code class="name flex">
-<span>def <span class="ident">left_shift</span></span>(<span>left, right, out=None, *, where=True)</span>
+<span>def <span class="ident">left_shift</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Shift integer or Boolean operands left, producing integers.</p></div>
 </dd>
 <dt id="nvarray.logic.less"><code class="name flex">
-<span>def <span class="ident">less</span></span>(<span>left, right, out=None, *, where=True)</span>
+<span>def <span class="ident">less</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compare elements with less-than.</p></div>
 </dd>
 <dt id="nvarray.logic.less_equal"><code class="name flex">
-<span>def <span class="ident">less_equal</span></span>(<span>left, right, out=None, *, where=True)</span>
+<span>def <span class="ident">less_equal</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compare elements with less-than-or-equal.</p></div>
 </dd>
 <dt id="nvarray.logic.logical_and"><code class="name flex">
-<span>def <span class="ident">logical_and</span></span>(<span>left, right, out=None, *, where=True)</span>
+<span>def <span class="ident">logical_and</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute elementwise logical AND.</p></div>
 </dd>
 <dt id="nvarray.logic.logical_not"><code class="name flex">
-<span>def <span class="ident">logical_not</span></span>(<span>value, out=None, *, where=True)</span>
+<span>def <span class="ident">logical_not</span></span>(<span>value, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute elementwise logical NOT.</p></div>
 </dd>
 <dt id="nvarray.logic.logical_or"><code class="name flex">
-<span>def <span class="ident">logical_or</span></span>(<span>left, right, out=None, *, where=True)</span>
+<span>def <span class="ident">logical_or</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute elementwise logical OR.</p></div>
 </dd>
 <dt id="nvarray.logic.logical_xor"><code class="name flex">
-<span>def <span class="ident">logical_xor</span></span>(<span>left, right, out=None, *, where=True)</span>
+<span>def <span class="ident">logical_xor</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute elementwise logical XOR.</p></div>
 </dd>
 <dt id="nvarray.logic.not_equal"><code class="name flex">
-<span>def <span class="ident">not_equal</span></span>(<span>left, right, out=None, *, where=True)</span>
+<span>def <span class="ident">not_equal</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compare elements for inequality.</p></div>
 </dd>
 <dt id="nvarray.logic.right_shift"><code class="name flex">
-<span>def <span class="ident">right_shift</span></span>(<span>left, right, out=None, *, where=True)</span>
+<span>def <span class="ident">right_shift</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Shift integer or Boolean operands right, producing integers.</p></div>

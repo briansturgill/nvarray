@@ -1127,33 +1127,19 @@ cdef inline bint _is_signaling_nan(nvarray value, Py_ssize_t offset) noexcept:
 cdef void _broadcast_integer_logical_row(_bitwise_type *left, _bitwise_type *right,
                                          unsigned char *out, Py_ssize_t size,
                                          Py_ssize_t astep, Py_ssize_t bstep,
-                                         int op) noexcept:
+                                         int op, Py_ssize_t out_step) noexcept:
     cdef Py_ssize_t i
     cdef bint x, y
     for i in range(size):
         x, y = left[i * astep] != 0, right[i * bstep] != 0
-        if op == 1: out[i] = x or y
-        else: out[i] = x != y
-
-
-cdef void _masked_integer_logical_row(_bitwise_type *left, _bitwise_type *right,
-                                      unsigned char *mask, unsigned char *out,
-                                      Py_ssize_t size, Py_ssize_t astep,
-                                      Py_ssize_t bstep, Py_ssize_t mstep,
-                                      Py_ssize_t ostep, int op) noexcept:
-    cdef Py_ssize_t i
-    cdef bint x, y
-    for i in range(size):
-        if mask[i * mstep]:
-            x, y = left[i * astep] != 0, right[i * bstep] != 0
-            if op == 0: out[i * ostep] = x and y
-            elif op == 1: out[i * ostep] = x or y
-            else: out[i * ostep] = x != y
+        if op == 0: out[i * out_step] = x and y
+        elif op == 1: out[i * out_step] = x or y
+        else: out[i * out_step] = x != y
 
 
 cdef uint64_t _mixed_float_logical_row(double *floats, _bitwise_type *integers,
                                        unsigned char *out, Py_ssize_t size,
-                                       Py_ssize_t fstep, Py_ssize_t istep, int op) noexcept:
+                                       Py_ssize_t fstep, Py_ssize_t istep, int op, Py_ssize_t out_step) noexcept:
     cdef Py_ssize_t i
     cdef uint64_t bits, magnitude, signaling = 0
     cdef bint x, y
@@ -1161,17 +1147,19 @@ cdef uint64_t _mixed_float_logical_row(double *floats, _bitwise_type *integers,
         memcpy(&bits, floats + i * fstep, sizeof(bits))
         magnitude = bits & <uint64_t>0x7fffffffffffffff
         x, y = magnitude != 0, integers[i * istep] != 0
-        if op == 1:
-            out[i] = x or y
+        if op == 0:
+            out[i * out_step] = x and y
+        elif op == 1:
+            out[i * out_step] = x or y
         else:
-            out[i] = x != y
+            out[i * out_step] = x != y
             signaling |= ((magnitude > <uint64_t>0x7ff0000000000000)
                           & ((magnitude & <uint64_t>0x0008000000000000) == 0))
     return signaling
 
 
 cdef bint _broadcast_logical_native(nvarray a, nvarray b, nvarray result,
-                                    Py_ssize_t size, int op) except -1:
+                                    Py_ssize_t size, int op, bint output_supplied=False) except -1:
     cdef _BroadcastRows it
     cdef Py_ssize_t row, i
     cdef double *ap
@@ -1181,35 +1169,44 @@ cdef bint _broadcast_logical_native(nvarray a, nvarray b, nvarray result,
     cdef nvarray floats, integers
     cdef Py_ssize_t fi, ii, fs, ins
     cdef bint reverse
-    if op not in (1, 2):
-        return False
+    cdef bint contiguous = not output_supplied or _is_contiguous(result)
+    cdef bint columns
+    cdef Py_ssize_t out_step = result._steps[result._ndim - 1]
     if a._storage.kind != b._storage.kind:
         if a._storage.kind != FLOAT and b._storage.kind != FLOAT:
+            if op == 0 or not contiguous or result._offset != 0:
+                return False
             _broadcast_mixed_math(a, b, result, size, op + 2)
             return True
         floats = a if a._storage.kind == FLOAT else b
         integers = b if floats is a else a
         reverse = floats is b
         _broadcast_rows_init(&it, a, b, result, size)
+        columns = output_supplied and _broadcast_columns(&it)
+        if columns:
+            out_step = result._steps[0]
         for row in range(it.rows):
             fi, ii = (it.bi, it.ai) if reverse else (it.ai, it.bi)
             fs, ins = (it.step_b, it.step_a) if reverse else (it.step_a, it.step_b)
-            out = <unsigned char *>result._storage.data + row * it.inner
+            out = <unsigned char *>result._storage.data + _output_row_offset(result, row, it.inner, contiguous, columns)
             if integers._storage.kind == INT:
                 signaling |= _mixed_float_logical_row(
                     <double *>floats._storage.data + fi, <int64_t *>integers._storage.data + ii,
-                    out, it.inner, fs, ins, op)
+                    out, it.inner, fs, ins, op, out_step)
             else:
                 signaling |= _mixed_float_logical_row(
                     <double *>floats._storage.data + fi, <unsigned char *>integers._storage.data + ii,
-                    out, it.inner, fs, ins, op)
+                    out, it.inner, fs, ins, op, out_step)
             _broadcast_rows_next(&it)
         if signaling and feraiseexcept(FE_INVALID) != 0:
             raise RuntimeError("could not raise floating-point invalid exception")
         return True
     _broadcast_rows_init(&it, a, b, result, size)
+    columns = output_supplied and _broadcast_columns(&it)
+    if columns:
+        out_step = result._steps[0]
     for row in range(it.rows):
-        out = <unsigned char *>result._storage.data + row * it.inner
+        out = <unsigned char *>result._storage.data + _output_row_offset(result, row, it.inner, contiguous, columns)
         if a._storage.kind == FLOAT:
             ap = <double *>a._storage.data + it.ai
             bp = <double *>b._storage.data + it.bi
@@ -1218,10 +1215,12 @@ cdef bint _broadcast_logical_native(nvarray a, nvarray b, nvarray result,
                 memcpy(&bbits, bp + i * it.step_b, sizeof(bbits))
                 am = abits & <uint64_t>0x7fffffffffffffff
                 bm = bbits & <uint64_t>0x7fffffffffffffff
-                if op == 1:
-                    out[i] = (am != 0) or (bm != 0)
+                if op == 0:
+                    out[i * out_step] = (am != 0) and (bm != 0)
+                elif op == 1:
+                    out[i * out_step] = (am != 0) or (bm != 0)
                 else:
-                    out[i] = (am != 0) != (bm != 0)
+                    out[i * out_step] = (am != 0) != (bm != 0)
                     signaling |= (
                         ((am > <uint64_t>0x7ff0000000000000)
                          & ((am & <uint64_t>0x0008000000000000) == 0))
@@ -1231,11 +1230,11 @@ cdef bint _broadcast_logical_native(nvarray a, nvarray b, nvarray result,
         elif a._storage.kind == INT:
             _broadcast_integer_logical_row(<int64_t *>a._storage.data + it.ai,
                                            <int64_t *>b._storage.data + it.bi,
-                                           out, it.inner, it.step_a, it.step_b, op)
+                                           out, it.inner, it.step_a, it.step_b, op, out_step)
         else:
             _broadcast_integer_logical_row(<unsigned char *>a._storage.data + it.ai,
                                            <unsigned char *>b._storage.data + it.bi,
-                                           out, it.inner, it.step_a, it.step_b, op)
+                                           out, it.inner, it.step_a, it.step_b, op, out_step)
         _broadcast_rows_next(&it)
     if signaling and feraiseexcept(FE_INVALID) != 0:
         raise RuntimeError("could not raise floating-point invalid exception")
@@ -1243,135 +1242,71 @@ cdef bint _broadcast_logical_native(nvarray a, nvarray b, nvarray result,
 
 
 cdef object _logical_binary(object left, object right, int op,
-                            object out=None, object where=True):
+                            object out=None):
     cdef nvarray a = _as_array(left), b = _as_array(right)
-    cdef nvarray result, mask, output
+    cdef nvarray result, output
     cdef tuple shape = a._shape if a._shape == b._shape else _broadcast_shape(a._shape, b._shape)
-    cdef Py_ssize_t i, ai, bi, size, row, output_offset, output_step
+    cdef Py_ssize_t i, ai, bi, size
     cdef Py_ssize_t inner_pos = 0
-    cdef _BroadcastRows broadcast_rows, mask_rows
-    cdef unsigned char *output_data
+    cdef _BroadcastRows broadcast_rows
     cdef bint x, y, value, signaling = False
-    cdef bint options = out is not None or where is not True
-    if (not options and a._shape == b._shape and a._storage.kind == b._storage.kind
+    cdef bint options = out is not None
+    if options:
+        output = _validated_output(out, shape, BOOL,
+                                   _is_scalar_input(left) and _is_scalar_input(right))
+    if (a._shape == b._shape and a._storage.kind == b._storage.kind
             and _is_contiguous(a) and _is_contiguous(b)):
         size = _shape_size(shape)
-        result = _new_array(shape, BOOL, False)
+        if (options and _is_contiguous(output)
+                and _strided_output_safe(a, output, size)
+                and _strided_output_safe(b, output, size)):
+            result = output
+        else:
+            result = _new_array(shape, BOOL, False)
         if size:
             if (op == 2 and a is b
                     and (a._storage.kind != FLOAT or
                          (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
                           and not _contains_nan(<double *>a._storage.data + a._offset, size)))):
-                memset(result._storage.data, 0, size)
+                memset(<unsigned char *>result._storage.data + result._offset, 0, size)
             elif a._storage.kind == FLOAT:
                 _logical_float_binary(
                     <double *>a._storage.data + a._offset,
                     <double *>b._storage.data + b._offset,
-                    <unsigned char *>result._storage.data, size, op,
+                    <unsigned char *>result._storage.data + result._offset, size, op,
                 )
             elif a._storage.kind == INT:
                 _logical_integer_binary(
                     <int64_t *>a._storage.data + a._offset,
                     <int64_t *>b._storage.data + b._offset,
-                    <unsigned char *>result._storage.data, size, op,
+                    <unsigned char *>result._storage.data + result._offset, size, op,
                 )
             else:
                 _logical_integer_binary(
                     <unsigned char *>a._storage.data + a._offset,
                     <unsigned char *>b._storage.data + b._offset,
-                    <unsigned char *>result._storage.data, size, op,
+                    <unsigned char *>result._storage.data + result._offset, size, op,
                 )
+        if options:
+            return _copy_output(result, output)
         return _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
-    if isinstance(where, nvarray) and out is not None:
-        mask = where
-        if isinstance(out, nvarray):
-            output = out
-        elif isinstance(out, tuple) and len(out) == 1 and isinstance(out[0], nvarray):
-            output = out[0]
-        else:
-            output = None
-        if (output is not None and not output._storage.readonly
-                and mask._storage.kind == output._storage.kind == BOOL
-                and _direct_output_layout(output)
-                and _broadcasts_to(a, output) and _broadcasts_to(b, output)
-                and _broadcasts_to(mask, output)
-                and not output._storage.has_buffer and not a._storage.has_buffer
-                and not b._storage.has_buffer and not mask._storage.has_buffer
-                and output._storage is not a._storage and output._storage is not b._storage
-                and output._storage is not mask._storage):
-            size = _shape_size(output._shape)
-            if size == 0:
-                return output
-            _broadcast_rows_init(&broadcast_rows, a, b, output, size)
-            _broadcast_rows_init(&mask_rows, mask, mask, output, size)
-            output_step = output._steps[output._ndim - 1]
-            output_data = <unsigned char *>output._storage.data
-            for row in range(broadcast_rows.rows):
-                if output._ndim == 2 and broadcast_rows.inner == output._dims[1]:
-                    output_offset = output._offset + row * output._steps[0]
-                else:
-                    output_offset = output._linear_offset(row * broadcast_rows.inner)
-                if a._storage.kind == b._storage.kind == INT:
-                    _masked_integer_logical_row(
-                        <int64_t *>a._storage.data + broadcast_rows.ai,
-                        <int64_t *>b._storage.data + broadcast_rows.bi,
-                        <unsigned char *>mask._storage.data + mask_rows.ai,
-                        output_data + output_offset, broadcast_rows.inner,
-                        broadcast_rows.step_a, broadcast_rows.step_b,
-                        mask_rows.step_a, output_step, op)
-                    _broadcast_rows_next(&broadcast_rows)
-                    _broadcast_rows_next(&mask_rows)
-                    continue
-                if a._storage.kind == b._storage.kind == BOOL:
-                    _masked_integer_logical_row(
-                        <unsigned char *>a._storage.data + broadcast_rows.ai,
-                        <unsigned char *>b._storage.data + broadcast_rows.bi,
-                        <unsigned char *>mask._storage.data + mask_rows.ai,
-                        output_data + output_offset, broadcast_rows.inner,
-                        broadcast_rows.step_a, broadcast_rows.step_b,
-                        mask_rows.step_a, output_step, op)
-                    _broadcast_rows_next(&broadcast_rows)
-                    _broadcast_rows_next(&mask_rows)
-                    continue
-                for i in range(broadcast_rows.inner):
-                    if not _read_int(mask._storage, mask_rows.ai + i * mask_rows.step_a):
-                        continue
-                    ai = broadcast_rows.ai + i * broadcast_rows.step_a
-                    bi = broadcast_rows.bi + i * broadcast_rows.step_b
-                    x = _logical_value(a, ai)
-                    y = _logical_value(b, bi)
-                    if op == 2:
-                        signaling = signaling or _is_signaling_nan(a, ai) or _is_signaling_nan(b, bi)
-                        value = x != y
-                    elif op == 0:
-                        value = x and y
-                    else:
-                        value = x or y
-                    output_data[output_offset + i * output_step] = value
-                _broadcast_rows_next(&broadcast_rows)
-                _broadcast_rows_next(&mask_rows)
-            if signaling and feraiseexcept(FE_INVALID) != 0:
-                raise RuntimeError("could not raise floating-point invalid exception")
-            return output
-    result, mask, output = _elementwise_options(shape, BOOL, out, where)
-    size = _shape_size(result._shape)
-    if not options and _broadcast_logical_native(a, b, result, size, op):
+    size = _shape_size(shape)
+    if options and _strided_output_safe(a, output, size) and _strided_output_safe(b, output, size):
+        result = output
+    else:
+        result = _new_array(shape, BOOL, False)
+    if (options or op != 0) and _broadcast_logical_native(a, b, result, size, op, options):
+        if options:
+            return _copy_output(result, output)
         return _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
-    if not options:
-        _broadcast_rows_init(&broadcast_rows, a, b, result, size)
+    _broadcast_rows_init(&broadcast_rows, a, b, result, size)
     for i in range(size):
-        if mask is not None and not _read_int(mask._storage, _fast_broadcast_offset(mask, result, i)):
-            continue
-        if not options:
-            ai = broadcast_rows.ai + inner_pos * broadcast_rows.step_a
-            bi = broadcast_rows.bi + inner_pos * broadcast_rows.step_b
-            inner_pos += 1
-            if inner_pos == broadcast_rows.inner:
-                inner_pos = 0
-                _broadcast_rows_next(&broadcast_rows)
-        else:
-            ai = _fast_broadcast_offset(a, result, i)
-            bi = _fast_broadcast_offset(b, result, i)
+        ai = broadcast_rows.ai + inner_pos * broadcast_rows.step_a
+        bi = broadcast_rows.bi + inner_pos * broadcast_rows.step_b
+        inner_pos += 1
+        if inner_pos == broadcast_rows.inner:
+            inner_pos = 0
+            _broadcast_rows_next(&broadcast_rows)
         x = _logical_value(a, ai)
         y = _logical_value(b, bi)
         if op == 2:
@@ -1382,77 +1317,82 @@ cdef object _logical_binary(object left, object right, int op,
             value = x or y
         else:
             value = x != y
-        _write_int(result._storage, i, value)
+        _write_int(result._storage, result._linear_offset(i) if result is output else i, value)
     if signaling and feraiseexcept(FE_INVALID) != 0:
         raise RuntimeError("could not raise floating-point invalid exception")
-    if out is not None or where is not True:
-        return _elementwise_output(result, mask, output)
+    if out is not None:
+        return _copy_output(result, output)
     return _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
 
 
-def logical_and(left, right, out=None, *, where=True):
+def logical_and(left, right, out=None):
     """Compute elementwise logical AND."""
     cdef object fast
-    if out is None and where is True:
+    if out is None:
         if not (isinstance(left, nvarray) and isinstance(right, nvarray)):
             fast = _logical_scalar(left, right, 0)
             if fast is not None:
                 return fast
         return _math_binary(left, right, 4)
-    return _logical_binary(left, right, 0, out, where)
+    return _logical_binary(left, right, 0, out)
 
 
-def logical_or(left, right, out=None, *, where=True):
+def logical_or(left, right, out=None):
     """Compute elementwise logical OR."""
     cdef object fast
-    if (out is None and where is True
+    if (out is None
             and not (isinstance(left, nvarray) and isinstance(right, nvarray))):
         fast = _logical_scalar(left, right, 1)
         if fast is not None:
             return fast
-    return _logical_binary(left, right, 1, out, where)
+    return _logical_binary(left, right, 1, out)
 
 
-def logical_xor(left, right, out=None, *, where=True):
+def logical_xor(left, right, out=None):
     """Compute elementwise logical XOR."""
     cdef object fast
-    if (out is None and where is True
+    if (out is None
             and not (isinstance(left, nvarray) and isinstance(right, nvarray))):
         fast = _logical_scalar(left, right, 2)
         if fast is not None:
             return fast
-    return _logical_binary(left, right, 2, out, where)
+    return _logical_binary(left, right, 2, out)
 
 
-def logical_not(value, out=None, *, where=True):
+def logical_not(value, out=None):
     """Compute elementwise logical NOT."""
     cdef nvarray a = _as_array(value)
-    cdef nvarray result, mask, output
+    cdef nvarray result, output = None
     cdef Py_ssize_t i, offset, size, inner, row, step
     cdef bint signaling = False
-    if out is None and where is True and _is_contiguous(a):
-        size = _shape_size(a._shape)
+    size = _shape_size(a._shape)
+    if out is not None:
+        output = _validated_output(out, a._shape, BOOL, _is_scalar_input(value))
+    if output is not None and _strided_output_safe(a, output, size):
+        result = output
+    else:
         result = _new_array(a._shape, BOOL, False)
+    if _is_contiguous(a) and _is_contiguous(result):
         if size:
             if a._storage.kind == FLOAT:
                 _logical_float_not(
                     <double *>a._storage.data + a._offset,
-                    <unsigned char *>result._storage.data, size,
+                    <unsigned char *>result._storage.data + result._offset, size,
                 )
             elif a._storage.kind == INT:
                 _logical_integer_not(
                     <int64_t *>a._storage.data + a._offset,
-                    <unsigned char *>result._storage.data, size,
+                    <unsigned char *>result._storage.data + result._offset, size,
                 )
             else:
                 _logical_integer_not(
                     <unsigned char *>a._storage.data + a._offset,
-                    <unsigned char *>result._storage.data, size,
+                    <unsigned char *>result._storage.data + result._offset, size,
                 )
+        if output is not None:
+            return _copy_output(result, output)
         return _scalar_result(result, _is_scalar_input(value))
-    if out is None and where is True:
-        size = _shape_size(a._shape)
-        result = _new_array(a._shape, BOOL, False)
+    if _is_contiguous(result):
         if size:
             inner = a._dims[a._ndim - 1]
             step = a._steps[a._ndim - 1]
@@ -1461,91 +1401,89 @@ def logical_not(value, out=None, *, where=True):
                 if a._storage.kind == FLOAT:
                     signaling |= _strided_logical_float_not(
                         <double *>a._storage.data + offset,
-                        <unsigned char *>result._storage.data + row * inner, inner, step)
+                        <unsigned char *>result._storage.data + result._offset + row * inner, inner, step)
                 elif a._storage.kind == INT:
                     _strided_logical_integer_not(
                         <int64_t *>a._storage.data + offset,
-                        <unsigned char *>result._storage.data + row * inner, inner, step)
+                        <unsigned char *>result._storage.data + result._offset + row * inner, inner, step)
                 else:
                     _strided_logical_integer_not(
                         <unsigned char *>a._storage.data + offset,
-                        <unsigned char *>result._storage.data + row * inner, inner, step)
+                        <unsigned char *>result._storage.data + result._offset + row * inner, inner, step)
         if signaling and feraiseexcept(FE_INVALID) != 0:
             raise RuntimeError("could not raise floating-point invalid exception")
+        if output is not None:
+            return _copy_output(result, output)
         return _scalar_result(result, _is_scalar_input(value))
-    result, mask, output = _elementwise_options(a._shape, BOOL, out, where)
-    size = _shape_size(result._shape)
     for i in range(size):
-        if mask is not None and not _read_int(mask._storage, _fast_broadcast_offset(mask, result, i)):
-            continue
-        offset = _fast_broadcast_offset(a, result, i)
-        _write_int(result._storage, i, not _logical_value(a, offset))
+        offset = a._linear_offset(i)
+        _write_int(result._storage, result._linear_offset(i), not _logical_value(a, offset))
         signaling = signaling or _is_signaling_nan(a, offset)
     if signaling and feraiseexcept(FE_INVALID) != 0:
         raise RuntimeError("could not raise floating-point invalid exception")
-    if out is not None or where is not True:
-        return _elementwise_output(result, mask, output)
+    if out is not None:
+        return _copy_output(result, output)
     return _scalar_result(result, _is_scalar_input(value))
 
 
-def add(left, right, out=None, *, where=True):
+def add(left, right, out=None):
     """Add elements, broadcasting operands."""
-    return _binary(left, right, 0, out, where)
-def subtract(left, right, out=None, *, where=True):
+    return _binary(left, right, 0, out)
+def subtract(left, right, out=None):
     """Subtract elements, broadcasting operands."""
-    return _binary(left, right, 1, out, where)
-def multiply(left, right, out=None, *, where=True):
+    return _binary(left, right, 1, out)
+def multiply(left, right, out=None):
     """Multiply elements, broadcasting operands."""
-    return _binary(left, right, 2, out, where)
-def floor_divide(left, right, out=None, *, where=True):
+    return _binary(left, right, 2, out)
+def floor_divide(left, right, out=None):
     """Divide elements, rounding quotients toward negative infinity."""
-    return _binary(left, right, 14, out, where)
-def remainder(left, right, out=None, *, where=True):
+    return _binary(left, right, 14, out)
+def remainder(left, right, out=None):
     """Return elementwise remainders; `mod` is an alias."""
-    return _binary(left, right, 4, out, where)
+    return _binary(left, right, 4, out)
 mod = remainder
-def power(left, right, out=None, *, where=True):
+def power(left, right, out=None):
     """Raise elements to powers; `pow` is an alias."""
-    return _binary(left, right, 5, out, where)
+    return _binary(left, right, 5, out)
 pow = power
-def bitwise_and(left, right, out=None, *, where=True):
+def bitwise_and(left, right, out=None):
     """Compute elementwise integer or Boolean bitwise AND."""
-    return _binary(left, right, 6, out, where)
-def bitwise_or(left, right, out=None, *, where=True):
+    return _binary(left, right, 6, out)
+def bitwise_or(left, right, out=None):
     """Compute elementwise integer or Boolean bitwise OR."""
-    return _binary(left, right, 7, out, where)
-def bitwise_xor(left, right, out=None, *, where=True):
+    return _binary(left, right, 7, out)
+def bitwise_xor(left, right, out=None):
     """Compute elementwise integer or Boolean bitwise XOR."""
-    return _binary(left, right, 15, out, where)
-def left_shift(left, right, out=None, *, where=True):
+    return _binary(left, right, 15, out)
+def left_shift(left, right, out=None):
     """Shift integer or Boolean operands left, producing integers."""
-    return _binary(left, right, 16, out, where)
-def right_shift(left, right, out=None, *, where=True):
+    return _binary(left, right, 16, out)
+def right_shift(left, right, out=None):
     """Shift integer or Boolean operands right, producing integers."""
-    return _binary(left, right, 17, out, where)
-def less(left, right, out=None, *, where=True):
+    return _binary(left, right, 17, out)
+def less(left, right, out=None):
     """Compare elements with less-than."""
-    return _binary(left, right, 8, out, where)
-def less_equal(left, right, out=None, *, where=True):
+    return _binary(left, right, 8, out)
+def less_equal(left, right, out=None):
     """Compare elements with less-than-or-equal."""
-    return _binary(left, right, 9, out, where)
-def equal(left, right, out=None, *, where=True):
+    return _binary(left, right, 9, out)
+def equal(left, right, out=None):
     """Compare elements for equality."""
-    return _binary(left, right, 10, out, where)
-def not_equal(left, right, out=None, *, where=True):
+    return _binary(left, right, 10, out)
+def not_equal(left, right, out=None):
     """Compare elements for inequality."""
-    return _binary(left, right, 11, out, where)
-def greater(left, right, out=None, *, where=True):
+    return _binary(left, right, 11, out)
+def greater(left, right, out=None):
     """Compare elements with greater-than."""
-    return _binary(left, right, 12, out, where)
-def greater_equal(left, right, out=None, *, where=True):
+    return _binary(left, right, 12, out)
+def greater_equal(left, right, out=None):
     """Compare elements with greater-than-or-equal."""
-    return _binary(left, right, 13, out, where)
+    return _binary(left, right, 13, out)
 
 
-def divmod(left, right, out=None, *, where=True):
+def divmod(left, right, out=None):
     """Return elementwise floor quotients and remainders."""
-    return _divmod(left, right, out, where)
+    return _divmod(left, right, out)
 
 
 _WHERE_MISSING = object()

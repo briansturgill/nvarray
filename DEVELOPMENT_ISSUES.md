@@ -7,6 +7,13 @@ Read DEVELOPMENT_ISSUES.md and the machine's `CURRENT_BENCHMARK_<arch>_<platform
 The package version is defined once as `nvarray.__version__`; setuptools
 reads it from there for distribution metadata.
 
+## Optimization targets
+
+- Most benchmarks should be at least 1.2× faster than NumPy.
+- For known allocation-heavy exceptions, mainly calls that create empty or
+  small arrays, allow up to 5% more time than NumPy.
+- Aim for parity on `tobytes` and the `tolist*` family.
+
 ## Intel handoff
 
 The original timings were taken on an AArch64 machine,
@@ -153,6 +160,71 @@ Remaining Intel losses after this round (worst 1.8×): masked-broadcast
 mixed-dtype arithmetic (`_masked_*_arithmetic` volatile scalar loops),
 bool reversed-row 2D ops, sort/argsort/searchsorted, and transcendentals,
 which would need a vector math library on Windows (no libmvec analog).
+
+## Unmasked reduction output
+
+When every slice is fully reduced, compute its mean denominator once from
+the reduced dimensions. This avoids allocating and incrementing a counts
+array. A same-dtype contiguous reduction output can serve as the accumulator
+when its storage does not overlap the input.
+
+For contiguous unary destinations, reuse the typed row loops with the
+destination offset after checking for hazardous input overlap. For a float
+reduction over a 3D input with a contiguous retained innermost axis, use
+unit-stride loads and stores in the inner loop while preserving the
+accumulation order.
+
+On AArch64, alternating before/after measurements at 1,024 elements put
+`negative(out=...)` at 4.88 µs before and 0.32 µs after, and
+`logical_and(out=...)` at 4.93 µs before and 0.41 µs after. For float
+reductions along axis 1 of a 1,024-by-4-by-3 array, `sum(out=...)`
+went from 11.28 to 10.31 µs and `mean(out=...)` from 21.13 to 18.61 µs.
+Across the focused 8- and 1,024-element cases without `out`, measured
+changes fell between a 5% improvement and a 6% slowdown.
+
+### Broadcast arithmetic and logical outputs
+
+Reuse the typed broadcast row loops for writable strided destinations by
+passing the element stride and deriving each row start from the output
+layout. A 2D result has a constant row stride, so it needs no per-element
+coordinate decoding. Keep overlap validation at dispatch and use a
+temporary when direct writes could overwrite unread inputs.
+
+For tall, narrow 2D results with a repeated row operand, try walking down
+each column. This makes the broadcast operand's inner stride zero and cuts
+the number of typed kernel calls from the row count to the column count.
+Keep row traversal for floating-point modes where reordering could change
+which element traps first.
+
+In alternating focused AArch64 measurements, 67 of 72 broadcast output
+cases on 512-by-3 inputs reached at least 1.2× NumPy speed, up from zero
+before this pass. The median of the per-case speedups was 5.98×.
+Mixed float/int strided addition went from 10.43 µs to 1.23 µs, and
+less-than went from 11.64 µs to 1.20 µs. The five cases still below target
+all use two integer operands: contiguous floor division and power, and
+strided floor division, remainder, and power. On 8-by-3 inputs, 49 of 72
+cases reached target, up from 36.
+
+For a repeated integer divisor or exponent, check and select the kernel
+once per column. Power-of-two remainders use an unsigned bit mask, with
+a sign adjustment for negative divisors. Power uses unsigned products
+for defined wraparound. Validate all repeated exponents before writing a
+direct destination so a negative exponent leaves it unchanged.
+
+The repeated-integer pass brought all 72 focused 512-by-3 broadcast output
+cases to the 1.2× target on AArch64. Strided integer floor division fell from
+4.47 to 1.45 µs, remainder from 4.02 to 0.95 µs, and power from 5.36 to
+0.91 µs.
+
+For small 2D arithmetic and comparison destinations, one matching operand
+shape plus a broadcast check on the other establishes the exact result
+shape without constructing a broadcast tuple. Dispatch directly to the
+typed output kernel after validating dtype and overlap. This brought 67 of
+72 focused 8-by-3 cases to the 1.2× target.
+
+Passing the validated dimension directly to the 1D allocator instead of
+reading it back from the shape tuple did not show a consistent gain in
+warmed `empty` and `zeros` comparisons. The experiment was reverted.
 
 ## Performance experiments
 

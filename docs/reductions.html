@@ -46,9 +46,11 @@ el.replaceWith(d);
 </header>
 <section id="section-intro">
 <p>Reductions and statistics.</p>
-<p>Reductions accept a single integer axis or <code>None</code>; those with <code>keepdims</code> retain
-the reduced dimension when requested. Floating-point results and warnings can
-differ from NumPy. Long contiguous sums may use a different accumulation order.</p>
+<p><code><a title="nvarray.reductions.sum" href="#nvarray.reductions.sum">sum()</a></code> and <code><a title="nvarray.reductions.mean" href="#nvarray.reductions.mean">mean()</a></code> accept tuples of axes and optional <code>dtype</code> and <code>out</code>.
+An output array must match the result shape and dtype. Other reductions accept
+a single integer axis or <code>None</code>. The third positional argument of <code><a title="nvarray.reductions.sum" href="#nvarray.reductions.sum">sum()</a></code> and
+<code><a title="nvarray.reductions.mean" href="#nvarray.reductions.mean">mean()</a></code> is <code>keepdims</code>. Their <code>dtype</code> and <code>out</code> options are keyword-only.
+Floating-point results and warnings can differ from NumPy. Long contiguous sums may use a different accumulation order.</p>
 </section>
 <section>
 </section>
@@ -106,7 +108,7 @@ differ from NumPy. Long contiguous sums may use a different accumulation order.<
 <div class="desc"><p>Return cumulative sums, using float64 or int64 accumulation.</p></div>
 </dd>
 <dt id="nvarray.reductions.mean"><code class="name flex">
-<span>def <span class="ident">mean</span></span>(<span>value, axis=None, keepdims=False)</span>
+<span>def <span class="ident">mean</span></span>(<span>value, axis=None, keepdims=False, *, dtype=None, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Return arithmetic means; integer and Boolean inputs use float64.</p></div>
@@ -148,10 +150,10 @@ differ from NumPy. Long contiguous sums may use a different accumulation order.<
 <div class="desc"><p>Return standard deviation over one axis or the entire array, with <code>ddof</code>.</p></div>
 </dd>
 <dt id="nvarray.reductions.sum"><code class="name flex">
-<span>def <span class="ident">sum</span></span>(<span>value, axis=None, keepdims=False)</span>
+<span>def <span class="ident">sum</span></span>(<span>value, axis=None, keepdims=False, *, dtype=None, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Sum over one axis or the entire array.</p></div>
+<div class="desc"><p>Sum over axes, with optional dtype and output.</p></div>
 </dd>
 <dt id="nvarray.reductions.var"><code class="name flex">
 <span>def <span class="ident">var</span></span>(<span>value, axis=None, ddof=0, keepdims=False)</span>

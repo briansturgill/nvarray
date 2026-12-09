@@ -176,10 +176,10 @@ hardware-reported invalid conversion emits a <code>RuntimeWarning</code>.</p></d
 <div class="desc"><p>Return the maximum over one axis or the entire array.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.mean"><code class="name flex">
-<span>def <span class="ident">mean</span></span>(<span>self, axis=None, keepdims=False)</span>
+<span>def <span class="ident">mean</span></span>(<span>self, axis=None, keepdims=False, *, dtype=None, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return the arithmetic mean over one axis or the entire array.</p></div>
+<div class="desc"><p>Return means over axes with optional dtype and output.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.min"><code class="name flex">
 <span>def <span class="ident">min</span></span>(<span>self, axis=None, keepdims=False)</span>
@@ -208,10 +208,10 @@ hardware-reported invalid conversion emits a <code>RuntimeWarning</code>.</p></d
 Python scalar if the array contains exactly one element.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.sum"><code class="name flex">
-<span>def <span class="ident">sum</span></span>(<span>self, axis=None, keepdims=False)</span>
+<span>def <span class="ident">sum</span></span>(<span>self, axis=None, keepdims=False, *, dtype=None, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Sum elements over one axis or the entire array.</p></div>
+<div class="desc"><p>Sum elements over axes with optional dtype and output.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.tobytes"><code class="name flex">
 <span>def <span class="ident">tobytes</span></span>(<span>self)</span>

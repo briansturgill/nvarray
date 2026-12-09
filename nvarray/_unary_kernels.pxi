@@ -12,10 +12,10 @@ cdef void _strided_unary(_comparison_type *source, _comparison_type *target,
         for i in range(size): target[i] = not source[i * step]
 
 
-cdef object _unary(object value, int op, object out=None, object where=True):
+cdef object _unary(object value, int op, object out=None):
     cdef nvarray a = _as_array(value)
-    cdef nvarray result, mask = None, output = None
-    cdef bint options = out is not None or where is not True
+    cdef nvarray result, output = None
+    cdef bint options = out is not None
     cdef Py_ssize_t i, pos, size, inner, rows, row, step
     cdef double x
     cdef double *source
@@ -40,29 +40,35 @@ cdef object _unary(object value, int op, object out=None, object where=True):
                         else "Boolean positive is not supported")
     if not options and op == 3:
         return _scalar_result(_copy_array(a), _is_scalar_input(value))
-    if not options and op in (0, 2) and _is_contiguous(a):
-        size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+    size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+    if options:
+        output = _validated_output(out, a._shape, a._storage.kind, _is_scalar_input(value))
+    if output is not None and _strided_output_safe(a, output, size):
+        result = output
+    else:
         result = _new_array(a._shape, a._storage.kind, False)
+    cdef bint contiguous_result = result is not output or _is_contiguous(result)
+    if op in (0, 2) and _is_contiguous(a) and contiguous_result:
         if size:
             if a._storage.kind == FLOAT:
                 source = <double *>a._storage.data + a._offset
-                target = <double *>result._storage.data
+                target = <double *>result._storage.data + result._offset
                 for i in range(size): target[i] = -source[i]
             elif a._storage.kind == INT:
                 int_source = <int64_t *>a._storage.data + a._offset
-                int_target = <int64_t *>result._storage.data
+                int_target = <int64_t *>result._storage.data + result._offset
                 if op == 0:
                     for i in range(size): int_target[i] = -int_source[i]
                 else:
                     for i in range(size): int_target[i] = ~int_source[i]
             else:
                 bool_source = <unsigned char *>a._storage.data + a._offset
-                bool_target = <unsigned char *>result._storage.data
+                bool_target = <unsigned char *>result._storage.data + result._offset
                 for i in range(size): bool_target[i] = not bool_source[i]
+        if options:
+            return _copy_output(result, output)
         return _scalar_result(result, _is_scalar_input(value))
-    if not options and op in (0, 2):
-        size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
-        result = _new_array(a._shape, a._storage.kind, False)
+    if op in (0, 2) and contiguous_result:
         if size:
             inner = a._dims[a._ndim - 1]
             rows = size // inner
@@ -71,26 +77,21 @@ cdef object _unary(object value, int op, object out=None, object where=True):
                 pos = a._offset if a._ndim == 1 else a._linear_offset(row * inner)
                 if a._storage.kind == FLOAT:
                     _strided_unary(<double *>a._storage.data + pos,
-                                   <double *>result._storage.data + row * inner, inner, step, op)
+                                   <double *>result._storage.data + result._offset + row * inner, inner, step, op)
                 elif a._storage.kind == INT:
                     _strided_unary(<int64_t *>a._storage.data + pos,
-                                   <int64_t *>result._storage.data + row * inner, inner, step, op)
+                                   <int64_t *>result._storage.data + result._offset + row * inner, inner, step, op)
                 else:
                     _strided_unary(<unsigned char *>a._storage.data + pos,
-                                   <unsigned char *>result._storage.data + row * inner, inner, step, op)
+                                   <unsigned char *>result._storage.data + result._offset + row * inner, inner, step, op)
+        if options:
+            return _copy_output(result, output)
         return _scalar_result(result, _is_scalar_input(value))
-    if options:
-        result, mask, output = _elementwise_options(a._shape, a._storage.kind, out, where)
-    else:
-        result = _new_array(a._shape, a._storage.kind)
-    size = _shape_size(result._shape)
     for i in range(size):
-        if mask is not None and not _read_int(mask._storage, _fast_broadcast_offset(mask, result, i)):
-            continue
-        pos = _fast_broadcast_offset(a, result, i) if options else a._linear_offset(i)
+        pos = a._linear_offset(i)
         if a._storage.kind == FLOAT:
             x = _read_double(a._storage, pos)
-            _write_double(result._storage, i, -x if op == 0 else c_fabs(x) if op == 1 else x)
+            _write_double(result._storage, result._linear_offset(i), -x if op == 0 else c_fabs(x) if op == 1 else x)
         else:
             ix = _read_int(a._storage, pos)
             if op == 0: ix = -ix
@@ -98,9 +99,9 @@ cdef object _unary(object value, int op, object out=None, object where=True):
             elif op == 2:
                 if a._storage.kind == BOOL: ix = not ix
                 else: ix = ~ix
-            _write_int(result._storage, i, ix)
+            _write_int(result._storage, result._linear_offset(i), ix)
     if options:
-        return _elementwise_output(result, mask, output)
+        return _copy_output(result, output)
     return _scalar_result(result, _is_scalar_input(value))
 
 

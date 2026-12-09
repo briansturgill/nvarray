@@ -710,11 +710,11 @@ cdef class nvarray:
         result._steps[0] = 1
         return result
 
-    def sum(self, axis=None, keepdims=False, *, dtype=None, out=None, where=True):
-        """Sum elements over axes with optional dtype, output and mask."""
-        if dtype is None and out is None and where is True and not isinstance(axis, tuple):
+    def sum(self, axis=None, keepdims=False, *, dtype=None, out=None):
+        """Sum elements over axes with optional dtype and output."""
+        if dtype is None and out is None and not isinstance(axis, tuple):
             return _reduce(self, axis, keepdims, 0)
-        return sum(self, axis=axis, keepdims=keepdims, dtype=dtype, out=out, where=where)
+        return sum(self, axis=axis, keepdims=keepdims, dtype=dtype, out=out)
 
     def min(self, axis=None, keepdims=False):
         """Return the minimum over one axis or the entire array."""
@@ -732,9 +732,9 @@ cdef class nvarray:
         """Test whether any element is true over an axis or the entire array."""
         return _reduce(self, axis, keepdims, 4)
 
-    def mean(self, axis=None, keepdims=False, *, dtype=None, out=None, where=True):
-        """Return means over axes with optional dtype, output and mask."""
-        return mean(self, axis=axis, keepdims=keepdims, dtype=dtype, out=out, where=where)
+    def mean(self, axis=None, keepdims=False, *, dtype=None, out=None):
+        """Return means over axes with optional dtype and output."""
+        return mean(self, axis=axis, keepdims=keepdims, dtype=dtype, out=out)
 
     def prod(self, axis=None, keepdims=False):
         """Multiply elements over one axis or the entire array."""

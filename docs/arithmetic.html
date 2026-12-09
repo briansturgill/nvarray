@@ -46,12 +46,11 @@ el.replaceWith(d);
 </header>
 <section id="section-intro">
 <p>Elementwise arithmetic, real-valued math, and interpolation.</p>
-<p>Named arithmetic and unary operators with <code>out</code> and <code>where</code> do not evaluate
-masked-off elements; without <code>out</code>, those results are zero-filled. Most such
-operators accept a compatible broadcast output shape and dtype; <code><a title="nvarray.arithmetic.divide" href="#nvarray.arithmetic.divide">divide()</a></code>
-requires the exact broadcast shape and a float dtype. Some output paths write
-directly, so a warning treated as an exception can leave <code>out</code> partially
-modified. Other math functions do not generally support these options.</p>
+<p>When supported, <code>out</code> is a writable nvarray with the exact result shape
+and dtype. Single-result calls take one destination. <code><a title="nvarray.arithmetic.divmod" href="#nvarray.arithmetic.divmod">divmod()</a></code> takes two
+destinations in a tuple, and the destinations must occupy disjoint storage.
+Some kernels write directly, so a floating-point warning promoted to an
+exception can leave the destination modified.</p>
 <p>Boolean floor-division and shift results are int64, as are Boolean-only power
 and remainder. For nonzero divisors, float floor division follows Python's
 floor-division behavior. Scalar power exponents 0, 1, 2, -1, and 0.5 use specialized
@@ -67,19 +66,19 @@ from scalar results depending on array size and other elements.</p>
 <h2 class="section-title" id="header-functions">Functions</h2>
 <dl>
 <dt id="nvarray.arithmetic.abs"><code class="name flex">
-<span>def <span class="ident">abs</span></span>(<span>value, out=None, *, where=True)</span>
+<span>def <span class="ident">abs</span></span>(<span>value, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Return elementwise absolute values; <code><a title="nvarray.arithmetic.absolute" href="#nvarray.arithmetic.absolute">abs()</a></code> is an alias.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.absolute"><code class="name flex">
-<span>def <span class="ident">absolute</span></span>(<span>value, out=None, *, where=True)</span>
+<span>def <span class="ident">absolute</span></span>(<span>value, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Return elementwise absolute values; <code><a title="nvarray.arithmetic.absolute" href="#nvarray.arithmetic.absolute">abs()</a></code> is an alias.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.add"><code class="name flex">
-<span>def <span class="ident">add</span></span>(<span>left, right, out=None, *, where=True)</span>
+<span>def <span class="ident">add</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Add elements, broadcasting operands.</p></div>
@@ -120,10 +119,7 @@ from scalar results depending on array size and other elements.</p>
 <dd>
 <div class="desc"><p>Round to decimal places with ties to even; <code><a title="nvarray.arithmetic.around" href="#nvarray.arithmetic.around">round()</a></code> is an alias.</p>
 <p>Scaling can differ from Python's scalar <code><a title="nvarray.arithmetic.round" href="#nvarray.arithmetic.round">round()</a></code> and can overflow for
-extreme magnitudes. <code>out</code> must be a writable same-shape array of a
-compatible dtype. Boolean input with zero decimals and no <code>out</code> retains
-Boolean dtype. Nonzero Boolean decimal rounding requires a float output;
-negative-decimal integer rounding also requires float <code>out</code> when supplied.</p></div>
+extreme magnitudes. <code>out</code> must match the shape and dtype of the result.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.ceil"><code class="name flex">
 <span>def <span class="ident">ceil</span></span>(<span>value)</span>
@@ -175,15 +171,15 @@ negative-decimal integer rounding also requires float <code>out</code> when supp
 <p>NumPy's prepend and append arguments are not supported.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.divide"><code class="name flex">
-<span>def <span class="ident">divide</span></span>(<span>left, right, out=None, *, where=True)</span>
+<span>def <span class="ident">divide</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Divide elementwise, producing floats; <code><a title="nvarray.arithmetic.true_divide" href="#nvarray.arithmetic.true_divide">divide()</a></code> is an alias.</p>
 <p><code>out</code>, when supplied, must be a writable float array of the exact
-broadcast shape. Without <code>out</code>, masked-off values are zero.</p></div>
+broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.divmod"><code class="name flex">
-<span>def <span class="ident">divmod</span></span>(<span>left, right, out=None, *, where=True)</span>
+<span>def <span class="ident">divmod</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Return elementwise floor quotients and remainders.</p></div>
@@ -213,7 +209,7 @@ broadcast shape. Without <code>out</code>, masked-off values are zero.</p></div>
 <div class="desc"><p>Round elements toward negative infinity.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.floor_divide"><code class="name flex">
-<span>def <span class="ident">floor_divide</span></span>(<span>left, right, out=None, *, where=True)</span>
+<span>def <span class="ident">floor_divide</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Divide elements, rounding quotients toward negative infinity.</p></div>
@@ -293,37 +289,37 @@ period normalizes and stably sorts sample points and ignores <code>left</code> a
 <div class="desc"><p>Return elementwise minima, propagating NaNs.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.mod"><code class="name flex">
-<span>def <span class="ident">mod</span></span>(<span>left, right, out=None, *, where=True)</span>
+<span>def <span class="ident">mod</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Return elementwise remainders; <code><a title="nvarray.arithmetic.mod" href="#nvarray.arithmetic.mod">remainder()</a></code> is an alias.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.multiply"><code class="name flex">
-<span>def <span class="ident">multiply</span></span>(<span>left, right, out=None, *, where=True)</span>
+<span>def <span class="ident">multiply</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Multiply elements, broadcasting operands.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.negative"><code class="name flex">
-<span>def <span class="ident">negative</span></span>(<span>value, out=None, *, where=True)</span>
+<span>def <span class="ident">negative</span></span>(<span>value, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Negate elements; Boolean inputs are unsupported.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.positive"><code class="name flex">
-<span>def <span class="ident">positive</span></span>(<span>value, out=None, *, where=True)</span>
+<span>def <span class="ident">positive</span></span>(<span>value, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Return a positive copy; Boolean inputs are unsupported.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.pow"><code class="name flex">
-<span>def <span class="ident">pow</span></span>(<span>left, right, out=None, *, where=True)</span>
+<span>def <span class="ident">pow</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Raise elements to powers; <code><a title="nvarray.arithmetic.pow" href="#nvarray.arithmetic.pow">power()</a></code> is an alias.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.power"><code class="name flex">
-<span>def <span class="ident">power</span></span>(<span>left, right, out=None, *, where=True)</span>
+<span>def <span class="ident">power</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Raise elements to powers; <code><a title="nvarray.arithmetic.pow" href="#nvarray.arithmetic.pow">power()</a></code> is an alias.</p></div>
@@ -347,7 +343,7 @@ period normalizes and stably sorts sample points and ignores <code>left</code> a
 <div class="desc"><p>Return the real input; complex inputs are not supported.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.remainder"><code class="name flex">
-<span>def <span class="ident">remainder</span></span>(<span>left, right, out=None, *, where=True)</span>
+<span>def <span class="ident">remainder</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Return elementwise remainders; <code><a title="nvarray.arithmetic.mod" href="#nvarray.arithmetic.mod">remainder()</a></code> is an alias.</p></div>
@@ -364,10 +360,7 @@ period normalizes and stably sorts sample points and ignores <code>left</code> a
 <dd>
 <div class="desc"><p>Round to decimal places with ties to even; <code><a title="nvarray.arithmetic.around" href="#nvarray.arithmetic.around">round()</a></code> is an alias.</p>
 <p>Scaling can differ from Python's scalar <code><a title="nvarray.arithmetic.round" href="#nvarray.arithmetic.round">round()</a></code> and can overflow for
-extreme magnitudes. <code>out</code> must be a writable same-shape array of a
-compatible dtype. Boolean input with zero decimals and no <code>out</code> retains
-Boolean dtype. Nonzero Boolean decimal rounding requires a float output;
-negative-decimal integer rounding also requires float <code>out</code> when supplied.</p></div>
+extreme magnitudes. <code>out</code> must match the shape and dtype of the result.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.sign"><code class="name flex">
 <span>def <span class="ident">sign</span></span>(<span>value)</span>
@@ -376,7 +369,7 @@ negative-decimal integer rounding also requires float <code>out</code> when supp
 <div class="desc"><p>Return the sign of each element.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.sin"><code class="name flex">
-<span>def <span class="ident">sin</span></span>(<span>value)</span>
+<span>def <span class="ident">sin</span></span>(<span>value, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute sines elementwise; vector results can differ slightly from scalar results.</p></div>
@@ -388,7 +381,7 @@ negative-decimal integer rounding also requires float <code>out</code> when supp
 <div class="desc"><p>Compute hyperbolic sines elementwise.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.sqrt"><code class="name flex">
-<span>def <span class="ident">sqrt</span></span>(<span>value)</span>
+<span>def <span class="ident">sqrt</span></span>(<span>value, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute square roots elementwise.</p></div>
@@ -400,7 +393,7 @@ negative-decimal integer rounding also requires float <code>out</code> when supp
 <div class="desc"><p>Return elementwise squares.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.subtract"><code class="name flex">
-<span>def <span class="ident">subtract</span></span>(<span>left, right, out=None, *, where=True)</span>
+<span>def <span class="ident">subtract</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Subtract elements, broadcasting operands.</p></div>
@@ -412,12 +405,12 @@ negative-decimal integer rounding also requires float <code>out</code> when supp
 <div class="desc"><p>Compute tangents elementwise.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.true_divide"><code class="name flex">
-<span>def <span class="ident">true_divide</span></span>(<span>left, right, out=None, *, where=True)</span>
+<span>def <span class="ident">true_divide</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Divide elementwise, producing floats; <code><a title="nvarray.arithmetic.true_divide" href="#nvarray.arithmetic.true_divide">divide()</a></code> is an alias.</p>
 <p><code>out</code>, when supplied, must be a writable float array of the exact
-broadcast shape. Without <code>out</code>, masked-off values are zero.</p></div>
+broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.trunc"><code class="name flex">
 <span>def <span class="ident">trunc</span></span>(<span>value)</span>
