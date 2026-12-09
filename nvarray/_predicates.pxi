@@ -339,29 +339,70 @@ def inner(left, right):
     return _scalar_result(result, not dimensions)
 
 
-def vecdot(left, right, axis=-1):
-    """Compute broadcasted real-valued vector dot products along `axis`."""
+_VECDOT_AXIS_MISSING = object()
+
+
+def vecdot(left, right, axis=_VECDOT_AXIS_MISSING, *, axes=_VECDOT_AXIS_MISSING,
+           keepdims=False):
+    """Compute broadcasted real-valued vector dot products.
+
+    By default, use the last axis of each input. Use `axis` to select the
+    same axis number for both inputs, or `axes` to select them separately.
+    For example, `axes=[(-1,), (0,), ()]` uses the last axis of the left
+    input and the first axis of the right input. The empty output tuple
+    is optional because the dot product usually removes the vector dimension.
+    With `keepdims=True`, retain a length-one axis. Its position follows
+    `axis`, or defaults to last when `axes` omits the output position.
+    """
     cdef nvarray a = _as_array(left), b = _as_array(right)
     cdef Py_ssize_t ax1, ax2
-    cdef object product
+    cdef object product, result, output_axis = -1
     if _is_scalar_input(left) or _is_scalar_input(right):
         raise ValueError("vecdot requires arrays of at least one dimension")
-    if (a._ndim == 1 and b._ndim == 1 and type(axis) is int
-            and axis in (-1, 0)):
+    if axes is _VECDOT_AXIS_MISSING:
+        left_axis = right_axis = -1 if axis is _VECDOT_AXIS_MISSING else axis
+        output_axis = left_axis
+    else:
+        if axis is not _VECDOT_AXIS_MISSING:
+            raise TypeError("cannot specify both 'axis' and 'axes'")
+        if not isinstance(axes, list):
+            raise TypeError("axes must be a list")
+        if len(axes) not in (2, 3):
+            raise ValueError("axes must specify two inputs and an optional output")
+        if len(axes) == 3:
+            output = axes[2]
+            if keepdims:
+                if isinstance(output, tuple):
+                    output, = output
+                output_axis = operator.index(output)
+            elif not isinstance(output, tuple) or len(output) != 0:
+                raise ValueError("the vecdot output has no core axes")
+        left_axis, right_axis = axes[:2]
+        if isinstance(left_axis, tuple):
+            left_axis, = left_axis
+        if isinstance(right_axis, tuple):
+            right_axis, = right_axis
+    if (not keepdims and a._ndim == 1 and b._ndim == 1
+            and type(left_axis) is int and left_axis in (-1, 0)
+            and type(right_axis) is int and right_axis in (-1, 0)):
         if a._dims[0] != b._dims[0]:
             raise ValueError("vector dimensions must match")
         product = _binary(a, b, 2)
         return _reduce(product, -1, False,
                        4 if a._storage.kind == BOOL and b._storage.kind == BOOL else 0)
-    ax1 = _axes_tuple(operator.index(axis), a._ndim)[0]
-    ax2 = _axes_tuple(operator.index(axis), b._ndim)[0]
+    ax1 = _axes_tuple(operator.index(left_axis), a._ndim)[0]
+    ax2 = _axes_tuple(operator.index(right_axis), b._ndim)[0]
     if a._dims[ax1] != b._dims[ax2]:
         raise ValueError("vector dimensions must match")
     a = moveaxis(a, ax1, -1)
     b = moveaxis(b, ax2, -1)
     product = multiply(a, b)
     if a._storage.kind == BOOL and b._storage.kind == BOOL:
-        return any(product, axis=-1)
-    return sum(product, axis=-1)
+        result = any(product, axis=-1, keepdims=keepdims)
+    else:
+        result = sum(product, axis=-1, keepdims=keepdims)
+    if keepdims and output_axis != -1:
+        return moveaxis(result, -1, output_axis)
+    return result
 
 

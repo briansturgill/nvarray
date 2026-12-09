@@ -1,5 +1,6 @@
 import ctypes
 import operator
+import pickle
 import sys
 import warnings
 import weakref
@@ -10,6 +11,23 @@ from manifold3d import Manifold
 
 import nvarray as qa
 from nvarray._core import _typed_buffer_view
+
+
+@pytest.mark.parametrize("dtype", [float, int, bool])
+@pytest.mark.parametrize("protocol", [0, pickle.HIGHEST_PROTOCOL])
+def test_pickle_array_round_trip(dtype, protocol):
+    contiguous = qa.array([[0, 1, 0], [1, 0, 1]], dtype=dtype)
+    for source in (contiguous, contiguous[:, ::-2], qa.zeros((2, 0, 3), dtype=dtype)):
+        expected = source.tolist()
+        restored = pickle.loads(pickle.dumps(source, protocol=protocol))
+        assert isinstance(restored, qa.nvarray)
+        assert restored.shape == source.shape
+        assert restored.dtype is dtype
+        assert restored.tolist() == expected
+
+        if restored.size:
+            restored[0, 0] = not restored[0, 0]
+            assert source.tolist() == expected
 
 
 @pytest.mark.parametrize("shape", [(0, 3), (3, 0), (1, 3), (4, 5)])
@@ -6231,6 +6249,38 @@ def test_inner_outer_and_vecdot_nonuniform_views():
         qa.inner(left, qa.array([1.0, 2.0]))
     with pytest.raises(ValueError):
         qa.vecdot(left, qa.array([1.0, 2.0]))
+
+
+@pytest.mark.parametrize("axes", [[(-1,), (0,), ()], [1, 0]])
+def test_vecdot_axes(axes):
+    left = np.arange(6).reshape(2, 3)[:, ::-1]
+    right = np.arange(12).reshape(3, 4)[:, ::2]
+    result = qa.vecdot(qa.array(left), qa.array(right), axes=axes)
+    np.testing.assert_array_equal(result.tolist(), np.vecdot(left, right, axes=axes))
+
+
+def test_vecdot_rejects_invalid_axes():
+    a = qa.array([[1, 2], [3, 4]])
+    with pytest.raises(TypeError, match="cannot specify both"):
+        qa.vecdot(a, a, axis=-1, axes=[(-1,), (0,)])
+    with pytest.raises(ValueError, match="output has no core axes"):
+        qa.vecdot(a, a, axes=[(-1,), (0,), (0,)])
+
+
+@pytest.mark.parametrize(("left_shape", "right_shape", "options"), [
+    ((3,), (3,), {}),
+    ((3,), (2, 3), {}),
+    ((2, 3), (2, 3), {"axis": 0}),
+    ((2, 3), (3, 2), {"axes": [(-1,), (0,)]}),
+    ((2, 3), (3, 2), {"axes": [(-1,), (0,), (0,)]}),
+])
+def test_vecdot_keepdims(left_shape, right_shape, options):
+    left = np.arange(np.prod(left_shape)).reshape(left_shape)
+    right = np.arange(np.prod(right_shape)).reshape(right_shape)
+    expected = np.vecdot(left, right, keepdims=True, **options)
+    actual = qa.vecdot(qa.array(left), qa.array(right), keepdims=True, **options)
+    assert actual.shape == expected.shape
+    np.testing.assert_array_equal(actual.tolist(), expected)
 
 
 def test_vstack_and_column_stack_nonuniform_views():

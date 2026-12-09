@@ -118,6 +118,24 @@ compile-time op templates for any multi-op SSE2 kernel under MSVC.
 
 Boolean-output kernels (float predicates, double comparisons, logical
 and/or/xor) pack eight results at a time: accumulate four `_mm_movemask_pd`
+
+## Portability notes (Linux/Windows/macOS; Intel/ARM)
+
+The highest maintenance/porting complexity is concentrated in the platform-
+conditional vector code (NEON vs SSE2/SSE4.1, plus toolchain and libc
+differences). When extending or optimizing kernels, prefer keeping all
+platform-specific code localized to `nvarray/_platform.pxi` and call it from
+higher-level kernels.
+
+- Treat generated files (`nvarray.cpp`, `nvarray/_core.cpp`) as build
+  artifacts; make changes in the corresponding `.pyx`/`.pxi` sources.
+- Require every fast path to have a safe scalar fallback.
+- Prefer baseline, widely-available ISAs:
+  - x86-64: SSE2 is universal; SSE4.1 must be runtime-detected.
+  - AArch64: NEON is universal.
+- Avoid hard dependencies on platform-specific vendor libraries.
+  `libmvec` vector-libm acceleration is glibc-specific; it must remain an
+  optional optimization that cleanly falls back on macOS and Windows.
 bit pairs into one byte, broadcast it with `_mm_set1_epi8`, and expand to
 0/1 bytes via `_mm_cmpeq_epi8` against per-byte bit selectors and a single
 8-byte store. Truth tests use integer magnitude compares (DAZ-immune) and

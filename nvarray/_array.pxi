@@ -973,8 +973,16 @@ cdef class nvarray:
         _copy_strided_to_contiguous(self, PyBytes_AS_STRING(result), size, width)
         return result
 
+    def __reduce__(self):
+        """Serialize logical values for reconstruction as a writable array."""
+        return _restore_pickled_array, (self._shape, self.dtype, self.tolist())
+
     def __repr__(self):
         return f"nvarray({self.tolist()!r}, dtype={self.dtype.__name__})"
+
+
+def _restore_pickled_array(shape, dtype, values):
+    return array(values, dtype=dtype).reshape(shape)
 
 
 cdef void _copy_strided_to_contiguous(nvarray value, char *target,

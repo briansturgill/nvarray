@@ -84,7 +84,6 @@ nvarray.greater_equal
 nvarray.hstack
 nvarray.hypot
 nvarray.identity
-nvarray.imag
 nvarray.indices
 nvarray.inner
 nvarray.int64
@@ -92,8 +91,6 @@ nvarray.interp
 nvarray.intp
 nvarray.invert
 nvarray.isclose
-nvarray.iscomplex
-nvarray.iscomplexobj
 nvarray.isfinite
 nvarray.isinf
 nvarray.isnan
@@ -163,7 +160,6 @@ nvarray.random.randint
 nvarray.random.seed
 nvarray.random.uniform
 nvarray.ravel_multi_index
-nvarray.real
 nvarray.remainder
 nvarray.repeat
 nvarray.reshape
@@ -206,3 +202,11 @@ nvarray.vstack
 nvarray.where
 nvarray.zeros
 nvarray.zeros_like
+
+-- Might ought to be removed.
+nvarray.real
+nvarray.imag
+nvarray.iscomplex
+nvarray.iscomplexobj
+-- Not there might need to be added
+arrange
