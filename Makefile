@@ -1,6 +1,6 @@
 PYTHON ?= ./bin/python
 
-.PHONY: all documents test benchmark savebenchmark package check-package wheels clean
+.PHONY: all documents test benchmark savebenchmark package check-package wheels download clean
 
 all: test documents
 
@@ -25,7 +25,23 @@ check-package:
 	$(PYTHON) -m twine check dist/*
 
 wheels:
-	$(PYTHON) -m cibuildwheel --output-dir wheelhouse
+	$(PYTHON) -m cibuildwheel --output-dir dist
+
+download:
+	@set -eu; \
+	run_id="$(RUN_ID)"; \
+	if [ -z "$$run_id" ]; then \
+		run_id=$$(gh run list --workflow wheels.yml --status success --limit 1 --json databaseId --jq '.[0].databaseId // empty'); \
+	fi; \
+	if [ -z "$$run_id" ]; then \
+		echo "No successful wheel build found." >&2; exit 1; \
+	fi; \
+	download_dir=$$(mktemp -d); \
+	trap 'rm -rf -- "$$download_dir"' EXIT; \
+	gh run download "$$run_id" --pattern 'wheels-*' --pattern source-distribution --dir "$$download_dir"; \
+	mkdir -p dist; \
+	find "$$download_dir" -type f \( -name '*.whl' -o -name '*.tar.gz' \) -exec sh -c 'cp "$$@" dist/' sh {} +; \
+	echo "Downloaded packages from workflow run $$run_id to dist/."
 
 clean:
 	rm -f examples/*.obj
