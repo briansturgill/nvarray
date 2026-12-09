@@ -1,0 +1,7 @@
+Intel optimization handoff
+
+Use GPT-6.2 Sol with High effort. Try Extra High (xhigh) if a specific SIMD or floating-point issue needs deeper investigation.
+
+Paste the following into Codex from the root of the Intel checkout.
+
+Continue nvarray optimization on this Intel machine. Read AGENTS.md, the Intel handoff in AI Files/DEVELOPMENT_ISSUES.md, and any saved report for this platform in benchmarks/. Build the current checkout locally, run the correctness tests, and run benchmarks/full_benchmark.py to establish a fresh Intel baseline before changing code. Use repeated focused timings on the same machine to confirm misses and verify fixes. Prioritize cases below 1.2× NumPy, excluding array creation, tolist*, and tobytes. Keep the existing parity target for array len(). Check whether compiler or CPU guards disable fast paths before rewriting kernels. Preserve numerical behavior, floating-point flags, rounding, strides, and overlapping outputs. Record worthwhile techniques in AI Files/DEVELOPMENT_ISSUES.md as you find them. Rerun the tests and full benchmark after the changes, and explain the misses that remain.
