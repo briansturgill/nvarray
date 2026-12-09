@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1">
 <meta name="generator" content="pdoc3 0.11.6">
 <title>nvarray.arrays API documentation</title>
-<meta name="description" content="The array type, its metadata, and supported dtype aliases …">
+<meta name="description" content="The array type, metadata, and dtype aliases …">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/10up-sanitize.css/13.0.0/sanitize.min.css" integrity="sha512-y1dtMcuvtTMJc1yPgEqF0ZjQbhnc/bFhyvIyVNb9Zk5mIGtqVaAB1Ttl28su8AvFMOY0EwRbAe+HCLqj6W7/KA==" crossorigin>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/10up-sanitize.css/13.0.0/typography.min.css" integrity="sha512-Y1DYSb995BAfxobCkKepB1BqJJTPrOp3zPL74AWFugHHmmdcvO+C48WLrUOlhGMc0QG7AE3f7gmvvcrmX2fDoA==" crossorigin>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/default.min.css" crossorigin>
@@ -45,11 +45,14 @@ el.replaceWith(d);
 <h1 class="title">Module <code>nvarray.arrays</code></h1>
 </header>
 <section id="section-intro">
-<p>The array type, its metadata, and supported dtype aliases.</p>
+<p>The array type, metadata, and dtype aliases.</p>
 <p>Arrays store native float64, int64, or Boolean values and have one to four
 dimensions. <code>float64</code>, <code>int64</code>, <code>intp</code>, and <code>bool</code> are Python type aliases,
 not NumPy dtype objects. <code>inf</code>, <code>nan</code>, <code>pi</code>, and <code>newaxis</code> are convenience
 constants.</p>
+<p>Pickle round trips preserve shape and dtype and restore independent, writable
+C-order storage. Native byte payloads include their byte order for cross-endian
+restoration. Earlier value-based pickles remain readable.</p>
 </section>
 <section>
 </section>
@@ -161,7 +164,7 @@ views.</p></div>
 <p>Test whether any element is true over an axis or the entire array.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.astype"><code class="name flex">
-<span>def <span class="ident">astype</span></span>(<span>self, dtype, *, copy=True)</span>
+<span>def <span class="ident">astype</span></span>(<span>self, /, dtype, *, copy=True)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Convert elements to a requested dtype.</p>
@@ -172,14 +175,14 @@ or integer overflow; those conversions have undefined behavior. A
 hardware-reported invalid conversion emits a <code>RuntimeWarning</code>.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.copy"><code class="name flex">
-<span>def <span class="ident">copy</span></span>(<span>self)</span>
+<span>def <span class="ident">copy</span></span>(<span>self, /)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Create an independent contiguous copy.</p>
 <p>Return a writable, contiguous copy in logical C order.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.flatten"><code class="name flex">
-<span>def <span class="ident">flatten</span></span>(<span>self)</span>
+<span>def <span class="ident">flatten</span></span>(<span>self, /)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Return an independent one-dimensional copy.</p>
@@ -214,14 +217,14 @@ hardware-reported invalid conversion emits a <code>RuntimeWarning</code>.</p></d
 <p>Multiply elements over one axis or the entire array.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.ravel"><code class="name flex">
-<span>def <span class="ident">ravel</span></span>(<span>self)</span>
+<span>def <span class="ident">ravel</span></span>(<span>self, /)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Flatten an array in C order.</p>
 <p>Flatten in C order, sharing contiguous storage or copying otherwise.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.reshape"><code class="name flex">
-<span>def <span class="ident">reshape</span></span>(<span>self, *shape, copy=None)</span>
+<span>def <span class="ident">reshape</span></span>(<span>self, /, *shape, copy=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Return an array with a new shape in C order.</p>
@@ -239,7 +242,7 @@ Python scalar if the array contains exactly one element.</p></div>
 <p>Sum elements over axes with optional dtype and output.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.tobytes"><code class="name flex">
-<span>def <span class="ident">tobytes</span></span>(<span>self, order='C')</span>
+<span>def <span class="ident">tobytes</span></span>(<span>self, /, order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Serialize elements in C or Fortran order.</p>
@@ -249,14 +252,14 @@ is used. Storage layout is unchanged.</p>
 <p>The result does not encode shape or dtype. See <code>frombuffer</code>.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.tolist"><code class="name flex">
-<span>def <span class="ident">tolist</span></span>(<span>self)</span>
+<span>def <span class="ident">tolist</span></span>(<span>self, /)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Convert elements to nested Python lists.</p>
 <p>Return nested Python lists with Python scalar leaves.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.tolistoftuples"><code class="name flex">
-<span>def <span class="ident">tolistoftuples</span></span>(<span>self)</span>
+<span>def <span class="ident">tolistoftuples</span></span>(<span>self, /)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Convert rows to tuples in nested Python lists.</p>
@@ -265,13 +268,10 @@ is used. Storage layout is unchanged.</p>
 vertices with shape <code>(n, 3)</code> becomes a list of three-item tuples.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.transpose"><code class="name flex">
-<span>def <span class="ident">transpose</span></span>(<span>...)</span>
+<span>def <span class="ident">transpose</span></span>(<span>self, /, *axes)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Return a view with permuted axes.</p>
-<pre><code>    transpose($self, /, *axes)
-</code></pre>
-<p>&ndash;</p>
 <p>Return a shared view with the specified axes, or reverse all axes.</p></div>
 </dd>
 </dl>

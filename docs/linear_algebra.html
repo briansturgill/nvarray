@@ -54,6 +54,9 @@ accumulation order from sequential summation.
 <code>linalg.norm</code> retains its existing positional <code>axis</code> and <code>keepdims</code> arguments;
 <code>ord</code> is keyword-only. Singular-value-based norms use Jacobi rotations rather
 than LAPACK.</p>
+<p>For one- and two-dimensional float64 inputs with up to four vector components,
+<code><a title="nvarray.linear_algebra.vecdot" href="#nvarray.linear_algebra.vecdot">vecdot()</a></code> can write matching contiguous outputs directly. Nonfinite or extreme
+values and hazardous input/output overlaps use conservative fallback paths.</p>
 </section>
 <section>
 </section>

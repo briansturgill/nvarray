@@ -1,4 +1,4 @@
-"""Native, NumPy-style arrays for small vectors and batch operations.
+"""Native arrays for vectors and batch operations.
 
 Arrays contain native float64, int64, or Boolean values and have one to four
 dimensions. Scalars are returned as Python `float`, `int`, or `bool`. Complex

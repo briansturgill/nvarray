@@ -45,15 +45,16 @@ def atleast_2d(*values):
     return result[0] if len(result) == 1 else result
 
 
-cdef nvarray _concatenate_2d(object values, tuple shape, int kind, Py_ssize_t ax):
-    cdef nvarray item, result = _new_array(shape, kind, False)
+cdef nvarray _concatenate_2d(object values, tuple shape, int kind, Py_ssize_t ax,
+                             nvarray output=None):
+    cdef nvarray item, result = _new_array(shape, kind, False) if output is None else output
     cdef Py_ssize_t i, j, offset = 0, row, destination, chunk
     cdef Py_ssize_t width = _itemsize(kind), columns = result._dims[1]
     cdef bint contiguous
     cdef char *source
     cdef char *source_row
     cdef char *target_row
-    cdef char *target = <char *>result._storage.data
+    cdef char *target = <char *>result._storage.data + result._offset * width
     for item in values:
         source = <char *>item._storage.data
         contiguous = _is_contiguous(item) if ax == 0 else False
@@ -109,6 +110,125 @@ cdef nvarray _concatenate_2d(object values, tuple shape, int kind, Py_ssize_t ax
     return result
 
 
+cdef void _cast_assembly_values(_matrix_left_type *source, _matrix_right_type *target,
+                                  Py_ssize_t count, Py_ssize_t step) noexcept:
+    cdef Py_ssize_t i
+    if _matrix_right_type is not double and _matrix_right_type is not int64_t:
+        for i in range(count): target[i] = source[i * step] != 0
+    else:
+        for i in range(count): target[i] = <_matrix_right_type>_numeric_value(source[i * step])
+
+
+cdef void _assembly_cast_row(nvarray item, nvarray result, Py_ssize_t source_offset,
+                              Py_ssize_t target_offset, Py_ssize_t count, Py_ssize_t step) noexcept:
+    if item._storage.kind == FLOAT:
+        if result._storage.kind == FLOAT:
+            _cast_assembly_values(<double *>item._storage.data + source_offset, <double *>result._storage.data + target_offset, count, step)
+        elif result._storage.kind == INT:
+            _cast_assembly_values(<double *>item._storage.data + source_offset, <int64_t *>result._storage.data + target_offset, count, step)
+        elif result._storage.kind == BOOL:
+            _cast_assembly_values(<double *>item._storage.data + source_offset, <unsigned char *>result._storage.data + target_offset, count, step)
+    elif item._storage.kind == INT:
+        if result._storage.kind == FLOAT:
+            _cast_assembly_values(<int64_t *>item._storage.data + source_offset, <double *>result._storage.data + target_offset, count, step)
+        elif result._storage.kind == INT:
+            _cast_assembly_values(<int64_t *>item._storage.data + source_offset, <int64_t *>result._storage.data + target_offset, count, step)
+        elif result._storage.kind == BOOL:
+            _cast_assembly_values(<int64_t *>item._storage.data + source_offset, <unsigned char *>result._storage.data + target_offset, count, step)
+    elif item._storage.kind == BOOL:
+        if result._storage.kind == FLOAT:
+            _cast_assembly_values(<unsigned char *>item._storage.data + source_offset, <double *>result._storage.data + target_offset, count, step)
+        elif result._storage.kind == INT:
+            _cast_assembly_values(<unsigned char *>item._storage.data + source_offset, <int64_t *>result._storage.data + target_offset, count, step)
+        elif result._storage.kind == BOOL:
+            _cast_assembly_values(<unsigned char *>item._storage.data + source_offset, <unsigned char *>result._storage.data + target_offset, count, step)
+
+
+cdef object _concatenate_native_options(object arrays, object axis, object out,
+                                         object dtype, object casting):
+    cdef nvarray a, item, result, output = None
+    cdef Py_ssize_t ax, total = 0, row, start = 0, width, target_offset, count, columns
+    cdef int kind
+    cdef tuple shape
+    cdef fexcept_t saved
+    cdef int invalid
+    cdef bint converting_float = False, matching_kind = True
+    if type(arrays) not in (tuple, list) or not arrays or type(axis) is not int or type(arrays[0]) is not nvarray:
+        return None
+    a = arrays[0]
+    if a._ndim != 2 or axis not in (-2, -1, 0, 1):
+        return None
+    ax = axis
+    if ax < 0: ax += 2
+    if out is not None:
+        out = _normalize_out(out)
+        if type(out) is not nvarray:
+            return None
+        output = out
+    if dtype is not None:
+        kind = _dtype_code(dtype)
+    elif output is not None:
+        kind = output._storage.kind
+    else:
+        kind = a._storage.kind
+        for item_value in arrays:
+            if type(item_value) is not nvarray:
+                return None
+            item = item_value
+            if item._storage.kind == FLOAT:
+                kind = FLOAT
+            elif item._storage.kind == INT and kind == BOOL:
+                kind = INT
+    for item_value in arrays:
+        if type(item_value) is not nvarray:
+            return None
+        item = item_value
+        if item._ndim != 2 or item._dims[1 - ax] != a._dims[1 - ax]:
+            return None
+        if not _can_cast_output(item._storage.kind, kind, casting):
+            raise TypeError("input dtype cannot be cast under the casting rule")
+        if item._dims[ax] > PY_SSIZE_T_MAX - total:
+            raise OverflowError("array is too large")
+        total += item._dims[ax]
+        converting_float |= item._storage.kind == FLOAT and kind == INT
+        matching_kind &= item._storage.kind == kind
+    shape = (total, a._dims[1]) if ax == 0 else (a._dims[0], total)
+    columns = shape[1]
+    if output is not None:
+        if output._shape != shape or not _is_contiguous(output):
+            return None
+        output._require_writable()
+        for item in arrays:
+            if _strided_storage_overlaps_output(item, output, output.size):
+                return None
+        result = output
+    else:
+        result = _new_array(shape, kind, False)
+    if matching_kind:
+        return _concatenate_2d(arrays, shape, kind, ax, result)
+    if converting_float:
+        if fegetexceptflag(&saved, FE_INVALID) != 0 or feclearexcept(FE_INVALID) != 0:
+            raise RuntimeError("could not save floating-point exception state")
+    width = _itemsize(kind)
+    for item in arrays:
+        if ax == 0 and _is_contiguous(item):
+            count = _array_size(item)
+            _assembly_cast_row(item, result, item._offset, result._offset + start * a._dims[1], count, 1)
+        else:
+            for row in range(item._dims[0]):
+                target_offset = result._offset + ((start + row) * columns if ax == 0 else row * total + start)
+                _assembly_cast_row(item, result, item._offset + row * item._steps[0],
+                                   target_offset, item._dims[1], item._steps[1])
+        start += item._dims[ax]
+    if converting_float:
+        invalid = fetestexcept(FE_INVALID)
+        if fesetexceptflag(&saved, FE_INVALID) != 0:
+            raise RuntimeError("could not restore floating-point exception state")
+        if invalid:
+            warnings.warn("invalid value encountered in cast", RuntimeWarning, stacklevel=2)
+    return result
+
+
 def concatenate(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
     """Join arrays along an existing axis.
 
@@ -117,6 +237,12 @@ def concatenate(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
     """
     if casting != "same_kind":
         _validate_casting(casting)
+    if dtype is not None and out is not None:
+        raise TypeError("dtype and out cannot both be supplied")
+    if dtype is not None or out is not None:
+        direct_options = _concatenate_native_options(arrays, axis, out, dtype, casting)
+        if direct_options is not None:
+            return direct_options
     if dtype is not None or out is not None or casting != "same_kind":
         if dtype is not None and out is not None:
             raise TypeError("dtype and out cannot both be supplied")
@@ -149,6 +275,10 @@ def concatenate(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
                 if type(value) is not nvarray:
                     break
                 item = value
+                if item._storage.kind != kind:
+                    mixed_result = _concatenate_native_options(arrays, axis, None, None, casting)
+                    if mixed_result is not None:
+                        return mixed_result
                 if (item._ndim != 2 or item._storage.kind != kind
                         or item._dims[1 - ax] != a._dims[1 - ax]
                         or item._dims[ax] > PY_SSIZE_T_MAX - total):
@@ -300,6 +430,117 @@ cdef object _stack_vector_columns(object arrays, object axis):
     return result
 
 
+cdef object _stack_native_arrays(object arrays, object axis, object out, object dtype, object casting):
+    cdef nvarray a, item, result, output = None
+    cdef Py_ssize_t ax, i, j, row, inner = 1, outer = 1, count, width, source_offset, dest_offset
+    cdef int kind, invalid
+    cdef fexcept_t saved
+    cdef bint converting_float = False
+    cdef list dimensions
+    cdef tuple shape
+    cdef char *target
+    cdef char *source
+    cdef bint contiguous
+    if type(arrays) not in (tuple, list) or not arrays or type(axis) is not int:
+        return None
+    if type(arrays[0]) is not nvarray:
+        return None
+    a = arrays[0]
+    if a._ndim == 4:
+        return None
+    kind = _dtype_code(dtype) if dtype is not None else a._storage.kind
+    if out is not None:
+        out = _normalize_out(out)
+        if type(out) is not nvarray:
+            return None
+        kind = (<nvarray>out)._storage.kind
+    ax = axis
+    if ax < 0: ax += a._ndim + 1
+    if ax < 0 or ax > a._ndim:
+        raise ValueError("axis out of bounds")
+    for item_value in arrays:
+        if type(item_value) is not nvarray:
+            return None
+        item = item_value
+        if item._shape != a._shape:
+            return None
+        if dtype is None and out is None and item._storage.kind != kind:
+            return None
+        if not _can_cast_output(item._storage.kind, kind, casting):
+            raise TypeError("input dtype cannot be cast under the casting rule")
+        if item._storage.kind != kind and not _is_contiguous(item):
+            return None
+        converting_float |= item._storage.kind == FLOAT and kind == INT
+    dimensions = list(a._shape)
+    count = len(arrays)
+    dimensions.insert(ax, count)
+    shape = _shape_tuple(dimensions)
+    if out is not None:
+        out = _normalize_out(out)
+        if type(out) is not nvarray:
+            return None
+        output = out
+        if output._shape != shape or output._storage.kind != kind or not _is_contiguous(output):
+            return None
+        output._require_writable()
+        for item in arrays:
+            if _strided_storage_overlaps_output(item, output, _shape_size(shape)):
+                return None
+        result = output
+    else:
+        result = _new_array(shape, kind, False)
+    for i in range(ax): outer *= a._dims[i]
+    for i in range(ax, a._ndim): inner *= a._dims[i]
+    width = _itemsize(kind)
+    target = <char *>result._storage.data + result._offset * width
+    if converting_float:
+        if fegetexceptflag(&saved, FE_INVALID) != 0 or feclearexcept(FE_INVALID) != 0:
+            raise RuntimeError("could not save floating-point exception state")
+    i = 0
+    for item in arrays:
+        contiguous = _is_contiguous(item)
+        source = <char *>item._storage.data
+        if item._storage.kind != kind:
+            for row in range(outer):
+                _assembly_cast_row(item, result, item._offset + row * inner,
+                                   result._offset + (row * count + i) * inner, inner, 1)
+            i += 1
+            continue
+        if item._ndim == 2 and ax == 2:
+            for row in range(item._dims[0]):
+                source_offset = item._offset + row * item._steps[0]
+                dest_offset = (row * item._dims[1] * count + i)
+                if kind == BOOL:
+                    for j in range(item._dims[1]):
+                        target[dest_offset + j * count] = source[source_offset + j * item._steps[1]] != 0
+                else:
+                    for j in range(item._dims[1]):
+                        memcpy(target + (dest_offset + j * count) * 8,
+                               source + (source_offset + j * item._steps[1]) * 8, 8)
+            i += 1
+            continue
+        for row in range(outer):
+            dest_offset = (row * count + i) * inner
+            source_offset = item._offset + row * inner if contiguous else item._linear_offset(row * inner)
+            if kind != BOOL and (contiguous or inner == 1):
+                memcpy(target + dest_offset * width, source + source_offset * width, inner * width)
+            elif kind == BOOL:
+                for j in range(inner):
+                    target[dest_offset + j] = source[item._linear_offset(row * inner + j)] != 0
+            else:
+                for j in range(inner):
+                    memcpy(target + (dest_offset + j) * width,
+                           source + item._linear_offset(row * inner + j) * width, width)
+        i += 1
+    if converting_float:
+        invalid = fetestexcept(FE_INVALID)
+        if fesetexceptflag(&saved, FE_INVALID) != 0:
+            raise RuntimeError("could not restore floating-point exception state")
+        if invalid:
+            warnings.warn("invalid value encountered in cast", RuntimeWarning, stacklevel=2)
+    return result
+
+
 def stack(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
     """Join matching-shape arrays along a new axis.
 
@@ -308,6 +549,15 @@ def stack(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
     """
     if casting != "same_kind":
         _validate_casting(casting)
+    if dtype is not None and out is not None:
+        raise TypeError("dtype and out cannot both be supplied")
+    if dtype is None and out is None and casting == "same_kind":
+        vector_stack = _stack_vector_columns(arrays, axis)
+        if vector_stack is not None:
+            return vector_stack
+    direct_stack = _stack_native_arrays(arrays, axis, out, dtype, casting)
+    if direct_stack is not None:
+        return direct_stack
     if dtype is not None or out is not None or casting != "same_kind":
         if dtype is not None and out is not None:
             raise TypeError("dtype and out cannot both be supplied")
@@ -352,7 +602,7 @@ def stack(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
                     shape = list(a._shape)
                     shape.insert(ax, len(arrays))
                     result = _new_array(_shape_tuple(shape), kind, False)
-                    size = _shape_size(result._shape)
+                    size = _array_size(result)
                     if size:
                         outer = 1
                         inner = 1
@@ -384,7 +634,7 @@ def stack(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
             else:
                 shape = [len(arrays)] + list(a._shape)
                 result = _new_array(_shape_tuple(shape), kind, False)
-                size = _shape_size(a._shape)
+                size = _array_size(a)
                 if size:
                     width = _itemsize(kind)
                     offset = 0
@@ -477,7 +727,7 @@ def hstack(arrays):
                     shape = list(a._shape)
                     shape[1] = size
                     result = _new_array(tuple(shape), kind, False)
-                    if _shape_size(result._shape):
+                    if _array_size(result):
                         width = _itemsize(kind)
                         inner = 1
                         for j in range(2, a._ndim):
@@ -560,7 +810,7 @@ cdef object _cross_float_vectors(nvarray a, nvarray b):
 
 
 cdef object _cross_contiguous_float(nvarray a, nvarray b):
-    cdef Py_ssize_t i, size = _shape_size(a._shape)
+    cdef Py_ssize_t i, size = _array_size(a)
     cdef double *ap = NULL
     cdef double *bp = NULL
     cdef double limit = 1e150

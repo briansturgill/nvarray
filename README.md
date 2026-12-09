@@ -36,7 +36,6 @@ The former public `from_buffer` helper is now private.
 
 The API reference is organized by category. Public names remain available
 directly from `nvarray`; category modules re-export the same functions.
-See [the generated reference](docs/nvarray/index.html).
+See [the generated reference](docs/index.html).
 
-For build instructions, benchmarks, and implementation notes, see
-[DEVELOPMENT_ISSUES.md](DEVELOPMENT_ISSUES.md).
+See [Differences from NumPy](NUMPY_DIFFERENCES.md) for compatibility details.

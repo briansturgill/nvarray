@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1">
 <meta name="generator" content="pdoc3 0.11.6">
 <title>nvarray.arithmetic API documentation</title>
-<meta name="description" content="Elementwise arithmetic, real-valued math, and interpolation …">
+<meta name="description" content="Elementwise arithmetic and real-valued math …">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/10up-sanitize.css/13.0.0/sanitize.min.css" integrity="sha512-y1dtMcuvtTMJc1yPgEqF0ZjQbhnc/bFhyvIyVNb9Zk5mIGtqVaAB1Ttl28su8AvFMOY0EwRbAe+HCLqj6W7/KA==" crossorigin>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/10up-sanitize.css/13.0.0/typography.min.css" integrity="sha512-Y1DYSb995BAfxobCkKepB1BqJJTPrOp3zPL74AWFugHHmmdcvO+C48WLrUOlhGMc0QG7AE3f7gmvvcrmX2fDoA==" crossorigin>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/default.min.css" crossorigin>
@@ -45,13 +45,14 @@ el.replaceWith(d);
 <h1 class="title">Module <code>nvarray.arithmetic</code></h1>
 </header>
 <section id="section-intro">
-<p>Elementwise arithmetic, real-valued math, and interpolation.</p>
+<p>Elementwise arithmetic and real-valued math.</p>
 <p>Elementwise <code>out</code> accepts a writable destination or a one-item tuple.
 Its shape may expand the operand broadcast shape. <code>casting</code> controls output
 conversion (default <code>same_kind</code>); <code>no</code> and <code>equiv</code> also prohibit implicit
 input promotion. <code><a title="nvarray.arithmetic.round" href="#nvarray.arithmetic.round">round()</a></code> requires the exact shape and permits output conversion.
 <code><a title="nvarray.arithmetic.divmod" href="#nvarray.arithmetic.divmod">divmod()</a></code> takes two destinations or None entries in a tuple. Destinations must
-occupy disjoint storage. New output paths may use a temporary for overlap safety.
+occupy disjoint storage. Matching contiguous fmax/fmin/copysign destinations are written directly when
+input overlaps are safe. Other output paths can still use temporaries.
 Some kernels write directly, so a floating-point warning promoted to an
 exception can leave the destination modified.</p>
 <p>Boolean floor-division and shift results are int64, as are Boolean-only power
@@ -251,7 +252,7 @@ Outputs may expand the broadcast shape.</p></div>
 <div class="desc"><p>Return floor quotients and remainders.</p>
 <p><code>out</code> is a pair of arrays or None entries. Output arrays must be disjoint;
 <code>casting</code> controls result-to-output conversions. Broadcast outputs are
-permitted. Input overlaps are safe because both results are computed first.</p></div>
+permitted. Input overlaps use temporary storage when needed.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.exp"><code class="name flex">
 <span>def <span class="ident">exp</span></span>(<span>value, out=None, *, casting='same_kind')</span>

@@ -1,4 +1,4 @@
-"""Command-line entry point: python -m tools.cython_format."""
+"""Command-line entry point: python -m "AI Files.tools.cython_format"."""
 
 from __future__ import annotations
 

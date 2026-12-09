@@ -287,6 +287,7 @@ cdef bint _ordinary_matrix_singular_norm(nvarray a, Py_ssize_t offset,
     cdef double data[256]
     cdef double *source
     cdef double x, y, scale = 0, left_norm, right_norm, correlation, correction
+    cdef double left_inverse, right_inverse
     cdef double term, next_total, common, alpha, beta, gamma, difference
     cdef double tangent, cosine, sine, smallest = INFINITY, largest = 0, total = 0
     cdef Py_ssize_t i, j, p, q, m, n, sweep, limit, tmp
@@ -346,9 +347,11 @@ cdef bint _ordinary_matrix_singular_norm(nvarray a, Py_ssize_t offset,
                     continue
                 correlation = 0
                 correction = 0
+                left_inverse = 1.0 / left_norm
+                right_inverse = 1.0 / right_norm
                 for i in range(m):
-                    term = ((data[p * m + i] / left_norm)
-                            * (data[q * m + i] / right_norm))
+                    term = ((data[p * m + i] * left_inverse)
+                            * (data[q * m + i] * right_inverse))
                     next_total = correlation + term
                     if c_fabs(correlation) >= c_fabs(term):
                         correction += (correlation - next_total) + term
@@ -370,7 +373,13 @@ cdef bint _ordinary_matrix_singular_norm(nvarray a, Py_ssize_t offset,
                 else:
                     tangent = ((2 * gamma) / (difference
                                + c_copysign(c_hypot(difference, 2 * gamma), difference)))
-                cosine = 1.0 / c_hypot(1.0, tangent)
+                # The stable rotation formula bounds abs(tangent) by one.
+                # Below 2**-26 hypot(1,tangent) rounds to one; avoid t*t
+                # underflow while preserving that rounded cosine.
+                if c_fabs(tangent) < 1.4901161193847656e-8:
+                    cosine = 1.0
+                else:
+                    cosine = 1.0 / c_sqrt(1.0 + tangent * tangent)
                 sine = cosine * tangent
                 for i in range(m):
                     x = data[p * m + i]
@@ -518,7 +527,7 @@ class _Linalg:
             if _small_float_norm(vector, values, &length):
                 return length
             if vector._storage.kind == FLOAT and _is_contiguous(vector):
-                size = _shape_size(vector._shape)
+                size = _array_size(vector)
                 if not size:
                     return 0.0
                 source = <double *>vector._storage.data + vector._offset
@@ -533,7 +542,7 @@ class _Linalg:
                     vector = vector.astype(float)
                 elif not _is_contiguous(vector):
                     vector = _copy_array(vector)
-                    size = _shape_size(vector._shape)
+                    size = _array_size(vector)
                     source = <double *>vector._storage.data + vector._offset
                     if size and not _small_float_array_safe(source, size):
                         a = _as_array(value)

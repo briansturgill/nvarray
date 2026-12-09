@@ -7,10 +7,10 @@ import sys
 
 import pytest
 
-from tools.cython_format.formatter import FormatError, format_bytes, format_source
+from .formatter import FormatError, format_bytes, format_source
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 
 
 @pytest.mark.parametrize(
@@ -102,7 +102,7 @@ def test_fstring_and_multiline_string_contents_are_unchanged():
 
 def run_cli(*args):
     return subprocess.run(
-        [sys.executable, "-m", "tools.cython_format", *map(str, args)],
+        [sys.executable, "-m", "AI Files.tools.cython_format", *map(str, args)],
         cwd=ROOT, capture_output=True, text=True,
     )
 
@@ -136,9 +136,14 @@ def test_optional_black_missing_is_reported_without_writing(tmp_path):
     source.write_text("x=1\n")
     # -S disables site packages; expose only the existing Cython distribution.
     import Cython
-    env = dict(os.environ, PYTHONPATH=str(Path(Cython.__file__).parent.parent))
+    dependencies = tmp_path / "dependencies"
+    dependencies.mkdir()
+    cython_package = Path(Cython.__file__).parent
+    (dependencies / "Cython").symlink_to(cython_package, target_is_directory=True)
+    (dependencies / "cython.py").symlink_to(cython_package.parent / "cython.py")
+    env = dict(os.environ, PYTHONPATH=str(dependencies))
     result = subprocess.run(
-        [sys.executable, "-S", "-m", "tools.cython_format", "--wrap", "--write", str(source)],
+        [sys.executable, "-S", "-m", "AI Files.tools.cython_format", "--wrap", "--write", str(source)],
         cwd=ROOT, env=env, capture_output=True, text=True,
     )
     assert result.returncode == 2

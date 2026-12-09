@@ -1,10 +1,16 @@
 cdef inline nvarray _new_shape_array(object shape, object dtype, bint zero_fill):
     cdef Py_ssize_t dim
+    cdef tuple dimensions
     if type(shape) is int:
         dim = shape
         if dim < 0:
             raise ValueError("negative dimensions are not allowed")
-        return _new_array((shape,), _dtype_code(dtype), zero_fill)
+        if dim == 0: dimensions = (0,)
+        elif dim == 1: dimensions = (1,)
+        elif dim == 2: dimensions = (2,)
+        elif dim == 3: dimensions = (3,)
+        else: dimensions = (shape,)
+        return _new_array(dimensions, _dtype_code(dtype), zero_fill)
     if not isinstance(shape, (tuple, list)):
         shape = (shape,)
     return _new_array(_shape_tuple(shape), _dtype_code(dtype), zero_fill)
@@ -25,7 +31,7 @@ cdef object _random_real_values(_NativeRandom generator, object size,
         return scalar
     result = _new_shape_array(size, float, False)
     nvarray_random_real(generator.engine, <double *>result._storage.data,
-                        _shape_size(result._shape), low, high)
+                        _array_size(result), low, high)
     return result
 
 
@@ -43,10 +49,10 @@ cdef object _random_int_values(_NativeRandom generator, object size, int kind,
     result = _new_shape_array(size, _dtype_object(kind), False)
     if kind == INT:
         nvarray_random_int(generator.engine, <int64_t *>result._storage.data,
-                           _shape_size(result._shape), low, high)
+                           _array_size(result), low, high)
     else:
         nvarray_random_bool(generator.engine, <unsigned char *>result._storage.data,
-                            _shape_size(result._shape), low, high)
+                            _array_size(result), low, high)
     return result
 
 
@@ -219,7 +225,7 @@ def full(shape, fill_value, dtype=None):
     else:
         result = _new_shape_array(shape, _dtype_object(kind), False)
     if _is_scalar_input(fill_value):
-        size = _shape_size(result._shape)
+        size = _array_size(result)
         if size:
             if kind == FLOAT and type(fill_value) is float:
                 float_value = fill_value
@@ -291,7 +297,7 @@ def identity(n, dtype=float):
 
 
 cdef void _fill_ones(nvarray result) except *:
-    cdef Py_ssize_t i, size = result._dims[0] if result._ndim == 1 else _shape_size(result._shape)
+    cdef Py_ssize_t i, size = result._dims[0] if result._ndim == 1 else _array_size(result)
     cdef double *float_data
     cdef int64_t *int_data
     if result._storage.kind == FLOAT:

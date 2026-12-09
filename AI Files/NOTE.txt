@@ -1,6 +1,6 @@
 Cython formatter
 
-The formatter in tools/cython_format is selective, not a Black replacement.
+The formatter in AI Files/tools/cython_format is selective, not a Black replacement.
 Cython's AST does not preserve comments or source layout, so using the AST
 and Black alone cannot safely reformat arbitrary Cython. Optional Black-based
 wrapping retains and reports unsupported constructs rather than rewriting
@@ -8,7 +8,7 @@ them; on this project, 575 long constructs remain at a width of 88.
 
 Further work would need a Cython-aware concrete syntax representation, safe
 handling of includes and compile-time statements, and broader semantic and
-cross-version validation. See tools/cython_format/USAGE.md for details.
+cross-version validation. See AI Files/tools/cython_format/USAGE.md for details.
 
 
 Array indexing: supported and unsupported

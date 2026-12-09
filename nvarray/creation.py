@@ -1,4 +1,4 @@
-"""Array creation, conversion, and zero-copy buffer interoperability.
+"""Array creation and buffer interoperability.
 
 The four like-constructors accept shape overrides. Allocated storage is
 C ordered; subclass and allocation-order options are not implemented.

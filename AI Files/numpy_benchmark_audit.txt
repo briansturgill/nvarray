@@ -2,7 +2,7 @@ NumPy-comparable benchmark audit
 ================================
 Scope: nvarray public operations, pytest benchmark cases, supplemental
 timeit cases, input representativeness, and a targeted benchmark-coverage
-addition. Audited 2026-12-06. The top-level `full_benchmark.py` runner was
+addition. Audited 2026-12-06. The `benchmarks/full_benchmark.py` runner was
 not invoked, per instruction.
 
 Coverage counts
@@ -10,12 +10,12 @@ Coverage counts
 `nvarray.__all__` contains 186 callable exports (including the nvarray
 constructor and bool/float64/int64/intp scalar constructors). Across
 tests/test_benchmark.py, tests/test_full_benchmark.py, and
-should_benchmark.py, every one has at least one benchmark case by its
+benchmarks/full_benchmark.py, every one has at least one benchmark case by its
 exported spelling. This is name-level coverage, not exhaustive coverage of
 arguments, shapes, layouts, or operator dispatch. Non-callable constants
 such as `inf`, `nan`, `newaxis`, and `pi` are excluded from that count.
 
-The supplemental `should_benchmark.NAMES` tuple has 127 distinct case labels.
+The supplemental `benchmarks.full_benchmark.SUPPLEMENTAL_CASES` tuple has 127 distinct case labels.
 Labels include variant cases (for example `fmin.different`, `interp.periodic`,
 `frombuffer.offset`, and method conversion variants), so 127 is not a count
 of unique functions. It runs both NumPy and nvarray at sizes 3 and 1,024,
@@ -32,7 +32,7 @@ configuration disables benchmark timing by default; use `--benchmark-enable`.
 The full-operation case table explicitly names 21 unary functions, 29 binary
 functions, 28 other APIs, 10 array methods, 5 operator spellings, and the
 determinant/coplanarity cases. Other function/method/operator cases are in
-the second pytest file and in should_benchmark.py. Alias spellings are counted
+the second pytest file and in benchmarks/full_benchmark.py. Alias spellings are counted
 separately where present (for example `abs`/`absolute`, `pow`/`power`, and
 `mod`/`remainder`); they are not extra canonical operations. The exact
 `operator.*` spellings and in-place/reverse dispatch cases are likewise
@@ -120,8 +120,8 @@ Executed with the project interpreter:
   Result: 24 passed.
 
   ./bin/python - <<'PY'
-  import should_benchmark as benchmarks
-  results = benchmarks.benchmark()
+  from benchmarks import full_benchmark as benchmarks
+  results = benchmarks.benchmark_supplemental()
   print(f'Validated and timed {len(results)} supplemental NumPy/nvarray results.')
   print('Empty-like and random cases have no cross-backend value check.')
   PY
@@ -133,7 +133,7 @@ The short timing limit is a smoke-test setting, not a basis for performance
 claims. Both benchmark files together collect 952 cases. Existing tests can
 be run selectively with the same commands; remove `-k ...` to run a file's
 benchmark cases. The top-level
-`./bin/python full_benchmark.py` runner generates CURRENT_BENCHMARK.md and
+`./bin/python benchmarks/full_benchmark.py` runner generates CURRENT_BENCHMARK.md and
 was not run. The existing chart reports 1,040 measurements/519 comparisons
 from an earlier run; those timings were not reproduced or validated here.
 

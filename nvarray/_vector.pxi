@@ -224,8 +224,12 @@ cdef void _matrix_integer_columns(uint64_t *left, uint64_t *right, uint64_t *out
             out[i * columns + j] = 0
         for k in range(n):
             x = left[i * ar + k * ac]
-            for j in range(columns):
-                out[i * columns + j] += x * right[k * br + j * bc]
+            if bc == 1:
+                for j in range(columns):
+                    out[i * columns + j] += x * right[k * br + j]
+            else:
+                for j in range(columns):
+                    out[i * columns + j] += x * right[k * br - j]
 
 
 cdef nvarray _matrix_rows(nvarray a, nvarray b, Py_ssize_t n):
@@ -285,6 +289,46 @@ cdef nvarray _matrix_rows(nvarray a, nvarray b, Py_ssize_t n):
     return result
 
 
+cdef object _direct_float_matrix_output(object left, object right, object out):
+    cdef nvarray a, b, output
+    cdef Py_ssize_t size, i, k, n, rows
+    cdef double *ap
+    cdef double *bp
+    cdef double *target
+    cdef double total, x0, x1, x2
+    if type(left) is not nvarray or type(right) is not nvarray:
+        return None
+    out = _normalize_out(out)
+    if type(out) is not nvarray:
+        return None
+    a, b, output = left, right, out
+    if (a._ndim != 2 or b._ndim != 2 or a._storage.kind != FLOAT
+            or b._storage.kind != FLOAT or output._storage.kind != FLOAT
+            or a._dims[1] != b._dims[0]
+            or output._shape != (a._dims[0], b._dims[1]) or not _is_contiguous(output)):
+        return None
+    size = _array_size(output)
+    output._require_writable()
+    if _strided_storage_overlaps_output(a, output, size) or _strided_storage_overlaps_output(b, output, size):
+        return None
+    n, rows = a._dims[1], a._dims[0]
+    ap = <double *>a._storage.data + a._offset
+    bp = <double *>b._storage.data + b._offset
+    target = <double *>output._storage.data + output._offset
+    if b._dims[1] == 1 and n == 3:
+        x0, x1, x2 = bp[0], bp[b._steps[0]], bp[2 * b._steps[0]]
+        for i in range(rows):
+            total = 0.0
+            total += ap[i * a._steps[0]] * x0
+            total += ap[i * a._steps[0] + a._steps[1]] * x1
+            total += ap[i * a._steps[0] + 2 * a._steps[1]] * x2
+            target[i] = total
+    else:
+        _matrix_float_rows(ap, bp, target, rows, b._dims[1], n,
+                           a._steps[0], a._steps[1], b._steps[0], b._steps[1])
+    return output
+
+
 def dot(left, right, out=None):
     """Compute a dot product over array axes.
 
@@ -297,6 +341,10 @@ def dot(left, right, out=None):
     `out` reuses a writable destination. Its shape must match the result.
     The destination must have the exact result dtype.
     """
+    if out is not None:
+        direct_output = _direct_float_matrix_output(left, right, out)
+        if direct_output is not None:
+            return direct_output
     if out is not None:
         return _store_result(dot(left, right), out, "no", False)
 
@@ -366,7 +414,7 @@ def dot(left, right, out=None):
     if not shape:
         return _dot_vectors(a, b)
     result = _new_array(tuple(shape), kind)
-    size = _shape_size(result._shape)
+    size = _array_size(result)
     for i in range(size):
         linear = i
         ao, bo = a._offset, b._offset
@@ -548,6 +596,10 @@ def matmul(left, right, out=None, *, casting="same_kind"):
     """
     if casting != "same_kind":
         _validate_casting(casting)
+    if out is not None:
+        direct_output = _direct_float_matrix_output(left, right, out)
+        if direct_output is not None:
+            return direct_output
     if out is not None:
         return _store_result(matmul(left, right), out, casting)
 

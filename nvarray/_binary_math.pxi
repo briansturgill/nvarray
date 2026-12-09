@@ -98,7 +98,7 @@ cdef void _scalar_extreme_row(nvarray source, nvarray result, Py_ssize_t offset,
 
 
 cdef bint _contiguous_float_extreme(nvarray a, nvarray b, nvarray result, int op) except -1:
-    cdef Py_ssize_t size = result._dims[0] if result._ndim == 1 else _shape_size(result._shape)
+    cdef Py_ssize_t size = result._dims[0] if result._ndim == 1 else _array_size(result)
     cdef Py_ssize_t astep, bstep
     cdef double *ap
     cdef double *bp
@@ -108,13 +108,13 @@ cdef bint _contiguous_float_extreme(nvarray a, nvarray b, nvarray result, int op
         return False
     if a._storage.kind == FLOAT and a._shape == result._shape and _is_contiguous(a):
         astep = 1
-    elif _shape_size(a._shape) == 1:
+    elif _array_size(a) == 1:
         astep = 0
     else:
         return False
     if b._storage.kind == FLOAT and b._shape == result._shape and _is_contiguous(b):
         bstep = 1
-    elif _shape_size(b._shape) == 1:
+    elif _array_size(b) == 1:
         bstep = 0
     else:
         return False
@@ -144,7 +144,7 @@ cdef void _int_extreme_contiguous(int64_t *a, int64_t *b, int64_t *out,
 
 
 cdef bint _contiguous_int_extreme(nvarray a, nvarray b, nvarray result, int op) except -1:
-    cdef Py_ssize_t size = _shape_size(result._shape)
+    cdef Py_ssize_t size = _array_size(result)
     cdef Py_ssize_t astep, bstep, i
     cdef int64_t *ap
     cdef int64_t *bp
@@ -152,13 +152,13 @@ cdef bint _contiguous_int_extreme(nvarray a, nvarray b, nvarray result, int op) 
     cdef int64_t ascalar, bscalar
     if op > 1 or result._storage.kind != INT:
         return False
-    if _shape_size(a._shape) == 1:
+    if _array_size(a) == 1:
         astep = 0
     elif a._storage.kind == INT and a._shape == result._shape and _is_contiguous(a):
         astep = 1
     else:
         return False
-    if _shape_size(b._shape) == 1:
+    if _array_size(b) == 1:
         bstep = 0
     elif b._storage.kind == INT and b._shape == result._shape and _is_contiguous(b):
         bstep = 1
@@ -348,7 +348,7 @@ cdef bint _logical_float_scalar(double *source, unsigned char *out, Py_ssize_t s
     return signaling != 0
 
 
-cdef object _logical_scalar(object left, object right, int op):
+cdef object _logical_scalar(object left, object right, int op, object out=None):
     cdef nvarray source, result
     cdef object scalar_value
     cdef Py_ssize_t i, size
@@ -388,16 +388,21 @@ cdef object _logical_scalar(object left, object right, int op):
                 and (scalar_int > 9007199254740992 or scalar_int < -9007199254740992)):
             return None
         scalar = scalar_int != 0
-    size = _shape_size(source._shape)
+    size = _array_size(source)
     if size and op == 0 and source._storage.kind == INT and type(scalar_value) is float:
         integer_source = <int64_t *>source._storage.data + source._offset
         for i in range(size):
             if integer_source[i] > 9007199254740992 or integer_source[i] < -9007199254740992:
                 return None
-    result = _new_array(source._shape, BOOL, False)
+    if out is None:
+        result = _new_array(source._shape, BOOL, False)
+    else:
+        result = _direct_unary_destination(source, out, BOOL)
+        if result is None:
+            return None
     if not size:
         return result
-    target = <unsigned char *>result._storage.data
+    target = <unsigned char *>result._storage.data + result._offset
     if source._storage.kind == FLOAT:
         signaling = _logical_float_scalar(
             <double *>source._storage.data + source._offset, target, size,
@@ -496,8 +501,8 @@ cdef void _broadcast_mixed_math(nvarray a, nvarray b, nvarray result,
     cdef unsigned char *logical_out
     _broadcast_rows_init(&it, a, b, result, size)
     for row in range(it.rows):
-        out = (<int64_t *>result._storage.data + row * it.inner) if op < 2 else NULL
-        logical_out = <unsigned char *>result._storage.data + row * it.inner
+        out = (<int64_t *>result._storage.data + result._offset + row * it.inner) if op < 2 else NULL
+        logical_out = <unsigned char *>result._storage.data + result._offset + row * it.inner
         if a._storage.kind == INT:
             _broadcast_mixed_math_row(<int64_t *>a._storage.data + it.ai,
                                       <unsigned char *>b._storage.data + it.bi,
@@ -687,7 +692,7 @@ cdef bint _broadcast_math_native(nvarray a, nvarray b, nvarray result,
 
 
 cdef void _contiguous_logical_and(nvarray a, nvarray b, nvarray result) except *:
-    cdef Py_ssize_t size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+    cdef Py_ssize_t size = a._dims[0] if a._ndim == 1 else _array_size(a)
     if size:
         if a._storage.kind == FLOAT:
             _logical_and_float(<double *>a._storage.data + a._offset,
@@ -782,7 +787,7 @@ cdef object _math_binary(object left, object right, int op):
         if (scalar_array is not None
                 and ((scalar_array._storage.kind != FLOAT and type(scalar_value) is not float)
                      or (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)))):
-            size = _shape_size(scalar_array._shape)
+            size = _array_size(scalar_array)
             scalar_contiguous = _is_contiguous(scalar_array)
             if type(scalar_value) is float:
                 scalar_float = PyFloat_AS_DOUBLE(scalar_value)
@@ -826,7 +831,7 @@ cdef object _math_binary(object left, object right, int op):
                 and (op >= 2 or (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)))):
             result = _new_array(a._shape, FLOAT, False)
             if op < 2:
-                size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+                size = a._dims[0] if a._ndim == 1 else _array_size(a)
                 if (a is b and size and
                         not _contains_nan(<double *>a._storage.data + a._offset, size)):
                     memcpy(result._storage.data,
@@ -836,7 +841,7 @@ cdef object _math_binary(object left, object right, int op):
                                        <double *>b._storage.data + b._offset,
                                        <double *>result._storage.data, size, 1, 1, op)
             else:
-                size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+                size = a._dims[0] if a._ndim == 1 else _array_size(a)
                 if size:
                     ap = <double *>a._storage.data + a._offset
                     bp = <double *>b._storage.data + b._offset
@@ -936,6 +941,9 @@ def maximum(left, right, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_output = _direct_binary_math_output(left, right, out, 0)
+        if direct_output is not None:
+            return direct_output
         return _store_result(maximum(left, right), out, casting)
 
     return _math_binary(left, right, 0)
@@ -952,9 +960,98 @@ def minimum(left, right, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_output = _direct_binary_math_output(left, right, out, 1)
+        if direct_output is not None:
+            return direct_output
         return _store_result(minimum(left, right), out, casting)
 
     return _math_binary(left, right, 1)
+
+
+cdef Py_ssize_t _vector_atan2_scalar_blocks(double *source, double scalar,
+                                              double *target, Py_ssize_t size,
+                                              bint reverse) noexcept:
+    cdef double constants[64]
+    cdef Py_ssize_t i, count
+    for i in range(64): constants[i] = scalar
+    for i in range(0, size, 64):
+        count = size - i if size - i < 64 else 64
+        if reverse:
+            if not nvarray_vector_trig(constants, source + i, target + i, count, 5):
+                return i
+        elif not nvarray_vector_trig(source + i, constants, target + i, count, 5):
+            return i
+    return size
+
+cdef object _direct_binary_math_output(object left, object right, object out, int op):
+    cdef nvarray a, b = None, output
+    cdef bint reverse = False
+    cdef object scalar = None
+    cdef double scalar_value
+    cdef double *ap
+    cdef double *bp
+    cdef double *target
+    cdef fexcept_t saved
+    cdef Py_ssize_t i, length
+    if type(left) is nvarray:
+        a = left
+        if type(right) is nvarray:
+            b = right
+        elif type(right) in (float, int, bool):
+            scalar = right
+        else:
+            return None
+    elif type(right) is nvarray and type(left) in (float, int, bool):
+        a, scalar, reverse = right, left, True
+    else:
+        return None
+    if a._storage.kind != FLOAT:
+        return None
+    output = _direct_unary_destination(a, out, FLOAT)
+    if output is None:
+        return None
+    length = _array_size(a)
+    ap = <double *>a._storage.data + a._offset
+    target = <double *>output._storage.data + output._offset
+    if b is not None:
+        if (b._storage.kind != FLOAT or b._shape != a._shape or not _is_contiguous(b)
+                or not _strided_output_safe(b, output, length)):
+            return None
+        bp = <double *>b._storage.data + b._offset
+        if op < 2:
+            if not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t):
+                return None
+            _float_extreme_row(ap, bp, target, length, 1, 1, op)
+        elif op == 14:
+            _begin_float_errors(&saved)
+            _contiguous_floor_divide_float(ap, bp, target, length, 1, 1)
+            _finish_float_errors(&saved, 14, False, False)
+        elif op == 2:
+            for i in range(length): target[i] = c_hypot(ap[i], bp[i])
+        elif not nvarray_vector_trig(ap, bp, target, length, 5):
+            for i in range(length): target[i] = atan2(ap[i], bp[i])
+    else:
+        scalar_value = scalar
+        if op < 2:
+            _scalar_extreme_row(a, output, a._offset, output._offset, length, 1,
+                                scalar_value, 0, reverse, op)
+        elif op == 14:
+            _begin_float_errors(&saved)
+            if reverse:
+                _contiguous_floor_divide_float(&scalar_value, ap, target, length, 0, 1)
+            else:
+                _contiguous_floor_divide_float(ap, &scalar_value, target, length, 1, 0)
+            _finish_float_errors(&saved, 14, False, False)
+        elif op == 2:
+            for i in range(length): target[i] = c_hypot(ap[i], scalar_value)
+        else:
+            i = _vector_atan2_scalar_blocks(ap, scalar_value, target, length, reverse) if NVARRAY_AARCH64_GLIBC_239 and length >= 64 else 0
+            if reverse:
+                for i in range(i, length): target[i] = atan2(scalar_value, ap[i])
+            else:
+                for i in range(i, length): target[i] = atan2(ap[i], scalar_value)
+    return output
+
 def hypot(left, right, out=None, *, casting="same_kind"):
     """Return the elementwise Euclidean hypotenuse.
 
@@ -968,6 +1065,9 @@ def hypot(left, right, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_output = _direct_binary_math_output(left, right, out, 2)
+        if direct_output is not None:
+            return direct_output
         return _store_result(hypot(left, right), out, casting)
 
     return _math_binary(left, right, 2)
@@ -986,6 +1086,9 @@ def arctan2(left, right, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_output = _direct_binary_math_output(left, right, out, 3)
+        if direct_output is not None:
+            return direct_output
         return _store_result(arctan2(left, right), out, casting)
 
     return _math_binary(left, right, 3)
@@ -1005,6 +1108,54 @@ cdef inline double _binary_special_float(double x, double y, int op) noexcept:
     if x > y if op == 0 else x < y:
         return x
     return y
+
+
+cdef object _float_scalar_special_output(object left, object right, object out, int op):
+    cdef nvarray a, output
+    cdef double scalar
+    cdef double *source
+    cdef double *target
+    cdef Py_ssize_t i, size, start = 0
+    cdef bint reverse
+    if type(left) is nvarray and type(right) is float:
+        a, scalar, reverse = left, PyFloat_AS_DOUBLE(right), False
+    elif type(right) is nvarray and type(left) is float:
+        a, scalar, reverse = right, PyFloat_AS_DOUBLE(left), True
+    else:
+        return _ARG_MISSING
+    if a._storage.kind != FLOAT or not _is_contiguous(a):
+        return _ARG_MISSING
+    out = _normalize_out(out)
+    if out is None:
+        return _ARG_MISSING
+    output = _require_output(out, False)
+    if output._storage.kind != FLOAT or output._shape != a._shape or not _is_contiguous(output):
+        return _ARG_MISSING
+    size = _array_size(a)
+    if not _strided_output_safe(a, output, size):
+        return _ARG_MISSING
+    if not size:
+        return output
+    source = <double *>a._storage.data + a._offset
+    target = <double *>output._storage.data + output._offset
+    if op != 2 and size >= 32:
+        start = nvarray_special_scalar_neon(source, scalar, target, size, op)
+    if op == 2:
+        if reverse:
+            for i in range(start, size): target[i] = c_copysign(scalar, source[i])
+        else:
+            for i in range(start, size): target[i] = c_copysign(source[i], scalar)
+    elif op == 0:
+        if reverse:
+            for i in range(start, size): target[i] = _binary_special_float(scalar, source[i], 0)
+        else:
+            for i in range(start, size): target[i] = _binary_special_float(source[i], scalar, 0)
+    else:
+        if reverse:
+            for i in range(start, size): target[i] = _binary_special_float(scalar, source[i], 1)
+        else:
+            for i in range(start, size): target[i] = _binary_special_float(source[i], scalar, 1)
+    return output
 
 
 cdef object _binary_special(object left, object right, int op, object out=None, object casting="same_kind"):
@@ -1049,8 +1200,11 @@ cdef object _binary_special(object left, object right, int op, object out=None, 
         out_data = <double *>result._storage.data + result._offset
         if (a is b and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
                 and (op == 2 or not _contains_nan(a_data, length))):
-            if length:
+            if length and out_data != a_data:
                 memcpy(out_data, a_data, length * sizeof(double))
+            return _copy_output(result, output) if output is not None else _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
+        if op == 2:
+            for i in range(length): out_data[i] = c_copysign(a_data[i], b_data[i])
             return _copy_output(result, output) if output is not None else _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
         if op in (0, 1):
             while length - start >= 8:
@@ -1067,6 +1221,30 @@ cdef object _binary_special(object left, object right, int op, object out=None, 
         for i in range(start, length):
             out_data[i] = _binary_special_float(a_data[i], b_data[i], op)
         return _copy_output(result, output) if output is not None else _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
+    if kind == FLOAT and a._storage.kind == b._storage.kind == FLOAT:
+        out_data = <double *>result._storage.data + result._offset
+        if _array_size(b) == 1 and a._shape == dimensions and _is_contiguous(a):
+            a_data = <double *>a._storage.data + a._offset
+            y = _read_double(b._storage, b._offset)
+            start = nvarray_special_scalar_neon(a_data, y, out_data, length, op) if op != 2 and length >= 32 else 0
+            if op == 2:
+                for i in range(start, length): out_data[i] = c_copysign(a_data[i], y)
+            elif op == 0:
+                for i in range(start, length): out_data[i] = _binary_special_float(a_data[i], y, 0)
+            else:
+                for i in range(start, length): out_data[i] = _binary_special_float(a_data[i], y, 1)
+            return _copy_output(result, output) if output is not None else _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
+        if _array_size(a) == 1 and b._shape == dimensions and _is_contiguous(b):
+            b_data = <double *>b._storage.data + b._offset
+            x = _read_double(a._storage, a._offset)
+            start = nvarray_special_scalar_neon(b_data, x, out_data, length, op) if op != 2 and length >= 32 else 0
+            if op == 2:
+                for i in range(start, length): out_data[i] = c_copysign(x, b_data[i])
+            elif op == 0:
+                for i in range(start, length): out_data[i] = _binary_special_float(x, b_data[i], 0)
+            else:
+                for i in range(start, length): out_data[i] = _binary_special_float(x, b_data[i], 1)
+            return _copy_output(result, output) if output is not None else _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
     if op in (0, 1) and kind == INT and a._storage.kind != b._storage.kind:
         _broadcast_mixed_math(a, b, result, length, op)
         return _copy_output(result, output) if output is not None else _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
@@ -1131,7 +1309,7 @@ cdef object _copy_identical_float_without_nan(object left, object right):
         a = left
         if (a._storage.kind == FLOAT and NVARRAY_IEEE_BINARY64
                 and sizeof(double) == sizeof(uint64_t) and _is_contiguous(a)):
-            length = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+            length = a._dims[0] if a._ndim == 1 else _array_size(a)
             if length >= 32 and NVARRAY_HAVE_NEON_COPY_NAN:
                 result = _new_array(a._shape, FLOAT, False)
                 if not nvarray_copy_check_nan(
@@ -1158,6 +1336,9 @@ def fmax(left, right, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        fast_output = _float_scalar_special_output(left, right, out, 0)
+        if fast_output is not _ARG_MISSING:
+            return fast_output
         return _binary_special(left, right, 0, out, casting)
 
     cdef object result = _copy_identical_float_without_nan(left, right)
@@ -1184,6 +1365,9 @@ def fmin(left, right, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        fast_output = _float_scalar_special_output(left, right, out, 1)
+        if fast_output is not _ARG_MISSING:
+            return fast_output
         return _binary_special(left, right, 1, out, casting)
 
     cdef object result = _copy_identical_float_without_nan(left, right)
@@ -1205,6 +1389,9 @@ def copysign(left, right, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        fast_output = _float_scalar_special_output(left, right, out, 2)
+        if fast_output is not _ARG_MISSING:
+            return fast_output
         return _binary_special(left, right, 2, out, casting)
 
     cdef nvarray a
@@ -1434,6 +1621,27 @@ cdef object _logical_binary(object left, object right, int op,
     return _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
 
 
+cdef object _direct_logical_array_output(object left, object right, object out, int op):
+    cdef nvarray a, b, output
+    cdef tuple shape
+    cdef Py_ssize_t size
+    if type(left) is not nvarray or type(right) is not nvarray:
+        return None
+    out = _normalize_out(out)
+    if type(out) is not nvarray:
+        return None
+    a, b, output = left, right, out
+    shape = a._shape if a._shape == b._shape else _broadcast_shape(a._shape, b._shape)
+    if output._shape != shape or output._storage.kind != BOOL:
+        return None
+    size = _shape_size(shape)
+    if not _strided_output_safe(a, output, size) or not _strided_output_safe(b, output, size):
+        return None
+    output._require_writable()
+    _require_distinct_output_elements(output)
+    return output if _broadcast_logical_native(a, b, output, size, op, True) else None
+
+
 def logical_and(left, right, out=None, *, casting="same_kind"):
     """Compute elementwise logical AND.
 
@@ -1447,6 +1655,13 @@ def logical_and(left, right, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_array_output = _direct_logical_array_output(left, right, out, 0)
+        if direct_array_output is not None:
+            return direct_array_output
+    if out is not None:
+        fast_scalar_output = _logical_scalar(left, right, 0, out)
+        if fast_scalar_output is not None:
+            return fast_scalar_output
         out = _normalize_out(out)
         if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), BOOL, casting)):
             return _store_result(logical_and(left, right), out, casting)
@@ -1474,6 +1689,13 @@ def logical_or(left, right, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_array_output = _direct_logical_array_output(left, right, out, 1)
+        if direct_array_output is not None:
+            return direct_array_output
+    if out is not None:
+        fast_scalar_output = _logical_scalar(left, right, 1, out)
+        if fast_scalar_output is not None:
+            return fast_scalar_output
         out = _normalize_out(out)
         if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), BOOL, casting)):
             return _store_result(logical_or(left, right), out, casting)
@@ -1500,6 +1722,13 @@ def logical_xor(left, right, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_array_output = _direct_logical_array_output(left, right, out, 2)
+        if direct_array_output is not None:
+            return direct_array_output
+    if out is not None:
+        fast_scalar_output = _logical_scalar(left, right, 2, out)
+        if fast_scalar_output is not None:
+            return fast_scalar_output
         out = _normalize_out(out)
         if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), BOOL, casting)):
             return _store_result(logical_xor(left, right), out, casting)
@@ -1534,7 +1763,7 @@ def logical_not(value, out=None, *, casting="same_kind"):
     cdef nvarray result, output = None
     cdef Py_ssize_t i, offset, size, inner, row, step
     cdef bint signaling = False
-    size = _shape_size(a._shape)
+    size = _array_size(a)
     if out is not None:
         output = _validated_output(out, a._shape, BOOL, _is_scalar_input(value))
     if output is not None and _strided_output_safe(a, output, size):
@@ -1595,6 +1824,172 @@ def logical_not(value, out=None, *, casting="same_kind"):
     return _scalar_result(result, _is_scalar_input(value))
 
 
+cdef object _direct_float_scalar_arithmetic(object left, object right, object out, int op):
+    cdef nvarray a, output
+    cdef double scalar
+    cdef double *source
+    cdef double *target
+    cdef bint reverse = False, expanded = False
+    cdef Py_ssize_t size
+    cdef fexcept_t saved
+    if type(left) is nvarray and type(right) is float:
+        a, scalar = left, PyFloat_AS_DOUBLE(right)
+    elif type(right) is nvarray and type(left) is float:
+        a, scalar, reverse = right, PyFloat_AS_DOUBLE(left), True
+    else:
+        return None
+    if a._storage.kind != FLOAT:
+        return None
+    output = _direct_unary_destination(a, out, BOOL if 8 <= op <= 13 else FLOAT)
+    if output is None:
+        output = _expanded_scalar_destination(a, out, BOOL if 8 <= op <= 13 else FLOAT)
+        if output is None:
+            return None
+        expanded = True
+    size = _array_size(a)
+    if expanded and not _array_size(output):
+        return output
+    source = <double *>a._storage.data + a._offset
+    if 8 <= op <= 13:
+        if reverse:
+            if op == 8: op = 12
+            elif op == 9: op = 13
+            elif op == 12: op = 8
+            elif op == 13: op = 9
+        _float_scalar_compare(source, <unsigned char *>output._storage.data + output._offset, size, scalar, op)
+        if expanded: _repeat_output_prefix(output, size)
+        return output
+    target = <double *>output._storage.data + output._offset
+    _begin_float_errors(&saved)
+    if op <= 3:
+        if reverse:
+            _broadcast_float_row(&scalar, source, target, size, 0, 1, op)
+        else:
+            _broadcast_float_row(source, &scalar, target, size, 1, 0, op)
+    elif op == 4:
+        if reverse:
+            _contiguous_remainder_float(&scalar, source, target, size, 0, 1)
+        else:
+            _contiguous_remainder_float(source, &scalar, target, size, 1, 0)
+    else:
+        if reverse:
+            _contiguous_power_float(&scalar, source, target, size, 0, 1)
+        else:
+            _contiguous_power_float(source, &scalar, target, size, 1, 0)
+    _finish_float_errors(&saved, op, False, False)
+    if expanded: _repeat_output_prefix(output, size)
+    return output
+
+
+cdef object _direct_native_array_output(object left, object right, object out, int op):
+    cdef nvarray a, b, output
+    cdef tuple shape
+    cdef int kind
+    cdef Py_ssize_t size, row, i, output_offset
+    cdef _BroadcastRows it
+    cdef int64_t *ap
+    cdef int64_t *bp
+    cdef int64_t *target
+    cdef int64_t q, r
+    cdef bint zero = False, overflow = False, performed
+    cdef fexcept_t saved
+    if type(left) is not nvarray or type(right) is not nvarray:
+        return None
+    out = _normalize_out(out)
+    if type(out) is not nvarray:
+        return None
+    a, b, output = left, right, out
+    shape = a._shape if a._shape == b._shape else _broadcast_shape(a._shape, b._shape)
+    kind = BOOL if 8 <= op <= 13 else _promoted_kind(left, right)
+    if op == 3: kind = FLOAT
+    if output._shape != shape or output._storage.kind != kind:
+        return None
+    if op == 1 and a._storage.kind == b._storage.kind == BOOL:
+        return None
+    size = _shape_size(shape)
+    if not _strided_output_safe(a, output, size) or not _strided_output_safe(b, output, size):
+        return None
+    output._require_writable()
+    _require_distinct_output_elements(output)
+    if op in (4, 5, 14) and (a._storage.kind == FLOAT) != (b._storage.kind == FLOAT):
+        _begin_float_errors(&saved)
+        performed = _broadcast_binary_native(a, b, output, size, op, True)
+        _finish_float_errors(&saved, op, False, False)
+        return output if performed else None
+    if op in (4, 5, 14):
+        if a._storage.kind != INT or b._storage.kind != INT or output._ndim != 2:
+            return None
+        if size >= 32 and _broadcast_repeated_integer_output(a, b, output, size, op, &zero, &overflow):
+            if zero:
+                warnings.warn("divide by zero encountered in floor_divide" if op == 14 else "divide by zero encountered in remainder", RuntimeWarning, stacklevel=2)
+            if overflow and op == 14:
+                warnings.warn("overflow encountered in floor_divide", RuntimeWarning, stacklevel=2)
+            return output
+        _broadcast_rows_init(&it, a, b, output, size)
+        if op == 5:
+            for i in range(b.size):
+                if _read_int(b._storage, b._linear_offset(i)) < 0:
+                    raise ValueError("integers to negative powers are not supported")
+        for row in range(it.rows):
+            ap = <int64_t *>a._storage.data + it.ai
+            bp = <int64_t *>b._storage.data + it.bi
+            output_offset = output._offset + row * output._steps[0]
+            target = <int64_t *>output._storage.data + output_offset
+            if op == 5:
+                for i in range(it.inner):
+                    target[i * output._steps[1]] = _power_int(ap[i * it.step_a], bp[i * it.step_b])
+            else:
+                for i in range(it.inner):
+                    _divmod_int(ap[i * it.step_a], bp[i * it.step_b], &q, &r, &zero, &overflow)
+                    target[i * output._steps[1]] = q if op == 14 else r
+            _broadcast_rows_next(&it)
+        if zero:
+            warnings.warn("divide by zero encountered in floor_divide" if op == 14 else "divide by zero encountered in remainder", RuntimeWarning, stacklevel=2)
+        if overflow and op == 14:
+            warnings.warn("overflow encountered in floor_divide", RuntimeWarning, stacklevel=2)
+        return output
+    if op <= 3 and kind == FLOAT:
+        _begin_float_errors(&saved)
+    performed = _broadcast_binary_native(a, b, output, size, op, True)
+    if op <= 3 and kind == FLOAT:
+        _finish_float_errors(&saved, op, False, False)
+    return output if performed else None
+
+
+cdef object _direct_unsafe_add_output(object left, object right, object out, object casting):
+    cdef nvarray a, output
+    cdef double scalar
+    cdef double *source
+    cdef int64_t *target
+    cdef Py_ssize_t i, size
+    cdef uint64_t limit
+    if casting != "unsafe":
+        return None
+    if type(left) is nvarray and type(right) is float:
+        a, scalar = left, PyFloat_AS_DOUBLE(right)
+    elif type(right) is nvarray and type(left) is float:
+        a, scalar = right, PyFloat_AS_DOUBLE(left)
+    else:
+        return None
+    if a._storage.kind != FLOAT:
+        return None
+    output = _direct_unary_destination(a, out, INT)
+    if output is None or not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t):
+        return None
+    limit = _float_magnitude_bits(1e15)
+    if _float_magnitude_bits(scalar) > limit:
+        return None
+    size = _array_size(a)
+    source = <double *>a._storage.data + a._offset
+    for i in range(size):
+        if _float_magnitude_bits(source[i]) > limit:
+            return None
+    target = <int64_t *>output._storage.data + output._offset
+    for i in range(size):
+        target[i] = <int64_t>(source[i] + scalar)
+    return output
+
+
 def add(left, right, out=None, *, casting="same_kind"):
     """Add elements, broadcasting operands.
 
@@ -1607,9 +2002,20 @@ def add(left, right, out=None, *, casting="same_kind"):
 
     if casting != "same_kind":
         _validate_casting(casting)
+    if out is not None and casting == "unsafe":
+        direct_unsafe_output = _direct_unsafe_add_output(left, right, out, casting)
+        if direct_unsafe_output is not None:
+            return direct_unsafe_output
+    if out is not None:
+        direct_array_output = _direct_native_array_output(left, right, out, 0)
+        if direct_array_output is not None:
+            return direct_array_output
+        direct_scalar_output = _direct_float_scalar_arithmetic(left, right, out, 0)
+        if direct_scalar_output is not None:
+            return direct_scalar_output
     if out is not None:
         out = _normalize_out(out)
-        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), _dtype_code(result_type(left, right)), casting)):
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), _promoted_kind(left, right), casting)):
             return _store_result(add(left, right), out, casting)
 
     return _binary(left, right, 0, out)
@@ -1626,8 +2032,15 @@ def subtract(left, right, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_array_output = _direct_native_array_output(left, right, out, 1)
+        if direct_array_output is not None:
+            return direct_array_output
+        direct_scalar_output = _direct_float_scalar_arithmetic(left, right, out, 1)
+        if direct_scalar_output is not None:
+            return direct_scalar_output
+    if out is not None:
         out = _normalize_out(out)
-        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), _dtype_code(result_type(left, right)), casting)):
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), _promoted_kind(left, right), casting)):
             return _store_result(subtract(left, right), out, casting)
 
     return _binary(left, right, 1, out)
@@ -1644,8 +2057,15 @@ def multiply(left, right, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_array_output = _direct_native_array_output(left, right, out, 2)
+        if direct_array_output is not None:
+            return direct_array_output
+        direct_scalar_output = _direct_float_scalar_arithmetic(left, right, out, 2)
+        if direct_scalar_output is not None:
+            return direct_scalar_output
+    if out is not None:
         out = _normalize_out(out)
-        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), _dtype_code(result_type(left, right)), casting)):
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), _promoted_kind(left, right), casting)):
             return _store_result(multiply(left, right), out, casting)
 
     return _binary(left, right, 2, out)
@@ -1664,8 +2084,16 @@ def floor_divide(left, right, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_array_output = _direct_native_array_output(left, right, out, 14)
+        if direct_array_output is not None:
+            return direct_array_output
+    if out is not None:
+        direct_output = _direct_binary_math_output(left, right, out, 14)
+        if direct_output is not None:
+            return direct_output
+    if out is not None:
         out = _normalize_out(out)
-        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), FLOAT if result_type(left, right) is float else INT, casting)):
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), FLOAT if _promoted_kind(left, right) == FLOAT else INT, casting)):
             return _store_result(floor_divide(left, right), out, casting)
 
     return _binary(left, right, 14, out)
@@ -1682,8 +2110,15 @@ def remainder(left, right, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_array_output = _direct_native_array_output(left, right, out, 4)
+        if direct_array_output is not None:
+            return direct_array_output
+        direct_scalar_output = _direct_float_scalar_arithmetic(left, right, out, 4)
+        if direct_scalar_output is not None:
+            return direct_scalar_output
+    if out is not None:
         out = _normalize_out(out)
-        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), FLOAT if result_type(left, right) is float else INT, casting)):
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), FLOAT if _promoted_kind(left, right) == FLOAT else INT, casting)):
             return _store_result(remainder(left, right), out, casting)
 
     return _binary(left, right, 4, out)
@@ -1701,8 +2136,15 @@ def power(left, right, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_array_output = _direct_native_array_output(left, right, out, 5)
+        if direct_array_output is not None:
+            return direct_array_output
+        direct_scalar_output = _direct_float_scalar_arithmetic(left, right, out, 5)
+        if direct_scalar_output is not None:
+            return direct_scalar_output
+    if out is not None:
         out = _normalize_out(out)
-        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), FLOAT if result_type(left, right) is float else INT, casting)):
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), FLOAT if _promoted_kind(left, right) == FLOAT else INT, casting)):
             return _store_result(power(left, right), out, casting)
 
     return _binary(left, right, 5, out)
@@ -1723,7 +2165,7 @@ def bitwise_and(left, right, out=None, *, casting="same_kind"):
         _validate_casting(casting)
     if out is not None:
         out = _normalize_out(out)
-        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), _dtype_code(result_type(left, right)), casting)):
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), _promoted_kind(left, right), casting)):
             return _store_result(bitwise_and(left, right), out, casting)
 
     return _binary(left, right, 6, out)
@@ -1741,7 +2183,7 @@ def bitwise_or(left, right, out=None, *, casting="same_kind"):
         _validate_casting(casting)
     if out is not None:
         out = _normalize_out(out)
-        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), _dtype_code(result_type(left, right)), casting)):
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), _promoted_kind(left, right), casting)):
             return _store_result(bitwise_or(left, right), out, casting)
 
     return _binary(left, right, 7, out)
@@ -1761,7 +2203,7 @@ def bitwise_xor(left, right, out=None, *, casting="same_kind"):
         _validate_casting(casting)
     if out is not None:
         out = _normalize_out(out)
-        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), _dtype_code(result_type(left, right)), casting)):
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), _promoted_kind(left, right), casting)):
             return _store_result(bitwise_xor(left, right), out, casting)
 
     return _binary(left, right, 15, out)
@@ -1781,7 +2223,7 @@ def left_shift(left, right, out=None, *, casting="same_kind"):
         _validate_casting(casting)
     if out is not None:
         out = _normalize_out(out)
-        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), FLOAT if result_type(left, right) is float else INT, casting)):
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), FLOAT if _promoted_kind(left, right) == FLOAT else INT, casting)):
             return _store_result(left_shift(left, right), out, casting)
 
     return _binary(left, right, 16, out)
@@ -1801,7 +2243,7 @@ def right_shift(left, right, out=None, *, casting="same_kind"):
         _validate_casting(casting)
     if out is not None:
         out = _normalize_out(out)
-        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), FLOAT if result_type(left, right) is float else INT, casting)):
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), FLOAT if _promoted_kind(left, right) == FLOAT else INT, casting)):
             return _store_result(right_shift(left, right), out, casting)
 
     return _binary(left, right, 17, out)
@@ -1817,6 +2259,13 @@ def less(left, right, out=None, *, casting="same_kind"):
 
     if casting != "same_kind":
         _validate_casting(casting)
+    if out is not None:
+        direct_array_output = _direct_native_array_output(left, right, out, 8)
+        if direct_array_output is not None:
+            return direct_array_output
+        direct_scalar_output = _direct_float_scalar_arithmetic(left, right, out, 8)
+        if direct_scalar_output is not None:
+            return direct_scalar_output
     if out is not None:
         out = _normalize_out(out)
         if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), BOOL, casting)):
@@ -1836,6 +2285,13 @@ def less_equal(left, right, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_array_output = _direct_native_array_output(left, right, out, 9)
+        if direct_array_output is not None:
+            return direct_array_output
+        direct_scalar_output = _direct_float_scalar_arithmetic(left, right, out, 9)
+        if direct_scalar_output is not None:
+            return direct_scalar_output
+    if out is not None:
         out = _normalize_out(out)
         if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), BOOL, casting)):
             return _store_result(less_equal(left, right), out, casting)
@@ -1853,6 +2309,13 @@ def equal(left, right, out=None, *, casting="same_kind"):
 
     if casting != "same_kind":
         _validate_casting(casting)
+    if out is not None:
+        direct_array_output = _direct_native_array_output(left, right, out, 10)
+        if direct_array_output is not None:
+            return direct_array_output
+        direct_scalar_output = _direct_float_scalar_arithmetic(left, right, out, 10)
+        if direct_scalar_output is not None:
+            return direct_scalar_output
     if out is not None:
         out = _normalize_out(out)
         if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), BOOL, casting)):
@@ -1872,6 +2335,13 @@ def not_equal(left, right, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_array_output = _direct_native_array_output(left, right, out, 11)
+        if direct_array_output is not None:
+            return direct_array_output
+        direct_scalar_output = _direct_float_scalar_arithmetic(left, right, out, 11)
+        if direct_scalar_output is not None:
+            return direct_scalar_output
+    if out is not None:
         out = _normalize_out(out)
         if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), BOOL, casting)):
             return _store_result(not_equal(left, right), out, casting)
@@ -1889,6 +2359,13 @@ def greater(left, right, out=None, *, casting="same_kind"):
 
     if casting != "same_kind":
         _validate_casting(casting)
+    if out is not None:
+        direct_array_output = _direct_native_array_output(left, right, out, 12)
+        if direct_array_output is not None:
+            return direct_array_output
+        direct_scalar_output = _direct_float_scalar_arithmetic(left, right, out, 12)
+        if direct_scalar_output is not None:
+            return direct_scalar_output
     if out is not None:
         out = _normalize_out(out)
         if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), BOOL, casting)):
@@ -1908,6 +2385,13 @@ def greater_equal(left, right, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_array_output = _direct_native_array_output(left, right, out, 13)
+        if direct_array_output is not None:
+            return direct_array_output
+        direct_scalar_output = _direct_float_scalar_arithmetic(left, right, out, 13)
+        if direct_scalar_output is not None:
+            return direct_scalar_output
+    if out is not None:
         out = _normalize_out(out)
         if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), BOOL, casting)):
             return _store_result(greater_equal(left, right), out, casting)
@@ -1920,11 +2404,11 @@ def divmod(left, right, out=None, *, casting="same_kind"):
 
     `out` is a pair of arrays or None entries. Output arrays must be disjoint;
     `casting` controls result-to-output conversions. Broadcast outputs are
-    permitted. Input overlaps are safe because both results are computed first.
+    permitted. Input overlaps use temporary storage when needed.
     """
     cdef nvarray first, second
-    cdef tuple output_shape
-    cdef list completed = []
+    cdef tuple left_shape, right_shape, direct_shape, output_shape
+    cdef list completed
     if casting != "same_kind":
         _check_input_casting(casting, left, right)
     _validate_casting(casting)
@@ -1932,7 +2416,17 @@ def divmod(left, right, out=None, *, casting="same_kind"):
         return _divmod(left, right, None)
     if not isinstance(out, tuple) or len(out) != 2:
         raise TypeError("divmod out must be a pair of arrays")
-    output_shape = _broadcast_shape(_operand_shape(left), _operand_shape(right))
+    left_shape, right_shape = _operand_shape(left), _operand_shape(right)
+    direct_shape = (left_shape if left_shape == right_shape
+                    else _broadcast_shape(left_shape, right_shape))
+    direct_kind = FLOAT if _promoted_kind(left, right) == FLOAT else INT
+    if (direct_shape
+            and (out[0] is None or (type(out[0]) is nvarray and (<nvarray>out[0])._shape == direct_shape and (<nvarray>out[0])._storage.kind == direct_kind))
+            and (out[1] is None or (type(out[1]) is nvarray and (<nvarray>out[1])._shape == direct_shape and (<nvarray>out[1])._storage.kind == direct_kind))):
+        first_output = _new_array(direct_shape, direct_kind, False) if out[0] is None else out[0]
+        second_output = _new_array(direct_shape, direct_kind, False) if out[1] is None else out[1]
+        return _divmod(left, right, (first_output, second_output))
+    output_shape = direct_shape
     for destination in out:
         if destination is not None:
             output_shape = _broadcast_shape(output_shape, (<nvarray>_require_output(destination, False))._shape)
@@ -1948,6 +2442,7 @@ def divmod(left, right, out=None, *, casting="same_kind"):
         first, second = out
         if _output_arrays_overlap(first, second, first.size):
             raise ValueError("out arrays must not overlap")
+    completed = []
     for result, destination in zip(results, out):
         if destination is None and output_shape and _operand_shape(result) != output_shape:
             completed.append(broadcast_to(result, output_shape).copy())
@@ -1982,7 +2477,7 @@ def where(condition, x=_WHERE_MISSING, y=_WHERE_MISSING):
         if (c._storage.kind == BOOL and a._storage.kind == FLOAT
                 and c._shape == a._shape):
             result = _new_array(a._shape, FLOAT, False)
-            size = _shape_size(a._shape)
+            size = _array_size(a)
             if size:
                 scalar = PyFloat_AS_DOUBLE(y)
                 if _is_contiguous(c) and _is_contiguous(a):
@@ -2007,7 +2502,7 @@ def where(condition, x=_WHERE_MISSING, y=_WHERE_MISSING):
             column_broadcast = (b._ndim == 2 and b._dims[0] == a._dims[0]
                                 and b._dims[1] == 1)
             if row_broadcast or column_broadcast:
-                size = _shape_size(a._shape)
+                size = _array_size(a)
                 result = _new_array(a._shape, a._storage.kind, False)
                 if size:
                     bstep = 1 if row_broadcast else 0
@@ -2063,9 +2558,9 @@ def where(condition, x=_WHERE_MISSING, y=_WHERE_MISSING):
         BOOL if a._storage.kind == BOOL and b._storage.kind == BOOL else INT)
     result = _new_array(shape, kind, False)
     if (c._storage.kind == BOOL and a._storage.kind == b._storage.kind
-            and (c._shape == shape or _shape_size(c._shape) == 1)
-            and (a._shape == shape or _shape_size(a._shape) == 1)
-            and (b._shape == shape or _shape_size(b._shape) == 1)
+            and (c._shape == shape or _array_size(c) == 1)
+            and (a._shape == shape or _array_size(a) == 1)
+            and (b._shape == shape or _array_size(b) == 1)
             and _is_contiguous(c) and _is_contiguous(a) and _is_contiguous(b)):
         size = _shape_size(shape)
         astep = 1 if a._shape == shape else 0
@@ -2391,8 +2886,8 @@ def clip(value, minimum_value=_ARG_MISSING, maximum_value=_ARG_MISSING, out=None
     if not size:
         return _scalar_result(result, scalar_output)
     if (a._storage.kind == FLOAT and _is_contiguous(a)
-            and (minimum_value is None or lower_scalar or _shape_size(lower._shape) == 1)
-            and (maximum_value is None or upper_scalar or _shape_size(upper._shape) == 1)):
+            and (minimum_value is None or lower_scalar or _array_size(lower) == 1)
+            and (maximum_value is None or upper_scalar or _array_size(upper) == 1)):
         source = <double *>a._storage.data + a._offset
         target = <double *>result._storage.data
         if minimum_value is not None:

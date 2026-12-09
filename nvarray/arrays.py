@@ -1,9 +1,13 @@
-"""The array type, its metadata, and supported dtype aliases.
+"""The array type, metadata, and dtype aliases.
 
 Arrays store native float64, int64, or Boolean values and have one to four
 dimensions. `float64`, `int64`, `intp`, and `bool` are Python type aliases,
 not NumPy dtype objects. `inf`, `nan`, `pi`, and `newaxis` are convenience
 constants.
+
+Pickle round trips preserve shape and dtype and restore independent, writable
+C-order storage. Native byte payloads include their byte order for cross-endian
+restoration. Earlier value-based pickles remain readable.
 """
 
 from ._core import (

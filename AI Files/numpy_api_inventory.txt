@@ -726,7 +726,7 @@ numpy.void
 REPRODUCTION
 Run from the repository root with the same project interpreter and installed
 packages. This regenerates BOTH deliverables and overwrites their contents:
-./bin/python -B -c "from pathlib import Path; p=Path('numpy_api_inventory.txt').read_text(); CODE=p.split('=== BEGIN REPRODUCER PYTHON ===\n',1)[1].split('\n=== END REPRODUCER PYTHON ===',1)[0]; exec(compile(CODE, '<inventory>', 'exec'))"
+./bin/python -B -c "from pathlib import Path; p=Path('AI Files/numpy_api_inventory.txt').read_text(); CODE=p.split('=== BEGIN REPRODUCER PYTHON ===\n',1)[1].split('\n=== END REPRODUCER PYTHON ===',1)[0]; exec(compile(CODE, '<inventory>', 'exec'))"
 The script directly imports public modules; dependencies may import internal
 modules. Set PYTHONDONTWRITEBYTECODE=1 if avoiding import bytecode writes.
 
@@ -974,7 +974,7 @@ for directory, children, files in os.walk(numpy_root):
             filesystem_modules.add(".".join(("numpy", *relative, name)))
 unaccounted = sorted(filesystem_modules - set(modules) - set(errors))
 
-with (ROOT / "numpy_api_inventory.csv").open("w", newline="", encoding="utf-8") as file:
+with (ROOT / "AI Files" / "numpy_api_inventory.csv").open("w", newline="", encoding="utf-8") as file:
     writer = csv.DictWriter(file, fieldnames=fields)
     writer.writeheader()
     writer.writerows(rows)
@@ -1099,7 +1099,7 @@ text.extend([
     "REPRODUCTION",
     "Run from the repository root with the same project interpreter and installed",
     "packages. This regenerates BOTH deliverables and overwrites their contents:",
-    "./bin/python -B -c \"from pathlib import Path; p=Path('numpy_api_inventory.txt').read_text(); CODE=p.split('=== BEGIN REPRODUCER PYTHON ===\\n',1)[1].split('\\n=== END REPRODUCER PYTHON ===',1)[0]; exec(compile(CODE, '<inventory>', 'exec'))\"",
+    "./bin/python -B -c \"from pathlib import Path; p=Path('AI Files/numpy_api_inventory.txt').read_text(); CODE=p.split('=== BEGIN REPRODUCER PYTHON ===\\n',1)[1].split('\\n=== END REPRODUCER PYTHON ===',1)[0]; exec(compile(CODE, '<inventory>', 'exec'))\"",
     "The script directly imports public modules; dependencies may import internal",
     "modules. Set PYTHONDONTWRITEBYTECODE=1 if avoiding import bytecode writes.",
     "",
@@ -1108,6 +1108,6 @@ text.extend([
     CODE_END,
     "",
 ])
-(ROOT / "numpy_api_inventory.txt").write_text("\n".join(text), encoding="utf-8")
+(ROOT / "AI Files" / "numpy_api_inventory.txt").write_text("\n".join(text), encoding="utf-8")
 print("Namespaces", len(modules), "errors", len(errors), "rows", len(rows), "statuses", dict(counts))
 === END REPRODUCER PYTHON ===

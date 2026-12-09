@@ -1,4 +1,4 @@
-During optimization work, record worthwhile techniques in DEVELOPMENT_ISSUES.md as soon as they are discovered.
+During optimization work, record worthwhile techniques in AI Files/DEVELOPMENT_ISSUES.md as soon as they are discovered.
 
 When adding, removing, or changing a public function, method, or argument:
 

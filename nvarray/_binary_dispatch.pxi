@@ -1,5 +1,5 @@
 cdef inline nvarray _contiguous_array_comparison(nvarray a, nvarray b, int op):
-    cdef Py_ssize_t size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+    cdef Py_ssize_t size = a._dims[0] if a._ndim == 1 else _array_size(a)
     cdef nvarray result = _new_array(a._shape, BOOL, False)
     if a._storage.kind == FLOAT:
         _array_compare(<double *>a._storage.data + a._offset,
@@ -64,7 +64,7 @@ cdef nvarray _integer_2d_arithmetic(nvarray a, nvarray b, int op):
 
 
 cdef nvarray _contiguous_integer_bitwise(nvarray a, nvarray b, int op):
-    cdef Py_ssize_t size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+    cdef Py_ssize_t size = a._dims[0] if a._ndim == 1 else _array_size(a)
     cdef nvarray result = _new_array(a._shape, a._storage.kind, False)
     if op in (16, 17):
         if size:
@@ -83,7 +83,7 @@ cdef nvarray _contiguous_integer_bitwise(nvarray a, nvarray b, int op):
 
 
 cdef nvarray _integer_array_floor_divide(nvarray a, nvarray b):
-    cdef Py_ssize_t size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+    cdef Py_ssize_t size = a._dims[0] if a._ndim == 1 else _array_size(a)
     cdef bint divide_by_zero = False, overflow = False
     cdef nvarray result = _new_array(a._shape, INT, False)
     if size:
@@ -101,7 +101,7 @@ cdef nvarray _integer_array_floor_divide(nvarray a, nvarray b):
 
 
 cdef nvarray _float_array_floor_divide(nvarray a, nvarray b):
-    cdef Py_ssize_t size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+    cdef Py_ssize_t size = a._dims[0] if a._ndim == 1 else _array_size(a)
     cdef nvarray result = _new_array(a._shape, FLOAT, False)
     cdef fexcept_t saved_errors
     if size:
@@ -111,6 +111,59 @@ cdef nvarray _float_array_floor_divide(nvarray a, nvarray b):
             <double *>b._storage.data + b._offset,
             <double *>result._storage.data, size, 1, 1)
         _finish_float_errors(&saved_errors, 14, False, False)
+    return result
+
+
+cdef nvarray _contiguous_integer_arithmetic(nvarray a, nvarray b, int op):
+    cdef nvarray result = _new_array(a._shape, INT, False)
+    cdef Py_ssize_t i, size = _array_size(a)
+    cdef uint64_t *left = <uint64_t *>a._storage.data + a._offset
+    cdef uint64_t *right = <uint64_t *>b._storage.data + b._offset
+    cdef int64_t *target = <int64_t *>result._storage.data
+    if op == 0:
+        for i in range(size): target[i] = <int64_t>(left[i] + right[i])
+    elif op == 1:
+        for i in range(size): target[i] = <int64_t>(left[i] - right[i])
+    else:
+        for i in range(size): target[i] = <int64_t>(left[i] * right[i])
+    return result
+
+
+cdef nvarray _strided_float_2d_arithmetic(nvarray a, nvarray b, int op):
+    cdef nvarray result = _new_array(a._shape, FLOAT, False)
+    cdef Py_ssize_t row, col, columns = a._dims[1], rows = a._dims[0]
+    cdef double *left = <double *>a._storage.data + a._offset
+    cdef double *right = <double *>b._storage.data + b._offset
+    cdef double *target = <double *>result._storage.data
+    cdef double *ap
+    cdef double *bp
+    cdef double *out
+    cdef fexcept_t saved
+    if not rows or not columns:
+        return result
+    _begin_float_errors(&saved)
+    if op == 0:
+        for row in range(rows):
+            ap = left + row * a._steps[0]
+            bp = right + row * b._steps[0]
+            out = target + row * columns
+            for col in range(columns):
+                out[col] = ap[col * a._steps[1]] + bp[col * b._steps[1]]
+    elif op == 1:
+        for row in range(rows):
+            ap = left + row * a._steps[0]
+            bp = right + row * b._steps[0]
+            out = target + row * columns
+            for col in range(columns):
+                out[col] = ap[col * a._steps[1]] - bp[col * b._steps[1]]
+    elif op == 2:
+        for row in range(rows):
+            ap = left + row * a._steps[0]
+            bp = right + row * b._steps[0]
+            out = target + row * columns
+            for col in range(columns):
+                out[col] = ap[col * a._steps[1]] * bp[col * b._steps[1]]
+    _finish_float_errors(&saved, op, False, False)
     return result
 
 
@@ -146,6 +199,27 @@ cdef object _binary(object left, object right, int op, object out=None):
     cdef uint64_t *int_result
     if options:
         output = _require_output(out, _is_scalar_input(left) and _is_scalar_input(right))
+        if op in (16, 17):
+            if isinstance(left, nvarray) and type(right) in (int, bool):
+                scalar_array, scalar_value, reverse = left, right, False
+            elif isinstance(right, nvarray) and type(left) in (int, bool):
+                scalar_array, scalar_value, reverse = right, left, True
+            if scalar_array is not None and scalar_array._storage.kind == INT:
+                scalar_int = PyLong_AsLongLongAndOverflow(scalar_value, &scalar_overflow)
+                if not scalar_overflow and _is_contiguous(scalar_array) and _is_contiguous(output):
+                    _check_output_result(output, scalar_array._shape, INT)
+                    size = _array_size(scalar_array)
+                    if not size:
+                        return output
+                    result = output if _strided_output_safe(scalar_array, output, size) else _new_array(scalar_array._shape, INT, False)
+                    _contiguous_scalar_shift(
+                        <int64_t *>scalar_array._storage.data + scalar_array._offset,
+                        <int64_t *>result._storage.data + result._offset,
+                        size, scalar_int, op, reverse)
+                    return _copy_output(result, output)
+            # Preserve the original dispatch state for non-contiguous and
+            # non-native scalar cases handled by the general kernels.
+            scalar_array, scalar_value, reverse = None, None, False
         if (output._ndim == 2 and 0 < output._dims[0] <= 16 and 0 < output._dims[1] <= 4
                 and (op <= 2 or 8 <= op <= 13)
                 and isinstance(left, nvarray) and isinstance(right, nvarray)):
@@ -238,6 +312,11 @@ cdef object _binary(object left, object right, int op, object out=None):
                 return _contiguous_array_comparison(a, b, op)
             if a._ndim == 2:
                 return _strided_2d_comparison(a, b, op)
+    if (not options and op <= 2 and type(left) is nvarray and type(right) is nvarray):
+        a, b = left, right
+        if (a._storage.kind == b._storage.kind == INT and a._shape == b._shape
+                and _is_contiguous(a) and _is_contiguous(b)):
+            return _contiguous_integer_arithmetic(a, b, op)
     if (not options and op <= 2 and type(left) is nvarray and type(right) is nvarray
             and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
         a, b = left, right
@@ -245,7 +324,7 @@ cdef object _binary(object left, object right, int op, object out=None):
                 and ((a._ndim == 1 and a._dims[0] >= 4
                       and a._steps[0] == b._steps[0] == 1)
                      or (a._ndim > 1 and _is_contiguous(a) and _is_contiguous(b)))):
-            size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+            size = a._dims[0] if a._ndim == 1 else _array_size(a)
             result = _new_array(a._shape, FLOAT, False)
             ap = <double *>a._storage.data + a._offset
             bp = <double *>b._storage.data + b._offset
@@ -269,15 +348,7 @@ cdef object _binary(object left, object right, int op, object out=None):
                 and a._ndim == 2 and a._shape == b._shape
                 and a._storage.kind == b._storage.kind == FLOAT
                 and not (_is_contiguous(a) and _is_contiguous(b))):
-            size = _shape_size(a._shape)
-            result = _new_array(a._shape, FLOAT, False)
-            if not size:
-                return result
-            _begin_float_errors(&saved_errors)
-            if _broadcast_binary_native(a, b, result, size, op):
-                _finish_float_errors(&saved_errors, op, False, False)
-                return result
-            _finish_float_errors(&saved_errors, op, False, False)
+            return _strided_float_2d_arithmetic(a, b, op)
     if (out is not None and op <= 2
             and isinstance(left, nvarray) and isinstance(right, nvarray)):
         a, b = left, right
@@ -285,7 +356,7 @@ cdef object _binary(object left, object right, int op, object out=None):
                 and a._storage.kind == b._storage.kind == output._storage.kind == FLOAT
                 and a._shape == b._shape == output._shape and not _is_contiguous(output)
                 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
-            size = _shape_size(output._shape)
+            size = _array_size(output)
             if (size and _strided_output_safe(a, output, size)
                     and _strided_output_safe(b, output, size)):
                 _begin_float_errors(&saved_errors)
@@ -337,7 +408,7 @@ cdef object _binary(object left, object right, int op, object out=None):
                 and a._storage.kind == b._storage.kind == output._storage.kind == FLOAT
                 and a._shape == b._shape == output._shape
                 and _is_contiguous(a) and _is_contiguous(b) and _is_contiguous(output)):
-            size = _shape_size(a._shape)
+            size = _array_size(a)
             if size == 0:
                 return output
             temporary_output = _output_needs_temporary(output, a, b, size, True)
@@ -361,7 +432,7 @@ cdef object _binary(object left, object right, int op, object out=None):
         if (output is not None and a._storage.kind == INT and b._storage.kind == INT
                 and output._storage.kind == INT and a._shape == b._shape == output._shape
                 and (a._ndim == 1 or (_is_contiguous(a) and _is_contiguous(b)))):
-            size = _shape_size(a._shape)
+            size = _array_size(a)
             if size == 0:
                 return output
             contiguous_inputs = _is_contiguous(a) and _is_contiguous(b)
@@ -411,7 +482,7 @@ cdef object _binary(object left, object right, int op, object out=None):
                 and output._storage.kind == scalar_array._storage.kind
                 and (scalar_array._storage.kind == FLOAT
                      or (scalar_array._storage.kind == INT and type(scalar_value) is not float))):
-            size = _shape_size(scalar_array._shape)
+            size = _array_size(scalar_array)
             if size == 0:
                 return output
             if (scalar_array._storage.kind != FLOAT or type(scalar_value) is not float
@@ -487,7 +558,7 @@ cdef object _binary(object left, object right, int op, object out=None):
                          and output._storage.kind == a._storage.kind)
                      or (op in (16, 17) and a._storage.kind == INT
                          and output._storage.kind == INT))):
-            size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+            size = a._dims[0] if a._ndim == 1 else _array_size(a)
             if size == 0:
                 return output
             if (a._storage.kind != FLOAT or op == 1 or op >= 8
@@ -583,7 +654,7 @@ cdef object _binary(object left, object right, int op, object out=None):
                 and a._storage.kind == b._storage.kind == output._storage.kind == FLOAT
                 and _is_contiguous(output) and _broadcasts_to(a, output)
                 and _broadcasts_to(b, output)):
-            size = _shape_size(output._shape)
+            size = _array_size(output)
             if size == 0:
                 return output
             if (_strided_output_safe(a, output, size)
@@ -599,7 +670,7 @@ cdef object _binary(object left, object right, int op, object out=None):
                 and not output._storage.has_buffer and not a._storage.has_buffer
                 and not b._storage.has_buffer and output._storage is not a._storage
                 and output._storage is not b._storage):
-            size = _shape_size(output._shape)
+            size = _array_size(output)
             if size == 0:
                 return output
             if _broadcast_binary_native(a, b, output, size, op, True):
@@ -610,7 +681,7 @@ cdef object _binary(object left, object right, int op, object out=None):
                 and a._shape == b._shape == output._shape
                 and _is_contiguous(a) and _is_contiguous(b) and _is_contiguous(output)
                 and (a._storage.kind == FLOAT) != (b._storage.kind == FLOAT)):
-            size = _shape_size(output._shape)
+            size = _array_size(output)
             if size == 0:
                 return output
             if (not _contiguous_storage_overlaps(output, size, a, size)
@@ -668,7 +739,7 @@ cdef object _binary(object left, object right, int op, object out=None):
                 and not output._storage.has_buffer and not a._storage.has_buffer
                 and not b._storage.has_buffer and output._storage is not a._storage
                 and output._storage is not b._storage):
-            size = _shape_size(output._shape)
+            size = _array_size(output)
             if size == 0:
                 return output
             if op <= 2:
@@ -686,7 +757,7 @@ cdef object _binary(object left, object right, int op, object out=None):
                 and not output._storage.has_buffer and not a._storage.has_buffer
                 and not b._storage.has_buffer and output._storage is not a._storage
                 and output._storage is not b._storage):
-            size = _shape_size(output._shape)
+            size = _array_size(output)
             if size == 0:
                 return output
             if _broadcast_binary_native(a, b, output, size, op, True):
@@ -706,7 +777,7 @@ cdef object _binary(object left, object right, int op, object out=None):
         if (op == 3 and a._storage.kind == FLOAT and b._storage.kind == FLOAT
                 and a._shape == b._shape
                 and not (_is_contiguous(a) and _is_contiguous(b))):
-            size = _shape_size(a._shape)
+            size = _array_size(a)
             result = _new_array(a._shape, FLOAT, False)
             if size:
                 _begin_float_errors(&saved_errors)
@@ -734,7 +805,7 @@ cdef object _binary(object left, object right, int op, object out=None):
             return result
         if (op == 0 and a._shape == b._shape and _is_contiguous(a) and _is_contiguous(b)
                 and (a._storage.kind == FLOAT) != (b._storage.kind == FLOAT)):
-            size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+            size = a._dims[0] if a._ndim == 1 else _array_size(a)
             result = _new_array(a._shape, FLOAT, False)
             if size:
                 _begin_float_errors(&saved_errors)
@@ -759,7 +830,7 @@ cdef object _binary(object left, object right, int op, object out=None):
             return result
         if (a._storage.kind == FLOAT and b._storage.kind == FLOAT
                 and a._shape == b._shape and _is_contiguous(a) and _is_contiguous(b)):
-            size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+            size = a._dims[0] if a._ndim == 1 else _array_size(a)
             if not size:
                 return _new_array(a._shape, FLOAT, False)
             if size > 1:
@@ -848,7 +919,7 @@ cdef object _binary(object left, object right, int op, object out=None):
                 else: iz = relation >= 0
                 if not options:
                     result = _new_array(scalar_array._shape, BOOL, False)
-                    size = _shape_size(scalar_array._shape)
+                    size = _array_size(scalar_array)
                     memset(result._storage.data, iz, size)
                     return result
                 large_compare = True
@@ -1334,7 +1405,7 @@ cdef object _binary(object left, object right, int op, object out=None):
         if (not options and op == 5 and a._storage.kind == INT and b._storage.kind == INT
                 and a._shape == b._shape and _is_contiguous(a) and _is_contiguous(b)
                 and not (_is_scalar_input(left) and _is_scalar_input(right))):
-            size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+            size = a._dims[0] if a._ndim == 1 else _array_size(a)
             result = _new_array(a._shape, INT, False)
             if size:
                 _contiguous_power_int(
@@ -1345,7 +1416,7 @@ cdef object _binary(object left, object right, int op, object out=None):
         if (not options and op == 4 and a._storage.kind == INT and b._storage.kind == INT
                 and a._shape == b._shape and _is_contiguous(a) and _is_contiguous(b)
                 and not (_is_scalar_input(left) and _is_scalar_input(right))):
-            size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+            size = a._dims[0] if a._ndim == 1 else _array_size(a)
             result = _new_array(a._shape, INT, False)
             if size:
                 _contiguous_remainder_int(
@@ -1376,7 +1447,7 @@ cdef object _binary(object left, object right, int op, object out=None):
             return result
         if (not options and op in (6, 7, 15) and a._storage.kind != FLOAT
                 and a._storage.kind == b._storage.kind and a._shape == b._shape):
-            size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+            size = a._dims[0] if a._ndim == 1 else _array_size(a)
             result = _new_array(a._shape, a._storage.kind, False)
             _strided_bitwise_arrays(a, b, result, size, op)
             return result
@@ -1455,7 +1526,7 @@ cdef object _binary(object left, object right, int op, object out=None):
                 _finish_float_errors(&saved_errors, op, False, False)
             return _copy_output(result, output)
     else:
-        result = _new_array(shape, kind)
+        result = _new_array(shape, kind, False)
     if not options and scalar_array is None and size > 1 and _contiguous_float_binary(a, b, result, size, op):
         if float_errors:
             _finish_float_errors(&saved_errors, op, False, False)

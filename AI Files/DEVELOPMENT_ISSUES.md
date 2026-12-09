@@ -1,6 +1,6 @@
 # Handoff 'phrase'
 
-Read DEVELOPMENT_ISSUES.md and the machine's `CURRENT_BENCHMARK_<arch>_<platform>.md` before optimizing. Establish an Intel baseline; ARM timings may not apply.
+Read DEVELOPMENT_ISSUES.md and the machine's `benchmarks/CURRENT_BENCHMARK_<arch>_<platform>.md` before optimizing. Establish an Intel baseline; ARM timings may not apply.
 
 # Development issues and notes
 
@@ -28,10 +28,10 @@ values, floating-point flags, rounding modes, strides, masks, and overlapping
 outputs. Record useful successes and unsuccessful experiments here.
 
 The full benchmark writes a machine-specific
-`CURRENT_BENCHMARK_<arch>_<platform>.md` (for example
-`CURRENT_BENCHMARK_amd64_windows.md` or `CURRENT_BENCHMARK_aarch64_linux.md`),
+`benchmarks/CURRENT_BENCHMARK_<arch>_<platform>.md` (for example
+`benchmarks/CURRENT_BENCHMARK_amd64_windows.md` or `benchmarks/CURRENT_BENCHMARK_aarch64_linux.md`),
 overwriting only that machine class's previous chart; the original AArch64
-report was restored from Git history as `CURRENT_BENCHMARK_aarch64_linux.md`.
+report was restored from Git history as `benchmarks/CURRENT_BENCHMARK_aarch64_linux.md`.
 Treat each report as a separate machine-specific baseline rather than
 comparing absolute times across machines.
 
@@ -753,7 +753,7 @@ timing. Use `--benchmark-enable` to measure them.
 For the full comparison chart, run:
 
 ```sh
-./bin/python full_benchmark.py
+./bin/python benchmarks/full_benchmark.py
 ```
 
 This benchmarks the public functions and array methods on small and
@@ -761,7 +761,7 @@ This benchmarks the public functions and array methods on small and
 The chart uses shorter per-case calibration than pytest-benchmark's default;
 individual timings can vary between runs.
 The `logical_or` case uses distinct arrays with mixed truth values.
-It writes `CURRENT_BENCHMARK_<arch>_<platform>.md` in the project root, named
+It writes `benchmarks/CURRENT_BENCHMARK_<arch>_<platform>.md`, named
 from lowercase `platform.machine()` and `platform.system()` and replacing that
 machine class's previous chart. Rows are ranked by nvarray versus NumPy. The
 header's median and
@@ -839,7 +839,7 @@ Install the documentation extra, build, and generate the reference:
 ./bin/python -m pdoc --html --force --output-dir docs nvarray
 ```
 
-Open [the generated reference](docs/nvarray/index.html). pdoc3 may warn that
+Open [the generated reference](../docs/nvarray/index.html). pdoc3 may warn that
 source-based variable docstrings are unavailable for the compiled array class.
 The random and linear-algebra category pages document the bound methods of the
 top-level `random` and `linalg` objects.
@@ -1702,3 +1702,456 @@ For fmax/fmin/copysign, iterate broadcast rows with native typed pointers for
 all operations, rather than computing a multidimensional broadcast offset for
 every element. Matching contiguous outputs can be the actual kernel destination;
 keep independent temporaries for hazardous overlaps and conversion fallbacks.
+
+Integer scalar shift outputs can flatten contiguous inputs of any supported
+rank and reuse the existing contiguous shift kernel. The generic scalar-output
+walker was paying multidimensional offset and scalar get/set overhead for every
+value. Validate the destination shape/dtype first and retain a temporary only
+for hazardous aliases; reflected shifts can use the same kernel's reverse flag.
+
+NaN dispatch checks must also stay native for strided inputs. A Python
+any(math.isnan(array._get(...))) scan dominated otherwise native unique-with-
+inverse benchmarks on reversed vectors. Scan one-dimensional strided pointers
+in C, and use the existing C linear-offset helper for higher ranks; contiguous
+arrays can keep the existing vectorized NaN check.
+
+Contiguous unary outputs should traverse the entire logical buffer in one
+kernel call, rather than invoking a three-element row kernel hundreds of times.
+The row version removed Python conversions but still left measurable call and
+coordinate overhead on (N,3) inputs. Keep row traversal for strided inputs.
+
+For short floating vecdot cores (up to four components), a fused typed kernel
+can avoid both the product array and separate reduction, including axes and
+keepdims variants. Preflight magnitudes by inspecting bits and retain the
+existing path for nonfinite/extreme values. A volatile intermediate product
+preserves multiplication rounding before summation, avoiding unintended FMA
+changes. Match contiguous output destinations directly when overlap is safe.
+
+Broadcast row kernels still pay unnecessary row setup for contiguous arrays
+paired with a scalar. Flatten that case into a single typed traversal and
+specialize the operation outside the loop (especially copysign, whose loop
+becomes bitwise sign selection). Retain the general row kernel for genuine
+multidimensional broadcasting.
+
+Unique values/counts do not need a sorted index permutation when neither first
+indices nor inverse indices is requested. Partition out NaNs, sort only the
+finite native values, and append NaNs according to equal_nan. Preserve the
+first signed zero and original NaN payload order. This avoids sorting hundreds
+of distinct NaN indices just to produce count-one entries.
+
+Short-axis stable sorting should avoid allocating std::vector and temporary
+stable-sort storage for every row. A native insertion sort of the output index
+buffer handles up to 16 elements without heap allocation, preserving tie order
+and the existing NaN comparator in both ascending and descending modes.
+
+Output dtype validation must not materialize scalar operands just to infer a
+kind. Use native operand-kind tags for bool/int/float promotion instead of
+result_type(), which converts Python scalars into temporary one-element arrays.
+This is especially costly relative to tiny output kernels.
+
+A matching contiguous float-array/scalar fmax/fmin/copysign output can bypass
+scalar-array construction entirely: extract the Python float once, validate
+shape/dtype/writability/overlap, and run the typed traversal into the supplied
+destination. Other layouts, casts, and overlaps retain the general path.
+
+Large scalar fmax/fmin loops retain NaN/zero policies that inhibit automatic
+vectorization. For a finite scalar, process NaN-free eight-value NEON
+blocks with maximumNumber/minimumNumber. Inspect NaN bits before any floating
+operation and stop before the first exceptional block; the original scalar
+kernel handles the remainder, retaining signaling-NaN and signed-zero behavior.
+Non-ARM targets and exceptional scalar bounds keep the portable kernel.
+
+For two-dimensional short-axis sorting, compute row bases directly and call a
+small noexcept insertion-sort helper. This avoids general coordinate division,
+C++ allocation-capable call boundaries, and per-value storage dispatch for the
+common (N,3) case. Keep the general axis implementation for other layouts.
+
+ARM maximumNumber/minimumNumber use the same signed-zero rules as these
+scalar extrema kernels, so zero bounds can use that NEON path as well.
+
+Membership in integer/Boolean arrays does not need a temporary comparison
+array. Decode exact Python integer/Boolean queries once, reject out-of-range
+integers, and scan native storage directly. Keep the existing generic comparison
+path for mixed floating and custom-object semantics.
+
+A row index followed by a full column slice can use the existing row-gather
+kernel after normalizing its integer sequence. Preserve the general advanced
+index machinery for masks, multidimensional indices, and other slices.
+
+Pickle can serialize logical native bytes with explicit byte order instead of
+creating a Python scalar list. Restore into one writable native allocation;
+byte-swap wide values when reading the opposite byte order and normalize Boolean
+bytes. Keep the old value-based reconstructor so earlier pickles remain readable.
+
+
+Performance pass measured on aarch64 (2026-12-09):
+
+| Case | Previous native ns | Current native ns | Improvement |
+| --- | ---: | ---: | ---: |
+| Arguments: unique equal nan (512 elements) | 330,515.2 | 2,730.0 | 121.1× |
+| Output reuse: fmax (512 × 3, float64) | 30,380.0 | 470.0 | 64.6× |
+| Arguments: sort descending (512 × 3, float64) | 26,535.0 | 4,370.0 | 6.1× |
+| Array protocol: contains (1,024 int64 elements) | 4,590.2 | 208.5 | 22.0× |
+| Array protocol: pickle (1,024 int64 elements) | 14,989.0 | 2,380.7 | 6.3× |
+
+Full benchmark: 4,018 measurements, 2,009 NumPy comparisons; 1,874 native wins, median 1.86× faster. The complete suite passed 9,888 tests. Remaining small vecdot and generic output paths are tracked in TODO.md. Timings vary between runs; per-case results are more informative than small aggregate changes.
+
+For unary output reuse, retain the existing libm implementation and feed it a
+validated destination rather than recursively computing an allocating result.
+Keep its vector fallback and floating exception handling intact; always use the
+logical element count and destination offset, since the output can be a slice
+of a larger allocation. Predicate and scalar logical kernels can share this
+approach. Restrict the direct path to safe contiguous matching outputs and keep
+conversion, expansion, and hazardous overlaps on the existing fallback.
+
+Small last-axis reductions (notably CAD arrays with three components) should
+traverse rows using native pointers rather than repeatedly deriving coordinates
+from linear indices. Fuse short variance/std row work into stack scratch space
+and preserve separate difference/product rounding. Shared row kernels can handle
+sum/mean, arg extrema, NaN extrema, and NaN sums while leaving empty axes,
+conversions, unusual layouts, and long summations on the established paths.
+
+Stacking matching native arrays can copy blocks directly into the inserted axis
+of the final destination. Iterate over inputs outside the native block loop,
+validate shape/dtype/overlap first, and normalize Boolean values. This avoids
+creating reshaped views, recursive calls, casts that do nothing, and a second
+result allocation. Matching result-to-output copies can also bypass generic
+assignment when the result and output are disjoint.
+
+Logical two-dimensional Fortran byte serialization can write column order into
+the byte buffer directly; no transposed array object or recursive call is
+needed. Likewise, difference slices are known basic views: construct their
+shape/offset directly rather than invoking the general indexing machinery.
+Collapse reversed contiguous float-to-int casts into one native traversal.
+
+Keep axis normalization in Cython when internal callers need it repeatedly.
+Fast-path native integer axes, validate range before narrowing, and use a small
+bit mask for duplicate axes. Preserve operator.index for custom index objects.
+Last-axis cumulative and explicit-dtype accumulation similarly benefit from
+native row loops after the established dtype conversion.
+
+Direct libm output must be disjoint from input when vector error handling can
+restart evaluation. Matching in-place layout alone is insufficient: a vector
+pass may overwrite values that the scalar error fallback needs to reread.
+Use the allocating path for overlapping libm outputs.
+
+A generic native block copier can still regress short-axis stacking if it
+converts each scalar's linear index into coordinates. Preserve the specialized
+vector-column kernel, and use direct row/column strides for strided matrix
+inputs. Difference kernels have the same opportunity: successive last-axis
+subtractions can traverse typed rows without general broadcasting setup.
+
+For matching native binary outputs, avoid repeated shape/dtype/writability
+validation across a Python wrapper and the generic dispatcher. Route validated
+arrays into the existing broadcast kernels. For float-array/Python-float
+operations, keep the scalar on the C stack and process a contiguous traversal
+instead of creating a scalar array and calling a short row kernel repeatedly.
+Retain the operation's floating exception handling and integer edge checks.
+
+Track the actual 1.2× target per benchmark, rather than counting only wins.
+The full benchmark now also writes AI Files/BENCHMARK_TARGETS.md, with parity for
+byte/list export and the 1.05× allowance only for named tiny constructors.
+
+Copy-forcing reshape need not recurse through another Python method call or
+create a second array header after copying. Reuse the new array's header for
+the validated shape. Array(copy=False) can return a matching native input
+without calling asarray again. A native __len__ slot can return its cached C
+dimension directly, avoiding conversion from the Python shape tuple.
+
+Short matrix multiplication outputs can use the existing typed row kernels in
+the supplied disjoint destination. A three-component matrix-vector product
+should keep the three right-hand coefficients outside the row loop.
+
+Integer vector repr need not create a Python integer list and then format every
+boxed value. Format native int64 values into one ASCII buffer, using digit pairs
+and unsigned magnitude arithmetic for INT64_MIN. Preserve the full original
+representation, including strided input and dtype suffix. This keeps the
+existing untruncated behavior while removing the main formatting overhead.
+
+A memoryview index need not be wrapped in another array/storage object for
+row gathering. For a one-dimensional native int64 buffer, inspect its retained
+Py_buffer, validate every index with memcpy (including unaligned or reversed
+buffers), and gather rows directly. Keep Boolean masks, other formats, and
+indirect buffers on the existing indexing path. Avoid generator frames in the
+internal advanced-index detection predicate.
+
+A dynamic-width memcpy in a scalar interleaving loop can remain an external
+call per element. An explicit eight-byte copy lets the compiler inline a load
+and store. Mixed-dtype concatenation should also convert directly into final
+storage, rather than fall back to generic element assignments.
+
+Native allocations owned by different storage objects cannot overlap. Apply
+that existing invariant before computing strided address spans; keep full span
+checks for shared storage and external buffers. This reduces repeated alias
+validation overhead without weakening checks for buffer-backed views.
+
+On ARM, numeric predicates can classify IEEE bits without any floating-point
+comparison and narrow eight 64-bit masks to eight Boolean bytes with NEON.
+This preserves signaling-NaN exception state and avoids scalar byte stores.
+Select the operation outside the vector loop and retain scalar tails and the
+portable fallback.
+
+Unsafe float-array/scalar addition to integer output can fuse arithmetic and
+conversion for a preflighted finite range. Values/scalars bounded by 1e15 cannot
+produce an invalid int64 conversion or arithmetic overflow; exceptional or
+larger inputs retain the existing calculation/cast warning path. This avoids
+an intermediate array without reinterpreting destination storage as another
+dtype.
+
+Internal kernels repeatedly recomputed array sizes from Python shape tuples,
+including overflow divisions for dimensions already validated on construction.
+Use cached native dimensions for existing arrays. Keep checked _shape_size for
+new/untrusted shapes. This removes tuple iteration, integer unboxing, and
+redundant overflow checks from hot validation and short kernels without adding
+another cached field to keep in sync.
+
+Sparse meshgrid inputs are already contiguous vectors after normalization.
+Reuse those vectors and create the final shaped view or independent copy
+without an intermediate ravel header and reshape call. Preserve copying for
+strided inputs and the existing singleton strides and writability behavior.
+
+The guarded ordinary-matrix Jacobi path normalizes every correlation term by
+the same two norms. Precompute their reciprocals once per column pair, keeping
+the compensated summation and all existing magnitude/conditioning fallbacks.
+The magnitude guards bound reciprocals well within the normal double range.
+Validate randomized spectra and ill-conditioned fallback cases because the
+rounding of reciprocal multiplication differs slightly from division.
+
+Integer true division has a floating result even when both inputs use int64
+storage. A native broadcast row kernel can convert operands to double at the
+load and divide into the final floating destination, with the surrounding
+floating exception handling retained. This avoids routing the case through
+integer-operation dispatch and per-element generic reads.
+
+Shape and stride tuples describe immutable layout metadata and may be shared.
+Reuse constant tuples for common one-dimensional sizes 0–3 and matrix column
+counts 1–3. Fill rank-three/four cached dimensions and strides directly using
+checked native products, avoiding a temporary stride list and a second layout
+scan. Keep overflow checks for each representable stride, even for empty arrays.
+
+Stack dtype conversions can use the same native cast-to-final-storage helper
+as concatenation. Validate all inputs and conversions before writing and retain
+float-to-integer invalid-cast flag handling; unsupported strided conversions
+continue through the established fallback.
+
+When an API needs one axis, return the normalized native integer directly.
+Creating an axes tuple and immediately indexing its first item adds allocation,
+integer boxing, and repeated operator.index calls. Retain tuple normalization
+for APIs that actually accept several axes.
+
+Route matching real unary outputs through the existing direct kernels before
+running the broader output fallback/validation chain. Keep full fallbacks for
+casts, expanded outputs, scalar inputs, and aliases. Matching built-in dtype
+astype(copy=False) can return immediately before dtype decoding and size work.
+
+A broad new output fast path must retain established specializations. Reuse
+the existing repeated-integer divisor/exponent kernels for large row-broadcast
+outputs rather than running a hardware divide per element. Keep the simple
+row path for small or non-repeated operands.
+
+Three-component row argmin/argmax can deinterleave pairs of rows with NEON and
+track the first winning index per lane. Inspect NaN bits before comparisons;
+stop before exceptional rows and use the existing scalar kernel for the rest.
+This preserves NaN-first and tie behavior while reducing repeated row setup.
+
+A scalar argument can use the existing screened vector atan2 implementation
+without allocating a full broadcast operand. Fill a fixed-size C stack block
+with the scalar and process array blocks through the established vector helper.
+Stop at the first unsupported block and evaluate the remainder with libc. This
+retains the vector helper's platform, rounding-mode, magnitude, and exceptional
+value guards without changing its interface or other callers.
+
+The installed ARM libmvec exports vector atan2 but no `_ZGVnN2vv_pow` symbol
+(verified with nm). A proposed guarded vector power path therefore cannot
+improve this system and was removed. Keep libc power and record the remaining
+power throughput misses rather than add dispatch for an unavailable backend.
+
+
+The generic binary result was still zero-filled before kernels overwrote every
+element. Allocate it uninitialized after confirming every path writes the full
+result. For matching contiguous integer arrays, use plain native pointer loops
+with unsigned arithmetic for defined modular overflow; avoid dynamic row strides
+and broadcast setup. This also avoids zeroing an entire result allocation before
+an integer add/subtract/multiply.
+
+Cython's default binding creates Python-style method objects. Selected hot
+conversion functions and array methods can instead use binding=False with
+Clinic-format embedded signatures: CPython supplies builtin dispatch while
+inspect.signature and the succinct __doc__ opening remain intact. Isolated
+measurements showed roughly 5 ns less function-call overhead and 18 ns less
+methodcaller overhead. Only use this for signatures with literal defaults;
+Clinic metadata containing a type-valued default such as dtype=float is not
+parseable by inspect.signature. Verify pdoc and every affected signature.
+
+For reshape strides, reuse the already-boxed Python dimension from the shape
+rather than converting the cached C integer back to a new Python integer.
+Reuse the common (1,1), (2,1), and (3,1) stride tuples as immutable metadata.
+
+The stable Jacobi rotation formula bounds abs(tangent) by one, so its cosine
+normalizer does not need general-range hypot(1,tangent). Use sqrt(1+t*t) for
+this guarded bounded case. Below 2**-26, hypot rounds to one in the required
+nearest rounding mode; return that cosine directly to avoid underflow in t*t.
+Keep the existing conditioning/magnitude fallback and randomized-spectrum tests.
+
+For shape-matched strided two-dimensional float arithmetic, broadcast metadata
+is unnecessary. Traverse typed row pointers directly with each source's row
+and column strides, keeping operation selection outside the loops and retaining
+the existing floating exception boundary. This removes broadcast iterator setup
+and per-row kernel calls, including for transposed/strided inputs.
+
+Array iteration can initialize its private iterator in a typed C factory rather
+than calling the extension class's Python constructor. Cache iterator headers
+with a bounded freelist and reuse empty child-layout tuples for vectors. Keep
+parent layout references and the existing change detection, exhaustion, and
+length-hint behavior. A builtin private length-hint descriptor also avoids
+binding overhead when list(reversed(array)) preallocates its result.
+
+Array.prod with no dtype/output options can call the same native reduction as
+its module-level default directly, as Array.sum already does. Avoid a second
+Python wrapper and keyword forwarding on the default method path; keep all
+explicit dtype/output handling in the established module function.
+
+Forward scalar shifts lacked an explicit NEON path even though reflected and
+array-count shifts already had one. Duplicate the validated count into a vector
+and shift eight contiguous values per block; preserve zero/sign-fill policies
+for negative or oversized counts, including INT64_MIN, without negating an
+invalid count. Keep scalar tails, strided inputs, and non-ARM fallbacks.
+
+The sin/cos vector guard rejected ordinary finite magnitudes between one and
+two, including much of the existing sin(out) fixture. Extend that screened
+ordinary range to two while retaining FPCR, NaN/infinity, tiny-value, signed-zero,
+and portable fallbacks. This deliberately expands the documented vector path:
+normal results can differ slightly from the old scalar fallback. Compare broad
+finite samples and verify exceptional and non-default rounding-mode behavior.
+
+Reversed contiguous mask assignment can use `offset - logical_index` rather
+than divide/modulo layout traversal. Recognize this layout once before the
+loop; retain general strides and existing overlap copies for all other cases.
+This also lets scalar fills use the dtype-specific flat loop rather than
+branching on dtype inside the two-dimensional loop.
+
+Flatten's independent contiguous copy can reuse its own header: replace its
+shape/strides directly for rank > 1 rather than call ravel and create a second
+view header. Rank-one copies already have the required layout. Exact native
+copy=False conversion also returns directly before general copy validation,
+without bypassing validation for other values, dtype conversions, or flags.
+
+After complete axis normalization/validation, a rank-one transpose can reuse
+its layout tuples and a rank-two transpose has only identity/reversal choices.
+Return the existing typed view/T paths rather than build two Python lists and
+two tuples for those common cases. Keep full validation before specialization.
+
+For rank-two layout reversal, build two fixed tuples directly instead of
+constructing reversed iterators. The explicit-axes function must construct
+its view directly: delegating to an overridable T property would change
+subclass behavior. The no-axes function retains that existing delegation.
+
+Three unchanged-build full runs exposed a reversed int64 matrix product
+regression. Its column-accumulating kernel accepts only +1/-1 column strides;
+specialize those two inner loops to literal +j/-j addressing instead of a
+dynamic multiply. This exposes consecutive loads independently of inlining.
+Contiguous integer unary loops likewise use explicit NEON negation, absolute
+value, and inversion blocks, keeping modular INT64_MIN behavior, safe alias
+handling, scalar tails, and the portable kernel. Recheck whole-suite timings
+after recompilation; compiler layout can change auto-vectorized performance.
+
+Float absolute-value and negation outputs were still just below target.
+Use explicit NEON integer AND/XOR on IEEE sign bits for contiguous blocks;
+this preserves signed zeros and NaN payloads without performing floating
+arithmetic. Reuse the same helper in allocated absolute-value results and
+keep scalar tails/strided fallbacks. Existing bit/flag tests plus explicit
+payload and offset/in-place checks protect this optimization.
+
+Matching-dtype matrix concatenate outputs need no per-row dtype dispatcher.
+After all existing shape/casting/writability/overlap validation, reuse the
+native allocated-result copy kernel with the supplied destination. Its target
+pointer must include the destination offset. Mixed dtypes retain cast loops;
+Boolean inputs retain normalization, and hazardous overlaps retain temporaries.
+
+Final ARM performance validation (2026-12-09)
+-------------------------------------------
+
+The final unchanged extension/benchmark build was measured in three full runs.
+Each contains 4,018 measurements and 2,009 NumPy comparisons. Individual target
+counts were 1,980, 1,990, and 1,984; per-backend medians meet 1,987/2,009 targets.
+The latest raw report wins 2,003 comparisons with a 2.11x overall median and
+3.10x arithmetic mean. This is not a claim that all individual targets pass.
+All 11,283 tests pass; the 1,757-row public inventory matches; pdoc HTML was
+regenerated. Useful techniques and failed experiments are recorded above.
+
+The 22 repeat-median misses remain in AI Files/BENCHMARK_TARGET_REPEATS.md:
+- No-op conversion/copy=False returns, len, and small iterator/view operations
+  approach Python call, allocation, or array-header overhead. In particular,
+  len already returns the cached native dimension through the sequence slot;
+  both libraries still pay the builtin call and returned-integer costs.
+- Zero-filled allocation remains near NumPy; further work needs allocator or
+  storage-lifetime changes, rather than skipping required initialization.
+- Large sqrt already uses hardware/vector sqrt. Earlier screening, unrolling,
+  and reciprocal-sqrt experiments failed performance or exactness checks; keep
+  the established flags, rounding, and numerical behavior.
+- General power remains on libc pow. This ARM libmvec has no vector pow symbol;
+  a meaningful next step requires a tested numerical backend or a new kernel.
+- Partial divmod outputs still pay pair validation and allocation for the None
+  entry. The isfinite and bitwise-xor output misses are close to 1.2x, but did
+  not clear it in the repeat medians. These remain unresolved, not exceptions.
+
+Do not weaken thresholds, change operands, or pick a fast run to erase misses.
+Submicrosecond cases vary even across unchanged-build full runs. Preserve the
+latest raw chart and the median target report as distinct measurements.
+
+### Focused 48 × 64 square-root measurements
+
+The finite-domain benchmark allocates its result and reverses both axes in
+the reversed case. Both float64 layouts use the ARM vector square-root kernel.
+In a focused run, nvarray took 1.131 µs contiguous and 1.245 µs reversed,
+versus 1.244 µs and 1.437 µs for NumPy. The 1.10× and 1.15× speedups still
+missed the 1.2× target. Reusing a contiguous output saved about 0.1 µs for
+both libraries in a separate timing, so allocation alone does not explain
+their small difference.
+
+Reusing a contiguous output with a fully reversed input is a separate case.
+In the same timing it took about 17.4 µs in nvarray versus 1.4 µs in NumPy.
+The nvarray output path falls back to per-element offset calculation and
+scalar square root. A path for disjoint, fully reversed float64 inputs and
+contiguous outputs could reuse the existing vector kernel. Any implementation
+must preserve the existing behavior for aliases and exceptional values.
+
+### Reusing layout checks in output calls
+
+When either divmod operand is scalar or both operand shapes match, reuse
+the known result shape and avoid rebuilding a broadcast tuple. Allocate the
+fallback output list only when the direct path does not apply. The existing
+output validation, alias handling, and numeric kernel still run.
+
+Predicate calls with a validated direct output already know the input is
+a native contiguous array. Pass that guarantee into the shared predicate
+kernel instead of converting the input and testing layout again.
+
+Square root with fully reversed float64 input and a contiguous, disjoint
+output can use the same stride-minus-one vector loop as allocating square
+root. Check for overlap by address, including independent views of an
+external buffer, before writing directly.
+
+Use the existing array shape directly when broadcasting with a scalar. This
+removes a list allocation and per-axis checks from scalar output operations,
+including integer bitwise calls. For squeeze with a single leading singleton
+on a rank-three array, slice the existing shape and stride tuples and create
+the view directly. This retains offsets and reversed or strided layouts.
+
+With the previous and rebuilt extensions timed in separate processes,
+13 alternating batches of 12,000 calls measured reversed square root with
+a reusable output at 17.76 → 1.23 µs, 8 × 3 partial-output divmod at
+0.659 → 0.532 µs, 512 × 3 integer bitwise outputs at 0.542–0.543 →
+0.416–0.443 µs, and leading-singleton squeeze at 0.192 → 0.104 µs.
+Large isfinite output improved from 0.265 to 0.244 µs, but its comparison
+ratio remained sensitive to the timing harness.
+
+The same repeated measurements put allocating 48 × 64 square root at
+1.11–1.14× NumPy, large float power at 1.12–1.17×, and three-element
+list(reversed(array)) at 1.14×. The 512 × 3 partial-output divmod case
+was 1.19× after the change and remains dominated by per-element floating
+remainder and quotient work. Repeated timings cleared 1.2× for the small
+log1p, transpose, astype(copy=False), negative-stride assignment, divide,
+sign output and 8 × 8 singular-value norm cases. Those ratios can cross
+the threshold between full runs. The reversed row sum measured 1.19×
+and retains sequential float accumulation for that stride.

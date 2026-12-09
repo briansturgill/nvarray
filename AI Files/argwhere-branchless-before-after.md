@@ -1,7 +1,8 @@
 # `argwhere`: before and after branchless writing
 
-These are the contiguous one-dimensional float fast paths in
-[`nvarray.pyx`](nvarray.pyx).
+These examples come from the former `nvarray.pyx` and show the fast path
+for contiguous one-dimensional float arrays. The current implementation is in
+[`nvarray/_search.pxi`](../nvarray/_search.pxi).
 
 ## Before
 

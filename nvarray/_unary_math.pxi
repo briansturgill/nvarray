@@ -51,11 +51,11 @@ cdef void _strided_libm_unary(_comparison_type *source, double *target,
         for i in range(i, size): target[i] = c_trunc(<double>_numeric_value(source[i * step]))
 
 
-cdef object _libm_unary(object value, int op):
+cdef object _libm_unary(object value, int op, object out=None):
     cdef nvarray a = _as_array(value)
-    cdef nvarray result = _new_array(a._shape, FLOAT, False)
+    cdef nvarray result = _new_array(a._shape, FLOAT, False) if out is None else out
     cdef Py_ssize_t i, start, row, inner, offset
-    cdef Py_ssize_t length = result._storage.length
+    cdef Py_ssize_t length = _array_size(a)
     cdef double x
     cdef uint64_t bits, magnitude
     cdef bint ordinary, contiguous
@@ -69,7 +69,7 @@ cdef object _libm_unary(object value, int op):
             and a._storage.kind == FLOAT and length <= 3 and op != 10
             and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
         source = <double *>a._storage.data + a._offset
-        target = <double *>result._storage.data
+        target = <double *>result._storage.data + result._offset
         ordinary = True
         for i in range(length):
             memcpy(&bits, source + i, sizeof(bits))
@@ -88,7 +88,7 @@ cdef object _libm_unary(object value, int op):
     contiguous = a._storage.kind == FLOAT and _is_contiguous(a)
     if op != 10 and contiguous:
         source = <double *>a._storage.data + a._offset
-        target = <double *>result._storage.data
+        target = <double *>result._storage.data + result._offset
         if length >= 16:
             start = nvarray_vector_libm(source, target, length, op)
         if start and fetestexcept(mask):
@@ -97,7 +97,7 @@ cdef object _libm_unary(object value, int op):
             start = 0
     if op == 10 and contiguous:
         source = <double *>a._storage.data + a._offset
-        target = <double *>result._storage.data
+        target = <double *>result._storage.data + result._offset
         start = nvarray_trunc_neon(source, target, length)
         for i in range(start, length):
             target[i] = c_trunc(source[i])
@@ -108,7 +108,7 @@ cdef object _libm_unary(object value, int op):
         for i in range(start, length):
             target[i] = _libm_unary_value(source[i], op)
     elif op != 10 and a._ndim > 0 and length and _is_reversed_contiguous_unary(a):
-        target = <double *>result._storage.data
+        target = <double *>result._storage.data + result._offset
         if a._storage.kind == FLOAT:
             source = <double *>a._storage.data + a._offset
             if op in (3, 7) and nvarray_cached_scalar_libm(source, target, length, -1, op):
@@ -133,7 +133,7 @@ cdef object _libm_unary(object value, int op):
         inner = a._dims[a._ndim - 1]
         for row in range(length // inner):
             offset = a._offset if a._ndim == 1 else a._linear_offset(row * inner)
-            target = <double *>result._storage.data + row * inner
+            target = <double *>result._storage.data + result._offset + row * inner
             if a._storage.kind == FLOAT:
                 _strided_libm_unary(<double *>a._storage.data + offset, target,
                                     inner, a._steps[a._ndim - 1], op)
@@ -177,6 +177,9 @@ def log(value, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_output = _direct_unary_destination(value, out, FLOAT)
+        if direct_output is not None:
+            return _libm_unary(value, 0, direct_output)
         return _store_result(log(value), out, casting)
 
     return _libm_unary(value, 0)
@@ -193,6 +196,9 @@ def log10(value, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_output = _direct_unary_destination(value, out, FLOAT)
+        if direct_output is not None:
+            return _libm_unary(value, 1, direct_output)
         return _store_result(log10(value), out, casting)
 
     return _libm_unary(value, 1)
@@ -209,6 +215,9 @@ def log2(value, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_output = _direct_unary_destination(value, out, FLOAT)
+        if direct_output is not None:
+            return _libm_unary(value, 2, direct_output)
         return _store_result(log2(value), out, casting)
 
     return _libm_unary(value, 2)
@@ -225,6 +234,9 @@ def log1p(value, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_output = _direct_unary_destination(value, out, FLOAT)
+        if direct_output is not None:
+            return _libm_unary(value, 3, direct_output)
         return _store_result(log1p(value), out, casting)
 
     return _libm_unary(value, 3)
@@ -241,6 +253,9 @@ def exp(value, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_output = _direct_unary_destination(value, out, FLOAT)
+        if direct_output is not None:
+            return _libm_unary(value, 4, direct_output)
         return _store_result(exp(value), out, casting)
 
     return _libm_unary(value, 4)
@@ -257,6 +272,9 @@ def expm1(value, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_output = _direct_unary_destination(value, out, FLOAT)
+        if direct_output is not None:
+            return _libm_unary(value, 5, direct_output)
         return _store_result(expm1(value), out, casting)
 
     return _libm_unary(value, 5)
@@ -273,6 +291,9 @@ def arcsin(value, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_output = _direct_unary_destination(value, out, FLOAT)
+        if direct_output is not None:
+            return _libm_unary(value, 6, direct_output)
         return _store_result(arcsin(value), out, casting)
 
     return _libm_unary(value, 6)
@@ -289,6 +310,9 @@ def arcsinh(value, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_output = _direct_unary_destination(value, out, FLOAT)
+        if direct_output is not None:
+            return _libm_unary(value, 7, direct_output)
         return _store_result(arcsinh(value), out, casting)
 
     return _libm_unary(value, 7)
@@ -305,6 +329,9 @@ def arctan(value, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_output = _direct_unary_destination(value, out, FLOAT)
+        if direct_output is not None:
+            return _libm_unary(value, 8, direct_output)
         return _store_result(arctan(value), out, casting)
 
     return _libm_unary(value, 8)
@@ -321,6 +348,9 @@ def sinh(value, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_output = _direct_unary_destination(value, out, FLOAT)
+        if direct_output is not None:
+            return _libm_unary(value, 9, direct_output)
         return _store_result(sinh(value), out, casting)
 
     return _libm_unary(value, 9)
@@ -337,6 +367,9 @@ def trunc(value, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_output = _direct_unary_destination(value, out, FLOAT)
+        if direct_output is not None:
+            return _libm_unary(value, 10, direct_output)
         return _store_result(trunc(value), out, casting)
     if _operand_kind(value) != FLOAT:
         return array(value)
@@ -361,9 +394,14 @@ cdef inline _round_input_type _absolute_value(_round_input_type value) noexcept:
 
 cdef void _strided_absolute(_round_input_type *source, _round_input_type *target,
                             Py_ssize_t size, Py_ssize_t step) noexcept:
-    cdef Py_ssize_t i
+    cdef Py_ssize_t i, start = 0
     if step == 1:
-        for i in range(size): target[i] = _absolute_value(source[i])
+        if size >= 16:
+            if _round_input_type is double:
+                start = nvarray_float_sign_unary(source, target, size, 1)
+            elif _round_input_type is int64_t:
+                start = nvarray_integer_unary(source, target, size, 1)
+        for i in range(start, size): target[i] = _absolute_value(source[i])
     elif step == 2:
         if _round_input_type is double:
             nvarray_abs_step2_double(source, target, size)
@@ -524,7 +562,7 @@ cdef object _math_unary(object value, int op):
                 _contiguous_sqrt_float(source, target, size)
             return result
         if a._ndim > 0 and a._storage.kind == FLOAT:
-            size = _shape_size(a._shape)
+            size = _array_size(a)
             if size and _is_reversed_contiguous_unary(a):
                 result = _new_array(a._shape, FLOAT, False)
                 _strided_math_unary(<double *>a._storage.data + a._offset,
@@ -534,7 +572,7 @@ cdef object _math_unary(object value, int op):
     kind = a._storage.kind if op in (0, 9, 10, 11) else FLOAT
     if op in (1, 2, 3, 4) and a._storage.kind == FLOAT and _is_contiguous(a):
         result = _new_array(a._shape, FLOAT, False)
-        size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+        size = a._dims[0] if a._ndim == 1 else _array_size(a)
         if size:
             source = <double *>a._storage.data + a._offset
             target = <double *>result._storage.data
@@ -552,7 +590,7 @@ cdef object _math_unary(object value, int op):
                     for i in range(size): target[i] = acos(source[i])
         return _scalar_result(result, _is_scalar_input(value))
     if op in (1, 2, 3, 4) and a._ndim > 0:
-        size = _shape_size(a._shape)
+        size = _array_size(a)
         if size and _is_reversed_contiguous_unary(a):
             result = _new_array(a._shape, FLOAT, False)
             target = <double *>result._storage.data
@@ -567,7 +605,7 @@ cdef object _math_unary(object value, int op):
             return _scalar_result(result, _is_scalar_input(value))
     if op == 9 and _is_contiguous(a):
         result = _new_array(a._shape, kind, False)
-        size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+        size = a._dims[0] if a._ndim == 1 else _array_size(a)
         if size:
             if kind == FLOAT:
                 source = <double *>a._storage.data + a._offset
@@ -584,7 +622,7 @@ cdef object _math_unary(object value, int op):
             and (op != 10 or kind != FLOAT
                  or (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)))):
         result = _new_array(a._shape, kind, False)
-        size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+        size = a._dims[0] if a._ndim == 1 else _array_size(a)
         if size:
             if op == 5:
                 target = <double *>result._storage.data
@@ -628,13 +666,13 @@ cdef object _math_unary(object value, int op):
         return _scalar_result(result, _is_scalar_input(value))
     if op in (0, 6, 7) and _is_contiguous(a):
         result = _new_array(a._shape, kind, False)
-        size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+        size = a._dims[0] if a._ndim == 1 else _array_size(a)
         if size:
             if op == 0:
                 if kind == FLOAT:
                     source = <double *>a._storage.data + a._offset
                     target = <double *>result._storage.data
-                    for i in range(size): target[i] = c_fabs(source[i])
+                    _strided_absolute(source, target, size, 1)
                 elif kind == INT:
                     int_source = <int64_t *>a._storage.data + a._offset
                     int_target = <int64_t *>result._storage.data
@@ -656,7 +694,7 @@ cdef object _math_unary(object value, int op):
         return _scalar_result(result, _is_scalar_input(value))
     if op == 0:
         result = _new_array(a._shape, kind, False)
-        size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+        size = a._dims[0] if a._ndim == 1 else _array_size(a)
         if size:
             inner = a._dims[a._ndim - 1]
             rows = size // inner
@@ -675,7 +713,7 @@ cdef object _math_unary(object value, int op):
         return _scalar_result(result, _is_scalar_input(value))
     if op in (1, 2, 3, 4, 5, 6, 7, 9, 10):
         result = _new_array(a._shape, kind, False)
-        size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+        size = a._dims[0] if a._ndim == 1 else _array_size(a)
         if size:
             inner = a._dims[a._ndim - 1]
             rows = size // inner
@@ -729,7 +767,7 @@ cdef object _transcendental_output(object value, int op, object out):
     cdef double *source
     cdef double *target
     output = _validated_output(out, a._shape, FLOAT, _is_scalar_input(value))
-    size = _shape_size(a._shape)
+    size = _array_size(a)
     if (a._storage.kind == FLOAT
             and _is_contiguous(a) and _is_contiguous(output)
             and a._storage is not output._storage
@@ -745,6 +783,12 @@ cdef object _transcendental_output(object value, int op, object out):
                     for j in range(block):
                         target[i + j] = c_sin(source[i + j])
         return output
+    if (op == 5 and size and a._storage.kind == FLOAT
+            and _is_contiguous(output) and _is_reversed_contiguous_unary(a)
+            and not _strided_storage_overlaps_output(a, output, size)):
+        _strided_math_unary(<double *>a._storage.data + a._offset,
+                            <double *>output._storage.data + output._offset, size, -1, op)
+        return output
     result = output if _strided_output_safe(a, output, size) else _new_array(a._shape, FLOAT, False)
     for i in range(size):
         offset = a._linear_offset(i)
@@ -752,6 +796,45 @@ cdef object _transcendental_output(object value, int op, object out):
         _write_double(result._storage, result._linear_offset(i),
                       c_sin(x) if op == 1 else c_sqrt(x))
     return _copy_output(result, output)
+
+
+cdef object _direct_math_unary(object value, object out, int op):
+    cdef nvarray a, output = _direct_unary_destination(value, out, FLOAT)
+    cdef double *source
+    cdef double *target
+    cdef Py_ssize_t i, size
+    if output is None:
+        return None
+    a = value
+    if a._storage.kind != FLOAT:
+        return None
+    size = _array_size(a)
+    source = <double *>a._storage.data + a._offset
+    target = <double *>output._storage.data + output._offset
+    if op == 5:
+        _contiguous_sqrt_float(source, target, size)
+    elif op == 1:
+        if not nvarray_vector_trig(source, NULL, target, size, op):
+            _strided_math_unary(source, target, size, 1, op)
+    elif op in (6, 7):
+        _floor_ceil(source, target, size, op)
+    elif op == 9:
+        i = nvarray_round_neon(source, target, size)
+        for i in range(i, size): target[i] = nearbyint(source[i])
+    elif op == 10 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
+        _contiguous_sign_float(source, target, size)
+    elif op == 2:
+        if not nvarray_vector_trig(source, NULL, target, size, op):
+            _strided_math_unary(source, target, size, 1, op)
+    elif op == 3:
+        if not nvarray_vector_tan(source, target, size):
+            _strided_math_unary(source, target, size, 1, op)
+    elif op == 4:
+        if not nvarray_vector_trig(source, NULL, target, size, op):
+            _strided_math_unary(source, target, size, 1, op)
+    else:
+        _strided_math_unary(source, target, size, 1, op)
+    return output
 
 
 def abs(value, out=None, *, casting="same_kind"):
@@ -768,6 +851,10 @@ def abs(value, out=None, *, casting="same_kind"):
 
     if casting != "same_kind":
         _validate_casting(casting)
+    if out is not None:
+        direct_output = _direct_real_output(value, out, 1)
+        if direct_output is not None:
+            return direct_output
     if out is not None:
         out = _normalize_out(out)
         if out is not None and (_is_scalar_input(value) or _output_fallback(out, _as_array(value)._shape, _as_array(value)._storage.kind, casting)):
@@ -790,6 +877,10 @@ def negative(value, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_output = _direct_real_output(value, out, 3)
+        if direct_output is not None:
+            return direct_output
+    if out is not None:
         out = _normalize_out(out)
         if out is not None and (_is_scalar_input(value) or _output_fallback(out, _as_array(value)._shape, _as_array(value)._storage.kind, casting)):
             return _store_result(negative(value), out, casting)
@@ -809,6 +900,10 @@ def positive(value, out=None, *, casting="same_kind"):
 
     if casting != "same_kind":
         _validate_casting(casting)
+    if out is not None:
+        direct_output = _direct_real_output(value, out, 2)
+        if direct_output is not None:
+            return direct_output
     if out is not None:
         out = _normalize_out(out)
         if out is not None and (_is_scalar_input(value) or _output_fallback(out, _as_array(value)._shape, _as_array(value)._storage.kind, casting)):
@@ -850,6 +945,10 @@ def sin(value, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_output = _direct_math_unary(value, out, 1)
+        if direct_output is not None:
+            return direct_output
+    if out is not None:
         out = _normalize_out(out)
         if out is not None and (_is_scalar_input(value) or _output_fallback(out, _as_array(value)._shape, FLOAT, casting)):
             return _store_result(sin(value), out, casting)
@@ -872,6 +971,9 @@ def cos(value, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_output = _direct_math_unary(value, out, 2)
+        if direct_output is not None:
+            return direct_output
         return _store_result(cos(value), out, casting)
 
     return _math_unary(value, 2)
@@ -888,6 +990,9 @@ def tan(value, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_output = _direct_math_unary(value, out, 3)
+        if direct_output is not None:
+            return direct_output
         return _store_result(tan(value), out, casting)
 
     return _math_unary(value, 3)
@@ -906,6 +1011,9 @@ def arccos(value, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_output = _direct_math_unary(value, out, 4)
+        if direct_output is not None:
+            return direct_output
         return _store_result(arccos(value), out, casting)
 
     return _math_unary(value, 4)
@@ -921,6 +1029,10 @@ def sqrt(value, out=None, *, casting="same_kind"):
 
     if casting != "same_kind":
         _validate_casting(casting)
+    if out is not None:
+        direct_output = _direct_math_unary(value, out, 5)
+        if direct_output is not None:
+            return direct_output
     if out is not None:
         out = _normalize_out(out)
         if out is not None and (_is_scalar_input(value) or _output_fallback(out, _as_array(value)._shape, FLOAT, casting)):
@@ -942,6 +1054,9 @@ def floor(value, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_output = _direct_math_unary(value, out, 6)
+        if direct_output is not None:
+            return direct_output
         return _store_result(floor(value), out, casting)
     if _operand_kind(value) != FLOAT:
         return array(value)
@@ -960,6 +1075,9 @@ def ceil(value, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_output = _direct_math_unary(value, out, 7)
+        if direct_output is not None:
+            return direct_output
         return _store_result(ceil(value), out, casting)
     if _operand_kind(value) != FLOAT:
         return array(value)
@@ -979,12 +1097,15 @@ def radians(value, out=None, *, casting="same_kind"):
 
     if casting != "same_kind":
         _validate_casting(casting)
+    cdef nvarray direct_output = None
     if out is not None:
-        return _store_result(radians(value), out, casting)
+        direct_output = _direct_unary_destination(value, out, FLOAT)
+        if direct_output is None:
+            return _store_result(radians(value), out, casting)
 
     cdef nvarray a = _as_array(value)
-    cdef nvarray result = _new_array(a._shape, FLOAT, False)
-    cdef Py_ssize_t i, size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+    cdef nvarray result = _new_array(a._shape, FLOAT, False) if direct_output is None else direct_output
+    cdef Py_ssize_t i, size = a._dims[0] if a._ndim == 1 else _array_size(a)
     cdef double factor
     cdef double *target_data
     cdef double *floats
@@ -993,7 +1114,7 @@ def radians(value, out=None, *, casting="same_kind"):
     if not size:
         return _scalar_result(result, _is_scalar_input(value))
     factor = math.pi / 180.0
-    target_data = <double *>result._storage.data
+    target_data = <double *>result._storage.data + result._offset
     if _is_contiguous(a):
         if a._storage.kind == FLOAT:
             floats = <double *>a._storage.data + a._offset
@@ -1026,12 +1147,15 @@ def degrees(value, out=None, *, casting="same_kind"):
 
     if casting != "same_kind":
         _validate_casting(casting)
+    cdef nvarray direct_output = None
     if out is not None:
-        return _store_result(degrees(value), out, casting)
+        direct_output = _direct_unary_destination(value, out, FLOAT)
+        if direct_output is None:
+            return _store_result(degrees(value), out, casting)
 
     cdef nvarray a = _as_array(value)
-    cdef nvarray result = _new_array(a._shape, FLOAT, False)
-    cdef Py_ssize_t i, size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+    cdef nvarray result = _new_array(a._shape, FLOAT, False) if direct_output is None else direct_output
+    cdef Py_ssize_t i, size = a._dims[0] if a._ndim == 1 else _array_size(a)
     cdef double factor
     cdef double *target_data
     cdef double *floats
@@ -1049,7 +1173,7 @@ def degrees(value, out=None, *, casting="same_kind"):
             if not _small_float_safe(floats[i * a._steps[0]]):
                 break
         else:
-            target_data = <double *>result._storage.data
+            target_data = <double *>result._storage.data + result._offset
             for i in range(size):
                 target_data[i] = floats[i * a._steps[0]] * factor
             return result
@@ -1057,7 +1181,7 @@ def degrees(value, out=None, *, casting="same_kind"):
         raise RuntimeError("could not save floating-point exception state")
     if feclearexcept(FE_OVERFLOW) != 0:
         raise RuntimeError("could not clear floating-point exception state")
-    target_data = <double *>result._storage.data
+    target_data = <double *>result._storage.data + result._offset
     if _is_contiguous(a):
         if a._storage.kind == FLOAT:
             floats = <double *>a._storage.data + a._offset
@@ -1153,6 +1277,9 @@ def rint(value, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_output = _direct_math_unary(value, out, 9)
+        if direct_output is not None:
+            return direct_output
         return _store_result(rint(value), out, casting)
 
     cdef nvarray a = _as_array(value)
@@ -1175,6 +1302,9 @@ def sign(value, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_output = _direct_math_unary(value, out, 10)
+        if direct_output is not None:
+            return direct_output
         return _store_result(sign(value), out, casting)
 
     return _math_unary(value, 10)

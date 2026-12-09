@@ -1,0 +1,713 @@
+"""Checks for public exports and their reference documentation."""
+
+import inspect
+import math
+from importlib import import_module
+
+import numpy as np
+import pytest
+
+import nvarray as nv
+
+
+def test_public_exports_exist_and_are_unique():
+    assert len(nv.__all__) == len(set(nv.__all__))
+    for name in nv.__all__:
+        assert hasattr(nv, name), name
+
+
+def test_public_constants():
+    assert math.isinf(nv.inf) and nv.inf > 0
+    assert math.isnan(nv.nan)
+    assert nv.pi == math.pi
+    assert nv.newaxis is None
+    assert nv.array([1, 2])[nv.newaxis, :].shape == (1, 2)
+
+
+def test_public_callable_docstrings_have_opening_sentences():
+    operators = import_module("AI Files.tools.public_api_checklist").OPERATORS
+    owners = ((nv, nv.__all__), (nv.nvarray, dir(nv.nvarray)),
+              (nv.linalg, dir(nv.linalg)), (nv.random, dir(nv.random)))
+    for owner, names in owners:
+        for name in names:
+            if name.startswith("_") and not (owner is nv.nvarray and name in operators):
+                continue
+            value = getattr(owner, name)
+            if owner is nv and (
+                not callable(value) or getattr(value, "__module__", "") == "builtins"
+            ):
+                continue
+            doc = inspect.getdoc(value)
+            # CPython supplies the immutable nb_bool slot description itself.
+            assert doc and (name == "__bool__" or doc.splitlines()[0].strip().endswith(".")), name
+            assert len(doc.splitlines()[0]) <= 50, name
+
+
+def test_random_seed_reproduces_sequences():
+    nv.random.seed(1234)
+    first = nv.random.rand(3, 4).tolist()
+    nv.random.seed(1234)
+    assert nv.random.rand(3, 4).tolist() == first
+    assert all(0 <= value < 1 for row in first for value in row)
+
+
+def test_random_uniform_and_rand_shapes_and_bounds():
+    scalar = nv.random.rand()
+    assert isinstance(scalar, float) and 0 <= scalar < 1
+    assert nv.random.rand(2, 0, 3).shape == (2, 0, 3)
+    values = nv.random.uniform(-2, 5, size=(3, 4))
+    assert values.shape == (3, 4)
+    assert all(-2 <= value <= 5 for row in values.tolist() for value in row)
+
+
+def test_random_randint_bounds_and_dtypes():
+    assert 0 <= nv.random.randint(3) < 3
+    for dtype in (int, bool):
+        values = nv.random.randint(0, 2, size=(4, 3), dtype=dtype)
+        assert values.dtype is dtype
+        assert values.shape == (4, 3)
+        assert all(value in (0, 1) for row in values.tolist() for value in row)
+    with pytest.raises(ValueError):
+        nv.random.randint(3, 3)
+    with pytest.raises(ValueError):
+        nv.random.randint(0, 3, dtype=bool)
+    with pytest.raises(TypeError):
+        nv.random.randint(0, 3, dtype=float)
+
+
+@pytest.mark.parametrize("name", ["ones_like", "full_like", "ascontiguousarray", "conjugate",
+                                  "real", "imag", "rint", "around", "deg2rad", "rad2deg"])
+@pytest.mark.parametrize("dtype", [float, int, bool])
+@pytest.mark.parametrize("empty", [False, True])
+def test_conversion_and_unary_public_calls(name, dtype, empty):
+    values = np.array([[0, 1, 0], [1, 0, 1]], dtype=dtype)[:, ::-1]
+    if empty:
+        values = values[:0]
+    args = (7,) if name == "full_like" else ()
+    expected = getattr(np, name)(values.astype(float) if name in ("deg2rad", "rad2deg") else values, *args)
+    actual = getattr(nv, name)(nv.array(values), *args)
+    assert actual.shape == expected.shape
+    np.testing.assert_allclose(actual, expected)
+
+
+@pytest.mark.parametrize("name", ["fmax", "fmin", "array_equal", "array_equiv", "allclose"])
+def test_nan_comparisons_and_extrema(name):
+    left = np.array([np.nan, -0.0, -np.inf, 4])
+    right = np.array([2, 0.0, np.inf, np.nan])
+    actual = getattr(nv, name)(nv.array(left), nv.array(right))
+    expected = getattr(np, name)(left, right)
+    np.testing.assert_array_equal(actual, expected)
+
+
+@pytest.mark.parametrize("name", ["sort", "argsort"])
+@pytest.mark.parametrize("axis", [None, 0, -1])
+def test_sorting_public_arguments(name, axis):
+    values = np.array([[3, -1, 3], [2, 0, -1]])[:, ::-1]
+    actual = getattr(nv, name)(nv.array(values), axis=axis, kind="stable")
+    expected = getattr(np, name)(values, axis=axis, kind="stable")
+    np.testing.assert_array_equal(actual, expected)
+    with pytest.raises(ValueError):
+        getattr(nv, name)(nv.array(values), axis=4)
+
+
+@pytest.mark.parametrize("name", ["ptp", "nanmin", "nanmax"])
+@pytest.mark.parametrize("axis", [None, 0, -1])
+@pytest.mark.parametrize("keepdims", [False, True])
+def test_remaining_reduction_arguments(name, axis, keepdims):
+    values = np.array([[np.nan, 5, -2], [3, -4, 6]])
+    actual = getattr(nv, name)(nv.array(values), axis=axis, keepdims=keepdims)
+    expected = getattr(np, name)(values, axis=axis, keepdims=keepdims)
+    np.testing.assert_array_equal(actual, expected)
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_searchsorted_ties_and_outside_range(side):
+    source = [-3, 1, 1, 9]
+    queries = [-9, -3, 1, 4, 9, 12]
+    np.testing.assert_array_equal(nv.searchsorted(source, queries, side=side),
+                                  np.searchsorted(source, queries, side=side))
+    assert nv.searchsorted([], 7, side=side) == 0
+    with pytest.raises(ValueError):
+        nv.searchsorted(source, queries, side="middle")
+
+
+def test_diagonal_eye_and_identity_arguments():
+    for offset in (-3, -1, 0, 2, 5):
+        np.testing.assert_array_equal(nv.eye(3, 4, k=offset, dtype=int),
+                                np.eye(3, 4, k=offset, dtype=int))
+        values = np.arange(24).reshape(2, 3, 4)
+        actual = nv.diagonal(nv.array(values), offset=offset, axis1=1, axis2=2)
+        np.testing.assert_array_equal(actual, np.diagonal(values, offset=offset, axis1=1, axis2=2))
+    np.testing.assert_array_equal(nv.identity(3, dtype=bool), np.identity(3, dtype=bool))
+    np.testing.assert_array_equal(nv.diagflat([[1, 2], [3, 4]], k=-1),
+                            np.diagflat([[1, 2], [3, 4]], k=-1))
+
+
+def test_coordinate_round_trips_and_bincount_weights():
+    for order in ("C", "F"):
+        indices = [0, 5, 23]
+        coords = nv.unravel_index(indices, (2, 3, 4), order=order)
+        np.testing.assert_array_equal(nv.ravel_multi_index(coords, (2, 3, 4), order=order), indices)
+    np.testing.assert_array_equal(nv.bincount([0, 2, 2], weights=[0.5, 2, -1], minlength=5),
+                            [0.5, 0, 1, 0, 0])
+    with pytest.raises(ValueError):
+        nv.bincount([-1])
+
+
+def test_split_views_and_unequal_sections():
+    source = nv.array([1, 2, 3, 4, 5])
+    pieces = nv.array_split(source, 3, axis=0)
+    assert [piece.tolist() for piece in pieces] == [[1, 2], [3, 4], [5]]
+    pieces[0][0] = 9
+    assert source[0] == 9
+    assert [piece.tolist() for piece in nv.split(source, [0, 2, 5])] == [
+        [], [9, 2], [3, 4, 5], [],
+    ]
+    with pytest.raises(ValueError):
+        nv.split(source, 2)
+
+
+def test_metadata_and_type_helpers():
+    assert nv.iterable([1]) and not nv.iterable(1)
+    assert nv.result_type(nv.array([True]), nv.array([2])) is int
+    assert nv.result_type(nv.array([2]), nv.array([2.0])) is float
+    assert nv.broadcast_shapes((2, 1, 3), (4, 3)) == (2, 4, 3)
+    assert not nv.iscomplexobj(nv.array([1.0]))
+    np.testing.assert_array_equal(nv.iscomplex([1.0, 2.0]), [False, False])
+    with pytest.raises(ValueError):
+        nv.broadcast_shapes((2,), (3,))
+
+
+def test_diff_and_interp_arguments():
+    values = [[1, 4, 9], [2, 3, 8]]
+    for n in (0, 1, 2, 4):
+        for axis in (0, -1):
+            np.testing.assert_array_equal(nv.diff(values, n=n, axis=axis),
+                                    np.diff(values, n=n, axis=axis))
+    np.testing.assert_allclose(nv.interp([-1, 0.5, 4], [0, 1, 3], [2, 4, 8],
+                                        left=-7, right=11), [-7, 3, 11])
+    with pytest.raises(ValueError):
+        nv.diff(values, n=-1)
+
+
+@pytest.mark.parametrize("name", ["all", "any", "min", "max", "sum", "mean", "prod"])
+@pytest.mark.parametrize("axis", [None, 0, -1])
+@pytest.mark.parametrize("keepdims", [False, True])
+@pytest.mark.parametrize("dtype", [float, int, bool])
+def test_array_reduction_methods(name, axis, keepdims, dtype):
+    values = np.array([[1, 0, 3], [2, 4, 1]], dtype=dtype)[:, ::-1]
+    source = nv.array(values)
+    actual = getattr(source, name)(axis=axis, keepdims=keepdims)
+    expected = getattr(values, name)(axis=axis, keepdims=keepdims)
+    np.testing.assert_allclose(actual, expected)
+    assert np.shape(actual) == np.shape(expected)
+
+
+@pytest.mark.parametrize("name", ["meshgrid", "indices"])
+def test_grid_arguments(name):
+    if name == "meshgrid":
+        for indexing in ("xy", "ij"):
+            for sparse in (False, True):
+                actual = nv.meshgrid([1, 3], [2, 5, 7], indexing=indexing, sparse=sparse)
+                expected = np.meshgrid([1, 3], [2, 5, 7], indexing=indexing, sparse=sparse)
+                for left, right in zip(actual, expected):
+                    np.testing.assert_array_equal(left, right)
+    else:
+        for sparse in (False, True):
+            actual = nv.indices((2, 3), dtype=int, sparse=sparse)
+            expected = np.indices((2, 3), dtype=int, sparse=sparse)
+            for left, right in zip(actual, expected):
+                np.testing.assert_array_equal(left, right)
+
+
+@pytest.mark.parametrize("seed", [0, -1, 2**40, "native", b"native", None])
+def test_random_seed_supported_types(seed):
+    nv.random.seed(seed)
+    values = nv.random.randint(-3, 4, size=(2, 3))
+    assert all(-3 <= value < 4 for row in values.tolist() for value in row)
+
+
+def test_random_rejects_invalid_shapes_and_bounds():
+    with pytest.raises(ValueError):
+        nv.random.rand(-1)
+    with pytest.raises(ValueError):
+        nv.random.rand(1, 1, 1, 1, 1)
+    with pytest.raises(OverflowError):
+        nv.random.uniform(float("-inf"), float("inf"))
+    with pytest.raises(ValueError):
+        nv.random.randint(-(2**63) - 1, 1)
+    with pytest.raises(TypeError):
+        nv.random.seed(object())
+
+
+@pytest.mark.parametrize("name", [
+    "add", "subtract", "multiply", "divide", "floor_divide", "remainder", "power",
+    "bitwise_and", "bitwise_or", "bitwise_xor", "left_shift", "right_shift",
+    "equal", "not_equal", "less", "less_equal", "greater", "greater_equal",
+    "logical_and", "logical_or", "logical_xor",
+])
+@pytest.mark.parametrize("dtype", [int, float, bool])
+@pytest.mark.parametrize("empty", [False, True])
+def test_binary_public_dtype_broadcast_and_output(name, dtype, empty):
+    left = np.array([[1, 0, 3], [2, 1, 4]], dtype=dtype)
+    right = np.array([1, 2, 2], dtype=dtype)
+    if empty:
+        left = left[:0]
+    args = (nv.array(left), nv.array(right))
+    try:
+        expected = getattr(np, name)(left, right)
+    except TypeError:
+        with pytest.raises(TypeError):
+            getattr(nv, name)(*args)
+        return
+    result = getattr(nv, name)(*args)
+    np.testing.assert_allclose(result, expected)
+    out = nv.zeros(result.shape, dtype=result.dtype)
+    assert getattr(nv, name)(*args, out=out) is out
+    np.testing.assert_allclose(out, expected)
+    with pytest.raises(ValueError):
+        getattr(nv, name)(*args, out=nv.zeros((7,), dtype=result.dtype))
+
+
+@pytest.mark.parametrize("name", ["sum", "mean"])
+@pytest.mark.parametrize("dtype", [int, float, bool])
+def test_reduction_method_dtype_and_output(name, dtype):
+    source = nv.array([[1, 2, 3], [4, 5, 6]])
+    expected = getattr(np, name)(np.array(source), axis=1, dtype=dtype, keepdims=True)
+    output = nv.zeros((2, 1), dtype=dtype)
+    assert getattr(source, name)(axis=1, dtype=dtype, keepdims=True, out=output) is output
+    np.testing.assert_allclose(output, expected)
+
+
+def test_builtin_dtype_alias_identity():
+    assert nv.float64 is float
+    assert nv.int64 is int
+    assert nv.intp is int
+    assert nv.bool is bool
+
+
+def test_random_scalar_and_empty_shapes():
+    for size in (None, ()):
+        assert type(nv.random.uniform(2, 2, size=size)) is float
+        assert nv.random.uniform(2, 2, size=size) == 2
+        assert type(nv.random.randint(-1, 0, size=size)) is int
+        assert nv.random.randint(-1, 0, size=size) == -1
+        assert type(nv.random.randint(0, 1, size=size, dtype=bool)) is bool
+    for dtype in (int, bool):
+        empty = nv.random.randint(0, 1, size=(2, 0, 3), dtype=dtype)
+        assert empty.shape == (2, 0, 3) and empty.dtype is dtype
+
+
+def test_random_seed_is_independent_of_python_random():
+    import random
+
+    state = random.getstate()
+    try:
+        random.seed(547)
+        expected = random.random()
+        random.seed(547)
+        nv.random.seed(123)
+        assert random.random() == expected
+        nv.random.seed(123 + 2**32)
+        first = nv.random.rand(5).tolist()
+        nv.random.seed(123)
+        assert nv.random.rand(5).tolist() == first
+    finally:
+        random.setstate(state)
+
+
+@pytest.mark.parametrize("shape", [(3,), (2, 3), (2, 0, 3), (1, 2, 3, 4)])
+@pytest.mark.parametrize("dtype", [int, float, bool])
+def test_public_array_properties(shape, dtype):
+    source = nv.zeros(shape, dtype=dtype)
+    reference = np.zeros(shape, dtype=dtype)
+    assert source.shape == shape
+    assert source.ndim == len(shape)
+    assert source.size == reference.size
+    assert source.dtype is dtype
+    assert source.strides == reference.strides or source.size == 0
+    assert not source.readonly
+    assert source.T.shape == shape[::-1]
+    if source.size:
+        source.T[(0,) * source.ndim] = dtype(1)
+        assert source[(0,) * source.ndim] == dtype(1)
+
+
+@pytest.mark.parametrize("name,args,options", [
+    ("rand", (4, 3), {}),
+    ("uniform", (-5, 2), {"size": (4, 3)}),
+    ("randint", (-5, 2), {"size": (4, 3), "dtype": int}),
+])
+def test_random_seed_reproduces_each_distribution(name, args, options):
+    nv.random.seed(874)
+    expected = getattr(nv.random, name)(*args, **options).tolist()
+    nv.random.seed(874)
+    assert getattr(nv.random, name)(*args, **options).tolist() == expected
+    value = nv.random.uniform()
+    assert isinstance(value, float) and 0 <= value <= 1
+
+
+@pytest.mark.parametrize("name", ["sum", "mean", "amin", "amax", "all", "any", "prod",
+                                  "argmin", "argmax", "ptp", "nansum", "nanmin",
+                                  "nanmax", "var", "std", "cumsum", "count_nonzero"])
+def test_reduction_axis_rejects_out_of_bounds(name):
+    source = nv.array([[1, 2, 3], [4, 5, 6]])
+    with pytest.raises((ValueError, IndexError)):
+        getattr(nv, name)(source, axis=2)
+    with pytest.raises((ValueError, IndexError)):
+        getattr(nv, name)(source, axis=-3)
+
+
+@pytest.mark.parametrize("name", ["var", "std"])
+@pytest.mark.parametrize("ddof", [0, 1, 2.5])
+@pytest.mark.parametrize("axis", [None, 0, -1])
+def test_variance_ddof_arguments(name, ddof, axis):
+    source = np.array([[1.0, 5, -2], [3, 7, 9], [4, 2, 8], [-1, 6, 3]])
+    np.testing.assert_allclose(
+        getattr(nv, name)(nv.array(source), axis=axis, ddof=ddof, keepdims=True),
+        getattr(np, name)(source, axis=axis, ddof=ddof, keepdims=True),
+    )
+
+
+@pytest.mark.parametrize("name", [
+    "abs", "negative", "positive", "square", "fabs", "conjugate", "real", "imag",
+    "log", "log10", "log2", "log1p", "exp", "expm1", "sin", "cos", "tan",
+    "arcsin", "arccos", "arcsinh", "arctan", "sinh", "sqrt", "floor", "ceil",
+    "trunc", "rint", "round", "sign", "radians", "degrees",
+    "isnan", "isinf", "isfinite", "signbit", "isneginf", "isposinf",
+])
+@pytest.mark.parametrize("selection", [slice(None), slice(None, None, -1), slice(0, 0)])
+def test_unary_public_values_and_empty_views(name, selection):
+    values = np.array([0.25, 0.5, 0.75])[selection]
+    actual = getattr(nv, name)(nv.array([0.25, 0.5, 0.75])[selection])
+    expected = getattr(np, name)(values)
+    assert actual.shape == expected.shape
+    np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=1e-14)
+
+
+@pytest.mark.parametrize("name", ["abs", "negative", "positive", "sin", "sqrt", "round"])
+def test_unary_public_output_validation(name):
+    source = nv.array([0.25, 0.5, 0.75])
+    expected = getattr(nv, name)(source)
+    output = nv.zeros(6)[::2]
+    assert getattr(nv, name)(source, out=output) is output
+    np.testing.assert_allclose(output, expected)
+    if name == "round":
+        integer_output = nv.zeros(3, dtype=int)
+        assert nv.round(source, out=integer_output) is integer_output
+        np.testing.assert_array_equal(integer_output, np.round(np.asarray(source)).astype(int))
+    else:
+        with pytest.raises(TypeError):
+            getattr(nv, name)(source, out=nv.zeros(3, dtype=int))
+    with pytest.raises(ValueError):
+        getattr(nv, name)(source, out=nv.zeros(2))
+    if name == "round":
+        with pytest.raises(ValueError):
+            nv.round(0.5, out=nv.zeros(1))
+    else:
+        scalar_output = nv.zeros(1)
+        assert getattr(nv, name)(0.5, out=scalar_output) is scalar_output
+        np.testing.assert_allclose(scalar_output, [getattr(np, name)(0.5)])
+
+
+@pytest.mark.parametrize("decimals", [-2, -1, 0, 1, 3])
+@pytest.mark.parametrize("dtype", [int, float])
+def test_round_decimal_argument(decimals, dtype):
+    values = np.array([-152, -25, 0, 25, 152], dtype=dtype)
+    if dtype is float:
+        values += 0.125
+    actual = nv.round(nv.array(values), decimals=decimals)
+    np.testing.assert_allclose(actual, np.round(values, decimals=decimals))
+    with pytest.raises(TypeError):
+        nv.round(nv.array(values), decimals=0.5)
+
+
+@pytest.mark.parametrize("equal_nan", [False, True])
+def test_equality_and_closeness_keyword_arguments(equal_nan):
+    left = [np.nan, 1.0, 2.0]
+    right = [np.nan, 1.01, 2.0]
+    assert nv.array_equal(left, left, equal_nan=equal_nan) == np.array_equal(
+        left, left, equal_nan=equal_nan,
+    )
+    options = {"rtol": 0.02, "atol": 0.001, "equal_nan": equal_nan}
+    np.testing.assert_array_equal(nv.isclose(left, right, **options),
+                                  np.isclose(left, right, **options))
+    assert nv.allclose(left, right, **options) == np.allclose(left, right, **options)
+    assert not nv.array_equal([1], [[1]])
+    assert nv.array_equiv([1], [[1], [1]])
+
+
+@pytest.mark.parametrize("name", ["array", "asarray", "ascontiguousarray", "copy"])
+@pytest.mark.parametrize("dtype", [int, float, bool])
+def test_conversion_copy_and_alias_contract(name, dtype):
+    source = nv.array([[1, 0, 1], [0, 1, 0]], dtype=dtype)
+    result = getattr(nv, name)(source)
+    np.testing.assert_array_equal(result, source)
+    result[0, 0] = dtype(0)
+    if name in ("array", "copy"):
+        assert source[0, 0] == dtype(1)
+    else:
+        assert result is source
+    if name != "copy":
+        converted = getattr(nv, name)(source, dtype=float)
+        assert converted.dtype is float
+
+
+@pytest.mark.parametrize("name", ["zeros", "ones", "empty", "full",
+                                  "zeros_like", "ones_like", "empty_like", "full_like"])
+@pytest.mark.parametrize("dtype", [int, float, bool])
+@pytest.mark.parametrize("shape", [(0,), (2, 3), (1, 2, 1, 3)])
+def test_creation_shape_dtype_and_values(name, dtype, shape):
+    prototype = nv.zeros(shape, dtype=int)
+    first = prototype if name.endswith("_like") else shape
+    args = (first, 2) if name.startswith("full") else (first,)
+    result = getattr(nv, name)(*args, dtype=dtype)
+    assert result.shape == shape and result.dtype is dtype
+    if not name.startswith("empty"):
+        expected = 0 if name.startswith("zeros") else 1 if name.startswith("ones") else 2
+        np.testing.assert_array_equal(result, np.full(shape, expected, dtype=dtype))
+    else:
+        result[:] = 1
+        np.testing.assert_array_equal(result, np.ones(shape, dtype=dtype))
+
+
+@pytest.mark.parametrize("name", ["zeros", "ones", "empty", "full"])
+def test_creation_invalid_shapes(name):
+    args = ((-1,), 2) if name == "full" else ((-1,),)
+    with pytest.raises(ValueError):
+        getattr(nv, name)(*args)
+    args = ((1, 1, 1, 1, 1), 2) if name == "full" else ((1, 1, 1, 1, 1),)
+    with pytest.raises(ValueError):
+        getattr(nv, name)(*args)
+
+
+@pytest.mark.parametrize("dtype", [float, int, bool])
+@pytest.mark.parametrize("offset,count", [(0, -1), (1, 2), (3, 0)])
+def test_frombuffer_count_offset_and_sharing(dtype, offset, count):
+    source = np.array([0, 1, 1, 0], dtype=dtype)
+    width = source.dtype.itemsize
+    actual = nv.frombuffer(source, dtype=dtype, offset=offset * width, count=count)
+    expected = np.frombuffer(source, dtype=dtype, offset=offset * width, count=count)
+    np.testing.assert_array_equal(actual, expected)
+    if actual.size:
+        actual[0] = dtype(1)
+        assert source[offset] == dtype(1)
+
+
+def test_frombuffer_rejects_invalid_byte_ranges():
+    with pytest.raises(ValueError):
+        nv.frombuffer(b"123", dtype=int)
+    with pytest.raises(ValueError):
+        nv.frombuffer(bytes(16), dtype=int, offset=-1)
+    with pytest.raises(ValueError):
+        nv.frombuffer(bytes(16), dtype=int, count=3)
+
+
+@pytest.mark.parametrize("mode", ["raise", "clip", "wrap"])
+def test_take_modes_and_indices(mode):
+    values = np.arange(12).reshape(3, 4)
+    indices = [-5, 0, 6] if mode != "raise" else [-1, 0, 2]
+    np.testing.assert_array_equal(nv.take(nv.array(values), indices, axis=0, mode=mode),
+                                  np.take(values, indices, axis=0, mode=mode))
+    with pytest.raises(ValueError):
+        nv.take(values, [0], mode="invalid")
+
+
+@pytest.mark.parametrize("name,args,options", [
+    ("reshape", ((4, 6),), {}),
+    ("transpose", (), {"axes": (2, 0, 1)}),
+    ("moveaxis", ((0, 2), (2, 0)), {}),
+    ("rollaxis", (2,), {"start": 0}),
+    ("expand_dims", (1,), {}),
+    ("flip", (), {"axis": (0, 2)}),
+    ("fliplr", (), {}),
+    ("roll", ((1, -2),), {"axis": (0, 2)}),
+    ("repeat", (2,), {"axis": 1}),
+    ("tile", ((2, 1, 1),), {}),
+    ("squeeze", (), {"axis": ()}),
+])
+def test_shape_transform_argument_combinations(name, args, options):
+    values = np.arange(24).reshape(2, 3, 4)[:, ::-1, :]
+    actual = getattr(nv, name)(nv.array(values), *args, **options)
+    expected = getattr(np, name)(values, *args, **options)
+    np.testing.assert_array_equal(actual, expected)
+    assert actual.shape == expected.shape
+
+
+@pytest.mark.parametrize("name", ["concatenate", "stack", "vstack", "hstack", "column_stack"])
+def test_assembly_shapes_values_and_mismatch(name):
+    values = [np.array([[1, 2], [3, 4]]), np.array([[5, 6], [7, 8]])]
+    actual = getattr(nv, name)([nv.array(value) for value in values])
+    expected = getattr(np, name)(values)
+    np.testing.assert_array_equal(actual, expected)
+    if name in ("concatenate", "stack"):
+        actual = getattr(nv, name)([nv.array(value) for value in values], axis=-1)
+        expected = getattr(np, name)(values, axis=-1)
+        np.testing.assert_array_equal(actual, expected)
+    with pytest.raises(ValueError):
+        getattr(nv, name)([nv.ones((2, 2)), nv.ones((3, 3))])
+
+
+@pytest.mark.parametrize("name", ["dot", "inner", "outer", "matmul"])
+@pytest.mark.parametrize("dtype", [int, float, bool])
+def test_linear_products_shapes_and_dtypes(name, dtype):
+    left = np.array([[1, 0], [2, 3]], dtype=dtype)
+    right = np.array([[3, 1], [0, 2]], dtype=dtype)
+    actual = getattr(nv, name)(nv.array(left), nv.array(right))
+    expected = getattr(np, name)(left, right)
+    np.testing.assert_array_equal(actual, expected)
+    if name != "outer":
+        with pytest.raises(ValueError):
+            getattr(nv, name)(nv.ones((2, 3)), nv.ones((4, 2)))
+
+
+@pytest.mark.parametrize("dimension", [2, 3])
+def test_cross_vector_broadcasting(dimension):
+    left = np.arange(4 * dimension).reshape(4, dimension)
+    right = np.arange(1, dimension + 1)
+    if dimension == 2:
+        expected = left[:, 0] * right[1] - left[:, 1] * right[0]
+    else:
+        expected = np.cross(left, right)
+    np.testing.assert_array_equal(nv.cross(nv.array(left), nv.array(right)), expected)
+
+
+def test_determinant_singular_and_batched():
+    matrices = np.array([[[1.0, 2], [2, 4]], [[2, 1], [3, 4]]])
+    np.testing.assert_allclose(nv.determinant(nv.array(matrices)), np.linalg.det(matrices), atol=1e-14)
+    assert nv.linalg.det([[2.0, 1], [3, 4]]) == pytest.approx(5)
+    with pytest.raises(ValueError):
+        nv.determinant(nv.ones((2, 3)))
+
+
+def test_array_protocol_operators():
+    source = nv.array([1, 2, 3])
+    assert len(source) == 3
+    assert list(source) == [1, 2, 3]
+    assert list(reversed(source)) == [3, 2, 1]
+    assert 2 in source and 9 not in source
+    assert bool(nv.array([1])) and not bool(nv.array([0]))
+    with pytest.raises(ValueError):
+        bool(source)
+    for conversion in (int, float):
+        with pytest.raises(TypeError):
+            conversion(source)
+    with pytest.raises(NotImplementedError):
+        del source[0]
+    with pytest.raises(TypeError):
+        pow(source, 2, 3)
+    assert repr(source) == "nvarray([1, 2, 3], dtype=int)"
+
+
+def test_shape_size_and_scalar_classification():
+    source = nv.array([[1, 2, 3], [4, 5, 6]])
+    assert nv.shape(source) == (2, 3)
+    assert nv.ndim(source) == 2
+    assert nv.size(source) == 6
+    assert nv.size(source, axis=-1) == 3
+    assert nv.shape(7) == () and nv.ndim(7) == 0
+    assert nv.isscalar(7) and not nv.isscalar(source)
+    with pytest.raises((ValueError, IndexError)):
+        nv.size(source, axis=2)
+
+
+def test_where_indices_selection_and_invalid_arguments():
+    source = nv.array([[0, 2], [3, 0]])
+    actual = nv.where(source)
+    expected = np.where(np.array(source))
+    for left, right in zip(actual, expected):
+        np.testing.assert_array_equal(left, right)
+    np.testing.assert_array_equal(nv.flatnonzero(source), [1, 2])
+    np.testing.assert_array_equal(nv.argwhere(source), [[0, 1], [1, 0]])
+    np.testing.assert_array_equal(nv.where(source > 0, source, -1), [[-1, 2], [3, -1]])
+    with pytest.raises((TypeError, ValueError)):
+        nv.where([True], [1])
+    with pytest.raises(ValueError):
+        nv.where([True, False], [1, 2, 3], 0)
+
+
+@pytest.mark.parametrize("order", ["C", "F"])
+@pytest.mark.parametrize("mode", ["wrap", "clip"])
+def test_flat_coordinate_modes(order, mode):
+    coordinates = ([0, -1, 4], [1, 8, -3])
+    actual = nv.ravel_multi_index(coordinates, (2, 3), mode=mode, order=order)
+    expected = np.ravel_multi_index(coordinates, (2, 3), mode=mode, order=order)
+    np.testing.assert_array_equal(actual, expected)
+    with pytest.raises(ValueError):
+        nv.unravel_index([6], (2, 3), order=order)
+
+
+def test_periodic_interpolation_and_invalid_samples():
+    options = {"period": 360}
+    np.testing.assert_allclose(
+        nv.interp([-90, 45, 405], [0, 90, 180, 270], [0, 1, 0, -1], **options),
+        np.interp([-90, 45, 405], [0, 90, 180, 270], [0, 1, 0, -1], **options),
+    )
+    with pytest.raises(ValueError):
+        nv.interp([1], [], [])
+    with pytest.raises(ValueError):
+        nv.interp([1], [0, 1], [0])
+
+
+@pytest.mark.parametrize("dtype", [int, float, bool])
+def test_array_constructor_and_methods_arguments(dtype):
+    source = nv.nvarray(2, 3, dtype=dtype)
+    assert source.shape == (2, 3) and source.dtype is dtype
+    np.testing.assert_array_equal(source, np.zeros((2, 3), dtype=dtype))
+    source[:] = [[1, 0, 1], [0, 1, 0]]
+    copied = source.copy()
+    copied[0, 0] = dtype(0)
+    assert source[0, 0] == dtype(1)
+    for target_dtype in (int, float, bool):
+        converted = source.astype(target_dtype)
+        assert converted.dtype is target_dtype
+        np.testing.assert_array_equal(converted, np.asarray(source).astype(target_dtype))
+    np.testing.assert_array_equal(source.reshape(3, 2), np.asarray(source).reshape(3, 2))
+    np.testing.assert_array_equal(source.transpose(1, 0), np.asarray(source).transpose(1, 0))
+    np.testing.assert_array_equal(source.ravel(), np.asarray(source).ravel())
+    assert source.tolist() == np.asarray(source).tolist()
+    assert source.tolistoftuples() == [tuple(row) for row in source.tolist()]
+    assert source.tobytes() == np.asarray(source).tobytes()
+    with pytest.raises(ValueError):
+        source.reshape(7)
+    with pytest.raises((TypeError, ValueError)):
+        source.astype(complex)
+
+
+def test_native_constructor_invalid_dimensions():
+    with pytest.raises(ValueError):
+        nv.nvarray(-1)
+    with pytest.raises(ValueError):
+        nv.nvarray(1, 1, 1, 1, 1)
+
+
+def test_public_coverage_checklist_matches_api_and_has_review_decisions():
+    import csv
+    from pathlib import Path
+    import subprocess
+    import sys
+
+    root = Path(__file__).resolve().parents[1]
+    subprocess.run([sys.executable, str(root / "AI Files/tools/public_api_checklist.py"), "--check"],
+                   cwd=root, check=True, capture_output=True, text=True)
+    with (root / "AI Files" / "PUBLIC_API_COVERAGE.csv").open(newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    for row in rows:
+        assert row["status"] in ("reviewed", "deferred"), row["api"]
+        if row["status"] == "deferred":
+            assert row["deferred_reason"], row["api"]
+        else:
+            for field in ("functional_tests", "default_tests", "nondefault_tests",
+                          "edge_tests", "invalid_tests", "interaction_tests",
+                          "benchmark", "docstring_review"):
+                assert row[field], (row["api"], row["argument"], field)
+
+
+def test_native_module_docstring_opening_lines():
+    modules = [nv, *(getattr(nv, name) for name in (
+        'arithmetic', 'arrays', 'creation', 'indexing', 'linear_algebra',
+        'logic', 'random_sampling', 'reductions', 'shape_manipulation'))]
+    for module in modules:
+        doc = inspect.getdoc(module)
+        assert doc and doc.splitlines()[0].endswith('.'), module.__name__
+        assert len(doc.splitlines()[0]) <= 50, module.__name__

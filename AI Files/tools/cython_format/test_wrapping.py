@@ -10,11 +10,11 @@ import pytest
 
 pytest.importorskip("black", reason="optional Black wrapping tests require Black")
 
-from tools.cython_format.formatter import FormatError, _cython_tokens, _tokens
-from tools.cython_format.wrapping import wrap_bytes, wrap_source
+from .formatter import FormatError, _cython_tokens, _tokens
+from .wrapping import wrap_bytes, wrap_source
 
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[3]
 CALL = "result=calculate(first_argument, second_argument, third_argument, fourth_argument)\n"
 
 
@@ -81,7 +81,7 @@ def test_invalid_source_never_outputs_partial_result():
 
 
 def test_full_file_guard_rejects_corrupt_backend(monkeypatch):
-    from tools.cython_format import wrapping
+    from . import wrapping
     monkeypatch.setattr(wrapping, "_black_statement", lambda *args: "result = injected_name\n")
     with pytest.raises(FormatError, match="full-file Cython tokens"):
         wrap_source(CALL, line_length=50)
@@ -112,7 +112,7 @@ def test_cli_wrap_preview_check_and_write(tmp_path):
     path.write_text(CALL)
     def cli(*args):
         return subprocess.run(
-            [sys.executable, "-m", "tools.cython_format", "--wrap", "--line-length", "50", *args, str(path)],
+            [sys.executable, "-m", "AI Files.tools.cython_format", "--wrap", "--line-length", "50", *args, str(path)],
             cwd=ROOT, capture_output=True, text=True,
         )
     preview = cli()

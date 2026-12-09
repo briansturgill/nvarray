@@ -1,16 +1,19 @@
 cdef bint _advanced_sequence(object value):
     # Sequence protocol only: generators and buffers with foreign scalars are
     # not automatically converted to native index arrays.
-    return (isinstance(value, (list, tuple, nvarray, range)) or
+    return (isinstance(value, (list, tuple, nvarray, range, memoryview)) or
             (not isinstance(value, (str, bytes, slice))
              and not hasattr(value, "dtype") and not hasattr(value, "__index__")
              and hasattr(value, "__len__") and hasattr(value, "__getitem__")))
 
 
-def _has_advanced_index(key):
+cdef bint _has_advanced_index(object key):
     if not isinstance(key, tuple):
-        key = (key,)
-    return builtins.any(_advanced_sequence(part) for part in key)
+        return _advanced_sequence(key)
+    for part in key:
+        if _advanced_sequence(part):
+            return True
+    return False
 
 
 cdef nvarray _index_array(object value):
@@ -161,15 +164,76 @@ cdef tuple _advanced_offsets(nvarray source, object key):
     return tuple(dims), offsets
 
 
+cdef object _gather_memoryview_rows(nvarray source, object key):
+    cdef Py_buffer *buffer = PyMemoryView_GET_BUFFER(key)
+    cdef Py_ssize_t rows, columns, i, j, index, step, offset, width
+    cdef int64_t raw
+    cdef const char *format_code
+    cdef char *indices
+    cdef char *src
+    cdef char *dst
+    cdef nvarray result
+    if source._ndim != 2 or buffer.ndim != 1 or buffer.suboffsets != NULL:
+        return None
+    rows = buffer.shape[0]
+    if rows:
+        if buffer.itemsize != 8 or buffer.format == NULL:
+            return None
+        format_code = buffer.format
+        if format_code[0] in (b'@', b'='):
+            format_code += 1
+        if format_code[1] != 0 or format_code[0] not in (b'q', b'l', b'n'):
+            return None
+    step = buffer.strides[0] if buffer.strides != NULL else buffer.itemsize
+    indices = <char *>buffer.buf
+    for i in range(rows):
+        memcpy(&raw, indices + i * step, sizeof(raw))
+        if raw < -source._dims[0] or raw >= source._dims[0]:
+            raise IndexError("array index out of range")
+    columns = source._dims[1]
+    result = _new_array((rows, columns), source._storage.kind, False)
+    if not rows or not columns:
+        return result
+    src = <char *>source._storage.data
+    dst = <char *>result._storage.data
+    width = _itemsize(source._storage.kind)
+    for i in range(rows):
+        memcpy(&raw, indices + i * step, sizeof(raw))
+        index = raw + source._dims[0] if raw < 0 else raw
+        offset = source._offset + index * source._steps[0]
+        if source._storage.kind == BOOL:
+            for j in range(columns):
+                dst[i * columns + j] = src[offset + j * source._steps[1]] != 0
+        elif columns == 3:
+            memcpy(dst + i * 24, src + offset * 8, 8)
+            memcpy(dst + i * 24 + 8, src + (offset + source._steps[1]) * 8, 8)
+            memcpy(dst + i * 24 + 16, src + (offset + 2 * source._steps[1]) * 8, 8)
+        else:
+            _copy_strided_bytes(src + offset * width, dst + i * columns * width,
+                                columns, source._steps[1], width)
+    return result
+
+
 cdef object _gather_rows(nvarray source, object key):
     cdef nvarray indices, result
     cdef Py_ssize_t rows, columns, i, j, index, offset, width
     cdef int64_t raw
     cdef char *src
     cdef char *dst
-    if source._ndim != 2 or not isinstance(key, (list, nvarray)) or not source._dims[1]:
+    cdef slice trailing
+    if source._ndim != 2 or not source._dims[1]:
         return None
-    indices = _index_array(key)
+    if type(key) is tuple and len(key) == 2 and type(key[1]) is slice:
+        trailing = key[1]
+        if (trailing.start is not None or trailing.stop is not None
+                or (trailing.step is not None and not (type(trailing.step) is int and trailing.step == 1))
+                or not isinstance(key[0], (tuple, list, nvarray, range))):
+            return None
+        indices = _index_array(key[0])
+    else:
+        if not isinstance(key, (list, nvarray)):
+            return None
+        indices = _index_array(key)
     if indices._ndim != 1 or indices._storage.kind != INT:
         return None
     rows = indices._dims[0]
@@ -331,7 +395,7 @@ cdef object _gather_bool_mask(nvarray source, object key):
     if not _is_contiguous(mask):
         mask = mask.copy()
     mask_data = <unsigned char *>mask._storage.data + mask._offset
-    n = _shape_size(source._shape)
+    n = _array_size(source)
     for i in range(n):
         count += mask_data[i] != 0
     source_contiguous = _is_contiguous(source)
@@ -373,7 +437,7 @@ cdef object _gather_bool_mask(nvarray source, object key):
 
 cdef object _scatter_bool_mask(nvarray target, object key, object value):
     cdef nvarray mask, other
-    cdef Py_ssize_t i, j, n, offset, row_offset, count = 0, position = 0
+    cdef Py_ssize_t i, j, n, offset, row_offset, step, count = 0, position = 0
     cdef bint target_contiguous, scalar = False
     cdef int kind
     cdef double float_fill = 0.0
@@ -408,7 +472,7 @@ cdef object _scatter_bool_mask(nvarray target, object key, object value):
             or mask._storage.has_buffer or not _is_contiguous(mask)):
         mask = mask.copy()
     mask_data = <unsigned char *>mask._storage.data + mask._offset
-    n = _shape_size(target._shape)
+    n = _array_size(target)
     if not scalar:
         for i in range(n):
             count += mask_data[i] != 0
@@ -419,7 +483,8 @@ cdef object _scatter_bool_mask(nvarray target, object key, object value):
         else:
             wide_values = <int64_t *>other._storage.data + other._offset
     target_contiguous = _is_contiguous(target)
-    if scalar and not target_contiguous and target._ndim == 2:
+    step = 1 if target_contiguous else (-1 if _is_reversed_contiguous_unary(target) else 0)
+    if scalar and step == 0 and target._ndim == 2:
         for i in range(target._dims[0]):
             row_offset = target._offset + i * target._steps[0]
             for j in range(target._dims[1]):
@@ -435,19 +500,19 @@ cdef object _scatter_bool_mask(nvarray target, object key, object value):
     if kind == BOOL:
         for i in range(n):
             if mask_data[i]:
-                offset = target._offset + i if target_contiguous else target._linear_offset(i)
+                offset = target._offset + i * step if step else target._linear_offset(i)
                 (<unsigned char *>target._storage.data)[offset] = (
                     <unsigned char>int_fill if scalar else narrow_values[position])
                 position += 1
     elif kind == FLOAT and scalar:
         for i in range(n):
             if mask_data[i]:
-                offset = target._offset + i if target_contiguous else target._linear_offset(i)
+                offset = target._offset + i * step if step else target._linear_offset(i)
                 (<double *>target._storage.data)[offset] = float_fill
     else:
         for i in range(n):
             if mask_data[i]:
-                offset = target._offset + i if target_contiguous else target._linear_offset(i)
+                offset = target._offset + i * step if step else target._linear_offset(i)
                 (<int64_t *>target._storage.data)[offset] = (
                     int_fill if scalar else wide_values[position])
                 position += 1
@@ -580,9 +645,14 @@ cdef bint _broadcasts_to(nvarray source, nvarray target) noexcept:
 
 
 cdef tuple _broadcast_shape(tuple a, tuple b):
-    cdef Py_ssize_t ndim = builtins.max(len(a), len(b))
-    cdef Py_ssize_t i, ai, bi
-    cdef list shape = [1] * ndim
+    cdef Py_ssize_t ndim, i, ai, bi
+    cdef list shape
+    if not a:
+        return b
+    if not b:
+        return a
+    ndim = builtins.max(len(a), len(b))
+    shape = [1] * ndim
     for i in range(1, ndim + 1):
         ai = a[len(a) - i] if i <= len(a) else 1
         bi = b[len(b) - i] if i <= len(b) else 1

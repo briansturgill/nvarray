@@ -1,4 +1,4 @@
-include DEVELOPMENT_ISSUES.md
+include LICENSE
 include NUMPY_DIFFERENCES.md
-include benchmark.py
-recursive-include tests *.py
+recursive-include docs *.html
+include tests/test_array.py

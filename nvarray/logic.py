@@ -1,4 +1,4 @@
-"""Elementwise comparisons, predicates, logical and bitwise operations.
+"""Comparisons, predicates, and bit operations.
 
 Elementwise `out` is a writable nvarray or a one-item tuple. Its shape may
 expand the operand broadcast shape. `casting` defaults to `same_kind`;

@@ -1,22 +1,27 @@
 cdef void _strided_unary(_comparison_type *source, _comparison_type *target,
                          Py_ssize_t size, Py_ssize_t step, int op) noexcept:
-    cdef Py_ssize_t i
+    cdef Py_ssize_t i, start = 0
+    if _comparison_type is int64_t:
+        if step == 1 and size >= 16:
+            start = nvarray_integer_unary(source, target, size, op)
     if _comparison_type is double:
+        if step == 1 and size >= 16:
+            start = nvarray_float_sign_unary(source, target, size, op)
         if op == 0:
-            for i in range(size): target[i] = -source[i * step]
+            for i in range(start, size): target[i] = -source[i * step]
         elif op == 1:
-            for i in range(size): target[i] = c_fabs(source[i * step])
+            for i in range(start, size): target[i] = c_fabs(source[i * step])
         else:
-            for i in range(size): target[i] = source[i * step]
+            for i in range(start, size): target[i] = source[i * step]
     elif _comparison_type is int64_t:
         if op == 0:
-            for i in range(size): target[i] = -source[i * step]
+            for i in range(start, size): target[i] = -source[i * step]
         elif op == 1:
-            for i in range(size): target[i] = <int64_t>(-<uint64_t>source[i * step]) if source[i * step] < 0 else source[i * step]
+            for i in range(start, size): target[i] = <int64_t>(-<uint64_t>source[i * step]) if source[i * step] < 0 else source[i * step]
         elif op == 2:
-            for i in range(size): target[i] = ~source[i * step]
+            for i in range(start, size): target[i] = ~source[i * step]
         else:
-            for i in range(size): target[i] = source[i * step]
+            for i in range(start, size): target[i] = source[i * step]
     else:
         if op == 2:
             for i in range(size): target[i] = not source[i * step]
@@ -52,7 +57,7 @@ cdef object _unary(object value, int op, object out=None):
                         else "Boolean positive is not supported")
     if not options and op == 3:
         return _scalar_result(_copy_array(a), _is_scalar_input(value))
-    size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
+    size = a._dims[0] if a._ndim == 1 else _array_size(a)
     if options:
         output = _validated_output(out, a._shape, a._storage.kind, _is_scalar_input(value))
     if output is not None and _strided_output_safe(a, output, size):
@@ -60,23 +65,17 @@ cdef object _unary(object value, int op, object out=None):
     else:
         result = _new_array(a._shape, a._storage.kind, False)
     cdef bint contiguous_result = result is not output or _is_contiguous(result)
-    if op in (0, 2) and _is_contiguous(a) and contiguous_result:
+    if _is_contiguous(a) and contiguous_result:
         if size:
             if a._storage.kind == FLOAT:
-                source = <double *>a._storage.data + a._offset
-                target = <double *>result._storage.data + result._offset
-                for i in range(size): target[i] = -source[i]
+                _strided_unary(<double *>a._storage.data + a._offset,
+                               <double *>result._storage.data + result._offset, size, 1, op)
             elif a._storage.kind == INT:
-                int_source = <int64_t *>a._storage.data + a._offset
-                int_target = <int64_t *>result._storage.data + result._offset
-                if op == 0:
-                    for i in range(size): int_target[i] = -int_source[i]
-                else:
-                    for i in range(size): int_target[i] = ~int_source[i]
+                _strided_unary(<int64_t *>a._storage.data + a._offset,
+                               <int64_t *>result._storage.data + result._offset, size, 1, op)
             else:
-                bool_source = <unsigned char *>a._storage.data + a._offset
-                bool_target = <unsigned char *>result._storage.data + result._offset
-                for i in range(size): bool_target[i] = not bool_source[i]
+                _strided_unary(<unsigned char *>a._storage.data + a._offset,
+                               <unsigned char *>result._storage.data + result._offset, size, 1, op)
         if options:
             return _copy_output(result, output)
         return _scalar_result(result, _is_scalar_input(value))
