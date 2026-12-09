@@ -255,6 +255,9 @@ cdef void _array_compare(_comparison_type *left, _comparison_type *right,
     cdef Py_ssize_t i, start = 0
     if _comparison_type is double:
         start = nvarray_double_compare(left, right, out, size, op)
+    elif _comparison_type is not int64_t:
+        if op == 8 and size >= 16:
+            start = nvarray_bool_binary(left, right, out, size, op)
     if op == 8:
         for i in range(start, size): out[i] = _numeric_value(left[i]) < _numeric_value(right[i])
     elif op == 9:
@@ -971,7 +974,7 @@ cdef void _broadcast_integer_arithmetic_row(_bitwise_type *left, _bitwise_type *
                                              _bitwise_type *out, Py_ssize_t size,
                                              Py_ssize_t astep, Py_ssize_t bstep,
                                              int op, Py_ssize_t out_step=1) noexcept:
-    cdef Py_ssize_t i
+    cdef Py_ssize_t i, start = 0
     if _bitwise_type is int64_t:
         if op == 0:
             for i in range(size): out[i * out_step] = _numeric_value(left[i * astep]) + _numeric_value(right[i * bstep])
@@ -979,10 +982,13 @@ cdef void _broadcast_integer_arithmetic_row(_bitwise_type *left, _bitwise_type *
             for i in range(size): out[i * out_step] = _numeric_value(left[i * astep]) - _numeric_value(right[i * bstep])
         else:
             for i in range(size): out[i * out_step] = _numeric_value(left[i * astep]) * _numeric_value(right[i * bstep])
-    elif op == 0:
-        for i in range(size): out[i * out_step] = _numeric_value(left[i * astep]) | _numeric_value(right[i * bstep])
     else:
-        for i in range(size): out[i * out_step] = _numeric_value(left[i * astep]) & _numeric_value(right[i * bstep])
+        if size >= 16 and astep == 1 and bstep == 1 and out_step == 1:
+            start = nvarray_bool_binary(left, right, out, size, op)
+        if op == 0:
+            for i in range(start, size): out[i * out_step] = _numeric_value(left[i * astep]) | _numeric_value(right[i * bstep])
+        else:
+            for i in range(start, size): out[i * out_step] = _numeric_value(left[i * astep]) & _numeric_value(right[i * bstep])
 
 
 cdef void _mixed_float_arithmetic(double *floats, _bitwise_type *integers, double *out,
@@ -1192,7 +1198,9 @@ cdef void _broadcast_mixed_float_arrays(nvarray a, nvarray b, nvarray result,
     cdef unsigned char *comparison
     _broadcast_rows_init(&it, a, b, result, size)
     columns = (output_supplied and it.ndim == 2 and it.rows >= 32
-               and nvarray_can_defer_divide() and _broadcast_columns(&it))
+               and nvarray_can_reorder_float_columns(
+                   op <= 3 or 8 <= op <= 13, result._steps[0], result._steps[1], result._dims[1])
+               and _broadcast_columns(&it))
     if columns:
         out_step = result._steps[0]
     for row in range(it.rows):

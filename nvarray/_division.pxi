@@ -172,7 +172,9 @@ cdef void _divide_broadcast_output(nvarray a, nvarray b, nvarray output, Py_ssiz
     cdef Py_ssize_t row, out_step = output._steps[output._ndim - 1]
     cdef double *target
     _broadcast_rows_init(&rows, a, b, output, size)
-    columns = (rows.ndim == 2 and rows.rows >= 32 and nvarray_can_defer_divide()
+    columns = (rows.ndim == 2 and rows.rows >= 32
+               and nvarray_can_reorder_float_columns(
+                   True, output._steps[0], output._steps[1], output._dims[1])
                and _broadcast_columns(&rows))
     if columns:
         out_step = output._steps[0]

@@ -1659,7 +1659,13 @@ def test_python_scalar_operators_match_scalar_array(operation, reverse, dtype):
                 assert result.dtype is reference.dtype
                 result, reference = result.tolist(), reference.tolist()
             np.testing.assert_array_equal(result, reference)
-            np.testing.assert_array_equal(np.signbit(result), np.signbit(reference))
+            if operation is operator.truediv:
+                # Software-generated NaNs and hardware invalid results can
+                # carry different sign bits. Check every non-NaN sign.
+                valid = ~np.isnan(reference)
+                np.testing.assert_array_equal(np.signbit(result)[valid], np.signbit(reference)[valid])
+            else:
+                np.testing.assert_array_equal(np.signbit(result), np.signbit(reference))
 
 
 @pytest.mark.parametrize("operation", [

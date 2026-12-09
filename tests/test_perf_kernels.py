@@ -37,11 +37,41 @@ def test_special_binary_nan_zero_and_hazardous_overlap(name, reverse):
     destination = source[1:]
     if reverse:
         left, destination = left[::-1], destination[::-1]
-    reference = getattr(np, name)(np.asarray(left).copy(), other)
+    left_values = np.asarray(left).copy()
+    reference = getattr(np, name)(left_values, other)
+    if name in ('fmax', 'fmin'):
+        # nvarray resolves opposite-signed zero ties consistently across platforms.
+        both_zero = (left_values == 0) & (other == 0)
+        sign_op = np.logical_and if name == 'fmax' else np.logical_or
+        signs = sign_op(np.signbit(left_values[both_zero]), np.signbit(other[both_zero]))
+        reference[both_zero] = np.copysign(0., np.where(signs, -1., 1.))
     assert getattr(nv, name)(left, nv.array(other.tolist()), out=destination) is destination
     np.testing.assert_allclose(destination, reference, equal_nan=True)
     np.testing.assert_array_equal(np.signbit(np.asarray(destination))[reference == 0],
                                   np.signbit(reference)[reference == 0])
+
+
+@pytest.mark.parametrize('name', ['add', 'multiply', 'less'])
+def test_boolean_row_operations_normalize_external_bytes(name):
+    # Include vector blocks, a scalar tail, and noncanonical true bytes.
+    raw = np.resize(np.array([0, 1, 2, 128, 255], dtype=np.uint8), (5, 35))
+    raw[1::2, ::2] = 0
+    source = nv.asarray(raw.view(np.bool_), copy=False)
+    expected = getattr(np, name)(raw != 0, raw[::-1] != 0)
+    result = getattr(nv, name)(source, source[::-1])
+    np.testing.assert_array_equal(np.asarray(result).view(np.uint8), expected.astype(np.uint8))
+
+
+@pytest.mark.parametrize('name', ['subtract', 'divide'])
+def test_mixed_broadcast_into_strided_output_with_input_overlap(name):
+    values = (np.arange(40 * 6).reshape(40, 6) % 13 - 6).astype(float)
+    expected = values.copy()
+    actual = nv.array(values)
+    divisors = [2, -2, 4]
+    getattr(np, name)(values[::-1, 4::-2], divisors, out=expected[:, ::2])
+    out = actual[:, ::2]
+    assert getattr(nv, name)(actual[::-1, 4::-2], nv.array(divisors), out=out) is out
+    np.testing.assert_array_equal(np.asarray(actual), expected)
 
 
 @pytest.mark.parametrize('shape', [(12,), (3, 4), (2, 2, 3), (2, 1, 2, 3)])
@@ -253,6 +283,20 @@ def test_vectorized_scalar_extrema_zero_policy(name, scalar, reverse):
         signs = np.signbit(values)
         expected_signs = signs & np.signbit(scalar) if name == 'fmax' else signs | np.signbit(scalar)
         np.testing.assert_array_equal(np.signbit(np.asarray(output).ravel())[zeros], expected_signs[zeros])
+
+
+@pytest.mark.parametrize('name', ['fmax', 'fmin'])
+@pytest.mark.parametrize('position', [7, 31, 63])
+def test_vectorized_scalar_extrema_nan_fallback_output(name, position):
+    data = np.resize(np.array([-0., 0., -1., 1.]), 65)
+    data.view(np.uint64)[position] = 0x7ff0000000001234
+    source = nv.array(data)
+    reversed_output = nv.empty(65)
+    output = nv.empty(65)
+    operation = getattr(nv, name)
+    operation(source, -0., out=output)
+    operation(source[::-1], -0., out=reversed_output)
+    assert output.tobytes() == reversed_output[::-1].tobytes()
 
 
 @pytest.mark.parametrize('name', ['fmax', 'fmin'])
