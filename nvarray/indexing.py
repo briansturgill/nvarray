@@ -1,4 +1,4 @@
-"""Index selection, searching, sorting, and set operations.
+"""Indexing, searching, sorting, and unique values.
 
 Advanced indices accept native sequences, including range and nested tuples.
 A top-level tuple still selects separate axes. NumPy index arrays require an

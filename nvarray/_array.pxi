@@ -67,7 +67,7 @@ cdef class nvarray:
         if self._storage is None:
             raise BufferError("array has no storage")
         width = _itemsize(self._storage.kind)
-        size = _shape_size(self._shape)
+        size = _array_size(self)
         if size > PY_SSIZE_T_MAX // width:
             raise BufferError("array is too large to export")
         readonly = self._storage.readonly
@@ -167,7 +167,7 @@ cdef class nvarray:
         self._set_layout()
         self._offset = 0
         self._storage = _Storage()
-        self._storage.allocate(_shape_size(self._shape), _dtype_code(dtype))
+        self._storage.allocate(_array_size(self), _dtype_code(dtype))
 
     @property
     def shape(self):
@@ -182,7 +182,7 @@ cdef class nvarray:
     @property
     def size(self):
         """Total number of elements."""
-        return _shape_size(self._shape)
+        return _array_size(self)
 
     @property
     def dtype(self):
@@ -204,7 +204,10 @@ cdef class nvarray:
     def T(self):
         """A shared view with dimensions in reverse order."""
         if self._ndim == 1:
-            return _view(self._storage, self._shape, self._strides, self._offset)
+            return _view_1d_same(self)
+        if self._ndim == 2:
+            return _view(self._storage, (self._shape[1], self._shape[0]),
+                         (self._strides[1], self._strides[0]), self._offset)
         return _view(self._storage, tuple(reversed(self._shape)),
                      tuple(reversed(self._strides)), self._offset)
 
@@ -256,24 +259,59 @@ cdef class nvarray:
         self._set(offset, value)
 
     def __len__(self):
-        return self._shape[0]
+        return self._dims[0]
 
     def __iter__(self):
         if type(self) is nvarray:
-            return _QArrayIterator(self, False)
+            return _new_array_iterator(self, False)
         return PySeqIter_New(self)
 
+    @cython.binding(False)
+    @cython.embedsignature(True)
+    @cython.embedsignature.format("clinic")
     def __reversed__(self):
         """Iterate over the first axis in reverse."""
         if type(self) is not nvarray:
             return reversed(_ReverseSequence(self))
-        return _QArrayIterator(self, True)
+        return _new_array_iterator(self, True)
 
     def __contains__(self, value):
         cdef nvarray matches
         cdef Py_ssize_t i
         cdef double scalar
         cdef bint found
+        cdef Py_ssize_t size
+        cdef int64_t integer
+        cdef int integer_overflow
+        cdef int64_t *wide
+        cdef unsigned char *narrow
+        if self._storage.kind in (INT, BOOL) and type(value) in (int, bool):
+            integer = PyLong_AsLongLongAndOverflow(value, &integer_overflow)
+            if integer_overflow:
+                if self._storage.kind == INT:
+                    return False
+                # Retain Boolean comparison's existing overflow behavior.
+                integer = PyLong_AsLongLong(value)
+            if self._storage.kind == BOOL and integer not in (0, 1):
+                return False
+            size = _array_size(self)
+            if not size:
+                return False
+            if _is_contiguous(self):
+                found = False
+                if self._storage.kind == INT:
+                    wide = <int64_t *>self._storage.data + self._offset
+                    for i in range(size):
+                        found |= wide[i] == integer
+                else:
+                    narrow = <unsigned char *>self._storage.data + self._offset
+                    for i in range(size):
+                        found |= (narrow[i] != 0) == integer
+                return found
+            for i in range(size):
+                if _read_int(self._storage, self._linear_offset(i)) == integer:
+                    return True
+            return False
         if self._storage.kind == FLOAT and type(value) in (float, bool):
             scalar = PyFloat_AsDouble(value)
             if self._ndim == 1:
@@ -305,11 +343,16 @@ cdef class nvarray:
 
     def __bool__(self):
         """Test the truth value of a single element."""
-        if _shape_size(self._shape) != 1:
+        if _array_size(self) != 1:
             raise ValueError("the truth value of an array with size other than one is ambiguous")
         return bool(self._get(self._offset))
 
     def __getitem__(self, key):
+        cdef object direct_memoryview
+        if isinstance(key, memoryview):
+            direct_memoryview = _gather_memoryview_rows(self, key)
+            if direct_memoryview is not None:
+                return direct_memoryview
         cdef slice simple_slice
         if self._ndim == 1 and type(key) is slice:
             simple_slice = key
@@ -428,7 +471,7 @@ cdef class nvarray:
             raise ValueError("array is read-only")
 
     cdef void _assign(self, object value) except *:
-        cdef Py_ssize_t i, size = _shape_size(self._shape)
+        cdef Py_ssize_t i, size = _array_size(self)
         cdef Py_ssize_t width
         cdef Py_ssize_t x, y, z, s0, s1, s2, src, dst
         cdef nvarray other
@@ -489,12 +532,18 @@ cdef class nvarray:
             for i in range(size):
                 self._set(self._linear_offset(i), value)
 
+    @cython.binding(False)
+    @cython.embedsignature(True)
+    @cython.embedsignature.format("clinic")
     def tolist(self):
         """Convert elements to nested Python lists.
 
         Return nested Python lists with Python scalar leaves."""
         return _to_list(self, self._offset, 0, False)
 
+    @cython.binding(False)
+    @cython.embedsignature(True)
+    @cython.embedsignature.format("clinic")
     def tolistoftuples(self):
         """Convert rows to tuples in nested Python lists.
 
@@ -505,12 +554,18 @@ cdef class nvarray:
         """
         return _to_list(self, self._offset, 0, True)
 
+    @cython.binding(False)
+    @cython.embedsignature(True)
+    @cython.embedsignature.format("clinic")
     def copy(self):
         """Create an independent contiguous copy.
 
         Return a writable, contiguous copy in logical C order."""
         return _copy_array(self)
 
+    @cython.binding(False)
+    @cython.embedsignature(True)
+    @cython.embedsignature.format("clinic")
     def astype(self, dtype, *, copy=True):
         """Convert elements to a requested dtype.
 
@@ -522,16 +577,22 @@ cdef class nvarray:
         hardware-reported invalid conversion emits a `RuntimeWarning`.
         """
         # Every element is written before the result is returned.
-        cdef int kind = _dtype_code(dtype)
+        cdef int kind
         cdef nvarray result
         cdef Py_ssize_t i, offset, row, inner, rows, step
         cdef bint exactly_representable, contiguous
-        cdef Py_ssize_t size = self._dims[0] if self._ndim == 1 else _shape_size(self._shape)
+        cdef Py_ssize_t size
         cdef double *source
         cdef int64_t *target
         cdef unsigned char *bool_target
         cdef fexcept_t saved_invalid
         cdef int invalid
+        if copy is False and ((dtype is float and self._storage.kind == FLOAT)
+                or (dtype is int and self._storage.kind == INT)
+                or (dtype is bool and self._storage.kind == BOOL)):
+            return self
+        kind = _dtype_code(dtype)
+        size = _array_size(self)
         if type(copy) is not bool:
             raise TypeError("copy must be True or False")
         if copy is False and self._storage.kind == kind:
@@ -562,6 +623,10 @@ cdef class nvarray:
                 source = <double *>self._storage.data + self._offset
                 for i in range(size):
                     target[i] = <int64_t>source[i]
+            elif _is_reversed_contiguous_unary(self):
+                source = <double *>self._storage.data + self._offset
+                for i in range(size):
+                    target[i] = <int64_t>source[-i]
             else:
                 source = <double *>self._storage.data
                 inner = self._dims[self._ndim - 1]
@@ -633,6 +698,9 @@ cdef class nvarray:
             result._set(i, self._get(self._linear_offset(i)))
         return result
 
+    @cython.binding(False)
+    @cython.embedsignature(True)
+    @cython.embedsignature.format("clinic")
     def reshape(self, *shape, copy=None):
         """Return an array with a new shape in C order.
 
@@ -651,10 +719,12 @@ cdef class nvarray:
         cdef list dims
         cdef nvarray source = self
         cdef nvarray result
+        cdef bint force_copy = copy is True
         if copy is not True and copy is not False and copy is not None:
             raise TypeError("copy must be True, False, or None")
-        if copy is True:
-            return _copy_array(self).reshape(*shape)
+        if force_copy:
+            self = _copy_array(self)
+            source = self
         if len(shape) == 1 and isinstance(shape[0], (tuple, list)):
             shape = tuple(shape[0])
         if len(shape) == 2 and type(shape[0]) is int and type(shape[1]) is int:
@@ -665,7 +735,7 @@ cdef class nvarray:
                 second = -1
             if (first >= 0 and second >= 0
                     and (first == 0 or second <= PY_SSIZE_T_MAX // first)
-                    and first * second == (self._dims[0] if self._ndim == 1 else _shape_size(self._shape))):
+                    and first * second == (self._dims[0] if self._ndim == 1 else _array_size(self))):
                 stride = 1
                 for i in range(self._ndim - 1, -1, -1):
                     if self._steps[i] != stride:
@@ -675,10 +745,13 @@ cdef class nvarray:
                             break
                         stride *= self._dims[i]
                 else:
-                    result = nvarray.__new__(nvarray)
+                    result = self if force_copy else nvarray.__new__(nvarray)
                     result._storage = self._storage
                     result._shape = shape
-                    result._strides = (second, 1)
+                    if second == 3: result._strides = (3, 1)
+                    elif second == 2: result._strides = (2, 1)
+                    elif second == 1: result._strides = (1, 1)
+                    else: result._strides = (shape[1], 1)
                     result._offset = self._offset
                     result._ndim = 2
                     result._dims[0] = first
@@ -712,11 +785,14 @@ cdef class nvarray:
             source = self.copy()
         return _view(source._storage, tuple(dims), _contiguous_strides(tuple(dims)), source._offset)
 
+    @cython.binding(False)
+    @cython.embedsignature(True)
+    @cython.embedsignature.format("clinic")
     def ravel(self):
         """Flatten an array in C order.
 
         Flatten in C order, sharing contiguous storage or copying otherwise."""
-        cdef Py_ssize_t size = self._dims[0] if self._ndim == 1 else _shape_size(self._shape)
+        cdef Py_ssize_t size = self._dims[0] if self._ndim == 1 else _array_size(self)
         cdef Py_ssize_t axis, stride = 1
         cdef nvarray result
         for axis in range(self._ndim - 1, -1, -1):
@@ -742,12 +818,24 @@ cdef class nvarray:
         result._steps[0] = 1
         return result
 
+    @cython.binding(False)
+    @cython.embedsignature(True)
+    @cython.embedsignature.format("clinic")
     def flatten(self):
         """Return an independent one-dimensional copy.
 
         Elements follow logical C order, including strided and reversed views.
         """
-        return _copy_array(self).ravel()
+        cdef nvarray result = _copy_array(self)
+        cdef Py_ssize_t size
+        if result._ndim != 1:
+            size = _array_size(result)
+            result._shape = (size,)
+            result._strides = (1,)
+            result._ndim = 1
+            result._dims[0] = size
+            result._steps[0] = 1
+        return result
 
     def sum(self, axis=None, keepdims=False, *, dtype=None, out=None):
         """Sum elements along specified axes.
@@ -791,13 +879,17 @@ cdef class nvarray:
         """Compute products along an axis.
 
         Multiply elements over one axis or the entire array."""
+        if dtype is None and out is None:
+            return _reduce(self, axis, keepdims, 5)
         return prod(self, axis=axis, keepdims=keepdims, out=out, dtype=dtype)
 
     @cython.binding(False)
+    @cython.embedsignature(True)
+    @cython.embedsignature.format("clinic")
     def transpose(self, *axes):
         """Return a view with permuted axes.
 
-        transpose($self, /, *axes)\n--\n\nReturn a shared view with the specified axes, or reverse all axes."""
+        Return a shared view with the specified axes, or reverse all axes."""
         if not axes:
             if self._ndim == 1:
                 return _view_1d_same(self)
@@ -1038,6 +1130,9 @@ cdef class nvarray:
             raise NotImplementedError("batched matrix multiplication is not supported")
         return dot(other, self)
 
+    @cython.binding(False)
+    @cython.embedsignature(True)
+    @cython.embedsignature.format("clinic")
     def tobytes(self, order="C"):
         """Serialize elements in C or Fortran order.
 
@@ -1047,13 +1142,39 @@ cdef class nvarray:
 
         The result does not encode shape or dtype. See `frombuffer`.
         """
-        cdef Py_ssize_t size = self._dims[0] if self._ndim == 1 else _shape_size(self._shape)
+        cdef Py_ssize_t size = self._dims[0] if self._ndim == 1 else _array_size(self)
         cdef Py_ssize_t width = _itemsize(self._storage.kind)
         cdef object result
+        cdef Py_ssize_t i, j, position
+        cdef char *source
+        cdef char *target
         if order not in ("C", "F", "A"):
             raise ValueError("order must be C, F, or A")
         if order == "A":
             order = "F" if _is_contiguous(self.transpose()) else "C"
+        if order == "F" and self._ndim == 2:
+            if size > PY_SSIZE_T_MAX // width:
+                raise OverflowError("array is too large")
+            result = PyBytes_FromStringAndSize(NULL, size * width)
+            source = <char *>self._storage.data
+            target = PyBytes_AS_STRING(result)
+            if width == 8 and self._dims[1] == 3 and self._steps[0] == 3 and self._steps[1] == 1:
+                nvarray_fortran_three_columns(<uint64_t *>(source + self._offset * 8),
+                                               <uint64_t *>target, self._dims[0])
+                return result
+            position = 0
+            if width == 8:
+                for j in range(self._dims[1]):
+                    for i in range(self._dims[0]):
+                        memcpy(target + position * 8,
+                               source + (self._offset + i * self._steps[0] + j * self._steps[1]) * 8, 8)
+                        position += 1
+            else:
+                for j in range(self._dims[1]):
+                    for i in range(self._dims[0]):
+                        target[position] = source[self._offset + i * self._steps[0] + j * self._steps[1]]
+                        position += 1
+            return result
         if order == "F" and self._ndim > 1:
             return self.transpose().tobytes(order="C")
         if size == 0:
@@ -1070,14 +1191,53 @@ cdef class nvarray:
 
     def __reduce__(self):
         """Serialize an array for pickle reconstruction."""
-        return _restore_pickled_array, (self._shape, self.dtype, self.tolist())
+        if self._storage.kind == FLOAT and not NVARRAY_IEEE_BINARY64:
+            return _restore_pickled_array, (self._shape, self.dtype, self.tolist())
+        return _restore_pickled_buffer, (self._shape, self.dtype, self.tobytes(), sys.byteorder)
 
     def __repr__(self):
+        """Return a representation of array values."""
+        if type(self) is nvarray and self._ndim == 1 and self._storage.kind == INT:
+            return nvarray_repr_int_vector(<int64_t *>self._storage.data + self._offset,
+                                           self._dims[0], self._steps[0])
         return f"nvarray({self.tolist()!r}, dtype={self.dtype.__name__})"
 
 
 def _restore_pickled_array(shape, dtype, values):
     return array(values, dtype=dtype).reshape(shape)
+
+
+def _restore_pickled_buffer(shape, dtype, data, byteorder):
+    cdef tuple dimensions = _shape_tuple(shape)
+    cdef Py_ssize_t size = _shape_size(dimensions), i, j, width
+    cdef int kind = _dtype_code(dtype)
+    cdef nvarray result
+    cdef unsigned char *source
+    cdef unsigned char *target
+    if type(data) is not bytes:
+        raise TypeError("pickle data must be bytes")
+    if byteorder not in ("little", "big"):
+        raise ValueError("invalid pickle byte order")
+    width = _itemsize(kind)
+    if size > PY_SSIZE_T_MAX // width:
+        raise OverflowError("pickle array is too large")
+    if len(data) != size * width:
+        raise ValueError("pickle byte count does not match shape")
+    result = _new_array(dimensions, kind, False)
+    if not size:
+        return result
+    source = <unsigned char *>PyBytes_AS_STRING(data)
+    target = <unsigned char *>result._storage.data
+    if kind == BOOL:
+        for i in range(size):
+            target[i] = source[i] != 0
+    elif byteorder == sys.byteorder:
+        memcpy(target, source, size * width)
+    else:
+        for i in range(size):
+            for j in range(width):
+                target[i * width + j] = source[i * width + width - j - 1]
+    return result
 
 
 cdef void _copy_strided_to_contiguous(nvarray value, char *target,
@@ -1105,7 +1265,7 @@ cdef void _copy_strided_to_contiguous(nvarray value, char *target,
 
 cdef nvarray _copy_array(nvarray value):
     cdef nvarray result = _new_array(value._shape, value._storage.kind, False)
-    cdef Py_ssize_t size = value._dims[0] if value._ndim == 1 else _shape_size(value._shape)
+    cdef Py_ssize_t size = value._dims[0] if value._ndim == 1 else _array_size(value)
     cdef Py_ssize_t width = _itemsize(value._storage.kind)
     if size:
         if _is_contiguous(value):
@@ -1239,6 +1399,7 @@ cdef nvarray _row_view(nvarray source, Py_ssize_t offset):
     return result
 
 
+@cython.freelist(8)
 cdef class _QArrayIterator:
     cdef nvarray source
     cdef tuple parent_shape, parent_strides, shape, strides
@@ -1275,11 +1436,28 @@ cdef class _QArrayIterator:
         self.index += self.step
         return result
 
+    @cython.binding(False)
     def __length_hint__(self):
         cdef nvarray source = self.source
         if source is None or self.index < 0 or self.index >= source._dims[0]:
             return 0
         return self.index + 1 if self.step < 0 else source._dims[0] - self.index
+
+
+cdef _QArrayIterator _new_array_iterator(nvarray source, bint reverse):
+    cdef _QArrayIterator result = _QArrayIterator.__new__(_QArrayIterator)
+    result.source = source
+    result.parent_shape = source._shape
+    result.parent_strides = source._strides
+    if source._ndim == 1:
+        result.shape = ()
+        result.strides = ()
+    else:
+        result.shape = source._shape[1:]
+        result.strides = source._strides[1:]
+    result.step = -1 if reverse else 1
+    result.index = source._dims[0] - 1 if reverse else 0
+    return result
 
 
 cdef class _ReverseSequence:
@@ -1313,13 +1491,67 @@ cdef nvarray _new_array(tuple shape, int dtype, bint zero_fill=True):
         result._dims[1] = shape[1]
         result._steps[0] = result._dims[1]
         result._steps[1] = 1
-        result._strides = (result._dims[1], 1)
+        if result._dims[1] == 3: result._strides = (3, 1)
+        elif result._dims[1] == 2: result._strides = (2, 1)
+        elif result._dims[1] == 1: result._strides = (1, 1)
+        else: result._strides = (result._dims[1], 1)
         if result._dims[0] < 0 or result._dims[1] < 0:
             length = _shape_size(shape)
         else:
             if result._dims[1] and result._dims[0] > PY_SSIZE_T_MAX // result._dims[1]:
                 raise OverflowError("array is too large")
             length = result._dims[0] * result._dims[1]
+    elif len(shape) == 3:
+        result._ndim = 3
+        result._dims[0] = shape[0]
+        result._dims[1] = shape[1]
+        result._dims[2] = shape[2]
+        if result._dims[0] < 0 or result._dims[1] < 0 or result._dims[2] < 0:
+            raise ValueError("negative dimensions are not allowed")
+        result._steps[2] = 1
+        if result._dims[2] and result._steps[2] > PY_SSIZE_T_MAX // result._dims[2]:
+            raise OverflowError("array is too large")
+        result._steps[1] = result._dims[2] * result._steps[2]
+        if result._dims[1] and result._steps[1] > PY_SSIZE_T_MAX // result._dims[1]:
+            raise OverflowError("array is too large")
+        result._steps[0] = result._dims[1] * result._steps[1]
+        length = result._dims[0]
+        if result._dims[1] and length > PY_SSIZE_T_MAX // result._dims[1]:
+            raise OverflowError("array is too large")
+        length *= result._dims[1]
+        if result._dims[2] and length > PY_SSIZE_T_MAX // result._dims[2]:
+            raise OverflowError("array is too large")
+        length *= result._dims[2]
+        result._strides = (result._steps[0], result._steps[1], result._steps[2])
+    elif len(shape) == 4:
+        result._ndim = 4
+        result._dims[0] = shape[0]
+        result._dims[1] = shape[1]
+        result._dims[2] = shape[2]
+        result._dims[3] = shape[3]
+        if result._dims[0] < 0 or result._dims[1] < 0 or result._dims[2] < 0 or result._dims[3] < 0:
+            raise ValueError("negative dimensions are not allowed")
+        result._steps[3] = 1
+        if result._dims[3] and result._steps[3] > PY_SSIZE_T_MAX // result._dims[3]:
+            raise OverflowError("array is too large")
+        result._steps[2] = result._dims[3] * result._steps[3]
+        if result._dims[2] and result._steps[2] > PY_SSIZE_T_MAX // result._dims[2]:
+            raise OverflowError("array is too large")
+        result._steps[1] = result._dims[2] * result._steps[2]
+        if result._dims[1] and result._steps[1] > PY_SSIZE_T_MAX // result._dims[1]:
+            raise OverflowError("array is too large")
+        result._steps[0] = result._dims[1] * result._steps[1]
+        length = result._dims[0]
+        if result._dims[1] and length > PY_SSIZE_T_MAX // result._dims[1]:
+            raise OverflowError("array is too large")
+        length *= result._dims[1]
+        if result._dims[2] and length > PY_SSIZE_T_MAX // result._dims[2]:
+            raise OverflowError("array is too large")
+        length *= result._dims[2]
+        if result._dims[3] and length > PY_SSIZE_T_MAX // result._dims[3]:
+            raise OverflowError("array is too large")
+        length *= result._dims[3]
+        result._strides = (result._steps[0], result._steps[1], result._steps[2], result._steps[3])
     else:
         result._strides = _contiguous_strides(shape)
         result._set_layout()
@@ -1415,3 +1647,14 @@ cdef void _flatten(object value, list out) except *:
         out.append(value)
 
 
+
+
+cdef inline Py_ssize_t _array_size(nvarray value) noexcept:
+    # Shapes were validated at creation; cached dimensions cannot overflow.
+    if value._ndim == 1:
+        return value._dims[0]
+    if value._ndim == 2:
+        return value._dims[0] * value._dims[1]
+    if value._ndim == 3:
+        return value._dims[0] * value._dims[1] * value._dims[2]
+    return value._dims[0] * value._dims[1] * value._dims[2] * value._dims[3]

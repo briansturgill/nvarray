@@ -58,6 +58,9 @@ cdef bint _strided_storage_overlaps_output(nvarray source, nvarray output,
     cdef Py_ssize_t output_itemsize = _itemsize(output._storage.kind)
     cdef uintptr_t low_address, high_address
     cdef uintptr_t output_start, output_end
+    if (source._storage is not output._storage
+            and not source._storage.has_buffer and not output._storage.has_buffer):
+        return False
     if output_size == 0:
         return False
     for axis in range(source._ndim):
@@ -212,6 +215,13 @@ def divide(left, right, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        direct_array_output = _direct_native_array_output(left, right, out, 3)
+        if direct_array_output is not None:
+            return direct_array_output
+        direct_scalar_output = _direct_float_scalar_arithmetic(left, right, out, 3)
+        if direct_scalar_output is not None:
+            return direct_scalar_output
+    if out is not None:
         out = _normalize_out(out)
         if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), FLOAT, casting)):
             return _store_result(divide(left, right), out, casting)
@@ -246,7 +256,7 @@ def divide(left, right, out=None, *, casting="same_kind"):
                 and fast_a._ndim >= 1 and fast_out._shape == fast_a._shape
                 and not _is_contiguous(fast_out)
                 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
-            fast_size = _shape_size(fast_a._shape)
+            fast_size = _array_size(fast_a)
             if fast_size and _strided_output_safe(fast_a, fast_out, fast_size):
                 fast_out._require_writable()
                 _begin_float_errors(&saved_errors)
@@ -259,7 +269,7 @@ def divide(left, right, out=None, *, casting="same_kind"):
                 and fast_a._ndim > 1 and not _is_contiguous(fast_a)
                 and fast_out._shape == fast_a._shape and _is_contiguous(fast_out)
                 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
-            fast_size = _shape_size(fast_a._shape)
+            fast_size = _array_size(fast_a)
             if fast_size and _strided_output_safe(fast_a, fast_out, fast_size):
                 fast_out._require_writable()
                 fast_result_data = <double *>fast_out._storage.data + fast_out._offset
@@ -273,7 +283,7 @@ def divide(left, right, out=None, *, casting="same_kind"):
                 and fast_out._storage.kind == FLOAT and fast_out._shape == fast_a._shape
                 and (fast_a._ndim == 1 or _is_contiguous(fast_a))
                 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
-            fast_size = _shape_size(fast_a._shape)
+            fast_size = _array_size(fast_a)
             if fast_size:
                 fast_step = fast_a._steps[0] if fast_a._ndim == 1 else 1
                 fast_data = <double *>fast_a._storage.data + fast_a._offset
@@ -349,7 +359,7 @@ def divide(left, right, out=None, *, casting="same_kind"):
                 and fast_a._shape == fast_b._shape == fast_out._shape
                 and not _is_contiguous(fast_out)
                 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
-            fast_size = _shape_size(fast_out._shape)
+            fast_size = _array_size(fast_out)
             if (fast_size and _strided_output_safe(fast_a, fast_out, fast_size)
                     and _strided_output_safe(fast_b, fast_out, fast_size)):
                 fast_out._require_writable()
@@ -364,7 +374,7 @@ def divide(left, right, out=None, *, casting="same_kind"):
                 and fast_a._shape == fast_b._shape == fast_out._shape
                 and _is_contiguous(fast_a) and _is_contiguous(fast_b)
                 and _is_contiguous(fast_out)):
-            fast_size = _shape_size(fast_a._shape)
+            fast_size = _array_size(fast_a)
             if (fast_size
                     and not _contiguous_storage_overlaps(fast_out, fast_size, fast_a, fast_size)
                     and not _contiguous_storage_overlaps(fast_out, fast_size, fast_b, fast_size)):
@@ -384,7 +394,7 @@ def divide(left, right, out=None, *, casting="same_kind"):
                 and _broadcasts_to(fast_a, fast_out) and _broadcasts_to(fast_b, fast_out)
                 and _broadcast_shape(fast_a._shape, fast_b._shape) == fast_out._shape
                 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
-            fast_size = _shape_size(fast_out._shape)
+            fast_size = _array_size(fast_out)
             if (fast_size and _strided_output_safe(fast_a, fast_out, fast_size)
                     and _strided_output_safe(fast_b, fast_out, fast_size)):
                 fast_out._require_writable()
@@ -406,7 +416,7 @@ def divide(left, right, out=None, *, casting="same_kind"):
                 and (not _is_contiguous(fast_a) or not _is_contiguous(fast_b))
                 and _is_contiguous(fast_out)
                 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
-            fast_size = _shape_size(fast_a._shape)
+            fast_size = _array_size(fast_a)
             if (fast_size and _strided_output_safe(fast_a, fast_out, fast_size)
                     and _strided_output_safe(fast_b, fast_out, fast_size)):
                 fast_out._require_writable()
@@ -422,7 +432,7 @@ def divide(left, right, out=None, *, casting="same_kind"):
                 and fast_a._shape == fast_b._shape == fast_out._shape
                 and _is_contiguous(fast_a) and _is_contiguous(fast_b)
                 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
-            fast_size = _shape_size(fast_a._shape)
+            fast_size = _array_size(fast_a)
             if fast_size:
                 fast_out._require_writable()
                 fast_left = <double *>fast_a._storage.data + fast_a._offset

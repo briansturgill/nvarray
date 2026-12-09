@@ -8,6 +8,10 @@ accumulation order from sequential summation.
 `linalg.norm` retains its existing positional `axis` and `keepdims` arguments;
 `ord` is keyword-only. Singular-value-based norms use Jacobi rotations rather
 than LAPACK.
+
+For one- and two-dimensional float64 inputs with up to four vector components,
+`vecdot` can write matching contiguous outputs directly. Nonfinite or extreme
+values and hazardous input/output overlaps use conservative fallback paths.
 """
 
 from ._core import (

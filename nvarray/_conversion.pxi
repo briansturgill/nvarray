@@ -157,7 +157,7 @@ cdef _Storage _readonly_array_storage(nvarray value):
     if <uintptr_t>storage.memory.buffer.buf % _itemsize(value._storage.kind) != 0:
         raise ValueError("buffer data must be aligned for the requested dtype")
     storage.data = storage.memory.buffer.buf
-    storage.length = _shape_size(value._shape)
+    storage.length = _array_size(value)
     storage.kind = value._storage.kind
     storage.readonly = True
     return storage
@@ -213,6 +213,9 @@ def frombuffer(buffer, dtype=float, count=-1, offset=0):
     return _view(storage, (items,), (1,), 0)
 
 
+@cython.binding(False)
+@cython.embedsignature(True)
+@cython.embedsignature.format("clinic")
 def array(value, dtype=None, *, copy=True):
     """Create an array from array-like values.
 
@@ -232,9 +235,13 @@ def array(value, dtype=None, *, copy=True):
     cdef object item, original_shape = None, original_dtype = None
     cdef double *floats
     cdef int64_t *integers
+    if dtype is None and copy is False and type(value) is nvarray:
+        return value
     if copy is not True and copy is not False and copy is not None:
         raise TypeError("copy must be True, False, or None")
     if copy is not True:
+        if isinstance(value, nvarray) and (dtype is None or _dtype_code(dtype) == (<nvarray>value)._storage.kind):
+            return value
         return asarray(value, dtype=dtype, copy=copy)
     if (type(value) in (tuple, list) and (dtype is None or dtype is float)):
         for item in value:
@@ -295,6 +302,9 @@ def array(value, dtype=None, *, copy=True):
     return result
 
 
+@cython.binding(False)
+@cython.embedsignature(True)
+@cython.embedsignature.format("clinic")
 def asarray(value, dtype=None, *, copy=None):
     """Convert to an array, sharing compatible storage.
 
@@ -315,11 +325,11 @@ def asarray(value, dtype=None, *, copy=None):
     cdef nvarray a
     cdef object view, target
     cdef int kind
+    if dtype is None and type(value) is nvarray and (copy is None or copy is False):
+        return value
     if copy is not True and copy is not False and copy is not None:
         raise TypeError("copy must be True, False, or None")
     if copy is True:
-        if copy is False and not _is_scalar_input(value):
-            raise ValueError("a copy is required for this input")
         return array(value, dtype=dtype)
     if dtype is None and type(value) is nvarray:
         return value
@@ -373,6 +383,9 @@ def asarray(value, dtype=None, *, copy=None):
         return frombuffer(view.tobytes(), dtype=target).copy().reshape(view.shape)
 
 
+@cython.binding(False)
+@cython.embedsignature(True)
+@cython.embedsignature.format("clinic")
 def ascontiguousarray(value, dtype=None):
     """Return a contiguous array.
 
@@ -420,7 +433,7 @@ def size(value, axis=None):
     dimensions = shape(value)
     if axis is None:
         return _shape_size(dimensions)
-    ax = _axes_tuple(operator.index(axis), len(dimensions))[0]
+    ax = _axis_index(axis, len(dimensions))
     return dimensions[ax]
 
 

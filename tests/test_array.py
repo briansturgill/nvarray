@@ -4105,6 +4105,17 @@ def test_sqrt_reversed_simd_boundaries_and_dimensions(shape):
     assert actual.shape == shape
     np.testing.assert_array_equal(actual.tolist(), expected)
 
+    output = qa.empty(shape)
+    assert qa.sqrt(qa.array(source)[reverse], out=output) is output
+    np.testing.assert_array_equal(output.tolist(), expected)
+
+
+def test_sqrt_reversed_output_preserves_overlapping_source():
+    source = (np.arange(64, dtype=np.float64) + 0.25).reshape(4, 16)
+    storage = qa.array(source)
+    assert qa.sqrt(storage[::-1, ::-1], out=storage) is storage
+    np.testing.assert_array_equal(storage.tolist(), np.sqrt(source[::-1, ::-1]))
+
 
 def test_sqrt_reversed_inner_rows_and_other_strides():
     source = (np.arange(4 * 3 * 33, dtype=np.float64) + 0.25).reshape(4, 3, 33)
@@ -4121,8 +4132,9 @@ def test_sqrt_reversed_inner_rows_and_other_strides():
         np.testing.assert_array_equal(actual.tolist(), expected.tolist())
 
 
+@pytest.mark.parametrize("reuse_output", [False, True])
 @pytest.mark.parametrize("position", [0, 15, 16, 31, 32])
-def test_sqrt_reversed_exceptional_bits_flags_and_rounding(position):
+def test_sqrt_reversed_exceptional_bits_flags_and_rounding(position, reuse_output):
     import platform
 
     if sys.platform != "linux" or platform.machine() != "aarch64":
@@ -4146,11 +4158,13 @@ def test_sqrt_reversed_exceptional_bits_flags_and_rounding(position):
     assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
     saved_rounding = fenv.fegetround()
 
+    output = qa.empty(values.shape) if reuse_output else None
+
     def run(value):
         assert fenv.feclearexcept(31) == 0
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            result = qa.sqrt(value)
+            result = qa.sqrt(value, out=output)
             flags = fenv.fetestexcept(31)
         return result.tobytes(), flags, [(item.category, str(item.message)) for item in caught]
 
@@ -5856,6 +5870,11 @@ def test_axis_transform_helpers_match_numpy_and_share_views():
     matrix_values = matrix_data[:, ::-1]
     expanded = qa.expand_dims(matrix, axis=(0, 2))
     np.testing.assert_array_equal(expanded.tolist(), np.expand_dims(matrix_values, axis=(0, 2)))
+    leading_squeezed = qa.squeeze(qa.expand_dims(matrix, axis=0))
+    np.testing.assert_array_equal(leading_squeezed.tolist(), matrix_values)
+    leading_squeezed[0, 0] = -105
+    assert matrix[0, 0] == -105
+    matrix_values[0, 0] = -105
     squeezed = qa.squeeze(expanded, axis=(0, 2))
     np.testing.assert_array_equal(squeezed.tolist(), matrix_values)
     squeezed[1, 0] = -103

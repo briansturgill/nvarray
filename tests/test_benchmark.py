@@ -4,9 +4,8 @@ from collections import deque
 import numpy as np
 import pytest
 
-import benchmark as sdf_benchmark
 import nvarray as qa
-from full_benchmark import OPTION_CASES, OPTION_SIZES
+from benchmarks.full_benchmark import OPTION_CASES, OPTION_SIZES
 from lin_math import Vec2, Vec3
 
 
@@ -1074,30 +1073,39 @@ def test_array_add(benchmark, backend, strided):
     np.testing.assert_allclose(result.tolist(), expected)
 
 
+def _box_sdf(module, points, center, half_size):
+    q = module.abs(points - center) - half_size
+    return module.linalg.norm(module.maximum(q, 0), axis=1) + module.minimum(
+        module.amax(q, axis=1), 0
+    )
+
+
 @pytest.mark.parametrize("backend", ["numpy", "nvarray"])
 @pytest.mark.benchmark(group="box-sdf")
 def test_box_sdf(benchmark, backend):
+    center = (0.25, -0.5, 0.75)
+    half_size = (1.0, 0.8, 0.6)
     points = [
         (((i % 97) - 48) * 0.04, ((i % 89) - 44) * 0.05, ((i % 83) - 41) * 0.06)
-        for i in range(sdf_benchmark.COUNT)
+        for i in range(100_000)
     ]
     np_points, np_center, np_half = map(
-        np.array, (points, sdf_benchmark.CENTER, sdf_benchmark.HALF_SIZE)
+        np.array, (points, center, half_size)
     )
-    expected = sdf_benchmark.box_array(np, np_points, np_center, np_half)
+    expected = _box_sdf(np, np_points, np_center, np_half)
     if backend == "nvarray":
         module = qa
-        operands = map(qa.array, (points, sdf_benchmark.CENTER, sdf_benchmark.HALF_SIZE))
+        operands = map(qa.array, (points, center, half_size))
     else:
         module = np
         operands = (np_points, np_center, np_half)
-    result = benchmark(sdf_benchmark.box_array, module, *operands)
+    result = benchmark(_box_sdf, module, *operands)
     np.testing.assert_allclose(result.tolist(), expected, rtol=1e-12, atol=1e-12)
 
 
 @pytest.mark.parametrize("backend", ["numpy", "nvarray"])
 @pytest.mark.parametrize("size", [3, 1024])
-@pytest.mark.parametrize("operation", ["repr", "contains", "len", "pickle", "iter", "reversed"])
+@pytest.mark.parametrize("operation", ["repr", "contains", "len", "pickle", "unpickle", "iter", "reversed"])
 def test_public_protocol_benchmark(benchmark, backend, size, operation):
     import pickle
 
@@ -1116,6 +1124,11 @@ def test_public_protocol_benchmark(benchmark, backend, size, operation):
     elif operation == "reversed":
         result = benchmark(lambda: list(reversed(source)))
         assert result == list(range(size - 1, -1, -1))
+    elif operation == "unpickle":
+        payload = pickle.dumps(source)
+        restored = benchmark(pickle.loads, payload)
+        assert restored.shape == source.shape
+        np.testing.assert_array_equal(restored, source)
     else:
         payload = benchmark(pickle.dumps, source)
         restored = pickle.loads(payload)

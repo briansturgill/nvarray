@@ -1,11 +1,12 @@
-"""Elementwise arithmetic, real-valued math, and interpolation.
+"""Elementwise arithmetic and real-valued math.
 
 Elementwise `out` accepts a writable destination or a one-item tuple.
 Its shape may expand the operand broadcast shape. `casting` controls output
 conversion (default `same_kind`); `no` and `equiv` also prohibit implicit
 input promotion. `round` requires the exact shape and permits output conversion.
 `divmod` takes two destinations or None entries in a tuple. Destinations must
-occupy disjoint storage. New output paths may use a temporary for overlap safety.
+occupy disjoint storage. Matching contiguous fmax/fmin/copysign destinations are written directly when
+input overlaps are safe. Other output paths can still use temporaries.
 Some kernels write directly, so a floating-point warning promoted to an
 exception can leave the destination modified.
 

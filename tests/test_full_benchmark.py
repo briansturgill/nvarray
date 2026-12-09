@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 import nvarray as qa
-import should_benchmark
+from benchmarks.full_benchmark import SUPPLEMENTAL_CASES, _supplemental_case
 from lin_math import Geom, Mat3, Vec3
 
 
@@ -222,7 +222,7 @@ def test_small_benchmark_inputs_exercise_distinct_results():
 
 
 def test_benchmark_inventory_covers_public_native_callables():
-    names = set(should_benchmark.NAMES) | {case.values[0] for case in _cases()}
+    names = set(SUPPLEMENTAL_CASES) | {case.values[0] for case in _cases()}
     covered = {id(getattr(qa, name)) for name in names if hasattr(qa, name)}
     missing = []
     for name in qa.__all__:
@@ -239,8 +239,8 @@ def test_benchmark_inventory_covers_public_native_callables():
     "isclose", "allclose", "array_equal", "array_equiv",
 ])
 def test_supplemental_benchmark_fixtures_exercise_results(name, size):
-    actual = should_benchmark._case(name, size, qa)()
-    expected = should_benchmark._case(name, size, np)()
+    actual = _supplemental_case(name, size, qa)()
+    expected = _supplemental_case(name, size, np)()
     np.testing.assert_array_equal(_as_numpy(actual), expected)
     if name in ("allclose", "array_equal", "array_equiv"):
         assert not expected

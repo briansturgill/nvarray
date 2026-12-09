@@ -1,59 +1,87 @@
-# Limits
+# Differences from NumPy
 
-- At most four dimensions, including results of broadcasting, indexing,
-  stacking, and dot products. The complete original SDF program has not been
-  validated as a drop-in replacement.
-- Structured dtypes, `float32`, other NumPy dtypes, and a NumPy-free SciPy
-  port are not implemented. In particular, the upstream STL structured dtype
-  and mesh `float32` output are outside this project's scope.
-- Scalar Boolean indices and batched `@` are explicitly unsupported. Advanced
-  indexing covers integer and Boolean arrays, but is not a claim of full NumPy
-  indexing compatibility.
-- Boolean-only power and remainder return `int64`, since NumPy's `int8`
-  result dtype is not supported. NumPy's configurable `seterr` policy is not
-  implemented. Floating-point `power` uses C `pow`, except for scalar
-  exponents `0`, `1`, `2`, `-1`, and `0.5`; results for array exponents can
-  differ from NumPy depending on layout. Other floating-point domain warnings,
-  numerical corner cases, and optional parameters are not guaranteed to match.
-- Converting floating-point values to integers with `astype(int)` does not
-  check each value for NaN, infinity, or integer overflow; converting such
-  values has undefined behavior. A `RuntimeWarning` is emitted when hardware
-  reports an invalid conversion.
-- Elementwise `out=` supports writable native arrays, one-item tuples, and
-  expanded broadcast shapes. Casting defaults to `same_kind`, with `no`,
-  `equiv`, `safe`, and `unsafe` also accepted. The three native dtypes limit
-  NumPy's wider ufunc loop-selection behavior. New output paths can allocate
-  temporaries; existing direct-output kernels are retained. `divmod` accepts
-  disjoint output pairs with None entries for newly allocated results.
-- Reductions, cumulative operations, `take`, `dot`, `outer`, concatenation,
-  and stacking require exact output shapes and writable native destinations.
-  Use `keepdims=True` to obtain array results from full reductions. Scalar
-  reduction outputs cannot use out because native arrays have no 0-D shape.
-- `astype(copy=False)` avoids a copy only when the dtype matches. Array
-  conversion and reshape copy=False instead reject a required copy. Reshape
-  can require a copy for strided layouts NumPy is able to reshape as a view.
-- Serialization supports C, F, and A byte traversal; internal allocation and
-  reshaping remain C ordered. `flatten` makes an independent C-order copy.
-- Standard deviation with explicit integral dtype is rejected, matching
-  NumPy's inability to store its square root into integral accumulators.
-- Conditional selection uses standalone `where(condition, x, y)`.
-- A warning treated as an exception can leave a directly written output
-  modified; when a temporary is used for hazardous overlaps, it may not be
-  copied back when a warning raises.
-- This is not a complete implementation of the Python Array API standard.
-  It does not expose NumPy dtype objects or implement NumPy ufunc dispatch.
-- `sum` and `mean` preserve their original positional `keepdims` argument;
-  their `dtype` and `out` options are keyword-only. `linalg.norm`
-  likewise keeps positional `axis` and `keepdims`, with keyword-only `ord`.
-  `unique` retains positional `return_inverse` and `axis`, with
-  `return_index` and `return_counts` keyword-only. Scalar reduction output
-  arrays are unavailable because nvarray does not support 0-D arrays.
-- Singular-value-based matrix norms use Jacobi rotations rather than LAPACK;
-  rounding can differ from NumPy. They reject non-finite matrices and raise
-  an error if the iteration fails to converge.
+## Array shapes and indexing
 
-Reference semantics: NumPy's documentation for
-[creation](https://numpy.org/doc/stable/reference/routines.array-creation.html),
+- nvarray supports up to four dimensions. This limit also applies to results
+  from broadcasting, indexing, stacking, and dot products.
+- Advanced indexing supports integer arrays and Boolean masks. Scalar Boolean
+  indices are unsupported, and some NumPy indexing patterns are unavailable.
+- Use the standalone function `where(condition, x, y)` for conditional selection.
+
+## Data types and compatibility
+
+- The supported data types are `bool`, `int64`, and `float64`. This excludes
+  structured dtypes used by upstream STL code and `float32` mesh output.
+- nvarray implements part of the Python Array API standard. NumPy dtype objects,
+  NumPy ufunc dispatch, and a NumPy-free port of SciPy are outside its scope.
+- The complete original SDF program has yet to be validated with nvarray as a
+  drop-in replacement.
+
+## Copies, views, and serialization
+
+- `astype(copy=False)` returns the original array when the dtype matches and
+  makes a copy when conversion is needed. Array conversion and `reshape` with
+  `copy=False` raise an error if they would need a copy. Some strided arrays
+  that NumPy can reshape as views require a copy in nvarray.
+- Serialization can traverse values in C, F, or A order. Allocation and
+  reshaping use C order. `flatten` always makes an independent C-order copy.
+
+## Writing results with `out=`
+
+- Elementwise operations accept a writable nvarray or a one-item tuple
+  containing one. The output shape can be larger if the result broadcasts to
+  it. `divmod` accepts a pair of outputs whose memory must be disjoint. Use
+  `None` for either result to have nvarray allocate it.
+- The default casting rule is `same_kind`. The other accepted rules are
+  `no`, `equiv`, `safe`, and `unsafe`. The three supported dtypes limit which
+  elementwise implementations nvarray can select compared with NumPy's ufuncs.
+- Reductions, cumulative operations, `take`, `dot`, concatenation, and
+  stacking require a writable nvarray with the exact result shape. A scalar
+  reduction cannot use `out=` because nvarray has no 0-D arrays. Use
+  `keepdims=True` to keep reduced axes and write the result to an array.
+- Some operations write directly to the output, while others use a temporary
+  array. If a warning is treated as an exception, an output written directly
+  may already have changed. If a temporary was needed because the input and
+  output overlap, the exception may prevent the result from being copied back.
+
+## Numerical results and warnings
+
+- Power and remainder on Boolean inputs return `int64`. NumPy returns
+  `int8`, which nvarray does not support.
+- Floating-point `power` uses C's `pow` except for the scalar exponents
+  `0`, `1`, `2`, `-1`, and `0.5`. Results for array exponents can differ
+  from NumPy depending on the array layout.
+- On supported ARM systems, sine and cosine can use vector math for finite
+  inputs with absolute values up to 2. The last few bits may differ from the
+  scalar C math library. Exceptional inputs and unsupported floating-point
+  modes use the scalar implementation.
+- `astype(int)` skips per-value checks for NaN, infinity, and values outside
+  the integer range. The result is undefined for these inputs. nvarray emits
+  a `RuntimeWarning` if the hardware reports an invalid conversion.
+- nvarray does not implement NumPy's `seterr` settings. Other domain warnings,
+  numerical edge cases, and optional arguments can also behave differently.
+- Like NumPy, standard deviation rejects an explicitly requested integer
+  dtype because its square root cannot be stored in the integer accumulator.
+
+## Linear algebra
+
+- Batched matrix multiplication with `@` is unsupported.
+- Matrix norms that depend on singular values use Jacobi rotations in nvarray
+  and LAPACK in NumPy, so rounding may differ. nvarray rejects matrices with
+  NaN or infinity and raises an error if the calculation fails to converge.
+
+## Positional and keyword arguments
+
+- `sum` and `mean` accept `keepdims` positionally. Pass `dtype` and `out` by
+  keyword.
+- `linalg.norm` accepts `axis` and `keepdims` positionally. Pass `ord` by
+  keyword.
+- `unique` accepts `return_inverse` and `axis` positionally. Pass
+  `return_index` and `return_counts` by keyword.
+
+## NumPy references
+
+[Array creation](https://numpy.org/doc/stable/reference/routines.array-creation.html),
 [math](https://numpy.org/doc/stable/reference/routines.math.html),
 [logic](https://numpy.org/doc/stable/reference/routines.logic.html),
 [linear algebra](https://numpy.org/doc/stable/reference/routines.linalg.html),

@@ -4,10 +4,10 @@ A guarded, selective formatter—not a full Black replacement. From the
 repository root:
 
 ```sh
-bin/python -m tools.cython_format nvarray/_array.pxi          # preview diff
-bin/python -m tools.cython_format --check nvarray             # no writes
-bin/python -m tools.cython_format --write path/to/file.pyx    # explicit edit
-bin/python -m tools.cython_format --wrap --line-length 88 nvarray
+bin/python -m "AI Files.tools.cython_format" nvarray/_array.pxi          # preview diff
+bin/python -m "AI Files.tools.cython_format" --check nvarray             # no writes
+bin/python -m "AI Files.tools.cython_format" --write path/to/file.pyx    # explicit edit
+bin/python -m "AI Files.tools.cython_format" --wrap --line-length 88 nvarray
 ```
 
 Accepts multiple files/directories; recursively discovers `.pyx`, `.pxi`, and
@@ -104,10 +104,10 @@ before/after; arithmetic and debug-f-string outputs matched. Tests also cover
 controls, strings, encoding, CLI and guards.
 
 ```sh
-mkdir -p tools/cython_format/.pytest_tmp
-TMPDIR="$PWD/tools/cython_format/.pytest_tmp" bin/python -m pytest -q \
-  -p no:cacheprovider --basetemp=tools/cython_format/.pytest_tmp/run \
-  tools/cython_format/
+mkdir -p "AI Files/tools/cython_format/.pytest_tmp"
+TMPDIR="$PWD/AI Files/tools/cython_format/.pytest_tmp" bin/python -m pytest -q \
+  -p no:cacheprovider --basetemp="AI Files/tools/cython_format/.pytest_tmp/run" \
+  "AI Files/tools/cython_format/"
 ```
 
 Tests require pytest; native build tests need setuptools/C compiler. Wrapping

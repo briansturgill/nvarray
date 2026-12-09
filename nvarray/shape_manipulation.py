@@ -1,4 +1,4 @@
-"""Shape, layout, broadcasting, and assembly operations.
+"""Shapes, broadcasting, and array assembly.
 
 Reshape copy controls select forced copies, required sharing, or copies as
 needed. Internal reshaping uses C order. `concatenate` and `stack` support
