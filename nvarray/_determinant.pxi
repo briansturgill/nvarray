@@ -482,7 +482,9 @@ cdef object _norm_options(object value, object order, object axis, bint keepdims
 
 class _Linalg:
     def det(self, a):
-        """Return determinants of square matrices, including batches.
+        """Compute determinants of square matrices.
+
+        Return determinants of square matrices, including batches.
 
         A single matrix returns a float; batches up to four dimensions return
         an array. This uses partial-pivoting elimination rather than LAPACK, so
@@ -492,7 +494,9 @@ class _Linalg:
         return _determinant(a)
 
     def norm(self, value, axis=None, keepdims=False, *, ord=None):
-        """Compute vector or matrix norms over the specified axes."""
+        """Compute vector or matrix norms.
+
+        Compute vector or matrix norms over the specified axes."""
         cdef nvarray vector, result
         cdef Py_ssize_t size, rows, cols
         cdef double values[3]

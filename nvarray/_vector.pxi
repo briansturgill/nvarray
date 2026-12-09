@@ -285,12 +285,21 @@ cdef nvarray _matrix_rows(nvarray a, nvarray b, Py_ssize_t n):
     return result
 
 
-def dot(left, right):
-    """Return the dot product, multiplying scalars or contracting array axes.
+def dot(left, right, out=None):
+    """Compute a dot product over array axes.
+
+    Return the dot product, multiplying scalars or contracting array axes.
 
     The result cannot exceed four dimensions. Vector accumulation order may
     differ for long contiguous float inputs.
+
+
+    `out` reuses a writable destination. Its shape must match the result.
+    The destination must have the exact result dtype.
     """
+    if out is not None:
+        return _store_result(dot(left, right), out, "no", False)
+
     cdef nvarray a, b
     cdef Py_ssize_t ad, bd
     cdef Py_ssize_t i, j, k, n, coordinate, linear, ao, bo, size
@@ -382,7 +391,9 @@ def dot(left, right):
 
 
 def squared_distance(left, right):
-    """Return the squared Euclidean distance between equal-length vectors."""
+    """Compute squared Euclidean distance.
+
+    Return the squared Euclidean distance between equal-length vectors."""
     cdef nvarray a, b, difference
     cdef Py_ssize_t i, n
     cdef double av[3]
@@ -416,7 +427,9 @@ def squared_distance(left, right):
 
 
 def squared_length(value):
-    """Return the squared length of a one-dimensional vector.
+    """Compute the squared length of a vector.
+
+    Return the squared length of a one-dimensional vector.
 
     For Boolean vectors this counts the true elements.
     """
@@ -436,7 +449,9 @@ def squared_length(value):
 
 
 def distance(left, right):
-    """Return the Euclidean distance between equal-length vectors."""
+    """Compute Euclidean distance.
+
+    Return the Euclidean distance between equal-length vectors."""
     cdef nvarray a, b
     if _is_scalar_input(left) or _is_scalar_input(right):
         raise ValueError("distance requires one-dimensional vectors")
@@ -455,7 +470,9 @@ def distance(left, right):
 
 @cython.cdivision(True)
 def normalize(value):
-    """Return a float vector divided by its Euclidean length.
+    """Scale a vector to unit Euclidean length.
+
+    Return a float vector divided by its Euclidean length.
 
     Zero vectors produce NaNs and an invalid-value warning. The direct length
     calculation can overflow or underflow for extreme finite inputs.
@@ -481,7 +498,9 @@ def normalize(value):
 
 
 def coplanar(points):
-    """Test whether points are coplanar using an absolute tolerance of 1e-12.
+    """Test whether points lie in one plane.
+
+    Test whether points are coplanar using an absolute tolerance of 1e-12.
 
     Fewer than four points are coplanar. Otherwise, the first three determine
     the normal; collinear first points produce a zero normal.
@@ -518,8 +537,20 @@ def coplanar(points):
     return True
 
 
-def matmul(left, right):
-    """Multiply vectors or matrices, as with `@`; batches are unsupported."""
+def matmul(left, right, out=None, *, casting="same_kind"):
+    """Multiply vectors or matrices.
+
+    Multiply vectors or matrices, as with `@`; batches are unsupported.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(matmul(left, right), out, casting)
+
     if _is_scalar_input(left) or _is_scalar_input(right):
         raise ValueError("matrix multiplication requires at least one dimension")
     return _as_array(left) @ _as_array(right)

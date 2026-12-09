@@ -74,13 +74,15 @@ constants.</p>
 <span>def <span class="ident">ndim</span></span>(<span>value)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return the number of dimensions of an array-like value.</p></div>
+<div class="desc"><p>Return the number of dimensions.</p>
+<p>Return the number of dimensions of an array-like value.</p></div>
 </dd>
 <dt id="nvarray.arrays.result_type"><code class="name flex">
 <span>def <span class="ident">result_type</span></span>(<span>*values)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return the supported Python dtype resulting from the supplied values.</p></div>
+<div class="desc"><p>Return the resulting supported dtype.</p>
+<p>Return the supported Python dtype resulting from the supplied values.</p></div>
 </dd>
 <dt id="nvarray.arrays.shape"><code class="name flex">
 <span>def <span class="ident">shape</span></span>(<span>value)</span>
@@ -92,7 +94,8 @@ constants.</p>
 <span>def <span class="ident">size</span></span>(<span>value, axis=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return the number of elements, or the length of one axis.</p></div>
+<div class="desc"><p>Return the number of elements or axis length.</p>
+<p>Return the number of elements, or the length of one axis.</p></div>
 </dd>
 </dl>
 </section>
@@ -104,7 +107,8 @@ constants.</p>
 <span>(</span><span>*args, **kwargs)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>A zero-filled array created with <code>nvarray(*dimensions, dtype=float)</code>.</p>
+<div class="desc"><p>Create a zero-filled native array.</p>
+<p>A zero-filled array created with <code>nvarray(*dimensions, dtype=float)</code>.</p>
 <p>Dimensions may also be supplied as a tuple or list. The dtype is <code><a title="nvarray.arrays.float" href="#nvarray.arrays.float">float</a></code>,
 <code><a title="nvarray.arrays.int" href="#nvarray.arrays.int">int</a></code>, or <code>bool</code>. Basic indexing returns scalars or shared views, while
 advanced indexing copies. Assignment broadcasts and handles overlapping
@@ -143,22 +147,26 @@ views.</p></div>
 <h3>Methods</h3>
 <dl>
 <dt id="nvarray.arrays.nvarray.all"><code class="name flex">
-<span>def <span class="ident">all</span></span>(<span>self, axis=None, keepdims=False)</span>
+<span>def <span class="ident">all</span></span>(<span>self, axis=None, keepdims=False, *, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Test whether all elements are true over an axis or the entire array.</p></div>
+<div class="desc"><p>Test whether all elements are true.</p>
+<p>Test whether all elements are true over an axis or the entire array.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.any"><code class="name flex">
-<span>def <span class="ident">any</span></span>(<span>self, axis=None, keepdims=False)</span>
+<span>def <span class="ident">any</span></span>(<span>self, axis=None, keepdims=False, *, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Test whether any element is true over an axis or the entire array.</p></div>
+<div class="desc"><p>Test whether any element is true.</p>
+<p>Test whether any element is true over an axis or the entire array.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.astype"><code class="name flex">
-<span>def <span class="ident">astype</span></span>(<span>self, dtype)</span>
+<span>def <span class="ident">astype</span></span>(<span>self, dtype, *, copy=True)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Copy the array, converting to <code>dtype</code>.</p>
+<div class="desc"><p>Convert elements to a requested dtype.</p>
+<p><code>copy=False</code> returns self if the dtype already matches. Conversion
+to a different dtype still creates independent storage.</p>
 <p>Float-to-int conversion does not check each value for NaN, infinity,
 or integer overflow; those conversions have undefined behavior. A
 hardware-reported invalid conversion emits a <code>RuntimeWarning</code>.</p></div>
@@ -167,43 +175,59 @@ hardware-reported invalid conversion emits a <code>RuntimeWarning</code>.</p></d
 <span>def <span class="ident">copy</span></span>(<span>self)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return a writable, contiguous copy in logical C order.</p></div>
+<div class="desc"><p>Create an independent contiguous copy.</p>
+<p>Return a writable, contiguous copy in logical C order.</p></div>
 </dd>
-<dt id="nvarray.arrays.nvarray.max"><code class="name flex">
-<span>def <span class="ident">max</span></span>(<span>self, axis=None, keepdims=False)</span>
+<dt id="nvarray.arrays.nvarray.flatten"><code class="name flex">
+<span>def <span class="ident">flatten</span></span>(<span>self)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return the maximum over one axis or the entire array.</p></div>
+<div class="desc"><p>Return an independent one-dimensional copy.</p>
+<p>Elements follow logical C order, including strided and reversed views.</p></div>
+</dd>
+<dt id="nvarray.arrays.nvarray.max"><code class="name flex">
+<span>def <span class="ident">max</span></span>(<span>self, axis=None, keepdims=False, *, out=None)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Find maximum values along an axis.</p>
+<p>Return the maximum over one axis or the entire array.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.mean"><code class="name flex">
 <span>def <span class="ident">mean</span></span>(<span>self, axis=None, keepdims=False, *, dtype=None, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return means over axes with optional dtype and output.</p></div>
+<div class="desc"><p>Compute arithmetic means.</p>
+<p>Return means over axes with optional dtype and output.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.min"><code class="name flex">
-<span>def <span class="ident">min</span></span>(<span>self, axis=None, keepdims=False)</span>
+<span>def <span class="ident">min</span></span>(<span>self, axis=None, keepdims=False, *, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return the minimum over one axis or the entire array.</p></div>
+<div class="desc"><p>Find minimum values along an axis.</p>
+<p>Return the minimum over one axis or the entire array.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.prod"><code class="name flex">
-<span>def <span class="ident">prod</span></span>(<span>self, axis=None, keepdims=False)</span>
+<span>def <span class="ident">prod</span></span>(<span>self, axis=None, keepdims=False, *, dtype=None, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Multiply elements over one axis or the entire array.</p></div>
+<div class="desc"><p>Compute products along an axis.</p>
+<p>Multiply elements over one axis or the entire array.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.ravel"><code class="name flex">
 <span>def <span class="ident">ravel</span></span>(<span>self)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Flatten in C order, sharing contiguous storage or copying otherwise.</p></div>
+<div class="desc"><p>Flatten an array in C order.</p>
+<p>Flatten in C order, sharing contiguous storage or copying otherwise.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.reshape"><code class="name flex">
-<span>def <span class="ident">reshape</span></span>(<span>self, *shape)</span>
+<span>def <span class="ident">reshape</span></span>(<span>self, *shape, copy=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Reshape in C order, sharing contiguous storage or copying otherwise.</p>
+<div class="desc"><p>Return an array with a new shape in C order.</p>
+<p>Reshape in C order, sharing contiguous storage or copying otherwise.</p>
+<p><code>copy=True</code> forces independent storage. False raises if a copy is
+needed; None shares storage where the C-order reshape permits it.</p>
 <p>One dimension may be -1 to infer its size. An empty shape returns a
 Python scalar if the array contains exactly one element.</p></div>
 </dd>
@@ -211,34 +235,44 @@ Python scalar if the array contains exactly one element.</p></div>
 <span>def <span class="ident">sum</span></span>(<span>self, axis=None, keepdims=False, *, dtype=None, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Sum elements over axes with optional dtype and output.</p></div>
+<div class="desc"><p>Sum elements along specified axes.</p>
+<p>Sum elements over axes with optional dtype and output.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.tobytes"><code class="name flex">
-<span>def <span class="ident">tobytes</span></span>(<span>self)</span>
+<span>def <span class="ident">tobytes</span></span>(<span>self, order='C')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Copy elements into bytes in logical C order and native byte order.</p>
+<div class="desc"><p>Serialize elements in C or Fortran order.</p>
+<p><code>order</code> is C (last axis fastest), F (first axis fastest), or A
+(F for Fortran-contiguous inputs, otherwise C). Native byte order
+is used. Storage layout is unchanged.</p>
 <p>The result does not encode shape or dtype. See <code>frombuffer</code>.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.tolist"><code class="name flex">
 <span>def <span class="ident">tolist</span></span>(<span>self)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return nested Python lists with Python scalar leaves.</p></div>
+<div class="desc"><p>Convert elements to nested Python lists.</p>
+<p>Return nested Python lists with Python scalar leaves.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.tolistoftuples"><code class="name flex">
 <span>def <span class="ident">tolistoftuples</span></span>(<span>self)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return nested lists with tuples along the innermost dimension.</p>
+<div class="desc"><p>Convert rows to tuples in nested Python lists.</p>
+<p>Return nested lists with tuples along the innermost dimension.</p>
 <p>A one-dimensional array becomes a tuple. For example, an array of
 vertices with shape <code>(n, 3)</code> becomes a list of three-item tuples.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.transpose"><code class="name flex">
-<span>def <span class="ident">transpose</span></span>(<span>self, /, *axes)</span>
+<span>def <span class="ident">transpose</span></span>(<span>...)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return a shared view with the specified axes, or reverse all axes.</p></div>
+<div class="desc"><p>Return a view with permuted axes.</p>
+<pre><code>    transpose($self, /, *axes)
+</code></pre>
+<p>&ndash;</p>
+<p>Return a shared view with the specified axes, or reverse all axes.</p></div>
 </dd>
 </dl>
 </dd>
@@ -276,6 +310,7 @@ vertices with shape <code>(n, 3)</code> becomes a list of three-item tuples.</p>
 <li><code><a title="nvarray.arrays.nvarray.astype" href="#nvarray.arrays.nvarray.astype">astype</a></code></li>
 <li><code><a title="nvarray.arrays.nvarray.copy" href="#nvarray.arrays.nvarray.copy">copy</a></code></li>
 <li><code><a title="nvarray.arrays.nvarray.dtype" href="#nvarray.arrays.nvarray.dtype">dtype</a></code></li>
+<li><code><a title="nvarray.arrays.nvarray.flatten" href="#nvarray.arrays.nvarray.flatten">flatten</a></code></li>
 <li><code><a title="nvarray.arrays.nvarray.max" href="#nvarray.arrays.nvarray.max">max</a></code></li>
 <li><code><a title="nvarray.arrays.nvarray.mean" href="#nvarray.arrays.nvarray.mean">mean</a></code></li>
 <li><code><a title="nvarray.arrays.nvarray.min" href="#nvarray.arrays.nvarray.min">min</a></code></li>

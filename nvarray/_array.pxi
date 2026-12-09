@@ -42,7 +42,9 @@ cdef class _Storage:
 
 @cython.freelist(8)
 cdef class nvarray:
-    """A zero-filled array created with `nvarray(*dimensions, dtype=float)`.
+    """Create a zero-filled native array.
+
+    A zero-filled array created with `nvarray(*dimensions, dtype=float)`.
 
     Dimensions may also be supplied as a tuple or list. The dtype is `float`,
     `int`, or `bool`. Basic indexing returns scalars or shared views, while
@@ -136,9 +138,11 @@ cdef class nvarray:
             view.internal = NULL
 
     def __float__(self):
+        """Reject direct conversion to a Python float."""
         raise TypeError("cannot convert an nvarray to a float")
 
     def __int__(self):
+        """Reject direct conversion to a Python integer."""
         raise TypeError("cannot convert an nvarray to an integer")
 
     def __init__(self, *dimensions, dtype=float):
@@ -260,6 +264,7 @@ cdef class nvarray:
         return PySeqIter_New(self)
 
     def __reversed__(self):
+        """Iterate over the first axis in reverse."""
         if type(self) is not nvarray:
             return reversed(_ReverseSequence(self))
         return _QArrayIterator(self, True)
@@ -299,6 +304,7 @@ cdef class nvarray:
         return False
 
     def __bool__(self):
+        """Test the truth value of a single element."""
         if _shape_size(self._shape) != 1:
             raise ValueError("the truth value of an array with size other than one is ambiguous")
         return bool(self._get(self._offset))
@@ -484,11 +490,15 @@ cdef class nvarray:
                 self._set(self._linear_offset(i), value)
 
     def tolist(self):
-        """Return nested Python lists with Python scalar leaves."""
+        """Convert elements to nested Python lists.
+
+        Return nested Python lists with Python scalar leaves."""
         return _to_list(self, self._offset, 0, False)
 
     def tolistoftuples(self):
-        """Return nested lists with tuples along the innermost dimension.
+        """Convert rows to tuples in nested Python lists.
+
+        Return nested lists with tuples along the innermost dimension.
 
         A one-dimensional array becomes a tuple. For example, an array of
         vertices with shape ``(n, 3)`` becomes a list of three-item tuples.
@@ -496,11 +506,16 @@ cdef class nvarray:
         return _to_list(self, self._offset, 0, True)
 
     def copy(self):
-        """Return a writable, contiguous copy in logical C order."""
+        """Create an independent contiguous copy.
+
+        Return a writable, contiguous copy in logical C order."""
         return _copy_array(self)
 
-    def astype(self, dtype):
-        """Copy the array, converting to `dtype`.
+    def astype(self, dtype, *, copy=True):
+        """Convert elements to a requested dtype.
+
+        `copy=False` returns self if the dtype already matches. Conversion
+        to a different dtype still creates independent storage.
 
         Float-to-int conversion does not check each value for NaN, infinity,
         or integer overflow; those conversions have undefined behavior. A
@@ -517,6 +532,10 @@ cdef class nvarray:
         cdef unsigned char *bool_target
         cdef fexcept_t saved_invalid
         cdef int invalid
+        if type(copy) is not bool:
+            raise TypeError("copy must be True or False")
+        if copy is False and self._storage.kind == kind:
+            return self
         if self._storage.kind == kind:
             result = _copy_array(self)
             if kind != FLOAT or not _contains_nan(<double *>result._storage.data, size):
@@ -614,8 +633,13 @@ cdef class nvarray:
             result._set(i, self._get(self._linear_offset(i)))
         return result
 
-    def reshape(self, *shape):
-        """Reshape in C order, sharing contiguous storage or copying otherwise.
+    def reshape(self, *shape, copy=None):
+        """Return an array with a new shape in C order.
+
+        Reshape in C order, sharing contiguous storage or copying otherwise.
+
+        `copy=True` forces independent storage. False raises if a copy is
+        needed; None shares storage where the C-order reshape permits it.
 
         One dimension may be -1 to infer its size. An empty shape returns a
         Python scalar if the array contains exactly one element.
@@ -627,6 +651,10 @@ cdef class nvarray:
         cdef list dims
         cdef nvarray source = self
         cdef nvarray result
+        if copy is not True and copy is not False and copy is not None:
+            raise TypeError("copy must be True, False, or None")
+        if copy is True:
+            return _copy_array(self).reshape(*shape)
         if len(shape) == 1 and isinstance(shape[0], (tuple, list)):
             shape = tuple(shape[0])
         if len(shape) == 2 and type(shape[0]) is int and type(shape[1]) is int:
@@ -679,11 +707,15 @@ cdef class nvarray:
         if not dims:
             return self._get(self._offset)
         if self._strides != _contiguous_strides(self._shape):
+            if copy is False:
+                raise ValueError("this reshape requires a copy")
             source = self.copy()
         return _view(source._storage, tuple(dims), _contiguous_strides(tuple(dims)), source._offset)
 
     def ravel(self):
-        """Flatten in C order, sharing contiguous storage or copying otherwise."""
+        """Flatten an array in C order.
+
+        Flatten in C order, sharing contiguous storage or copying otherwise."""
         cdef Py_ssize_t size = self._dims[0] if self._ndim == 1 else _shape_size(self._shape)
         cdef Py_ssize_t axis, stride = 1
         cdef nvarray result
@@ -710,39 +742,62 @@ cdef class nvarray:
         result._steps[0] = 1
         return result
 
+    def flatten(self):
+        """Return an independent one-dimensional copy.
+
+        Elements follow logical C order, including strided and reversed views.
+        """
+        return _copy_array(self).ravel()
+
     def sum(self, axis=None, keepdims=False, *, dtype=None, out=None):
-        """Sum elements over axes with optional dtype and output."""
+        """Sum elements along specified axes.
+
+        Sum elements over axes with optional dtype and output."""
         if dtype is None and out is None and not isinstance(axis, tuple):
             return _reduce(self, axis, keepdims, 0)
         return sum(self, axis=axis, keepdims=keepdims, dtype=dtype, out=out)
 
-    def min(self, axis=None, keepdims=False):
-        """Return the minimum over one axis or the entire array."""
-        return _reduce(self, axis, keepdims, 1)
+    def min(self, axis=None, keepdims=False, *, out=None):
+        """Find minimum values along an axis.
 
-    def max(self, axis=None, keepdims=False):
-        """Return the maximum over one axis or the entire array."""
-        return _reduce(self, axis, keepdims, 2)
+        Return the minimum over one axis or the entire array."""
+        return amin(self, axis=axis, keepdims=keepdims, out=out)
 
-    def all(self, axis=None, keepdims=False):
-        """Test whether all elements are true over an axis or the entire array."""
-        return _reduce(self, axis, keepdims, 3)
+    def max(self, axis=None, keepdims=False, *, out=None):
+        """Find maximum values along an axis.
 
-    def any(self, axis=None, keepdims=False):
-        """Test whether any element is true over an axis or the entire array."""
-        return _reduce(self, axis, keepdims, 4)
+        Return the maximum over one axis or the entire array."""
+        return amax(self, axis=axis, keepdims=keepdims, out=out)
+
+    def all(self, axis=None, keepdims=False, *, out=None):
+        """Test whether all elements are true.
+
+        Test whether all elements are true over an axis or the entire array."""
+        return all(self, axis=axis, keepdims=keepdims, out=out)
+
+    def any(self, axis=None, keepdims=False, *, out=None):
+        """Test whether any element is true.
+
+        Test whether any element is true over an axis or the entire array."""
+        return any(self, axis=axis, keepdims=keepdims, out=out)
 
     def mean(self, axis=None, keepdims=False, *, dtype=None, out=None):
-        """Return means over axes with optional dtype and output."""
+        """Compute arithmetic means.
+
+        Return means over axes with optional dtype and output."""
         return mean(self, axis=axis, keepdims=keepdims, dtype=dtype, out=out)
 
-    def prod(self, axis=None, keepdims=False):
-        """Multiply elements over one axis or the entire array."""
-        return _reduce(self, axis, keepdims, 5)
+    def prod(self, axis=None, keepdims=False, *, dtype=None, out=None):
+        """Compute products along an axis.
+
+        Multiply elements over one axis or the entire array."""
+        return prod(self, axis=axis, keepdims=keepdims, out=out, dtype=dtype)
 
     @cython.binding(False)
     def transpose(self, *axes):
-        """transpose($self, /, *axes)\n--\n\nReturn a shared view with the specified axes, or reverse all axes."""
+        """Return a view with permuted axes.
+
+        transpose($self, /, *axes)\n--\n\nReturn a shared view with the specified axes, or reverse all axes."""
         if not axes:
             if self._ndim == 1:
                 return _view_1d_same(self)
@@ -752,39 +807,51 @@ cdef class nvarray:
         return transpose(self, axes)
 
     def __add__(a, b):
+        """Add elements with broadcasting."""
         return _binary(a, b, 0)
 
     def __radd__(self, other):
+        """Add elements with a left operand."""
         return _binary(other, self, 0)
 
     def __sub__(a, b):
+        """Subtract elements with broadcasting."""
         return _binary(a, b, 1)
 
     def __rsub__(self, other):
+        """Subtract from a left operand."""
         return _binary(other, self, 1)
 
     def __mul__(a, b):
+        """Multiply elements with broadcasting."""
         return _binary(a, b, 2)
 
     def __rmul__(self, other):
+        """Multiply elements with a left operand."""
         return _binary(other, self, 2)
 
     def __truediv__(a, b):
+        """Divide elements with broadcasting."""
         return _binary(a, b, 3)
 
     def __rtruediv__(self, other):
+        """Divide a left operand by these elements."""
         return _binary(other, self, 3)
 
     def __floordiv__(a, b):
+        """Floor-divide elements with broadcasting."""
         return _binary(a, b, 14)
 
     def __rfloordiv__(self, other):
+        """Floor-divide a left operand by these elements."""
         return _binary(other, self, 14)
 
     def __mod__(a, b):
+        """Compute elementwise remainders."""
         return _binary(a, b, 4)
 
     def __rmod__(self, other):
+        """Compute remainders from a left operand."""
         return _binary(other, self, 4)
 
     def __pow__(a, b, modulo):
@@ -796,54 +863,70 @@ cdef class nvarray:
         return _binary(other, self, 5)
 
     def __and__(a, b):
+        """Compute elementwise bitwise AND."""
         return _binary(a, b, 6)
 
     def __rand__(self, other):
+        """Compute bitwise AND with a left operand."""
         return _binary(other, self, 6)
 
     def __or__(a, b):
+        """Compute elementwise bitwise OR."""
         return _binary(a, b, 7)
 
     def __ror__(self, other):
+        """Compute bitwise OR with a left operand."""
         return _binary(other, self, 7)
 
     def __xor__(a, b):
+        """Compute elementwise bitwise XOR."""
         return _binary(a, b, 15)
 
     def __rxor__(self, other):
+        """Compute bitwise XOR with a left operand."""
         return _binary(other, self, 15)
 
     def __lshift__(a, b):
+        """Shift element bits left."""
         return _binary(a, b, 16)
 
     def __rlshift__(self, other):
+        """Shift a left operand by these elements."""
         return _binary(other, self, 16)
 
     def __rshift__(a, b):
+        """Shift element bits right."""
         return _binary(a, b, 17)
 
     def __rrshift__(self, other):
+        """Shift a left operand right by these elements."""
         return _binary(other, self, 17)
 
     def __divmod__(a, b):
+        """Compute floor quotients and remainders."""
         return divmod(a, b)
 
     def __rdivmod__(self, other):
+        """Compute reflected quotients and remainders."""
         return divmod(other, self)
 
     def __richcmp__(a, b, int op):
         return _binary(a, b, 8 + op)
 
     def __neg__(self):
+        """Negate every element."""
         return _unary(self, 0)
 
     def __pos__(self):
+        """Return an elementwise positive copy."""
         return _unary(self, 3)
 
     def __abs__(self):
+        """Return elementwise absolute values."""
         return _math_unary(self, 0)
 
     def __invert__(self):
+        """Invert integer bits or Boolean elements."""
         return _unary(self, 2)
 
     def __iadd__(self, value):
@@ -937,6 +1020,7 @@ cdef class nvarray:
         self._assign(other)
 
     def __matmul__(a, b):
+        """Compute a vector or matrix product."""
         if _is_scalar_input(a) or _is_scalar_input(b):
             raise ValueError("matrix multiplication requires at least one dimension")
         a = _as_array(a)
@@ -946,6 +1030,7 @@ cdef class nvarray:
         return dot(a, b)
 
     def __rmatmul__(self, other):
+        """Compute a product with a left operand."""
         if _is_scalar_input(other):
             raise ValueError("matrix multiplication requires at least one dimension")
         other = _as_array(other)
@@ -953,14 +1038,24 @@ cdef class nvarray:
             raise NotImplementedError("batched matrix multiplication is not supported")
         return dot(other, self)
 
-    def tobytes(self):
-        """Copy elements into bytes in logical C order and native byte order.
+    def tobytes(self, order="C"):
+        """Serialize elements in C or Fortran order.
+
+        `order` is C (last axis fastest), F (first axis fastest), or A
+        (F for Fortran-contiguous inputs, otherwise C). Native byte order
+        is used. Storage layout is unchanged.
 
         The result does not encode shape or dtype. See `frombuffer`.
         """
         cdef Py_ssize_t size = self._dims[0] if self._ndim == 1 else _shape_size(self._shape)
         cdef Py_ssize_t width = _itemsize(self._storage.kind)
         cdef object result
+        if order not in ("C", "F", "A"):
+            raise ValueError("order must be C, F, or A")
+        if order == "A":
+            order = "F" if _is_contiguous(self.transpose()) else "C"
+        if order == "F" and self._ndim > 1:
+            return self.transpose().tobytes(order="C")
         if size == 0:
             return b""
         if size > PY_SSIZE_T_MAX // width:
@@ -974,7 +1069,7 @@ cdef class nvarray:
         return result
 
     def __reduce__(self):
-        """Serialize logical values for reconstruction as a writable array."""
+        """Serialize an array for pickle reconstruction."""
         return _restore_pickled_array, (self._shape, self.dtype, self.tolist())
 
     def __repr__(self):

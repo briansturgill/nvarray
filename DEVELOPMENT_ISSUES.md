@@ -1650,3 +1650,55 @@ construction is excluded; finite output values are checked against NumPy. This
 is one workload on one machine, not a general performance claim.
 Fourteen original upstream 3D primitive evaluators were also compared at 125
 points against NumPy; complete mesh generation was not tested with nvarray.
+
+Output-option expansion (2026-12-08)
+
+Keep the existing exact-shape, exact-dtype output kernels as the fast path when
+adding casting and expanded output broadcasting. Route only the extra cases
+through an independent result followed by a checked destination assignment.
+The independent result also protects shifted and reversed input/output aliases.
+For sum and mean, perform the dtype mismatch fallback inside the shared option
+handler so matching destinations continue using direct accumulation. Generic
+new output paths still allocate temporaries and need separate optimization.
+
+Descending argsort must reverse the comparator rather than reverse the final
+index vector: reversing indices reverses equal-value groups and loses stability.
+A comparator reversal preserves stable ties, including repeated NaNs.
+
+When checking processor exception flags across a Python-visible operation,
+disable cyclic GC only for the measured call and restore its prior state.
+On this aarch64/CPython environment, clearing all flags and calling gc.collect()
+reliably sets FE_INEXACT (16) through elapsed-time accounting. An allocation
+inside an otherwise exact kernel can therefore make a full-suite flag check
+fail even though isolated kernel checks pass. Keep the full flag assertion;
+exclude the unrelated collection from its measurement.
+
+When array() must both copy a native array and change dtype, call astype()
+directly on the source. Copying first and then casting allocated and traversed
+two full arrays; casting already provides independent writable storage.
+
+Normalize newly supported non-tuple sequence indices once, before gather
+fast-path dispatch. Passing range or memoryview through the general advanced
+index descriptor walker measured 12x and 49x slower than NumPy on 512 rows.
+Converting the index to a native array first lets the existing row-gather
+kernel validate and copy rows in C. Compatible int64/Boolean memoryviews can
+share their index buffer through asarray; narrower formats still convert,
+and empty sequences retain NumPy's integer-index convention.
+
+After the gather-dispatch change, the 512-row range case measured 7.94 µs
+against NumPy's 18.09 µs; the memoryview case measured 3.915 µs against
+4.630 µs. The previous native times were 205.27 and 216.53 µs respectively.
+Small memoryview inputs still pay metadata overhead and remain a follow-up.
+
+Performance pass, 2026-12-09: NaN-aware unique should use the existing native
+stable index sort and typed grouping loops. The sort comparator already orders
+NaNs after numbers and compares later columns for row sorting. Scalar groups
+can explicitly merge adjacent NaNs when equal_nan=True, while row comparisons
+must keep NaN-containing rows distinct. Python tuple/dictionary bookkeeping is
+unnecessary for these cases. Flattened inputs can reshape only the inverse map;
+axis-0 inputs can reuse the matrix implementation through a logical row view.
+
+For fmax/fmin/copysign, iterate broadcast rows with native typed pointers for
+all operations, rather than computing a multidimensional broadcast offset for
+every element. Matching contiguous outputs can be the actual kernel destination;
+keep independent temporaries for hazardous overlaps and conversion fallbacks.

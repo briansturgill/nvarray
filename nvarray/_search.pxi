@@ -1,6 +1,8 @@
 @cython.cdivision(True)
 def argwhere(value):
-    """Return coordinates of nonzero elements as an integer array."""
+    """Return coordinates of nonzero elements.
+
+    Return coordinates of nonzero elements as an integer array."""
     cdef nvarray a = _as_array(value)
     cdef Py_ssize_t i, j, linear, offset, count = 0
     cdef Py_ssize_t size = _shape_size(a._shape), row = 0
@@ -85,7 +87,9 @@ cdef tuple _nonzero_matrix(_nonzero_type *data, Py_ssize_t rows, Py_ssize_t cols
 
 
 def nonzero(value):
-    """Return a tuple of integer coordinate arrays for nonzero elements."""
+    """Return indices of nonzero elements for each axis.
+
+    Return a tuple of integer coordinate arrays for nonzero elements."""
     cdef nvarray a, result
     cdef Py_ssize_t count, n, step
     cdef int64_t *target
@@ -137,7 +141,9 @@ def flatnonzero(value):
 
 
 def count_nonzero(value, axis=None, keepdims=False):
-    """Count nonzero elements over one axis or the entire array."""
+    """Count nonzero elements.
+
+    Count nonzero elements over one axis or the entire array."""
     cdef nvarray a
     cdef Py_ssize_t n, step
     if axis is None and not keepdims and type(value) is nvarray:
@@ -153,7 +159,9 @@ def count_nonzero(value, axis=None, keepdims=False):
 
 
 def unravel_index(indices, shape, order="C"):
-    """Convert flat indices into coordinates in C or Fortran order."""
+    """Convert flat indices to coordinates.
+
+    Convert flat indices into coordinates in C or Fortran order."""
     if type(shape) is not tuple:
         try:
             shape = (operator.index(shape),)
@@ -271,7 +279,9 @@ def unravel_index(indices, shape, order="C"):
 
 
 def ravel_multi_index(multi_index, dims, mode="raise", order="C"):
-    """Convert coordinates to flat indices in C or Fortran order.
+    """Convert coordinates to flat indices.
+
+    Convert coordinates to flat indices in C or Fortran order.
 
     Out-of-bounds modes are `raise`, `wrap`, and `clip`.
     """
@@ -391,7 +401,9 @@ def ravel_multi_index(multi_index, dims, mode="raise", order="C"):
 
 
 def bincount(value, weights=None, minlength=0):
-    """Count nonnegative one-dimensional integers, optionally using weights."""
+    """Count occurrences of nonnegative integers.
+
+    Count nonnegative one-dimensional integers, optionally using weights."""
     cdef nvarray a = _as_array(value)
     cdef nvarray w, result
     cdef Py_ssize_t i, length, output_size = operator.index(minlength), index
@@ -454,7 +466,9 @@ def bincount(value, weights=None, minlength=0):
 
 
 def searchsorted(value, values, side="left"):
-    """Find insertion indices in sorted values; a sorter is not supported."""
+    """Find insertion positions in sorted values.
+
+    Find insertion indices in sorted values; a sorter is not supported."""
     cdef nvarray a = _as_array(value), v = _as_array(values), result
     cdef Py_ssize_t i, length, low, high, mid, offset, j
     cdef double x, y, previous
@@ -546,7 +560,9 @@ def searchsorted(value, values, side="left"):
 
 @cython.cdivision(True)
 def interp(x, xp, fp, left=None, right=None, period=None):
-    """Interpolate real values at `x` from one-dimensional samples.
+    """Interpolate values from one-dimensional samples.
+
+    Interpolate real values at `x` from one-dimensional samples.
 
     `xp` and `fp` must be nonempty and have equal length. Query arrays retain
     their shape. Without a period, sample points are expected to increase and
@@ -707,7 +723,7 @@ def interp(x, xp, fp, left=None, right=None, period=None):
     return _scalar_result(result, _is_scalar_input(x))
 
 
-cdef object _sort_axis(object value, object axis, object kind, bint return_indices):
+cdef object _sort_axis(object value, object axis, object kind, bint return_indices, bint descending=False):
     cdef nvarray a = _as_array(value), result, indices
     cdef Py_ssize_t ax, n, size, rows, row, j, k, linear, coord, source, target, original
     cdef Py_ssize_t width
@@ -741,7 +757,7 @@ cdef object _sort_axis(object value, object axis, object kind, bint return_indic
         return result
     width = _itemsize(a._storage.kind)
     if a._ndim == 1:
-        if (not return_indices and n >= 32 and a._storage.kind != BOOL
+        if (not descending and not return_indices and n >= 32 and a._storage.kind != BOOL
                 and (a._steps[0] == 1 or a._steps[0] == -1)):
             direction = nvarray_sort_direction(
                 <char *>a._storage.data + a._offset * width,
@@ -757,7 +773,7 @@ cdef object _sort_axis(object value, object axis, object kind, bint return_indic
             indices = _new_array((n,), INT, False)
             positions = <int64_t *>indices._storage.data
         nvarray_sort_indices(<char *>a._storage.data + a._offset * width,
-                             a._steps[0], n, a._storage.kind, positions)
+                             a._steps[0], n, a._storage.kind, positions, descending)
         if return_indices:
             return result
         if a._storage.kind == FLOAT:
@@ -790,7 +806,7 @@ cdef object _sort_axis(object value, object axis, object kind, bint return_indic
             source += coord * a._steps[j]
             target += coord * result._steps[j]
         nvarray_sort_indices(<char *>a._storage.data + source * width,
-                             a._steps[ax], n, a._storage.kind, positions)
+                             a._steps[ax], n, a._storage.kind, positions, descending)
         for k in range(n):
             original = <Py_ssize_t>positions[k]
             if return_indices:
@@ -804,24 +820,28 @@ cdef object _sort_axis(object value, object axis, object kind, bint return_indic
     return result
 
 
-def sort(value, axis=-1, kind=None):
-    """Return a stably sorted copy, with NaNs last.
+def sort(value, axis=-1, kind=None, *, descending=False):
+    """Return a stably sorted copy.
 
-    `kind` may be `stable` or `mergesort`; other algorithms are unsupported.
+    `kind` may be `stable` or `mergesort`. `descending=True` reverses
+    value order (NaNs first), preserving the input order of ties.
     """
-    return _sort_axis(value, axis, kind, False)
+    return _sort_axis(value, axis, kind, False, descending)
 
 
-def argsort(value, axis=-1, kind=None):
-    """Return stable sorting indices, with NaNs last.
+def argsort(value, axis=-1, kind=None, *, descending=False):
+    """Return stable sorting indices.
 
-    `kind` may be `stable` or `mergesort`; other algorithms are unsupported.
+    `kind` may be `stable` or `mergesort`. `descending=True` reverses
+    value order (NaNs first), preserving the input order of ties.
     """
-    return _sort_axis(value, axis, kind, True)
+    return _sort_axis(value, axis, kind, True, descending)
 
 
 def ix_(*values):
-    """Create an open mesh from one-dimensional numeric or Boolean inputs."""
+    """Create an open mesh of index vectors.
+
+    Create an open mesh from one-dimensional numeric or Boolean inputs."""
     cdef nvarray a, indices
     cdef list result = [], shape
     cdef Py_ssize_t i, j, count
@@ -996,11 +1016,6 @@ cdef object _unique_matrix_axis0(nvarray a, bint return_index, bint return_inver
     cdef int64_t *order = <int64_t *>indices._storage.data
     cdef bint new_value
     cdef list outputs
-    if kind == FLOAT:
-        for i in range(n):
-            for j in range(width):
-                if c_isnan(_read_double(a._storage, a._offset + i * a._steps[0] + j * a._steps[1])):
-                    raise NotImplementedError("unique with NaN values is not yet supported")
     if n:
         nvarray_sort_rows(<char *>a._storage.data + a._offset * _itemsize(kind),
                           a._steps[0], a._steps[1], n, width, kind, order)
@@ -1127,7 +1142,7 @@ cdef tuple _unique_vector_counts(nvarray a):
 
 
 cdef tuple _unique_vector_options(nvarray a, bint return_index, bint return_inverse,
-                                  bint return_counts):
+                                  bint return_counts, bint equal_nan=True):
     cdef Py_ssize_t n = a._dims[0], i, position, offset, count = 0
     cdef int kind = a._storage.kind
     cdef nvarray indices = _sort_axis(a, -1, None, True)
@@ -1141,9 +1156,8 @@ cdef tuple _unique_vector_options(nvarray a, bint return_index, bint return_inve
         offset = a._offset + <Py_ssize_t>order[i] * a._steps[0]
         if kind == FLOAT:
             value = _read_double(a._storage, offset)
-            if c_isnan(value):
-                raise NotImplementedError("unique with NaN values is not yet supported")
-            if i == 0 or value != previous_value:
+            if i == 0 or (value != previous_value and not (
+                    equal_nan and c_isnan(value) and c_isnan(previous_value))):
                 count += 1
                 previous_value = value
         else:
@@ -1164,7 +1178,8 @@ cdef tuple _unique_vector_options(nvarray a, bint return_index, bint return_inve
         offset = a._offset + position * a._steps[0]
         if kind == FLOAT:
             value = _read_double(a._storage, offset)
-            new_value = i == 0 or value != previous_value
+            new_value = i == 0 or (value != previous_value and not (
+                equal_nan and c_isnan(value) and c_isnan(previous_value)))
             if new_value:
                 _write_double(result._storage, count, value)
                 previous_value = value
@@ -1192,10 +1207,38 @@ cdef tuple _unique_vector_options(nvarray a, bint return_index, bint return_inve
     return tuple(outputs)
 
 
-def unique(value, return_inverse=False, axis=None, *, return_index=False, return_counts=False):
-    """Return sorted unique values and optional indices, inverse indices and counts.
+cdef object _unique_with_nan(nvarray a, bint return_index, bint return_inverse,
+                              bint return_counts, object axis, bint equal_nan):
+    cdef nvarray flat, matrix, values
+    cdef list outputs
+    cdef Py_ssize_t inverse_position = 1 + return_index
+    if axis is None or (axis == 0 and a._ndim == 1):
+        flat = a if a._ndim == 1 else a.ravel()
+        outputs = list(_unique_vector_options(flat, return_index, return_inverse,
+                                             return_counts, equal_nan))
+        if return_inverse and axis is None and a._ndim > 1:
+            outputs[inverse_position] = outputs[inverse_position].reshape(a._shape)
+    elif axis == 0:
+        matrix = a if a._ndim == 2 else a.reshape(
+            (a._dims[0], _shape_size(a._shape[1:])))
+        output = _unique_matrix_axis0(matrix, return_index, return_inverse, return_counts)
+        outputs = list(output) if isinstance(output, tuple) else [output]
+        if a._ndim > 2:
+            values = outputs[0]
+            outputs[0] = values.reshape((values._dims[0],) + a._shape[1:])
+    else:
+        raise NotImplementedError("unique supports axis=None or axis=0")
+    return tuple(outputs) if len(outputs) > 1 else outputs[0]
 
-    `axis` may be None or 0. NaN values are not supported.
+
+def unique(value, return_inverse=False, axis=None, *, return_index=False, return_counts=False, equal_nan=True):
+    """Find sorted unique values and their indices.
+
+    Return sorted unique values and optional indices, inverse indices and counts.
+
+    `axis` may be None or 0. With axis=None, equal_nan=True combines
+    repeated NaNs; False keeps them distinct. Rows containing NaNs remain
+    distinct when axis=0, matching NumPy.
     """
     cdef nvarray a = _as_array(value)
     cdef nvarray result, inverse, first_indices, counts
@@ -1203,6 +1246,10 @@ def unique(value, return_inverse=False, axis=None, *, return_index=False, return
     cdef dict positions, first, frequencies
     cdef list outputs
     cdef Py_ssize_t i, j, width
+    if a._storage.kind == FLOAT and (
+            _contains_nan(<double *>a._storage.data + a._offset, a.size)
+            if _is_contiguous(a) else builtins.any(math.isnan(a._get(a._linear_offset(i))) for i in range(a.size))):
+        return _unique_with_nan(a, return_index, return_inverse, return_counts, axis, equal_nan)
     if axis is None and return_inverse is False and not return_index and not return_counts:
         return _unique_flat(a)
     if axis is None and return_inverse is True and not return_index and not return_counts and a._ndim == 1:

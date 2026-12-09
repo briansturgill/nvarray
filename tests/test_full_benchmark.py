@@ -25,11 +25,11 @@ _OTHER = (
     "distance", "dot", "empty", "hstack", "ix_", "linalg.norm",
     "linspace", "matmul", "normalize", "ones", "nvarray", "result_type",
     "squared_distance", "squared_length", "stack", "sum", "unique", "where",
-    "zeros", "zeros_like",
+    "zeros", "zeros_like", "cumprod",
 )
 _METHODS = (
     "all", "astype", "copy", "max", "min", "ravel", "reshape", "sum",
-    "tobytes", "tolist",
+    "tobytes", "tolist", "flatten",
 )
 _INTEGER = {
     "bitwise_invert", "bitwise_not", "invert", "bitwise_and", "bitwise_or",
@@ -219,6 +219,18 @@ def test_small_benchmark_inputs_exercise_distinct_results():
         values = result(name)
         assert np.any(values) and not np.all(values)
     assert np.any(result("operator.xor") != 0)
+
+
+def test_benchmark_inventory_covers_public_native_callables():
+    names = set(should_benchmark.NAMES) | {case.values[0] for case in _cases()}
+    covered = {id(getattr(qa, name)) for name in names if hasattr(qa, name)}
+    missing = []
+    for name in qa.__all__:
+        value = getattr(qa, name)
+        if (callable(value) and getattr(value, "__module__", "").startswith("nvarray")
+                and id(value) not in covered):
+            missing.append(name)
+    assert not missing, missing
 
 
 @pytest.mark.parametrize("size", [3, 1024])

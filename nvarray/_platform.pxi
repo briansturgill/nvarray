@@ -29,6 +29,8 @@ from cpython.slice cimport PySlice_GetIndicesEx
 from cpython.tuple cimport PyTuple_GET_ITEM, PyTuple_New
 cimport cython
 
+_ARG_MISSING = object()
+
 cdef extern from *:
     """
     #include <random>
@@ -94,15 +96,16 @@ cdef extern from *:
         return ascending ? 1 : (strictly_descending ? -1 : 0);
     }
     static void nvarray_sort_indices(const void *source, Py_ssize_t stride,
-                                     Py_ssize_t count, int kind, int64_t *out) {
+                                     Py_ssize_t count, int kind, int64_t *out, bool descending) {
         int direction = nvarray_sort_direction(source, stride, count, kind);
-        if (direction) {
+        if (direction && !descending) {
             for (Py_ssize_t i = 0; i < count; ++i)
                 out[i] = direction == 1 ? i : count - i - 1;
             return;
         }
         auto less = [=](Py_ssize_t i, Py_ssize_t j) {
-            return nvarray_sort_less(source, stride, kind, i, j);
+            return descending ? nvarray_sort_less(source, stride, kind, j, i)
+                              : nvarray_sort_less(source, stride, kind, i, j);
         };
         std::vector<Py_ssize_t> indices(count);
         for (Py_ssize_t i = 0; i < count; ++i) indices[i] = i;
@@ -130,7 +133,7 @@ cdef extern from *:
     int nvarray_sort_direction(const void *source, Py_ssize_t stride,
                                Py_ssize_t count, int kind) noexcept
     void nvarray_sort_indices(const void *source, Py_ssize_t stride,
-                              Py_ssize_t count, int kind, int64_t *out) except +
+                              Py_ssize_t count, int kind, int64_t *out, bint descending) except +
     void nvarray_sort_rows(const void *source, Py_ssize_t row_stride,
                            Py_ssize_t col_stride, Py_ssize_t rows,
                            Py_ssize_t cols, int kind, int64_t *out) except +

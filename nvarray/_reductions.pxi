@@ -675,7 +675,12 @@ cdef object _sum_mean_options(object value, object axis, bint keepdims,
     shape = tuple(dims)
     size = _shape_size(a._shape)
     if out is not None:
-        output = _validated_output(out, shape, kind, not shape)
+        output = _require_output(out, not shape)
+        if output._shape != shape:
+            raise ValueError("out must have the exact result shape")
+        if output._storage.kind != kind:
+            return _store_result(_sum_mean_options(value, axis, keepdims, dtype, None, is_mean),
+                                 output, "unsafe", False)
     if (output is not None and _is_contiguous(output)
             and not _strided_storage_overlaps_output(a, output, _shape_size(shape))):
         result = output
@@ -736,35 +741,92 @@ cdef object _sum_mean_options(object value, object axis, bint keepdims,
 
 
 def sum(value, axis=None, keepdims=False, *, dtype=None, out=None):
-    """Sum over axes, with optional dtype and output."""
+    """Sum over axes, with optional dtype and output.
+
+    `out` reuses a writable destination. Its shape must match the result.
+    Reduction outputs permit dtype conversion.
+    """
+    if out is not None:
+        out = _normalize_out(out)
+
     if dtype is None and out is None and not isinstance(axis, tuple):
         return _reduce(value, axis, keepdims, 0)
     return _sum_mean_options(value, axis, keepdims, dtype, out, False)
 
 
-def amin(value, axis=None, keepdims=False):
-    """Find the minimum over one axis or the entire array."""
+def amin(value, axis=None, keepdims=False, out=None):
+    """Find minimum values along an axis.
+
+    Find the minimum over one axis or the entire array.
+
+    `out` reuses a writable destination. Its shape must match the result.
+    Reduction outputs permit dtype conversion.
+    """
+    if out is not None:
+        return _store_result(amin(value, axis=axis, keepdims=keepdims), out, "unsafe", False)
+
     return _reduce(value, axis, keepdims, 1)
 
 
-def amax(value, axis=None, keepdims=False):
-    """Find the maximum over one axis or the entire array."""
+def amax(value, axis=None, keepdims=False, out=None):
+    """Find maximum values along an axis.
+
+    Find the maximum over one axis or the entire array.
+
+    `out` reuses a writable destination. Its shape must match the result.
+    Reduction outputs permit dtype conversion.
+    """
+    if out is not None:
+        return _store_result(amax(value, axis=axis, keepdims=keepdims), out, "unsafe", False)
+
     return _reduce(value, axis, keepdims, 2)
 
 
-def all(value, axis=None, keepdims=False):
-    """Test whether all elements are true over one axis or the entire array."""
+def all(value, axis=None, keepdims=False, out=None):
+    """Test whether all elements are true.
+
+    Test whether all elements are true over one axis or the entire array.
+
+    `out` reuses a writable destination. Its shape must match the result.
+    Reduction outputs permit dtype conversion.
+    """
+    if out is not None:
+        return _store_result(all(value, axis=axis, keepdims=keepdims), out, "unsafe", False)
+
     return _reduce(value, axis, keepdims, 3)
 
 
-def any(value, axis=None, keepdims=False):
-    """Test whether any element is true over one axis or the entire array."""
+def any(value, axis=None, keepdims=False, out=None):
+    """Test whether any element is true.
+
+    Test whether any element is true over one axis or the entire array.
+
+    `out` reuses a writable destination. Its shape must match the result.
+    Reduction outputs permit dtype conversion.
+    """
+    if out is not None:
+        return _store_result(any(value, axis=axis, keepdims=keepdims), out, "unsafe", False)
+
     return _reduce(value, axis, keepdims, 4)
 
 
-def prod(value, axis=None, keepdims=False):
-    """Multiply elements over one axis or the entire array."""
-    return _reduce(value, axis, keepdims, 5)
+def prod(value, axis=None, keepdims=False, out=None, *, dtype=None):
+    """Compute products along an axis.
+
+    `dtype` selects float, int, or bool accumulation.
+    Multiply elements over one axis or the entire array.
+
+    `out` reuses a writable destination. Its shape must match the result.
+    Reduction outputs permit dtype conversion.
+    """
+    if out is not None:
+        return _store_result(prod(value, axis=axis, keepdims=keepdims, dtype=dtype), out, "unsafe", False)
+
+    if dtype is None:
+        return _reduce(value, axis, keepdims, 5)
+    a = _as_array(value).astype(dtype)
+    result = _reduce(a, axis, keepdims, 5)
+    return asarray(result, dtype=dtype)
 
 
 cdef object _arg_extreme(object value, object axis, bint keepdims, bint find_max):
@@ -834,18 +896,51 @@ cdef object _arg_extreme(object value, object axis, bint keepdims, bint find_max
     return result
 
 
-def argmin(value, axis=None, keepdims=False):
-    """Return indices of minima over one axis or the flattened array."""
+def argmin(value, axis=None, keepdims=False, out=None):
+    """Find indices of minimum values.
+
+    Return indices of minima over one axis or the flattened array.
+
+    `out` reuses a writable destination. Its shape must match the result.
+    Reduction outputs permit dtype conversion.
+    """
+    if out is not None:
+        destination = _normalize_out(out)
+        if destination is not None and (<nvarray>_require_output(destination, False))._storage.kind == FLOAT:
+            raise TypeError("index outputs require an integer or Boolean dtype")
+        return _store_result(argmin(value, axis=axis, keepdims=keepdims), destination, "unsafe", False)
+
     return _arg_extreme(value, axis, keepdims, False)
 
 
-def argmax(value, axis=None, keepdims=False):
-    """Return indices of maxima over one axis or the flattened array."""
+def argmax(value, axis=None, keepdims=False, out=None):
+    """Find indices of maximum values.
+
+    Return indices of maxima over one axis or the flattened array.
+
+    `out` reuses a writable destination. Its shape must match the result.
+    Reduction outputs permit dtype conversion.
+    """
+    if out is not None:
+        destination = _normalize_out(out)
+        if destination is not None and (<nvarray>_require_output(destination, False))._storage.kind == FLOAT:
+            raise TypeError("index outputs require an integer or Boolean dtype")
+        return _store_result(argmax(value, axis=axis, keepdims=keepdims), destination, "unsafe", False)
+
     return _arg_extreme(value, axis, keepdims, True)
 
 
-def ptp(value, axis=None, keepdims=False):
-    """Return the maximum minus the minimum over an axis or the whole array."""
+def ptp(value, axis=None, keepdims=False, out=None):
+    """Compute the range between minimum and maximum.
+
+    Return the maximum minus the minimum over an axis or the whole array.
+
+    `out` reuses a writable destination. Its shape must match the result.
+    Reduction outputs permit dtype conversion.
+    """
+    if out is not None:
+        return _store_result(ptp(value, axis=axis, keepdims=keepdims), out, "unsafe", False)
+
     cdef nvarray a
     cdef double high, low, difference
     cdef fexcept_t saved
@@ -862,8 +957,18 @@ def ptp(value, axis=None, keepdims=False):
                     _reduce(value, axis, keepdims, 1))
 
 
-def nansum(value, axis=None, keepdims=False):
-    """Sum over one axis or the whole array, treating NaNs as zero."""
+def nansum(value, axis=None, keepdims=False, out=None, *, dtype=None):
+    """Sum elements while treating NaNs as zero.
+
+    Sum over one axis or the whole array, treating NaNs as zero.
+    `dtype` selects the accumulation type after NaNs are replaced.
+
+    `out` reuses a writable destination. Its shape must match the result.
+    Reduction outputs permit dtype conversion.
+    """
+    if out is not None:
+        return _store_result(nansum(value, axis=axis, keepdims=keepdims, dtype=dtype), out, "unsafe", False)
+
     cdef nvarray a = _as_array(value)
     cdef nvarray cleaned
     cdef Py_ssize_t i, j, length, step, width
@@ -871,8 +976,8 @@ def nansum(value, axis=None, keepdims=False):
     cdef double *source
     cdef double *target
     if a._storage.kind != FLOAT:
-        return _reduce(a, axis, keepdims, 0)
-    if (axis is None and not keepdims and _is_contiguous(a)
+        return sum(a, axis, keepdims, dtype=dtype)
+    if (dtype is None and axis is None and not keepdims and _is_contiguous(a)
             and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
         length = _shape_size(a._shape)
         if not length:
@@ -900,7 +1005,7 @@ def nansum(value, axis=None, keepdims=False):
         for i in range(length):
             x = _read_double(a._storage, a._linear_offset(i))
             _write_double(cleaned._storage, i, 0.0 if c_isnan(x) else x)
-    return _reduce(cleaned, axis, keepdims, 0)
+    return sum(cleaned, axis, keepdims, dtype=dtype)
 
 
 cdef object _nan_extreme(object value, object axis, bint keepdims, bint find_max):
@@ -942,18 +1047,45 @@ cdef object _nan_extreme(object value, object axis, bint keepdims, bint find_max
     return result
 
 
-def nanmin(value, axis=None, keepdims=False):
-    """Return minima ignoring NaNs; all-NaN slices warn and return NaN."""
+def nanmin(value, axis=None, keepdims=False, out=None):
+    """Find minimum values while ignoring NaNs.
+
+    Return minima ignoring NaNs; all-NaN slices warn and return NaN.
+
+    `out` reuses a writable destination. Its shape must match the result.
+    Reduction outputs permit dtype conversion.
+    """
+    if out is not None:
+        return _store_result(nanmin(value, axis=axis, keepdims=keepdims), out, "unsafe", False)
+
     return _nan_extreme(value, axis, keepdims, False)
 
 
-def nanmax(value, axis=None, keepdims=False):
-    """Return maxima ignoring NaNs; all-NaN slices warn and return NaN."""
+def nanmax(value, axis=None, keepdims=False, out=None):
+    """Find maximum values while ignoring NaNs.
+
+    Return maxima ignoring NaNs; all-NaN slices warn and return NaN.
+
+    `out` reuses a writable destination. Its shape must match the result.
+    Reduction outputs permit dtype conversion.
+    """
+    if out is not None:
+        return _store_result(nanmax(value, axis=axis, keepdims=keepdims), out, "unsafe", False)
+
     return _nan_extreme(value, axis, keepdims, True)
 
 
 def mean(value, axis=None, keepdims=False, *, dtype=None, out=None):
-    """Return arithmetic means; integer and Boolean inputs use float64."""
+    """Compute arithmetic means.
+
+    Return arithmetic means; integer and Boolean inputs use float64.
+
+    `out` reuses a writable destination. Its shape must match the result.
+    Reduction outputs permit dtype conversion.
+    """
+    if out is not None:
+        out = _normalize_out(out)
+
     cdef nvarray a = _as_array(value)
     cdef Py_ssize_t ax, count, i
     cdef object result
@@ -981,38 +1113,76 @@ def mean(value, axis=None, keepdims=False, *, dtype=None, out=None):
     return float("nan")
 
 
-def var(value, axis=None, ddof=0, keepdims=False):
-    """Return variance over one axis or the entire array, with `ddof`."""
+def var(value, axis=None, ddof=_ARG_MISSING, keepdims=False, out=None, *, dtype=None, correction=_ARG_MISSING):
+    """Compute variance.
+
+    `dtype` selects the accumulator and result type.
+    `correction` is a keyword synonym for `ddof` (default zero).
+    Supplying both raises ValueError. Fractional corrections are allowed.
+
+    `out` reuses a writable destination. Its shape must match the result.
+    Reduction outputs permit dtype conversion.
+    """
+    if out is not None:
+        return _store_result(var(value, axis=axis, keepdims=keepdims, dtype=dtype, ddof=ddof, correction=correction), out, "unsafe", False)
+
     cdef nvarray a = _as_array(value)
     cdef Py_ssize_t count, ax
-    cdef double denominator, delta = ddof
+    cdef double denominator, delta
     cdef object center, differences, total
+    if correction is not _ARG_MISSING:
+        if ddof is not _ARG_MISSING:
+            raise ValueError("ddof and correction cannot both be supplied")
+        ddof = correction
+    delta = 0 if ddof is _ARG_MISSING else ddof
     if axis is None:
         count = _shape_size(a._shape)
     else:
         ax = _axes_tuple(operator.index(axis), a._ndim)[0]
         count = a._dims[ax]
-    if a._storage.kind != FLOAT:
+    if dtype is not None:
+        _dtype_code(dtype)
+    if dtype is None and a._storage.kind != FLOAT:
         a = a.astype(float)
     if delta >= count:
         warnings.warn("Degrees of freedom <= 0 for slice", RuntimeWarning, stacklevel=2)
-    center = mean(a, axis=axis, keepdims=True)
+    center = mean(a, axis=axis, keepdims=True, dtype=dtype)
     differences = subtract(a, center)
-    total = sum(multiply(differences, differences), axis=axis, keepdims=keepdims)
+    total = sum(multiply(differences, differences), axis=axis, keepdims=keepdims, dtype=dtype)
     denominator = count - delta
     if denominator < 0:
         denominator = 0
-    return divide(total, denominator)
+    result = divide(total, denominator)
+    return result if dtype is None else asarray(result, dtype=dtype)
 
 
 @cython.cdivision(True)
-def std(value, axis=None, ddof=0, keepdims=False):
-    """Return standard deviation over one axis or the entire array, with `ddof`."""
+def std(value, axis=None, ddof=_ARG_MISSING, keepdims=False, out=None, *, dtype=None, correction=_ARG_MISSING):
+    """Compute standard deviation.
+
+    `dtype` may be float; integral standard deviation is unsupported.
+    `correction` is a keyword synonym for `ddof` (default zero).
+    Supplying both raises ValueError. Fractional corrections are allowed.
+
+    `out` reuses a writable destination. Its shape must match the result.
+    Reduction outputs permit dtype conversion.
+    """
+    if out is not None:
+        return _store_result(std(value, axis=axis, keepdims=keepdims, dtype=dtype, ddof=ddof, correction=correction), out, "unsafe", False)
+
     cdef nvarray a, differences
     cdef Py_ssize_t n, i
     cdef double *source
     cdef double *work
     cdef double center, total
+    if dtype is not None and _dtype_code(dtype) != FLOAT:
+        raise TypeError("standard deviation requires a floating dtype")
+    if correction is not _ARG_MISSING:
+        if ddof is not _ARG_MISSING:
+            raise ValueError("ddof and correction cannot both be supplied")
+        ddof = correction
+    if ddof is _ARG_MISSING:
+        ddof = 0
     if (type(value) is nvarray and axis is None and type(ddof) is int and ddof == 0
             and keepdims is False and NVARRAY_IEEE_BINARY64
             and sizeof(double) == sizeof(uint64_t)):
@@ -1032,6 +1202,6 @@ def std(value, axis=None, ddof=0, keepdims=False):
                         work[i] = source[i] - center
                     total = _contiguous_squared_sum(work, n)
                     return c_sqrt(total / n)
-    return sqrt(var(value, axis=axis, ddof=ddof, keepdims=keepdims))
+    return sqrt(var(value, axis=axis, ddof=ddof, keepdims=keepdims, dtype=dtype))
 
 

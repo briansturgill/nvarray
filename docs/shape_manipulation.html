@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, minimum-scale=1">
 <meta name="generator" content="pdoc3 0.11.6">
 <title>nvarray.shape_manipulation API documentation</title>
-<meta name="description" content="Shape, layout, broadcasting, and assembly operations.">
+<meta name="description" content="Shape, layout, broadcasting, and assembly operations …">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/10up-sanitize.css/13.0.0/sanitize.min.css" integrity="sha512-y1dtMcuvtTMJc1yPgEqF0ZjQbhnc/bFhyvIyVNb9Zk5mIGtqVaAB1Ttl28su8AvFMOY0EwRbAe+HCLqj6W7/KA==" crossorigin>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/10up-sanitize.css/13.0.0/typography.min.css" integrity="sha512-Y1DYSb995BAfxobCkKepB1BqJJTPrOp3zPL74AWFugHHmmdcvO+C48WLrUOlhGMc0QG7AE3f7gmvvcrmX2fDoA==" crossorigin>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/default.min.css" crossorigin>
@@ -46,6 +46,10 @@ el.replaceWith(d);
 </header>
 <section id="section-intro">
 <p>Shape, layout, broadcasting, and assembly operations.</p>
+<p>Reshape copy controls select forced copies, required sharing, or copies as
+needed. Internal reshaping uses C order. <code><a title="nvarray.shape_manipulation.concatenate" href="#nvarray.shape_manipulation.concatenate">concatenate()</a></code> and <code><a title="nvarray.shape_manipulation.stack" href="#nvarray.shape_manipulation.stack">stack()</a></code> support
+output reuse, dtype selection, and casting rules. <code><a title="nvarray.shape_manipulation.trace" href="#nvarray.shape_manipulation.trace">trace()</a></code> supports accumulator
+dtypes and output reuse. Output shapes must match exactly for these operations.</p>
 </section>
 <section>
 </section>
@@ -58,31 +62,36 @@ el.replaceWith(d);
 <span>def <span class="ident">array_split</span></span>(<span>value, indices_or_sections, axis=0)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Split an array along an axis, allowing unequal section sizes.</p></div>
+<div class="desc"><p>Split an array into possibly unequal sections.</p>
+<p>Split an array along an axis, allowing unequal section sizes.</p></div>
 </dd>
 <dt id="nvarray.shape_manipulation.atleast_1d"><code class="name flex">
 <span>def <span class="ident">atleast_1d</span></span>(<span>*values)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Convert inputs to arrays of at least one dimension.</p></div>
+<div class="desc"><p>Ensure inputs have at least one dimension.</p>
+<p>Convert inputs to arrays of at least one dimension.</p></div>
 </dd>
 <dt id="nvarray.shape_manipulation.atleast_2d"><code class="name flex">
 <span>def <span class="ident">atleast_2d</span></span>(<span>*values)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Convert inputs to arrays of at least two dimensions.</p></div>
+<div class="desc"><p>Ensure inputs have at least two dimensions.</p>
+<p>Convert inputs to arrays of at least two dimensions.</p></div>
 </dd>
 <dt id="nvarray.shape_manipulation.broadcast_arrays"><code class="name flex">
 <span>def <span class="ident">broadcast_arrays</span></span>(<span>*values)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return read-only views broadcast to a common shape.</p></div>
+<div class="desc"><p>Broadcast inputs to a common shape.</p>
+<p>Return read-only views broadcast to a common shape.</p></div>
 </dd>
 <dt id="nvarray.shape_manipulation.broadcast_shapes"><code class="name flex">
 <span>def <span class="ident">broadcast_shapes</span></span>(<span>*shapes)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return the common broadcast shape, limited to four dimensions.</p></div>
+<div class="desc"><p>Find the common broadcast shape.</p>
+<p>Return the common broadcast shape, limited to four dimensions.</p></div>
 </dd>
 <dt id="nvarray.shape_manipulation.broadcast_to"><code class="name flex">
 <span>def <span class="ident">broadcast_to</span></span>(<span>value, shape)</span>
@@ -94,19 +103,23 @@ el.replaceWith(d);
 <span>def <span class="ident">column_stack</span></span>(<span>arrays)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Stack one-dimensional inputs as columns alongside two-dimensional inputs.</p></div>
+<div class="desc"><p>Stack vectors as columns.</p>
+<p>Stack one-dimensional inputs as columns alongside two-dimensional inputs.</p></div>
 </dd>
 <dt id="nvarray.shape_manipulation.concatenate"><code class="name flex">
-<span>def <span class="ident">concatenate</span></span>(<span>arrays, axis=0)</span>
+<span>def <span class="ident">concatenate</span></span>(<span>arrays, axis=0, out=None, *, dtype=None, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Join arrays along an existing axis.</p></div>
+<div class="desc"><p>Join arrays along an existing axis.</p>
+<p><code>out</code> must have the exact result shape. <code>dtype</code> selects the result type;
+it cannot be combined with out. <code>casting</code> controls input conversions.</p></div>
 </dd>
 <dt id="nvarray.shape_manipulation.diag"><code class="name flex">
 <span>def <span class="ident">diag</span></span>(<span>value, k=0)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Construct a diagonal matrix from a vector or view a matrix diagonal.</p></div>
+<div class="desc"><p>Extract or construct a diagonal.</p>
+<p>Construct a diagonal matrix from a vector or view a matrix diagonal.</p></div>
 </dd>
 <dt id="nvarray.shape_manipulation.diagflat"><code class="name flex">
 <span>def <span class="ident">diagflat</span></span>(<span>value, k=0)</span>
@@ -118,7 +131,8 @@ el.replaceWith(d);
 <span>def <span class="ident">diagonal</span></span>(<span>value, offset=0, axis1=0, axis2=1)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return a read-only shared diagonal view along two axes.</p></div>
+<div class="desc"><p>Return a read-only view of a diagonal.</p>
+<p>Return a read-only shared diagonal view along two axes.</p></div>
 </dd>
 <dt id="nvarray.shape_manipulation.expand_dims"><code class="name flex">
 <span>def <span class="ident">expand_dims</span></span>(<span>value, axis)</span>
@@ -130,19 +144,22 @@ el.replaceWith(d);
 <span>def <span class="ident">flip</span></span>(<span>value, axis=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Reverse the specified axes, or all axes, as a shared view.</p></div>
+<div class="desc"><p>Reverse elements along specified axes.</p>
+<p>Reverse the specified axes, or all axes, as a shared view.</p></div>
 </dd>
 <dt id="nvarray.shape_manipulation.fliplr"><code class="name flex">
 <span>def <span class="ident">fliplr</span></span>(<span>value)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Reverse axis 1 of an array with at least two dimensions.</p></div>
+<div class="desc"><p>Reverse elements along the second axis.</p>
+<p>Reverse axis 1 of an array with at least two dimensions.</p></div>
 </dd>
 <dt id="nvarray.shape_manipulation.hstack"><code class="name flex">
 <span>def <span class="ident">hstack</span></span>(<span>arrays)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Stack arrays horizontally along their first or second axis.</p></div>
+<div class="desc"><p>Stack arrays horizontally.</p>
+<p>Stack arrays horizontally along their first or second axis.</p></div>
 </dd>
 <dt id="nvarray.shape_manipulation.indices"><code class="name flex">
 <span>def <span class="ident">indices</span></span>(<span>dimensions, dtype=builtins.int, sparse=False)</span>
@@ -156,7 +173,8 @@ the four-dimensional array limit.</p></div>
 <span>def <span class="ident">meshgrid</span></span>(<span>*values, indexing='xy', sparse=False, copy=True)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Create coordinate grids using <code>xy</code> or <code>ij</code> indexing.</p>
+<div class="desc"><p>Create coordinate grids from input vectors.</p>
+<p>Create coordinate grids using <code>xy</code> or <code>ij</code> indexing.</p>
 <p>With <code>sparse=True</code> each grid has singleton dimensions where possible.
 Non-sparse <code>copy=False</code> results are read-only broadcast views.</p></div>
 </dd>
@@ -164,19 +182,23 @@ Non-sparse <code>copy=False</code> results are read-only broadcast views.</p></d
 <span>def <span class="ident">moveaxis</span></span>(<span>value, source, destination)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Move axes to new positions and return a shared view.</p></div>
+<div class="desc"><p>Move specified axes to new positions.</p>
+<p>Move axes to new positions and return a shared view.</p></div>
 </dd>
 <dt id="nvarray.shape_manipulation.repeat"><code class="name flex">
 <span>def <span class="ident">repeat</span></span>(<span>value, repeats, axis=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Repeat elements along an axis, or in flattened order if axis is None.</p></div>
+<div class="desc"><p>Repeat array elements.</p>
+<p>Repeat elements along an axis, or in flattened order if axis is None.</p></div>
 </dd>
 <dt id="nvarray.shape_manipulation.reshape"><code class="name flex">
-<span>def <span class="ident">reshape</span></span>(<span>value, newshape)</span>
+<span>def <span class="ident">reshape</span></span>(<span>value, newshape, *, copy=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Reshape in C order; see <code><a title="nvarray.arrays.nvarray.reshape" href="arrays.html#nvarray.arrays.nvarray.reshape">nvarray.reshape()</a></code> for sharing rules.</p></div>
+<div class="desc"><p>Return an array with a new shape in C order.</p>
+<p><code>copy</code> is True (force), False (require sharing), or None (if needed).
+Reshape in C order; see <code><a title="nvarray.arrays.nvarray.reshape" href="arrays.html#nvarray.arrays.nvarray.reshape">nvarray.reshape()</a></code> for sharing rules.</p></div>
 </dd>
 <dt id="nvarray.shape_manipulation.roll"><code class="name flex">
 <span>def <span class="ident">roll</span></span>(<span>value, shift, axis=None)</span>
@@ -188,25 +210,30 @@ Non-sparse <code>copy=False</code> results are read-only broadcast views.</p></d
 <span>def <span class="ident">rollaxis</span></span>(<span>value, axis, start=0)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Roll an axis backward to <code>start</code>, returning a shared view.</p></div>
+<div class="desc"><p>Move one axis backward to a specified position.</p>
+<p>Roll an axis backward to <code>start</code>, returning a shared view.</p></div>
 </dd>
 <dt id="nvarray.shape_manipulation.split"><code class="name flex">
 <span>def <span class="ident">split</span></span>(<span>value, indices_or_sections, axis=0)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Split an array along an axis; integer sections must divide evenly.</p></div>
+<div class="desc"><p>Split an array into equal sections or at indices.</p>
+<p>Split an array along an axis; integer sections must divide evenly.</p></div>
 </dd>
 <dt id="nvarray.shape_manipulation.squeeze"><code class="name flex">
 <span>def <span class="ident">squeeze</span></span>(<span>value, axis=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Remove singleton axes, returning a shared view or a Python scalar.</p></div>
+<div class="desc"><p>Remove axes of length one.</p>
+<p>Remove singleton axes, returning a shared view or a Python scalar.</p></div>
 </dd>
 <dt id="nvarray.shape_manipulation.stack"><code class="name flex">
-<span>def <span class="ident">stack</span></span>(<span>arrays, axis=0)</span>
+<span>def <span class="ident">stack</span></span>(<span>arrays, axis=0, out=None, *, dtype=None, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Join matching-shape arrays along a new axis.</p></div>
+<div class="desc"><p>Join matching-shape arrays along a new axis.</p>
+<p><code>out</code> must have the exact result shape. <code>dtype</code> selects the result type;
+it cannot be combined with out. <code>casting</code> controls input conversions.</p></div>
 </dd>
 <dt id="nvarray.shape_manipulation.tile"><code class="name flex">
 <span>def <span class="ident">tile</span></span>(<span>value, reps)</span>
@@ -215,22 +242,25 @@ Non-sparse <code>copy=False</code> results are read-only broadcast views.</p></d
 <div class="desc"><p>Repeat an array according to <code>reps</code>.</p></div>
 </dd>
 <dt id="nvarray.shape_manipulation.trace"><code class="name flex">
-<span>def <span class="ident">trace</span></span>(<span>value, offset=0, axis1=0, axis2=1)</span>
+<span>def <span class="ident">trace</span></span>(<span>value, offset=0, axis1=0, axis2=1, *, dtype=None, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Sum a diagonal along the specified axes.</p></div>
+<div class="desc"><p>Sum a diagonal along the specified axes.</p>
+<p><code>dtype</code> selects accumulation. <code>out</code> requires the exact result shape.</p></div>
 </dd>
 <dt id="nvarray.shape_manipulation.transpose"><code class="name flex">
 <span>def <span class="ident">transpose</span></span>(<span>value, axes=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return a shared view with reordered axes, reversed by default.</p></div>
+<div class="desc"><p>Return a view with reordered axes.</p>
+<p>Return a shared view with reordered axes, reversed by default.</p></div>
 </dd>
 <dt id="nvarray.shape_manipulation.vstack"><code class="name flex">
 <span>def <span class="ident">vstack</span></span>(<span>arrays)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Stack arrays vertically after promoting one-dimensional inputs.</p></div>
+<div class="desc"><p>Stack arrays vertically.</p>
+<p>Stack arrays vertically after promoting one-dimensional inputs.</p></div>
 </dd>
 </dl>
 </section>

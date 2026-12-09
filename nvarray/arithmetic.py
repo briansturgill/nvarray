@@ -1,8 +1,11 @@
 """Elementwise arithmetic, real-valued math, and interpolation.
 
-When supported, `out` is a writable nvarray with the exact result shape
-and dtype. Single-result calls take one destination. `divmod` takes two
-destinations in a tuple, and the destinations must occupy disjoint storage.
+Elementwise `out` accepts a writable destination or a one-item tuple.
+Its shape may expand the operand broadcast shape. `casting` controls output
+conversion (default `same_kind`); `no` and `equiv` also prohibit implicit
+input promotion. `round` requires the exact shape and permits output conversion.
+`divmod` takes two destinations or None entries in a tuple. Destinations must
+occupy disjoint storage. New output paths may use a temporary for overlap safety.
 Some kernels write directly, so a floating-point warning promoted to an
 exception can leave the destination modified.
 

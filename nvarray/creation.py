@@ -1,7 +1,9 @@
 """Array creation, conversion, and zero-copy buffer interoperability.
 
-The like-constructors do not implement NumPy's order, subclass, or shape
-options.
+The four like-constructors accept shape overrides. Allocated storage is
+C ordered; subclass and allocation-order options are not implemented.
+`array` and `asarray` accept copy=True, False, or None. False requires sharing
+existing native storage or a compatible buffer; list conversion must allocate.
 
 `asarray` can share compatible typed buffers, preserving their shape,
 strides, and read-only status. `frombuffer` instead interprets a contiguous

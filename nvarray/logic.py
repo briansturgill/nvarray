@@ -1,7 +1,8 @@
 """Elementwise comparisons, predicates, logical and bitwise operations.
 
-When supported, `out` is a writable nvarray with the exact result shape
-and dtype.
+Elementwise `out` is a writable nvarray or a one-item tuple. Its shape may
+expand the operand broadcast shape. `casting` defaults to `same_kind`;
+Boolean results can therefore be stored in integer or floating-point outputs.
 """
 
 from ._core import (

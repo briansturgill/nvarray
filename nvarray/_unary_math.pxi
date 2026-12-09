@@ -164,38 +164,183 @@ cdef object _libm_unary(object value, int op):
     return _scalar_result(result, _is_scalar_input(value))
 
 
-def log(value):
-    """Compute natural logarithms elementwise."""
+def log(value, out=None, *, casting="same_kind"):
+    """Compute natural logarithms elementwise.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=True)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(log(value), out, casting)
+
     return _libm_unary(value, 0)
-def log10(value):
-    """Compute base-10 logarithms elementwise."""
+def log10(value, out=None, *, casting="same_kind"):
+    """Compute base-10 logarithms elementwise.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=True)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(log10(value), out, casting)
+
     return _libm_unary(value, 1)
-def log2(value):
-    """Compute base-2 logarithms elementwise."""
+def log2(value, out=None, *, casting="same_kind"):
+    """Compute base-2 logarithms elementwise.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=True)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(log2(value), out, casting)
+
     return _libm_unary(value, 2)
-def log1p(value):
-    """Compute log(1 + x) elementwise."""
+def log1p(value, out=None, *, casting="same_kind"):
+    """Compute log(1 + x) elementwise.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=True)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(log1p(value), out, casting)
+
     return _libm_unary(value, 3)
-def exp(value):
-    """Compute exponentials elementwise."""
+def exp(value, out=None, *, casting="same_kind"):
+    """Compute exponentials elementwise.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=True)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(exp(value), out, casting)
+
     return _libm_unary(value, 4)
-def expm1(value):
-    """Compute exp(x) - 1 elementwise."""
+def expm1(value, out=None, *, casting="same_kind"):
+    """Compute exp(x) - 1 elementwise.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=True)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(expm1(value), out, casting)
+
     return _libm_unary(value, 5)
-def arcsin(value):
-    """Compute inverse sines elementwise."""
+def arcsin(value, out=None, *, casting="same_kind"):
+    """Compute inverse sines elementwise.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=True)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(arcsin(value), out, casting)
+
     return _libm_unary(value, 6)
-def arcsinh(value):
-    """Compute inverse hyperbolic sines elementwise."""
+def arcsinh(value, out=None, *, casting="same_kind"):
+    """Compute inverse hyperbolic sines elementwise.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=True)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(arcsinh(value), out, casting)
+
     return _libm_unary(value, 7)
-def arctan(value):
-    """Compute inverse tangents elementwise."""
+def arctan(value, out=None, *, casting="same_kind"):
+    """Compute inverse tangents elementwise.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=True)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(arctan(value), out, casting)
+
     return _libm_unary(value, 8)
-def sinh(value):
-    """Compute hyperbolic sines elementwise."""
+def sinh(value, out=None, *, casting="same_kind"):
+    """Compute hyperbolic sines elementwise.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=True)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(sinh(value), out, casting)
+
     return _libm_unary(value, 9)
-def trunc(value):
-    """Truncate elements toward zero."""
+def trunc(value, out=None, *, casting="same_kind"):
+    """Truncate elements toward zero.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(trunc(value), out, casting)
+    if _operand_kind(value) != FLOAT:
+        return array(value)
+
     return _libm_unary(value, 10)
 
 
@@ -609,87 +754,286 @@ cdef object _transcendental_output(object value, int op, object out):
     return _copy_output(result, output)
 
 
-def abs(value, out=None):
-    """Return elementwise absolute values; `absolute` is an alias."""
+def abs(value, out=None, *, casting="same_kind"):
+    """Return elementwise absolute values.
+
+    Return elementwise absolute values; `absolute` is an alias.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(value) or _output_fallback(out, _as_array(value)._shape, _as_array(value)._storage.kind, casting)):
+            return _store_result(abs(value), out, casting)
+
     if out is None:
         return _math_unary(value, 0)
     return _unary(value, 1, out)
 absolute = abs
-def negative(value, out=None):
-    """Negate elements; Boolean inputs are unsupported."""
+def negative(value, out=None, *, casting="same_kind"):
+    """Negate elements; Boolean inputs are unsupported.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(value) or _output_fallback(out, _as_array(value)._shape, _as_array(value)._storage.kind, casting)):
+            return _store_result(negative(value), out, casting)
+
     return _unary(value, 0, out)
-def positive(value, out=None):
-    """Return a positive copy; Boolean inputs are unsupported."""
+def positive(value, out=None, *, casting="same_kind"):
+    """Return an elementwise positive copy.
+
+    Return a positive copy; Boolean inputs are unsupported.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(value) or _output_fallback(out, _as_array(value)._shape, _as_array(value)._storage.kind, casting)):
+            return _store_result(positive(value), out, casting)
+
     return _unary(value, 3, out)
-def invert(value, out=None):
-    """Invert integer bits or Boolean values elementwise."""
+def invert(value, out=None, *, casting="same_kind"):
+    """Invert integer bits or Boolean values elementwise.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(value) or _output_fallback(out, _as_array(value)._shape, _as_array(value)._storage.kind, casting)):
+            return _store_result(invert(value), out, casting)
+
     return _unary(value, 2, out)
 bitwise_not = invert
 bitwise_invert = invert
-def sin(value, out=None):
-    """Compute sines elementwise; vector results can differ slightly from scalar results."""
+def sin(value, out=None, *, casting="same_kind"):
+    """Compute elementwise sines.
+
+    Compute sines elementwise; vector results can differ slightly from scalar results.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=True)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(value) or _output_fallback(out, _as_array(value)._shape, FLOAT, casting)):
+            return _store_result(sin(value), out, casting)
+
     if out is None:
         return _math_unary(value, 1)
     return _transcendental_output(value, 1, out)
-def cos(value):
-    """Compute cosines elementwise; vector results can differ slightly from scalar results."""
+def cos(value, out=None, *, casting="same_kind"):
+    """Compute elementwise cosines.
+
+    Compute cosines elementwise; vector results can differ slightly from scalar results.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=True)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(cos(value), out, casting)
+
     return _math_unary(value, 2)
-def tan(value):
-    """Compute tangents elementwise."""
+def tan(value, out=None, *, casting="same_kind"):
+    """Compute tangents elementwise.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=True)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(tan(value), out, casting)
+
     return _math_unary(value, 3)
-def arccos(value):
-    """Compute inverse cosines elementwise; vector results can differ slightly from scalar results."""
+def arccos(value, out=None, *, casting="same_kind"):
+    """Compute elementwise inverse cosines.
+
+    Compute inverse cosines elementwise; vector results can differ slightly from scalar results.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=True)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(arccos(value), out, casting)
+
     return _math_unary(value, 4)
-def sqrt(value, out=None):
-    """Compute square roots elementwise."""
+def sqrt(value, out=None, *, casting="same_kind"):
+    """Compute square roots elementwise.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=True)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(value) or _output_fallback(out, _as_array(value)._shape, FLOAT, casting)):
+            return _store_result(sqrt(value), out, casting)
+
     if out is None:
         return _math_unary(value, 5)
     return _transcendental_output(value, 5, out)
-def floor(value):
-    """Round elements toward negative infinity."""
+def floor(value, out=None, *, casting="same_kind"):
+    """Round elements toward negative infinity.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(floor(value), out, casting)
+    if _operand_kind(value) != FLOAT:
+        return array(value)
+
     return _math_unary(value, 6)
-def ceil(value):
-    """Round elements toward positive infinity."""
+def ceil(value, out=None, *, casting="same_kind"):
+    """Round elements toward positive infinity.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(ceil(value), out, casting)
+    if _operand_kind(value) != FLOAT:
+        return array(value)
+
     return _math_unary(value, 7)
-def radians(value):
-    """Convert angles from degrees to float64 radians; `deg2rad` is an alias."""
+def radians(value, out=None, *, casting="same_kind"):
+    """Convert angles from degrees to radians.
+
+    Convert angles from degrees to float64 radians; `deg2rad` is an alias.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=True)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(radians(value), out, casting)
+
     cdef nvarray a = _as_array(value)
     cdef nvarray result = _new_array(a._shape, FLOAT, False)
     cdef Py_ssize_t i, size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
     cdef double factor
-    cdef double *out
+    cdef double *target_data
     cdef double *floats
     cdef int64_t *ints
     cdef unsigned char *bools
     if not size:
         return _scalar_result(result, _is_scalar_input(value))
     factor = math.pi / 180.0
-    out = <double *>result._storage.data
+    target_data = <double *>result._storage.data
     if _is_contiguous(a):
         if a._storage.kind == FLOAT:
             floats = <double *>a._storage.data + a._offset
             for i in range(size):
-                out[i] = floats[i] * factor
+                target_data[i] = floats[i] * factor
         elif a._storage.kind == INT:
             ints = <int64_t *>a._storage.data + a._offset
             for i in range(size):
-                out[i] = <double>ints[i] * factor
+                target_data[i] = <double>ints[i] * factor
         else:
             bools = <unsigned char *>a._storage.data + a._offset
             for i in range(size):
-                out[i] = <double>(bools[i] != 0) * factor
+                target_data[i] = <double>(bools[i] != 0) * factor
     else:
-        _strided_scale_rows(a, out, size, factor)
+        _strided_scale_rows(a, target_data, size, factor)
     return result
 
 
-def degrees(value):
-    """Convert angles from radians to float64 degrees; `rad2deg` is an alias."""
+def degrees(value, out=None, *, casting="same_kind"):
+    """Convert angles from radians to degrees.
+
+    Convert angles from radians to float64 degrees; `rad2deg` is an alias.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=True)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(degrees(value), out, casting)
+
     cdef nvarray a = _as_array(value)
     cdef nvarray result = _new_array(a._shape, FLOAT, False)
     cdef Py_ssize_t i, size = a._dims[0] if a._ndim == 1 else _shape_size(a._shape)
     cdef double factor
-    cdef double *out
+    cdef double *target_data
     cdef double *floats
     cdef int64_t *ints
     cdef unsigned char *bools
@@ -705,30 +1049,30 @@ def degrees(value):
             if not _small_float_safe(floats[i * a._steps[0]]):
                 break
         else:
-            out = <double *>result._storage.data
+            target_data = <double *>result._storage.data
             for i in range(size):
-                out[i] = floats[i * a._steps[0]] * factor
+                target_data[i] = floats[i * a._steps[0]] * factor
             return result
     if fegetexceptflag(&saved_overflow, FE_OVERFLOW) != 0:
         raise RuntimeError("could not save floating-point exception state")
     if feclearexcept(FE_OVERFLOW) != 0:
         raise RuntimeError("could not clear floating-point exception state")
-    out = <double *>result._storage.data
+    target_data = <double *>result._storage.data
     if _is_contiguous(a):
         if a._storage.kind == FLOAT:
             floats = <double *>a._storage.data + a._offset
             for i in range(size):
-                out[i] = floats[i] * factor
+                target_data[i] = floats[i] * factor
         elif a._storage.kind == INT:
             ints = <int64_t *>a._storage.data + a._offset
             for i in range(size):
-                out[i] = <double>ints[i] * factor
+                target_data[i] = <double>ints[i] * factor
         else:
             bools = <unsigned char *>a._storage.data + a._offset
             for i in range(size):
-                out[i] = <double>(bools[i] != 0) * factor
+                target_data[i] = <double>(bools[i] != 0) * factor
     else:
-        _strided_scale_rows(a, out, size, factor)
+        _strided_scale_rows(a, target_data, size, factor)
     overflow = fetestexcept(FE_OVERFLOW)
     if fesetexceptflag(&saved_overflow, FE_OVERFLOW) != 0:
         raise RuntimeError("could not restore floating-point exception state")
@@ -742,11 +1086,22 @@ rad2deg = degrees
 
 
 def round(value, decimals=0, out=None):
-    """Round to decimal places with ties to even; `around` is an alias.
+    """Round elements to the specified decimal places.
+
+    Round to decimal places with ties to even; `around` is an alias.
 
     Scaling can differ from Python's scalar `round` and can overflow for
     extreme magnitudes. `out` must match the shape and dtype of the result.
+
+
+    `out` reuses a writable destination. Its shape must match the result.
+    Reduction outputs permit dtype conversion.
     """
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (<nvarray>_require_output(out, _is_scalar_input(value)))._storage.kind != _operand_kind(value):
+            return _store_result(round(value, decimals=decimals), out, "unsafe", False)
+
     cdef object digits
     cdef nvarray a, output = None
     cdef int input_kind
@@ -783,8 +1138,23 @@ def round(value, decimals=0, out=None):
 around = round
 
 
-def rint(value):
-    """Round elements to the nearest integer as floats, with ties to even."""
+def rint(value, out=None, *, casting="same_kind"):
+    """Round elements to the nearest even integers.
+
+    Round elements to the nearest integer as floats, with ties to even.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=True)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(rint(value), out, casting)
+
     cdef nvarray a = _as_array(value)
     if a._storage.kind != FLOAT:
         a = a.astype(float)
@@ -792,8 +1162,21 @@ def rint(value):
     return _scalar_result(result, _is_scalar_input(value))
 
 
-def sign(value):
-    """Return the sign of each element."""
+def sign(value, out=None, *, casting="same_kind"):
+    """Return the sign of each element.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(sign(value), out, casting)
+
     return _math_unary(value, 10)
 
 

@@ -2,14 +2,26 @@ cdef void _strided_unary(_comparison_type *source, _comparison_type *target,
                          Py_ssize_t size, Py_ssize_t step, int op) noexcept:
     cdef Py_ssize_t i
     if _comparison_type is double:
-        for i in range(size): target[i] = -source[i * step]
+        if op == 0:
+            for i in range(size): target[i] = -source[i * step]
+        elif op == 1:
+            for i in range(size): target[i] = c_fabs(source[i * step])
+        else:
+            for i in range(size): target[i] = source[i * step]
     elif _comparison_type is int64_t:
         if op == 0:
             for i in range(size): target[i] = -source[i * step]
-        else:
+        elif op == 1:
+            for i in range(size): target[i] = <int64_t>(-<uint64_t>source[i * step]) if source[i * step] < 0 else source[i * step]
+        elif op == 2:
             for i in range(size): target[i] = ~source[i * step]
+        else:
+            for i in range(size): target[i] = source[i * step]
     else:
-        for i in range(size): target[i] = not source[i * step]
+        if op == 2:
+            for i in range(size): target[i] = not source[i * step]
+        else:
+            for i in range(size): target[i] = source[i * step] != 0
 
 
 cdef object _unary(object value, int op, object out=None):
@@ -68,7 +80,7 @@ cdef object _unary(object value, int op, object out=None):
         if options:
             return _copy_output(result, output)
         return _scalar_result(result, _is_scalar_input(value))
-    if op in (0, 2) and contiguous_result:
+    if contiguous_result:
         if size:
             inner = a._dims[a._ndim - 1]
             rows = size // inner

@@ -19,10 +19,23 @@
   check each value for NaN, infinity, or integer overflow; converting such
   values has undefined behavior. A `RuntimeWarning` is emitted when hardware
   reports an invalid conversion.
-- Operations that accept `out=` require writable nvarray destinations with
-  exactly the result shape and dtype. Single-result calls accept one array,
-  and `divmod` accepts a pair of disjoint arrays. Use `keepdims=True` where
-  available to request an array result from a full reduction.
+- Elementwise `out=` supports writable native arrays, one-item tuples, and
+  expanded broadcast shapes. Casting defaults to `same_kind`, with `no`,
+  `equiv`, `safe`, and `unsafe` also accepted. The three native dtypes limit
+  NumPy's wider ufunc loop-selection behavior. New output paths can allocate
+  temporaries; existing direct-output kernels are retained. `divmod` accepts
+  disjoint output pairs with None entries for newly allocated results.
+- Reductions, cumulative operations, `take`, `dot`, `outer`, concatenation,
+  and stacking require exact output shapes and writable native destinations.
+  Use `keepdims=True` to obtain array results from full reductions. Scalar
+  reduction outputs cannot use out because native arrays have no 0-D shape.
+- `astype(copy=False)` avoids a copy only when the dtype matches. Array
+  conversion and reshape copy=False instead reject a required copy. Reshape
+  can require a copy for strided layouts NumPy is able to reshape as a view.
+- Serialization supports C, F, and A byte traversal; internal allocation and
+  reshaping remain C ordered. `flatten` makes an independent C-order copy.
+- Standard deviation with explicit integral dtype is rejected, matching
+  NumPy's inability to store its square root into integral accumulators.
 - Conditional selection uses standalone `where(condition, x, y)`.
 - A warning treated as an exception can leave a directly written output
   modified; when a temporary is used for hazardous overlaps, it may not be

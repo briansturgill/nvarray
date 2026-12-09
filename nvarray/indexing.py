@@ -1,4 +1,12 @@
-"""Index selection, searching, sorting, and set operations."""
+"""Index selection, searching, sorting, and set operations.
+
+Advanced indices accept native sequences, including range and nested tuples.
+A top-level tuple still selects separate axes. NumPy index arrays require an
+explicit asarray conversion. Sorting is stable in either direction; descending
+sorts place NaNs first. Unique combines NaNs by default for flattened inputs,
+with equal_nan=False preserving distinct occurrences. Rows with NaNs remain
+distinct for axis=0. `take` supports exact-shape output reuse.
+"""
 
 from ._core import (
     argsort, argwhere, bincount, flatnonzero, ix_, nonzero, ravel_multi_index,

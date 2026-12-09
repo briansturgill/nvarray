@@ -26,7 +26,7 @@ Supported:
 * A tuple combines indices for separate axes, as in a[1, :, ::-1].
   Missing trailing axes are treated as full slices. One ... expands to the
   missing axes. None inserts a length-one axis, as in a[:, None, :].
-* Integer lists and integer nvarray indices select multiple elements, for
+* Integer sequences (including range and nested tuples) and integer nvarray indices select multiple elements, for
   example a[[2, 0]] or a[:, rows, columns]. Multiple index arrays broadcast
   together and select corresponding coordinates; they can be mixed with
   integers, slices, None and .... Nested lists can supply multidimensional
@@ -49,9 +49,9 @@ Not supported / important differences:
   Convert them first, for example a[q.asarray(numpy_indices)]. NumPy integer
   scalar indices (including zero-dimensional integer arrays) can work via
   __index__; that is different from an ndarray of indices.
-* A tuple used as an individual advanced index, such as a[(0, 2), :], is not
-  supported. Use a[[0, 2], :]. The outer tuple in a[0, 2] instead supplies
-  separate axis indices.
+* A tuple used as an individual advanced index, such as a[(0, 2), :],
+  selects rows 0 and 2. The outer tuple in a[0, 2] supplies separate axis
+  indices instead.
 * Floating-point index arrays, incompatible Boolean mask shapes, more than
   one ellipsis, too many axis indices, and results over four dimensions are
   rejected. Like NumPy, incompatible advanced-index shapes cannot broadcast.

@@ -1093,3 +1093,31 @@ def test_box_sdf(benchmark, backend):
         operands = (np_points, np_center, np_half)
     result = benchmark(sdf_benchmark.box_array, module, *operands)
     np.testing.assert_allclose(result.tolist(), expected, rtol=1e-12, atol=1e-12)
+
+
+@pytest.mark.parametrize("backend", ["numpy", "nvarray"])
+@pytest.mark.parametrize("size", [3, 1024])
+@pytest.mark.parametrize("operation", ["repr", "contains", "len", "pickle", "iter", "reversed"])
+def test_public_protocol_benchmark(benchmark, backend, size, operation):
+    import pickle
+
+    module = qa if backend == "nvarray" else np
+    source = module.array(list(range(size)))
+    if operation == "repr":
+        result = benchmark(repr, source)
+        assert isinstance(result, str) and result
+    elif operation == "contains":
+        result = benchmark(operator.contains, source, size - 1)
+        assert result
+    elif operation == "len":
+        assert benchmark(len, source) == size
+    elif operation == "iter":
+        assert benchmark(list, source) == list(range(size))
+    elif operation == "reversed":
+        result = benchmark(lambda: list(reversed(source)))
+        assert result == list(range(size - 1, -1, -1))
+    else:
+        payload = benchmark(pickle.dumps, source)
+        restored = pickle.loads(payload)
+        assert restored.shape == source.shape
+        np.testing.assert_array_equal(restored, source)

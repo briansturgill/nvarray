@@ -1,10 +1,16 @@
-def reshape(value, newshape):
-    """Reshape in C order; see `nvarray.arrays.nvarray.reshape` for sharing rules."""
-    return _as_array(value).reshape(newshape)
+def reshape(value, newshape, *, copy=None):
+    """Return an array with a new shape in C order.
+
+    `copy` is True (force), False (require sharing), or None (if needed).
+    Reshape in C order; see `nvarray.arrays.nvarray.reshape` for sharing rules."""
+    a = asarray(value, copy=False) if copy is False else _as_array(value)
+    return a.reshape(newshape, copy=copy)
 
 
 def broadcast_shapes(*shapes):
-    """Return the common broadcast shape, limited to four dimensions."""
+    """Find the common broadcast shape.
+
+    Return the common broadcast shape, limited to four dimensions."""
     cdef tuple result = (), current
     cdef object dimensions, dim
     cdef bint native, negative
@@ -58,7 +64,9 @@ def broadcast_to(value, shape):
 
 
 def broadcast_arrays(*values):
-    """Return read-only views broadcast to a common shape."""
+    """Broadcast inputs to a common shape.
+
+    Return read-only views broadcast to a common shape."""
     cdef list arrays = [_as_array(value) for value in values]
     cdef nvarray a
     cdef _Storage shared
@@ -81,7 +89,9 @@ def broadcast_arrays(*values):
 
 
 def meshgrid(*values, indexing="xy", sparse=False, copy=True):
-    """Create coordinate grids using `xy` or `ij` indexing.
+    """Create coordinate grids from input vectors.
+
+    Create coordinate grids using `xy` or `ij` indexing.
 
     With `sparse=True` each grid has singleton dimensions where possible.
     Non-sparse `copy=False` results are read-only broadcast views.
@@ -196,7 +206,9 @@ def _axes_tuple(axes, ndim):
 
 
 def transpose(value, axes=None):
-    """Return a shared view with reordered axes, reversed by default."""
+    """Return a view with reordered axes.
+
+    Return a shared view with reordered axes, reversed by default."""
     cdef nvarray a = _as_array(value)
     if axes is None:
         return a.T
@@ -208,7 +220,9 @@ def transpose(value, axes=None):
 
 
 def moveaxis(value, source, destination):
-    """Move axes to new positions and return a shared view."""
+    """Move specified axes to new positions.
+
+    Move axes to new positions and return a shared view."""
     cdef nvarray a = _as_array(value)
     source = _axes_tuple(source, a._ndim)
     destination = _axes_tuple(destination, a._ndim)
@@ -221,7 +235,9 @@ def moveaxis(value, source, destination):
 
 
 def rollaxis(value, axis, start=0):
-    """Roll an axis backward to `start`, returning a shared view."""
+    """Move one axis backward to a specified position.
+
+    Roll an axis backward to `start`, returning a shared view."""
     cdef nvarray a = _as_array(value)
     cdef Py_ssize_t ax, beginning
     if (a._ndim == 1 and type(axis) is int and axis in (0, -1)
@@ -264,7 +280,9 @@ def expand_dims(value, axis):
 
 
 def squeeze(value, axis=None):
-    """Remove singleton axes, returning a shared view or a Python scalar."""
+    """Remove axes of length one.
+
+    Remove singleton axes, returning a shared view or a Python scalar."""
     cdef nvarray a = _as_array(value)
     cdef tuple axes
     cdef tuple shape, strides
@@ -296,7 +314,9 @@ def squeeze(value, axis=None):
 
 
 def flip(value, axis=None):
-    """Reverse the specified axes, or all axes, as a shared view."""
+    """Reverse elements along specified axes.
+
+    Reverse the specified axes, or all axes, as a shared view."""
     cdef nvarray a = _as_array(value)
     cdef tuple axes = tuple(range(a._ndim)) if axis is None else _axes_tuple(axis, a._ndim)
     cdef list strides = list(a._strides)
@@ -310,7 +330,9 @@ def flip(value, axis=None):
 
 
 def fliplr(value):
-    """Reverse axis 1 of an array with at least two dimensions."""
+    """Reverse elements along the second axis.
+
+    Reverse axis 1 of an array with at least two dimensions."""
     cdef nvarray a = _as_array(value)
     cdef Py_ssize_t offset = a._offset
     if a._ndim < 2:
@@ -378,8 +400,7 @@ def roll(value, shift, axis=None):
     return result
 
 
-def cumsum(value, axis=None):
-    """Return cumulative sums, using float64 or int64 accumulation."""
+cdef object _cumulative(object value, object axis, object dtype, bint product):
     cdef nvarray a = _as_array(value)
     cdef nvarray result
     cdef Py_ssize_t ax, size = _shape_size(a._shape)
@@ -392,39 +413,43 @@ def cumsum(value, axis=None):
     cdef int64_t *int_target
     cdef unsigned char *bool_source
     cdef int kind = FLOAT if a._storage.kind == FLOAT else INT
+    if dtype is not None:
+        kind = _dtype_code(dtype)
+        if a._storage.kind != kind:
+            a = a.astype(dtype)
     if axis is None:
         result = _new_array((size,), kind, False)
-        if size and _is_contiguous(a):
-            float_total = 0
-            integer_total = 0
+        if size and kind != BOOL and _is_contiguous(a):
+            float_total = 1 if product else 0
+            integer_total = 1 if product else 0
             if a._storage.kind == FLOAT:
                 float_source = <double *>a._storage.data + a._offset
                 float_target = <double *>result._storage.data
                 for i in range(size):
-                    float_total += float_source[i]
+                    float_total = float_total * float_source[i] if product else float_total + float_source[i]
                     float_target[i] = float_total
             elif a._storage.kind == INT:
                 int_source = <int64_t *>a._storage.data + a._offset
                 int_target = <int64_t *>result._storage.data
                 for i in range(size):
-                    integer_total += <uint64_t>int_source[i]
+                    integer_total = integer_total * <uint64_t>int_source[i] if product else integer_total + <uint64_t>int_source[i]
                     int_target[i] = <int64_t>integer_total
             else:
                 bool_source = <unsigned char *>a._storage.data + a._offset
                 int_target = <int64_t *>result._storage.data
                 for i in range(size):
-                    integer_total += bool_source[i] != 0
+                    integer_total = integer_total * (bool_source[i] != 0) if product else integer_total + (bool_source[i] != 0)
                     int_target[i] = <int64_t>integer_total
             return result
-        integer_total = 0
-        float_total = 0
+        integer_total = 1 if product else 0
+        float_total = 1 if product else 0
         for i in range(size):
             source = a._linear_offset(i)
             if kind == FLOAT:
-                float_total += _read_double(a._storage, source)
+                float_total = float_total * _read_double(a._storage, source) if product else float_total + _read_double(a._storage, source)
                 _write_double(result._storage, i, float_total)
             else:
-                integer_total += <uint64_t>_read_int(a._storage, source)
+                integer_total = integer_total * <uint64_t>_read_int(a._storage, source) if product else integer_total + <uint64_t>_read_int(a._storage, source)
                 _write_int(result._storage, i, <int64_t>integer_total)
         return result
     ax = operator.index(axis)
@@ -448,22 +473,56 @@ def cumsum(value, axis=None):
             linear //= a._dims[j]
             source += coord * a._steps[j]
             target += coord * result._steps[j]
-        integer_total = 0
-        float_total = 0
+        integer_total = 1 if product else 0
+        float_total = 1 if product else 0
         for k in range(n):
             if kind == FLOAT:
-                float_total += _read_double(a._storage, source + k * a._steps[ax])
+                float_total = float_total * _read_double(a._storage, source + k * a._steps[ax]) if product else float_total + _read_double(a._storage, source + k * a._steps[ax])
                 _write_double(result._storage, target + k * result._steps[ax], float_total)
             else:
-                integer_total += <uint64_t>_read_int(a._storage, source + k * a._steps[ax])
+                integer_total = integer_total * <uint64_t>_read_int(a._storage, source + k * a._steps[ax]) if product else integer_total + <uint64_t>_read_int(a._storage, source + k * a._steps[ax])
                 _write_int(result._storage, target + k * result._steps[ax], <int64_t>integer_total)
     return result
 
 
-def diff(value, n=1, axis=-1):
+
+def cumsum(value, axis=None, out=None, *, dtype=None):
+    """Compute cumulative sums.
+
+    `dtype` selects float, int, or bool accumulation. With axis=None, flatten
+    in C order. Boolean inputs accumulate as integers unless dtype is given.
+
+
+    `out` reuses a writable destination. Its shape must match the result.
+    Reduction outputs permit dtype conversion.
+    """
+    if out is not None:
+        return _store_result(cumsum(value, axis=axis, dtype=dtype), out, "unsafe", False)
+
+    return _cumulative(value, axis, dtype, False)
+
+
+def cumprod(value, axis=None, out=None, *, dtype=None):
+    """Compute cumulative products.
+
+    `dtype` selects float, int, or bool accumulation. With axis=None, flatten
+    in C order. Integer products wrap modulo 2**64.
+
+
+    `out` reuses a writable destination. Its shape must match the result.
+    Reduction outputs permit dtype conversion.
+    """
+    if out is not None:
+        return _store_result(cumprod(value, axis=axis, dtype=dtype), out, "unsafe", False)
+
+    return _cumulative(value, axis, dtype, True)
+
+
+def diff(value, n=1, axis=-1, prepend=_ARG_MISSING, append=_ARG_MISSING):
     """Compute `n` successive differences along an axis.
 
-    NumPy's prepend and append arguments are not supported.
+    Scalar boundaries expand along the selected axis. Array boundaries must
+    match every other dimension. With n=0, return the input unchanged.
     """
     cdef nvarray a = _as_array(value)
     cdef Py_ssize_t order = operator.index(n), ax
@@ -475,6 +534,21 @@ def diff(value, n=1, axis=-1):
     if order < 0:
         raise ValueError("order must be non-negative")
     ax = _axes_tuple(operator.index(axis), a._ndim)[0]
+    if order == 0:
+        return a
+    pieces = []
+    for boundary in (prepend, append):
+        if boundary is _ARG_MISSING:
+            pieces.append(None)
+        elif _is_scalar_input(boundary):
+            dimensions = list(a._shape)
+            dimensions[ax] = 1
+            pieces.append(full(tuple(dimensions), boundary))
+        else:
+            pieces.append(_as_array(boundary))
+    if pieces[0] is not None or pieces[1] is not None:
+        a = concatenate(([pieces[0]] if pieces[0] is not None else []) + [a]
+                        + ([pieces[1]] if pieces[1] is not None else []), axis=ax)
     if order == 1 and a._ndim == 1:
         length = a._dims[0] - 1 if a._dims[0] else 0
         earlier = _view(a._storage, (length,), a._strides, a._offset)
@@ -493,7 +567,9 @@ def diff(value, n=1, axis=-1):
 
 
 def diagonal(value, offset=0, axis1=0, axis2=1):
-    """Return a read-only shared diagonal view along two axes."""
+    """Return a read-only view of a diagonal.
+
+    Return a read-only shared diagonal view along two axes."""
     cdef nvarray a = _as_array(value)
     cdef _Storage shared
     cdef Py_ssize_t k = operator.index(offset), ax1, ax2, start1, start2, length, base
@@ -531,7 +607,9 @@ def diagonal(value, offset=0, axis1=0, axis2=1):
 
 
 def diag(value, k=0):
-    """Construct a diagonal matrix from a vector or view a matrix diagonal."""
+    """Extract or construct a diagonal.
+
+    Construct a diagonal matrix from a vector or view a matrix diagonal."""
     cdef nvarray a = _as_array(value)
     cdef nvarray result
     cdef Py_ssize_t offset = operator.index(k), side, i, start
@@ -575,8 +653,15 @@ def diagflat(value, k=0):
     return diag(_as_array(value).ravel(), k)
 
 
-def trace(value, offset=0, axis1=0, axis2=1):
-    """Sum a diagonal along the specified axes."""
+def trace(value, offset=0, axis1=0, axis2=1, *, dtype=None, out=None):
+    """Sum a diagonal along the specified axes.
+
+    `dtype` selects accumulation. `out` requires the exact result shape.
+    """
+    if out is not None:
+        return _store_result(trace(value, offset, axis1, axis2, dtype=dtype), out, "unsafe", False)
+    if dtype is not None:
+        return sum(diagonal(value, offset, axis1, axis2), axis=-1, dtype=dtype)
     cdef nvarray a
     cdef Py_ssize_t length
     if (type(value) is nvarray and type(offset) is int and offset == 0
@@ -653,7 +738,9 @@ def tile(value, reps):
 
 
 def repeat(value, repeats, axis=None):
-    """Repeat elements along an axis, or in flattened order if axis is None."""
+    """Repeat array elements.
+
+    Repeat elements along an axis, or in flattened order if axis is None."""
     cdef nvarray a = _as_array(value)
     cdef nvarray result
     cdef Py_ssize_t ax, i, j, count, total = 0, end, length, offset
@@ -822,11 +909,16 @@ def repeat(value, repeats, axis=None):
     return result
 
 
-def take(value, indices, axis=None, mode="raise"):
-    """Select integer or Boolean indices along an axis, returning a copy.
+def take(value, indices, axis=None, mode="raise", *, out=None):
+    """Gather elements along an axis.
 
-    `mode` is `raise`, `wrap`, or `clip`; `out` is not supported.
+    Select integer or Boolean indices along an axis, returning a copy.
+
+    `mode` is `raise`, `wrap`, or `clip`. `out` must have the result
+    shape; dtype conversion is permitted. Indices are validated before writing.
     """
+    if out is not None:
+        return _store_result(take(value, indices, axis=axis, mode=mode), out, "unsafe", False)
     cdef nvarray a = _as_array(value), idx, normalized
     cdef Py_ssize_t ax, i, count, n, index, width
     cdef int64_t raw
@@ -925,7 +1017,9 @@ def take(value, indices, axis=None, mode="raise"):
 
 
 def array_split(value, indices_or_sections, axis=0):
-    """Split an array along an axis, allowing unequal section sizes."""
+    """Split an array into possibly unequal sections.
+
+    Split an array along an axis, allowing unequal section sizes."""
     cdef nvarray a = _as_array(value)
     cdef Py_ssize_t ax = _axes_tuple(operator.index(axis), a._ndim)[0]
     cdef Py_ssize_t sections, i, quotient, remainder, start = 0, stop
@@ -952,7 +1046,9 @@ def array_split(value, indices_or_sections, axis=0):
 
 
 def split(value, indices_or_sections, axis=0):
-    """Split an array along an axis; integer sections must divide evenly."""
+    """Split an array into equal sections or at indices.
+
+    Split an array along an axis; integer sections must divide evenly."""
     cdef nvarray a = _as_array(value)
     cdef Py_ssize_t ax = _axes_tuple(operator.index(axis), a._ndim)[0]
     cdef Py_ssize_t sections

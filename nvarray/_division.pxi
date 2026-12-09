@@ -193,12 +193,29 @@ cdef void _divide_broadcast_output(nvarray a, nvarray b, nvarray output, Py_ssiz
         _broadcast_rows_next(&rows)
 
 
-def divide(left, right, out=None):
-    """Divide elementwise, producing floats; `true_divide` is an alias.
+def divide(left, right, out=None, *, casting="same_kind"):
+    """Divide elements, producing floating-point values.
+
+    Divide elementwise, producing floats; `true_divide` is an alias.
 
     `out`, when supplied, must be a writable float array of the exact
     broadcast shape.
+
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
     """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=True)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), FLOAT, casting)):
+            return _store_result(divide(left, right), out, casting)
+
     cdef nvarray fast_a = None, fast_b = None, fast_out, fast_result
     cdef Py_ssize_t fast_size, fast_step, fast_left_step, fast_right_step
     cdef double fast_scalar = 0.0

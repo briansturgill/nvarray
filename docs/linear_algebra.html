@@ -50,7 +50,10 @@ el.replaceWith(d);
 listed below. <code><a title="nvarray.linear_algebra.determinant" href="#nvarray.linear_algebra.determinant">_Linalg.det()</a></code> is also an alias for <code>linalg.det</code>. Matrix solves
 and inversion are outside the library's scope; NumPy and SciPy can use shared
 buffers. Long contiguous float vector dot products can use a different
-accumulation order from sequential summation.</p>
+accumulation order from sequential summation.
+<code>linalg.norm</code> retains its existing positional <code>axis</code> and <code>keepdims</code> arguments;
+<code>ord</code> is keyword-only. Singular-value-based norms use Jacobi rotations rather
+than LAPACK.</p>
 </section>
 <section>
 </section>
@@ -63,7 +66,8 @@ accumulation order from sequential summation.</p>
 <span>def <span class="ident">coplanar</span></span>(<span>points)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Test whether points are coplanar using an absolute tolerance of 1e-12.</p>
+<div class="desc"><p>Test whether points lie in one plane.</p>
+<p>Test whether points are coplanar using an absolute tolerance of 1e-12.</p>
 <p>Fewer than four points are coplanar. Otherwise, the first three determine
 the normal; collinear first points produce a zero normal.</p></div>
 </dd>
@@ -71,13 +75,15 @@ the normal; collinear first points produce a zero normal.</p></div>
 <span>def <span class="ident">cross</span></span>(<span>left, right)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute cross products of two- or three-component vectors.</p></div>
+<div class="desc"><p>Compute vector cross products.</p>
+<p>Compute cross products of two- or three-component vectors.</p></div>
 </dd>
 <dt id="nvarray.linear_algebra.det"><code class="name flex">
 <span>def <span class="ident">det</span></span>(<span>a)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return determinants of square matrices, including batches.</p>
+<div class="desc"><p>Compute determinants of square matrices.</p>
+<p>Return determinants of square matrices, including batches.</p>
 <p>A single matrix returns a float; batches up to four dimensions return
 an array. This uses partial-pivoting elimination rather than LAPACK, so
 rounding and non-finite results may differ from NumPy. NaN input
@@ -87,7 +93,8 @@ produces NaN and an invalid-value warning.</p></div>
 <span>def <span class="ident">determinant</span></span>(<span>a)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return determinants of square matrices, including batches.</p>
+<div class="desc"><p>Compute determinants of square matrices.</p>
+<p>Return determinants of square matrices, including batches.</p>
 <p>A single matrix returns a float; batches up to four dimensions return
 an array. This uses partial-pivoting elimination rather than LAPACK, so
 rounding and non-finite results may differ from NumPy. NaN input
@@ -97,15 +104,19 @@ produces NaN and an invalid-value warning.</p></div>
 <span>def <span class="ident">distance</span></span>(<span>left, right)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return the Euclidean distance between equal-length vectors.</p></div>
+<div class="desc"><p>Compute Euclidean distance.</p>
+<p>Return the Euclidean distance between equal-length vectors.</p></div>
 </dd>
 <dt id="nvarray.linear_algebra.dot"><code class="name flex">
-<span>def <span class="ident">dot</span></span>(<span>left, right)</span>
+<span>def <span class="ident">dot</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return the dot product, multiplying scalars or contracting array axes.</p>
+<div class="desc"><p>Compute a dot product over array axes.</p>
+<p>Return the dot product, multiplying scalars or contracting array axes.</p>
 <p>The result cannot exceed four dimensions. Vector accumulation order may
-differ for long contiguous float inputs.</p></div>
+differ for long contiguous float inputs.</p>
+<p><code>out</code> reuses a writable destination. Its shape must match the result.
+The destination must have the exact result dtype.</p></div>
 </dd>
 <dt id="nvarray.linear_algebra.inner"><code class="name flex">
 <span>def <span class="ident">inner</span></span>(<span>left, right)</span>
@@ -114,49 +125,69 @@ differ for long contiguous float inputs.</p></div>
 <div class="desc"><p>Compute inner products along the last axes.</p></div>
 </dd>
 <dt id="nvarray.linear_algebra.matmul"><code class="name flex">
-<span>def <span class="ident">matmul</span></span>(<span>left, right)</span>
+<span>def <span class="ident">matmul</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Multiply vectors or matrices, as with <code>@</code>; batches are unsupported.</p></div>
+<div class="desc"><p>Multiply vectors or matrices.</p>
+<p>Multiply vectors or matrices, as with <code>@</code>; batches are unsupported.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.linear_algebra.norm"><code class="name flex">
-<span>def <span class="ident">norm</span></span>(<span>value, axis=None, keepdims=False)</span>
+<span>def <span class="ident">norm</span></span>(<span>value, axis=None, keepdims=False, *, ord=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute the Euclidean norm over one axis or the entire array.</p></div>
+<div class="desc"><p>Compute vector or matrix norms.</p>
+<p>Compute vector or matrix norms over the specified axes.</p></div>
 </dd>
 <dt id="nvarray.linear_algebra.normalize"><code class="name flex">
 <span>def <span class="ident">normalize</span></span>(<span>value)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return a float vector divided by its Euclidean length.</p>
+<div class="desc"><p>Scale a vector to unit Euclidean length.</p>
+<p>Return a float vector divided by its Euclidean length.</p>
 <p>Zero vectors produce NaNs and an invalid-value warning. The direct length
 calculation can overflow or underflow for extreme finite inputs.</p></div>
 </dd>
 <dt id="nvarray.linear_algebra.outer"><code class="name flex">
-<span>def <span class="ident">outer</span></span>(<span>left, right)</span>
+<span>def <span class="ident">outer</span></span>(<span>left, right, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute the outer product of flattened inputs.</p></div>
+<div class="desc"><p>Compute the outer product of flattened inputs.</p>
+<p><code>out</code> reuses a writable destination. Its shape may expand the result.
+Output conversion follows the same_kind casting rule.</p></div>
 </dd>
 <dt id="nvarray.linear_algebra.squared_distance"><code class="name flex">
 <span>def <span class="ident">squared_distance</span></span>(<span>left, right)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return the squared Euclidean distance between equal-length vectors.</p></div>
+<div class="desc"><p>Compute squared Euclidean distance.</p>
+<p>Return the squared Euclidean distance between equal-length vectors.</p></div>
 </dd>
 <dt id="nvarray.linear_algebra.squared_length"><code class="name flex">
 <span>def <span class="ident">squared_length</span></span>(<span>value)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return the squared length of a one-dimensional vector.</p>
+<div class="desc"><p>Compute the squared length of a vector.</p>
+<p>Return the squared length of a one-dimensional vector.</p>
 <p>For Boolean vectors this counts the true elements.</p></div>
 </dd>
 <dt id="nvarray.linear_algebra.vecdot"><code class="name flex">
-<span>def <span class="ident">vecdot</span></span>(<span>left, right, axis=-1)</span>
+<span>def <span class="ident">vecdot</span></span>(<span>left,<br>right,<br>axis=&lt;object object&gt;,<br>out=None,<br>*,<br>axes=&lt;object object&gt;,<br>keepdims=False,<br>casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute broadcasted real-valued vector dot products along <code>axis</code>.</p></div>
+<div class="desc"><p>Compute broadcasted vector dot products.</p>
+<p>By default, use the last axis of each input. Use <code>axis</code> to select the
+same axis number for both inputs, or <code>axes</code> to select them separately.
+For example, <code>axes=[(-1,), (0,), ()]</code> uses the last axis of the left
+input and the first axis of the right input. The empty output tuple
+is optional because the dot product usually removes the vector dimension.
+With <code>keepdims=True</code>, retain a length-one axis. Its position follows
+<code>axis</code>, or defaults to last when <code>axes</code> omits the output position.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 </dl>
 </section>

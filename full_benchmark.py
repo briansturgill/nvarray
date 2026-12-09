@@ -127,6 +127,33 @@ def _option_benchmark_key(case, size):
 
 def _layout_benchmark_key(fullname, params):
     test = fullname.split("::")[-1].split("[")[0]
+    if test == "test_public_output_benchmark":
+        name, size = params["name"], params["size"]
+        integer = name in ("invert", "bitwise_and", "bitwise_or", "bitwise_xor", "left_shift", "right_shift")
+        inputs = f'{size:,} × 3, {"int64" if integer else "float64"}'
+        if name == "trace":
+            inputs = f"{size:,} × 3 × 3, float64"
+        elif name == "outer":
+            inputs = f"{size:,}-element and 2-element vectors, float64"
+        elif name in ("matmul", "dot"):
+            inputs += " and 3 × 1"
+        return f"Output reuse: {name}", inputs, "output"
+    if test == "test_public_protocol_benchmark":
+        return f'Array protocol: {params["operation"]}', f'{params["size"]:,} int64 elements', "protocol"
+    if test == "test_public_argument_benchmark":
+        case, size = params["case"], params["size"]
+        inputs = f"{size:,} × 3, float64"
+        if case in ("unique_options", "unique_equal_nan", "searchsorted_right", "bincount_weights", "interp_period"):
+            inputs = f"{size:,} elements"
+        elif case == "unique_nan_rows":
+            inputs = f"{size:,} × 2, NaN-containing rows"
+        elif case == "meshgrid_sparse":
+            inputs = f"{size:,}-element and 2-element vectors"
+        elif case == "frombuffer_count_offset":
+            inputs = f"count={size:,}, offset=8, float64 bytes"
+        elif case == "fromiter_count":
+            inputs = f"{size:,} Python integers"
+        return f"Arguments: {case}", inputs, "argument"
     dtypes = {
         "UNSERIALIZABLE[<class 'float'>]": "float64",
         "UNSERIALIZABLE[<class 'int'>]": "int64",
@@ -269,6 +296,9 @@ def chart(data):
             key = (f"integer {name.replace('_', ' ')}", f"{size:,} elements, int64", "full")
         elif benchmark["fullname"].startswith("tests/test_benchmark.py::test_new_option_benchmark"):
             key = _option_benchmark_key(params["case"], params["size"])
+        elif benchmark["fullname"].startswith(("tests/test_public_arguments.py::test_public_argument_benchmark",
+                                                "tests/test_output_api.py::test_public_output_benchmark")):
+            key = _layout_benchmark_key(benchmark["fullname"], params)
         elif benchmark["fullname"].startswith("tests/test_benchmark.py::test_"):
             key = _layout_benchmark_key(benchmark["fullname"], params)
         else:
@@ -402,6 +432,8 @@ def chart(data):
         "finite-domain sqrt cases instead use 20 rounds of 1,000 calls. Assignment",
         "New option cases use 20 rounds of 10 calls, with inputs and output buffers",
         "prepared outside timing; labels identify the options being exercised.",
+        "Argument cases use sizes 8 and 512 and 20 rounds of 10 calls; fixture",
+        "preparation is outside timing. fromiter includes a fresh iterator per call.",
         "destination copies are prepared outside timing; some operations include",
         "view creation. Short operations can be sensitive to timer resolution.",
         "The added integer operator and function cases are marked `int64`; the original",
@@ -430,12 +462,15 @@ def main():
             [
                 sys.executable, "-m", "pytest", "tests/test_benchmark.py",
                 "tests/test_full_benchmark.py",
+                "tests/test_public_arguments.py", "tests/test_output_api.py",
                 "-k", "(test_linear_math_comparison or test_linear_math_tuple_comparison or "
                 "test_full_operation_benchmark or test_inplace_new_operator_benchmark or "
                 "test_integer_operator_benchmark or "
                 "test_multidimensional_selection_layout_benchmark or "
                 "test_multidimensional_assignment_benchmark or test_reflected_integer_layout_benchmark or "
                 "test_axis_reduction_layout_benchmark or test_broadcast_output_benchmark or "
+                "test_public_protocol_benchmark or "
+                "test_public_argument_benchmark or test_public_output_benchmark or "
                 "test_new_option_benchmark or "
                 "test_transcendental_domain_layout_benchmark or test_knot_operation_benchmark or "
                 "test_concatenate_unequal_shapes_benchmark or test_vector_batch_norm_benchmark) "

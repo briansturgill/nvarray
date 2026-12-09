@@ -75,28 +75,111 @@ cdef object _numeric_predicate(object value, int op):
     return _scalar_result(result, _is_scalar_input(value))
 
 
-def isnan(value):
-    """Test elementwise for NaN."""
+def isnan(value, out=None, *, casting="same_kind"):
+    """Test elementwise for NaN.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(isnan(value), out, casting)
+
     return _numeric_predicate(value, 0)
-def isinf(value):
-    """Test elementwise for positive or negative infinity."""
+def isinf(value, out=None, *, casting="same_kind"):
+    """Test elements for infinite values.
+
+    Test elementwise for positive or negative infinity.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(isinf(value), out, casting)
+
     return _numeric_predicate(value, 1)
-def isfinite(value):
-    """Test elementwise for finite values."""
+def isfinite(value, out=None, *, casting="same_kind"):
+    """Test elementwise for finite values.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(isfinite(value), out, casting)
+
     return _numeric_predicate(value, 2)
-def signbit(value):
-    """Test the sign bit of each element."""
+def signbit(value, out=None, *, casting="same_kind"):
+    """Test the sign bit of each element.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(signbit(value), out, casting)
+
     return _numeric_predicate(value, 3)
-def isneginf(value):
-    """Test elementwise for negative infinity."""
+def isneginf(value, out=None):
+    """Test elementwise for negative infinity.
+
+    `out` reuses a writable destination. Its shape must match the result.
+    Reduction outputs permit dtype conversion.
+    """
+    if out is not None:
+        return _store_result(isneginf(value), out, "unsafe")
+
     return _numeric_predicate(value, 4)
-def isposinf(value):
-    """Test elementwise for positive infinity."""
+def isposinf(value, out=None):
+    """Test elementwise for positive infinity.
+
+    `out` reuses a writable destination. Its shape must match the result.
+    Reduction outputs permit dtype conversion.
+    """
+    if out is not None:
+        return _store_result(isposinf(value), out, "unsafe")
+
     return _numeric_predicate(value, 5)
 
 
-def square(value):
-    """Return elementwise squares."""
+def square(value, out=None, *, casting="same_kind"):
+    """Return elementwise squares.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting in ("no", "equiv") and _operand_kind(value) == BOOL:
+        raise TypeError("Boolean squares require integer promotion")
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(square(value), out, casting)
+
     cdef nvarray a = _as_array(value)
     cdef nvarray direct
     cdef Py_ssize_t i, length, start
@@ -123,8 +206,21 @@ def square(value):
     return result
 
 
-def fabs(value):
-    """Return elementwise absolute values as floats."""
+def fabs(value, out=None, *, casting="same_kind"):
+    """Return elementwise absolute values as floats.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=True)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(fabs(value), out, casting)
+
     cdef nvarray a = _as_array(value)
     if a._storage.kind != FLOAT:
         a = a.astype(float)
@@ -134,8 +230,21 @@ def fabs(value):
     return result
 
 
-def conjugate(value):
-    """Return the conjugate of supported real values."""
+def conjugate(value, out=None, *, casting="same_kind"):
+    """Return the conjugate of supported real values.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(conjugate(value), out, casting)
+
     cdef nvarray a = _as_array(value)
     if _is_scalar_input(value):
         return a._get(a._offset)
@@ -143,7 +252,9 @@ def conjugate(value):
 
 
 def array_equal(left, right, equal_nan=False):
-    """Test whether shapes and elements match, optionally considering NaNs equal."""
+    """Test whether shapes and all elements match.
+
+    Test whether shapes and elements match, optionally considering NaNs equal."""
     cdef nvarray a
     cdef Py_ssize_t length
     if type(left) is nvarray and left is right and type(equal_nan) is bool:
@@ -164,7 +275,9 @@ def array_equal(left, right, equal_nan=False):
 
 
 def array_equiv(left, right):
-    """Test whether broadcastable arrays have equal elements."""
+    """Test equality after broadcasting inputs.
+
+    Test whether broadcastable arrays have equal elements."""
     try:
         _broadcast_shape(shape(left), shape(right))
     except ValueError:
@@ -184,7 +297,9 @@ cdef inline bint _close_double(double x, double y, double rel, double absolute,
 
 
 def isclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=False):
-    """Compare elements within scalar relative and absolute tolerances."""
+    """Compare elements using numeric tolerances.
+
+    Compare elements within scalar relative and absolute tolerances."""
     cdef nvarray a = _as_array(left), b = _as_array(right)
     cdef tuple dimensions = _broadcast_shape(a._shape, b._shape)
     cdef nvarray result = _new_array(dimensions, BOOL, False)
@@ -227,7 +342,9 @@ def isclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=False):
 
 
 def allclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=False):
-    """Test whether all elements are close using scalar tolerances."""
+    """Test whether all corresponding elements are close.
+
+    Test whether all elements are close using scalar tolerances."""
     cdef nvarray a, b
     cdef Py_ssize_t i, length
     cdef double rel, absolute
@@ -256,8 +373,15 @@ def allclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=False):
     return all(isclose(left, right, rtol=rtol, atol=atol, equal_nan=equal_nan))
 
 
-def outer(left, right):
-    """Compute the outer product of flattened inputs."""
+def outer(left, right, out=None):
+    """Compute the outer product of flattened inputs.
+
+    `out` reuses a writable destination. Its shape may expand the result.
+    Output conversion follows the same_kind casting rule.
+    """
+    if out is not None:
+        return _store_result(outer(left, right), out, "same_kind")
+
     cdef nvarray a = _as_array(left), b = _as_array(right), result
     cdef Py_ssize_t i, j, rows, columns
     cdef double *a_data
@@ -342,9 +466,9 @@ def inner(left, right):
 _VECDOT_AXIS_MISSING = object()
 
 
-def vecdot(left, right, axis=_VECDOT_AXIS_MISSING, *, axes=_VECDOT_AXIS_MISSING,
-           keepdims=False):
-    """Compute broadcasted real-valued vector dot products.
+def vecdot(left, right, axis=_VECDOT_AXIS_MISSING, out=None, *, axes=_VECDOT_AXIS_MISSING,
+           keepdims=False, casting="same_kind"):
+    """Compute broadcasted vector dot products.
 
     By default, use the last axis of each input. Use `axis` to select the
     same axis number for both inputs, or `axes` to select them separately.
@@ -353,7 +477,17 @@ def vecdot(left, right, axis=_VECDOT_AXIS_MISSING, *, axes=_VECDOT_AXIS_MISSING,
     is optional because the dot product usually removes the vector dimension.
     With `keepdims=True`, retain a length-one axis. Its position follows
     `axis`, or defaults to last when `axes` omits the output position.
+
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
     """
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(vecdot(left, right, axis=axis, axes=axes, keepdims=keepdims), out, casting)
+
     cdef nvarray a = _as_array(left), b = _as_array(right)
     cdef Py_ssize_t ax1, ax2
     cdef object product, result, output_axis = -1

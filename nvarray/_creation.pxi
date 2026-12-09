@@ -56,11 +56,12 @@ class _Random:
         self.seed()
 
     def seed(self, seed=None):
-        """Seed the independent C++ generator, without changing global state.
+        """Seed the independent C++ generator.
 
         Integer seeds are reduced modulo 2**32. Other supported seed types
         are converted with Python's standard-library seeding. Sequences do not
         reproduce Python or NumPy, and distributions can vary between C++ libraries.
+        This does not change Python's global random generator.
         """
         cdef _NativeRandom generator = self._generator
         if generator is None:
@@ -70,16 +71,18 @@ class _Random:
         generator.engine.seed(<uint32_t>PyLong_AsUnsignedLongMask(seed))
 
     def rand(self, *dimensions):
-        """Return uniform samples in [0, 1), as a scalar if no shape is given.
+        """Return uniform samples in [0, 1).
 
-        Array shapes are limited to four dimensions.
+        Return a scalar if no shape is given. Array shapes are limited to four
+        dimensions.
         """
         return _random_real_values(self._generator, dimensions, 0.0, 1.0)
 
     def uniform(self, low=0.0, high=1.0, size=None):
-        """Return samples between scalar bounds; rounding may include `high`.
+        """Return uniform samples between scalar bounds.
 
-        A missing size or empty shape returns a scalar.
+        Rounding may include `high`. A missing size or empty shape returns
+        a scalar.
         """
         cdef double first = float(low), last = float(high)
         if not math.isfinite(last - first):
@@ -87,9 +90,10 @@ class _Random:
         return _random_real_values(self._generator, size, first, last)
 
     def randint(self, low, high=None, size=None, dtype=int):
-        """Return integer or Boolean samples with an exclusive upper bound.
+        """Return random integers or Booleans.
 
-        If `high` is omitted, sample from zero up to `low`. A missing size or
+        The upper bound is exclusive. If `high` is omitted, sample from zero
+        up to `low`. A missing size or
         empty shape returns a scalar.
         """
         cdef int kind = _dtype_code(dtype)
@@ -114,7 +118,9 @@ random = _Random()
 
 
 def zeros(shape, dtype=float):
-    """Create zeros of the given shape and dtype; an empty shape is a scalar."""
+    """Create an array filled with zeros.
+
+    Create zeros of the given shape and dtype; an empty shape is a scalar."""
     if type(shape) is int:
         return _new_shape_array(shape, dtype, True)
     if isinstance(shape, (tuple, list)) and not shape:
@@ -123,7 +129,9 @@ def zeros(shape, dtype=float):
 
 
 def empty(shape, dtype=float):
-    """Create uninitialized array storage; write every element before reading.
+    """Allocate an uninitialized array.
+
+    Create uninitialized array storage; write every element before reading.
 
     An empty shape returns a zero scalar.
     """
@@ -134,8 +142,15 @@ def empty(shape, dtype=float):
     return _new_shape_array(shape, dtype, False)
 
 
-def zeros_like(value, dtype=None):
-    """Create zeros with the shape and optional dtype of `value`."""
+def zeros_like(value, dtype=None, *, shape=None):
+    """Create zeros with the shape of `value`.
+
+    Create zeros with the shape and optional dtype of `value`.
+    `shape` overrides the input shape; dtype still defaults to the input.
+    """
+    if shape is not None:
+        target_dtype = asarray(value).dtype if dtype is None and not _is_scalar_input(value) else (type(value) if dtype is None else dtype)
+        return full(shape, 0, dtype=target_dtype)
     cdef object converted = array(value) if _is_scalar_input(value) else _as_array(value)
     if not isinstance(converted, nvarray):
         return _dtype_object(_dtype_code(dtype if dtype is not None else type(converted)))(0)
@@ -143,8 +158,15 @@ def zeros_like(value, dtype=None):
     return _new_array(a._shape, a._storage.kind if dtype is None else _dtype_code(dtype))
 
 
-def empty_like(value, dtype=None):
-    """Create uninitialized storage with the shape and optional dtype of `value`."""
+def empty_like(value, dtype=None, *, shape=None):
+    """Allocate uninitialized storage like an input.
+
+    Create uninitialized storage with the shape and optional dtype of `value`.
+    `shape` overrides the input shape; dtype still defaults to the input.
+    """
+    if shape is not None:
+        target_dtype = asarray(value).dtype if dtype is None and not _is_scalar_input(value) else (type(value) if dtype is None else dtype)
+        return empty(shape, dtype=target_dtype)
     cdef object converted = array(value) if _is_scalar_input(value) else _as_array(value)
     if not isinstance(converted, nvarray):
         return _dtype_object(_dtype_code(dtype if dtype is not None else type(converted)))(0)
@@ -152,8 +174,15 @@ def empty_like(value, dtype=None):
     return _new_array(a._shape, _dtype_code(dtype) if dtype is not None else a._storage.kind, False)
 
 
-def ones_like(value, dtype=None):
-    """Create ones with the shape and optional dtype of `value`."""
+def ones_like(value, dtype=None, *, shape=None):
+    """Create ones with the shape of `value`.
+
+    Create ones with the shape and optional dtype of `value`.
+    `shape` overrides the input shape; dtype still defaults to the input.
+    """
+    if shape is not None:
+        target_dtype = asarray(value).dtype if dtype is None and not _is_scalar_input(value) else (type(value) if dtype is None else dtype)
+        return full(shape, 1, dtype=target_dtype)
     cdef object converted = array(value) if _is_scalar_input(value) else _as_array(value)
     if not isinstance(converted, nvarray):
         return _dtype_object(_dtype_code(dtype if dtype is not None else type(converted)))(1)
@@ -165,7 +194,9 @@ def ones_like(value, dtype=None):
 
 
 def full(shape, fill_value, dtype=None):
-    """Create an array of the given shape filled with broadcastable values."""
+    """Create an array filled with specified values.
+
+    Create an array of the given shape filled with broadcastable values."""
     cdef int kind
     cdef nvarray result
     cdef Py_ssize_t i, size, dim
@@ -212,8 +243,15 @@ def full(shape, fill_value, dtype=None):
     return result
 
 
-def full_like(value, fill_value, dtype=None):
-    """Create an array like `value`, filled with `fill_value`."""
+def full_like(value, fill_value, dtype=None, *, shape=None):
+    """Create a filled array like `value`.
+
+    Create an array like `value`, filled with `fill_value`.
+    `shape` overrides the input shape; dtype still defaults to the input.
+    """
+    if shape is not None:
+        target_dtype = asarray(value).dtype if dtype is None and not _is_scalar_input(value) else (type(value) if dtype is None else dtype)
+        return full(shape, fill_value, dtype=target_dtype)
     cdef object converted = array(value) if _is_scalar_input(value) else _as_array(value)
     cdef nvarray a
     if not isinstance(converted, nvarray):
@@ -223,7 +261,9 @@ def full_like(value, fill_value, dtype=None):
 
 
 def eye(N, M=None, k=0, dtype=float):
-    """Create a matrix with ones on diagonal `k` and zeros elsewhere."""
+    """Create a matrix with a diagonal of ones.
+
+    Create a matrix with ones on diagonal `k` and zeros elsewhere."""
     cdef Py_ssize_t rows = operator.index(N)
     cdef Py_ssize_t columns = rows if M is None else operator.index(M)
     cdef Py_ssize_t diagonal = operator.index(k)
@@ -267,7 +307,9 @@ cdef void _fill_ones(nvarray result) except *:
 
 
 def ones(shape, dtype=float):
-    """Create ones of the given shape and dtype; an empty shape is a scalar."""
+    """Create an array filled with ones.
+
+    Create ones of the given shape and dtype; an empty shape is a scalar."""
     if isinstance(shape, (tuple, list)) and not shape:
         return _dtype_object(_dtype_code(dtype))(1)
     cdef nvarray result = _new_shape_array(shape, dtype, False)
@@ -276,7 +318,9 @@ def ones(shape, dtype=float):
 
 
 def linspace(start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis=0):
-    """Return evenly spaced samples between broadcastable endpoints."""
+    """Create evenly spaced samples between endpoints.
+
+    Return evenly spaced samples between broadcastable endpoints."""
     cdef Py_ssize_t n = operator.index(num)
     cdef Py_ssize_t i, k, ax, inner, base_size, position, divisor
     cdef double first, last, step, delta
@@ -377,7 +421,9 @@ def linspace(start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis
 
 
 def arange(start, stop=None, step=1, dtype=None):
-    """Return evenly spaced values from `start` up to but excluding `stop`."""
+    """Create evenly spaced values in a half-open range.
+
+    Return evenly spaced values from `start` up to but excluding `stop`."""
     cdef Py_ssize_t n, i
     cdef int kind
     cdef nvarray result

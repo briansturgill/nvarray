@@ -1446,6 +1446,94 @@ cdef void _require_distinct_output_elements(nvarray output) except *:
         seen.add(stride)
 
 
+cdef int _operand_kind(object value):
+    if type(value) is int:
+        return INT
+    if type(value) is float:
+        return FLOAT
+    if type(value) is bool:
+        return BOOL
+    return _as_array(value)._storage.kind
+
+
+cdef void _check_input_casting(object casting, object left,
+                               object right=_ARG_MISSING, bint floating=False) except *:
+    cdef int first, second
+    if casting not in ("no", "equiv"):
+        return
+    first = _operand_kind(left)
+    if right is not _ARG_MISSING:
+        second = _operand_kind(right)
+        # Python integer scalars can adapt to an existing floating loop.
+        if casting == "no" and type(left) is int and second == FLOAT:
+            first = FLOAT
+        if casting == "no" and type(right) is int and first == FLOAT:
+            second = FLOAT
+        if first != second or (floating and second != FLOAT):
+            raise TypeError("input dtypes require conversion under this casting rule")
+    if floating and first != FLOAT:
+        raise TypeError("input dtype requires conversion under this casting rule")
+
+
+cdef tuple _operand_shape(object value):
+    return () if _is_scalar_input(value) else _as_array(value)._shape
+
+
+cdef object _normalize_out(object out):
+    if isinstance(out, tuple):
+        if len(out) != 1:
+            raise ValueError("a single-result call needs one output")
+        return out[0]
+    return out
+
+
+cdef void _validate_casting(object casting) except *:
+    if casting not in ("no", "equiv", "safe", "same_kind", "unsafe"):
+        raise ValueError("invalid casting rule")
+
+
+cdef bint _can_cast_output(int source, int target, object casting):
+    if source == target or casting == "unsafe":
+        return True
+    if casting in ("no", "equiv"):
+        return False
+    # Only native bool, int64 and float64 are supported.
+    return source == BOOL or (source == INT and target == FLOAT)
+
+
+cdef bint _output_fallback(object out, tuple shape, int kind, object casting):
+    cdef nvarray output = _require_output(out, False)
+    if not _can_cast_output(kind, output._storage.kind, casting):
+        raise TypeError("result dtype cannot be cast to out under the casting rule")
+    if output._shape != shape and _broadcast_shape(shape, output._shape) != output._shape:
+        raise ValueError("out has an incompatible shape")
+    return output._shape != shape or output._storage.kind != kind
+
+
+cdef object _store_result(object result, object out, object casting="same_kind",
+                          bint broadcast=True):
+    cdef nvarray output, converted
+    cdef tuple dimensions
+    out = _normalize_out(out)
+    if out is None:
+        return result
+    output = _require_output(out, False)
+    dimensions = (<nvarray>result)._shape if isinstance(result, nvarray) else ()
+    if not broadcast and dimensions != output._shape:
+        raise ValueError("out must have the exact result shape")
+    if broadcast and _broadcast_shape(dimensions, output._shape) != output._shape:
+        raise ValueError("out has an incompatible shape")
+    converted = _as_array(result)
+    if not _can_cast_output(converted._storage.kind, output._storage.kind, casting):
+        raise TypeError("result dtype cannot be cast to out under the casting rule")
+    if converted._storage.kind != output._storage.kind:
+        converted = converted.astype(output.dtype)
+    # The computed result has independent storage, so assignments may overlap
+    # any original operand without corrupting unread input.
+    output._assign(converted if dimensions else converted._get(converted._offset))
+    return output
+
+
 cdef inline nvarray _require_output(object out, bint scalar):
     cdef nvarray output
     if not isinstance(out, nvarray):
@@ -1498,19 +1586,24 @@ cdef inline nvarray _copy_output(nvarray result, nvarray output):
 
 
 cdef bint _output_arrays_overlap(nvarray left, nvarray right, Py_ssize_t size) except -1:
-    cdef Py_ssize_t i, width = _itemsize(left._storage.kind)
+    cdef Py_ssize_t i, byte, width = _itemsize(left._storage.kind)
+    cdef Py_ssize_t right_width = _itemsize(right._storage.kind)
     cdef uintptr_t left_start = <uintptr_t>left._storage.data
     cdef uintptr_t right_start = <uintptr_t>right._storage.data
+    cdef uintptr_t address
     cdef set addresses
-    if not _strided_storage_overlaps_output(left, right, size):
+    if not left.size or not right.size or not _strided_storage_overlaps_output(left, right, right.size):
         return False
     if _is_contiguous(left) and _is_contiguous(right):
         return True
-    # Both destinations have the same dtype and element alignment.
     addresses = set()
-    for i in range(size):
-        addresses.add(left_start + left._linear_offset(i) * width)
-    for i in range(size):
-        if right_start + right._linear_offset(i) * width in addresses:
-            return True
+    for i in range(left.size):
+        address = left_start + left._linear_offset(i) * width
+        for byte in range(width):
+            addresses.add(address + byte)
+    for i in range(right.size):
+        address = right_start + right._linear_offset(i) * right_width
+        for byte in range(right_width):
+            if address + byte in addresses:
+                return True
     return False

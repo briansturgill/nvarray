@@ -1,5 +1,7 @@
 def fromiter(iterable, dtype, count=-1):
-    """Create a one-dimensional array directly from an iterable.
+    """Create a vector from an iterable.
+
+    Create a one-dimensional array directly from an iterable.
 
     `dtype` is `float`, `int`, or `bool`. With `count=-1`, storage grows as
     needed. A nonnegative count preallocates and reads exactly that many
@@ -162,7 +164,9 @@ cdef _Storage _readonly_array_storage(nvarray value):
 
 
 def frombuffer(buffer, dtype=float, count=-1, offset=0):
-    """Interpret contiguous buffer bytes as a one-dimensional shared view.
+    """Interpret a buffer as a shared array.
+
+    Interpret contiguous buffer bytes as a one-dimensional shared view.
 
     `dtype` is native float64 (`float`), int64 (`int`), or Boolean (`bool`);
     `offset` is measured in bytes. A negative `count` reads all remaining
@@ -209,8 +213,13 @@ def frombuffer(buffer, dtype=float, count=-1, offset=0):
     return _view(storage, (items,), (1,), 0)
 
 
-def array(value, dtype=None):
-    """Create a copy of array-like values, inferring dtype unless supplied.
+def array(value, dtype=None, *, copy=True):
+    """Create an array from array-like values.
+
+    Create a copy of array-like values, inferring dtype unless supplied.
+
+    `copy=True` creates independent storage; False requires sharing, and
+    None shares when possible. Dtype conversion requires a copy.
 
     A scalar input returns a Python scalar. Arrays support one to four
     dimensions and `float`, `int`, or `bool` dtypes.
@@ -223,6 +232,10 @@ def array(value, dtype=None):
     cdef object item, original_shape = None, original_dtype = None
     cdef double *floats
     cdef int64_t *integers
+    if copy is not True and copy is not False and copy is not None:
+        raise TypeError("copy must be True, False, or None")
+    if copy is not True:
+        return asarray(value, dtype=dtype, copy=copy)
     if (type(value) in (tuple, list) and (dtype is None or dtype is float)):
         for item in value:
             if not PyFloat_CheckExact(item):
@@ -246,10 +259,9 @@ def array(value, dtype=None):
             return result
     flat = []
     if isinstance(value, nvarray):
-        result = (<nvarray>value).copy()
-        if dtype is not None and _dtype_code(dtype) != result._storage.kind:
-            return result.astype(dtype)
-        return result
+        if dtype is not None and _dtype_code(dtype) != (<nvarray>value)._storage.kind:
+            return (<nvarray>value).astype(dtype)
+        return (<nvarray>value).copy()
     if not isinstance(value, (tuple, list)) and hasattr(value, "tolist"):
         original_shape = getattr(value, "shape", None)
         original_dtype = getattr(value, "dtype", None)
@@ -283,8 +295,15 @@ def array(value, dtype=None):
     return result
 
 
-def asarray(value, dtype=None):
-    """Convert to an array, sharing compatible arrays and buffers.
+def asarray(value, dtype=None, *, copy=None):
+    """Convert to an array, sharing compatible storage.
+
+    Convert to an array, sharing storage when possible.
+
+    Convert to an array, sharing compatible arrays and buffers.
+
+    `copy=True` always copies; `copy=False` raises if storage cannot be
+    shared; None copies only when necessary. Scalars remain Python values.
 
     An existing nvarray with a matching dtype is returned unchanged.
     Compatible float64, int64, and Boolean buffers are shared, preserving
@@ -296,22 +315,38 @@ def asarray(value, dtype=None):
     cdef nvarray a
     cdef object view, target
     cdef int kind
+    if copy is not True and copy is not False and copy is not None:
+        raise TypeError("copy must be True, False, or None")
+    if copy is True:
+        if copy is False and not _is_scalar_input(value):
+            raise ValueError("a copy is required for this input")
+        return array(value, dtype=dtype)
     if dtype is None and type(value) is nvarray:
         return value
     if isinstance(value, nvarray):
         a = value
         if dtype is None or _dtype_code(dtype) == a._storage.kind:
             return a
+        if copy is False:
+            raise ValueError("dtype conversion requires a copy")
         return a.astype(dtype)
     if type(value) in (tuple, list):
+        if copy is False and not _is_scalar_input(value):
+            raise ValueError("a copy is required for this input")
         return array(value, dtype=dtype)
     if _is_scalar_input(value):
+        if copy is False and not _is_scalar_input(value):
+            raise ValueError("a copy is required for this input")
         return array(value, dtype=dtype)
     try:
         view = memoryview(value)
     except TypeError:
+        if copy is False and not _is_scalar_input(value):
+            raise ValueError("a copy is required for this input")
         return array(value, dtype=dtype)
     if view.ndim < 1:
+        if copy is False and not _is_scalar_input(value):
+            raise ValueError("a copy is required for this input")
         return array(value, dtype=dtype)
     if view.format in ("d", "@d", "=d") and view.itemsize == 8:
         kind = FLOAT
@@ -320,15 +355,28 @@ def asarray(value, dtype=None):
     elif view.format in ("?", "@?", "=?") and view.itemsize == 1:
         kind = BOOL
     else:
+        if copy is False and not _is_scalar_input(value):
+            raise ValueError("a copy is required for this input")
         return array(value, dtype=dtype)
     target = _dtype_object(kind)
     if dtype is not None and _dtype_code(dtype) != kind:
+        if copy is False and not _is_scalar_input(value):
+            raise ValueError("a copy is required for this input")
         return array(value, dtype=dtype)
-    return _typed_buffer_view(view, dtype=target, writable=not view.readonly)
+    try:
+        return _typed_buffer_view(view, dtype=target, writable=not view.readonly)
+    except (TypeError, ValueError, BufferError):
+        if copy is False:
+            raise ValueError("this buffer requires a copy") from None
+        # Typed exporters can use formats such as '=q' which memoryview's
+        # tolist() cannot decode. Copy logical bytes in the known native kind.
+        return frombuffer(view.tobytes(), dtype=target).copy().reshape(view.shape)
 
 
 def ascontiguousarray(value, dtype=None):
-    """Return a contiguous array, copying only when necessary."""
+    """Return a contiguous array.
+
+    Return a contiguous array, copying only when necessary."""
     cdef object converted
     cdef nvarray a
     if isinstance(value, nvarray) and dtype is None:
@@ -359,12 +407,16 @@ def shape(value):
 
 
 def ndim(value):
-    """Return the number of dimensions of an array-like value."""
+    """Return the number of dimensions.
+
+    Return the number of dimensions of an array-like value."""
     return len(shape(value))
 
 
 def size(value, axis=None):
-    """Return the number of elements, or the length of one axis."""
+    """Return the number of elements or axis length.
+
+    Return the number of elements, or the length of one axis."""
     dimensions = shape(value)
     if axis is None:
         return _shape_size(dimensions)
@@ -390,7 +442,9 @@ def isscalar(value):
 
 
 def iscomplexobj(value):
-    """Test whether a value, sequence, or dtype is complex."""
+    """Test whether the input has a complex dtype.
+
+    Test whether a value, sequence, or dtype is complex."""
     dtype = getattr(value, "dtype", None)
     if dtype is not None and hasattr(dtype, "kind"):
         return dtype.kind == "c"
@@ -402,7 +456,9 @@ def iscomplexobj(value):
 
 
 def real(value):
-    """Return the real input; complex inputs are not supported."""
+    """Return the real part of the input.
+
+    Return the real input; complex inputs are not supported."""
     if isinstance(value, nvarray):
         return value
     if iscomplexobj(value):
@@ -413,7 +469,9 @@ def real(value):
 
 
 def imag(value):
-    """Return zeros for real inputs; complex inputs are not supported."""
+    """Return the imaginary part of the input.
+
+    Return zeros for real inputs; complex inputs are not supported."""
     if isinstance(value, nvarray):
         return _new_array((<nvarray>value)._shape, (<nvarray>value)._storage.kind)
     if iscomplexobj(value):
@@ -425,7 +483,9 @@ def imag(value):
 
 
 def iscomplex(value):
-    """Return false for real inputs; complex inputs are not supported."""
+    """Test elements for nonzero imaginary parts.
+
+    Return false for real inputs; complex inputs are not supported."""
     if iscomplexobj(value):
         raise TypeError("complex values are not supported")
     cdef nvarray a = _as_array(value)

@@ -684,7 +684,7 @@ def test_invalid_indices_rejected_for_reads_and_writes(key):
 
 def test_unsupported_numpy_index_forms_are_rejected():
     actual = qa.array(np.arange(12).reshape(3, 4))
-    for key in (True, False, np.array([0, 2]), ((0, 2), slice(None))):
+    for key in (True, False, np.array([0, 2])):
         with pytest.raises((IndexError, TypeError)):
             _ = actual[key]
         with pytest.raises((IndexError, TypeError)):
@@ -2180,28 +2180,31 @@ def test_output_overlap_and_validation():
     assert qa.less(qa.array([1, 2]), 2**64, out=output) is output
     assert output.tolist() == [True, True]
     assert qa.add([], 1, out=qa.array([], dtype=float)).tolist() == []
-    with pytest.raises(TypeError, match="must be a nvarray"):
-        qa.add([1, 2], 3, out=(output,))
+    tuple_output = qa.zeros(2, dtype=int)
+    assert qa.add([1, 2], 3, out=(tuple_output,)) is tuple_output
+    assert tuple_output.tolist() == [4, 5]
     with pytest.raises(TypeError, match="result dtype"):
         qa.add([1.5], 2, out=qa.array([0]))
-    with pytest.raises(TypeError, match="result dtype"):
-        qa.add([1], 2, out=qa.array([0.0]))
+    widened = qa.zeros(1)
+    assert qa.add([1], 2, out=widened) is widened
+    assert widened.tolist() == [3.0]
     with pytest.raises(ValueError, match="incompatible shape"):
         qa.add([1, 2], 2, out=qa.array([0]))
-    with pytest.raises(ValueError, match="scalar result"):
-        qa.add(1, 2, out=qa.array([0]))
+    scalar_output = qa.zeros(1, dtype=int)
+    assert qa.add(1, 2, out=scalar_output) is scalar_output
+    assert scalar_output.tolist() == [3]
     empty = qa.zeros((3, 0, 2))[::-1, :, ::-1]
     assert qa.add(empty, 1, out=empty) is empty
 
 
 @pytest.mark.parametrize("name", ["add", "less", "divide"])
-def test_output_cannot_expand_broadcast_result(name):
+def test_output_can_expand_broadcast_result(name):
     a = qa.array([[1.0], [2.0]])
     b = qa.array([[1.0, 2.0]])
     dtype = bool if name == "less" else float
     output = qa.zeros((3, 2, 2), dtype=dtype)
-    with pytest.raises(ValueError, match="incompatible shape"):
-        getattr(qa, name)(a, b, out=output)
+    assert getattr(qa, name)(a, b, out=output) is output
+    np.testing.assert_allclose(output, np.broadcast_to(getattr(np, name)(np.asarray(a), np.asarray(b)), output.shape))
 
 
 def test_output_rejects_repeated_elements_and_overlapping_divmod_destinations():
@@ -4584,7 +4587,7 @@ def test_unary_contiguous_matches_strided_and_numpy(name, dtype, values):
     operation = getattr(qa, name)
     reference = getattr(np, name)(source)
     result = operation(actual)
-    assert result.dtype is (float if name in ("floor", "ceil") else dtype)
+    assert result.dtype is dtype
     if name in ("exp", "log", "log1p", "expm1", "arcsin", "arcsinh", "arctan", "sinh"):
         np.testing.assert_allclose(result.tolist(), reference, rtol=1e-14, atol=0)
         np.testing.assert_allclose(
@@ -4597,7 +4600,7 @@ def test_unary_contiguous_matches_strided_and_numpy(name, dtype, values):
         np.testing.assert_array_equal(result.tolist(), reference)
         assert result.tobytes() == operation(strided).tobytes()
     assert operation(actual[:0]).shape == (0, 10)
-    assert type(operation(values[0])) is (float if name in ("floor", "ceil") else dtype)
+    assert type(operation(values[0])) is dtype
 
 
 @pytest.mark.parametrize("operation", [qa.negative, qa.floor, qa.ceil, qa.round, qa.absolute, qa.positive])
@@ -4958,11 +4961,21 @@ def test_logical_and_block_guard_matches_strided_flags(size, position, side, lef
     assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
 
     def run(operands):
-        assert fenv.feclearexcept(31) == 0
-        assert fenv.feraiseexcept(2) == 0
-        result = qa.logical_and(*operands)
-        flags = fenv.fetestexcept(31)
-        return result.tobytes(), flags
+        import gc
+
+        # GC's elapsed-time accounting itself raises FE_INEXACT. Allocation
+        # can trigger a collection, so isolate the native operation from GC.
+        was_enabled = gc.isenabled()
+        gc.disable()
+        try:
+            assert fenv.feclearexcept(31) == 0
+            assert fenv.feraiseexcept(2) == 0
+            result = qa.logical_and(*operands)
+            flags = fenv.fetestexcept(31)
+            return result.tobytes(), flags
+        finally:
+            if was_enabled:
+                gc.enable()
 
     try:
         assert run(contiguous) == run(strided)
@@ -6149,8 +6162,9 @@ def test_unique_vector_options_first_signed_zero_and_nan():
     for left, right in zip(actual, expected):
         np.testing.assert_array_equal(left, right)
     assert np.signbit(np.asarray(actual[0])[0])
-    with pytest.raises(NotImplementedError, match="NaN"):
-        qa.unique([1.0, float("nan")], return_counts=True)
+    values, counts = qa.unique([1.0, float("nan"), float("nan")], return_counts=True)
+    np.testing.assert_allclose(values, [1, np.nan], equal_nan=True)
+    assert counts.tolist() == [1, 2]
 
 
 @pytest.mark.parametrize("dtype", [float, int, bool])
@@ -6177,8 +6191,9 @@ def test_unique_matrix_axis0_first_signed_zero_and_nan():
     for left, right in zip(actual, expected):
         np.testing.assert_array_equal(left, right)
     assert np.signbit(np.asarray(actual[0])[0, 0])
-    with pytest.raises(NotImplementedError, match="NaN"):
-        qa.unique([[1.0, np.nan]], axis=0, return_counts=True)
+    values, counts = qa.unique([[1.0, np.nan]], axis=0, return_counts=True)
+    np.testing.assert_allclose(values, [[1.0, np.nan]], equal_nan=True)
+    assert counts.tolist() == [1]
 
 
 @pytest.mark.parametrize("num", [0, 1, 4])
@@ -6345,12 +6360,12 @@ def test_linspace_scalar_options(num, endpoint, dtype):
     assert np.dtype(actual.dtype) == expected.dtype
 
 
-def test_sum_mean_require_result_dtype():
+def test_sum_mean_convert_result_to_output_dtype():
     data = [[1.9, 1.9], [-1.9, -1.9]]
     for operation in ("sum", "mean"):
         out = qa.zeros(2, dtype=int)
-        with pytest.raises(TypeError, match="result dtype"):
-            getattr(qa, operation)(data, axis=1, out=out)
+        assert getattr(qa, operation)(data, axis=1, out=out) is out
+        np.testing.assert_array_equal(out, getattr(np, operation)(data, axis=1).astype(int))
         getattr(qa, operation)(data, axis=1, dtype=int, out=out)
         np.testing.assert_array_equal(out, getattr(np, operation)(data, axis=1, dtype=int))
     for data in ([2**63 - 1, 0], [-(2**63) + 1, 0]):

@@ -46,10 +46,14 @@ el.replaceWith(d);
 </header>
 <section id="section-intro">
 <p>Reductions and statistics.</p>
-<p><code><a title="nvarray.reductions.sum" href="#nvarray.reductions.sum">sum()</a></code> and <code><a title="nvarray.reductions.mean" href="#nvarray.reductions.mean">mean()</a></code> accept tuples of axes and optional <code>dtype</code> and <code>out</code>.
-An output array must match the result shape and dtype. Other reductions accept
-a single integer axis or <code>None</code>. The third positional argument of <code><a title="nvarray.reductions.sum" href="#nvarray.reductions.sum">sum()</a></code> and
-<code><a title="nvarray.reductions.mean" href="#nvarray.reductions.mean">mean()</a></code> is <code>keepdims</code>. Their <code>dtype</code> and <code>out</code> options are keyword-only.
+<p>Reductions accept <code>out</code> with the exact result shape and permit output dtype
+conversion. Scalar output arrays are unavailable because arrays have at least
+one dimension; use <code>keepdims=True</code> on reductions supporting it.
+<code><a title="nvarray.reductions.sum" href="#nvarray.reductions.sum">sum()</a></code> and <code><a title="nvarray.reductions.mean" href="#nvarray.reductions.mean">mean()</a></code> accept tuples of axes; other reductions accept an integer
+axis or None. Their <code>dtype</code> and <code>out</code> options are keyword-only, preserving
+positional <code>keepdims</code>. Products, cumulative sums/products, NaN sums, and
+variance also accept accumulator dtypes. <code>std(dtype=...)</code> requires float.
+<code>correction</code> is a synonym for <code>ddof</code>; supplying both is an error.
 Floating-point results and warnings can differ from NumPy. Long contiguous sums may use a different accumulation order.</p>
 </section>
 <section>
@@ -60,106 +64,171 @@ Floating-point results and warnings can differ from NumPy. Long contiguous sums 
 <h2 class="section-title" id="header-functions">Functions</h2>
 <dl>
 <dt id="nvarray.reductions.all"><code class="name flex">
-<span>def <span class="ident">all</span></span>(<span>value, axis=None, keepdims=False)</span>
+<span>def <span class="ident">all</span></span>(<span>value, axis=None, keepdims=False, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Test whether all elements are true over one axis or the entire array.</p></div>
+<div class="desc"><p>Test whether all elements are true.</p>
+<p>Test whether all elements are true over one axis or the entire array.</p>
+<p><code>out</code> reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion.</p></div>
 </dd>
 <dt id="nvarray.reductions.amax"><code class="name flex">
-<span>def <span class="ident">amax</span></span>(<span>value, axis=None, keepdims=False)</span>
+<span>def <span class="ident">amax</span></span>(<span>value, axis=None, keepdims=False, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Find the maximum over one axis or the entire array.</p></div>
+<div class="desc"><p>Find maximum values along an axis.</p>
+<p>Find the maximum over one axis or the entire array.</p>
+<p><code>out</code> reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion.</p></div>
 </dd>
 <dt id="nvarray.reductions.amin"><code class="name flex">
-<span>def <span class="ident">amin</span></span>(<span>value, axis=None, keepdims=False)</span>
+<span>def <span class="ident">amin</span></span>(<span>value, axis=None, keepdims=False, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Find the minimum over one axis or the entire array.</p></div>
+<div class="desc"><p>Find minimum values along an axis.</p>
+<p>Find the minimum over one axis or the entire array.</p>
+<p><code>out</code> reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion.</p></div>
 </dd>
 <dt id="nvarray.reductions.any"><code class="name flex">
-<span>def <span class="ident">any</span></span>(<span>value, axis=None, keepdims=False)</span>
+<span>def <span class="ident">any</span></span>(<span>value, axis=None, keepdims=False, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Test whether any element is true over one axis or the entire array.</p></div>
+<div class="desc"><p>Test whether any element is true.</p>
+<p>Test whether any element is true over one axis or the entire array.</p>
+<p><code>out</code> reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion.</p></div>
 </dd>
 <dt id="nvarray.reductions.argmax"><code class="name flex">
-<span>def <span class="ident">argmax</span></span>(<span>value, axis=None, keepdims=False)</span>
+<span>def <span class="ident">argmax</span></span>(<span>value, axis=None, keepdims=False, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return indices of maxima over one axis or the flattened array.</p></div>
+<div class="desc"><p>Find indices of maximum values.</p>
+<p>Return indices of maxima over one axis or the flattened array.</p>
+<p><code>out</code> reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion.</p></div>
 </dd>
 <dt id="nvarray.reductions.argmin"><code class="name flex">
-<span>def <span class="ident">argmin</span></span>(<span>value, axis=None, keepdims=False)</span>
+<span>def <span class="ident">argmin</span></span>(<span>value, axis=None, keepdims=False, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return indices of minima over one axis or the flattened array.</p></div>
+<div class="desc"><p>Find indices of minimum values.</p>
+<p>Return indices of minima over one axis or the flattened array.</p>
+<p><code>out</code> reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion.</p></div>
 </dd>
 <dt id="nvarray.reductions.count_nonzero"><code class="name flex">
 <span>def <span class="ident">count_nonzero</span></span>(<span>value, axis=None, keepdims=False)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Count nonzero elements over one axis or the entire array.</p></div>
+<div class="desc"><p>Count nonzero elements.</p>
+<p>Count nonzero elements over one axis or the entire array.</p></div>
 </dd>
-<dt id="nvarray.reductions.cumsum"><code class="name flex">
-<span>def <span class="ident">cumsum</span></span>(<span>value, axis=None)</span>
+<dt id="nvarray.reductions.cumprod"><code class="name flex">
+<span>def <span class="ident">cumprod</span></span>(<span>value, axis=None, out=None, *, dtype=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return cumulative sums, using float64 or int64 accumulation.</p></div>
+<div class="desc"><p>Compute cumulative products.</p>
+<p><code>dtype</code> selects float, int, or bool accumulation. With axis=None, flatten
+in C order. Integer products wrap modulo 2**64.</p>
+<p><code>out</code> reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion.</p></div>
+</dd>
+<dt id="nvarray.reductions.cumsum"><code class="name flex">
+<span>def <span class="ident">cumsum</span></span>(<span>value, axis=None, out=None, *, dtype=None)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Compute cumulative sums.</p>
+<p><code>dtype</code> selects float, int, or bool accumulation. With axis=None, flatten
+in C order. Boolean inputs accumulate as integers unless dtype is given.</p>
+<p><code>out</code> reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion.</p></div>
 </dd>
 <dt id="nvarray.reductions.mean"><code class="name flex">
 <span>def <span class="ident">mean</span></span>(<span>value, axis=None, keepdims=False, *, dtype=None, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return arithmetic means; integer and Boolean inputs use float64.</p></div>
+<div class="desc"><p>Compute arithmetic means.</p>
+<p>Return arithmetic means; integer and Boolean inputs use float64.</p>
+<p><code>out</code> reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion.</p></div>
 </dd>
 <dt id="nvarray.reductions.nanmax"><code class="name flex">
-<span>def <span class="ident">nanmax</span></span>(<span>value, axis=None, keepdims=False)</span>
+<span>def <span class="ident">nanmax</span></span>(<span>value, axis=None, keepdims=False, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return maxima ignoring NaNs; all-NaN slices warn and return NaN.</p></div>
+<div class="desc"><p>Find maximum values while ignoring NaNs.</p>
+<p>Return maxima ignoring NaNs; all-NaN slices warn and return NaN.</p>
+<p><code>out</code> reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion.</p></div>
 </dd>
 <dt id="nvarray.reductions.nanmin"><code class="name flex">
-<span>def <span class="ident">nanmin</span></span>(<span>value, axis=None, keepdims=False)</span>
+<span>def <span class="ident">nanmin</span></span>(<span>value, axis=None, keepdims=False, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return minima ignoring NaNs; all-NaN slices warn and return NaN.</p></div>
+<div class="desc"><p>Find minimum values while ignoring NaNs.</p>
+<p>Return minima ignoring NaNs; all-NaN slices warn and return NaN.</p>
+<p><code>out</code> reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion.</p></div>
 </dd>
 <dt id="nvarray.reductions.nansum"><code class="name flex">
-<span>def <span class="ident">nansum</span></span>(<span>value, axis=None, keepdims=False)</span>
+<span>def <span class="ident">nansum</span></span>(<span>value, axis=None, keepdims=False, out=None, *, dtype=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Sum over one axis or the whole array, treating NaNs as zero.</p></div>
+<div class="desc"><p>Sum elements while treating NaNs as zero.</p>
+<p>Sum over one axis or the whole array, treating NaNs as zero.
+<code>dtype</code> selects the accumulation type after NaNs are replaced.</p>
+<p><code>out</code> reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion.</p></div>
 </dd>
 <dt id="nvarray.reductions.prod"><code class="name flex">
-<span>def <span class="ident">prod</span></span>(<span>value, axis=None, keepdims=False)</span>
+<span>def <span class="ident">prod</span></span>(<span>value, axis=None, keepdims=False, out=None, *, dtype=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Multiply elements over one axis or the entire array.</p></div>
+<div class="desc"><p>Compute products along an axis.</p>
+<p><code>dtype</code> selects float, int, or bool accumulation.
+Multiply elements over one axis or the entire array.</p>
+<p><code>out</code> reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion.</p></div>
 </dd>
 <dt id="nvarray.reductions.ptp"><code class="name flex">
-<span>def <span class="ident">ptp</span></span>(<span>value, axis=None, keepdims=False)</span>
+<span>def <span class="ident">ptp</span></span>(<span>value, axis=None, keepdims=False, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return the maximum minus the minimum over an axis or the whole array.</p></div>
+<div class="desc"><p>Compute the range between minimum and maximum.</p>
+<p>Return the maximum minus the minimum over an axis or the whole array.</p>
+<p><code>out</code> reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion.</p></div>
 </dd>
 <dt id="nvarray.reductions.std"><code class="name flex">
-<span>def <span class="ident">std</span></span>(<span>value, axis=None, ddof=0, keepdims=False)</span>
+<span>def <span class="ident">std</span></span>(<span>value,<br>axis=None,<br>ddof=&lt;object object&gt;,<br>keepdims=False,<br>out=None,<br>*,<br>dtype=None,<br>correction=&lt;object object&gt;)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return standard deviation over one axis or the entire array, with <code>ddof</code>.</p></div>
+<div class="desc"><p>Compute standard deviation.</p>
+<p><code>dtype</code> may be float; integral standard deviation is unsupported.
+<code>correction</code> is a keyword synonym for <code>ddof</code> (default zero).
+Supplying both raises ValueError. Fractional corrections are allowed.</p>
+<p><code>out</code> reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion.</p></div>
 </dd>
 <dt id="nvarray.reductions.sum"><code class="name flex">
 <span>def <span class="ident">sum</span></span>(<span>value, axis=None, keepdims=False, *, dtype=None, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Sum over axes, with optional dtype and output.</p></div>
+<div class="desc"><p>Sum over axes, with optional dtype and output.</p>
+<p><code>out</code> reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion.</p></div>
 </dd>
 <dt id="nvarray.reductions.var"><code class="name flex">
-<span>def <span class="ident">var</span></span>(<span>value, axis=None, ddof=0, keepdims=False)</span>
+<span>def <span class="ident">var</span></span>(<span>value,<br>axis=None,<br>ddof=&lt;object object&gt;,<br>keepdims=False,<br>out=None,<br>*,<br>dtype=None,<br>correction=&lt;object object&gt;)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return variance over one axis or the entire array, with <code>ddof</code>.</p></div>
+<div class="desc"><p>Compute variance.</p>
+<p><code>dtype</code> selects the accumulator and result type.
+<code>correction</code> is a keyword synonym for <code>ddof</code> (default zero).
+Supplying both raises ValueError. Fractional corrections are allowed.</p>
+<p><code>out</code> reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion.</p></div>
 </dd>
 </dl>
 </section>
@@ -185,6 +254,7 @@ Floating-point results and warnings can differ from NumPy. Long contiguous sums 
 <li><code><a title="nvarray.reductions.argmax" href="#nvarray.reductions.argmax">argmax</a></code></li>
 <li><code><a title="nvarray.reductions.argmin" href="#nvarray.reductions.argmin">argmin</a></code></li>
 <li><code><a title="nvarray.reductions.count_nonzero" href="#nvarray.reductions.count_nonzero">count_nonzero</a></code></li>
+<li><code><a title="nvarray.reductions.cumprod" href="#nvarray.reductions.cumprod">cumprod</a></code></li>
 <li><code><a title="nvarray.reductions.cumsum" href="#nvarray.reductions.cumsum">cumsum</a></code></li>
 <li><code><a title="nvarray.reductions.mean" href="#nvarray.reductions.mean">mean</a></code></li>
 <li><code><a title="nvarray.reductions.nanmax" href="#nvarray.reductions.nanmax">nanmax</a></code></li>

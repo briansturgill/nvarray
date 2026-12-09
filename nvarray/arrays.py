@@ -17,3 +17,9 @@ __all__ = [
 ]
 
 __pdoc__ = {name: False for name in ("bool", "float64", "int64", "intp")}
+__pdoc__.update({
+    "inf": "Positive floating-point infinity.",
+    "nan": "A floating-point value representing NaN.",
+    "pi": "The circle constant π as a Python float.",
+    "newaxis": "Insert a singleton axis when indexing.",
+})

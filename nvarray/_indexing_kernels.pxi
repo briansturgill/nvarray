@@ -1,11 +1,34 @@
+cdef bint _advanced_sequence(object value):
+    # Sequence protocol only: generators and buffers with foreign scalars are
+    # not automatically converted to native index arrays.
+    return (isinstance(value, (list, tuple, nvarray, range)) or
+            (not isinstance(value, (str, bytes, slice))
+             and not hasattr(value, "dtype") and not hasattr(value, "__index__")
+             and hasattr(value, "__len__") and hasattr(value, "__getitem__")))
+
+
 def _has_advanced_index(key):
     if not isinstance(key, tuple):
         key = (key,)
-    return builtins.any(isinstance(part, (list, nvarray)) for part in key)
+    return builtins.any(_advanced_sequence(part) for part in key)
 
 
 cdef nvarray _index_array(object value):
-    if isinstance(value, list) and not value:
+    if isinstance(value, nvarray):
+        return value
+    if isinstance(value, memoryview):
+        # Empty sequences have no observed Boolean/float elements: NumPy
+        # interprets them as integer indices even for a typed memoryview.
+        if not value.nbytes:
+            return array(value, dtype=int)
+        format_code = value.format.lstrip("@=<>!")
+        if format_code == "?" or (value.itemsize == 8 and format_code in ("q", "l", "n")):
+            return asarray(value)
+        return array(value, dtype=bool if format_code == "?" else (
+            int if format_code in ("b", "B", "h", "H", "i", "I", "l", "L", "q", "Q", "n", "N") else float))
+    if not isinstance(value, (list, tuple)):
+        value = list(value)
+    if not value:
         return array(value, dtype=int)
     return _as_array(value)
 
@@ -27,7 +50,7 @@ cdef tuple _advanced_offsets(nvarray source, object key):
     for part in keys:
         if part is None or part is Ellipsis:
             continue
-        if isinstance(part, (list, nvarray)):
+        if _advanced_sequence(part):
             idx = _index_array(part)
             consumed += idx.ndim if idx.dtype is bool else 1
         else:
@@ -55,12 +78,14 @@ cdef tuple _advanced_offsets(nvarray source, object key):
             continue
         if axis >= source.ndim:
             raise IndexError("too many indices for array")
-        if isinstance(part, (list, nvarray)):
+        if _advanced_sequence(part):
             idx = _index_array(part)
             if idx._storage.kind == BOOL:
                 mask = idx
                 mask_shape = source._shape[axis:axis + mask.ndim]
-                if mask_shape != mask._shape:
+                if len(mask_shape) != mask.ndim or builtins.any(
+                        actual != expected and actual != 0
+                        for actual, expected in zip(mask._shape, mask_shape)):
                     raise IndexError("Boolean index shape does not match array")
                 coordinates = [[] for _ in range(mask.ndim)]
                 for i in range(mask.size):
@@ -239,7 +264,7 @@ cdef object _gather_int_arrays(nvarray source, object key):
     if len(parts) != nd:
         return None
     for part in parts:
-        if not isinstance(part, (list, nvarray)):
+        if not _advanced_sequence(part):
             return None
         idx = _index_array(part)
         if idx._storage.kind != INT:
@@ -434,6 +459,8 @@ cdef object _gather(nvarray source, object key):
     cdef list offsets
     cdef nvarray result
     cdef Py_ssize_t i
+    if not isinstance(key, (tuple, list, nvarray)) and _advanced_sequence(key):
+        key = _index_array(key)
     cdef object fast_result = _gather_columns(source, key)
     if fast_result is None:
         fast_result = _gather_rows(source, key)

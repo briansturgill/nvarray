@@ -46,8 +46,9 @@ el.replaceWith(d);
 </header>
 <section id="section-intro">
 <p>Elementwise comparisons, predicates, logical and bitwise operations.</p>
-<p>When supported, <code>out</code> is a writable nvarray with the exact result shape
-and dtype.</p>
+<p>Elementwise <code>out</code> is a writable nvarray or a one-item tuple. Its shape may
+expand the operand broadcast shape. <code>casting</code> defaults to <code>same_kind</code>;
+Boolean results can therefore be stored in integer or floating-point outputs.</p>
 </section>
 <section>
 </section>
@@ -60,121 +61,170 @@ and dtype.</p>
 <span>def <span class="ident">allclose</span></span>(<span>left, right, rtol=1e-05, atol=1e-08, equal_nan=False)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Test whether all elements are close using scalar tolerances.</p></div>
+<div class="desc"><p>Test whether all corresponding elements are close.</p>
+<p>Test whether all elements are close using scalar tolerances.</p></div>
 </dd>
 <dt id="nvarray.logic.array_equal"><code class="name flex">
 <span>def <span class="ident">array_equal</span></span>(<span>left, right, equal_nan=False)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Test whether shapes and elements match, optionally considering NaNs equal.</p></div>
+<div class="desc"><p>Test whether shapes and all elements match.</p>
+<p>Test whether shapes and elements match, optionally considering NaNs equal.</p></div>
 </dd>
 <dt id="nvarray.logic.array_equiv"><code class="name flex">
 <span>def <span class="ident">array_equiv</span></span>(<span>left, right)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Test whether broadcastable arrays have equal elements.</p></div>
+<div class="desc"><p>Test equality after broadcasting inputs.</p>
+<p>Test whether broadcastable arrays have equal elements.</p></div>
 </dd>
 <dt id="nvarray.logic.bitwise_and"><code class="name flex">
-<span>def <span class="ident">bitwise_and</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">bitwise_and</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute elementwise integer or Boolean bitwise AND.</p></div>
+<div class="desc"><p>Compute elementwise bitwise AND.</p>
+<p>Compute elementwise integer or Boolean bitwise AND.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.logic.bitwise_invert"><code class="name flex">
-<span>def <span class="ident">bitwise_invert</span></span>(<span>value, out=None)</span>
+<span>def <span class="ident">bitwise_invert</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Invert integer bits or Boolean values elementwise.</p></div>
+<div class="desc"><p>Invert integer bits or Boolean values elementwise.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.logic.bitwise_not"><code class="name flex">
-<span>def <span class="ident">bitwise_not</span></span>(<span>value, out=None)</span>
+<span>def <span class="ident">bitwise_not</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Invert integer bits or Boolean values elementwise.</p></div>
+<div class="desc"><p>Invert integer bits or Boolean values elementwise.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.logic.bitwise_or"><code class="name flex">
-<span>def <span class="ident">bitwise_or</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">bitwise_or</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute elementwise integer or Boolean bitwise OR.</p></div>
+<div class="desc"><p>Compute elementwise integer or Boolean bitwise OR.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.logic.bitwise_xor"><code class="name flex">
-<span>def <span class="ident">bitwise_xor</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">bitwise_xor</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute elementwise integer or Boolean bitwise XOR.</p></div>
+<div class="desc"><p>Compute elementwise bitwise XOR.</p>
+<p>Compute elementwise integer or Boolean bitwise XOR.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.logic.equal"><code class="name flex">
-<span>def <span class="ident">equal</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">equal</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compare elements for equality.</p></div>
+<div class="desc"><p>Compare elements for equality.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.logic.greater"><code class="name flex">
-<span>def <span class="ident">greater</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">greater</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compare elements with greater-than.</p></div>
+<div class="desc"><p>Compare elements with greater-than.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.logic.greater_equal"><code class="name flex">
-<span>def <span class="ident">greater_equal</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">greater_equal</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compare elements with greater-than-or-equal.</p></div>
+<div class="desc"><p>Compare elements with greater-than-or-equal.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.logic.invert"><code class="name flex">
-<span>def <span class="ident">invert</span></span>(<span>value, out=None)</span>
+<span>def <span class="ident">invert</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Invert integer bits or Boolean values elementwise.</p></div>
+<div class="desc"><p>Invert integer bits or Boolean values elementwise.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.logic.isclose"><code class="name flex">
 <span>def <span class="ident">isclose</span></span>(<span>left, right, rtol=1e-05, atol=1e-08, equal_nan=False)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compare elements within scalar relative and absolute tolerances.</p></div>
+<div class="desc"><p>Compare elements using numeric tolerances.</p>
+<p>Compare elements within scalar relative and absolute tolerances.</p></div>
 </dd>
 <dt id="nvarray.logic.iscomplex"><code class="name flex">
 <span>def <span class="ident">iscomplex</span></span>(<span>value)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return false for real inputs; complex inputs are not supported.</p></div>
+<div class="desc"><p>Test elements for nonzero imaginary parts.</p>
+<p>Return false for real inputs; complex inputs are not supported.</p></div>
 </dd>
 <dt id="nvarray.logic.iscomplexobj"><code class="name flex">
 <span>def <span class="ident">iscomplexobj</span></span>(<span>value)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Test whether a value, sequence, or dtype is complex.</p></div>
+<div class="desc"><p>Test whether the input has a complex dtype.</p>
+<p>Test whether a value, sequence, or dtype is complex.</p></div>
 </dd>
 <dt id="nvarray.logic.isfinite"><code class="name flex">
-<span>def <span class="ident">isfinite</span></span>(<span>value)</span>
+<span>def <span class="ident">isfinite</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Test elementwise for finite values.</p></div>
+<div class="desc"><p>Test elementwise for finite values.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.logic.isinf"><code class="name flex">
-<span>def <span class="ident">isinf</span></span>(<span>value)</span>
+<span>def <span class="ident">isinf</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Test elementwise for positive or negative infinity.</p></div>
+<div class="desc"><p>Test elements for infinite values.</p>
+<p>Test elementwise for positive or negative infinity.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.logic.isnan"><code class="name flex">
-<span>def <span class="ident">isnan</span></span>(<span>value)</span>
+<span>def <span class="ident">isnan</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Test elementwise for NaN.</p></div>
+<div class="desc"><p>Test elementwise for NaN.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.logic.isneginf"><code class="name flex">
-<span>def <span class="ident">isneginf</span></span>(<span>value)</span>
+<span>def <span class="ident">isneginf</span></span>(<span>value, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Test elementwise for negative infinity.</p></div>
+<div class="desc"><p>Test elementwise for negative infinity.</p>
+<p><code>out</code> reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion.</p></div>
 </dd>
 <dt id="nvarray.logic.isposinf"><code class="name flex">
-<span>def <span class="ident">isposinf</span></span>(<span>value)</span>
+<span>def <span class="ident">isposinf</span></span>(<span>value, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Test elementwise for positive infinity.</p></div>
+<div class="desc"><p>Test elementwise for positive infinity.</p>
+<p><code>out</code> reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion.</p></div>
 </dd>
 <dt id="nvarray.logic.isscalar"><code class="name flex">
 <span>def <span class="ident">isscalar</span></span>(<span>value)</span>
@@ -183,64 +233,96 @@ and dtype.</p>
 <div class="desc"><p>Return whether <code>value</code> is treated as a scalar.</p></div>
 </dd>
 <dt id="nvarray.logic.left_shift"><code class="name flex">
-<span>def <span class="ident">left_shift</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">left_shift</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Shift integer or Boolean operands left, producing integers.</p></div>
+<div class="desc"><p>Shift integer bits to the left.</p>
+<p>Shift integer or Boolean operands left, producing integers.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.logic.less"><code class="name flex">
-<span>def <span class="ident">less</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">less</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compare elements with less-than.</p></div>
+<div class="desc"><p>Compare elements with less-than.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.logic.less_equal"><code class="name flex">
-<span>def <span class="ident">less_equal</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">less_equal</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compare elements with less-than-or-equal.</p></div>
+<div class="desc"><p>Compare elements with less-than-or-equal.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.logic.logical_and"><code class="name flex">
-<span>def <span class="ident">logical_and</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">logical_and</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute elementwise logical AND.</p></div>
+<div class="desc"><p>Compute elementwise logical AND.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.logic.logical_not"><code class="name flex">
-<span>def <span class="ident">logical_not</span></span>(<span>value, out=None)</span>
+<span>def <span class="ident">logical_not</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute elementwise logical NOT.</p></div>
+<div class="desc"><p>Compute elementwise logical NOT.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.logic.logical_or"><code class="name flex">
-<span>def <span class="ident">logical_or</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">logical_or</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute elementwise logical OR.</p></div>
+<div class="desc"><p>Compute elementwise logical OR.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.logic.logical_xor"><code class="name flex">
-<span>def <span class="ident">logical_xor</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">logical_xor</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute elementwise logical XOR.</p></div>
+<div class="desc"><p>Compute elementwise logical XOR.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.logic.not_equal"><code class="name flex">
-<span>def <span class="ident">not_equal</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">not_equal</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compare elements for inequality.</p></div>
+<div class="desc"><p>Compare elements for inequality.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.logic.right_shift"><code class="name flex">
-<span>def <span class="ident">right_shift</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">right_shift</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Shift integer or Boolean operands right, producing integers.</p></div>
+<div class="desc"><p>Shift integer bits to the right.</p>
+<p>Shift integer or Boolean operands right, producing integers.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.logic.signbit"><code class="name flex">
-<span>def <span class="ident">signbit</span></span>(<span>value)</span>
+<span>def <span class="ident">signbit</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Test the sign bit of each element.</p></div>
+<div class="desc"><p>Test the sign bit of each element.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 </dl>
 </section>

@@ -923,17 +923,71 @@ cdef object _math_binary(object left, object right, int op):
     )
 
 
-def maximum(left, right):
-    """Return elementwise maxima, propagating NaNs."""
+def maximum(left, right, out=None, *, casting="same_kind"):
+    """Return elementwise maxima, propagating NaNs.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(maximum(left, right), out, casting)
+
     return _math_binary(left, right, 0)
-def minimum(left, right):
-    """Return elementwise minima, propagating NaNs."""
+def minimum(left, right, out=None, *, casting="same_kind"):
+    """Return elementwise minima, propagating NaNs.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(minimum(left, right), out, casting)
+
     return _math_binary(left, right, 1)
-def hypot(left, right):
-    """Return the elementwise Euclidean hypotenuse."""
+def hypot(left, right, out=None, *, casting="same_kind"):
+    """Return the elementwise Euclidean hypotenuse.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=True)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(hypot(left, right), out, casting)
+
     return _math_binary(left, right, 2)
-def arctan2(left, right):
-    """Return the quadrant-aware inverse tangent; vector results can differ slightly from scalar results."""
+def arctan2(left, right, out=None, *, casting="same_kind"):
+    """Compute quadrant-aware inverse tangents.
+
+    Return the quadrant-aware inverse tangent; vector results can differ slightly from scalar results.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=True)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(arctan2(left, right), out, casting)
+
     return _math_binary(left, right, 3)
 
 
@@ -953,8 +1007,8 @@ cdef inline double _binary_special_float(double x, double y, int op) noexcept:
     return y
 
 
-cdef object _binary_special(object left, object right, int op):
-    cdef nvarray a = _as_array(left), b = _as_array(right), result
+cdef object _binary_special(object left, object right, int op, object out=None, object casting="same_kind"):
+    cdef nvarray a = _as_array(left), b = _as_array(right), result, output = None
     cdef tuple dimensions = a._shape if a._shape == b._shape else _broadcast_shape(a._shape, b._shape)
     cdef int kind
     cdef Py_ssize_t i, length, ai, bi, start = 0, processed, row
@@ -976,18 +1030,28 @@ cdef object _binary_special(object left, object right, int op):
         kind = BOOL
     else:
         kind = INT
-    result = _new_array(dimensions, kind, False)
     length = _shape_size(dimensions)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None:
+            if _output_fallback(out, dimensions, kind, casting) or not _is_contiguous(out):
+                return _store_result(_binary_special(left, right, op), out, casting)
+            output = out
+    if (output is not None and _strided_output_safe(a, output, length)
+            and _strided_output_safe(b, output, length)):
+        result = output
+    else:
+        result = _new_array(dimensions, kind, False)
     if (a._storage.kind == FLOAT and b._storage.kind == FLOAT
             and a._shape == b._shape and _is_contiguous(a) and _is_contiguous(b)):
         a_data = <double *>a._storage.data + a._offset
         b_data = <double *>b._storage.data + b._offset
-        out_data = <double *>result._storage.data
+        out_data = <double *>result._storage.data + result._offset
         if (a is b and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
                 and (op == 2 or not _contains_nan(a_data, length))):
             if length:
                 memcpy(out_data, a_data, length * sizeof(double))
-            return _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
+            return _copy_output(result, output) if output is not None else _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
         if op in (0, 1):
             while length - start >= 8:
                 processed = nvarray_fextreme_pair_neon(
@@ -1002,14 +1066,14 @@ cdef object _binary_special(object left, object right, int op):
                 start += 8
         for i in range(start, length):
             out_data[i] = _binary_special_float(a_data[i], b_data[i], op)
-        return _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
-    if op == 1 and kind == INT and a._storage.kind != b._storage.kind:
+        return _copy_output(result, output) if output is not None else _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
+    if op in (0, 1) and kind == INT and a._storage.kind != b._storage.kind:
         _broadcast_mixed_math(a, b, result, length, op)
-        return _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
-    if op == 1:
+        return _copy_output(result, output) if output is not None else _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
+    if op in (0, 1, 2):
         _broadcast_rows_init(&rows, a, b, result, length)
         if kind == FLOAT:
-            out_data = <double *>result._storage.data
+            out_data = <double *>result._storage.data + result._offset
             if a._storage.kind == FLOAT and b._storage.kind == FLOAT:
                 for row in range(rows.rows):
                     a_data = <double *>a._storage.data + rows.ai
@@ -1026,7 +1090,7 @@ cdef object _binary_special(object left, object right, int op):
                         out_data[row * rows.inner + i] = _binary_special_float(x, y, op)
                     _broadcast_rows_next(&rows)
         elif kind == INT:
-            out_int = <int64_t *>result._storage.data
+            out_int = <int64_t *>result._storage.data + result._offset
             for row in range(rows.rows):
                 a_int = <int64_t *>a._storage.data + rows.ai
                 b_int = <int64_t *>b._storage.data + rows.bi
@@ -1035,18 +1099,18 @@ cdef object _binary_special(object left, object right, int op):
                     rows.inner, rows.step_a, rows.step_b, op)
                 _broadcast_rows_next(&rows)
         else:
-            out_bool = <unsigned char *>result._storage.data
+            out_bool = <unsigned char *>result._storage.data + result._offset
             for row in range(rows.rows):
                 a_bool = <unsigned char *>a._storage.data + rows.ai
                 b_bool = <unsigned char *>b._storage.data + rows.bi
-                if rows.step_a == 1 and rows.step_b == 1:
+                if op == 1 and rows.step_a == 1 and rows.step_b == 1:
                     _logical_and_integer(a_bool, b_bool, out_bool + row * rows.inner, rows.inner)
                 else:
                     _broadcast_integer_math_row(
                         a_bool, b_bool, out_bool + row * rows.inner, NULL,
                         rows.inner, rows.step_a, rows.step_b, op)
                 _broadcast_rows_next(&rows)
-        return _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
+        return _copy_output(result, output) if output is not None else _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
     for i in range(length):
         ai = _broadcast_offset(a, dimensions, i)
         bi = _broadcast_offset(b, dimensions, i)
@@ -1057,7 +1121,7 @@ cdef object _binary_special(object left, object right, int op):
             x, y = _read_double(a._storage, ai), _read_double(b._storage, bi)
             z = _binary_special_float(x, y, op)
             _write_double(result._storage, i, z)
-    return _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
+    return _copy_output(result, output) if output is not None else _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
 
 
 cdef object _copy_identical_float_without_nan(object left, object right):
@@ -1079,25 +1143,70 @@ cdef object _copy_identical_float_without_nan(object left, object right):
     return None
 
 
-def fmax(left, right):
-    """Return elementwise maxima, ignoring a NaN when the other input is not NaN."""
+def fmax(left, right, out=None, *, casting="same_kind"):
+    """Compute maxima while ignoring single NaNs.
+
+    Return elementwise maxima, ignoring a NaN when the other input is not NaN.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _binary_special(left, right, 0, out, casting)
+
     cdef object result = _copy_identical_float_without_nan(left, right)
     if result is not None:
         return result
     return _binary_special(left, right, 0)
-def fmin(left, right):
-    """Return elementwise minima, ignoring a NaN when the other input is not NaN.
+def fmin(left, right, out=None, *, casting="same_kind"):
+    """Compute minima while ignoring single NaNs.
+
+    Return elementwise minima, ignoring a NaN when the other input is not NaN.
 
     If both inputs are NaNs, the second is returned. Signaling NaNs are also
     ignored when the other input is a number; NumPy may instead return a
     quieted NaN.
+
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
     """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _binary_special(left, right, 1, out, casting)
+
     cdef object result = _copy_identical_float_without_nan(left, right)
     if result is not None:
         return result
     return _binary_special(left, right, 1)
-def copysign(left, right):
-    """Copy each sign from `right` to the corresponding magnitude in `left`."""
+def copysign(left, right, out=None, *, casting="same_kind"):
+    """Copy signs onto the corresponding magnitudes.
+
+    Copy each sign from `right` to the corresponding magnitude in `left`.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=True)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _binary_special(left, right, 2, out, casting)
+
     cdef nvarray a
     if left is right and type(left) is nvarray:
         a = left
@@ -1325,8 +1434,23 @@ cdef object _logical_binary(object left, object right, int op,
     return _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
 
 
-def logical_and(left, right, out=None):
-    """Compute elementwise logical AND."""
+def logical_and(left, right, out=None, *, casting="same_kind"):
+    """Compute elementwise logical AND.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), BOOL, casting)):
+            return _store_result(logical_and(left, right), out, casting)
+
     cdef object fast
     if out is None:
         if not (isinstance(left, nvarray) and isinstance(right, nvarray)):
@@ -1337,8 +1461,23 @@ def logical_and(left, right, out=None):
     return _logical_binary(left, right, 0, out)
 
 
-def logical_or(left, right, out=None):
-    """Compute elementwise logical OR."""
+def logical_or(left, right, out=None, *, casting="same_kind"):
+    """Compute elementwise logical OR.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), BOOL, casting)):
+            return _store_result(logical_or(left, right), out, casting)
+
     cdef object fast
     if (out is None
             and not (isinstance(left, nvarray) and isinstance(right, nvarray))):
@@ -1348,8 +1487,23 @@ def logical_or(left, right, out=None):
     return _logical_binary(left, right, 1, out)
 
 
-def logical_xor(left, right, out=None):
-    """Compute elementwise logical XOR."""
+def logical_xor(left, right, out=None, *, casting="same_kind"):
+    """Compute elementwise logical XOR.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), BOOL, casting)):
+            return _store_result(logical_xor(left, right), out, casting)
+
     cdef object fast
     if (out is None
             and not (isinstance(left, nvarray) and isinstance(right, nvarray))):
@@ -1359,8 +1513,23 @@ def logical_xor(left, right, out=None):
     return _logical_binary(left, right, 2, out)
 
 
-def logical_not(value, out=None):
-    """Compute elementwise logical NOT."""
+def logical_not(value, out=None, *, casting="same_kind"):
+    """Compute elementwise logical NOT.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, value, _ARG_MISSING, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(value) or _output_fallback(out, _as_array(value)._shape, BOOL, casting)):
+            return _store_result(logical_not(value), out, casting)
+
     cdef nvarray a = _as_array(value)
     cdef nvarray result, output = None
     cdef Py_ssize_t i, offset, size, inner, row, step
@@ -1426,71 +1595,374 @@ def logical_not(value, out=None):
     return _scalar_result(result, _is_scalar_input(value))
 
 
-def add(left, right, out=None):
-    """Add elements, broadcasting operands."""
+def add(left, right, out=None, *, casting="same_kind"):
+    """Add elements, broadcasting operands.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), _dtype_code(result_type(left, right)), casting)):
+            return _store_result(add(left, right), out, casting)
+
     return _binary(left, right, 0, out)
-def subtract(left, right, out=None):
-    """Subtract elements, broadcasting operands."""
+def subtract(left, right, out=None, *, casting="same_kind"):
+    """Subtract elements, broadcasting operands.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), _dtype_code(result_type(left, right)), casting)):
+            return _store_result(subtract(left, right), out, casting)
+
     return _binary(left, right, 1, out)
-def multiply(left, right, out=None):
-    """Multiply elements, broadcasting operands."""
+def multiply(left, right, out=None, *, casting="same_kind"):
+    """Multiply elements, broadcasting operands.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), _dtype_code(result_type(left, right)), casting)):
+            return _store_result(multiply(left, right), out, casting)
+
     return _binary(left, right, 2, out)
-def floor_divide(left, right, out=None):
-    """Divide elements, rounding quotients toward negative infinity."""
+def floor_divide(left, right, out=None, *, casting="same_kind"):
+    """Divide elements and round quotients downward.
+
+    Divide elements, rounding quotients toward negative infinity.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), FLOAT if result_type(left, right) is float else INT, casting)):
+            return _store_result(floor_divide(left, right), out, casting)
+
     return _binary(left, right, 14, out)
-def remainder(left, right, out=None):
-    """Return elementwise remainders; `mod` is an alias."""
+def remainder(left, right, out=None, *, casting="same_kind"):
+    """Return elementwise remainders; `mod` is an alias.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), FLOAT if result_type(left, right) is float else INT, casting)):
+            return _store_result(remainder(left, right), out, casting)
+
     return _binary(left, right, 4, out)
 mod = remainder
-def power(left, right, out=None):
-    """Raise elements to powers; `pow` is an alias."""
+def power(left, right, out=None, *, casting="same_kind"):
+    """Raise elements to powers; `pow` is an alias.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), FLOAT if result_type(left, right) is float else INT, casting)):
+            return _store_result(power(left, right), out, casting)
+
     return _binary(left, right, 5, out)
 pow = power
-def bitwise_and(left, right, out=None):
-    """Compute elementwise integer or Boolean bitwise AND."""
+def bitwise_and(left, right, out=None, *, casting="same_kind"):
+    """Compute elementwise bitwise AND.
+
+    Compute elementwise integer or Boolean bitwise AND.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), _dtype_code(result_type(left, right)), casting)):
+            return _store_result(bitwise_and(left, right), out, casting)
+
     return _binary(left, right, 6, out)
-def bitwise_or(left, right, out=None):
-    """Compute elementwise integer or Boolean bitwise OR."""
+def bitwise_or(left, right, out=None, *, casting="same_kind"):
+    """Compute elementwise integer or Boolean bitwise OR.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), _dtype_code(result_type(left, right)), casting)):
+            return _store_result(bitwise_or(left, right), out, casting)
+
     return _binary(left, right, 7, out)
-def bitwise_xor(left, right, out=None):
-    """Compute elementwise integer or Boolean bitwise XOR."""
+def bitwise_xor(left, right, out=None, *, casting="same_kind"):
+    """Compute elementwise bitwise XOR.
+
+    Compute elementwise integer or Boolean bitwise XOR.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), _dtype_code(result_type(left, right)), casting)):
+            return _store_result(bitwise_xor(left, right), out, casting)
+
     return _binary(left, right, 15, out)
-def left_shift(left, right, out=None):
-    """Shift integer or Boolean operands left, producing integers."""
+def left_shift(left, right, out=None, *, casting="same_kind"):
+    """Shift integer bits to the left.
+
+    Shift integer or Boolean operands left, producing integers.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), FLOAT if result_type(left, right) is float else INT, casting)):
+            return _store_result(left_shift(left, right), out, casting)
+
     return _binary(left, right, 16, out)
-def right_shift(left, right, out=None):
-    """Shift integer or Boolean operands right, producing integers."""
+def right_shift(left, right, out=None, *, casting="same_kind"):
+    """Shift integer bits to the right.
+
+    Shift integer or Boolean operands right, producing integers.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), FLOAT if result_type(left, right) is float else INT, casting)):
+            return _store_result(right_shift(left, right), out, casting)
+
     return _binary(left, right, 17, out)
-def less(left, right, out=None):
-    """Compare elements with less-than."""
+def less(left, right, out=None, *, casting="same_kind"):
+    """Compare elements with less-than.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), BOOL, casting)):
+            return _store_result(less(left, right), out, casting)
+
     return _binary(left, right, 8, out)
-def less_equal(left, right, out=None):
-    """Compare elements with less-than-or-equal."""
+def less_equal(left, right, out=None, *, casting="same_kind"):
+    """Compare elements with less-than-or-equal.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), BOOL, casting)):
+            return _store_result(less_equal(left, right), out, casting)
+
     return _binary(left, right, 9, out)
-def equal(left, right, out=None):
-    """Compare elements for equality."""
+def equal(left, right, out=None, *, casting="same_kind"):
+    """Compare elements for equality.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), BOOL, casting)):
+            return _store_result(equal(left, right), out, casting)
+
     return _binary(left, right, 10, out)
-def not_equal(left, right, out=None):
-    """Compare elements for inequality."""
+def not_equal(left, right, out=None, *, casting="same_kind"):
+    """Compare elements for inequality.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), BOOL, casting)):
+            return _store_result(not_equal(left, right), out, casting)
+
     return _binary(left, right, 11, out)
-def greater(left, right, out=None):
-    """Compare elements with greater-than."""
+def greater(left, right, out=None, *, casting="same_kind"):
+    """Compare elements with greater-than.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), BOOL, casting)):
+            return _store_result(greater(left, right), out, casting)
+
     return _binary(left, right, 12, out)
-def greater_equal(left, right, out=None):
-    """Compare elements with greater-than-or-equal."""
+def greater_equal(left, right, out=None, *, casting="same_kind"):
+    """Compare elements with greater-than-or-equal.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right, floating=False)
+
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None and (_is_scalar_input(left) or _output_fallback(out, _broadcast_shape(_operand_shape(left), _operand_shape(right)), BOOL, casting)):
+            return _store_result(greater_equal(left, right), out, casting)
+
     return _binary(left, right, 13, out)
 
 
-def divmod(left, right, out=None):
-    """Return elementwise floor quotients and remainders."""
-    return _divmod(left, right, out)
+def divmod(left, right, out=None, *, casting="same_kind"):
+    """Return floor quotients and remainders.
+
+    `out` is a pair of arrays or None entries. Output arrays must be disjoint;
+    `casting` controls result-to-output conversions. Broadcast outputs are
+    permitted. Input overlaps are safe because both results are computed first.
+    """
+    cdef nvarray first, second
+    cdef tuple output_shape
+    cdef list completed = []
+    if casting != "same_kind":
+        _check_input_casting(casting, left, right)
+    _validate_casting(casting)
+    if out is None:
+        return _divmod(left, right, None)
+    if not isinstance(out, tuple) or len(out) != 2:
+        raise TypeError("divmod out must be a pair of arrays")
+    output_shape = _broadcast_shape(_operand_shape(left), _operand_shape(right))
+    for destination in out:
+        if destination is not None:
+            output_shape = _broadcast_shape(output_shape, (<nvarray>_require_output(destination, False))._shape)
+    for destination in out:
+        if destination is not None and (<nvarray>destination)._shape != output_shape:
+            raise ValueError("out arrays must have the common broadcast shape")
+    results = _divmod(left, right, None)
+    for result, destination in zip(results, out):
+        if destination is not None:
+            a = _as_array(result)
+            _output_fallback(destination, a._shape, a._storage.kind, casting)
+    if out[0] is not None and out[1] is not None:
+        first, second = out
+        if _output_arrays_overlap(first, second, first.size):
+            raise ValueError("out arrays must not overlap")
+    for result, destination in zip(results, out):
+        if destination is None and output_shape and _operand_shape(result) != output_shape:
+            completed.append(broadcast_to(result, output_shape).copy())
+        else:
+            completed.append(_store_result(result, destination, casting))
+    return tuple(completed)
 
 
 _WHERE_MISSING = object()
 
 
 def where(condition, x=_WHERE_MISSING, y=_WHERE_MISSING):
-    """Select values from `x` and `y` using a broadcastable condition.
+    """Select elements according to a condition.
+
+    Select values from `x` and `y` using a broadcastable condition.
 
     With only a condition, return its nonzero coordinates.
     """
@@ -1817,8 +2289,22 @@ cdef void _strided_clip_float_bounds(double *source, double *lower, double *uppe
             target[i] = x if c_isnan(x) or x < y else y
 
 
-def clip(value, minimum_value, maximum_value):
-    """Limit values to the supplied lower and upper bounds."""
+def clip(value, minimum_value=_ARG_MISSING, maximum_value=_ARG_MISSING, out=None, *,
+         min=_ARG_MISSING, max=_ARG_MISSING, casting="same_kind"):
+    """Limit elements to specified bounds.
+
+    `min` and `max` are keyword synonyms for the lower and upper bounds.
+    Supplying both spellings for a bound raises TypeError. None omits a bound.
+
+    `out` reuses a writable destination. `casting` controls result-to-output
+    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Outputs may expand the broadcast shape.
+    """
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if out is not None:
+        return _store_result(clip(value, minimum_value, maximum_value, min=min, max=max), out, casting)
+
     cdef nvarray a, lower = None, upper = None, result
     cdef tuple shape
     cdef int middle_kind, kind, lower_kind = BOOL, upper_kind = BOOL
@@ -1837,6 +2323,18 @@ def clip(value, minimum_value, maximum_value):
     cdef _BroadcastRows lower_rows, upper_rows
     cdef nvarray lower_source, upper_source
     cdef uint64_t bits, low_bits, safe_bits, result_bits, nan_bit, nan_mask, signaling = 0
+    if min is not _ARG_MISSING:
+        if minimum_value is not _ARG_MISSING:
+            raise TypeError("minimum_value and min cannot both be supplied")
+        minimum_value = min
+    if max is not _ARG_MISSING:
+        if maximum_value is not _ARG_MISSING:
+            raise TypeError("maximum_value and max cannot both be supplied")
+        maximum_value = max
+    if minimum_value is _ARG_MISSING:
+        minimum_value = None
+    if maximum_value is _ARG_MISSING:
+        maximum_value = None
     if minimum_value is None and maximum_value is None:
         raise ValueError("at least one clip bound is required")
     scalar_output = (

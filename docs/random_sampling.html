@@ -65,32 +65,36 @@ size or empty shape returns a scalar; array shapes are limited to four dimension
 <span>def <span class="ident">rand</span></span>(<span>*dimensions)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return uniform samples in [0, 1), as a scalar if no shape is given.</p>
-<p>Array shapes are limited to four dimensions.</p></div>
+<div class="desc"><p>Return uniform samples in [0, 1).</p>
+<p>Return a scalar if no shape is given. Array shapes are limited to four
+dimensions.</p></div>
 </dd>
 <dt id="nvarray.random_sampling.randint"><code class="name flex">
 <span>def <span class="ident">randint</span></span>(<span>low, high=None, size=None, dtype=builtins.int)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return integer or Boolean samples with an exclusive upper bound.</p>
-<p>If <code>high</code> is omitted, sample from zero up to <code>low</code>. A missing size or
+<div class="desc"><p>Return random integers or Booleans.</p>
+<p>The upper bound is exclusive. If <code>high</code> is omitted, sample from zero
+up to <code>low</code>. A missing size or
 empty shape returns a scalar.</p></div>
 </dd>
 <dt id="nvarray.random_sampling.seed"><code class="name flex">
 <span>def <span class="ident">seed</span></span>(<span>seed=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Seed the independent C++ generator, without changing global state.</p>
+<div class="desc"><p>Seed the independent C++ generator.</p>
 <p>Integer seeds are reduced modulo 2**32. Other supported seed types
 are converted with Python's standard-library seeding. Sequences do not
-reproduce Python or NumPy, and distributions can vary between C++ libraries.</p></div>
+reproduce Python or NumPy, and distributions can vary between C++ libraries.
+This does not change Python's global random generator.</p></div>
 </dd>
 <dt id="nvarray.random_sampling.uniform"><code class="name flex">
 <span>def <span class="ident">uniform</span></span>(<span>low=0.0, high=1.0, size=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return samples between scalar bounds; rounding may include <code>high</code>.</p>
-<p>A missing size or empty shape returns a scalar.</p></div>
+<div class="desc"><p>Return uniform samples between scalar bounds.</p>
+<p>Rounding may include <code>high</code>. A missing size or empty shape returns
+a scalar.</p></div>
 </dd>
 </dl>
 </section>

@@ -46,9 +46,12 @@ el.replaceWith(d);
 </header>
 <section id="section-intro">
 <p>Elementwise arithmetic, real-valued math, and interpolation.</p>
-<p>When supported, <code>out</code> is a writable nvarray with the exact result shape
-and dtype. Single-result calls take one destination. <code><a title="nvarray.arithmetic.divmod" href="#nvarray.arithmetic.divmod">divmod()</a></code> takes two
-destinations in a tuple, and the destinations must occupy disjoint storage.
+<p>Elementwise <code>out</code> accepts a writable destination or a one-item tuple.
+Its shape may expand the operand broadcast shape. <code>casting</code> controls output
+conversion (default <code>same_kind</code>); <code>no</code> and <code>equiv</code> also prohibit implicit
+input promotion. <code><a title="nvarray.arithmetic.round" href="#nvarray.arithmetic.round">round()</a></code> requires the exact shape and permits output conversion.
+<code><a title="nvarray.arithmetic.divmod" href="#nvarray.arithmetic.divmod">divmod()</a></code> takes two destinations or None entries in a tuple. Destinations must
+occupy disjoint storage. New output paths may use a temporary for overlap safety.
 Some kernels write directly, so a floating-point warning promoted to an
 exception can leave the destination modified.</p>
 <p>Boolean floor-division and shift results are int64, as are Boolean-only power
@@ -66,186 +69,281 @@ from scalar results depending on array size and other elements.</p>
 <h2 class="section-title" id="header-functions">Functions</h2>
 <dl>
 <dt id="nvarray.arithmetic.abs"><code class="name flex">
-<span>def <span class="ident">abs</span></span>(<span>value, out=None)</span>
+<span>def <span class="ident">abs</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return elementwise absolute values; <code><a title="nvarray.arithmetic.absolute" href="#nvarray.arithmetic.absolute">abs()</a></code> is an alias.</p></div>
+<div class="desc"><p>Return elementwise absolute values.</p>
+<p>Return elementwise absolute values; <code><a title="nvarray.arithmetic.absolute" href="#nvarray.arithmetic.absolute">abs()</a></code> is an alias.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.absolute"><code class="name flex">
-<span>def <span class="ident">absolute</span></span>(<span>value, out=None)</span>
+<span>def <span class="ident">absolute</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return elementwise absolute values; <code><a title="nvarray.arithmetic.absolute" href="#nvarray.arithmetic.absolute">abs()</a></code> is an alias.</p></div>
+<div class="desc"><p>Return elementwise absolute values.</p>
+<p>Return elementwise absolute values; <code><a title="nvarray.arithmetic.absolute" href="#nvarray.arithmetic.absolute">abs()</a></code> is an alias.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.add"><code class="name flex">
-<span>def <span class="ident">add</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">add</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Add elements, broadcasting operands.</p></div>
+<div class="desc"><p>Add elements, broadcasting operands.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.arccos"><code class="name flex">
-<span>def <span class="ident">arccos</span></span>(<span>value)</span>
+<span>def <span class="ident">arccos</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute inverse cosines elementwise; vector results can differ slightly from scalar results.</p></div>
+<div class="desc"><p>Compute elementwise inverse cosines.</p>
+<p>Compute inverse cosines elementwise; vector results can differ slightly from scalar results.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.arcsin"><code class="name flex">
-<span>def <span class="ident">arcsin</span></span>(<span>value)</span>
+<span>def <span class="ident">arcsin</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute inverse sines elementwise.</p></div>
+<div class="desc"><p>Compute inverse sines elementwise.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.arcsinh"><code class="name flex">
-<span>def <span class="ident">arcsinh</span></span>(<span>value)</span>
+<span>def <span class="ident">arcsinh</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute inverse hyperbolic sines elementwise.</p></div>
+<div class="desc"><p>Compute inverse hyperbolic sines elementwise.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.arctan"><code class="name flex">
-<span>def <span class="ident">arctan</span></span>(<span>value)</span>
+<span>def <span class="ident">arctan</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute inverse tangents elementwise.</p></div>
+<div class="desc"><p>Compute inverse tangents elementwise.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.arctan2"><code class="name flex">
-<span>def <span class="ident">arctan2</span></span>(<span>left, right)</span>
+<span>def <span class="ident">arctan2</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return the quadrant-aware inverse tangent; vector results can differ slightly from scalar results.</p></div>
+<div class="desc"><p>Compute quadrant-aware inverse tangents.</p>
+<p>Return the quadrant-aware inverse tangent; vector results can differ slightly from scalar results.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.around"><code class="name flex">
 <span>def <span class="ident">around</span></span>(<span>value, decimals=0, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Round to decimal places with ties to even; <code><a title="nvarray.arithmetic.around" href="#nvarray.arithmetic.around">round()</a></code> is an alias.</p>
+<div class="desc"><p>Round elements to the specified decimal places.</p>
+<p>Round to decimal places with ties to even; <code><a title="nvarray.arithmetic.around" href="#nvarray.arithmetic.around">round()</a></code> is an alias.</p>
 <p>Scaling can differ from Python's scalar <code><a title="nvarray.arithmetic.round" href="#nvarray.arithmetic.round">round()</a></code> and can overflow for
-extreme magnitudes. <code>out</code> must match the shape and dtype of the result.</p></div>
+extreme magnitudes. <code>out</code> must match the shape and dtype of the result.</p>
+<p><code>out</code> reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.ceil"><code class="name flex">
-<span>def <span class="ident">ceil</span></span>(<span>value)</span>
+<span>def <span class="ident">ceil</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Round elements toward positive infinity.</p></div>
+<div class="desc"><p>Round elements toward positive infinity.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.clip"><code class="name flex">
-<span>def <span class="ident">clip</span></span>(<span>value, minimum_value, maximum_value)</span>
+<span>def <span class="ident">clip</span></span>(<span>value,<br>minimum_value=&lt;object object&gt;,<br>maximum_value=&lt;object object&gt;,<br>out=None,<br>*,<br>min=&lt;object object&gt;,<br>max=&lt;object object&gt;,<br>casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Limit values to the supplied lower and upper bounds.</p></div>
+<div class="desc"><p>Limit elements to specified bounds.</p>
+<p><code>min</code> and <code>max</code> are keyword synonyms for the lower and upper bounds.
+Supplying both spellings for a bound raises TypeError. None omits a bound.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.conjugate"><code class="name flex">
-<span>def <span class="ident">conjugate</span></span>(<span>value)</span>
+<span>def <span class="ident">conjugate</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return the conjugate of supported real values.</p></div>
+<div class="desc"><p>Return the conjugate of supported real values.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.copysign"><code class="name flex">
-<span>def <span class="ident">copysign</span></span>(<span>left, right)</span>
+<span>def <span class="ident">copysign</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Copy each sign from <code>right</code> to the corresponding magnitude in <code>left</code>.</p></div>
+<div class="desc"><p>Copy signs onto the corresponding magnitudes.</p>
+<p>Copy each sign from <code>right</code> to the corresponding magnitude in <code>left</code>.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.cos"><code class="name flex">
-<span>def <span class="ident">cos</span></span>(<span>value)</span>
+<span>def <span class="ident">cos</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute cosines elementwise; vector results can differ slightly from scalar results.</p></div>
+<div class="desc"><p>Compute elementwise cosines.</p>
+<p>Compute cosines elementwise; vector results can differ slightly from scalar results.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.deg2rad"><code class="name flex">
-<span>def <span class="ident">deg2rad</span></span>(<span>value)</span>
+<span>def <span class="ident">deg2rad</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Convert angles from degrees to float64 radians; <code><a title="nvarray.arithmetic.deg2rad" href="#nvarray.arithmetic.deg2rad">radians()</a></code> is an alias.</p></div>
+<div class="desc"><p>Convert angles from degrees to radians.</p>
+<p>Convert angles from degrees to float64 radians; <code><a title="nvarray.arithmetic.deg2rad" href="#nvarray.arithmetic.deg2rad">radians()</a></code> is an alias.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.degrees"><code class="name flex">
-<span>def <span class="ident">degrees</span></span>(<span>value)</span>
+<span>def <span class="ident">degrees</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Convert angles from radians to float64 degrees; <code><a title="nvarray.arithmetic.rad2deg" href="#nvarray.arithmetic.rad2deg">degrees()</a></code> is an alias.</p></div>
+<div class="desc"><p>Convert angles from radians to degrees.</p>
+<p>Convert angles from radians to float64 degrees; <code><a title="nvarray.arithmetic.rad2deg" href="#nvarray.arithmetic.rad2deg">degrees()</a></code> is an alias.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.diff"><code class="name flex">
-<span>def <span class="ident">diff</span></span>(<span>value, n=1, axis=-1)</span>
+<span>def <span class="ident">diff</span></span>(<span>value, n=1, axis=-1, prepend=&lt;object object&gt;, append=&lt;object object&gt;)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute <code>n</code> successive differences along an axis.</p>
-<p>NumPy's prepend and append arguments are not supported.</p></div>
+<p>Scalar boundaries expand along the selected axis. Array boundaries must
+match every other dimension. With n=0, return the input unchanged.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.divide"><code class="name flex">
-<span>def <span class="ident">divide</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">divide</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Divide elementwise, producing floats; <code><a title="nvarray.arithmetic.true_divide" href="#nvarray.arithmetic.true_divide">divide()</a></code> is an alias.</p>
+<div class="desc"><p>Divide elements, producing floating-point values.</p>
+<p>Divide elementwise, producing floats; <code><a title="nvarray.arithmetic.true_divide" href="#nvarray.arithmetic.true_divide">divide()</a></code> is an alias.</p>
 <p><code>out</code>, when supplied, must be a writable float array of the exact
-broadcast shape.</p></div>
+broadcast shape.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.divmod"><code class="name flex">
-<span>def <span class="ident">divmod</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">divmod</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return elementwise floor quotients and remainders.</p></div>
+<div class="desc"><p>Return floor quotients and remainders.</p>
+<p><code>out</code> is a pair of arrays or None entries. Output arrays must be disjoint;
+<code>casting</code> controls result-to-output conversions. Broadcast outputs are
+permitted. Input overlaps are safe because both results are computed first.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.exp"><code class="name flex">
-<span>def <span class="ident">exp</span></span>(<span>value)</span>
+<span>def <span class="ident">exp</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute exponentials elementwise.</p></div>
+<div class="desc"><p>Compute exponentials elementwise.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.expm1"><code class="name flex">
-<span>def <span class="ident">expm1</span></span>(<span>value)</span>
+<span>def <span class="ident">expm1</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute exp(x) - 1 elementwise.</p></div>
+<div class="desc"><p>Compute exp(x) - 1 elementwise.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.fabs"><code class="name flex">
-<span>def <span class="ident">fabs</span></span>(<span>value)</span>
+<span>def <span class="ident">fabs</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return elementwise absolute values as floats.</p></div>
+<div class="desc"><p>Return elementwise absolute values as floats.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.floor"><code class="name flex">
-<span>def <span class="ident">floor</span></span>(<span>value)</span>
+<span>def <span class="ident">floor</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Round elements toward negative infinity.</p></div>
+<div class="desc"><p>Round elements toward negative infinity.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.floor_divide"><code class="name flex">
-<span>def <span class="ident">floor_divide</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">floor_divide</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Divide elements, rounding quotients toward negative infinity.</p></div>
+<div class="desc"><p>Divide elements and round quotients downward.</p>
+<p>Divide elements, rounding quotients toward negative infinity.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.fmax"><code class="name flex">
-<span>def <span class="ident">fmax</span></span>(<span>left, right)</span>
+<span>def <span class="ident">fmax</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return elementwise maxima, ignoring a NaN when the other input is not NaN.</p></div>
+<div class="desc"><p>Compute maxima while ignoring single NaNs.</p>
+<p>Return elementwise maxima, ignoring a NaN when the other input is not NaN.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.fmin"><code class="name flex">
-<span>def <span class="ident">fmin</span></span>(<span>left, right)</span>
+<span>def <span class="ident">fmin</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return elementwise minima, ignoring a NaN when the other input is not NaN.</p>
+<div class="desc"><p>Compute minima while ignoring single NaNs.</p>
+<p>Return elementwise minima, ignoring a NaN when the other input is not NaN.</p>
 <p>If both inputs are NaNs, the second is returned. Signaling NaNs are also
 ignored when the other input is a number; NumPy may instead return a
-quieted NaN.</p></div>
+quieted NaN.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.hypot"><code class="name flex">
-<span>def <span class="ident">hypot</span></span>(<span>left, right)</span>
+<span>def <span class="ident">hypot</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return the elementwise Euclidean hypotenuse.</p></div>
+<div class="desc"><p>Return the elementwise Euclidean hypotenuse.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.imag"><code class="name flex">
 <span>def <span class="ident">imag</span></span>(<span>value)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return zeros for real inputs; complex inputs are not supported.</p></div>
+<div class="desc"><p>Return the imaginary part of the input.</p>
+<p>Return zeros for real inputs; complex inputs are not supported.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.interp"><code class="name flex">
 <span>def <span class="ident">interp</span></span>(<span>x, xp, fp, left=None, right=None, period=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Interpolate real values at <code>x</code> from one-dimensional samples.</p>
+<div class="desc"><p>Interpolate values from one-dimensional samples.</p>
+<p>Interpolate real values at <code>x</code> from one-dimensional samples.</p>
 <p><code>xp</code> and <code>fp</code> must be nonempty and have equal length. Query arrays retain
 their shape. Without a period, sample points are expected to increase and
 boundary values default to the first and last sample values. A nonzero
@@ -253,170 +351,255 @@ period normalizes and stably sorts sample points and ignores <code>left</code> a
 <code>right</code>. Complex values are not supported.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.log"><code class="name flex">
-<span>def <span class="ident">log</span></span>(<span>value)</span>
+<span>def <span class="ident">log</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute natural logarithms elementwise.</p></div>
+<div class="desc"><p>Compute natural logarithms elementwise.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.log10"><code class="name flex">
-<span>def <span class="ident">log10</span></span>(<span>value)</span>
+<span>def <span class="ident">log10</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute base-10 logarithms elementwise.</p></div>
+<div class="desc"><p>Compute base-10 logarithms elementwise.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.log1p"><code class="name flex">
-<span>def <span class="ident">log1p</span></span>(<span>value)</span>
+<span>def <span class="ident">log1p</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute log(1 + x) elementwise.</p></div>
+<div class="desc"><p>Compute log(1 + x) elementwise.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.log2"><code class="name flex">
-<span>def <span class="ident">log2</span></span>(<span>value)</span>
+<span>def <span class="ident">log2</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute base-2 logarithms elementwise.</p></div>
+<div class="desc"><p>Compute base-2 logarithms elementwise.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.maximum"><code class="name flex">
-<span>def <span class="ident">maximum</span></span>(<span>left, right)</span>
+<span>def <span class="ident">maximum</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return elementwise maxima, propagating NaNs.</p></div>
+<div class="desc"><p>Return elementwise maxima, propagating NaNs.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.minimum"><code class="name flex">
-<span>def <span class="ident">minimum</span></span>(<span>left, right)</span>
+<span>def <span class="ident">minimum</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return elementwise minima, propagating NaNs.</p></div>
+<div class="desc"><p>Return elementwise minima, propagating NaNs.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.mod"><code class="name flex">
-<span>def <span class="ident">mod</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">mod</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return elementwise remainders; <code><a title="nvarray.arithmetic.mod" href="#nvarray.arithmetic.mod">remainder()</a></code> is an alias.</p></div>
+<div class="desc"><p>Return elementwise remainders; <code><a title="nvarray.arithmetic.mod" href="#nvarray.arithmetic.mod">remainder()</a></code> is an alias.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.multiply"><code class="name flex">
-<span>def <span class="ident">multiply</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">multiply</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Multiply elements, broadcasting operands.</p></div>
+<div class="desc"><p>Multiply elements, broadcasting operands.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.negative"><code class="name flex">
-<span>def <span class="ident">negative</span></span>(<span>value, out=None)</span>
+<span>def <span class="ident">negative</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Negate elements; Boolean inputs are unsupported.</p></div>
+<div class="desc"><p>Negate elements; Boolean inputs are unsupported.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.positive"><code class="name flex">
-<span>def <span class="ident">positive</span></span>(<span>value, out=None)</span>
+<span>def <span class="ident">positive</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return a positive copy; Boolean inputs are unsupported.</p></div>
+<div class="desc"><p>Return an elementwise positive copy.</p>
+<p>Return a positive copy; Boolean inputs are unsupported.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.pow"><code class="name flex">
-<span>def <span class="ident">pow</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">pow</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Raise elements to powers; <code><a title="nvarray.arithmetic.pow" href="#nvarray.arithmetic.pow">power()</a></code> is an alias.</p></div>
+<div class="desc"><p>Raise elements to powers; <code><a title="nvarray.arithmetic.pow" href="#nvarray.arithmetic.pow">power()</a></code> is an alias.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.power"><code class="name flex">
-<span>def <span class="ident">power</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">power</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Raise elements to powers; <code><a title="nvarray.arithmetic.pow" href="#nvarray.arithmetic.pow">power()</a></code> is an alias.</p></div>
+<div class="desc"><p>Raise elements to powers; <code><a title="nvarray.arithmetic.pow" href="#nvarray.arithmetic.pow">power()</a></code> is an alias.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.rad2deg"><code class="name flex">
-<span>def <span class="ident">rad2deg</span></span>(<span>value)</span>
+<span>def <span class="ident">rad2deg</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Convert angles from radians to float64 degrees; <code><a title="nvarray.arithmetic.rad2deg" href="#nvarray.arithmetic.rad2deg">degrees()</a></code> is an alias.</p></div>
+<div class="desc"><p>Convert angles from radians to degrees.</p>
+<p>Convert angles from radians to float64 degrees; <code><a title="nvarray.arithmetic.rad2deg" href="#nvarray.arithmetic.rad2deg">degrees()</a></code> is an alias.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.radians"><code class="name flex">
-<span>def <span class="ident">radians</span></span>(<span>value)</span>
+<span>def <span class="ident">radians</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Convert angles from degrees to float64 radians; <code><a title="nvarray.arithmetic.deg2rad" href="#nvarray.arithmetic.deg2rad">radians()</a></code> is an alias.</p></div>
+<div class="desc"><p>Convert angles from degrees to radians.</p>
+<p>Convert angles from degrees to float64 radians; <code><a title="nvarray.arithmetic.deg2rad" href="#nvarray.arithmetic.deg2rad">radians()</a></code> is an alias.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.real"><code class="name flex">
 <span>def <span class="ident">real</span></span>(<span>value)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return the real input; complex inputs are not supported.</p></div>
+<div class="desc"><p>Return the real part of the input.</p>
+<p>Return the real input; complex inputs are not supported.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.remainder"><code class="name flex">
-<span>def <span class="ident">remainder</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">remainder</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return elementwise remainders; <code><a title="nvarray.arithmetic.mod" href="#nvarray.arithmetic.mod">remainder()</a></code> is an alias.</p></div>
+<div class="desc"><p>Return elementwise remainders; <code><a title="nvarray.arithmetic.mod" href="#nvarray.arithmetic.mod">remainder()</a></code> is an alias.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.rint"><code class="name flex">
-<span>def <span class="ident">rint</span></span>(<span>value)</span>
+<span>def <span class="ident">rint</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Round elements to the nearest integer as floats, with ties to even.</p></div>
+<div class="desc"><p>Round elements to the nearest even integers.</p>
+<p>Round elements to the nearest integer as floats, with ties to even.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.round"><code class="name flex">
 <span>def <span class="ident">round</span></span>(<span>value, decimals=0, out=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Round to decimal places with ties to even; <code><a title="nvarray.arithmetic.around" href="#nvarray.arithmetic.around">round()</a></code> is an alias.</p>
+<div class="desc"><p>Round elements to the specified decimal places.</p>
+<p>Round to decimal places with ties to even; <code><a title="nvarray.arithmetic.around" href="#nvarray.arithmetic.around">round()</a></code> is an alias.</p>
 <p>Scaling can differ from Python's scalar <code><a title="nvarray.arithmetic.round" href="#nvarray.arithmetic.round">round()</a></code> and can overflow for
-extreme magnitudes. <code>out</code> must match the shape and dtype of the result.</p></div>
+extreme magnitudes. <code>out</code> must match the shape and dtype of the result.</p>
+<p><code>out</code> reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.sign"><code class="name flex">
-<span>def <span class="ident">sign</span></span>(<span>value)</span>
+<span>def <span class="ident">sign</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return the sign of each element.</p></div>
+<div class="desc"><p>Return the sign of each element.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.sin"><code class="name flex">
-<span>def <span class="ident">sin</span></span>(<span>value, out=None)</span>
+<span>def <span class="ident">sin</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute sines elementwise; vector results can differ slightly from scalar results.</p></div>
+<div class="desc"><p>Compute elementwise sines.</p>
+<p>Compute sines elementwise; vector results can differ slightly from scalar results.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.sinh"><code class="name flex">
-<span>def <span class="ident">sinh</span></span>(<span>value)</span>
+<span>def <span class="ident">sinh</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute hyperbolic sines elementwise.</p></div>
+<div class="desc"><p>Compute hyperbolic sines elementwise.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.sqrt"><code class="name flex">
-<span>def <span class="ident">sqrt</span></span>(<span>value, out=None)</span>
+<span>def <span class="ident">sqrt</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute square roots elementwise.</p></div>
+<div class="desc"><p>Compute square roots elementwise.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.square"><code class="name flex">
-<span>def <span class="ident">square</span></span>(<span>value)</span>
+<span>def <span class="ident">square</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return elementwise squares.</p></div>
+<div class="desc"><p>Return elementwise squares.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.subtract"><code class="name flex">
-<span>def <span class="ident">subtract</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">subtract</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Subtract elements, broadcasting operands.</p></div>
+<div class="desc"><p>Subtract elements, broadcasting operands.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.tan"><code class="name flex">
-<span>def <span class="ident">tan</span></span>(<span>value)</span>
+<span>def <span class="ident">tan</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Compute tangents elementwise.</p></div>
+<div class="desc"><p>Compute tangents elementwise.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.true_divide"><code class="name flex">
-<span>def <span class="ident">true_divide</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">true_divide</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Divide elementwise, producing floats; <code><a title="nvarray.arithmetic.true_divide" href="#nvarray.arithmetic.true_divide">divide()</a></code> is an alias.</p>
+<div class="desc"><p>Divide elements, producing floating-point values.</p>
+<p>Divide elementwise, producing floats; <code><a title="nvarray.arithmetic.true_divide" href="#nvarray.arithmetic.true_divide">divide()</a></code> is an alias.</p>
 <p><code>out</code>, when supplied, must be a writable float array of the exact
-broadcast shape.</p></div>
+broadcast shape.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.trunc"><code class="name flex">
-<span>def <span class="ident">trunc</span></span>(<span>value)</span>
+<span>def <span class="ident">trunc</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Truncate elements toward zero.</p></div>
+<div class="desc"><p>Truncate elements toward zero.</p>
+<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape.</p></div>
 </dd>
 </dl>
 </section>

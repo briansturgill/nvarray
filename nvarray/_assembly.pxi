@@ -1,5 +1,7 @@
 def result_type(*values):
-    """Return the supported Python dtype resulting from the supplied values."""
+    """Return the resulting supported dtype.
+
+    Return the supported Python dtype resulting from the supplied values."""
     cdef nvarray a
     cdef int kind = BOOL
     if not values:
@@ -18,7 +20,9 @@ def result_type(*values):
 
 
 def atleast_1d(*values):
-    """Convert inputs to arrays of at least one dimension."""
+    """Ensure inputs have at least one dimension.
+
+    Convert inputs to arrays of at least one dimension."""
     if not values:
         raise TypeError("at least one argument is required")
     result = [_as_array(value) if _is_scalar_input(value) else asarray(value) for value in values]
@@ -26,7 +30,9 @@ def atleast_1d(*values):
 
 
 def atleast_2d(*values):
-    """Convert inputs to arrays of at least two dimensions."""
+    """Ensure inputs have at least two dimensions.
+
+    Convert inputs to arrays of at least two dimensions."""
     cdef nvarray a
     cdef list result = []
     if not values:
@@ -103,8 +109,29 @@ cdef nvarray _concatenate_2d(object values, tuple shape, int kind, Py_ssize_t ax
     return result
 
 
-def concatenate(arrays, axis=0):
-    """Join arrays along an existing axis."""
+def concatenate(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
+    """Join arrays along an existing axis.
+
+    `out` must have the exact result shape. `dtype` selects the result type;
+    it cannot be combined with out. `casting` controls input conversions.
+    """
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if dtype is not None or out is not None or casting != "same_kind":
+        if dtype is not None and out is not None:
+            raise TypeError("dtype and out cannot both be supplied")
+        option_values = list(arrays)
+        result_kind = _dtype_code(dtype) if dtype is not None else (
+            (<nvarray>_require_output(out, False))._storage.kind if out is not None
+            else _dtype_code(result_type(*option_values)))
+        converted_values = []
+        for option_value in option_values:
+            converted = _as_array(option_value)
+            if not _can_cast_output((<nvarray>converted)._storage.kind, result_kind, casting):
+                raise TypeError("input dtype cannot be cast under the casting rule")
+            converted_values.append(converted.astype(_dtype_object(result_kind), copy=False))
+        result_value = concatenate(converted_values, axis=axis)
+        return result_value if out is None else _store_result(result_value, out, casting, False)
     cdef list items, values, shape, key
     cdef nvarray a, item, result
     cdef Py_ssize_t ax, i, offset = 0, end, total
@@ -185,7 +212,9 @@ def concatenate(arrays, axis=0):
 
 
 def vstack(arrays):
-    """Stack arrays vertically after promoting one-dimensional inputs."""
+    """Stack arrays vertically.
+
+    Stack arrays vertically after promoting one-dimensional inputs."""
     cdef list values
     cdef nvarray a, b
     if (type(arrays) in (tuple, list) and len(arrays) == 2
@@ -200,7 +229,9 @@ def vstack(arrays):
 
 
 def column_stack(arrays):
-    """Stack one-dimensional inputs as columns alongside two-dimensional inputs."""
+    """Stack vectors as columns.
+
+    Stack one-dimensional inputs as columns alongside two-dimensional inputs."""
     cdef list items = list(arrays)
     cdef list values = []
     cdef nvarray a
@@ -269,8 +300,29 @@ cdef object _stack_vector_columns(object arrays, object axis):
     return result
 
 
-def stack(arrays, axis=0):
-    """Join matching-shape arrays along a new axis."""
+def stack(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
+    """Join matching-shape arrays along a new axis.
+
+    `out` must have the exact result shape. `dtype` selects the result type;
+    it cannot be combined with out. `casting` controls input conversions.
+    """
+    if casting != "same_kind":
+        _validate_casting(casting)
+    if dtype is not None or out is not None or casting != "same_kind":
+        if dtype is not None and out is not None:
+            raise TypeError("dtype and out cannot both be supplied")
+        option_values = list(arrays)
+        result_kind = _dtype_code(dtype) if dtype is not None else (
+            (<nvarray>_require_output(out, False))._storage.kind if out is not None
+            else _dtype_code(result_type(*option_values)))
+        converted_values = []
+        for option_value in option_values:
+            converted = _as_array(option_value)
+            if not _can_cast_output((<nvarray>converted)._storage.kind, result_kind, casting):
+                raise TypeError("input dtype cannot be cast under the casting rule")
+            converted_values.append(converted.astype(_dtype_object(result_kind), copy=False))
+        result_value = stack(converted_values, axis=axis)
+        return result_value if out is None else _store_result(result_value, out, casting, False)
     cdef nvarray a, item, result
     cdef object value
     cdef list shape, key
@@ -371,7 +423,9 @@ def stack(arrays, axis=0):
 
 
 def hstack(arrays):
-    """Stack arrays horizontally along their first or second axis."""
+    """Stack arrays horizontally.
+
+    Stack arrays horizontally along their first or second axis."""
     cdef nvarray a, item, result
     cdef Py_ssize_t axis, offset = 0, end, size = 0, width, row, inner, j, chunk
     cdef int kind
@@ -527,7 +581,9 @@ cdef object _cross_contiguous_float(nvarray a, nvarray b):
 
 
 def cross(left, right):
-    """Compute cross products of two- or three-component vectors."""
+    """Compute vector cross products.
+
+    Compute cross products of two- or three-component vectors."""
     cdef nvarray a = _as_array(left)
     cdef nvarray b = _as_array(right)
     cdef object fast
