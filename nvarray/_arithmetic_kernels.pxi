@@ -1,8 +1,7 @@
 @cython.cdivision(True)
 cdef inline int64_t _floor_divide_int(int64_t left, int64_t right) noexcept:
     cdef int64_t quotient = left / right
-    cdef int64_t remainder = left % right
-    if remainder != 0 and ((left < 0) != (right < 0)):
+    if ((left < 0) != (right < 0)) and left % right != 0:
         quotient -= 1
     return quotient
 
@@ -48,12 +47,15 @@ cdef void _contiguous_floor_divide_int(const int64_t *left, const int64_t *right
                                        int64_t *out, Py_ssize_t size,
                                        Py_ssize_t left_step, Py_ssize_t right_step,
                                        bint *divide_by_zero, bint *overflow) noexcept:
-    cdef Py_ssize_t i, slot, repeats
+    cdef Py_ssize_t i, slot, repeats, start = 0
     cdef int64_t x, y
     cdef int64_t keys[32]
     cdef int64_t values[32]
     cdef unsigned char valid[32]
     cdef uint64_t mask, sampled
+    if left_step == 0 and size >= 128 and nvarray_reflected_divide_small(
+            left[0], right, out, NULL, 1, size, 0, right_step):
+        return
     if left_step == 0 and size >= 64 and (right_step == 1 or right_step == -1):
         sampled = 0
         repeats = 0
@@ -89,7 +91,8 @@ cdef void _contiguous_floor_divide_int(const int64_t *left, const int64_t *right
     if right_step == 0 and _floor_divide_by_power_of_two(
             left, right[0], out, size, left_step, 1, overflow):
         return
-    for i in range(size):
+    start = nvarray_int_divmod(left, right, out, NULL, size, left_step, right_step)
+    for i in range(start, size):
         x = left[i * left_step]
         y = right[i * right_step]
         if y == 1:
@@ -104,6 +107,30 @@ cdef void _contiguous_floor_divide_int(const int64_t *left, const int64_t *right
             out[i] = _floor_divide_int(x, y)
 
 
+cdef inline bint _divmod_less_than_zero(double value) noexcept:
+    cdef uint64_t bits, magnitude
+    if NVARRAY_MSVC_ARM64:
+        memcpy(&bits, &value, sizeof(bits))
+        magnitude = bits & <uint64_t>0x7fffffffffffffff
+        if magnitude == 0:
+            return False
+        if <uint64_t>0x0010000000000000 <= magnitude <= <uint64_t>0x7ff0000000000000:
+            return bits >> 63
+    return isless(value, 0.0)
+
+
+cdef inline bint _divmod_round_up(double value) noexcept:
+    cdef uint64_t bits, magnitude
+    if NVARRAY_MSVC_ARM64:
+        memcpy(&bits, &value, sizeof(bits))
+        magnitude = bits & <uint64_t>0x7fffffffffffffff
+        if magnitude == 0:
+            return False
+        if <uint64_t>0x0010000000000000 <= magnitude <= <uint64_t>0x7ff0000000000000:
+            return <int64_t>bits > <int64_t>0x3fe0000000000000
+    return isgreater(value, 0.5)
+
+
 @cython.cdivision(True)
 cdef inline double _floor_divide_float(double x, double y) noexcept:
     cdef double remainder, quotient, rounded
@@ -111,12 +138,12 @@ cdef inline double _floor_divide_float(double x, double y) noexcept:
         return x / y
     remainder = fmod(x, y)
     quotient = (x - remainder) / y
-    if remainder != 0 and isless(remainder, 0) != isless(y, 0):
+    if remainder != 0 and _divmod_less_than_zero(remainder) != _divmod_less_than_zero(y):
         quotient -= 1.0
     if quotient == 0:
         return c_copysign(0.0, x / y)
     rounded = c_floor(quotient)
-    if isgreater(quotient - rounded, 0.5):
+    if _divmod_round_up(quotient - rounded):
         rounded += 1.0
     return rounded
 
@@ -124,8 +151,11 @@ cdef inline double _floor_divide_float(double x, double y) noexcept:
 cdef void _contiguous_floor_divide_float(const double *left, const double *right,
                                          double *out, Py_ssize_t size,
                                          Py_ssize_t left_step, Py_ssize_t right_step) noexcept:
-    cdef Py_ssize_t i
-    for i in range(size):
+    cdef Py_ssize_t i, start = 0
+    if (NVARRAY_ARM64_LIBM and size >= 32 and left_step == 1
+            and (right_step == 0 or (NVARRAY_MSVC_ARM64 and right_step == 1))):
+        start = nvarray_float_division(left, right, out, NULL, size, right_step == 0)
+    for i in range(start, size):
         out[i] = _floor_divide_float(left[i * left_step], right[i * right_step])
 
 
@@ -144,9 +174,10 @@ cdef void _contiguous_remainder_int(const int64_t *left, const int64_t *right,
                                     int64_t *out, Py_ssize_t size,
                                     Py_ssize_t left_step, Py_ssize_t right_step,
                                     bint *divide_by_zero) noexcept:
-    cdef Py_ssize_t i
+    cdef Py_ssize_t i, start = 0
     cdef int64_t x, y
-    for i in range(size):
+    start = nvarray_int_divmod(left, right, NULL, out, size, left_step, right_step)
+    for i in range(start, size):
         x = left[i * left_step]
         y = right[i * right_step]
         if y == 0:
@@ -192,6 +223,9 @@ cdef void _contiguous_remainder_float(const double *left, const double *right,
                                       double *out, Py_ssize_t size,
                                       Py_ssize_t left_step, Py_ssize_t right_step) noexcept:
     cdef Py_ssize_t i
+    if (NVARRAY_MSVC_ARM64 and size >= 32 and left_step == right_step == 1
+            and nvarray_remainder_same_sign(left, right, out, size)):
+        return
     for i in range(size):
         out[i] = _remainder_float(left[i * left_step], right[i * right_step])
 
@@ -209,9 +243,11 @@ cdef inline int64_t _power_int(int64_t x, int64_t y) noexcept:
 cdef void _contiguous_power_int(const int64_t *left, const int64_t *right,
                                 int64_t *out, Py_ssize_t size,
                                 Py_ssize_t left_step, Py_ssize_t right_step) except *:
-    cdef Py_ssize_t i
+    cdef Py_ssize_t i, start = 0
     cdef int64_t exponent
-    for i in range(size):
+    if NVARRAY_MSVC_ARM64 and size >= 32 and left_step == 1 and right_step == 1:
+        start = nvarray_small_integer_power(left, right, out, size)
+    for i in range(start, size):
         exponent = right[i * right_step]
         if exponent < 0:
             raise ValueError("integers to negative powers are not supported")
@@ -262,8 +298,9 @@ cdef void _contiguous_power_float(const double *left, const double *right,
     elif mode == 5:
         for i in range(size): out[i] = c_sqrt(left[i * left_step])
     else:
-        for i in range(size):
-            out[i] = c_pow(left[i * left_step], right[i * right_step])
+        if not nvarray_vector_power_float(left, right, out, size, left_step, right_step):
+            for i in range(size):
+                out[i] = c_pow(left[i * left_step], right[i * right_step])
 
 
 cdef void _repeated_integer_floor_divide(const int64_t *source, int64_t divisor,
@@ -442,7 +479,7 @@ cdef inline void _divmod_float(double x, double y, double *quotient, double *rem
         quotient[0] = x / y
         return
     div = (x - rem) / y
-    if rem != 0 and isless(rem, 0) != isless(y, 0):
+    if rem != 0 and _divmod_less_than_zero(rem) != _divmod_less_than_zero(y):
         remainder[0] = rem + y
         div -= 1.0
     elif rem == 0:
@@ -451,7 +488,7 @@ cdef inline void _divmod_float(double x, double y, double *quotient, double *rem
         quotient[0] = c_copysign(0.0, x / y)
     else:
         rounded = c_floor(div)
-        if isgreater(div - rounded, 0.5):
+        if _divmod_round_up(div - rounded):
             rounded += 1.0
         quotient[0] = rounded
 
@@ -466,7 +503,7 @@ cdef object _divmod(object left, object right, object out):
     cdef bint divide_by_zero = False, overflow = False, contiguous
     cdef bint direct = False
     cdef Py_ssize_t i, ai, bi, size, left_step, right_step, row
-    cdef Py_ssize_t inner_pos = 0
+    cdef Py_ssize_t inner_pos = 0, start = 0
     cdef _BroadcastRows broadcast_rows
     cdef int64_t scalar_int = 0, ix, iy, iq, ir
     cdef int64_t *ip
@@ -574,7 +611,12 @@ cdef object _divmod(object left, object right, object out):
             jp = &scalar_int if scalar_array is not None and not reverse else <int64_t *>b._storage.data + b._offset
             iqp = <int64_t *>quotient._storage.data + quotient._offset
             irp = <int64_t *>remainder._storage.data + remainder._offset
-            for i in range(size):
+            if left_step == 0 and size >= 128 and nvarray_reflected_divide_small(
+                    scalar_int, jp, iqp, irp, 1, size, 0, 1):
+                start = size
+            else:
+                start = nvarray_int_divmod(ip, jp, iqp, irp, size, left_step, right_step)
+            for i in range(start, size):
                 _divmod_int(ip[i * left_step], jp[i * right_step], iqp + i, irp + i,
                             &divide_by_zero, &overflow)
         else:
@@ -582,8 +624,20 @@ cdef object _divmod(object left, object right, object out):
             yp = &scalar if scalar_array is not None and not reverse else <double *>b._storage.data + b._offset
             qp = <double *>quotient._storage.data + quotient._offset
             rp = <double *>remainder._storage.data + remainder._offset
-            for i in range(size):
+            if (NVARRAY_ARM64_LIBM and size >= 32 and left_step == 1
+                    and (right_step == 0 or NVARRAY_MSVC_ARM64)):
+                start = nvarray_float_division(xp, yp, qp, rp, size, right_step == 0)
+            for i in range(start, size):
                 _divmod_float(xp[i * left_step], yp[i * right_step], qp + i, rp + i)
+    elif (size >= 128 and not options and reverse and scalar_array is not None
+            and scalar_array._ndim == 2 and scalar_array._storage.kind == kind == INT
+            and nvarray_reflected_divide_small(
+                scalar_int, <int64_t *>scalar_array._storage.data + scalar_array._offset,
+                <int64_t *>quotient._storage.data + quotient._offset,
+                <int64_t *>remainder._storage.data + remainder._offset,
+                scalar_array._dims[0], scalar_array._dims[1],
+                scalar_array._steps[0], scalar_array._steps[1])):
+        pass
     elif (size and not options and scalar_array is not None
             and scalar_array._ndim >= 1 and scalar_array._storage.kind == kind == INT):
         _broadcast_rows_init(&broadcast_rows, scalar_array, scalar_array, quotient, size)
@@ -592,7 +646,9 @@ cdef object _divmod(object left, object right, object out):
             iqp = <int64_t *>quotient._storage.data + row * broadcast_rows.inner
             irp = <int64_t *>remainder._storage.data + row * broadcast_rows.inner
             if reverse:
-                for i in range(broadcast_rows.inner):
+                start = nvarray_int_divmod(&scalar_int, ip, iqp, irp, broadcast_rows.inner,
+                                           0, broadcast_rows.step_a)
+                for i in range(start, broadcast_rows.inner):
                     _divmod_int(scalar_int, ip[i * broadcast_rows.step_a], iqp + i, irp + i,
                                 &divide_by_zero, &overflow)
             else:

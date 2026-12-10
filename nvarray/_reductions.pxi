@@ -425,11 +425,11 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
                 a._storage.kind == BOOL)):
         return result
     if (op in (1, 2) and kind == FLOAT and ndim == 2 and ax == 0 and n
-            and size >= 2 and a._steps[1] == 1
+            and size >= 2 and a._steps[1] in (-1, 1)
             and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
             and nvarray_axis0_extreme(<double *>a._storage.data + a._offset,
                                       <double *>result._storage.data, n, size,
-                                      a._steps[0], op) == 1):
+                                      a._steps[0], a._steps[1], op) == 1):
         return result
     if (op in (1, 2) and n and _is_contiguous(a)
             and (ax < 0 or ndim == 1)):
@@ -603,6 +603,9 @@ cdef void _sum_mean_3d(nvarray a, nvarray result,
     cdef Py_ssize_t steps[3]
     cdef double *floats = <double *>a._storage.data
     cdef double *float_result = <double *>result._storage.data + result._offset
+    cdef const double *row
+    cdef Py_ssize_t column_step = a._steps[2]
+    cdef double first, second, third
     cdef int64_t *ints = <int64_t *>a._storage.data
     cdef int64_t *int_result = <int64_t *>result._storage.data + result._offset
     cdef unsigned char *bools = <unsigned char *>a._storage.data
@@ -611,13 +614,36 @@ cdef void _sum_mean_3d(nvarray a, nvarray result,
         steps[i] = 0 if reduced[i] else stride
         if not reduced[i]:
             stride *= a._dims[i]
-    if kind == FLOAT and not reduced[2] and a._steps[2] == 1:
+    if (kind == FLOAT and not reduced[0] and reduced[1] and not reduced[2]
+            and a._dims[2] == 3 and a._steps[2] == 1
+            and nvarray_can_reorder_float_columns(True, 3, 1, 3)):
+        for i in range(a._dims[0]):
+            offset = a._offset + i * a._steps[0]
+            first = second = third = 0.0
+            for j in range(a._dims[1]):
+                row = floats + offset + j * a._steps[1]
+                first += row[0]
+                second += row[1]
+                third += row[2]
+            float_result[3 * i] = first
+            float_result[3 * i + 1] = second
+            float_result[3 * i + 2] = third
+    elif kind == FLOAT and not reduced[2] and a._steps[2] == 1:
         for i in range(a._dims[0]):
             for j in range(a._dims[1]):
                 offset = a._offset + i * a._steps[0] + j * a._steps[1]
                 target = i * steps[0] + j * steps[1]
                 for k in range(a._dims[2]):
                     float_result[target + k] += floats[offset + k]
+    elif kind == FLOAT and reduced[2] and nvarray_can_reorder_float_columns(True, 1, 1, 1):
+        for i in range(a._dims[0]):
+            for j in range(a._dims[1]):
+                row = floats + a._offset + i * a._steps[0] + j * a._steps[1]
+                target = i * steps[0] + j * steps[1]
+                first = float_result[target]
+                for k in range(a._dims[2]):
+                    first += row[k * column_step]
+                float_result[target] = first
     elif kind == FLOAT:
         for i in range(a._dims[0]):
             for j in range(a._dims[1]):
@@ -652,6 +678,7 @@ cdef enum:
     _ROW_ALL = 11
     _ROW_ANY = 12
     _ROW_PROD = 13
+    _ROW_PTP = 14
 
 
 cdef object _short_row_reduce(object value, object axis, bint keepdims,
@@ -682,7 +709,7 @@ cdef object _short_row_reduce(object value, object axis, bint keepdims,
     if dtype is not None and _dtype_code(dtype) != FLOAT:
         return _ARG_MISSING
     n = a._dims[a._ndim - 1]
-    if n == 0 or n > 16 or (op in (7, 8) and correction >= n):
+    if n == 0 or n > 16 or (op in (7, 8) and correction >= n) or (op == _ROW_PTP and n != 3):
         return _ARG_MISSING
     if op in (7, 8):
         if not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t) or (c_isnan(correction) or c_isinf(correction)):
@@ -723,6 +750,16 @@ cdef object _short_row_reduce(object value, object axis, bint keepdims,
     source = <double *>a._storage.data + a._offset
     if op in (_ROW_ALL, _ROW_ANY):
         truth = <unsigned char *>result._storage.data + result._offset
+        if n == 3:
+            if op == _ROW_ALL:
+                for i in range(rows):
+                    truth[i] = (source[3 * i] != 0 and source[3 * i + 1] != 0
+                                and source[3 * i + 2] != 0)
+            else:
+                for i in range(rows):
+                    truth[i] = (source[3 * i] != 0 or source[3 * i + 1] != 0
+                                or source[3 * i + 2] != 0)
+            return result
         for i in range(rows):
             found = op == _ROW_ALL
             for j in range(n):
@@ -732,6 +769,8 @@ cdef object _short_row_reduce(object value, object axis, bint keepdims,
             truth[i] = found
         return result
     target = <double *>result._storage.data + result._offset
+    if op == _ROW_PTP:
+        return result if nvarray_ptp_three_rows(source, target, rows) else _ARG_MISSING
     if op in (_ROW_MIN, _ROW_MAX):
         for i in range(rows):
             target[i] = _small_float_extreme(source + i * n, n, 1, 1 if op == _ROW_MIN else 2)
@@ -893,8 +932,11 @@ cdef object _sum_mean_options(object value, object axis, bint keepdims,
                     _write_int(result._storage, i, 1)
             warnings.warn("Mean of empty slice.", RuntimeWarning, stacklevel=2)
         elif kind == FLOAT:
-            for i in range(result._offset, result._offset + result.size):
-                _write_double(result._storage, i, _read_double(result._storage, i) / mean_count)
+            float_target = <double *>result._storage.data + result._offset
+            x = <double>mean_count
+            with cython.cdivision(True):
+                for i in range(result.size):
+                    float_target[i] /= x
         elif kind == INT:
             for i in range(result._offset, result._offset + result.size):
                 integer = _read_int(result._storage, i)
@@ -1133,6 +1175,10 @@ def ptp(value, axis=None, keepdims=False, out=None):
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
     """
+    if NVARRAY_ARM64_KERNELS:
+        direct_rows = _short_row_reduce(value, axis, keepdims, None, out, _ROW_PTP)
+        if direct_rows is not _ARG_MISSING:
+            return direct_rows
     if out is not None:
         return _store_result(ptp(value, axis=axis, keepdims=keepdims), out, "unsafe", False)
 
@@ -1297,6 +1343,8 @@ def mean(value, axis=None, keepdims=False, *, dtype=None, out=None):
         out = _normalize_out(out)
 
     cdef nvarray a = _as_array(value)
+    cdef nvarray accelerated
+    cdef tuple accelerated_shape
     cdef Py_ssize_t ax, count, i
     cdef object result
     if dtype is not None or out is not None or isinstance(axis, tuple):
@@ -1310,6 +1358,26 @@ def mean(value, axis=None, keepdims=False, *, dtype=None, out=None):
         if ax < 0 or ax >= a._ndim:
             raise ValueError("axis out of bounds")
         count = a._dims[ax]
+        if (NVARRAY_MSVC_ARM64 and ax == 0 and a._ndim == 2 and a._storage.kind == INT
+                and count >= 8 and a._dims[1] >= 8 and a._steps[1] in (-1, 1)):
+            accelerated_shape = (a._dims[1],)
+            if keepdims:
+                accelerated_shape = (1,) + accelerated_shape
+            accelerated = _new_array(accelerated_shape, FLOAT, False)
+            if nvarray_axis0_int64_mean(<int64_t *>a._storage.data + a._offset,
+                                        <double *>accelerated._storage.data, count, a._dims[1],
+                                        a._steps[0], a._steps[1]):
+                return accelerated
+        if (NVARRAY_MSVC_ARM64 and ax == 1 and a._ndim == 2 and a._storage.kind == INT
+                and a._dims[0] >= 8 and 32 <= count <= 128 and a._steps[1] in (-1, 1)):
+            accelerated_shape = (a._dims[0],)
+            if keepdims:
+                accelerated_shape += (1,)
+            accelerated = _new_array(accelerated_shape, FLOAT, False)
+            if nvarray_axis1_int64_mean(<int64_t *>a._storage.data + a._offset,
+                                        <double *>accelerated._storage.data, a._dims[0], count,
+                                        a._steps[0], a._steps[1]):
+                return accelerated
     if a._storage.kind != FLOAT:
         a = a.astype(float)
     result = _reduce(a, axis, keepdims, 0)

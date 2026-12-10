@@ -10,11 +10,754 @@ reads it from there for distribution metadata.
 ## Optimization targets
 
 - Most benchmarks should be at least 1.2× faster than NumPy.
-- On Windows, trigonometric, hyperbolic, exponential, logarithmic, and
+- On Windows Intel, trigonometric, hyperbolic, exponential, logarithmic, and
   floating-point power operations should be at least 1.25× faster than NumPy.
 - For known allocation-heavy exceptions, mainly calls that create empty or
   small arrays, allow up to 5% more time than NumPy.
 - Aim for parity on `tobytes` and the `tolist*` family.
+
+## Windows ARM64 reduction follow-up
+
+MSVC ARM64 builds leave the existing NEON extrema reducers disabled because
+their guards use GCC/Clang architecture macros. The MSVC ARM64 toolchain
+provides the double-precision NEON intrinsics through `arm_neon.h`. Enable
+individual kernels after checking their compiler and floating-point assumptions.
+
+For 2D float extrema, reduce pairs of adjacent columns in NEON registers
+for axis 0 and use the existing contiguous NEON reducer for unit-stride
+slices on axis 1. Rebase reversed columns to the physical start of each
+row. Reverse the output pairs for axis 0 and scan in logical order for the
+first zero on axis 1. Use strict comparisons for axis 0 to preserve the
+first equal value, and detect NaNs from their integer bits before comparing.
+The scalar fallback retains NaN payload handling and covers alternate
+FPCR modes that affect comparisons.
+
+On native Windows ARM64 with NumPy 2.5.5, focused 48 × 64 float64 timings
+for both axes and both layouts were 1.23–1.33 µs, or 1.79–2.18× NumPy.
+The correctness suite passed 10,443 tests with 893 skips. Another 64
+focused UCRT comparisons matched the strided scalar fallback for results
+and exception flags across all four rounding modes.
+
+For contiguous `fmin` and `fmax`, MSVC can use the same NEON numeric
+min/max and FPSR rollback as GCC and Clang by reading and writing
+`ARM64_FPSR` through the status-register intrinsics. Replay requires
+disjoint output because exact in-place writes can destroy an operand's
+original NaN payload. Integer-only classification NEON kernels can be
+enabled independently of rounding mode and exception state.
+
+The NEON index reducers reuse the value reduction, then scan for the first
+equal lane to preserve tie order. Use FPSR rollback on a speculative NaN
+result before returning to the original contiguous loop. The directed-round
+and rint kernels can use MSVC's FPCR intrinsic to keep their guarded
+floating-point behavior. The existing NEON integer shift masks keep
+out-of-range and negative counts on their established results.
+
+For boolean rows, normalize each input byte with a comparison to zero
+before using it as a truth value. Buffer-backed booleans can contain
+noncanonical bytes. Float64 comparisons use NEON ordered and equality
+compares and share the classification kernel's mask-to-byte packing.
+On native Windows ARM64, the resulting comparison values and UCRT
+exception flags matched strided scalar inputs under all four rounding modes.
+
+For scalar-bound `fmin` and `fmax`, screen source lanes for NaNs before
+storing so the kernel can stop safely with exact in-place output. The
+integer-bit `sign` and logical XOR kernels preserve signaling NaN checks
+on MSVC. Contiguous division can vectorize both the integer-bit zero
+scan and the subsequent division when the operands pass that scan.
+The existing vector `sqrt` kernel regressed on this machine despite
+matching results and flags. The 48 × 64 contiguous case took 7.36 µs
+with the kernel versus about 2 µs before enabling it. The later
+Windows ARM64 implementation uses a plain native loop for contiguous
+inputs and direct NEON square root with lane reversal for reversed inputs.
+
+An isolated MSVC `/O2` probe at 3,072 doubles measured 1.37 µs for a
+`std::sqrt` loop, 1.38 µs for explicit `vsqrtq_f64`, and 2.38 µs for
+a separate NaN scan plus `vsqrtq_f64`. The assembly shows MSVC already
+emitting vector `fsqrt` for the plain loop. Focus on the surrounding
+checks and dispatch before changing the instruction selection.
+
+The saved Linux ARM64 report shows 1.69–2.76× NumPy for output-reuse
+`log`, `exp`, `tan`, `cos`, and `sin`. The Linux implementation
+resolves the two-double glibc libmvec routines. The same Windows ARM64
+cases measured 1.04–1.10× NumPy. MSVC's NEON header provides
+`vsqrtq_f64` and has no matching double-vector trig, exp, or log
+intrinsics. Arm Performance Libraries supplies libamath for Windows
+ARM64 and is a candidate for a separate vector math evaluation.
+
+The Windows Intel ordered `searchsorted` merge and mixed-output
+column traversal also work on Windows ARM64 with FPCR checks. Keep the
+existing nonoverlapping row requirement so reordered stores are safe.
+
+For three-column `argmin` and `argmax`, `vld3q_f64` deinterleaves two
+rows so strict comparisons can keep the first tied index. NaN-containing
+rows resume the original serial loop. The Windows ARM64 output-reuse
+fixtures reached 4.71–4.72× NumPy. The native integer unary and
+scalar-count shift kernels also brought large `abs`, `negative`, and
+output-reuse shifts above 1.2× NumPy in the same run.
+
+Use a preloaded scalar vector for either side of `copysign`. Selecting
+the sign bit preserves all other bits, including NaN payloads. For
+mixed-type broadcast power, the existing per-column cache can share
+the Windows ARM64 UCRT path after validating the default FPCR modes.
+
+For pairwise `minimum` and `maximum`, four independent signaling-NaN
+accumulators let MSVC use straight-line compare and select instructions.
+This reduced the 1,024-element cases from about 1.0 µs to 0.57 µs. The
+Windows Intel narrow integer remainder check regressed on ARM64, where
+the branch cost outweighed any savings from narrowing the divide.
+
+For contiguous default `linspace` with scalar endpoints, write directly
+into the float64 result. Every element is assigned, so a zero fill is
+unnecessary. Keep the final endpoint assignment and the original
+multiply-then-add order. Contiguous Boolean concatenation can normalize
+buffer bytes with the existing NEON nonzero test in forward and reverse
+order.
+
+Direct stable sorting of double values was slower than sorting indices
+on Windows ARM64. A bounded histogram can sort densely repeated integral
+double values while keeping the existing stable path for fractions,
+negative zeros, NaNs and larger magnitudes. Screen with integer bit tests
+so rejected inputs leave the floating-point environment untouched.
+For contiguous int64 bitwise operations, use the same two-lane loop for
+array operands and a scalar broadcast, with the existing scalar tail.
+
+The repeated 1,024-element sort finished at 3.87 µs versus NumPy's
+11.41 µs. Two final full runs each met 1,851 of 2,009 case targets,
+up from 1,720 with the same policy on the ARM64 baseline. The latest
+run met every listed parity target. The large `sin` and `log10`
+slowdowns from the preceding run did not reproduce on the same build.
+
+Specialize reflected shifts for direction and unit-stride orientation before
+the NEON loop so it selects lanes and loads without runtime branches.
+For stable argsort of bounded integral doubles, retain the validated bucket
+for each input and scatter indices in input order from prefix offsets.
+The saved buckets keep scattering safe even if buffer-backed input changes.
+The 1,024-element repeated-value `argsort` reached 6.76× NumPy. For
+scalar-bound `minimum` and `maximum`, specialize operand orientation
+so the bound is loaded once and preserve left-NaN handling in the
+shared compare/select routine.
+
+Floating-point `count_nonzero` can sum per-lane equality-to-zero masks
+in independent NEON registers, then subtract the zero count from the
+processed length. The FPCR guard keeps exceptional comparison modes
+on the original scalar path. The 1,024-element case reached 3.39× NumPy.
+Boolean `where` reached 4.33× on contiguous and 5.29× on reversed
+48 × 64 inputs after enabling the existing NEON byte selector.
+
+Directly initialize the validated one-dimensional `frombuffer` view
+with its known length and unit stride. Keep Cython's bound callable so
+the `float` default remains inspectable. Large `frombuffer` reached
+1.43× NumPy and large signed int64 comparisons reached 1.43–1.52×.
+
+For Windows ARM64 `sqrt`, putting the contiguous `std::sqrt` loop in
+the native helper allows MSVC to vectorize it without a separate scan.
+Output-reuse `sqrt` reached 1.33× NumPy. Fortran export of three-column
+rows uses the NEON deinterleaving load and reached 2.72× on 512 × 3.
+
+The MSVC random probe matched `uniform_real_distribution` bit for bit
+when using `generate_canonical`, but the unrolled version took 6.49 µs
+versus 6.68 µs for 1,024 draws. That change alone would leave the main
+generator gap in place.
+
+Batch the standard MT19937 twist and temper steps with NEON, then feed
+the same stream into MSVC's standard distributions. Vectorize the two
+recurrence spans separately, keeping the final wraparound word scalar.
+This preserves the compiler library's floating-point conversion and
+integer rejection sampling, including when calls mix the distributions.
+The isolated 1,024-sample draw fell from 6.68 µs to 1.76 µs with the
+standard distribution still in use.
+
+For the verified April 2026 MSVC STL, bulk floating draws can convert the
+high 53 bits of each consecutive word pair in NEON. Leave the STL path
+available on other versions, and use it for draws that cross a refill
+boundary. Compare mixed real, integer and Boolean calls against the
+original engine across odd-sized draws and reseeds.
+
+For the same STL version, bounded integer and Boolean draws with a
+32-bit range can consume buffered MT words directly. Hoist Lemire's
+rejection threshold once per call and preserve the order and number
+of consumed words. Wider ranges continue through the STL.
+The integrated 1,024-element cases reached 3.00× NumPy for `rand`,
+3.37× for `uniform`, and 6.31× for `randint`. A separate MSVC reference
+matched all 3,840 mixed calls bit for bit across four rounding modes.
+
+On this ARM64 machine, a bounded exact-integer division experiment
+using NEON double division, floor, and fused remainder did not clear
+the target. The operand screen and conversions offset the savings,
+and paired divmod regressed. Explicit small-exponent branches also
+slowed integer powers. Both experiments were removed.
+
+Contiguous floating division can attempt the existing NEON kernel
+before scanning divisors. Restore FPSR and replay through the original
+path if invalid or division-by-zero was raised. This requires separate
+output storage and default exception handling. The 1,024-element
+`divide` and `true_divide` cases reached 1.35–1.37× NumPy. The
+existing ordered column reduction also brought large float64 axis-0
+`prod` to 2.18–2.27×.
+
+Fuse int64-to-float conversion with ordered axis-0 means for unit-stride
+columns, preserving each column's row order and avoiding a full-size
+float array. Use the previous conversion path in directed rounding modes.
+For repeated unary libm inputs, a shorter repeat sample makes the exact
+scalar cache viable below 2,048 elements on Windows ARM64.
+
+For int64 row means, convert pairs in the kernel and use the same
+eight-accumulator sum tree as the float64 path. The 48 × 64 cases
+reached 5.56–6.80× NumPy. The two-key cache for floating powers
+regressed and was removed. A small cache for repeated integer divisor
+pairs moved paired 1,024-element `divmod` close to parity, with zero
+divisors and overflow continuing through the regular loop.
+
+Retain the last seed's initial MT19937 state and restore it on reseeding
+with the same value, even after intervening draws. The repeated seed
+fixture reached 15.52× NumPy. A different seed still runs the full
+initialization. For exact nvarray inputs that request a copy without a
+dtype conversion, call the existing native array copier directly.
+
+A validated finite upper-triangular matrix has a nonzero diagonal
+and no pivot swaps. Skip the second NaN scan and pivot search while
+retaining the scaled diagonal product. Copy contiguous float matrices
+into the work buffer in one operation. The 32 × 32 determinant cases
+reached 3.21–3.53× NumPy.
+
+Repeated mixed broadcast remainder and floor division can use the
+existing per-column cache with the original arithmetic as a callback.
+Keep zero divisors and out-of-domain bases uncached to preserve warnings
+and result semantics. Both dtype orders and output layouts for the
+512 × 3 cases reached 4.63–5.41× NumPy. For floating logical OR, combine
+the two magnitude bit patterns and test the result for zero.
+
+For Boolean mask selection on Windows ARM64, turn each eight-byte block
+into lane bits with a NEON nonzero comparison. Iterate its set bits in
+order so sparse masks copy only the selected values. A focused reversed
+48 × 64 fixture fell from about 3.6 µs to about 1.0 µs. Count and gather
+from the same snapshot because writable masks can be shared externally.
+
+The native signed integer divide loop can reuse the quotient to calculate
+the remainder and correct both with a shared mask for mixed signs.
+Stop before zero divisors and signed overflow so the established loop
+still handles those results and warnings. The first focused run reduced
+1,024-element floor division with varied divisors from 2.41 µs to 1.31 µs.
+Screen four adjacent pairs for exceptional divisors in NEON, then let
+MSVC schedule their independent integer divides. Focused floor division
+and paired divmod reached 1.28–1.36× NumPy with repeated and varied inputs.
+
+MSVC's ordered floating-point comparisons in floor division and divmod
+call UCRT comparison helpers. Compare the IEEE binary64 representation
+directly for normal numbers, infinities, and signed zeros. NaNs and
+subnormals still use UCRT. Focused 512 × 3 output-reuse cases reached
+1.52× NumPy for floor division and 1.31× for divmod. Results, warning
+messages, and UCRT flags matched the previous build in 112 checks across
+all four rounding modes.
+
+Use NEON self-equality to detect the left NaN in pairwise extrema
+when FPCR allows the instruction to record signaling NaNs directly.
+Mask both comparison operands for those lanes and keep the original
+left payload. Focused 1,024-element minimum and maximum reached
+1.33–1.37× NumPy. The pooled NaN screen and a remainder classification
+shortcut were slower or unchanged on the same machine and were removed.
+
+With ordinary ARM64 exception handling, compare floating XOR operands to
+zero in NEON and XOR the resulting masks. The compare treats NaNs as
+nonzero in the Boolean result and records invalid for signaling NaNs.
+Keep the integer-bit path for other FPCR modes. The scalar-output path
+uses the same packing loop with a preloaded Boolean mask. The 512 × 3
+floating output-reuse case measured 4.02× NumPy in the first full run.
+
+Contiguous in-place integer remainder can reuse the scalar-divisor
+kernel directly. A nonzero divisor cannot trigger a divide warning,
+and the existing power-of-two path uses a bit mask. A zero divisor
+continues through the temporary result so a warning raised as an
+exception leaves the input intact. The 1,024-element in-place case
+reached 3.17× NumPy in that run.
+
+For array integer powers with exponents zero through three, test four
+adjacent exponents together and select the unsigned factors for the
+low two exponent bits. Unsigned multiplication preserves wraparound.
+Larger and negative exponents resume the established integer loop.
+The 1,024-element power, pow, and operator cases reached 1.88–2.08× NumPy.
+
+Keep MSVC's int64 bitwise vector loop out of line and spell out its
+four vector stores. An unrelated kernel build moved the XOR fixture
+from roughly 0.42 µs to 0.58 µs. The out-of-line loop measured
+0.30–0.32 µs for AND, OR, and XOR on repeated 1,024-element timings.
+
+Both full runs after these changes met 1,931 of 2,009 targets, up from
+1,907 in the preceding saved report. Using the median time for each
+backend across the two new runs gives 1,927 passing comparisons.
+
+Arm Optimized Routines v26.07's double-precision NEON sine, cosine and
+tangent polynomials compile with MSVC ARM64 intrinsics. The prototype
+stayed within three ULPs of UCRT over a dense and random sweep in
+[-2, 2]. Use an integer-bit domain screen before writing output, keep
+mixed zero pairs on UCRT, and use UCRT for the whole array when it
+contains another ineligible value or FPCR selects alternate handling.
+
+The inverse sine and cosine kernels share Arm's polynomial, using a
+vector square root to reduce larger magnitudes. The inverse tangent
+uses Arm's polynomial directly for magnitudes through one. Focused
+512 × 3 output-reuse cases took 1.74, 1.84, 2.60, 2.61, 2.65 and
+2.36 µs for sin, cos, tan, arcsin, arccos and arctan, respectively.
+The public-call sweep observed at most three ULPs of difference from
+UCRT, with scalar special-value bytes and exception flags preserved.
+Pairs consisting of two zeros can return UCRT's exact zero results
+directly and leave the floating-point flags untouched. Keep the zero
+block handler out of line so MSVC can schedule the vector loop without
+inlining the scalar fallback into it.
+All six 512 × 3 output-reuse cases reached 1.79–2.77× NumPy in the full
+Windows ARM64 benchmark. The overall target count reached 1,946 of 2,009.
+
+Arm's table-based NEON logarithm and exponential also compile with
+MSVC. Screen domains with integer bits before writing results, use
+UCRT for tiny exponential input pairs, and share the exponential
+scale table with the compensated power path. Keep the low part of
+ln(2) when rounding logarithms so exact powers of two set the same
+inexact flag as UCRT. The 512 × 3 output-reuse log and exp probes
+fell from 4.66 and 3.36 µs to 1.53 and 1.63 µs, respectively.
+
+Retain the low part of Arm's logarithm and the multiply residual for
+floating-point power. Leading with rounded log(x) loses accuracy before
+the exponential. Keep integer and half exponents, unit bases, and
+out-of-domain arrays on the existing scalar path. On the focused
+Windows cases, output-reuse power fell from 10.59 to 5.56 µs, and
+paired-array power fell from 7.08 to 4.44 µs. The accuracy sweep found
+at most two ULPs of difference from UCRT for log and one ULP for exp
+and power. UCRT flags, errno and warnings matched across all four
+rounding modes in the focused checks.
+
+The Windows ARM64 vector norm can use the existing NEON input screen
+before the compensated sum. A biased integer range check detects
+ineligible magnitudes, with a separate mask for zero, without setting
+floating-point flags. For 512 elements and `ord=2`, the focused case
+fell from 1.38–1.41 µs to 0.87 µs.
+
+For reversed contiguous Windows ARM64 views, try the guarded NEON
+libm path before the repeated-value scalar cache. The cache could
+otherwise handle the entire reversed view and hide the vector code,
+as it did for the 48 × 64 exponential fixture. The full benchmark
+measured 6.6 µs before this change and 3.2 µs afterward.
+
+Same-machine Windows and WSL ARM64 repeats show complementary math
+gaps. For 512 × 3 with reused output, Linux's vector `arctan2` took
+4.90 µs versus 11.34 µs on Windows, while Windows's compensated
+NEON `power` took 5.40 µs versus 8.81 µs on Linux. The power kernel
+uses the same NEON operations on both systems and needs only a
+toolchain-specific FPCR read. Arm's `atan2` reduction shares the
+existing inverse tangent polynomial and keeps axis, special-value,
+and alternate-mode cases on the scalar library.
+
+Use the complete inverse tangent kernel to evaluate the reduced ratio
+in Windows `arctan2`, then apply the quadrant shift. Factoring out the
+polynomial alone moved unary `arctan` on 48 × 64 arrays from about
+5.0 µs to 6.4 µs in the MSVC build. Restoring the full evaluator brought
+unary back to 5.09 µs contiguous and 5.27 µs reversed on the focused
+fixture. `arctan2` stayed within two ULPs of UCRT across all three input
+layouts in a 900,003-sample sweep.
+
+### Same-machine ARM64 benchmark comparison
+
+The Snapdragon X Plus X1P42100 ran the full 2,009-case suite twice per
+platform, sequentially in Windows, Linux, Linux, Windows order. The
+checkouts matched and both used NumPy 2.5.5. Windows used CPython 3.15.0
+and MSVC, while Ubuntu under WSL used CPython 3.15.2, GCC, and glibc 2.39.
+The table shows median nvarray times before the two transfers.
+
+| Case | Windows | Linux under WSL |
+| --- | ---: | ---: |
+| `arctan2`, 512 × 3, reused output | 11.34 µs | 4.90 µs |
+| `sinh`, 512 × 3, reused output | 7.37 µs | 3.67 µs |
+| `log10`, 512 × 3, reused output | 7.11 µs | 3.47 µs |
+| `remainder`, 1,024 elements | 7.02 µs | 2.97 µs |
+| `power`, 512 × 3, reused output | 5.40 µs | 8.81 µs |
+| `log`, 512 × 3, reused output | 1.55 µs | 3.21 µs |
+| `exp`, 512 × 3, reused output | 1.55 µs | 2.57 µs |
+| `sqrt`, 512 × 3, reused output | 0.60 µs | 0.69 µs |
+| `argsort`, 1,024 repeated, non-monotonic values | 2.04 µs | 10.81 µs |
+| Mixed `power`, 512 × 3, contiguous broadcast output | 2.90 µs | 9.40 µs |
+
+The `argsort` fixture reaches the Windows-only bucket count for
+exact, bounded floating-point integers. Mixed `power` uses the
+Windows-only repeated-operand cache. These are concrete paths to
+evaluate on Linux. Windows can use the Arm vector implementations of
+`log10` and the hyperbolic functions as models for further ports.
+
+The transfers reduced Windows `arctan2` from 11.34 to 4.32 µs and
+Linux `power` from 8.81 to 6.68 µs with 512 × 3 output reuse. The same
+functions at 1,024 elements fell from 8.52 to 3.01 µs and from 6.26
+to 4.38 µs, respectively. The Linux `power` sweep was within one ULP
+of glibc across 900,003 samples. After the changes, 1,956 Windows and
+1,993 Linux comparisons met their NumPy targets using the median
+times across two runs per platform.
+
+The final Windows full runs measured 2.40 µs for the int64 `where`
+fixture with reversed rows, up from 1.70 µs before this pass and
+still 1.46× NumPy. The math changes did not edit this operation.
+
+The bounded float `sort` and stable `argsort` count buckets from
+binary64 bits and need no Windows runtime functions. Enable the same
+path on Linux ARM64. Keep the general stable sorter for any input with
+a fractional, special, or out-of-range value, including negative zero.
+
+Windows can share the existing NEON logarithm reduction for `log10`.
+Use the decimal center table and polynomial, with the low part of
+log10(2) to preserve the inexact flag for powers of two. For `sinh`,
+compute t = expm1(abs(x)) and combine t with t / (1 + t), applying the
+sign when halving the result. The rearrangement avoids cancellation.
+Keep tiny values on UCRT to preserve its inexact and underflow behavior.
+On the focused Windows 512 × 3 output-reuse cases, `log10` fell from
+7.28 to 1.55 µs and `sinh` fell from 7.29 to 2.72 µs. Both stayed within
+two ULPs of UCRT in the contiguous and reversed accuracy sweeps. On
+Linux the bounded `argsort` and `sort` probes took 1.88 and 2.10 µs.
+
+Across two full runs, Windows 512 × 3 output reuse took 1.55 µs for
+`log10` and 2.73 µs for `sinh`, down from 7.30 and 7.56 µs. Linux
+1,024-element `argsort` and `sort` on repeated values went from 10.62
+and 11.07 µs to 1.97 and 1.95 µs. Windows met 1,964 of 2,009 NumPy
+targets and Linux met 1,993. The Linux 1,024-element `cos` case rose
+from 1.63 to 2.35 µs across those runs and met its target at 1.89× NumPy.
+
+Use Arm's binary logarithm centers for `log2`. UCRT reports inexact on
+nonunit powers of two, even when the returned integer is exact. A small
+exponent-dependent correction preserves that flag and leaves the exact
+integer result intact. For `log1p`, recover the rounding residual of
+`1 + x` and divide it by the rounded sum before adding it to the log.
+Use the `sinh` exponential-minus-one polynomial directly for `expm1`.
+For `arcsinh`, use Arm's polynomial below unit magnitude and the existing
+logarithm with hardware square root for larger bounded magnitudes.
+Continue using scalar UCRT for tiny lanes and out-of-domain arrays.
+The focused Windows 512 × 3 output-reuse probes reached 1.81 µs for
+`log2`, 2.49 µs for `log1p`, 2.05 µs for `expm1`, and 2.78 µs for
+`arcsinh`. The sweep found at most two ULPs of difference from UCRT for
+the logarithms and three for the exponential and inverse hyperbolic sine.
+
+For contiguous vector norms with order ±infinity, screen integer
+magnitudes using the existing NEON guard before taking a floating-point
+minimum or maximum of the absolute values. This avoids scalar ordered
+comparisons on MSVC and prevents speculative comparisons of signaling
+NaNs. Handle the odd tail without changing the sign of the returned zero.
+
+For 512-element vectors, the infinity-order cases reached 0.33–0.34 µs
+on Windows and 0.38 µs on Linux. At 512 × 3 with reused output, the new
+Windows kernels reached 1.63 µs for `log2`, 2.52 µs for `log1p`, 2.09 µs
+for `expm1`, and 2.81 µs for `arcsinh`. Two full runs per platform met
+1,977 Windows and 1,985 Linux NumPy targets out of 2,009.
+
+The Windows 1,024-element fractional array `power` case shifted from
+about 4.49 to 5.61 µs and still met its target at 1.29× NumPy. The
+fixed-exponent array case with exponent 1 stayed near 4.1 µs. Forcing
+MSVC to inline the compensated pair, logarithm, and exponential yielded
+5.51 µs in the focused fractional case. The final build uses the
+compiler's default inlining.
+
+The bare `fmod` loop took about 2.4 µs on both ARM64 platforms for the
+1,024-element remainder fixture. If both arrays contain only normal
+values with matching signs in each pair, `fmod` already has the desired
+remainder sign, including exact divisions. A Windows NEON bit screen
+can check that condition once before the loop and leave alternate modes,
+mixed signs, and exceptional operands with the general remainder code.
+
+Across two full runs, Windows `remainder` on the 1,024-element fixture
+fell from 7.11 to 3.11 µs and met its target at 2.56× NumPy. Linux
+took 2.99 µs. The focused pair with a subnormal in the last lane cost
+about 0.4 µs more for a reused output because the screen reached the
+end of the array before falling back. All four rounding modes matched
+the scalar results, flags, errno, and warnings in the targeted tests.
+The Linux 512 × 3 reused-output `power` case rose from 5.06 to 6.52 µs
+across the full runs and met its target at 1.60× NumPy.
+
+For two-column float `unique` on ARM64, derive the sort keys once from
+binary64 bits and include the input position as the final key. This
+preserves stable order across equal values and signed zeros, while
+quiet NaNs sort after infinities. Group membership still uses the
+original comparisons, so rows containing NaNs stay separate. Keep the
+general row comparator for signaling NaNs, subnormals, and alternate
+FPCR modes.
+Use the integer keys for NaN-containing inputs. In the full Windows
+benchmark, they cut the NaN fixture from 46.82 to 27.40 µs, while the
+finite `return_counts` fixture with the keys took 40.64 µs compared to
+34.60 µs with the original comparator.
+
+For scalar-left integer floor division by small nonzero divisors on
+Windows ARM64, use one quotient table across all rows. Screen `[-8, 8]` with integer NEON
+comparisons and handle both directions of the last axis. Each absolute
+divisor needs one signed divide for both table entries. Keep the general
+loop for out-of-range values, zero divisors, and the minimum numerator.
+`divmod` can fill a second table from the same integer divides and
+write both outputs after reading each divisor once, including when
+either destination shares its storage.
+On the focused reversed 48 × 64 case, the Windows quotient table took
+2.21 µs. In the Linux probe the contiguous table took 2.91 µs, up from
+about 2.0 µs, so Linux keeps its existing reflected division loop.
+
+The mixed-dtype broadcast `power` cache can run on Linux ARM64 with
+the same FPCR guard. It reuses results for bounded operands with
+integral exponents. Exceptional pairs still run through scalar `pow`
+in row order so the library supplies their warnings and exception flags.
+
+Extract only the high 32-bit words for NEON `isfinite` and `signbit`.
+Two unzips put eight exponent or sign fields into two four-lane vectors
+and eliminate a narrowing step before storing the Boolean bytes. On
+the 1,536-element standalone Windows probe, the finite kernel went
+from about 283 to 164 ns and signbit went from 227 to 139 ns. The same
+probe on Linux dropped from 214 to 166 ns and from 155 to 122 ns.
+
+Across two full runs per ARM64 platform, Windows NaN-row `unique`
+took 27.41 µs versus 46.82 µs previously, and the finite `return_counts`
+fixture took 36.13 µs. Windows reversed integer floor division improved
+from 4.20 to 2.45 µs and reversed `divmod` from 4.50 to 2.90 µs.
+The two Linux mixed `power` fixtures fell from 8.98–9.65 to 3.00 µs.
+Windows 512 × 3 predicate outputs dropped from 400 to 290 ns for
+`isfinite` and from 350 to 253 ns for `signbit`.
+Windows met 1,971 of 2,009 targets by paired medians (previously 1,977)
+and Linux met 1,991 (previously 1,986). Windows contiguous reflected
+matrix multiplication rose from 3.25 to 3.90 µs and stayed above its
+target. Linux reversed Boolean column concatenation rose from 2.90 to
+3.80 µs, reaching 1.16× NumPy. The source-built Windows wheel passed
+the array and targeted kernel tests. The full local suites passed.
+
+For Boolean matrix concatenation, copy narrow rows with explicit byte
+loads and stores. Compute the row addresses once and reuse the column
+stride for each load. Keep normalization on every byte, including data
+supplied through external buffers. The reversed 512-row, 3+2-column
+probe fell from 3.34 to 0.88 µs on Linux and from 2.32 to 1.17 µs on
+Windows. The test also covers a reused output at a nonzero offset.
+
+Enable the existing three-row integer matrix-product loop on MSVC
+ARM64. Each right-hand load feeds three accumulators, reducing memory
+traffic and exposing independent multiplies. It preserves unsigned
+wraparound and handles both column directions. The 3 × 48 by 48 × 64
+Windows probe took 2.18–2.21 µs, down from 4.14–4.23 µs. The 48 × 48
+by 48 × 64 probe dropped from 59–61 to 29–30 µs.
+
+After both follow-ups, two full runs per platform put reversed Boolean
+concatenation at 1.20 µs on Windows and 1.15 µs on Linux, or 2.83× and
+3.70× NumPy. The Windows reflected integer matrix product took
+2.20 µs contiguous and 2.25 µs reversed. Across all 2,009 comparisons,
+Windows met 1,979 targets by paired medians, up from 1,977 before this
+round, and Linux met 1,992, up from 1,986. Windows NaN-row `unique`
+took 28.13 µs versus Linux's 15.58 µs. Finite row `unique` with counts
+took 34.51 µs on Windows and 12.63 µs on Linux. The 1,024-element
+array-conversion fixtures remain near parity with NumPy on both
+systems. Linux's reused-output `all` on 512 × 3 floats rose from
+1.56 to 1.91 µs across the repeats and still reached 2.93× NumPy.
+The full suites passed 10,658 tests on Windows and 11,427 on Linux.
+The Windows wheel built from the source archive passed 4,911 array
+and kernel tests from an isolated installation.
+
+For `unique(axis=0)`, mark the first index of each group in the sorted
+index array so the output pass can recover both the boundary and the
+original row without comparing neighbors again. Select the row comparator
+and grouping loop once per dtype. Stable bucket passes for a two-column
+matrix of bounded integers process the second column first. Reuse the
+IEEE bit test for integer-valued doubles, treating signed zeros as one
+bucket and keeping the original input row as the representative. Fall
+back to the stable comparator when either column leaves the domain.
+
+When `asarray` already owns a memoryview, read its format, item size and
+read-only flag from the native buffer descriptor. Share the layout and
+alignment checks with typed imports. The Windows 1,024-element NumPy
+float64 import took about 275 ns instead of 358 ns in the first focused
+probe. An exact native `ascontiguousarray` with a noncontiguous layout
+can invoke the copy kernel directly after the layout check. Compatible
+contiguous arrays still take the identity path.
+
+For float `all` and `any` over three contiguous columns, put the operation
+test outside the row loop and express the three comparisons with ordered
+short-circuit operators. This retains zero and NaN truth values without
+evaluating lanes that the scalar row loop would skip. On the standalone
+ARM64 probe with a zero every five values, the `all` loop took about
+0.55 µs on Windows and 0.34 µs on Linux, down from 1.08 and 1.14 µs.
+The installed extension matched 2,744 pre-change result and exception
+flag observations on each platform, including short-circuited signaling
+NaNs, subnormals, and all four rounding modes.
+
+In focused runs, 512 bounded int64 rows with counts took 3.66 µs on
+Windows and 4.54 µs on Linux, down from 35.45 and 13.19 µs. The
+fractional float64 case uses the general sorter and fell from 39.22 to
+18.35 µs on Windows and from 16.26 to 9.76 µs on Linux. Sharing a
+1,024-element NumPy float64 buffer took 275 ns on Windows and 314 ns
+on Linux, down from 358 and 409 ns. The native contiguous identity
+paths remained close to their earlier times.
+
+The same two-column bucket sort can reserve its last bucket for quiet
+NaNs under the default ARM64 floating-point mode. Keep each NaN row in
+its stable sort position and preserve its original bits. The grouping
+pass still compares the row values and keeps NaN rows distinct.
+Signaling NaNs and other unsupported values use the existing sort.
+The focused bounded quiet-NaN case fell from 15.3 to 7.2 µs on
+Windows and from 11.4 to 7.7 µs on Linux. A rejected value near the end
+of an otherwise eligible input added roughly 1–2 µs in the 512-row
+checks. All 180 result, warning, and exception-flag checks matched
+the previous build on each platform across four rounding modes.
+
+In the final paired full runs, 512 × 2 int64 `unique` with counts fell
+from 34.51 to 3.72 µs on Windows and from 12.63 to 4.51 µs on Linux.
+NaN-row `unique` fell from 28.13 to 8.26 µs and from 15.58 to 8.40 µs.
+The reused-output float `all` on 512 × 3 dropped from 1.13 to 0.48 µs
+and from 1.91 to 0.48 µs. The full suites passed 10,673 tests on
+Windows and 11,442 on Linux. Across 2,009 comparisons, paired median
+target counts fell from 1,979 to 1,974 on Windows and from 1,992
+to 1,988 on Linux. The reversed float64/int64 `greater_equal` with a
+strided output took 1.70 µs on Linux, up from 1.40 µs in both previous
+runs, and met its target at 1.75× NumPy.
+
+An alternating run of the saved and current extensions reproduced the Linux
+512 × 3 mixed comparison slowdown. Float64 `>=` int64 rose from 1.02 to
+1.22 µs contiguous and from 1.00 to 1.22 µs with reversed inputs and a
+strided output. The equivalent int64 `<=` float64 rose from roughly 1.00 to
+1.25 µs. Float64 `<=` int64 and int64 `>=` int64 controls stayed near their
+previous times, as did the Windows cases. The Linux mixed broadcast kernels
+keep the same instructions apart from address and constant relocations.
+Use this comparison pair to test a typed broadcast loop with one conversion
+per repeated integer value. Keep the floating-point mode and output-overlap
+checks, and remeasure broadly before keeping the change.
+
+For a three-column mixed `>=` comparison with a repeated row, load two
+input rows with `vld3` and reuse the three bounds. The reversed-both-axes
+case rebases the load and reverses the column and lane selections. Screen
+NaNs and keep the scalar path under alternate FPCR modes. In the focused
+Linux run, reversed float/int `greater_equal` went from 1.25 to 0.81 µs
+and reversed int/float `less_equal` from 1.20 to 0.64 µs. The complementary
+`less_equal` control stayed near its earlier time.
+
+For float `ptp` along three contiguous columns, compute the minimum and
+maximum together and write the difference to a validated disjoint output.
+The bit screen rejects nonfinite values and magnitudes that could cause
+the subtraction to overflow. This keeps the warning and temporary-output
+behavior for those inputs. The 512-row focused case fell from 10.76 to
+0.87 µs on Windows and from 4.05 to 0.74 µs on Linux.
+
+For a scalar power-of-two divisor and bounded finite float64 inputs,
+scale exactly, round down with NEON and form the remainder from the
+exactly scaled quotient. Restore the divisor's sign on zero remainders.
+The bit screen and default FPCR check keep exceptional values and alternate
+modes on the scalar path. The 512 × 3 partial-output `divmod` by two fell
+from 11.93 to 1.34 µs on Windows and from 6.47 to 1.39 µs on Linux.
+UCRT can set inexact even when the binary remainder is exact. If the flag
+is clear, run `fmod` on a bounded prefix before entering the Windows vector
+loop. Keep the scalar path if the flag stays clear. Per-value checks exposed
+this difference even though comparisons on mixed arrays matched.
+
+For other bounded same-sign pairs, retain scalar `fmod` and vectorize
+the quotient arithmetic and rounding. Perform the scalar algorithm's
+extra x/y division in zero-quotient lanes to retain its inexact flag.
+The 1,024-element `divmod` fixture fell from 6.99 to 4.08 µs on Windows
+and stayed at about 3.62 µs on Linux. Keep this variant on MSVC ARM64.
+Floor division can share both paths and skip computing or storing the
+final remainder when it is unused.
+The final `divmod` and `floor_divide` paths each matched the previous
+extension on 13,520 per-value result and flag checks on each ARM64
+platform. A second sweep compared 152 cases per platform across all four
+rounding modes, checking result bits, flags, warnings, and `errno` for
+the division, comparison, and range paths.
+After the inexact guard, the focused 512 × 3 partial-output `divmod`
+by two took 1.44 µs on Windows and 1.34 µs on Linux. Windows reused-output
+`floor_divide` by 0.3 fell from 8.85 to 5.86 µs. The 1,024-element
+Windows array `floor_divide` fell from 6.00 to 3.72 µs.
+
+In the paired full runs, the large reused-output `ptp` fell from 10.42 to
+0.84 µs on Windows and from 3.86 to 0.82 µs on Linux. Partial-output
+`divmod` by two fell from 11.86 to 1.38 µs and from 6.52 to 1.39 µs.
+Plain Windows array `divmod` and `floor_divide` fell from 7.15 to 4.31 µs
+and from 6.12 to 3.79 µs. The reversed Linux mixed `greater_equal` fell
+from 1.70 to 1.30 µs and the equivalent `less_equal` from 1.65 to
+1.00 µs. Windows met 1,983 of 2,009 targets by paired medians, up nine.
+Linux stayed at 1,988. The full tests passed 10,704 on Windows and 11,471
+on Linux. Windows mixed `add` with unsafe casting rose from 0.84 to
+1.28 µs and Linux reflected integer matrix multiplication rose from
+3.63 to 4.30 µs. Both still met their NumPy targets.
+
+### Apple Silicon handoff
+
+Enable the shared ARM64 paths for quiet float predicates, bounded numeric
+sort and row `unique`, mixed three-column comparisons, and three-column
+`ptp`. Clang's Darwin target exposes `__aarch64__`, NEON and little-endian
+byte order, and omits the GCC macros in the general binary64 check. Match
+native macOS explicitly and check its double representation before enabling
+these kernels. Keep their original bounds, layout checks, overlap handling,
+and slow paths.
+
+A freestanding Clang compile targeting `arm64-apple-macos11` produced a
+Mach-O object from the predicate, comparison, and range kernels with a
+minimal header shim. This checks the Darwin instruction and macro selection.
+The full extension still needs a macOS SDK build and a native run. Retain
+Accelerate vForce for macOS transcendental calls and keep the scalar-library
+division and power alternatives under their existing platform guards until
+Darwin's numerical and exception behavior is measured.
+The full post-change suites passed 10,704 tests on Windows ARM64 and 11,471
+on Linux ARM64 under WSL.
+
+From the same checkout on Apple Silicon, use a native arm64 Python and the
+same stable NumPy release as the other reports when available. Record the
+actual Python, NumPy, macOS, and compiler versions with the results.
+
+```sh
+python -c 'import platform; assert platform.machine() == "arm64"'
+PIP_ONLY_FINAL=numpy python -m pip install -e '.[test]'
+python -m pytest -q -rs
+python -m benchmarks.full_benchmark
+```
+
+Save the first full report as `benchmarks/CURRENT_BENCHMARK_arm64_darwin.md`.
+Repeat the timings on the same machine before choosing which additional
+kernels to transfer. Compare the built-in math paths against their scalar
+fallbacks for flags, warnings, signed zeros, and nonfinite values.
+
+### Coplanarity and three-dimensional reductions
+
+Read float coordinates directly from the native buffer for `coplanar`,
+including strided views. Reuse the exact-order cross product for the
+plane normal and round each dot-product multiplication before addition.
+The integer path continues to use Python integers, which can represent
+large coordinate differences and products exactly. The 1,024-point
+focused case fell from about 114 to 1.02 µs on Windows and from 192 to
+0.96 µs on Linux.
+
+For `sum` and `mean` across the middle axis of three-column float64
+arrays, accumulate each column in a scalar register and write it once
+per batch. Preserve the original order of additions. Scale the completed
+float `mean` through the typed contiguous result pointer after checking
+the divisor. The 512 × 4 × 3 reused-output case fell from 14.77 to
+2.08 µs on Windows and from 10.15 to 1.86 µs on Linux in the focused
+tests. The initial implementations matched 392 result, flag, warning,
+and `errno` observations on each platform across four rounding modes.
+
+When the last axis is reduced in a 3D float array, load the current partial
+sum once per row, add its values in the existing order, and store once at
+the end of the row. Use this loop only where the floating-point mode
+permits delaying the output write. For `mean(axis=(0, 2), out=...)`, the
+focused 512 × 4 × 3 case fell from 20.57 to 5.06 µs on Windows and from
+21.93 to 3.70 µs on Linux. The final builds matched 536 result, flag,
+warning, and `errno` observations per platform across four rounding modes.
+
+The first reduction build regressed reversed integer matrix multiplication
+on Linux. The 3 × 48 by 48 × 64 fixture rose from 3.70 to 6.28 µs in the
+full runs, and the slowdown reproduced in focused probes across output
+widths and row counts, including the two-row path. Rebase the reversed
+right-hand view to its physical first column and use the forward kernel.
+Restore logical order by reversing each output row once after accumulation.
+The unsigned products and sums retain int64 wraparound, and the change
+avoids a separate reverse traversal inside the inner loop.
+The focused Linux fixture recovered from 6.00 to 3.25 µs with this loop.
+Retain the existing three-row tiled kernel for MSVC and apply forward
+traversal to the remaining rows. Applying the new traversal to the full
+tile also slowed some contiguous Windows controls in the rebuilt module.
+With the tiled loop retained, the focused Linux reversed case took
+3.26 µs versus 3.49 µs at the start of the pass. The Windows three-row
+controls stayed close to their original times and the reversed two-row
+case fell from 2.77 to 2.37 µs.
+
+Across the final paired full runs, the float `coplanar` fixture fell from
+119.02 to 1.02 µs on Windows and from 188.58 to 0.98 µs on Linux. The
+512 × 4 × 3 reused-output `mean` fell from 14.56 to 2.10 µs and from
+9.08 to 2.07 µs. With axes (0, 2), an explicit float dtype and a reused
+output, it fell from 20.68 to 5.16 µs and from 20.68 to 3.47 µs.
+Linux reversed reflected integer matrix multiplication recovered to
+3.45 µs, down from the 3.70 µs starting point and the 6.28 µs intermediate
+build. Windows met 1,982 of 2,009 targets by paired medians, down one, and
+Linux met 1,992, up four. The Linux 1,024-element `cos` case rose from
+1.63 to 2.20 µs and still met its target at 1.94× NumPy. The full suites
+passed 10,723 tests on Windows and 11,490 on Linux.
 
 ## Intel handoff
 

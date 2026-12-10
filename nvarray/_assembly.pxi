@@ -50,6 +50,7 @@ cdef nvarray _concatenate_2d(object values, tuple shape, int kind, Py_ssize_t ax
     cdef nvarray item, result = _new_array(shape, kind, False) if output is None else output
     cdef Py_ssize_t i, j, offset = 0, row, destination, chunk
     cdef Py_ssize_t width = _itemsize(kind), columns = result._dims[1]
+    cdef Py_ssize_t item_columns, row_step, column_step
     cdef bint contiguous
     cdef char *source
     cdef char *source_row
@@ -78,6 +79,24 @@ cdef nvarray _concatenate_2d(object values, tuple shape, int kind, Py_ssize_t ax
                                         target + offset * columns * width,
                                         chunk, 1 if contiguous else -1, width)
             offset += item._dims[0]
+            continue
+        item_columns = item._dims[1]
+        if kind == BOOL and 0 < item_columns <= 4 and item._dims[0]:
+            source += item._offset
+            row_step = item._steps[0]
+            column_step = item._steps[1]
+            destination = offset * columns if ax == 0 else offset
+            for row in range(item._dims[0]):
+                source_row = source + row * row_step
+                target_row = target + destination + row * columns
+                target_row[0] = source_row[0] != 0
+                if item_columns > 1:
+                    target_row[1] = source_row[column_step] != 0
+                if item_columns > 2:
+                    target_row[2] = source_row[column_step * 2] != 0
+                if item_columns > 3:
+                    target_row[3] = source_row[column_step * 3] != 0
+            offset += item._dims[ax]
             continue
         if kind != BOOL and 0 < item._dims[1] <= 4:
             for row in range(item._dims[0]):

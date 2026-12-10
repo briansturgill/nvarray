@@ -36,6 +36,118 @@ def test_contiguous_row_reductions_match_strided_values(name):
     assert result.tobytes() == reference.tobytes()
 
 
+@pytest.mark.parametrize('special', [False, True])
+def test_ptp_three_columns_matches_strided_ranges(special):
+    values = np.tile([[-0., 0., -0.], [3., -4., 5.], [-1., 2., 0.]], (19, 1))
+    if special:
+        values[-2, 2] = np.nan
+    native = nv.asarray(values)
+    padded = nv.asarray(np.repeat(values, 2, axis=1))[:, ::2]
+    out = nv.zeros((len(values) + 2, 1))[1:-1]
+    assert nv.ptp(native, axis=1, keepdims=True, out=out) is out
+    assert out.tobytes() == nv.ptp(padded, axis=1, keepdims=True).tobytes()
+
+
+def test_ptp_three_columns_preserves_output_when_overflow_warns():
+    largest = np.finfo(np.float64).max
+    values = np.ones((33, 3), dtype=np.float64)
+    values[-1] = [-largest, 0., largest]
+    out = nv.full(33, 7.)
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', RuntimeWarning)
+        with pytest.raises(RuntimeWarning, match='overflow encountered in subtract'):
+            nv.ptp(nv.asarray(values), axis=1, out=out)
+    assert out.tolist() == [7.] * 33
+
+
+@pytest.mark.parametrize('float_rows', [False, True])
+@pytest.mark.parametrize('reverse', [False, True])
+@pytest.mark.parametrize('with_nan', [False, True])
+def test_mixed_order_comparison_three_column_reused_output(float_rows, reverse, with_nan):
+    integer_values = [-(2**63), -2**53 - 1, -1, 0, 2**53 + 1, 2**63 - 1]
+    float_values = [-np.inf, -float(2**53), -0., float(2**53), float(2**63), np.inf]
+    rows = 67
+    if float_rows:
+        a = np.resize(np.array(float_values), (rows, 3))
+        b = np.array([integer_values[1:4]], dtype=np.int64)
+        if with_nan:
+            a[-2, 2] = np.nan
+        reference, native = np.greater_equal, nv.greater_equal
+    else:
+        a = np.resize(np.array(integer_values, dtype=np.int64), (rows, 3))
+        b = np.array([float_values[2:5]])
+        if with_nan:
+            b[0, 1] = np.nan
+        reference, native = np.less_equal, nv.less_equal
+    if reverse:
+        a, b = a[::-1, ::-1], b[:, ::-1]
+    storage = nv.ones((rows, 6), dtype=bool)
+    out = storage[:, ::2] if reverse else nv.ones((rows, 3), dtype=bool)
+    assert native(nv.asarray(a), nv.asarray(b), out=out) is out
+    np.testing.assert_array_equal(out, reference(a, b))
+    if reverse:
+        assert nv.all(storage[:, 1::2])
+
+
+@pytest.mark.parametrize('divisor', [.5, -.5, 2., -2., 2.**256, -2.**-256, .3])
+@pytest.mark.parametrize('outside_guard', [False, True])
+def test_divmod_binary_scale_matches_strided_results(divisor, outside_guard):
+    values = np.resize(np.array([-0., 0., -3.5, 3.5, -1., 1., 2.**-511, -2.**-511,
+                                 2.**511, -2.**511, 2.**51 + .5]), 67)
+    if outside_guard:
+        values[-3] = 2.**-520
+    source = nv.array(values)
+    strided = nv.asarray(np.repeat(values, 2))[::2]
+    expected = nv.divmod(strided, divisor)
+    remainder = nv.zeros(len(values) + 2)[1:-1]
+    assert nv.floor_divide(source, divisor).tobytes() == nv.floor_divide(strided, divisor).tobytes()
+    # A direct quotient may alias the input while the remainder stays disjoint.
+    quotient, actual_remainder = nv.divmod(source, divisor, out=(source, remainder))
+    assert quotient is source and actual_remainder is remainder
+    assert quotient.tobytes() == expected[0].tobytes()
+    assert remainder.tobytes() == expected[1].tobytes()
+
+
+@pytest.mark.parametrize('scalar', [False, True])
+@pytest.mark.parametrize('mixed_sign', [False, True])
+def test_divmod_same_sign_matches_strided_results(scalar, mixed_sign):
+    x = np.resize(np.array([.25, .3, .6, 1.5, 5.7, 0., 50., 1e-40]), 67)
+    y = .3 if scalar else np.resize(np.array([.17, .3, .29, .37, .6]), 67)
+    if mixed_sign:
+        x[-5] = -x[-5] - .25
+    reference_left = nv.asarray(np.repeat(x, 2))[::2]
+    reference_right = y if scalar else nv.asarray(np.repeat(y, 2))[::2]
+    reference = nv.divmod(reference_left, reference_right)
+    a = nv.asarray(x)
+    b = y if scalar else nv.asarray(y)
+    result = nv.divmod(a, b)
+    assert tuple(item.tobytes() for item in result) == tuple(item.tobytes() for item in reference)
+    assert nv.floor_divide(a, b).tobytes() == nv.floor_divide(reference_left, reference_right).tobytes()
+
+
+@pytest.mark.parametrize('name', ['divmod', 'floor_divide'])
+def test_windows_binary_divisor_preserves_inexact(name):
+    import ctypes
+    import platform
+
+    if platform.system() != 'Windows' or platform.machine().lower() != 'arm64':
+        pytest.skip('uses the Windows ARM64 floating-point environment')
+    env = ctypes.CDLL('ucrtbase.dll')
+    saved = ctypes.c_ulong()
+    assert env.fegetexceptflag(ctypes.byref(saved), 31) == 0
+    values = nv.full(134, 2.5)
+    operation = getattr(nv, name)
+    try:
+        flags = []
+        for source in (values[:67], values[::2]):
+            assert env.feclearexcept(31) == 0
+            operation(source, 2.)
+            flags.append(env.fetestexcept(31))
+        assert flags[0] == flags[1]
+    finally:
+        assert env.fesetexceptflag(ctypes.byref(saved), 31) == 0
+
+
 @pytest.mark.parametrize('name', ['amin', 'amax', 'prod'])
 def test_contiguous_row_reduction_overlapping_output(name):
     values = np.arange(1., 121.).reshape(40, 3)
@@ -43,6 +155,24 @@ def test_contiguous_row_reduction_overlapping_output(name):
     out = source.ravel()[3:43]
     assert getattr(nv, name)(source, axis=1, out=out) is out
     np.testing.assert_array_equal(out, getattr(np, name)(values, axis=1))
+
+
+@pytest.mark.parametrize('name', ['amin', 'amax'])
+@pytest.mark.parametrize('axis', [0, 1])
+@pytest.mark.parametrize('reverse', [False, True])
+def test_matrix_extrema_preserve_zero_ties_and_nan_payloads(name, axis, reverse):
+    bits = np.zeros((11, 9), dtype=np.uint64)
+    reduced = bits if axis == 1 else bits.T
+    reduced[0, 0] = 0x8000000000000000
+    reduced[1, 1] = 0x7ff8000000000011
+    reduced[1, -2] = 0x7ff8000000000022
+    values = bits.view(np.float64)
+    array = nv.array(values)
+    reference = nv.array(np.repeat(np.repeat(values, 2, axis=0), 2, axis=1))[::2, ::2]
+    if reverse:
+        array, reference = array[::-1, ::-1], reference[::-1, ::-1]
+    operation = getattr(nv, name)
+    assert operation(array, axis=axis).tobytes() == operation(reference, axis=axis).tobytes()
 
 
 def test_batched_float_trace_with_offset_and_overlapping_outputs():
@@ -54,6 +184,47 @@ def test_batched_float_trace_with_offset_and_overlapping_outputs():
     for out in (disjoint, overlapping):
         assert nv.trace(source, axis1=1, axis2=2, out=out) is out
         np.testing.assert_array_equal(out, expected)
+
+
+@pytest.mark.parametrize('name', ['floor_divide', 'remainder'])
+def test_repeated_mixed_division_preserves_zero_signs_and_strided_output(name):
+    values = np.resize(np.array([-2., -0., 0., 2., 3.]), (160, 3))
+    left = nv.array(values)[::-1, ::-1]
+    right = nv.array([[1, -2, 4]])[:, ::-1]
+    out = nv.empty((160, 6))[:, ::2]
+    operation = getattr(nv, name)
+    expected = operation(left, right)
+    assert operation(left, right, out=out) is out
+    assert out.tobytes() == expected.tobytes()
+
+
+@pytest.mark.parametrize('axis', [0, 1])
+@pytest.mark.parametrize('reverse', [False, True])
+def test_int64_matrix_mean_matches_explicit_float_conversion(axis, reverse):
+    values = np.resize(np.array([
+        2**62 + 1, 3, -2**62, 2**53 + 1, -2**53, -17, 5,
+    ], dtype=np.int64), (41, 65))
+    array = nv.array(values)
+    if reverse:
+        array = array[::-1, ::-1]
+    expected = nv.mean(array.astype(float), axis=axis, keepdims=True)
+    assert nv.mean(array, axis=axis, keepdims=True).tobytes() == expected.tobytes()
+
+
+def test_repeated_int64_division_keeps_exceptional_tail():
+    left = np.resize(np.array([17, -17, 17, -17, 21]), 257)
+    right = np.resize(np.array([3, 3, -3, -3, 7]), 257)
+    left[-2] = np.iinfo(np.int64).min
+    right[-2:] = [-1, 0]
+    with np.errstate(all='ignore'):
+        expected = np.divmod(left, right)
+    a, b = nv.array(left), nv.array(right)
+    with pytest.warns(RuntimeWarning) as caught:
+        actual = nv.divmod(a, b)
+    assert any('divide by zero' in str(w.message) for w in caught)
+    assert any('overflow' in str(w.message) for w in caught)
+    for values, reference in zip(actual, expected):
+        np.testing.assert_array_equal(values, reference)
 
 
 @pytest.mark.parametrize('base_dtype, exponent_dtype', [(float, int), (int, float)])
@@ -77,6 +248,43 @@ def test_mixed_broadcast_power_repeated_and_exceptional_bases(base_dtype, expone
         assert nv.power(base, exponent, out=out) is out
     assert out.tobytes() == expected.tobytes()
     np.testing.assert_array_equal(source[:, 1::2], -123.)
+
+
+def test_linux_arm64_mixed_broadcast_power_preserves_status():
+    import ctypes
+    import platform
+
+    if platform.system() != 'Linux' or platform.machine() != 'aarch64':
+        pytest.skip('uses the Linux ARM64 floating-point environment')
+    env = ctypes.CDLL(None)
+    env.__errno_location.restype = ctypes.POINTER(ctypes.c_int)
+    errno = env.__errno_location()
+    saved_errno, saved_mode = errno[0], env.fegetround()
+    saved_flags = ctypes.c_int()
+    assert env.fegetexceptflag(ctypes.byref(saved_flags), 31) == 0
+    base = nv.array(np.resize([-0.0, -1.25, 0.25, 0.0, 3., 4.25], (160, 3)).tolist())
+    exponents = nv.array([[-2, 3, 5]])
+    repeated = nv.array([[-2, 3, 5]] * 160)
+    out = nv.zeros((160, 3))
+
+    def run(right):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            assert env.feclearexcept(31) == 0
+            assert env.feraiseexcept(2) == 0
+            errno[0] = 33
+            nv.power(base, right, out=out)
+            status = env.fetestexcept(31), errno[0]
+        return out.tobytes(), status, [(w.category, str(w.message)) for w in caught]
+
+    try:
+        for mode in (0, 0x400000, 0x800000, 0xc00000):
+            assert env.fesetround(mode) == 0
+            assert run(exponents) == run(repeated)
+    finally:
+        assert env.fesetround(saved_mode) == 0
+        assert env.fesetexceptflag(ctypes.byref(saved_flags), 31) == 0
+        errno[0] = saved_errno
 
 
 @pytest.mark.parametrize('side', ['left', 'right'])
@@ -200,6 +408,27 @@ def test_unique_nan_native_grouping(shape, axis, equal_nan, options):
             np.testing.assert_allclose(reconstructed, values, equal_nan=True)
         else:
             np.testing.assert_allclose(result, reference, equal_nan=True)
+
+
+@pytest.mark.parametrize('reverse', [False, True])
+@pytest.mark.parametrize('outside_bucket', [None, np.inf, np.nextafter(0.0, 1.0)])
+def test_unique_float_pairs_preserve_representations_and_indices(reverse, outside_bucket):
+    values = np.tile([[-0.0, 1.0], [0.0, 1.0], [-127.0, 3.0], [127.0, -2.0],
+                      [np.nan, 1.0], [np.nan, 2.0], [-6.0, np.nan]], (17, 1))
+    values.view(np.uint64)[4, 0] = 0x7ff8000000000017
+    values.view(np.uint64)[5, 0] = 0xfff8000000000019
+    if outside_bucket is not None:
+        values[-1, 1] = outside_bucket
+    source = nv.asarray(values)
+    if reverse:
+        source, values = source[::-1, ::-1], values[::-1, ::-1]
+    options = dict(axis=0, return_index=True, return_inverse=True, return_counts=True)
+    actual = nv.unique(source, **options)
+    expected = np.unique(values, **options)
+    for result, reference in zip(actual, expected):
+        np.testing.assert_array_equal(result, reference)
+    first = np.asarray(actual[1])
+    np.testing.assert_array_equal(np.asarray(actual[0]).view(np.uint64), values[first].view(np.uint64))
 
 
 @pytest.mark.parametrize('name', ['abs', 'positive'])
@@ -401,6 +630,86 @@ def test_vectorized_scalar_extrema_nan_fallback_output(name, position):
     operation(source, -0., out=output)
     operation(source[::-1], -0., out=reversed_output)
     assert output.tobytes() == reversed_output[::-1].tobytes()
+
+
+@pytest.mark.parametrize('name', ['fmax', 'fmin'])
+def test_pair_extrema_nan_payloads_with_inplace_output(name):
+    left = np.linspace(-1., 1., 65)
+    right = -left
+    left.view(np.uint64)[13:15] = [0x7ff8000000000011, 0x7ff0000000000022]
+    right.view(np.uint64)[13:15] = [0x7ff8000000000033, 0x7ff8000000000044]
+    operation = getattr(nv, name)
+    reference_left = nv.array(np.repeat(left, 2))[::2]
+    reference_right = nv.array(np.repeat(right, 2))[::2]
+    expected = operation(reference_left, reference_right).tobytes()
+    for out_side in (None, 0, 1):
+        operands = nv.array(left), nv.array(right)
+        output = None if out_side is None else operands[out_side]
+        assert operation(*operands, out=output).tobytes() == expected
+
+
+def test_large_sort_preserves_values_and_tie_order():
+    exceptional_bits = np.resize(np.array([
+        0x3ff0000000000000, 0x8000000000000000, 0x7ff8000000000011,
+        0xbff0000000000000, 0, 0xfff8000000000022,
+    ], dtype=np.uint64), 167)
+    bounded = np.resize(np.array([127., -127., 0., 1., -3.]), 167)
+    fractional = bounded.copy()
+    fractional[-1] = 0.25
+    for values in (bounded, fractional, exceptional_bits.view(np.float64)):
+        order = np.argsort(values, kind='stable')
+        assert nv.sort(nv.array(values)).tobytes() == values[order].tobytes()
+        np.testing.assert_array_equal(nv.argsort(nv.array(values)), order)
+    np.testing.assert_array_equal(
+        nv.argsort(nv.array(bounded), descending=True), np.argsort(-bounded, kind='stable'),
+    )
+
+
+@pytest.mark.parametrize('case', ['normal', 'mixed', 'subnormal', 'zero', 'infinity', 'snan'])
+def test_windows_arm64_contiguous_remainder_matches_scalar_status(case):
+    import ctypes
+    import platform
+
+    if platform.system() != 'Windows' or platform.machine().lower() != 'arm64':
+        pytest.skip('uses the Windows ARM64 floating-point environment')
+    env = ctypes.CDLL('ucrtbase.dll')
+    env._errno.restype = ctypes.POINTER(ctypes.c_int)
+    errno = env._errno()
+    original_errno = errno[0]
+    original_round = env.fegetround()
+    original_flags = ctypes.c_ulong()
+    assert env.fegetexceptflag(ctypes.byref(original_flags), 31) == 0
+
+    tiny = np.finfo(np.float64).tiny
+    left = np.resize([2.0, -2.0, 0.75, -0.75, np.nextafter(tiny, np.inf)], 65)
+    right = np.resize([1.0, -1.0, 0.5, -0.5, tiny], 65)
+    special = {'mixed': -1.0, 'subnormal': np.nextafter(0.0, 1.0), 'zero': -0.0, 'infinity': np.inf}
+    if case == 'snan':
+        right.view(np.uint64)[-1] = 0x7ff0000000001234
+    elif case != 'normal':
+        right[-1] = special[case]
+    contiguous = tuple(nv.frombuffer(values.tobytes()) for values in (left, right))
+    strided = tuple(nv.frombuffer(np.repeat(values, 2).tobytes())[::2] for values in (left, right))
+    preset = ctypes.c_ulong(4)
+
+    def run(args):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            assert env.feclearexcept(31) == 0
+            assert env.fesetexceptflag(ctypes.byref(preset), 31) == 0
+            errno[0] = 33
+            result = nv.remainder(*args)
+            state = env.fetestexcept(31), errno[0]
+        return result.tobytes(), state, [(w.category, str(w.message)) for w in caught]
+
+    try:
+        for mode in (0, 256, 512, 768):
+            assert env.fesetround(mode) == 0
+            assert run(contiguous) == run(strided)
+    finally:
+        assert env.fesetround(original_round) == 0
+        assert env.fesetexceptflag(ctypes.byref(original_flags), 31) == 0
+        errno[0] = original_errno
 
 
 @pytest.mark.parametrize('name', ['fmax', 'fmin'])
@@ -961,6 +1270,104 @@ def test_float_power_boundaries(length, scalar_side, special):
         np.testing.assert_allclose(np.asarray(out), expected, rtol=2e-14, atol=0, equal_nan=True)
 
 
+@pytest.mark.parametrize(('name', 'values', 'other', 'exact'), [
+    ('log', [1.0], None, True),
+    ('log', [0.5, 2.0, 4.0, 16.0], None, False),
+    ('log', [0.5, 1.0, 0.0, -1.0], None, True),
+    ('log10', [1.0], None, True),
+    ('log10', [0.5, 2.0, 4.0, 16.0], None, False),
+    ('log10', [0.001, 0.01, 0.1, 1.0, 10.0, 100.0, 1000.0], None, False),
+    ('log10', [0.5, 1.0, 0.0, -1.0], None, True),
+    ('log2', [0.125, 0.5, 1.0, 2.0, 16.0], None, True),
+    ('log2', [0.3, 0.99, 1.01, 2.3], None, False),
+    ('log2', [0.8, 0.0, -1.0, np.inf], None, True),
+    ('log1p', [-0.0, 0.0, 2.0**-40, -2.0**-40], None, True),
+    ('log1p', [-0.875, -0.5, 0.25, 32.0], None, False),
+    ('log1p', [-1.5, -1.0, 0.0, np.nan], None, True),
+    ('exp', [0.0, -0.0], None, True),
+    ('exp', [-0.75, 0.0, 0.25, 32.0], None, False),
+    ('exp', [-32.0, 0.0, 40.0, np.inf], None, True),
+    ('expm1', [-0.0, 0.0, 2.0**-40, -2.0**-40], None, True),
+    ('expm1', [-32.0, -0.75, 0.5, 32.0], None, False),
+    ('expm1', [np.inf, -np.inf, 1000.0, np.nan], None, True),
+    ('arcsinh', [-0.0, 0.0, 2.0**-40, -2.0**-40], None, True),
+    ('arcsinh', [-32.0, -1.0, -0.9, 0.5, 1.0, 32.0], None, False),
+    ('arcsinh', [-np.inf, -0.5, 64.0, np.nan], None, True),
+    ('sinh', [0.0, -0.0, 2.0**-30, 2.0**-26], None, True),
+    ('sinh', [-32.0, -0.75, -0.0, 0.25, 32.0], None, False),
+    ('sinh', [-0.5, np.inf, -1000.0, np.nan], None, True),
+    ('power', [0.25, 0.8, 1.0, 2.0], 0.3, False),
+    ('power', [0.25, 0.8, 1.0, 2.0], [0.3, -0.8, 0.5, -2.0], False),
+    ('power', [0.25, 0.8, 1.0, 2.0], -2.0, True),
+    ('power', [0.25, 0.8, 0.0, -2.0], 0.3, True),
+    ('arctan2', [0.25, -0.8, 1.0, -2.0], [1.0, 0.3, -2.0, -0.5], False),
+    ('arctan2', [0.25, -0.8, 1.0, -2.0], -0.3, False),
+    ('arctan2', [0.5, -0.5, 1.0, -1.0], [0.5, -0.5, -1.0, 1.0], False),
+    ('arctan2', [-0.0, 0.5, np.inf, np.nan], [-1.0, -0.0, -np.inf, 0.5], True),
+])
+def test_arm64_vector_libm_values_and_status(name, values, other, exact):
+    import ctypes
+    import platform
+
+    machine, system = platform.machine().lower(), platform.system()
+    if machine == 'arm64' and system == 'Windows':
+        env = ctypes.CDLL('ucrtbase.dll')
+        get_errno = env._errno
+        modes = (0, 256, 512, 768)
+    elif machine == 'aarch64' and system == 'Linux' and name == 'power':
+        env = ctypes.CDLL(None)
+        get_errno = env.__errno_location
+        modes = (0, 0x400000, 0x800000, 0xc00000)
+    else:
+        pytest.skip('uses the floating-point environment of an ARM64 vector math backend')
+    get_errno.restype = ctypes.POINTER(ctypes.c_int)
+    errno = get_errno()
+    original_errno = errno[0]
+    original_round = env.fegetround()
+    original_flags = ctypes.c_ulong()
+    assert env.fegetexceptflag(ctypes.byref(original_flags), 31) == 0
+
+    values = np.resize(np.asarray(values, dtype=np.float64), 65)
+    source = nv.frombuffer(values.tobytes())
+    scalar = nv.frombuffer(np.repeat(values, 2).tobytes())[::2]
+    sources = (source, nv.frombuffer(values[::-1].tobytes())[::-1]) if other is None else (source,)
+    operation = getattr(nv, name)
+    if isinstance(other, list):
+        other = nv.frombuffer(np.resize(np.asarray(other, dtype=np.float64), values.size).tobytes())
+    options = () if other is None else (other,)
+    preset = ctypes.c_ulong(4)
+    output = nv.zeros(values.size) if name == 'arctan2' else None
+    operand_orders = (False, True) if name == 'arctan2' and isinstance(other, float) else (False,)
+
+    def run(arg, reverse):
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter('always')
+            assert env.feclearexcept(31) == 0
+            assert env.fesetexceptflag(ctypes.byref(preset), 31) == 0
+            errno[0] = 33
+            args = (other, arg) if reverse else (arg, *options)
+            result = operation(*args, out=output)
+            state = env.fetestexcept(31), errno[0]
+        return result.tobytes(), state, [(w.category, str(w.message)) for w in caught]
+
+    try:
+        for mode in modes:
+            assert env.fesetround(mode) == 0
+            for reverse in operand_orders:
+                reference = run(scalar, reverse)
+                for source in sources:
+                    actual = run(source, reverse)
+                    assert actual[1:] == reference[1:]
+                    if exact or mode:
+                        assert actual[0] == reference[0]
+                    else:
+                        np.testing.assert_array_max_ulp(np.frombuffer(actual[0]), np.frombuffer(reference[0]), maxulp=4)
+    finally:
+        assert env.fesetround(original_round) == 0
+        assert env.fesetexceptflag(ctypes.byref(original_flags), 31) == 0
+        errno[0] = original_errno
+
+
 @pytest.mark.parametrize('step', [-1, 2, -2])
 def test_float_power_strided_rows(step):
     raw = np.linspace(.1, .9, 160).reshape(2, 80)
@@ -1115,6 +1522,18 @@ def test_reversed_contiguous_mask_assignment(dtype, shape, scalar):
     actual[nv.array(mask.tolist())] = fill if scalar else nv.array(fill.tolist(), dtype=dtype)
     expected[mask] = fill
     np.testing.assert_array_equal(np.asarray(a), values)
+
+
+@pytest.mark.parametrize('rows', [48, 71])
+def test_boolean_gather_buffer_mask_preserves_selected_bytes(rows):
+    shape = (rows, 65)
+    bits = np.resize(np.array([0, 0x8000000000000000, 1, 0x7ff0000000000001,
+                              0xfff8000000000002], dtype=np.uint64), shape)
+    source = nv.frombuffer(bits.tobytes()).reshape(shape)
+    mask_bytes = np.resize(np.array([0, 2, 128, 0, 255, 0, 1], dtype=np.uint8), shape)
+    mask = nv.frombuffer(mask_bytes.tobytes(), dtype=bool).reshape(shape)
+    selected = source[::-1, ::-1][mask]
+    assert selected.tobytes() == bits[::-1, ::-1][mask_bytes != 0].tobytes()
 
 
 @pytest.mark.parametrize('shape', [(0,), (3,), (2, 3), (2, 0, 3), (2, 2, 2, 3)])

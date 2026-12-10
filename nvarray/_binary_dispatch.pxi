@@ -836,7 +836,7 @@ cdef object _binary(object left, object right, int op, object out=None):
             if size > 1:
                 ap = <double *>a._storage.data + a._offset
                 bp = <double *>b._storage.data + b._offset
-            if op == 3 and size >= 32 and nvarray_can_defer_divide():
+            if op == 3 and size >= 32 and nvarray_can_defer_contiguous_divide():
                 result = _new_array(a._shape, FLOAT, False)
                 out_data = <double *>result._storage.data
                 _begin_float_errors(&saved_errors)
@@ -863,20 +863,9 @@ cdef object _binary(object left, object right, int op, object out=None):
                 elif op == 3:
                     _float_array_divide(ap, bp, out_data, size)
                 elif op == 4:
-                    for i in range(size):
-                        x, y = ap[i], bp[i]
-                        if c_isnan(x) or c_isnan(y):
-                            z = x + y
-                        else:
-                            z = fmod(x, y)
-                            if not c_isnan(z):
-                                if z == 0:
-                                    z = c_copysign(0.0, y)
-                                elif (z < 0) != (y < 0):
-                                    z += y
-                        out_data[i] = z
+                    _contiguous_remainder_float(ap, bp, out_data, size, 1, 1)
                 else:
-                    for i in range(size): out_data[i] = c_pow(ap[i], bp[i])
+                    _contiguous_power_float(ap, bp, out_data, size, 1, 1)
                 _finish_float_errors(&saved_errors, op, False, False)
                 return result
         if op <= 3 and a._storage.kind == FLOAT and b._storage.kind == FLOAT:
@@ -983,6 +972,12 @@ cdef object _binary(object left, object right, int op, object out=None):
                 and op in (4, 5, 14, 16, 17)):
             result = _new_array(shape, INT, False)
             if size:
+                if (op == 14 and reverse and size >= 128 and scalar_array._ndim == 2
+                        and nvarray_reflected_divide_small(
+                            scalar_int, <int64_t *>scalar_array._storage.data + scalar_array._offset,
+                            <int64_t *>result._storage.data, NULL, scalar_array._dims[0], scalar_array._dims[1],
+                            scalar_array._steps[0], scalar_array._steps[1])):
+                    return result
                 _broadcast_rows_init(&broadcast_rows, scalar_array, scalar_array, result, size)
                 for row in range(broadcast_rows.rows):
                     integer_out = <int64_t *>result._storage.data + row * broadcast_rows.inner

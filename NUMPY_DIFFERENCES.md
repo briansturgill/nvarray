@@ -48,13 +48,18 @@
 
 - Power and remainder on Boolean inputs return `int64`. NumPy returns
   `int8`, which nvarray does not support.
-- Floating-point `power` uses C's `pow` except for the scalar exponents
-  `0`, `1`, `2`, `-1`, and `0.5`. Results for array exponents can differ
-  from NumPy depending on the array layout.
-- On supported ARM systems, sine and cosine can use vector math for finite
-  inputs with absolute values up to 2. The last few bits may differ from the
-  scalar C math library. Exceptional inputs and unsupported floating-point
-  modes use the scalar implementation.
+- Floating-point `power` has specializations for the scalar exponents
+  `0`, `1`, `2`, `-1`, and `0.5`. On Windows and Linux ARM64, eligible
+  positive float64 bases and bounded fractional exponents can use vector math.
+  Other cases use C's `pow`. Results can differ from NumPy depending on
+  the array layout.
+- On supported ARM systems, `log`, `log10`, `log2`, `log1p`, `exp`,
+  `expm1`, `sinh`, and `arcsinh` can use vector math for bounded float64
+  inputs. The last few bits can differ from scalar C math.
+- On supported ARM systems, trigonometric functions can use vector math for
+  bounded float64 inputs. Vector results can differ slightly from the scalar
+  C math library. Domain limits and floating-point guards vary by platform
+  and function.
 - `astype(int)` skips per-value checks for NaN, infinity, and values outside
   the integer range. The result is undefined for these inputs. nvarray emits
   a `RuntimeWarning` if the hardware reports an invalid conversion.

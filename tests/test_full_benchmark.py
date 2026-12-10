@@ -9,7 +9,9 @@ from benchmarks.full_benchmark import SUPPLEMENTAL_CASES, _supplemental_case
 from lin_math import Geom, Mat3, Vec3
 
 
-@pytest.mark.parametrize("platform, expected_misses", [("windows", 4), ("linux", 0)])
+@pytest.mark.parametrize("platform, expected_misses", [
+    ("amd64, windows", 4), ("arm64, windows", 0), ("x86_64, linux", 0),
+])
 def test_target_report_uses_transcendental_threshold_for_measured_platform(tmp_path, platform, expected_misses):
     target_reports = import_module("AI Files.tools.benchmark_targets")
     operations = [
@@ -22,7 +24,7 @@ def test_target_report_uses_transcendental_threshold_for_measured_platform(tmp_p
     ]
     rows = [f"| {name} | {inputs} | 122 | 100 | 1.22× faster |" for name, inputs in operations]
     source = tmp_path / "benchmark.md"
-    source.write_text(f"# nvarray full benchmark (amd64, {platform})\n" + "\n".join(rows), encoding="utf-8")
+    source.write_text(f"# nvarray full benchmark ({platform})\n" + "\n".join(rows), encoding="utf-8")
     for report in (target_reports.report(source), target_reports.report(source, repeats=(source, source))):
         assert f"{len(rows) - expected_misses}/{len(rows)} comparisons meet their target" in report
         assert report.count("| ≥1.25× faster |") == expected_misses

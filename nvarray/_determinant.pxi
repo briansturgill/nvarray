@@ -35,12 +35,16 @@ cdef object _determinant(object value):
                 coordinate = linear % a._dims[axis]
                 linear //= a._dims[axis]
                 offset += coordinate * a._steps[axis]
-            for i in range(n):
-                for j in range(n):
-                    work[i * n + j] = _read_double(
-                        a._storage, offset + i * a._steps[a._ndim - 2]
-                        + j * a._steps[a._ndim - 1]
-                    )
+            if (size and a._storage.kind == FLOAT and a._steps[a._ndim - 1] == 1
+                    and a._steps[a._ndim - 2] == n):
+                memcpy(work, <double *>a._storage.data + offset, size * sizeof(double))
+            else:
+                for i in range(n):
+                    for j in range(n):
+                        work[i * n + j] = _read_double(
+                            a._storage, offset + i * a._steps[a._ndim - 2]
+                            + j * a._steps[a._ndim - 1]
+                        )
             determinant_value = _determinant_lu(work, n, &invalid, &overflow)
             if result is not None:
                 _write_double(result._storage, batch, determinant_value)
@@ -156,7 +160,11 @@ cdef bint _ordinary_vector_norm(nvarray a, Py_ssize_t offset, Py_ssize_t n,
     elif order == -INFINITY: mode = -4
     else: return False
     source = <double *>a._storage.data + offset
-    if mode == 1 and step == 1 and n >= 16:
+    if mode in (4, -4) and step == 1 and n >= 16:
+        guarded = nvarray_norm_extreme_neon(source, n, mode == 4, answer)
+        if guarded >= 0:
+            return guarded == 1
+    if (mode == 1 or (NVARRAY_MSVC_ARM64 and mode == 2)) and step == 1 and n >= 16:
         guarded = nvarray_norm_guard_neon(source, n)
         if guarded == 0:
             return False

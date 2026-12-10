@@ -378,6 +378,34 @@ cdef object _gather_int_arrays(nvarray source, object key):
     return result
 
 
+cdef nvarray _gather_bool_mask_neon(nvarray source, nvarray mask, Py_ssize_t size,
+                                     bint source_contiguous):
+    cdef unsigned char snapshot[4096]
+    cdef unsigned char *mask_data = <unsigned char *>mask._storage.data + mask._offset
+    cdef int kind = source._storage.kind
+    cdef char *values = <char *>source._storage.data + source._offset * _itemsize(kind)
+    cdef int64_t selected
+    cdef nvarray result
+    # A writable buffer may change between the count and gather.
+    if size <= sizeof(snapshot):
+        memcpy(snapshot, mask_data, size)
+        mask_data = snapshot
+    else:
+        mask = _copy_array(mask)
+        mask_data = <unsigned char *>mask._storage.data
+    nvarray_axis1_integer_sum(mask_data, &selected, 1, size, 0, 1, True)
+    result = _new_array((selected,), kind, False)
+    if selected:
+        if source_contiguous:
+            nvarray_gather_bool_mask(values, mask_data, result._storage.data,
+                                     1, size, 0, 1, kind == BOOL)
+        else:
+            nvarray_gather_bool_mask(values, mask_data, result._storage.data,
+                                     source._dims[0], source._dims[1],
+                                     source._steps[0], source._steps[1], kind == BOOL)
+    return result
+
+
 cdef object _gather_bool_mask(nvarray source, object key):
     cdef nvarray mask, result
     cdef Py_ssize_t i, j, n, offset, row_offset, count = 0, position = 0
@@ -396,9 +424,11 @@ cdef object _gather_bool_mask(nvarray source, object key):
         mask = mask.copy()
     mask_data = <unsigned char *>mask._storage.data + mask._offset
     n = _array_size(source)
+    source_contiguous = _is_contiguous(source)
+    if NVARRAY_MSVC_ARM64 and n >= 96 and (source_contiguous or source._ndim == 2):
+        return _gather_bool_mask_neon(source, mask, n, source_contiguous)
     for i in range(n):
         count += mask_data[i] != 0
-    source_contiguous = _is_contiguous(source)
     result = _new_array((count,), source._storage.kind, False)
     if source._storage.kind == BOOL:
         narrow_source = <unsigned char *>source._storage.data

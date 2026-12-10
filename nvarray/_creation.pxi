@@ -17,7 +17,7 @@ cdef inline nvarray _new_shape_array(object shape, object dtype, bint zero_fill)
 
 
 cdef class _NativeRandom:
-    cdef mt19937 engine
+    cdef nvarray_random_engine engine
 
 
 cdef object _random_real_values(_NativeRandom generator, object size,
@@ -341,14 +341,15 @@ def linspace(start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis
         raise ValueError("number of samples must be non-negative")
     if start_scalar and stop_scalar and endpoint is True and retstep is False and dtype is None and axis == 0:
         first, last = float(start), float(stop)
-        result = _new_array((n,), FLOAT)
+        result = _new_array((n,), FLOAT, False)
+        target = <double *>result._storage.data
         if n == 1:
-            _write_double(result._storage, 0, first)
+            target[0] = first
         elif n > 1:
             step = (last - first) / (n - 1)
             for i in range(n):
-                _write_double(result._storage, i, first + i * step)
-            _write_double(result._storage, n - 1, last)
+                target[i] = first + i * step
+            target[n - 1] = last
         return result
     if start_scalar and stop_scalar:
         if type(start) is float and type(stop) is float:
