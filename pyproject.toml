@@ -24,6 +24,10 @@ archs = ["native"]
 test-extras = ["test"]
 test-command = "python -m pytest --benchmark-disable --import-mode=importlib -o pythonpath= {project}/tests/test_array.py"
 
+[tool.cibuildwheel.environment]
+# manifold3d's NumPy minimum includes a beta, which lets pip select later prereleases.
+PIP_ONLY_FINAL = "numpy"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
