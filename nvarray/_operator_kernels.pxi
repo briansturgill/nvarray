@@ -123,15 +123,20 @@ cdef bint _inplace_integer_scalar(nvarray a, object value, int op) except -1:
     cdef int64_t *data
     cdef uint64_t *unsigned_data
     cdef volatile double scalar_float
+    cdef bint divide_by_zero = False
     if a._storage.kind != INT or not _is_contiguous(a) or type(value) not in (int, bool):
         return False
     scalar = PyLong_AsLongLong(value)
+    if op == 4 and scalar == 0:
+        return False
     scalar_float = <double>scalar
     size = _array_size(a)
     if not size:
         return True
     data = <int64_t *>a._storage.data + a._offset
-    if op == 5:
+    if op == 4:
+        _repeated_integer_remainder(data, scalar, data, size, 1, 1, &divide_by_zero)
+    elif op == 5:
         if scalar < 0:
             raise ValueError("integers to negative powers are not supported")
         if scalar == 2:
@@ -255,7 +260,10 @@ cdef void _array_compare(_comparison_type *left, _comparison_type *right,
     cdef Py_ssize_t i, start = 0
     if _comparison_type is double:
         start = nvarray_double_compare(left, right, out, size, op)
-    elif _comparison_type is not int64_t:
+    elif _comparison_type is int64_t:
+        if size >= 16:
+            start = nvarray_int64_compare(left, right, out, size, op)
+    else:
         if op == 8 and size >= 16:
             start = nvarray_bool_binary(left, right, out, size, op)
     if op == 8:
@@ -335,24 +343,28 @@ cdef void _contiguous_scalar_shift(int64_t *source, int64_t *out,
 
 cdef void _array_bitwise(_bitwise_type *left, _bitwise_type *right,
                          _bitwise_type *out, Py_ssize_t size, int op) noexcept:
-    cdef Py_ssize_t i
+    cdef Py_ssize_t i, start = 0
+    if _bitwise_type is int64_t and size >= 16:
+        start = nvarray_integer_bitwise(left, right, out, size, op, False)
     if op == 6:
-        for i in range(size): out[i] = _numeric_value(left[i]) & _numeric_value(right[i])
+        for i in range(start, size): out[i] = _numeric_value(left[i]) & _numeric_value(right[i])
     elif op == 7:
-        for i in range(size): out[i] = _numeric_value(left[i]) | _numeric_value(right[i])
+        for i in range(start, size): out[i] = _numeric_value(left[i]) | _numeric_value(right[i])
     else:
-        for i in range(size): out[i] = _numeric_value(left[i]) ^ _numeric_value(right[i])
+        for i in range(start, size): out[i] = _numeric_value(left[i]) ^ _numeric_value(right[i])
 
 
 cdef void _scalar_bitwise(_bitwise_type *source, _bitwise_result_type *out,
                           Py_ssize_t size, int64_t scalar, int op) noexcept:
-    cdef Py_ssize_t i
+    cdef Py_ssize_t i, start = 0
+    if _bitwise_type is int64_t and _bitwise_result_type is int64_t and size >= 16:
+        start = nvarray_integer_bitwise(source, &scalar, out, size, op, True)
     if op == 6:
-        for i in range(size): out[i] = _numeric_value(source[i]) & scalar
+        for i in range(start, size): out[i] = _numeric_value(source[i]) & scalar
     elif op == 7:
-        for i in range(size): out[i] = _numeric_value(source[i]) | scalar
+        for i in range(start, size): out[i] = _numeric_value(source[i]) | scalar
     else:
-        for i in range(size): out[i] = _numeric_value(source[i]) ^ scalar
+        for i in range(start, size): out[i] = _numeric_value(source[i]) ^ scalar
 
 
 cdef void _strided_array_bitwise(_bitwise_type *left, _bitwise_type *right,
@@ -1196,17 +1208,39 @@ cdef void _broadcast_mixed_float_arrays(nvarray a, nvarray b, nvarray result,
     cdef Py_ssize_t row, offset, out_step = result._steps[result._ndim - 1]
     cdef double *out
     cdef unsigned char *comparison
+    cdef double (*cached_operation)(double, double) noexcept
+    cached_operation = NULL
     _broadcast_rows_init(&it, a, b, result, size)
-    if (NVARRAY_MSVC_X64 and op == 5 and output_supplied and it.ndim == 2
+    if op == 4:
+        cached_operation = _remainder_float
+    elif op == 14:
+        cached_operation = _floor_divide_float
+    if (((NVARRAY_MSVC_SCALAR_LIBM and op in (4, 5, 14)) or (NVARRAY_ARM64_LIBM and op == 5))
+            and output_supplied and it.ndim == 2
             and it.a_steps[0] != 0 and it.b_steps[0] == 0
             and a._storage.kind != BOOL and b._storage.kind != BOOL
-            and nvarray_cached_mixed_pow(
+            and nvarray_cached_mixed_binary(
                 <char *>a._storage.data + it.ai * sizeof(double),
                 <char *>b._storage.data + it.bi * sizeof(double),
                 <double *>result._storage.data + result._offset, it.rows, it.inner,
                 it.a_steps[0], it.step_a, it.step_b,
-                result._steps[0], result._steps[1], a._storage.kind == FLOAT)):
+                result._steps[0], result._steps[1], a._storage.kind == FLOAT,
+                cached_operation)):
         return
+    if (NVARRAY_ARM64_KERNELS and output_supplied and it.ndim == 2 and it.rows >= 32
+            and it.inner == 3 and it.step_a in (1, -1)
+            and it.a_steps[0] == 3 * it.step_a and it.b_steps[0] == 0):
+        comparison = <unsigned char *>result._storage.data + result._offset
+        if (op == 13 and a._storage.kind == FLOAT and b._storage.kind == INT
+                and nvarray_mixed_ge_three_rows(<double *>a._storage.data + it.ai,
+                    <int64_t *>b._storage.data + it.bi, comparison, it.rows, it.step_b,
+                    result._steps[0], result._steps[1], True, it.step_a < 0)):
+            return
+        if (op == 9 and a._storage.kind == INT and b._storage.kind == FLOAT
+                and nvarray_mixed_ge_three_rows(<double *>b._storage.data + it.bi,
+                    <int64_t *>a._storage.data + it.ai, comparison, it.rows, it.step_b,
+                    result._steps[0], result._steps[1], False, it.step_a < 0)):
+            return
     columns = (output_supplied and it.ndim == 2 and it.rows >= 32
                and nvarray_can_reorder_float_columns(
                    op <= 3 or 8 <= op <= 13, result._steps[0], result._steps[1], result._dims[1])

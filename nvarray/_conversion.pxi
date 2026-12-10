@@ -65,12 +65,10 @@ def _typed_buffer_view(value, *, dtype=float, writable=False):
     Unlike `frombuffer`, this imports an already-typed buffer.
     """
     cdef _Storage storage = _Storage()
-    cdef Py_ssize_t i, dim, stride, width
+    cdef Py_ssize_t width
     cdef int kind = _dtype_code(dtype)
-    cdef list shape, strides
     cdef bytes format, native_prefix
     cdef char *format_ptr
-    cdef nvarray result
     width = _itemsize(kind)
     PyObject_GetBuffer(value, &storage.memory.buffer, PyBUF_FULL if writable else PyBUF_FULL_RO)
     storage.has_buffer = True
@@ -100,6 +98,13 @@ def _typed_buffer_view(value, *, dtype=float, writable=False):
         elif (format not in (b"?", b"@?", b"=?", b"<?", b">?")
               or storage.memory.buffer.itemsize != width):
             raise TypeError("buffer must contain Boolean values")
+    return _typed_buffer_layout(storage, kind, width, writable)
+
+
+cdef nvarray _typed_buffer_layout(_Storage storage, int kind, Py_ssize_t width, bint writable):
+    cdef Py_ssize_t i, dim, stride
+    cdef list shape, strides
+    cdef nvarray result
     if storage.memory.buffer.shape == NULL:
         raise ValueError("buffer must provide a shape")
     if <uintptr_t>storage.memory.buffer.buf % width != 0:
@@ -183,6 +188,7 @@ def frombuffer(buffer, dtype=float, count=-1, offset=0):
         mutable = frombuffer(bytearray(wire))   # writable
     """
     cdef _Storage storage = _Storage()
+    cdef nvarray result
     cdef int kind = _dtype_code(dtype)
     cdef Py_ssize_t width = _itemsize(kind)
     cdef Py_ssize_t items = count if type(count) is int else operator.index(count)
@@ -210,7 +216,15 @@ def frombuffer(buffer, dtype=float, count=-1, offset=0):
     storage.length = items
     storage.kind = kind
     storage.readonly = storage.memory.buffer.readonly
-    return _view(storage, (items,), (1,), 0)
+    result = nvarray.__new__(nvarray)
+    result._storage = storage
+    result._shape = (items,)
+    result._strides = (1,)
+    result._ndim = 1
+    result._dims[0] = items
+    result._steps[0] = 1
+    result._offset = 0
+    return result
 
 
 @cython.binding(False)
@@ -235,8 +249,11 @@ def array(value, dtype=None, *, copy=True):
     cdef object item, original_shape = None, original_dtype = None
     cdef double *floats
     cdef int64_t *integers
-    if dtype is None and copy is False and type(value) is nvarray:
-        return value
+    if dtype is None and type(value) is nvarray:
+        if copy is True:
+            return _copy_array(<nvarray>value)
+        if copy is False or copy is None:
+            return value
     if copy is not True and copy is not False and copy is not None:
         raise TypeError("copy must be True, False, or None")
     if copy is not True:
@@ -323,16 +340,20 @@ def asarray(value, dtype=None, *, copy=None):
     ``memoryview(value).toreadonly()``.
     """
     cdef nvarray a
-    cdef object view, target
-    cdef int kind
+    cdef object view
+    cdef Py_buffer *buffer
+    cdef const char *format
+    cdef bint explicit_size = False, writable
+    cdef int kind = -1
+    cdef _Storage storage
     if dtype is None and type(value) is nvarray and (copy is None or copy is False):
         return value
     if copy is not True and copy is not False and copy is not None:
         raise TypeError("copy must be True, False, or None")
     if copy is True:
+        if dtype is None and type(value) is nvarray:
+            return _copy_array(<nvarray>value)
         return array(value, dtype=dtype)
-    if dtype is None and type(value) is nvarray:
-        return value
     if isinstance(value, nvarray):
         a = value
         if dtype is None or _dtype_code(dtype) == a._storage.kind:
@@ -354,33 +375,38 @@ def asarray(value, dtype=None, *, copy=None):
         if copy is False and not _is_scalar_input(value):
             raise ValueError("a copy is required for this input")
         return array(value, dtype=dtype)
-    if view.ndim < 1:
+    buffer = PyMemoryView_GET_BUFFER(view)
+    format = buffer.format
+    if buffer.ndim >= 1 and format != NULL:
+        explicit_size = format[0] == b'='
+        if explicit_size or format[0] == b'@':
+            format += 1
+        if format[0] != 0 and format[1] == 0:
+            if buffer.itemsize == 8:
+                if format[0] == b'd':
+                    kind = FLOAT
+                elif format[0] == b'q' or format[0] == b'l' or (format[0] == b'n' and not explicit_size):
+                    kind = INT
+            elif buffer.itemsize == 1 and format[0] == b'?':
+                kind = BOOL
+    if kind < 0 or (dtype is not None and _dtype_code(dtype) != kind):
         if copy is False and not _is_scalar_input(value):
             raise ValueError("a copy is required for this input")
         return array(value, dtype=dtype)
-    if view.format in ("d", "@d", "=d") and view.itemsize == 8:
-        kind = FLOAT
-    elif view.format in ("q", "@q", "=q", "l", "@l", "=l", "n", "@n") and view.itemsize == 8:
-        kind = INT
-    elif view.format in ("?", "@?", "=?") and view.itemsize == 1:
-        kind = BOOL
-    else:
-        if copy is False and not _is_scalar_input(value):
-            raise ValueError("a copy is required for this input")
-        return array(value, dtype=dtype)
-    target = _dtype_object(kind)
-    if dtype is not None and _dtype_code(dtype) != kind:
-        if copy is False and not _is_scalar_input(value):
-            raise ValueError("a copy is required for this input")
-        return array(value, dtype=dtype)
+    writable = not buffer.readonly
     try:
-        return _typed_buffer_view(view, dtype=target, writable=not view.readonly)
+        if buffer.ndim > 4:
+            raise ValueError("arrays must have one to four dimensions")
+        storage = _Storage()
+        PyObject_GetBuffer(view, &storage.memory.buffer, PyBUF_FULL if writable else PyBUF_FULL_RO)
+        storage.has_buffer = True
+        return _typed_buffer_layout(storage, kind, buffer.itemsize, writable)
     except (TypeError, ValueError, BufferError):
         if copy is False:
             raise ValueError("this buffer requires a copy") from None
         # Typed exporters can use formats such as '=q' which memoryview's
         # tolist() cannot decode. Copy logical bytes in the known native kind.
-        return frombuffer(view.tobytes(), dtype=target).copy().reshape(view.shape)
+        return frombuffer(view.tobytes(), dtype=_dtype_object(kind)).copy().reshape(view.shape)
 
 
 @cython.binding(False)
@@ -392,10 +418,11 @@ def ascontiguousarray(value, dtype=None):
     Return a contiguous array, copying only when necessary."""
     cdef object converted
     cdef nvarray a
-    if isinstance(value, nvarray) and dtype is None:
+    if dtype is None and type(value) is nvarray:
         a = value
         if _is_contiguous(a):
             return a
+        return _copy_array(a)
     converted = asarray(value, dtype=dtype)
     if not isinstance(converted, nvarray):
         return _as_array(converted)

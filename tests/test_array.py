@@ -380,6 +380,18 @@ def test_asarray_small_numpy_buffer_indexing_and_lifetime(dtype, size, readonly)
     assert reference() is None
 
 
+def test_asarray_misaligned_typed_buffer_sharing_and_copy_fallback():
+    source = np.ndarray((4, 3), dtype=np.float64, buffer=bytearray(97), offset=1)
+    source[:] = np.arange(12).reshape(4, 3)
+    view = memoryview(source[::-1, ::-1])
+    with pytest.raises(ValueError, match="requires a copy"):
+        qa.asarray(view, copy=False)
+    result = qa.asarray(view)
+    np.testing.assert_array_equal(result.tolist(), source[::-1, ::-1])
+    result[0, 0] = -1
+    assert source[-1, -1] == 11
+
+
 @pytest.mark.parametrize("dtype", [float, int, bool])
 def test_inline_storage_survives_numpy_buffer_round_trip(dtype):
     source = qa.array([0, 1, 0], dtype=dtype)
@@ -1244,18 +1256,29 @@ def test_arctan_zero_guard_rejects_small_and_out_of_range_values(position, bits)
 
 
 @pytest.mark.parametrize("operation", [qa.sin, qa.cos, qa.tan, qa.arcsin, qa.arccos, qa.arctan])
-@pytest.mark.parametrize("position", [0, 1, 127, 128, 264])
+@pytest.mark.parametrize("position", [None, 0, 1, 127, 128, 264])
 @pytest.mark.parametrize("layout", ["contiguous", "reversed", "reversed_1d"])
 def test_trig_with_zeros_preserves_special_results_and_flags(operation, position, layout):
     import gc
     import platform
 
-    if sys.platform != "linux" or platform.machine() != "aarch64":
-        pytest.skip("floating-point rounding modes are specific to Linux aarch64")
+    machine = platform.machine().lower()
+    if sys.platform == "win32" and machine == "arm64":
+        fenv = ctypes.CDLL("ucrtbase.dll")
+        modes = (0, 256, 512, 768)
+    elif sys.platform == "linux" and machine == "aarch64":
+        fenv = ctypes.CDLL(None)
+        modes = (0, 0x400000, 0x800000, 0xC00000)
+    else:
+        pytest.skip("floating-point rounding modes are specific to ARM64 Windows and Linux")
     values = np.linspace(0.01, 0.8, 265)
     values[1::2] *= -1
-    values[position] = -0.0
-    values[(position + 31) % len(values)] = 0.0
+    if position is None:
+        values[::2] = 0.0
+        values[1::2] = -0.0
+    else:
+        values[position] = -0.0
+        values[(position + 31) % len(values)] = 0.0
     contiguous = _typed_buffer_view(values)
     if layout == "reversed":
         contiguous = _typed_buffer_view(values[::-1].copy().reshape(1, -1))[:, ::-1]
@@ -1263,8 +1286,7 @@ def test_trig_with_zeros_preserves_special_results_and_flags(operation, position
         contiguous = _typed_buffer_view(values[::-1].copy())[::-1]
     strided = _typed_buffer_view(np.repeat(values, 2))[::2]
     zero_indices = np.flatnonzero(values == 0)
-    fenv = ctypes.CDLL(None)
-    saved = ctypes.c_int()
+    saved = ctypes.c_uint32()
     assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
     rounding = fenv.fegetround()
     gc_enabled = gc.isenabled()
@@ -1279,7 +1301,7 @@ def test_trig_with_zeros_preserves_special_results_and_flags(operation, position
         return result, flags, [(item.category, str(item.message)) for item in caught]
 
     try:
-        for mode in (0, 0x400000, 0x800000, 0xC00000):
+        for mode in modes:
             assert fenv.fesetround(mode) == 0
             actual, actual_flags, actual_warnings = run(contiguous)
             expected, expected_flags, expected_warnings = run(strided)
@@ -2105,11 +2127,15 @@ def test_floor_divide_warnings_match_numpy(operation, numpy_operation, values, d
     ]
 
 
-@pytest.mark.parametrize("numerator", [17, -17, -(2**63)])
+@pytest.mark.parametrize("numerator", [17, -17, -(2**63), 2**63 - 1])
 @pytest.mark.parametrize("layout", ["contiguous", "reversed", "reversed-rows"])
-def test_reflected_floor_divide_repeated_divisors(numerator, layout):
-    values = np.array([1, -1, 0, 2] * 32, dtype=np.int64)
-    values[61:64] = [33, -33, -(2**63)]
+@pytest.mark.parametrize("exceptional", [False, True])
+@pytest.mark.parametrize("paired", [False, True])
+def test_reflected_floor_divide_repeated_divisors(numerator, layout, exceptional, paired):
+    values = np.array(list(range(-8, 0)) + list(range(1, 9)), dtype=np.int64)
+    values = np.tile(values, 8)
+    if exceptional:
+        values[60:64] = [0, 33, -33, -(2**63)]
     if layout == "reversed-rows":
         values = values.reshape(2, 64)
     actual = qa.array(values.tolist(), dtype=int)
@@ -2119,14 +2145,26 @@ def test_reflected_floor_divide_repeated_divisors(numerator, layout):
         values, actual = values[::-1, ::-1], actual[::-1, ::-1]
     with warnings.catch_warnings(record=True) as actual_warnings:
         warnings.simplefilter("always")
-        result = numerator // actual
+        result = divmod(numerator, actual) if paired else (numerator // actual,)
     with warnings.catch_warnings(record=True) as expected_warnings:
         warnings.simplefilter("always")
-        reference = numerator // values
-    np.testing.assert_array_equal(result.tolist(), reference)
+        reference = divmod(numerator, values) if paired else (numerator // values,)
+    for output, expected in zip(result, reference):
+        np.testing.assert_array_equal(output.tolist(), expected)
     assert [str(item.message) for item in actual_warnings] == [
         str(item.message) for item in expected_warnings
     ]
+
+
+def test_reflected_divmod_with_repeated_divisors_in_output():
+    values = np.resize(np.array([-8, -1, 1, 3, 8], dtype=np.int64), 129)
+    source = qa.array(values.tolist(), dtype=int)
+    remainder = qa.empty(129, dtype=int)
+    quotient, actual_remainder = qa.divmod(-17, source, out=(source, remainder))
+    assert quotient is source and actual_remainder is remainder
+    expected_quotient, expected_remainder = np.divmod(-17, values)
+    np.testing.assert_array_equal(quotient, expected_quotient)
+    np.testing.assert_array_equal(remainder, expected_remainder)
 
 
 @pytest.mark.parametrize(
@@ -2566,13 +2604,14 @@ def test_named_matmul_matches_operator():
 
 @pytest.mark.parametrize("left_slice", [slice(None), slice(None, None, -1), slice(None, None, 2)])
 @pytest.mark.parametrize("right_slice", [slice(None), slice(None, None, -1)])
-def test_integer_matrix_product_strided_columns_wraparound(left_slice, right_slice):
+@pytest.mark.parametrize("columns", [11, 12])
+def test_integer_matrix_product_strided_columns_wraparound(left_slice, right_slice, columns):
     left_data = np.array([[2**62, -3, 5, -2**63, 7, 9, -11, 13, 17, -19],
                           [-5, 2**62, 3, 7, 11, -13, 17, 19, -23, 29],
                           [2, 3, 5, 7, 11, 13, -2**63, 19, 23, 29],
                           [29, 23, 19, 17, -13, 11, 7, 5, 3, -2],
                           [0, 3, -5, 7, -11, 2**62, 17, 19, 23, -29]], dtype=np.int64)
-    right_data = np.arange(120, dtype=np.int64).reshape(10, 12) - 60
+    right_data = np.arange(10 * columns, dtype=np.int64).reshape(10, columns) - 60
     right_data[3, 4] = 2**62
     left = qa.array(left_data.tolist())[:, left_slice]
     right = qa.array(right_data.tolist())[left_slice, right_slice]
@@ -2988,9 +3027,12 @@ def test_integer_vector_power_and_remainder_edges(size):
     np.testing.assert_array_equal(result.tolist(), expected)
 
 
-def test_integer_vector_floor_divide_unit_and_exceptional_divisors():
+@pytest.mark.parametrize("prefix", [0, 65])
+def test_integer_vector_floor_divide_unit_and_exceptional_divisors(prefix):
     left = np.array([-(2**63), -(2**63), 2**63 - 1, 7, 0, -7, 5], dtype=np.int64)
     right = np.array([1, -1, 1, 0, 1, 2, -3], dtype=np.int64)
+    left = np.concatenate((np.arange(prefix, dtype=np.int64) - 32, left))
+    right = np.concatenate((np.full(prefix, -3, dtype=np.int64), right))
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
         result = qa.array(left) // qa.array(right)
@@ -3248,6 +3290,16 @@ def test_coplanar_matches_lin_math_and_strided_buffers():
     base = 2**60
     assert not qa.coplanar([(base, 0, 0), (base + 1, 0, 0),
                             (base, 1, 0), (base, 0, 1)])
+
+
+def test_coplanar_float_rounds_cross_products_before_subtracting():
+    step = 2.0**-27
+    # The first two products for the normal's z component both round to one.
+    # A fused multiply-subtract can yield a nonzero normal and reject the fourth point.
+    data = np.array([(0., 0., 0.), (1. + step, 1., 0.),
+                     (1., 1. - step, 0.), (0., 0., 1e6)])
+    assert qa.coplanar(qa.asarray(data))
+    assert qa.coplanar(qa.asarray(data[:, ::-1]))
 
 
 @pytest.mark.parametrize("matrix", [
@@ -4368,6 +4420,8 @@ def test_repeated_scalar_libm_matches_strided_state(name, layout, special, initi
 @pytest.mark.parametrize("name", ["log", "log2", "log10", "log1p", "exp", "expm1",
                                   "arcsin", "arcsinh", "arctan", "sinh"])
 def test_repeated_scalar_libm_cache_collisions(name):
+    import platform
+
     rng = np.random.default_rng(42)
     common = np.linspace(-0.8, 0.8, 128)
     values = np.concatenate((
@@ -4385,7 +4439,8 @@ def test_repeated_scalar_libm_cache_collisions(name):
     fallback = _typed_buffer_view(np.repeat(values, 2))[::2]
     actual = getattr(qa, name)(source).tobytes()
     expected = getattr(qa, name)(fallback).tobytes()
-    if sys.platform != "win32" and name in ("sinh", "expm1", "exp", "arcsin", "arctan"):
+    windows_arm64_vector = sys.platform == "win32" and platform.machine().lower() == "arm64"
+    if windows_arm64_vector or (sys.platform != "win32" and name in ("sinh", "expm1", "exp", "arcsin", "arctan")):
         np.testing.assert_array_max_ulp(
             np.frombuffer(actual, dtype=np.float64),
             np.frombuffer(expected, dtype=np.float64), maxulp=4,
@@ -5807,6 +5862,23 @@ def test_concatenate_normalizes_noncanonical_boolean_blocks(length, reverse):
     assert actual.tobytes() == expected.tobytes()
 
 
+@pytest.mark.parametrize("reused_output", [False, True])
+def test_concatenate_normalizes_strided_boolean_columns(reused_output):
+    raw_left = np.resize(np.array([0, 2, 128, 255, 1], dtype=np.uint8), (33, 8))
+    raw_right = np.resize(np.array([255, 0, 1, 128, 2], dtype=np.uint8), (33, 6))
+    left = _typed_buffer_view(raw_left.view(np.bool_), dtype=bool)[::-2, ::-2]
+    right = _typed_buffer_view(raw_right.view(np.bool_), dtype=bool)[::2, 1::2]
+    expected = np.concatenate((raw_left[::-2, ::-2] != 0, raw_right[::2, 1::2] != 0), axis=1)
+    if reused_output:
+        backing = qa.ones((expected.shape[0] + 2, expected.shape[1]), dtype=bool)
+        out = backing[1:-1]
+        assert qa.concatenate((left, right), axis=1, out=out) is out
+        assert backing[0].tobytes() == backing[-1].tobytes() == b"\x01" * expected.shape[1]
+    else:
+        out = qa.concatenate((left, right), axis=1)
+    assert out.tobytes() == expected.tobytes()
+
+
 def test_trace_nonuniform_diagonals_and_axes():
     matrix = np.array([[2, 3, 5, 7], [11, 13, 17, 19], [23, 29, 31, 37]])
     view = qa.array(matrix)[:, ::-1]
@@ -6150,6 +6222,48 @@ def test_sum_mean_output_at_nonzero_offset(operation):
     np.testing.assert_array_equal(buffer, [-1.0, *expected, -1.0])
 
 
+@pytest.mark.parametrize("operation", ["sum", "mean"])
+@pytest.mark.parametrize("keepdims", [False, True])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_three_column_reduction_preserves_middle_axis_order(operation, keepdims, reverse):
+    values = np.tile([[1e16, -0., 3.], [1., -0., 9.],
+                      [-1e16, -0., -12.], [2., 0., 0.]], (37, 1, 1))
+    source = qa.asarray(values)
+    if reverse:
+        values, source = values[::-1, ::-1], source[::-1, ::-1]
+    expected = np.zeros((37, 3))
+    for i in range(values.shape[1]):
+        expected += values[:, i, :]
+    if operation == "mean":
+        expected /= values.shape[1]
+    if keepdims:
+        expected = expected[:, None, :]
+    backing = qa.full((39, 3), -5.)
+    out = backing[1:-1].reshape(expected.shape)
+    assert getattr(qa, operation)(source, axis=1, keepdims=keepdims, out=out) is out
+    assert out.tobytes() == expected.tobytes()
+    assert backing[0].tolist() == backing[-1].tolist() == [-5.] * 3
+
+
+@pytest.mark.parametrize("operation", ["sum", "mean"])
+@pytest.mark.parametrize("column_step", [1, -2])
+def test_three_dimensional_combined_axes_preserve_each_sum_order(operation, column_step):
+    values = np.tile([[1e16, 1., -1e16, 2., -0., 0.], [1e16, -1e16, 1., -0., 0., 2.]],
+                     (53, 1, 1))[:, ::-1, ::column_step]
+    expected = np.zeros(values.shape[1])
+    for batch in values:
+        for j, row in enumerate(batch):
+            for value in row:
+                expected[j] += value
+    if operation == "mean":
+        expected /= values.shape[0] * values.shape[2]
+    backing = qa.full(values.shape[1] + 2, -5.)
+    out = backing[1:-1]
+    assert getattr(qa, operation)(qa.asarray(values), axis=(0, 2), out=out) is out
+    assert out.tobytes() == expected.tobytes()
+    assert backing[0] == backing[-1] == -5.
+
+
 @pytest.mark.parametrize("axis", [None, 0])
 def test_unique_index_inverse_counts(axis):
     data = [[2, 1], [1, 3], [2, 1], [1, 3], [4, 2]]
@@ -6223,6 +6337,28 @@ def test_unique_matrix_axis0_first_signed_zero_and_nan():
     values, counts = qa.unique([[1.0, np.nan]], axis=0, return_counts=True)
     np.testing.assert_allclose(values, [[1.0, np.nan]], equal_nan=True)
     assert counts.tolist() == [1]
+
+
+@pytest.mark.parametrize("dtype, outside_bucket", [
+    (float, None), (float, 128.0), (float, -127.5),
+    (int, None), (int, 2**63 - 1), (int, -2**63),
+])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_unique_bounded_pairs_preserve_stable_representatives(dtype, outside_bucket, reverse):
+    pairs = np.array([[-127., 127.], [-0., 5.], [127., -127.], [0., 5.],
+                      [127., 126.], [-127., 126.], [127., -127.], [0., -0.]], dtype=dtype)
+    source = np.tile(pairs, (33, 1))
+    if outside_bucket is not None:
+        source[1 if reverse else -2, 1] = outside_bucket
+    view = qa.asarray(source)
+    if reverse:
+        view, source = view[::-2, ::-1], source[::-2, ::-1]
+    options = {"axis": 0, "return_index": True, "return_inverse": True, "return_counts": True}
+    actual = qa.unique(view, **options)
+    expected = np.unique(source, **options)
+    for left, right in zip(actual, expected):
+        np.testing.assert_array_equal(left, right)
+    assert actual[0].tobytes() == source[expected[1]].tobytes()
 
 
 @pytest.mark.parametrize("num", [0, 1, 4])
@@ -6451,6 +6587,16 @@ def test_vector_norm_ordinary_matches_original_rounding(order, selection):
     source = qa.array(values)[selection]
     expected = _norm_vector_values(values[selection].tolist(), order)
     assert qa.linalg.norm(source, axis=0, ord=order).hex() == expected.hex()
+
+
+@pytest.mark.parametrize("order", [float("inf"), -float("inf")])
+@pytest.mark.parametrize("tail", [-0.0, 1e-100, float("inf"), float("nan")])
+def test_infinite_order_vector_norm_tail(order, tail):
+    from nvarray._core import _norm_vector_values
+
+    values = [-2.0, 1.0] * 32 + [tail]
+    expected = _norm_vector_values(values, order)
+    assert qa.linalg.norm(qa.array(values), axis=0, ord=order).hex() == expected.hex()
 
 
 @pytest.mark.parametrize("order", [0, 1, 2, -1, -2, 3, float("inf"), -float("inf")])

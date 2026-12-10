@@ -1,4 +1,7 @@
 include LICENSE
 include NUMPY_DIFFERENCES.md
+include nvarray/_arm64_libm.h
+include nvarray/_arm64_libm_data.h
+include nvarray/_windows_trig.h
 recursive-include docs *.html
 include tests/test_array.py

@@ -35,7 +35,7 @@ cdef object _numeric_predicate(object value, int op, nvarray out=None):
     cdef double x
     cdef uint64_t bits, magnitude
     cdef bint negative, nan, infinity, contiguous
-    if (a._storage.kind == FLOAT and NVARRAY_IEEE_BINARY64
+    if (a._storage.kind == FLOAT and (NVARRAY_IEEE_BINARY64 or NVARRAY_DARWIN_ARM64)
             and sizeof(double) == sizeof(uint64_t)):
         # The direct-output caller already checked both layouts.
         contiguous = out is not None or _is_contiguous(a)
@@ -48,7 +48,7 @@ cdef object _numeric_predicate(object value, int op, nvarray out=None):
         offset = a._linear_offset(i)
         if a._storage.kind == FLOAT:
             x = _read_double(a._storage, offset)
-            if NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
+            if (NVARRAY_IEEE_BINARY64 or NVARRAY_DARWIN_ARM64) and sizeof(double) == sizeof(uint64_t):
                 memcpy(&bits, &x, sizeof(bits))
                 magnitude = bits & <uint64_t>0x7fffffffffffffff
                 negative = (bits >> 63) != 0

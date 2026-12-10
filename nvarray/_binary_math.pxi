@@ -315,7 +315,7 @@ cdef void _logical_integer_scalar(_bitwise_type *source, unsigned char *out,
 cdef bint _logical_float_scalar(double *source, unsigned char *out, Py_ssize_t size,
                                  int op, bint scalar, bint scalar_signaling,
                                  bint reverse) noexcept:
-    cdef Py_ssize_t i
+    cdef Py_ssize_t i, start = 0
     cdef uint64_t bits, magnitude, signaling = 0
     cdef bint truth
     cdef bint check_array = op == 2 or (op == 0 and (not reverse or scalar))
@@ -333,7 +333,9 @@ cdef bint _logical_float_scalar(double *source, unsigned char *out, Py_ssize_t s
             truth = (bits & <uint64_t>0x7fffffffffffffff) != 0
             out[i] = not truth if op == 2 and scalar else truth
         return signaling != 0
-    for i in range(size):
+    if NVARRAY_MSVC_ARM64 and op == 2:
+        start = nvarray_logical_xor_scalar_neon(source, out, size, scalar)
+    for i in range(start, size):
         memcpy(&bits, source + i, sizeof(bits))
         magnitude = bits & <uint64_t>0x7fffffffffffffff
         truth = magnitude != 0
@@ -1045,7 +1047,12 @@ cdef object _direct_binary_math_output(object left, object right, object out, in
         elif op == 2:
             for i in range(length): target[i] = c_hypot(ap[i], scalar_value)
         else:
-            i = _vector_atan2_scalar_blocks(ap, scalar_value, target, length, reverse) if NVARRAY_AARCH64_GLIBC_239 and length >= 64 else 0
+            i = 0
+            if NVARRAY_MSVC_ARM64 and length >= 16:
+                if nvarray_vector_atan2_scalar(ap, scalar_value, target, length, reverse):
+                    i = length
+            elif NVARRAY_AARCH64_GLIBC_239 and length >= 64:
+                i = _vector_atan2_scalar_blocks(ap, scalar_value, target, length, reverse)
             if reverse:
                 for i in range(i, length): target[i] = atan2(scalar_value, ap[i])
             else:
@@ -1138,14 +1145,17 @@ cdef object _float_scalar_special_output(object left, object right, object out, 
         return output
     source = <double *>a._storage.data + a._offset
     target = <double *>output._storage.data + output._offset
-    if op != 2 and size >= 32:
-        start = nvarray_special_scalar_neon(source, scalar, target, size, op)
     if op == 2:
         if reverse:
+            start = nvarray_copysign_neon(&scalar, source, target, size, 0, 1)
             for i in range(start, size): target[i] = c_copysign(scalar, source[i])
         else:
+            start = nvarray_copysign_neon(source, &scalar, target, size, 1, 0)
             for i in range(start, size): target[i] = c_copysign(source[i], scalar)
-    elif op == 0:
+        return output
+    if size >= 32:
+        start = nvarray_special_scalar_neon(source, scalar, target, size, op)
+    if op == 0:
         if reverse:
             for i in range(start, size): target[i] = _binary_special_float(scalar, source[i], 0)
         else:
@@ -1204,12 +1214,14 @@ cdef object _binary_special(object left, object right, int op, object out=None, 
                 memcpy(out_data, a_data, length * sizeof(double))
             return _copy_output(result, output) if output is not None else _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
         if op == 2:
-            for i in range(length): out_data[i] = c_copysign(a_data[i], b_data[i])
+            start = nvarray_copysign_neon(a_data, b_data, out_data, length, 1, 1)
+            for i in range(start, length): out_data[i] = c_copysign(a_data[i], b_data[i])
             return _copy_output(result, output) if output is not None else _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
         if op in (0, 1):
             while length - start >= 8:
                 processed = nvarray_fextreme_pair_neon(
-                    a_data + start, b_data + start, out_data + start, length - start, op)
+                    a_data + start, b_data + start, out_data + start, length - start, op,
+                    out_data != a_data and out_data != b_data)
                 if processed < 0:
                     break
                 start += processed
@@ -2124,7 +2136,10 @@ def remainder(left, right, out=None, *, casting="same_kind"):
     return _binary(left, right, 4, out)
 mod = remainder
 def power(left, right, out=None, *, casting="same_kind"):
-    """Raise elements to powers; `pow` is an alias.
+    """Raise elements to powers.
+
+    `pow` is an alias. Vector floating-point results can differ slightly
+    from scalar results.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.

@@ -1,11 +1,22 @@
-Linux Intel optimization handoff
+First macOS ARM64 optimization handoff
 
 Use GPT-6.2 Sol with High effort. Try Extra High (xhigh) if a specific SIMD or floating-point issue needs deeper investigation.
 
-Paste the following into Codex from the root of the Linux Intel checkout.
+Paste the following into Codex from the root of the nvarray checkout on an Apple Silicon Mac.
 
-Continue nvarray optimization on Linux x86-64. Start from the checkout that includes the Windows Intel changes and the Linux vector math port. Read AGENTS.md, the Intel follow-up notes in AI Files/DEVELOPMENT_ISSUES.md, and any saved Linux x86-64 benchmark report. Windows and Ubuntu x86-64 under WSL each passed 10,435 tests with 893 platform skips. Use these results for context and measure a separate baseline on the native Linux machine.
+Run the first native optimization pass for nvarray on macOS ARM64. Start from the checkout with the Windows ARM64 and Linux AArch64 optimizations, the Apple Silicon kernel enablement, and the latest coplanar and 3D reduction changes. Windows ARM64 and Linux AArch64 under WSL have passed their full correctness suites and benchmarks. A Clang cross-compile checked selected Darwin kernels. The full extension still needs its first native macOS build, test run, and benchmark. Read AGENTS.md and the Apple Silicon handoff and coplanarity sections in AI Files/DEVELOPMENT_ISSUES.md. Use benchmarks/CURRENT_BENCHMARK_arm64_windows.md and benchmarks/CURRENT_BENCHMARK_aarch64_linux.md to identify candidate kernels and compare operation-level patterns across ARM platforms.
 
-Build locally, run the correctness tests with skip reasons, and run benchmarks/full_benchmark.py before changing code. Verify the shared x86-64 SIMD kernels and the batched trace and reduction paths under the local compiler. The Linux vector math path uses glibc libmvec when AVX2 and FMA are available. Check which symbols are present and verify numerical behavior and timing on this machine. The UCRT result caches, narrow integer remainder, and ordered searchsorted fast paths use MSVC guards. The floating-point state tests that explicitly require Linux AArch64 will still skip on Linux Intel. Verify flags and rounding for changed floating-point paths using the local x86-64 environment.
+Use a native arm64 Python environment. Confirm that NumPy and the built nvarray extension load as arm64. Record the Mac model, macOS, Apple Clang and SDK, Python, and NumPy versions. Use the same stable NumPy version as the other ARM reports when available. Run these commands from the checkout root.
 
-Use repeated focused timings on the same machine to confirm misses and verify fixes. Prioritize cases below 1.2× NumPy, excluding array creation, tolist*, and tobytes. Keep the parity target for array len(). Preserve numerical behavior, floating-point flags, rounding, strides, and overlapping outputs. Record worthwhile techniques in AI Files/DEVELOPMENT_ISSUES.md as you find them. Rerun the tests and full benchmark after the changes, and explain the misses that remain.
+    python -c 'import platform; assert platform.system() == "Darwin" and platform.machine() == "arm64"'
+    PIP_ONLY_FINAL=numpy python -m pip install -e '.[test]'
+    python -m pytest -q -rs
+    python -m benchmarks.full_benchmark
+
+Establish the full baseline before changing performance code. If a build or correctness issue blocks it, record and fix the issue, then measure. The benchmark writes benchmarks/CURRENT_BENCHMARK_arm64_darwin.md and AI Files/BENCHMARK_TARGETS.md. Save a copy of the baseline before reruns overwrite it.
+
+Verify that the Darwin-enabled NEON kernels run for quiet float predicates, bounded numeric sort and row unique, mixed three-column comparisons, and three-column ptp. Check the recent coplanar and 3D sum and mean cases. Measure Accelerate vForce and scalar fallbacks where applicable, including trig, exp, and log. Check the native sqrt and power paths as separate candidates. Keep Windows UCRT and Linux glibc math paths under their existing guards. For changed floating-point paths, check results, rounding modes, exception flags and warnings, signed zeros, subnormals, and nonfinite values. Preserve behavior for strided and reversed views, masks, and overlapping outputs.
+
+Use repeated focused timings on the same Mac to confirm misses and verify gains. Prioritize reproducible misses against the 1.2× NumPy target, including transcendental functions. Use the documented allocation exceptions and the parity targets for len(), tobytes, and tolist*. Work on two related groups at a time where practical and run timed benchmarks without concurrent builds or tests. Record worthwhile techniques in AI Files/DEVELOPMENT_ISSUES.md as soon as you find them.
+
+Rerun the full correctness suite with skip reasons and the full benchmark after changes. Save the final chart as benchmarks/CURRENT_BENCHMARK_arm64_darwin.md. Report the before-and-after target counts and timings, any regressions, and the remaining practical opportunities. Continue while repeated measurements show worthwhile gains.

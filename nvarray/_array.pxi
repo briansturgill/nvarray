@@ -1058,6 +1058,8 @@ cdef class nvarray:
 
     def __imod__(self, value):
         self._require_writable()
+        if NVARRAY_MSVC_ARM64 and _inplace_integer_scalar(self, value, 4):
+            return self
         self._inplace(_binary(self, value, 4))
         return self
 
@@ -1148,11 +1150,12 @@ cdef class nvarray:
         cdef Py_ssize_t i, j, position
         cdef char *source
         cdef char *target
-        if order not in ("C", "F", "A"):
+        cdef bint c_order = type(order) is str and order == "C"
+        if not c_order and order not in ("C", "F", "A"):
             raise ValueError("order must be C, F, or A")
-        if order == "A":
+        if not c_order and order == "A":
             order = "F" if _is_contiguous(self.transpose()) else "C"
-        if order == "F" and self._ndim == 2:
+        if not c_order and order == "F" and self._ndim == 2:
             if size > PY_SSIZE_T_MAX // width:
                 raise OverflowError("array is too large")
             result = PyBytes_FromStringAndSize(NULL, size * width)
@@ -1175,7 +1178,7 @@ cdef class nvarray:
                         target[position] = source[self._offset + i * self._steps[0] + j * self._steps[1]]
                         position += 1
             return result
-        if order == "F" and self._ndim > 1:
+        if not c_order and order == "F" and self._ndim > 1:
             return self.transpose().tobytes(order="C")
         if size == 0:
             return b""

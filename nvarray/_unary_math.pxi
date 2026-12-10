@@ -111,7 +111,11 @@ cdef object _libm_unary(object value, int op, object out=None):
         target = <double *>result._storage.data + result._offset
         if a._storage.kind == FLOAT:
             source = <double *>a._storage.data + a._offset
-            if ((NVARRAY_MSVC_SCALAR_LIBM or op in (3, 7))
+            if NVARRAY_MSVC_ARM64:
+                start = nvarray_reversed_vector_libm(source, target, length, op)
+                if not start and nvarray_cached_scalar_libm(source, target, length, -1, op):
+                    start = length
+            elif ((NVARRAY_MSVC_SCALAR_LIBM or op in (3, 7))
                     and nvarray_cached_scalar_libm(source, target, length, -1, op)):
                 start = length
             elif op in (3, 4, 5, 6, 7, 8, 9):
@@ -168,6 +172,8 @@ cdef object _libm_unary(object value, int op, object out=None):
 def log(value, out=None, *, casting="same_kind"):
     """Compute natural logarithms elementwise.
 
+    Vector results can differ slightly from scalar results.
+
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
@@ -186,6 +192,8 @@ def log(value, out=None, *, casting="same_kind"):
     return _libm_unary(value, 0)
 def log10(value, out=None, *, casting="same_kind"):
     """Compute base-10 logarithms elementwise.
+
+    Vector results can differ slightly from scalar results.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
@@ -206,6 +214,8 @@ def log10(value, out=None, *, casting="same_kind"):
 def log2(value, out=None, *, casting="same_kind"):
     """Compute base-2 logarithms elementwise.
 
+    Vector results can differ slightly from scalar results.
+
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
@@ -224,6 +234,8 @@ def log2(value, out=None, *, casting="same_kind"):
     return _libm_unary(value, 2)
 def log1p(value, out=None, *, casting="same_kind"):
     """Compute log(1 + x) elementwise.
+
+    Vector results can differ slightly from scalar results.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
@@ -244,6 +256,8 @@ def log1p(value, out=None, *, casting="same_kind"):
 def exp(value, out=None, *, casting="same_kind"):
     """Compute exponentials elementwise.
 
+    Vector results can differ slightly from scalar results.
+
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
@@ -262,6 +276,8 @@ def exp(value, out=None, *, casting="same_kind"):
     return _libm_unary(value, 4)
 def expm1(value, out=None, *, casting="same_kind"):
     """Compute exp(x) - 1 elementwise.
+
+    Vector results can differ slightly from scalar results.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
@@ -282,6 +298,8 @@ def expm1(value, out=None, *, casting="same_kind"):
 def arcsin(value, out=None, *, casting="same_kind"):
     """Compute inverse sines elementwise.
 
+    Vector results can differ slightly from scalar results.
+
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
@@ -300,6 +318,8 @@ def arcsin(value, out=None, *, casting="same_kind"):
     return _libm_unary(value, 6)
 def arcsinh(value, out=None, *, casting="same_kind"):
     """Compute inverse hyperbolic sines elementwise.
+
+    Vector results can differ slightly from scalar results.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
@@ -320,6 +340,8 @@ def arcsinh(value, out=None, *, casting="same_kind"):
 def arctan(value, out=None, *, casting="same_kind"):
     """Compute inverse tangents elementwise.
 
+    Vector results can differ slightly from scalar results.
+
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
@@ -338,6 +360,8 @@ def arctan(value, out=None, *, casting="same_kind"):
     return _libm_unary(value, 8)
 def sinh(value, out=None, *, casting="same_kind"):
     """Compute hyperbolic sines elementwise.
+
+    Vector results can differ slightly from scalar results.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
@@ -790,6 +814,13 @@ cdef object _transcendental_output(object value, int op, object out):
         _strided_math_unary(<double *>a._storage.data + a._offset,
                             <double *>output._storage.data + output._offset, size, -1, op)
         return output
+    if (NVARRAY_MSVC_ARM64 and op == 1 and size >= 16 and a._storage.kind == FLOAT
+            and _is_contiguous(output) and _is_reversed_contiguous_unary(a)
+            and not _strided_storage_overlaps_output(a, output, size)):
+        source = <double *>a._storage.data + a._offset
+        target = <double *>output._storage.data + output._offset
+        if nvarray_reversed_vector_trig(source, target, size, op):
+            return output
     result = output if _strided_output_safe(a, output, size) else _new_array(a._shape, FLOAT, False)
     for i in range(size):
         offset = a._linear_offset(i)
@@ -918,12 +949,21 @@ def invert(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    cdef nvarray source, destination
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=False)
 
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        if type(value) is nvarray and (<nvarray>value)._storage.kind == INT:
+            destination = _direct_unary_destination(value, out, INT)
+            if destination is not None:
+                source = value
+                _strided_unary(<int64_t *>source._storage.data + source._offset,
+                               <int64_t *>destination._storage.data + destination._offset,
+                               _array_size(source), 1, 2)
+                return destination
         out = _normalize_out(out)
         if out is not None and (_is_scalar_input(value) or _output_fallback(out, _as_array(value)._shape, _as_array(value)._storage.kind, casting)):
             return _store_result(invert(value), out, casting)
@@ -980,6 +1020,8 @@ def cos(value, out=None, *, casting="same_kind"):
     return _math_unary(value, 2)
 def tan(value, out=None, *, casting="same_kind"):
     """Compute tangents elementwise.
+
+    Vector results can differ slightly from scalar results.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.

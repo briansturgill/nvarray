@@ -113,6 +113,7 @@ Outputs may expand the broadcast shape.</p></div>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute inverse sines elementwise.</p>
+<p>Vector results can differ slightly from scalar results.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
 Outputs may expand the broadcast shape.</p></div>
@@ -122,6 +123,7 @@ Outputs may expand the broadcast shape.</p></div>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute inverse hyperbolic sines elementwise.</p>
+<p>Vector results can differ slightly from scalar results.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
 Outputs may expand the broadcast shape.</p></div>
@@ -131,6 +133,7 @@ Outputs may expand the broadcast shape.</p></div>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute inverse tangents elementwise.</p>
+<p>Vector results can differ slightly from scalar results.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
 Outputs may expand the broadcast shape.</p></div>
@@ -259,6 +262,7 @@ permitted. Input overlaps use temporary storage when needed.</p></div>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute exponentials elementwise.</p>
+<p>Vector results can differ slightly from scalar results.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
 Outputs may expand the broadcast shape.</p></div>
@@ -268,6 +272,7 @@ Outputs may expand the broadcast shape.</p></div>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute exp(x) - 1 elementwise.</p>
+<p>Vector results can differ slightly from scalar results.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
 Outputs may expand the broadcast shape.</p></div>
@@ -356,6 +361,7 @@ period normalizes and stably sorts sample points and ignores <code>left</code> a
 </code></dt>
 <dd>
 <div class="desc"><p>Compute natural logarithms elementwise.</p>
+<p>Vector results can differ slightly from scalar results.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
 Outputs may expand the broadcast shape.</p></div>
@@ -365,6 +371,7 @@ Outputs may expand the broadcast shape.</p></div>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute base-10 logarithms elementwise.</p>
+<p>Vector results can differ slightly from scalar results.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
 Outputs may expand the broadcast shape.</p></div>
@@ -374,6 +381,7 @@ Outputs may expand the broadcast shape.</p></div>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute log(1 + x) elementwise.</p>
+<p>Vector results can differ slightly from scalar results.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
 Outputs may expand the broadcast shape.</p></div>
@@ -383,6 +391,7 @@ Outputs may expand the broadcast shape.</p></div>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute base-2 logarithms elementwise.</p>
+<p>Vector results can differ slightly from scalar results.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
 Outputs may expand the broadcast shape.</p></div>
@@ -446,7 +455,8 @@ Outputs may expand the broadcast shape.</p></div>
 <span>def <span class="ident">pow</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Raise elements to powers; <code><a title="nvarray.arithmetic.pow" href="#nvarray.arithmetic.pow">power()</a></code> is an alias.</p>
+<div class="desc"><p>Raise elements to powers.</p>
+<p><code>pow</code> is an alias. Vector floating-point results can differ slightly from scalar results.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
 Outputs may expand the broadcast shape.</p></div>
@@ -455,7 +465,8 @@ Outputs may expand the broadcast shape.</p></div>
 <span>def <span class="ident">power</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Raise elements to powers; <code><a title="nvarray.arithmetic.pow" href="#nvarray.arithmetic.pow">power()</a></code> is an alias.</p>
+<div class="desc"><p>Raise elements to powers.</p>
+<p><code>pow</code> is an alias. Vector floating-point results can differ slightly from scalar results.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
 Outputs may expand the broadcast shape.</p></div>
@@ -541,6 +552,7 @@ Outputs may expand the broadcast shape.</p></div>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute hyperbolic sines elementwise.</p>
+<p>Vector results can differ slightly from scalar results.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
 Outputs may expand the broadcast shape.</p></div>
@@ -577,6 +589,7 @@ Outputs may expand the broadcast shape.</p></div>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute tangents elementwise.</p>
+<p>Vector results can differ slightly from scalar results.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
 Outputs may expand the broadcast shape.</p></div>

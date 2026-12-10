@@ -255,19 +255,29 @@ cdef void _matrix_integer_columns(uint64_t *left, uint64_t *right, uint64_t *out
                                   Py_ssize_t bc) noexcept:
     cdef Py_ssize_t i, j, k, start = 0
     cdef uint64_t x
-    if NVARRAY_MSVC_X64 and rows >= 3:
+    cdef uint64_t *target_row
+    cdef uint64_t *right_row
+    if (NVARRAY_MSVC_X64 or NVARRAY_MSVC_ARM64) and rows >= 3:
         start = _matrix_integer_row_tiles(left, right, out, rows, columns, n, ar, ac, br, bc)
+    # Read both layouts in increasing physical column order. Reverse the
+    # remaining output rows once after all of the multiply-accumulate work.
+    if bc == -1:
+        right -= columns - 1
     for i in range(start, rows):
-        for j in range(columns):
-            out[i * columns + j] = 0
+        target_row = out + i * columns
+        memset(target_row, 0, columns * sizeof(uint64_t))
         for k in range(n):
             x = left[i * ar + k * ac]
-            if bc == 1:
-                for j in range(columns):
-                    out[i * columns + j] += x * right[k * br + j]
-            else:
-                for j in range(columns):
-                    out[i * columns + j] += x * right[k * br - j]
+            right_row = right + k * br
+            for j in range(columns):
+                target_row[j] += x * right_row[j]
+    if bc == -1:
+        for i in range(start, rows):
+            target_row = out + i * columns
+            for j in range(columns // 2):
+                x = target_row[j]
+                target_row[j] = target_row[columns - 1 - j]
+                target_row[columns - 1 - j] = x
 
 
 cdef nvarray _matrix_rows(nvarray a, nvarray b, Py_ssize_t n):
@@ -583,6 +593,29 @@ def normalize(value):
     return _binary(a, linalg.norm(a), 3)
 
 
+cdef bint _coplanar_float(const double *points, Py_ssize_t count,
+                          Py_ssize_t row_step, Py_ssize_t col_step) noexcept:
+    cdef const double *second = points + row_step
+    cdef const double *third = second + row_step
+    cdef const double *point
+    cdef double x = points[0], y = points[col_step], z = points[2 * col_step]
+    cdef double u[3], v[3], normal[3]
+    cdef volatile double dx, dy, dz
+    cdef Py_ssize_t i
+    u[0], u[1], u[2] = second[0] - x, second[col_step] - y, second[2 * col_step] - z
+    v[0], v[1], v[2] = third[0] - x, third[col_step] - y, third[2 * col_step] - z
+    nvarray_cross_float(u, v, normal, 1)
+    for i in range(3, count):
+        point = points + i * row_step
+        # Round each product before adding, as Python float arithmetic does.
+        dx = normal[0] * (point[0] - x)
+        dy = normal[1] * (point[col_step] - y)
+        dz = normal[2] * (point[2 * col_step] - z)
+        if c_fabs((dx + dy) + dz) > 1e-12:
+            return False
+    return True
+
+
 def coplanar(points):
     """Test whether points lie in one plane.
 
@@ -603,6 +636,8 @@ def coplanar(points):
     o = a._offset
     row_step = a._steps[0]
     col_step = a._steps[1]
+    if a._storage.kind == FLOAT:
+        return _coplanar_float(<const double *>a._storage.data + o, n, row_step, col_step)
     x0 = a._get(o)
     y0 = a._get(o + col_step)
     z0 = a._get(o + 2 * col_step)

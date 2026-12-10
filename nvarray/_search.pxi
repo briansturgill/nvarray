@@ -48,6 +48,11 @@ ctypedef fused _nonzero_type:
 cdef Py_ssize_t _count_nonzero_vector(_nonzero_type *data, Py_ssize_t n,
                                        Py_ssize_t step) noexcept:
     cdef Py_ssize_t i, count = 0
+    if _nonzero_type is double and step == 1 and n >= 32:
+        count = nvarray_count_nonzero_float(data, n)
+        if count >= 0:
+            return count
+        count = 0
     for i in range(n):
         count += data[i * step] != 0
     return count
@@ -545,7 +550,7 @@ def searchsorted(value, values, side="left"):
         queries = <double *>v._storage.data + v._offset
         target = <int64_t *>result._storage.data
         if length >= 64 and a._dims[0] >= 64:
-            if (NVARRAY_MSVC_X64 and nvarray_default_mxcsr()
+            if (nvarray_ordered_search_fp_supported()
                     and _ordered_float_without_nan(source, a._dims[0])
                     and ((source == queries and length == a._dims[0])
                          or _ordered_float_without_nan(queries, length))):
@@ -839,8 +844,16 @@ cdef object _sort_axis(object value, object axis, object kind, bint return_indic
                 memcpy(result._storage.data, <char *>a._storage.data + source * width,
                        n * width)
                 return result
+            if (a._storage.kind == FLOAT and a._steps[0] == 1
+                    and nvarray_sort_float_values(<double *>a._storage.data + a._offset,
+                                                   <double *>result._storage.data, n)):
+                return result
         if return_indices:
             positions = <int64_t *>result._storage.data
+            if (n >= 128 and a._storage.kind == FLOAT and a._steps[0] == 1
+                    and nvarray_argsort_float_values(
+                        <double *>a._storage.data + a._offset, positions, n, descending)):
+                return result
         else:
             indices = _new_array((n,), INT, False)
             positions = <int64_t *>indices._storage.data
@@ -1098,32 +1111,52 @@ cdef tuple _unique_vector_inverse(nvarray a):
     return result, inverse
 
 
+cdef Py_ssize_t _mark_unique_row_groups(const _numeric_input *source, Py_ssize_t row_step,
+                                        Py_ssize_t col_step, Py_ssize_t rows, Py_ssize_t cols,
+                                        int64_t *order) noexcept:
+    cdef Py_ssize_t i, j, offset, column, count = 1
+    cdef Py_ssize_t previous = <Py_ssize_t>order[0] * row_step
+    # Negative indices encode the first position in each group.
+    order[0] = -1 - order[0]
+    for i in range(1, rows):
+        offset = <Py_ssize_t>order[i] * row_step
+        for j in range(cols):
+            column = j * col_step
+            if _numeric_value(source[offset + column]) != _numeric_value(source[previous + column]):
+                order[i] = -1 - order[i]
+                count += 1
+                break
+        previous = offset
+    return count
+
+
 cdef object _unique_matrix_axis0(nvarray a, bint return_index, bint return_inverse,
-                                  bint return_counts):
+                                  bint return_counts, bint has_nan=False):
     cdef Py_ssize_t n = a._dims[0], width = a._dims[1], i, j, count = 0
-    cdef Py_ssize_t position, previous, offset, previous_offset
+    cdef Py_ssize_t position, offset, row_step = a._steps[0], col_step = a._steps[1]
     cdef int kind = a._storage.kind
     cdef nvarray indices = _new_array((n,), INT, False)
     cdef nvarray result, first = None, inverse = None, counts = None
     cdef int64_t *order = <int64_t *>indices._storage.data
-    cdef bint new_value
+    cdef int64_t *frequency = NULL
+    cdef const char *source
+    cdef bint sorted_pairs = False
     cdef list outputs
     if n:
-        nvarray_sort_rows(<char *>a._storage.data + a._offset * _itemsize(kind),
-                          a._steps[0], a._steps[1], n, width, kind, order)
-    for i in range(n):
-        new_value = i == 0
-        if i:
-            offset = a._offset + <Py_ssize_t>order[i] * a._steps[0]
-            previous_offset = a._offset + <Py_ssize_t>order[i - 1] * a._steps[0]
-            for j in range(width):
-                if ((kind == FLOAT and _read_double(a._storage, offset + j * a._steps[1])
-                     != _read_double(a._storage, previous_offset + j * a._steps[1]))
-                        or (kind != FLOAT and _read_int(a._storage, offset + j * a._steps[1])
-                            != _read_int(a._storage, previous_offset + j * a._steps[1]))):
-                    new_value = True
-                    break
-        count += new_value
+        source = <const char *>a._storage.data + a._offset * _itemsize(kind)
+        if kind != BOOL and width == 2 and n >= 64:
+            sorted_pairs = nvarray_bucket_sort_pairs(source, row_step, col_step, n, kind, has_nan, order)
+            if not sorted_pairs and has_nan:
+                sorted_pairs = nvarray_sort_float_pairs(<const double *>source,
+                                                       row_step, col_step, n, order)
+        if not sorted_pairs:
+            nvarray_sort_rows(source, row_step, col_step, n, width, kind, order)
+        if kind == FLOAT:
+            count = _mark_unique_row_groups(<const double *>source, row_step, col_step, n, width, order)
+        elif kind == INT:
+            count = _mark_unique_row_groups(<const int64_t *>source, row_step, col_step, n, width, order)
+        else:
+            count = _mark_unique_row_groups(<const unsigned char *>source, row_step, col_step, n, width, order)
     result = _new_array((count, width), kind, False)
     if return_index:
         first = _new_array((count,), INT, False)
@@ -1131,36 +1164,27 @@ cdef object _unique_matrix_axis0(nvarray a, bint return_index, bint return_inver
         inverse = _new_array((n,), INT, False)
     if return_counts:
         counts = _new_array((count,), INT)
+        frequency = <int64_t *>counts._storage.data
     count = 0
     for i in range(n):
         position = <Py_ssize_t>order[i]
-        offset = a._offset + position * a._steps[0]
-        new_value = i == 0
-        if i:
-            previous = <Py_ssize_t>order[i - 1]
-            previous_offset = a._offset + previous * a._steps[0]
-            for j in range(width):
-                if ((kind == FLOAT and _read_double(a._storage, offset + j * a._steps[1])
-                     != _read_double(a._storage, previous_offset + j * a._steps[1]))
-                        or (kind != FLOAT and _read_int(a._storage, offset + j * a._steps[1])
-                            != _read_int(a._storage, previous_offset + j * a._steps[1]))):
-                    new_value = True
-                    break
-        if new_value:
+        if position < 0:
+            position = -1 - position
+            offset = a._offset + position * row_step
             for j in range(width):
                 if kind == FLOAT:
                     _write_double(result._storage, count * width + j,
-                                  _read_double(a._storage, offset + j * a._steps[1]))
+                                  _read_double(a._storage, offset + j * col_step))
                 else:
                     _write_int(result._storage, count * width + j,
-                               _read_int(a._storage, offset + j * a._steps[1]))
+                               _read_int(a._storage, offset + j * col_step))
             if return_index:
                 _write_int(first._storage, count, position)
             count += 1
         if return_inverse:
             _write_int(inverse._storage, position, count - 1)
         if return_counts:
-            _write_int(counts._storage, count - 1, _read_int(counts._storage, count - 1) + 1)
+            frequency[count - 1] += 1
     outputs = [result]
     if return_index:
         outputs.append(first)
@@ -1367,7 +1391,7 @@ cdef object _unique_with_nan(nvarray a, bint return_index, bint return_inverse,
     elif axis == 0:
         matrix = a if a._ndim == 2 else a.reshape(
             (a._dims[0], _shape_size(a._shape[1:])))
-        output = _unique_matrix_axis0(matrix, return_index, return_inverse, return_counts)
+        output = _unique_matrix_axis0(matrix, return_index, return_inverse, return_counts, True)
         outputs = list(output) if isinstance(output, tuple) else [output]
         if a._ndim > 2:
             values = outputs[0]
@@ -1493,29 +1517,31 @@ cdef double _determinant_lu(double *work, Py_ssize_t n,
                     break
             if not triangular:
                 break
-    for i in range(n * n):
-        if c_isnan(work[i]):
-            invalid[0] = True
-            return NAN
+    if not triangular:
+        for i in range(n * n):
+            if c_isnan(work[i]):
+                invalid[0] = True
+                return NAN
     for k in range(n):
-        pivot_row = k
-        pivot = c_fabs(work[k * n + k])
-        for i in range(k + 1, n):
-            candidate = c_fabs(work[i * n + k])
-            if candidate > pivot:
-                pivot = candidate
-                pivot_row = i
-        if c_isnan(pivot):
-            invalid[0] = True
-            return NAN
-        if pivot == 0:
-            return 0.0
-        if pivot_row != k:
-            for j in range(n):
-                temp = work[k * n + j]
-                work[k * n + j] = work[pivot_row * n + j]
-                work[pivot_row * n + j] = temp
-            sign = -sign
+        if not triangular:
+            pivot_row = k
+            pivot = c_fabs(work[k * n + k])
+            for i in range(k + 1, n):
+                candidate = c_fabs(work[i * n + k])
+                if candidate > pivot:
+                    pivot = candidate
+                    pivot_row = i
+            if c_isnan(pivot):
+                invalid[0] = True
+                return NAN
+            if pivot == 0:
+                return 0.0
+            if pivot_row != k:
+                for j in range(n):
+                    temp = work[k * n + j]
+                    work[k * n + j] = work[pivot_row * n + j]
+                    work[pivot_row * n + j] = temp
+                sign = -sign
         pivot = work[k * n + k]
         if pivot < 0:
             sign = -sign
