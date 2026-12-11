@@ -17,7 +17,7 @@ NumPy's configurable `seterr` policy are not implemented. See the category
 modules for API details and limitations.
 """
 
-__version__ = "0.5.0"
+__version__ = "0.8.0"
 
 from . import arithmetic as _arithmetic
 from . import arrays as _arrays
