@@ -1979,6 +1979,17 @@ def test_contiguous_division_preserves_nan_bits_and_float_flags():
         assert fenv.fesetexceptflag(ctypes.byref(saved), 31) == 0
 
 
+@pytest.mark.parametrize("zero_index", [0, 1, 2, 3, 4, 8])
+def test_contiguous_division_checks_each_divisor_lane(zero_index):
+    numerator = qa.full(9, 2.0)
+    denominator = qa.full(9, 4.0)
+    denominator[zero_index] = -0.0
+    expected = [0.5] * 9
+    expected[zero_index] = -float("inf")
+    with pytest.warns(RuntimeWarning, match="divide by zero encountered in divide"):
+        assert qa.divide(numerator, denominator).tolist() == expected
+
+
 @pytest.mark.parametrize("size", [7, 8, 9, 16, 17, 33])
 @pytest.mark.parametrize("zero_index", [None, 0, -1])
 def test_vector_division_matches_strided_flags_and_warnings(size, zero_index):
@@ -2521,7 +2532,8 @@ def test_logical_xor_float_simd_matches_strided_flags(size, signaling_position):
         0x3FF0000000000000, 0, 0x7FF0000000000000, 0xFFF8000000000456,
     ], dtype=np.uint64), size)
     if size:
-        right[signaling_position] = 0xFFF0000000001234
+        right[signaling_position] = (0xFFF0000000000001 if signaling_position == 0
+                                     else 0x7FF7FFFFFFFFFFFF)
     fast_a = _typed_buffer_view(left.view(np.float64))
     fast_b = _typed_buffer_view(right.view(np.float64))
     slow_a = _typed_buffer_view(np.repeat(left, 2).view(np.float64))[::2]
@@ -4249,8 +4261,9 @@ def test_sqrt_reversed_inner_rows_and_other_strides():
 
 
 @pytest.mark.parametrize("reuse_output", [False, True])
-@pytest.mark.parametrize("position", [0, 15, 16, 31, 32])
-def test_sqrt_reversed_exceptional_bits_flags_and_rounding(position, reuse_output):
+@pytest.mark.parametrize(("size", "position"), [(35, 0), (35, 15), (35, 16), (35, 31), (35, 32),
+                                                (133, 128)])
+def test_sqrt_reversed_exceptional_bits_flags_and_rounding(size, position, reuse_output):
     import platform
 
     if sys.platform != "linux" or platform.machine() != "aarch64":
@@ -4264,7 +4277,10 @@ def test_sqrt_reversed_exceptional_bits_flags_and_rounding(position, reuse_outpu
     values = np.resize(np.array([
         0x0000000000000000, 0x8000000000000000, 0x4000000000000000,
         0x0000000000000001, 0x7FF0000000000000,
-    ], dtype=np.uint64), 35)
+    ], dtype=np.uint64), size)
+    if size >= 128:
+        values[:128] = np.resize(np.array([0x4000000000000000, 0x0000000000000001],
+                                          dtype=np.uint64), 128)
     values[position] = 0xBFF0000000000000
     values[(position + 1) % len(values)] = 0x7FF0000000001234
     values[(position + 2) % len(values)] = 0xFFF8000000004321
@@ -5070,10 +5086,10 @@ def test_logical_and_float_nan_flags_match_strided():
 @pytest.mark.parametrize("size", [7, 8, 9, 15, 16, 17, 65])
 @pytest.mark.parametrize("position", [0, 7, 8, -1])
 @pytest.mark.parametrize(("side", "left_bits", "special_bits"), [
-    ("left", 0x3FF0000000000000, 0x7FF0000000001234),
+    ("left", 0x3FF0000000000000, 0x7FF0000000000001),
     ("right", 0, 0xFFF0000000001234),
-    ("right", 0x3FF0000000000000, 0x7FF0000000001234),
-    ("right", 0x3FF0000000000000, 0x7FF8000000001234),
+    ("right", 0x3FF0000000000000, 0x7FF7FFFFFFFFFFFF),
+    ("right", 0x3FF0000000000000, 0x7FF8000000000000),
     ("right", 0x3FF8000000000000, 0x4000000000000000),
 ])
 def test_logical_and_block_guard_matches_strided_flags(size, position, side, left_bits, special_bits):
@@ -5327,9 +5343,11 @@ def test_contiguous_extrema_match_strided_fallback(operation, dtype):
 
 @pytest.mark.parametrize("operation", [qa.maximum, qa.minimum])
 @pytest.mark.parametrize("special", [None, 0x7ff0000000001234, 0xfff8000000005678])
-def test_extrema_block_nan_screen_matches_strided(operation, special):
+@pytest.mark.parametrize("right_nan", [0x7ff8000000004321, 0x7ff0000000004321])
+def test_extrema_block_nan_screen_matches_strided(operation, special, right_nan):
     import gc
     import platform
+    import struct
 
     if sys.platform != "linux" or platform.machine() != "aarch64":
         pytest.skip("floating-point exception flags are specific to Linux aarch64")
@@ -5337,7 +5355,7 @@ def test_extrema_block_nan_screen_matches_strided(operation, special):
     bits = np.array([0x3ff8000000000000, 0x4000000000000000] * 8, dtype=np.uint64)
     if special is not None:
         bits[6] = special
-    other_bits = np.array([0x8000000000000000, 0, 0x7ff8000000004321, 0x3ff0000000000000] * 4,
+    other_bits = np.array([0x8000000000000000, 0, right_nan, 0x3ff0000000000000] * 4,
                           dtype=np.uint64)
     left = _typed_buffer_view(bits.view(np.float64))
     right = _typed_buffer_view(other_bits.view(np.float64))
@@ -5348,13 +5366,19 @@ def test_extrema_block_nan_screen_matches_strided(operation, special):
     gc_enabled = gc.isenabled()
     gc.disable()
     try:
-        def run(a, b):
+        def run(a, b, out=None):
             assert fenv.feclearexcept(31) == 0
-            result = operation(a, b)
+            result = operation(a, b, out=out)
             flags = fenv.fetestexcept(31)
             return result.tobytes(), flags
 
         assert run(left, right) == run(left_strided, right_strided)
+        nan_scalar = struct.unpack("=d", struct.pack("=Q", right_nan))[0]
+        for scalar in (0.0, nan_scalar):
+            output = left.copy()
+            assert run(output, scalar, out=output) == run(left_strided, scalar)
+            output = left.copy()
+            assert run(scalar, output, out=output) == run(scalar, left_strided)
     finally:
         assert fenv.fesetexceptflag(ctypes.byref(saved), 31) == 0
         if gc_enabled:
@@ -6334,6 +6358,24 @@ def test_unique_index_inverse_counts(axis):
             expected_pair = np.unique([], **{option: True})
             for left, right in zip(actual_pair, expected_pair):
                 np.testing.assert_array_equal(left, right)
+
+
+@pytest.mark.parametrize("values", [
+    [-(2**63), -(2**63) + 255, -(2**63) + 1],
+    [2**63 - 1, 2**63 - 256, 2**63 - 2],
+    [-128, 128, 0],
+    [-(2**63), 2**63 - 1, 0],
+])
+def test_unique_integer_large_vectors_preserve_logical_indices(values):
+    data = np.repeat(np.tile(np.array(values, dtype=np.int64), 64), 2)
+    source = qa.array(data)[::-2]
+    actual = qa.unique(source, return_index=True, return_inverse=True,
+                       return_counts=True)
+    expected = np.unique(data[::-2], return_index=True, return_inverse=True, return_counts=True)
+    for left, right in zip(actual, expected, strict=True):
+        np.testing.assert_array_equal(left, right)
+    expected_order = sorted(range(source.size), key=data[::-2].__getitem__, reverse=True)
+    np.testing.assert_array_equal(qa.argsort(source, descending=True), expected_order)
 
 
 @pytest.mark.parametrize("dtype", [float, int, bool])

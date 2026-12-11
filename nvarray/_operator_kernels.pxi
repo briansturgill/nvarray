@@ -292,15 +292,18 @@ ctypedef fused _bitwise_result_type:
 
 @cython.cdivision(True)
 cdef inline int64_t _shift_integer(int64_t value, int64_t count, int op) noexcept:
+    cdef uint64_t bits, sign, shift
+    shift = <uint64_t>count
     if op == 16:
-        if count < 0 or count >= 64:
+        if shift >= 64:
             return 0
-        return <int64_t>(<uint64_t>value << count)
-    if count < 0 or count >= 63:
-        return -1 if value < 0 else 0
-    if value >= 0:
-        return value >> count
-    return ~((~value) >> count)
+        return <int64_t>(<uint64_t>value << shift)
+    bits = <uint64_t>value
+    sign = <uint64_t>0 - (bits >> 63)
+    if shift > 63:
+        shift = 63
+    # XOR around the unsigned shift restores sign extension for negative values.
+    return <int64_t>(((bits ^ sign) >> shift) ^ sign)
 
 
 cdef void _contiguous_shift(int64_t *left, int64_t *right, int64_t *out,
@@ -584,13 +587,18 @@ cdef void _strided_bitwise_scalar(nvarray a, nvarray result, Py_ssize_t size,
 
 cdef bint _nonzero_divisors(double *values, Py_ssize_t size) noexcept:
     cdef Py_ssize_t i, start = nvarray_nonzero_divisors_neon(values, size)
-    cdef uint64_t bits, zero = 0
+    cdef uint64_t zero0 = 0, zero1 = 0, zero2 = 0, zero3 = 0
     if start < 0:
         return False
+    while start <= size - 4:
+        zero0 |= <uint64_t>(_float_magnitude_bits(values[start]) == 0)
+        zero1 |= <uint64_t>(_float_magnitude_bits(values[start + 1]) == 0)
+        zero2 |= <uint64_t>(_float_magnitude_bits(values[start + 2]) == 0)
+        zero3 |= <uint64_t>(_float_magnitude_bits(values[start + 3]) == 0)
+        start += 4
     for i in range(start, size):
-        memcpy(&bits, values + i, sizeof(bits))
-        zero |= <uint64_t>((bits & <uint64_t>0x7fffffffffffffff) == 0)
-    return zero == 0
+        zero0 |= <uint64_t>(_float_magnitude_bits(values[i]) == 0)
+    return (zero0 | zero1 | zero2 | zero3) == 0
 
 
 cdef bint _nonzero_strided_divisors(double *values, Py_ssize_t size,
@@ -1208,6 +1216,7 @@ cdef void _broadcast_mixed_float_arrays(nvarray a, nvarray b, nvarray result,
     cdef Py_ssize_t row, offset, out_step = result._steps[result._ndim - 1]
     cdef double *out
     cdef unsigned char *comparison
+    cdef char *target
     cdef double (*cached_operation)(double, double) noexcept
     cached_operation = NULL
     _broadcast_rows_init(&it, a, b, result, size)
@@ -1247,6 +1256,20 @@ cdef void _broadcast_mixed_float_arrays(nvarray a, nvarray b, nvarray result,
                and _broadcast_columns(&it))
     if columns:
         out_step = result._steps[0]
+    elif (output_supplied and it.ndim == 2 and it.rows >= 32 and it.inner == 3
+            and it.step_a in (1, -1) and it.a_steps[0] == 3 * it.step_a
+            and it.b_steps[0] == 0 and (op <= 3 or 8 <= op <= 13)
+            and a._storage.kind != BOOL and b._storage.kind != BOOL):
+        target = <char *>result._storage.data + result._offset * _itemsize(result._storage.kind)
+        if a._storage.kind == FLOAT:
+            nvarray_mixed_three_rows(<double *>a._storage.data + it.ai,
+                                      <int64_t *>b._storage.data + it.bi, target, it.rows,
+                                      it.step_a, it.step_b, result._steps[0], out_step, op)
+        else:
+            nvarray_mixed_three_rows(<int64_t *>a._storage.data + it.ai,
+                                      <double *>b._storage.data + it.bi, target, it.rows,
+                                      it.step_a, it.step_b, result._steps[0], out_step, op)
+        return
     for row in range(it.rows):
         offset = _output_row_offset(result, row, it.inner, contiguous, columns)
         out = (<double *>result._storage.data + offset

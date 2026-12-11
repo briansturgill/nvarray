@@ -70,6 +70,245 @@ assignment slowdown did not reproduce. At 10,000 indices, the float-only
 and three-dtype builds respectively ran 2.23× and 2.24× as fast as NumPy
 for reads, 3.05× and 3.08× for assignment, and 2.92× and 2.80× for `+=`.
 
+## Compiler-vectorized contiguous float arithmetic
+
+The existing contiguous float64 add, subtract, and multiply loops already
+compile to two-lane NEON instructions with GCC 13.3 on Linux ARM64. Keep the
+operation and layout decisions outside the loop so ordinary Cython pointer
+loops can serve as the portable kernels. GCC emitted an alias check before
+the vector loop in an isolated C++ probe with the same arithmetic.
+
+For 4,096 disjoint elements, the probe measured 0.157–0.166 ns/element
+with compiler vectorization, 0.157–0.165 with explicit NEON, and
+0.305–0.307 with vectorization disabled. At 262,144 elements the two SIMD
+versions were also close. These are inner-loop timings on one ARM64
+machine. The probe and the public operations matched NumPy on finite
+results, signed zeros, and NaN classification for the tested inputs.
+
+A separate Linux ARM64 build with `-O3 -U__ARM_NEON` exercised the
+fallbacks in the full extension while leaving compiler vectorization enabled.
+All 161 focused tests passed. Allocating float64 add, subtract, and multiply
+matched the tuned build within about 5% at 32, 4,096, and 262,144 elements.
+At 262,144 elements, reused-output add and multiply took about 148 and 144 µs
+versus 88 and 89 µs in the tuned build. Reused-output subtract stayed near
+67 µs in both. Keep the tuned add and multiply paths for output reuse.
+The portable smoke test covers arithmetic on contiguous and strided views,
+overlapping outputs, indexing, buffer export, iteration, and pickle without
+importing NumPy. FreeBSD and Raspberry Pi still need native source builds.
+
+The same portable Linux build passed the full correctness suite (11,455
+passed, 37 skipped) and won 1,909 of 1,997 NumPy comparisons, with a 1.98×
+median speedup. It won 53 of 54 trig cases and tied the other. Separate
+262,144-element arrays over bounded and wide input ranges put portable
+trig at 0.972–1.003× NumPy's time on this host. These ratios reflect the
+Linux ARM64 math libraries and need native verification on other systems.
+The five cases over twice NumPy's time were three 1,024-element `fmin` or
+`fmax` cases and two true-division cases. Prioritize portable extrema and
+division measurements over replacing the portable trig implementation.
+
+For contiguous `fmin` and `fmax`, specialize the portable tail loop by
+operation and use the original sign bits to resolve zero ties on
+IEEE binary64. Maximum ANDs the sign bits and minimum ORs them. Splitting
+the loop alone did not speed up the extension. The combination cut the
+1,024-element cases from roughly 2.0 to 0.85–0.87 µs without a separate
+NaN scan. Pre-scanning 128-element blocks for NaNs saved little on
+ordinary data and slowed NaN-containing data in an isolated probe.
+
+The full portable rerun won 1,905 of 1,997 cases at a 1.98× median.
+Only `divide`, `true_divide`, and `fmin.different` exceeded twice
+NumPy's time, at 2.10×, 2.14×, and 2.05× respectively. Larger
+32,768-element extrema still took about 2.7× NumPy's time in focused
+tests. All 11,455 correctness tests passed in both builds. A separate
+old/new portable comparison matched result bits and exception flags
+for zeros, subnormals, infinities, and quiet and signaling NaNs across
+four rounding modes and exact output aliasing.
+
+The ordinary portable division loop already generates packed hardware
+division. Benchmark the zero-divisor scan separately before changing the
+quotient loop. Four independent integer accumulators cut a GCC ARM64
+probe's 1,024-element scan from 283 to 164 ns. A bitwise check retains
+both signed-zero cases without comparing signaling NaNs as floats.
+In the extension, the four-accumulator fallback reduced portable
+1,024-element true division from 969 to 685 ns with allocation and from
+639 to 497 ns with a reused output. At 262,144 elements it reduced the
+allocating case from 218 to 143 µs. The tuned 1,024-element path remained
+near its previous timing. Keep the existing NEON screening before the
+portable tail.
+All 1,997 comparisons in the full portable rerun landed within twice
+NumPy's time. NV Array won 1,907 cases with a 2.00× median speedup. The
+1,024-element divide and true-divide rows reached 1.47× and 1.45× NumPy's
+time. Separate large-array probes still show slower allocation and
+extrema paths, so the 2× limit applies to the full benchmark fixtures.
+
+For an ARM64 build that exercises portable kernels, explicitly guard
+`arm_neon.h` and its callers on `__ARM_NEON`. Clang rejects the header
+when that macro is undefined, even on an ARM64 target. The integer
+min/max and square helpers now use their existing fallbacks in that
+configuration.
+
+Clang 18 on Linux ARM64 omits GCC's `__FLOAT_WORD_ORDER__` macro, so
+the binary64 guard routes several operations through generic fallbacks.
+Both ordinary and portable Clang builds passed 11,461 tests with this
+guard and reached median speedups of 1.90× and 1.86× against NumPy.
+A checked Clang-specific binary64 override made four extrema tests
+fail on spurious invalid flags for quiet NaNs. Mask NaNs on both sides
+before the floating compare in contiguous minimum and maximum. Select
+the original operand bits to preserve payloads and ties, and record
+signaling NaNs explicitly with left-NaN precedence. The NEON block
+screen must check both operands. This lets the checked little-endian
+AArch64 Clang override run with 11,467 tests passing both with and
+without the handwritten NEON paths.
+
+Use the same bitwise extrema helper for the contiguous tail and
+broadcast rows. GCC's original broadcast compare could raise invalid
+for a quiet right NaN. Masking both inputs in both paths keeps flags
+independent of layout.
+
+For quiet minimum and maximum, check the quiet bit of the selected result
+once. If either input is NaN, the selected result is NaN. In a Clang ARM64
+kernel probe this cut the 1,536-element loop from about 1.15 to 0.97 µs.
+Using literal unit strides alone had little effect. Clang already emitted
+a vectorized unit-stride loop from the runtime-stride version.
+
+Scalar broadcast is different: a runtime stride of zero missed Clang's
+vectorized unit-stride branch. Supplying literal zero and one strides to
+the inline loop gave the compiler an invariant scalar and consecutive
+loads. The 1,536-element kernel probe fell from 1.88 to 0.73 µs.
+In the public Clang portable calls, reusing a 512-by-3 output with a
+scalar fell from about 2.0 to 1.0 µs in either operand order. At
+32,769 elements it fell from about 40 to 20 µs.
+
+The same bit-masking approach for `fmin` would also need signed-zero tie
+handling and must check the discarded NaN for signaling. A separate Clang
+kernel probe took about 1.27 µs for 1,024 values versus 0.85 µs for the
+existing comparison loop. Both loops vectorized.
+
+An integer ordering key can select the smaller binary64 value, including
+the negative zero on a signed-zero tie. Keep the regular float handling for
+NaNs and subnormals. This still lost in a 1,024-element ARM64 `fmin` probe:
+GCC took 1.34 µs versus 0.61 µs for the existing loop, and Clang took
+2.01 µs versus 0.80 µs. Sparse special values gave similar results.
+
+Use the existing typed `where` loop on Clang Linux ARM64 when both inputs have
+the same unit stride in either direction and the condition has unit stride.
+The handwritten two-element gather took about 6 µs on the 48-by-64 int64
+reversed-row fixture. The typed loop took 1.5 µs with forward columns
+and 2.0 µs with reversed columns, and reduced reversed float64 columns
+from 6.0 to 2.4 µs. GCC performed better with the gather on these layouts.
+
+Clang on ARM64 with libstdc++ 13 did not fold the long-double logarithms
+used by `generate_canonical` to count MT19937 draws. Reproduce that
+library's two-draw double calculation and clamp at the upper endpoint
+only for this toolchain. The tested seeded streams matched bit for bit
+across four rounding modes, including interleaved integer draws.
+The 1,024-value `rand` and `uniform` calls fell from about 350 µs to
+about 6 µs in focused Clang timings.
+
+For portable signed right shift, clamp the unsigned count to 63 and XOR
+with a sign mask before and after the unsigned shift. This preserves the
+sign-filled result for negative and oversized counts and avoids an
+implementation-defined signed shift. Clang ARM64 vectorized the resulting
+loop and cut the 1,024-element probe from roughly 770 to 290 ns. GCC
+already optimized the existing loop and measured about 310 ns in either
+form. In the Clang portable extension, the 1,024-element operator fell
+from 1.15 µs to 0.41 µs, and the reused-output call from 1.62 µs to
+0.90 µs. Signed input extremes, boundary counts, strided views, and
+in-place output matched NumPy.
+
+The final Linux ARM64 builds passed 11,467 tests each, with 37 skipped.
+With handwritten NEON disabled, Clang won 1,891 of 1,997 NumPy comparisons
+at a 2.00× median speedup and GCC won 1,904 at 1.88×. The tuned builds
+won 1,978 at 2.19× on Clang and 1,990 at 2.14× on GCC. The only rows
+above twice NumPy's time were three 1,024-element `fmin` or `fmax`
+cases on portable Clang. Pin the checkout on the Python import path
+when benchmarking temporary builds from the same virtual environment,
+and verify the loaded extension before timing. FreeBSD and Raspberry Pi
+still need native validation.
+
+For repeated integer data, stable counting sort can replace the indirect
+comparison sort used by `argsort` and the indexed forms of `unique`.
+Bound the bucket table and reject wide ranges during the initial scan.
+Compute range widths with unsigned subtraction, including at both int64
+limits. Cache bucket indices and visit the logical input order when writing
+the permutation so negative strides and equal values retain their ordering.
+
+Clang's elementwise square-root builtin vectorizes without the scalar libm
+call's errno check. Screen each block by integer bits before using it so
+negative values and NaNs retain the existing libm behavior. A Linux ARM64
+probe at 3,072 ordinary values fell from 1.99 to 1.32 µs with screening.
+GCC's local no-math-errno attribute did not vectorize the corresponding
+loop on this host, and the extra scan made it slower.
+
+On ARM64 libstdc++ 13, `std::mt19937` uses a 64-bit storage type for
+32-bit state words. Instantiate the same recurrence with the library's
+MT19937 constants and exact-width storage. The isolated 1,024-value
+generator took about 2.55 instead of 2.9 µs on GCC and Clang.
+
+For mixed float64/int64 output with a repeated three-value row, dispatch
+the arithmetic or comparison once and keep the fixed-width row iteration
+inside the typed kernel. Preserve logical operand and write order so the
+same loop accepts reversed input rows and strided outputs.
+
+For the portable infinite-order vector norm, combine the existing
+magnitude guard and the min/max reduction. IEEE binary64 magnitude bits
+sort in numeric order for these values. Reduce and validate in one
+integer loop, and defer exceptional inputs to the existing fallback.
+At 512 elements the isolated maximum loop fell from about 900 to 190 ns
+on Clang and 700 to 330 ns on GCC.
+
+For float logical AND and XOR, signaling NaNs occupy one unsigned range
+between infinity and the first quiet NaN. One unsigned subtraction and
+comparison replaces the two bit tests per operand. The 1,024-element
+kernel probe saved about 12–24% on ARM64, retaining AND's left-to-right
+signaling rule.
+
+Masking the shift count before the integer left shift also vectorized,
+but took roughly 197 ns versus 177 ns for the existing Clang loop.
+Inspect the built extension as well: Cython's two signed comparisons
+generated vector narrow/widen operations in the actual left-shift kernel.
+An unsigned count comparison handles negatives and counts of 64 or more
+in one check and exposes the simpler loop. The 1,024-element public
+operator fell from 675 to 299 ns on common Clang. Counts from int64
+minimum through int64 maximum matched NumPy on contiguous, reversed,
+and strided inputs, including in-place output. OR-reducing square-root
+block bits instead of testing each lane saved only about 7% on a narrow
+positive input range and can classify ordinary values as exceptional.
+
+For a Boolean concatenation block, load the array offset before the
+byte-normalization loop. A `char *` store can alias the array metadata,
+so loading the offset in that loop can stop the compiler from vectorizing.
+With local pointers the 1,536-byte ARM64 probe went from 0.56–0.72 µs
+to 0.02–0.04 µs for forward and reversed reads on both compilers.
+
+An unsigned ordering key worked for Clang's scalar-result NaN-ignoring
+reduction, where one result can be converted back after the scan. Assign
+quiet NaNs the reduction identity, restore the first zero's sign on a
+zero result, and keep the existing float fallback for subnormals and
+signaling NaNs. At 1,024 values the Clang ARM64 probe fell from 2.81
+to 0.65 µs. The same rewrite slowed GCC from 0.58 to 1.20 µs.
+
+Focused Clang common-path calls at 1,024 values measured roughly 0.8 µs
+for `nanmin` and `nanmax` after the change. Result bits, warnings, and
+exception flags matched the prior build across four rounding modes,
+including signed zeros, infinities, quiet/signaling NaNs, and subnormals.
+
+The next full common-path pass met 1,850 of 1,997 targets with Clang
+and 1,847 with GCC, up from 1,794 and 1,787. Median speedups over
+NumPy were 2.08× and 2.05×. The Clang 512-element `unique(return_index=True)`
+row went from 17.43 to 4.09 µs, and the reversed mixed broadcast division
+row from 4.10 to 1.20 µs. The two new compiler-vectorized square-root
+layouts improved on Clang, with the contiguous case at 1.38 µs, and
+GCC retained its prior square-root kernel.
+
+The corresponding tuned runs met 1,955 targets on Clang and 1,979 on
+GCC, with median speedups of 2.18× and 2.17×. All four builds passed
+11,483 tests with 37 skipped. The seeded random streams matched the
+prior builds across four rounding modes and the tested int64 ranges.
+
+Run `python -m benchmarks.full_benchmark --common` on Linux ARM64 to
+build the common kernels in a temporary checkout and run the complete
+benchmark. It writes `benchmarks/COMMMON_FULL_BENCHMARK_<arch>_<platform>.md`.
+
 ## Windows ARM64 reduction follow-up
 
 MSVC ARM64 builds leave the existing NEON extrema reducers disabled because

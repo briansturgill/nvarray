@@ -64,16 +64,17 @@ cdef nvarray _concatenate_2d(object values, tuple shape, int kind, Py_ssize_t ax
             chunk = item._dims[0] * item._dims[1]
             if chunk:
                 if kind == BOOL:
+                    source_row = source + item._offset
+                    target_row = target + offset * columns
                     i = nvarray_normalize_bool_neon(
-                        <unsigned char *>source + item._offset,
-                        <unsigned char *>target + offset * columns,
+                        <unsigned char *>source_row, <unsigned char *>target_row,
                         chunk, 1 if contiguous else -1)
                     if contiguous:
                         for i in range(i, chunk):
-                            target[offset * columns + i] = source[item._offset + i] != 0
+                            target_row[i] = source_row[i] != 0
                     else:
                         for i in range(i, chunk):
-                            target[offset * columns + i] = source[item._offset - i] != 0
+                            target_row[i] = source_row[-i] != 0
                 else:
                     _copy_strided_bytes(source + item._offset * width,
                                         target + offset * columns * width,

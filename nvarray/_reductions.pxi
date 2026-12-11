@@ -1259,6 +1259,7 @@ cdef object _nan_extreme(object value, object axis, bint keepdims, bint find_max
     cdef double best
     cdef double *source
     cdef bint found = False
+    cdef int status
     cdef object missing, result
     if a._storage.kind != FLOAT:
         return _reduce(a, axis, keepdims, 2 if find_max else 1)
@@ -1267,13 +1268,17 @@ cdef object _nan_extreme(object value, object axis, bint keepdims, bint find_max
         if length == 0:
             return _reduce(a, axis, keepdims, 2 if find_max else 1)
         source = <double *>a._storage.data + a._offset
-        best = 0
-        for i in range(length):
-            x = source[i]
-            if not c_isnan(x):
-                if not found or (x > best if find_max else x < best):
-                    best = x
-                    found = True
+        status = nvarray_nan_extreme_contiguous(source, length, find_max, &best)
+        if status == 1:
+            return best
+        if status < 0:
+            best = 0
+            for i in range(length):
+                x = source[i]
+                if not c_isnan(x):
+                    if not found or (x > best if find_max else x < best):
+                        best = x
+                        found = True
         if not found:
             warnings.warn("All-NaN slice encountered", RuntimeWarning, stacklevel=2)
             return float("nan")
