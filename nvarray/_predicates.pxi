@@ -289,30 +289,6 @@ def fabs(value, out=None, *, casting="same_kind"):
     return result
 
 
-def conjugate(value, out=None, *, casting="same_kind"):
-    """Return the conjugate of supported real values.
-
-    `out` reuses a writable destination. `casting` controls result-to-output
-    conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-    Outputs may expand the broadcast shape.
-    """
-    if casting != "same_kind":
-        _check_input_casting(casting, value, _ARG_MISSING, floating=False)
-
-    if casting != "same_kind":
-        _validate_casting(casting)
-    if out is not None:
-        direct_output = _direct_real_output(value, out, 2)
-        if direct_output is not None:
-            return direct_output
-        return _store_result(conjugate(value), out, casting)
-
-    cdef nvarray a = _as_array(value)
-    if _is_scalar_input(value):
-        return a._get(a._offset)
-    return a.copy()
-
-
 def array_equal(left, right, equal_nan=False):
     """Test whether shapes and all elements match.
 

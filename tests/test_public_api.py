@@ -75,8 +75,8 @@ def test_random_randint_bounds_and_dtypes():
         nv.random.randint(0, 3, dtype=float)
 
 
-@pytest.mark.parametrize("name", ["ones_like", "full_like", "ascontiguousarray", "conjugate",
-                                  "real", "imag", "rint", "around", "deg2rad", "rad2deg"])
+@pytest.mark.parametrize("name", ["ones_like", "full_like", "ascontiguousarray",
+                                  "rint", "around", "deg2rad", "rad2deg"])
 @pytest.mark.parametrize("dtype", [float, int, bool])
 @pytest.mark.parametrize("empty", [False, True])
 def test_conversion_and_unary_public_calls(name, dtype, empty):
@@ -172,10 +172,16 @@ def test_metadata_and_type_helpers():
     assert nv.result_type(nv.array([True]), nv.array([2])) is int
     assert nv.result_type(nv.array([2]), nv.array([2.0])) is float
     assert nv.broadcast_shapes((2, 1, 3), (4, 3)) == (2, 4, 3)
-    assert not nv.iscomplexobj(nv.array([1.0]))
-    np.testing.assert_array_equal(nv.iscomplex([1.0, 2.0]), [False, False])
     with pytest.raises(ValueError):
         nv.broadcast_shapes((2,), (3,))
+
+
+def test_complex_helpers_are_not_exported():
+    for namespace in (nv, nv.arithmetic, nv.logic):
+        for name in ("real", "imag", "conjugate", "iscomplex", "iscomplexobj"):
+            assert not hasattr(namespace, name)
+    with pytest.raises(TypeError):
+        nv.array([1 + 2j])
 
 
 def test_diff_and_interp_arguments():
@@ -370,7 +376,7 @@ def test_variance_ddof_arguments(name, ddof, axis):
 
 
 @pytest.mark.parametrize("name", [
-    "abs", "negative", "positive", "square", "fabs", "conjugate", "real", "imag",
+    "abs", "negative", "positive", "square", "fabs",
     "log", "log10", "log2", "log1p", "exp", "expm1", "sin", "cos", "tan",
     "arcsin", "arccos", "arcsinh", "arctan", "sinh", "sqrt", "floor", "ceil",
     "trunc", "rint", "round", "sign", "radians", "degrees",

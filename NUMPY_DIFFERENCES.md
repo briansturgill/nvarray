@@ -10,8 +10,9 @@
 
 ## Data types and compatibility
 
-- The supported data types are `bool`, `int64`, and `float64`. This excludes
-  structured dtypes used by upstream STL code and `float32` mesh output.
+- The supported data types are `bool`, `int64`, and `float64`. Complex numbers,
+  structured dtypes used by upstream STL code, and `float32` mesh output are
+  unsupported.
 - nvarray implements part of the Python Array API standard. NumPy dtype objects,
   NumPy ufunc dispatch, and a NumPy-free port of SciPy are outside its scope.
 - The complete original SDF program has yet to be validated with nvarray as a
