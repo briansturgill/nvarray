@@ -1,4 +1,39 @@
+cdef extern from *:
+    """
+    #include <cstdlib>
+    #include <cstring>
+
+    // Keep at most one allocation per thread, after all views are gone.
+    struct nvarray_buffer_spare {
+        void *data = nullptr;
+        size_t bytes = 0;
+        ~nvarray_buffer_spare() { std::free(data); }
+    };
+    static thread_local nvarray_buffer_spare nvarray_spare_buffer;
+
+    static void *nvarray_acquire_buffer(size_t bytes, int zero_fill) {
+        auto &spare = nvarray_spare_buffer;
+        if (spare.data == nullptr || spare.bytes != bytes)
+            return zero_fill ? std::calloc(1, bytes) : std::malloc(bytes);
+        void *data = spare.data;
+        spare.data = nullptr;
+        if (zero_fill) std::memset(data, 0, bytes);
+        return data;
+    }
+
+    static void nvarray_release_buffer(void *data, size_t bytes) {
+        auto &spare = nvarray_spare_buffer;
+        if (spare.data != nullptr) std::free(spare.data);
+        spare.data = data;
+        spare.bytes = bytes;
+    }
+    """
+    void *nvarray_acquire_buffer(size_t bytes, bint zero_fill) noexcept
+    void nvarray_release_buffer(void *data, size_t bytes) noexcept
+
+
 @cython.freelist(8)
+@cython.final
 cdef class _Storage:
     cdef void *data
     cdef Py_ssize_t length
@@ -6,11 +41,9 @@ cdef class _Storage:
     cdef _StorageMemory memory
     cdef bint has_buffer
     cdef bint readonly
+    cdef size_t reusable_bytes
 
-    def __cinit__(self):
-        self.data = NULL
-
-    cdef void allocate(self, Py_ssize_t length, int kind, bint zero_fill=True) except *:
+    cdef inline void allocate(self, Py_ssize_t length, int kind, bint zero_fill=True) except *:
         cdef Py_ssize_t width = _itemsize(kind)
         cdef Py_ssize_t count = length if length else 1
         if length > PY_SSIZE_T_MAX // width:
@@ -24,6 +57,9 @@ cdef class _Storage:
                 self.data = <void *>&self.memory.bytes[0]
             if zero_fill:
                 memset(self.data, 0, count * width)
+        elif 64 <= count * width <= 16384:
+            self.reusable_bytes = count * width
+            self.data = nvarray_acquire_buffer(self.reusable_bytes, zero_fill)
         elif zero_fill:
             self.data = calloc(count, width)
         else:
@@ -37,7 +73,10 @@ cdef class _Storage:
         if self.has_buffer:
             PyBuffer_Release(&self.memory.buffer)
         elif self.data != NULL and self.data != <void *>&self.memory:
-            free(self.data)
+            if self.reusable_bytes:
+                nvarray_release_buffer(self.data, self.reusable_bytes)
+            else:
+                free(self.data)
 
 
 @cython.freelist(8)
@@ -1497,19 +1536,31 @@ cdef class _ReverseSequence:
         return self.source[index]
 
 
-cdef nvarray _new_array(tuple shape, int dtype, bint zero_fill=True):
+cdef inline nvarray _new_vector(tuple shape, Py_ssize_t length, int dtype, bint zero_fill):
     cdef nvarray result = nvarray.__new__(nvarray)
+    result._shape = shape
+    result._strides = (1,)
+    result._ndim = 1
+    result._dims[0] = length
+    result._steps[0] = 1
+    result._storage = _Storage.__new__(_Storage)
+    result._storage.allocate(length, dtype, zero_fill)
+    return result
+
+
+cdef nvarray _new_array(tuple shape, int dtype, bint zero_fill=True):
+    cdef nvarray result
     cdef Py_ssize_t length
     if not shape:
         raise ValueError("arrays must have one to four dimensions")
-    result._shape = shape
     if len(shape) == 1:
-        result._strides = (1,)
-        result._ndim = 1
-        result._dims[0] = shape[0]
-        result._steps[0] = 1
-        length = result._dims[0] if result._dims[0] >= 0 else _shape_size(shape)
-    elif len(shape) == 2:
+        length = shape[0]
+        if length < 0:
+            length = _shape_size(shape)
+        return _new_vector(shape, length, dtype, zero_fill)
+    result = nvarray.__new__(nvarray)
+    result._shape = shape
+    if len(shape) == 2:
         result._ndim = 2
         result._dims[0] = shape[0]
         result._dims[1] = shape[1]
@@ -1581,7 +1632,7 @@ cdef nvarray _new_array(tuple shape, int dtype, bint zero_fill=True):
         result._set_layout()
         length = _shape_size(shape)
     result._offset = 0
-    result._storage = _Storage()
+    result._storage = _Storage.__new__(_Storage)
     result._storage.allocate(length, dtype, zero_fill)
     return result
 

@@ -34,7 +34,12 @@ cdef extern from *:
     """
     #include <random>
     #include <cstdint>
-    #if defined(_MSC_VER) && defined(_M_ARM64)
+    #if defined(_MSC_VER) && defined(_M_ARM64) && !defined(NVARRAY_COMMON_KERNELS)
+    #define NVARRAY_MSVC_ARM64 1
+    #else
+    #define NVARRAY_MSVC_ARM64 0
+    #endif
+    #if NVARRAY_MSVC_ARM64
     #include <arm_neon.h>
 
     // MT19937 with a whole-block refill. Distributions still use the STL.
@@ -183,7 +188,7 @@ cdef extern from *:
 
     static void nvarray_random_real(nvarray_random_engine& engine, double *out,
                                     Py_ssize_t count, double low, double high) {
-    #if defined(_MSC_VER) && defined(_M_ARM64) && _MSVC_STL_UPDATE == 202604L
+    #if NVARRAY_MSVC_ARM64 && _MSVC_STL_UPDATE == 202604L
         if (count >= 32) {
             engine.fill_unit(out, count);
             if (low != 0.0 || std::signbit(low) || high != 1.0) {
@@ -219,7 +224,7 @@ cdef extern from *:
     }
     static void nvarray_random_int(nvarray_random_engine& engine, int64_t *out,
                                    Py_ssize_t count, int64_t low, int64_t high) {
-    #if defined(_MSC_VER) && defined(_M_ARM64) && _MSVC_STL_UPDATE == 202604L
+    #if NVARRAY_MSVC_ARM64 && _MSVC_STL_UPDATE == 202604L
         const uint64_t width = static_cast<uint64_t>(high) - static_cast<uint64_t>(low) + 1;
         if (count >= 32 && width && width <= UINT32_MAX) {
             engine.fill_bounded(out, count, low, static_cast<uint32_t>(width));
@@ -231,7 +236,7 @@ cdef extern from *:
     }
     static void nvarray_random_bool(nvarray_random_engine& engine, unsigned char *out,
                                     Py_ssize_t count, int64_t low, int64_t high) {
-    #if defined(_MSC_VER) && defined(_M_ARM64) && _MSVC_STL_UPDATE == 202604L
+    #if NVARRAY_MSVC_ARM64 && _MSVC_STL_UPDATE == 202604L
         if (count >= 32) {
             engine.fill_bounded(out, count, low, static_cast<uint32_t>(high - low + 1));
             return;
@@ -576,11 +581,6 @@ cdef extern from *:
     #define NVARRAY_MSVC_X64 1
     #else
     #define NVARRAY_MSVC_X64 0
-    #endif
-    #if defined(_MSC_VER) && defined(_M_ARM64)
-    #define NVARRAY_MSVC_ARM64 1
-    #else
-    #define NVARRAY_MSVC_ARM64 0
     #endif
     #define NVARRAY_MSVC_SCALAR_LIBM (NVARRAY_MSVC_X64 || NVARRAY_MSVC_ARM64)
     #if (defined(_M_X64) || defined(__x86_64__)) && NVARRAY_IEEE_BINARY64
@@ -2803,6 +2803,39 @@ cdef extern from *:
     }
     #endif
 
+    static bool nvarray_extreme_has_special(const double *source, Py_ssize_t size) {
+        constexpr uint64_t normal = UINT64_C(0x0010000000000000);
+        constexpr uint64_t infinity = UINT64_C(0x7ff0000000000000);
+        unsigned special = 0;
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            uint64_t bits;
+            memcpy(&bits, source + i, sizeof(bits));
+            const uint64_t magnitude = bits & UINT64_C(0x7fffffffffffffff);
+            // Unsigned wrap includes subnormals below the normal range. Zeros are safe.
+            special |= (magnitude - normal > infinity - normal) & (magnitude != 0);
+        }
+        return special != 0;
+    }
+
+    template <bool Minimum>
+    static int nvarray_axis0_extreme_common(const double *source, double *target,
+                                            Py_ssize_t rows, Py_ssize_t columns,
+                                            Py_ssize_t row_step, Py_ssize_t column_step) {
+        if (column_step == -1) source -= columns - 1;
+        if (nvarray_extreme_has_special(source, columns)) return 2;
+        memcpy(target, source, columns * sizeof(double));
+        for (Py_ssize_t row = 1; row < rows; ++row) {
+            const double *p = source + row * row_step;
+            if (nvarray_extreme_has_special(p, columns)) return 2;
+            for (Py_ssize_t i = 0; i < columns; ++i) {
+                const double value = p[i];
+                if (Minimum ? value < target[i] : value > target[i]) target[i] = value;
+            }
+        }
+        if (column_step == -1) std::reverse(target, target + columns);
+        return 1;
+    }
+
     static int nvarray_axis0_extreme(const double *source, double *target,
                                      Py_ssize_t rows, Py_ssize_t columns,
                                      Py_ssize_t row_step, Py_ssize_t column_step, int op) {
@@ -2838,7 +2871,9 @@ cdef extern from *:
         }
         return (vgetq_lane_u64(nan, 0) | vgetq_lane_u64(nan, 1)) ? 2 : 1;
     #else
-        return 0;
+        return op == 1
+            ? nvarray_axis0_extreme_common<true>(source, target, rows, columns, row_step, column_step)
+            : nvarray_axis0_extreme_common<false>(source, target, rows, columns, row_step, column_step);
     #endif
     }
 
@@ -3679,22 +3714,28 @@ cdef extern from *:
                                               int64_t *out, int64_t *remainder_out,
                                               Py_ssize_t rows, Py_ssize_t columns,
                                               Py_ssize_t row_step, Py_ssize_t col_step) noexcept {
-    #if NVARRAY_MSVC_ARM64
         if (numerator == INT64_MIN || (col_step != 1 && col_step != -1)) return false;
-        const int64x2_t eight = vdupq_n_s64(8);
-        const uint64x2_t span = vdupq_n_u64(16);
         for (Py_ssize_t row = 0; row < rows; ++row) {
             const int64_t *source = divisors + row * row_step;
             const int64_t *begin = col_step == 1 ? source : source - (columns - 1);
-            uint64x2_t invalid = vdupq_n_u64(0);
             Py_ssize_t i = 0;
+    #if (defined(__aarch64__) && defined(__ARM_NEON)) || NVARRAY_MSVC_ARM64
+            const int64x2_t eight = vdupq_n_s64(8);
+            uint64x2_t outside = vdupq_n_u64(0);
             for (; i <= columns - 2; i += 2) {
                 const int64x2_t d = vld1q_s64(begin + i);
                 const uint64x2_t biased = vreinterpretq_u64_s64(vaddq_s64(d, eight));
-                invalid = vorrq_u64(invalid, vorrq_u64(vceqzq_s64(d), vcgtq_u64(biased, span)));
+                outside = vorrq_u64(outside, vorrq_u64(vceqzq_s64(d),
+                                                     vcgtq_u64(biased, vdupq_n_u64(16))));
             }
-            if (vgetq_lane_u64(invalid, 0) | vgetq_lane_u64(invalid, 1)) return false;
-            if (i < columns && (begin[i] < -8 || begin[i] > 8 || begin[i] == 0)) return false;
+            if (vgetq_lane_u64(outside, 0) | vgetq_lane_u64(outside, 1)) return false;
+    #endif
+            unsigned invalid = 0;
+            for (; i < columns; ++i) {
+                const uint64_t d = static_cast<uint64_t>(begin[i]);
+                invalid |= (d == 0) | (d + 8 > 16);
+            }
+            if (invalid) return false;
         }
         int64_t quotients[32] = {};
         int64_t remainders[32] = {};
@@ -3721,20 +3762,15 @@ cdef extern from *:
             }
         }
         return true;
-    #else
-        return false;
-    #endif
     }
 
     static Py_ssize_t nvarray_small_integer_power(const int64_t *base, const int64_t *exponent,
                                                    int64_t *out, Py_ssize_t size) {
         Py_ssize_t i = 0;
-    #if NVARRAY_MSVC_ARM64
         for (; i <= size - 4; i += 4) {
-            const uint64x2_t bits = vreinterpretq_u64_s64(
-                vorrq_s64(vld1q_s64(exponent + i), vld1q_s64(exponent + i + 2)));
-            const uint64x2_t high = vshrq_n_u64(bits, 2);
-            if (vgetq_lane_u64(high, 0) | vgetq_lane_u64(high, 1)) break;
+            const uint64_t bits = static_cast<uint64_t>(exponent[i] | exponent[i + 1] |
+                                                         exponent[i + 2] | exponent[i + 3]);
+            if (bits > 3) break;
             for (int j = 0; j < 4; ++j) {
                 const uint64_t x = static_cast<uint64_t>(base[i + j]);
                 const int64_t y = exponent[i + j];
@@ -3743,7 +3779,6 @@ cdef extern from *:
                 out[i + j] = static_cast<int64_t>(first * second);
             }
         }
-    #endif
         return i;
     }
 
@@ -5386,6 +5421,7 @@ cdef extern from *:
                         Py_ssize_t size, double *out) noexcept
     int nvarray_extreme_neon(const double *source, Py_ssize_t size,
                             int op, double *result) noexcept
+    bint nvarray_extreme_has_special(const double *source, Py_ssize_t size) noexcept
     int nvarray_axis0_extreme(const double *source, double *target,
                               Py_ssize_t rows, Py_ssize_t columns,
                               Py_ssize_t row_step, Py_ssize_t column_step, int op) noexcept
@@ -5617,22 +5653,24 @@ cdef void _copy_strided_bytes(char *source, char *target, Py_ssize_t size,
 
 
 cdef tuple _shape_tuple(object dimensions):
-    cdef list shape = []
+    cdef list shape
+    cdef tuple native
     cdef object value
-    cdef Py_ssize_t dim
-    cdef bint native_tuple = type(dimensions) is tuple
-    if native_tuple:
-        for value in dimensions:
+    cdef Py_ssize_t dim, axis
+    if type(dimensions) is tuple:
+        native = <tuple>dimensions
+        for axis in range(len(native)):
+            value = native[axis]
             if type(value) is not int:
-                native_tuple = False
                 break
             dim = value
             if dim < 0:
                 raise ValueError("negative dimensions are not allowed")
-        if native_tuple:
-            if len(dimensions) > 4 or not dimensions:
+        else:
+            if len(native) > 4 or not native:
                 raise ValueError("arrays must have one to four dimensions")
-            return dimensions
+            return native
+    shape = []
     for value in dimensions:
         dim = operator.index(value)
         if dim < 0:

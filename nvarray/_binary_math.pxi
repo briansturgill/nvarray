@@ -2931,6 +2931,16 @@ def clip(value, minimum_value=_ARG_MISSING, maximum_value=_ARG_MISSING, out=None
             # A NaN-free scan permits a clean vectorizable clip loop.
             bits = 0
             inner = nvarray_contains_nan_neon(source, size)
+            if (inner == 0 and size >= 16 and low != 0.0 and high != 0.0
+                    and not nvarray_extreme_has_special(&low, 1)
+                    and not nvarray_extreme_has_special(&high, 1)
+                    and not nvarray_extreme_has_special(source, size)):
+                # With nonzero bounds, equal values need no signed-zero tie handling.
+                for i in range(size):
+                    y = source[i]
+                    y = low if y < low else y
+                    target[i] = high if y > high else y
+                return _scalar_result(result, scalar_output)
             if inner >= 0:
                 for i in range(inner, size):
                     memcpy(&low_bits, source + i, sizeof(low_bits))

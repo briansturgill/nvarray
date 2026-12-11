@@ -8,6 +8,27 @@ import pytest
 import nvarray as nv
 
 
+def test_zero_buffer_reuse_clears_values_and_keeps_live_views():
+    source = nv.zeros(1024)
+    source[:] = 17
+    view = source[1:]
+    exported = memoryview(view)
+    del source, view
+
+    fresh = nv.zeros(1024)
+    assert exported[0] == 17
+    assert not nv.any(fresh)
+    del fresh
+
+    uninitialized = nv.empty(1024)
+    uninitialized[:] = 23
+    del uninitialized
+
+    reused = nv.zeros(1024)
+    assert not nv.any(reused)
+    assert exported[-1] == 17
+
+
 def test_isfinite_normal_prefix_and_exceptional_tail():
     data = np.linspace(0.2, 0.8, 83)
     data.view(np.uint64)[64:70] = [
@@ -160,12 +181,17 @@ def test_contiguous_row_reduction_overlapping_output(name):
 @pytest.mark.parametrize('name', ['amin', 'amax'])
 @pytest.mark.parametrize('axis', [0, 1])
 @pytest.mark.parametrize('reverse', [False, True])
-def test_matrix_extrema_preserve_zero_ties_and_nan_payloads(name, axis, reverse):
+@pytest.mark.parametrize('special', ['zeros', 'nan', 'subnormal'])
+def test_matrix_extrema_preserve_zero_ties_and_nan_payloads(name, axis, reverse, special):
     bits = np.zeros((11, 9), dtype=np.uint64)
     reduced = bits if axis == 1 else bits.T
     reduced[0, 0] = 0x8000000000000000
-    reduced[1, 1] = 0x7ff8000000000011
-    reduced[1, -2] = 0x7ff8000000000022
+    if special == 'nan':
+        reduced[1, 1] = 0x7ff8000000000011
+        reduced[1, -2] = 0x7ff8000000000022
+    elif special == 'subnormal':
+        reduced[1, 1] = 0x8000000000000001
+        reduced[1, -2] = 1
     values = bits.view(np.float64)
     array = nv.array(values)
     reference = nv.array(np.repeat(np.repeat(values, 2, axis=0), 2, axis=1))[::2, ::2]
@@ -173,6 +199,14 @@ def test_matrix_extrema_preserve_zero_ties_and_nan_payloads(name, axis, reverse)
         array, reference = array[::-1, ::-1], reference[::-1, ::-1]
     operation = getattr(nv, name)
     assert operation(array, axis=axis).tobytes() == operation(reference, axis=axis).tobytes()
+
+
+@pytest.mark.parametrize('bounds', [(-1., 2.), (2., -1.)])
+def test_clip_contiguous_with_nonzero_bounds(bounds):
+    values = np.resize(np.array([-np.inf, -1., -0., 0., 2., np.inf]), 65)
+    source = nv.asarray(values)
+    strided = nv.asarray(np.repeat(values, 2))[::2]
+    assert nv.clip(source, *bounds).tobytes() == nv.clip(strided, *bounds).tobytes()
 
 
 def test_batched_float_trace_with_offset_and_overlapping_outputs():

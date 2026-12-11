@@ -162,9 +162,22 @@ cdef double _float_extreme_accumulate(double result, double *data, Py_ssize_t n,
 cdef double _small_float_extreme(double *data, Py_ssize_t n, Py_ssize_t step,
                                   int op) noexcept:
     cdef double result
-    if (n >= 8 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
-            and nvarray_strided_float_extreme(data, n, step, op, &result) == 1):
-        return result
+    cdef double *start
+    cdef Py_ssize_t i
+    cdef int status
+    if n >= 8 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
+        status = nvarray_strided_float_extreme(data, n, step, op, &result)
+        if status == 1:
+            return result
+        if status == 0 and (step == 1 or step == -1):
+            start = data if step == 1 else data - (n - 1)
+            if not nvarray_extreme_has_special(start, n):
+                result = _contiguous_extreme(start, n, op)
+                if step == -1 and result == 0:
+                    for i in range(n):
+                        if data[-i] == 0:
+                            return data[-i]
+                return result
     if n == 1:
         return data[0]
     return _float_extreme_accumulate(data[0], data + step, n - 1, step, op)
