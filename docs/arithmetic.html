@@ -179,15 +179,6 @@ Supplying both spellings for a bound raises TypeError. None omits a bound.</p>
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
 Outputs may expand the broadcast shape.</p></div>
 </dd>
-<dt id="nvarray.arithmetic.conjugate"><code class="name flex">
-<span>def <span class="ident">conjugate</span></span>(<span>value, out=None, *, casting='same_kind')</span>
-</code></dt>
-<dd>
-<div class="desc"><p>Return the conjugate of supported real values.</p>
-<p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
-conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
-</dd>
 <dt id="nvarray.arithmetic.copysign"><code class="name flex">
 <span>def <span class="ident">copysign</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
@@ -336,13 +327,6 @@ Outputs may expand the broadcast shape.</p></div>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
 Outputs may expand the broadcast shape.</p></div>
-</dd>
-<dt id="nvarray.arithmetic.imag"><code class="name flex">
-<span>def <span class="ident">imag</span></span>(<span>value)</span>
-</code></dt>
-<dd>
-<div class="desc"><p>Return the imaginary part of the input.</p>
-<p>Return zeros for real inputs; complex inputs are not supported.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.interp"><code class="name flex">
 <span>def <span class="ident">interp</span></span>(<span>x, xp, fp, left=None, right=None, period=None)</span>
@@ -493,13 +477,6 @@ Outputs may expand the broadcast shape.</p></div>
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
 Outputs may expand the broadcast shape.</p></div>
 </dd>
-<dt id="nvarray.arithmetic.real"><code class="name flex">
-<span>def <span class="ident">real</span></span>(<span>value)</span>
-</code></dt>
-<dd>
-<div class="desc"><p>Return the real part of the input.</p>
-<p>Return the real input; complex inputs are not supported.</p></div>
-</dd>
 <dt id="nvarray.arithmetic.remainder"><code class="name flex">
 <span>def <span class="ident">remainder</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
@@ -645,7 +622,6 @@ Outputs may expand the broadcast shape.</p></div>
 <li><code><a title="nvarray.arithmetic.around" href="#nvarray.arithmetic.around">around</a></code></li>
 <li><code><a title="nvarray.arithmetic.ceil" href="#nvarray.arithmetic.ceil">ceil</a></code></li>
 <li><code><a title="nvarray.arithmetic.clip" href="#nvarray.arithmetic.clip">clip</a></code></li>
-<li><code><a title="nvarray.arithmetic.conjugate" href="#nvarray.arithmetic.conjugate">conjugate</a></code></li>
 <li><code><a title="nvarray.arithmetic.copysign" href="#nvarray.arithmetic.copysign">copysign</a></code></li>
 <li><code><a title="nvarray.arithmetic.cos" href="#nvarray.arithmetic.cos">cos</a></code></li>
 <li><code><a title="nvarray.arithmetic.deg2rad" href="#nvarray.arithmetic.deg2rad">deg2rad</a></code></li>
@@ -661,7 +637,6 @@ Outputs may expand the broadcast shape.</p></div>
 <li><code><a title="nvarray.arithmetic.fmax" href="#nvarray.arithmetic.fmax">fmax</a></code></li>
 <li><code><a title="nvarray.arithmetic.fmin" href="#nvarray.arithmetic.fmin">fmin</a></code></li>
 <li><code><a title="nvarray.arithmetic.hypot" href="#nvarray.arithmetic.hypot">hypot</a></code></li>
-<li><code><a title="nvarray.arithmetic.imag" href="#nvarray.arithmetic.imag">imag</a></code></li>
 <li><code><a title="nvarray.arithmetic.interp" href="#nvarray.arithmetic.interp">interp</a></code></li>
 <li><code><a title="nvarray.arithmetic.log" href="#nvarray.arithmetic.log">log</a></code></li>
 <li><code><a title="nvarray.arithmetic.log10" href="#nvarray.arithmetic.log10">log10</a></code></li>
@@ -677,7 +652,6 @@ Outputs may expand the broadcast shape.</p></div>
 <li><code><a title="nvarray.arithmetic.power" href="#nvarray.arithmetic.power">power</a></code></li>
 <li><code><a title="nvarray.arithmetic.rad2deg" href="#nvarray.arithmetic.rad2deg">rad2deg</a></code></li>
 <li><code><a title="nvarray.arithmetic.radians" href="#nvarray.arithmetic.radians">radians</a></code></li>
-<li><code><a title="nvarray.arithmetic.real" href="#nvarray.arithmetic.real">real</a></code></li>
 <li><code><a title="nvarray.arithmetic.remainder" href="#nvarray.arithmetic.remainder">remainder</a></code></li>
 <li><code><a title="nvarray.arithmetic.rint" href="#nvarray.arithmetic.rint">rint</a></code></li>
 <li><code><a title="nvarray.arithmetic.round" href="#nvarray.arithmetic.round">round</a></code></li>

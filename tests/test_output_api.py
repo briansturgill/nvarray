@@ -10,7 +10,7 @@ UNARY = (
     'log', 'log10', 'log2', 'log1p', 'exp', 'expm1', 'arcsin', 'arcsinh',
     'arctan', 'sinh', 'trunc', 'floor', 'ceil', 'radians', 'degrees', 'rint',
     'sign', 'isnan', 'isinf', 'isfinite', 'signbit', 'square', 'fabs',
-    'conjugate', 'logical_not',
+    'logical_not',
 )
 BINARY = (
     'add', 'subtract', 'multiply', 'divide', 'floor_divide', 'remainder',
