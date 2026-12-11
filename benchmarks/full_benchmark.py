@@ -1,13 +1,16 @@
 """Run the full comparison and write the chart to the benchmarks directory."""
 
+import argparse
 import json
 import math
 import os
 import platform
+import shutil
 import statistics
 import struct
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import timeit
 from collections import defaultdict
@@ -23,12 +26,10 @@ if __name__ == "__main__" and not __package__:
 
 import numpy as np
 
-import nvarray as qa
 
-
-REPORT = BENCHMARK_DIR / (
-    f"CURRENT_BENCHMARK_{platform.machine().lower()}_{platform.system().lower()}.md"
-)
+REPORT_SUFFIX = f"{platform.machine().lower()}_{platform.system().lower()}.md"
+REPORT = BENCHMARK_DIR / f"CURRENT_BENCHMARK_{REPORT_SUFFIX}"
+COMMON_REPORT = BENCHMARK_DIR / f"COMMMON_FULL_BENCHMARK_{REPORT_SUFFIX}"
 OPTION_CASES = (
     "sin_out", "sqrt_out",
     *(f"{name}_{form}_{option}" for name in ("sum", "mean")
@@ -244,7 +245,9 @@ def _layout_benchmark_key(fullname, params):
     return name, inputs, "layout"
 
 
-def chart(data):
+def chart(data, *, common=False):
+    import nvarray as qa
+
     groups = defaultdict(dict)
     for benchmark in data["benchmarks"]:
         params = benchmark["params"]
@@ -392,8 +395,9 @@ def chart(data):
         raise ValueError("No NumPy comparisons were produced")
     q_faster_numpy = sum(row[0] is not None and row[0] < 1 for row in rows)
     numpy_count = len(speeds)
+    title = "common-path full benchmark" if common else "full benchmark"
     lines = [
-        f"# nvarray full benchmark ({platform.machine().lower()}, {platform.system().lower()})",
+        f"# nvarray {title} ({platform.machine().lower()}, {platform.system().lower()})",
         "",
         f'**{datetime.now().astimezone():%Y-%m-%d %H:%M %Z}** · '
         f'**{len(data["benchmarks"])} benchmark measurements** · **{numpy_count} NumPy comparisons**',
@@ -402,6 +406,8 @@ def chart(data):
         f"Median nvarray vs NumPy: **{relative_time(1 / statistics.median(speeds))}** · "
         f"Average nvarray vs NumPy: **{relative_time(1 / statistics.fmean(speeds))}**",
         "",
+        *(["This build disables handwritten ARM NEON kernels and leaves compiler auto-vectorization enabled.",
+           ""] if common else []),
         "Times are medians in nanoseconds. The comparison reports how many times faster or slower nvarray is than NumPy.",
         "Summary statistics use NumPy time divided by nvarray time for each comparable row; average is the arithmetic mean.",
         "Rows are sorted slowest nvarray-to-NumPy ratio first. Rows without a NumPy comparison appear last.",
@@ -410,7 +416,6 @@ def chart(data):
         "| Operation | Inputs | NumPy (ns) | nvarray (ns) | nvarray vs NumPy |",
         "|:---|:---|---:|---:|:---|",
     ]
-
     def time(value):
         return "—" if value is None else f"{value:,.1f}"
 
@@ -512,6 +517,8 @@ def _np_coplanar(points):
 
 
 def _supplemental_case(name, size, module):
+    import nvarray as qa
+
     if name == "coplanar":
         points = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]
         points += [(float(i), float(i % 11), 0.0) for i in range(1 if size == 3 else size - 3)]
@@ -674,6 +681,8 @@ def _supplemental_case(name, size, module):
 
 def benchmark_supplemental():
     """Time the supplemental NumPy and nvarray cases."""
+    import nvarray as qa
+
     results = []
     for name in SUPPLEMENTAL_CASES:
         for size in ((3,) if name == "random.seed" else (3, 1024)):
@@ -692,7 +701,12 @@ def benchmark_supplemental():
     return results
 
 
-def main():
+def run_benchmark(report_path=REPORT, *, common=False):
+    if common:
+        from nvarray import _core
+
+        if Path(_core.__file__).resolve().parent != ROOT / "nvarray":
+            raise RuntimeError("the common benchmark must use the extension built in its checkout")
     env = os.environ.copy()
     env["OPENBLAS_NUM_THREADS"] = "1"
     env["OMP_NUM_THREADS"] = "1"
@@ -724,13 +738,62 @@ def main():
     data["benchmarks"].extend(benchmark_supplemental())
     if not data["benchmarks"]:
         raise ValueError("No benchmark results were produced")
-    REPORT.write_text(chart(data), encoding="utf-8")
-    print(f"Chart saved to {REPORT}")
+    report_path.write_text(chart(data, common=common), encoding="utf-8")
+    print(f"Chart saved to {report_path}")
     target_reports = import_module("AI Files.tools.benchmark_targets")
+    target_summary = target_reports.report(report_path)
+    if common:
+        print(target_summary.splitlines()[2])
+        return
     target_path = target_reports.TARGET_REPORT
     target_path.parent.mkdir(parents=True, exist_ok=True)
-    target_path.write_text(target_reports.report(REPORT), encoding="utf-8")
+    target_path.write_text(target_summary, encoding="utf-8")
     print(f"Target status saved to {target_path}")
+
+
+def run_common_benchmark():
+    with tempfile.TemporaryDirectory(prefix="nvarray-common-benchmark-") as directory:
+        checkout = Path(directory).resolve()
+        ignore = shutil.ignore_patterns("__pycache__", "*.pyc", "_core.cpp", "_core.c",
+                                        "*.so", "*.pyd", "CURRENT_BENCHMARK_*.md",
+                                        "COMMMON_FULL_BENCHMARK_*.md")
+        for name in ("nvarray", "tests", "benchmarks", "AI Files/tools"):
+            shutil.copytree(ROOT / name, checkout / name, ignore=ignore)
+        for name in ("setup.py", "pyproject.toml", "README.md"):
+            shutil.copy2(ROOT / name, checkout / name)
+
+        env = os.environ.copy()
+        paths = [directory]
+        if env.get("PYTHONPATH"):
+            paths.append(env["PYTHONPATH"])
+        env["PYTHONPATH"] = os.pathsep.join(paths)
+        flags = env.get("CXXFLAGS", sysconfig.get_config_var("CFLAGS") or "")
+        env["CXXFLAGS"] = f"{flags} -U__ARM_NEON"
+        subprocess.run(
+            [sys.executable, "setup.py", "build_ext", "--inplace"],
+            cwd=checkout, env=env, check=True,
+        )
+        subprocess.run(
+            [sys.executable, "-c",
+             ("from pathlib import Path; import sys; "
+              "from benchmarks.full_benchmark import run_benchmark; "
+              "run_benchmark(Path(sys.argv[1]), common=True)"),
+             str(COMMON_REPORT)],
+            cwd=checkout, env=env, check=True,
+        )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--common", action="store_true",
+                        help="build and benchmark the common kernels on Linux ARM64")
+    args = parser.parse_args()
+    if args.common:
+        if platform.system() != "Linux" or platform.machine().lower() not in ("aarch64", "arm64"):
+            parser.error("--common currently supports Linux ARM64")
+        run_common_benchmark()
+    else:
+        run_benchmark()
 
 
 if __name__ == "__main__":

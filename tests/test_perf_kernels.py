@@ -385,6 +385,42 @@ def test_mixed_broadcast_into_strided_output_with_input_overlap(name):
     np.testing.assert_array_equal(np.asarray(actual), expected)
 
 
+@pytest.mark.parametrize("name", ["subtract", "divide", "less", "not_equal"])
+@pytest.mark.parametrize("integer_left", [False, True])
+def test_mixed_repeated_three_values_with_special_floats(name, integer_left):
+    if integer_left:
+        left = np.resize(np.array([0, 2**53 + 1, -7], dtype=np.int64), (64, 3))
+        right = np.array([[0.0, np.nan, -0.0]])
+    else:
+        left = np.resize(np.array([0.0, -0.0, np.inf, np.nan, -2.0]), (64, 3))
+        right = np.array([[0, 2**53 + 1, -3]], dtype=np.int64)
+    expected_op = getattr(np, name)
+    actual_op = getattr(nv, name)
+    with warnings.catch_warnings(record=True) as expected_warnings:
+        warnings.simplefilter("always")
+        expected = expected_op(left[::-1, ::-1], right[:, ::-1])
+    backing = nv.zeros((64, 6), dtype=bool if expected.dtype.kind == "b" else float)
+    out = backing[:, ::2]
+    with warnings.catch_warnings(record=True) as actual_warnings:
+        warnings.simplefilter("always")
+        assert actual_op(nv.array(left)[::-1, ::-1], nv.array(right)[:, ::-1], out=out) is out
+    assert {str(w.message) for w in actual_warnings} == {str(w.message) for w in expected_warnings}
+    np.testing.assert_array_equal(out, expected)
+    if expected.dtype.kind == "f":
+        np.testing.assert_array_equal(np.signbit(out)[expected == 0], np.signbit(expected[expected == 0]))
+    assert (np.asarray(backing)[:, 1::2] == 0).all()
+
+
+@pytest.mark.parametrize(("name", "other"), [("nanmin", 1.0), ("nanmax", -1.0)])
+def test_nan_extrema_contiguous_signed_zero_and_empty_reduction(name, other):
+    operation = getattr(nv, name)
+    for first in (-0.0, 0.0):
+        values = np.resize(np.array([np.nan, other, first, -first]), 129)
+        assert operation(nv.array(values)).hex() == first.hex()
+    with pytest.warns(RuntimeWarning, match="All-NaN slice"):
+        assert np.isnan(operation(nv.full(129, np.nan)))
+
+
 @pytest.mark.parametrize('shape', [(12,), (3, 4), (2, 2, 3), (2, 1, 2, 3)])
 @pytest.mark.parametrize('axis', [None, 0])
 @pytest.mark.parametrize('equal_nan', [False, True])

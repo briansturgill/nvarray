@@ -161,7 +161,7 @@ cdef bint _ordinary_vector_norm(nvarray a, Py_ssize_t offset, Py_ssize_t n,
     else: return False
     source = <double *>a._storage.data + offset
     if mode in (4, -4) and step == 1 and n >= 16:
-        guarded = nvarray_norm_extreme_neon(source, n, mode == 4, answer)
+        guarded = nvarray_norm_extreme(source, n, mode == 4, answer)
         if guarded >= 0:
             return guarded == 1
     if (mode == 1 or (NVARRAY_MSVC_ARM64 and mode == 2)) and step == 1 and n >= 16:

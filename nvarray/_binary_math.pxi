@@ -1,48 +1,62 @@
+cdef inline uint64_t _quiet_extreme_bits(uint64_t abits, uint64_t bbits,
+                                         int op, uint64_t *signaling) noexcept:
+    cdef uint64_t nan_a = <uint64_t>(
+        (abits & <uint64_t>0x7fffffffffffffff) > <uint64_t>0x7ff0000000000000)
+    cdef uint64_t nan_b = <uint64_t>(
+        (bbits & <uint64_t>0x7fffffffffffffff) > <uint64_t>0x7ff0000000000000)
+    cdef uint64_t unordered = <uint64_t>0 - (nan_a | nan_b)
+    cdef uint64_t safe_a = abits & ~unordered
+    cdef uint64_t safe_b = bbits & ~unordered
+    cdef uint64_t select_a, selected
+    cdef double x, y
+    memcpy(&x, &safe_a, sizeof(x))
+    memcpy(&y, &safe_b, sizeof(y))
+    select_a = <uint64_t>0 - (<uint64_t>(x > y if op == 0 else x < y) | nan_a)
+    selected = (abits & select_a) | (bbits & ~select_a)
+    # If either input is NaN, the selected operand is NaN.
+    signaling[0] |= (nan_a | nan_b) & ((selected & <uint64_t>0x0008000000000000) == 0)
+    return selected
+
+
+cdef inline uint64_t _float_extreme_loop(double *ap, double *bp, double *out, Py_ssize_t size,
+                                         Py_ssize_t astep, Py_ssize_t bstep, int op) noexcept:
+    cdef Py_ssize_t i
+    cdef uint64_t abits, bbits, rbits, signaling = 0
+    if op == 0:
+        for i in range(size):
+            memcpy(&abits, ap + i * astep, sizeof(abits))
+            memcpy(&bbits, bp + i * bstep, sizeof(bbits))
+            rbits = _quiet_extreme_bits(abits, bbits, 0, &signaling)
+            memcpy(out + i, &rbits, sizeof(rbits))
+    else:
+        for i in range(size):
+            memcpy(&abits, ap + i * astep, sizeof(abits))
+            memcpy(&bbits, bp + i * bstep, sizeof(bbits))
+            rbits = _quiet_extreme_bits(abits, bbits, 1, &signaling)
+            memcpy(out + i, &rbits, sizeof(rbits))
+    return signaling
+
+
 cdef void _float_extreme_row(double *ap, double *bp, double *out, Py_ssize_t size,
                              Py_ssize_t astep, Py_ssize_t bstep, int op) except *:
-    cdef Py_ssize_t i, start = 0
-    cdef double x, y, z
-    cdef uint64_t abits, bbits, safe_a, safe_b, rbits, nan_bit, nan_mask, signaling = 0
+    cdef Py_ssize_t start = 0
+    cdef uint64_t signaling = 0
     cdef int vector_signaling = 0
     if astep == 1 and bstep == 1:
         start = nvarray_pair_extreme_neon(ap, bp, out, size, op, &vector_signaling)
-        signaling = vector_signaling
     elif size >= 8 and (astep == 0 or bstep == 0):
         start = nvarray_scalar_extreme_neon(
             ap, bp, out, size, astep, bstep, op, &vector_signaling)
-        signaling = vector_signaling
-    if op == 0:
-        for i in range(start, size):
-            memcpy(&abits, ap + i * astep, sizeof(abits))
-            memcpy(&bbits, bp + i * bstep, sizeof(bbits))
-            nan_bit = <uint64_t>(
-                (abits & <uint64_t>0x7fffffffffffffff) > <uint64_t>0x7ff0000000000000)
-            nan_mask = <uint64_t>0 - nan_bit
-            signaling |= nan_bit & ((abits & <uint64_t>0x0008000000000000) == 0)
-            safe_a = abits & ~nan_mask
-            safe_b = bbits & ~nan_mask
-            memcpy(&x, &safe_a, sizeof(x))
-            memcpy(&y, &safe_b, sizeof(y))
-            z = x if x > y else y
-            memcpy(&rbits, &z, sizeof(rbits))
-            rbits = (rbits & ~nan_mask) | (abits & nan_mask)
-            memcpy(out + i, &rbits, sizeof(rbits))
-    else:
-        for i in range(start, size):
-            memcpy(&abits, ap + i * astep, sizeof(abits))
-            memcpy(&bbits, bp + i * bstep, sizeof(bbits))
-            nan_bit = <uint64_t>(
-                (abits & <uint64_t>0x7fffffffffffffff) > <uint64_t>0x7ff0000000000000)
-            nan_mask = <uint64_t>0 - nan_bit
-            signaling |= nan_bit & ((abits & <uint64_t>0x0008000000000000) == 0)
-            safe_a = abits & ~nan_mask
-            safe_b = bbits & ~nan_mask
-            memcpy(&x, &safe_a, sizeof(x))
-            memcpy(&y, &safe_b, sizeof(y))
-            z = x if x < y else y
-            memcpy(&rbits, &z, sizeof(rbits))
-            rbits = (rbits & ~nan_mask) | (abits & nan_mask)
-            memcpy(out + i, &rbits, sizeof(rbits))
+    if start < size:
+        # Literal strides expose the invariant scalar and contiguous loads.
+        if astep == 1 and bstep == 0:
+            signaling = _float_extreme_loop(ap + start, bp, out + start, size - start, 1, 0, op)
+        elif astep == 0 and bstep == 1:
+            signaling = _float_extreme_loop(ap, bp + start, out + start, size - start, 0, 1, op)
+        else:
+            signaling = _float_extreme_loop(ap + start * astep, bp + start * bstep, out + start,
+                                           size - start, astep, bstep, op)
+    signaling |= vector_signaling
     if signaling and feraiseexcept(FE_INVALID) != 0:
         raise RuntimeError("could not raise floating-point invalid exception")
 
@@ -188,6 +202,11 @@ cdef bint _contiguous_int_extreme(nvarray a, nvarray b, nvarray result, int op) 
     return True
 
 
+cdef inline uint64_t _logical_signaling_bits(uint64_t magnitude) noexcept:
+    # Signaling NaNs occupy the interval between infinity and the quiet bit.
+    return (magnitude - <uint64_t>0x7ff0000000000001) < <uint64_t>0x0007ffffffffffff
+
+
 cdef void _logical_and_float(double *left, double *right, unsigned char *out,
                              Py_ssize_t size) except *:
     cdef Py_ssize_t i
@@ -201,10 +220,7 @@ cdef void _logical_and_float(double *left, double *right, unsigned char *out,
         am = a & <uint64_t>0x7fffffffffffffff
         bm = b & <uint64_t>0x7fffffffffffffff
         out[i] = (am != 0) & (bm != 0)
-        signaling |= (((am > <uint64_t>0x7ff0000000000000)
-                       & ((am & <uint64_t>0x0008000000000000) == 0))
-                      | ((am != 0) & (bm > <uint64_t>0x7ff0000000000000)
-                         & ((bm & <uint64_t>0x0008000000000000) == 0)))
+        signaling |= _logical_signaling_bits(am) | ((am != 0) & _logical_signaling_bits(bm))
     if signaling and feraiseexcept(FE_INVALID) != 0:
         raise RuntimeError("could not raise floating-point invalid exception")
 
@@ -236,12 +252,7 @@ cdef void _logical_float_binary(double *left, double *right, unsigned char *out,
         elif op == 1: out[i] = x or y
         else: out[i] = x != y
         if op == 2:
-            signaling |= (
-                ((am > <uint64_t>0x7ff0000000000000)
-                 & ((am & <uint64_t>0x0008000000000000) == 0))
-                | ((bm > <uint64_t>0x7ff0000000000000)
-                   & ((bm & <uint64_t>0x0008000000000000) == 0))
-            )
+            signaling |= _logical_signaling_bits(am) | _logical_signaling_bits(bm)
     if signaling and feraiseexcept(FE_INVALID) != 0:
         raise RuntimeError("could not raise floating-point invalid exception")
 
@@ -635,7 +646,7 @@ cdef bint _broadcast_math_native(nvarray a, nvarray b, nvarray result,
     cdef double *out
     cdef double x, y
     cdef unsigned char *logical_out
-    cdef uint64_t abits, bbits, safe_a, safe_b, rbits, nan_bit, nan_mask, signaling = 0
+    cdef uint64_t abits, bbits, rbits, signaling = 0
     if op not in (0, 1, 4):
         return False
     if a._storage.kind != b._storage.kind:
@@ -662,20 +673,7 @@ cdef bint _broadcast_math_native(nvarray a, nvarray b, nvarray result,
                 for i in range(it.inner):
                     memcpy(&abits, ap + i * it.step_a, sizeof(abits))
                     memcpy(&bbits, bp + i * it.step_b, sizeof(bbits))
-                    nan_bit = <uint64_t>(
-                        (abits & <uint64_t>0x7fffffffffffffff) > <uint64_t>0x7ff0000000000000)
-                    nan_mask = <uint64_t>0 - nan_bit
-                    signaling |= nan_bit & ((abits & <uint64_t>0x0008000000000000) == 0)
-                    safe_a = abits & ~nan_mask
-                    safe_b = bbits & ~nan_mask
-                    memcpy(&x, &safe_a, sizeof(x))
-                    memcpy(&y, &safe_b, sizeof(y))
-                    if op == 0:
-                        x = x if x > y else y
-                    else:
-                        x = x if x < y else y
-                    memcpy(&rbits, &x, sizeof(rbits))
-                    rbits = (rbits & ~nan_mask) | (abits & nan_mask)
+                    rbits = _quiet_extreme_bits(abits, bbits, op, &signaling)
                     memcpy(out + i, &rbits, sizeof(rbits))
         elif a._storage.kind == INT:
             _broadcast_integer_math_row(<int64_t *>a._storage.data + it.ai,
@@ -1102,6 +1100,8 @@ def arctan2(left, right, out=None, *, casting="same_kind"):
 
 
 cdef inline double _binary_special_float(double x, double y, int op) noexcept:
+    cdef uint64_t xbits, ybits
+    cdef double zero
     if op == 2:
         return c_copysign(x, y)
     if c_isnan(x):
@@ -1109,6 +1109,12 @@ cdef inline double _binary_special_float(double x, double y, int op) noexcept:
     if c_isnan(y):
         return x
     if x == 0 and y == 0:
+        if NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
+            memcpy(&xbits, &x, sizeof(xbits))
+            memcpy(&ybits, &y, sizeof(ybits))
+            xbits = (xbits & ybits if op == 0 else xbits | ybits) & (<uint64_t>1 << 63)
+            memcpy(&zero, &xbits, sizeof(zero))
+            return zero
         if op == 0:
             return -0.0 if c_copysign(1.0, x) < 0 and c_copysign(1.0, y) < 0 else 0.0
         return -0.0 if c_copysign(1.0, x) < 0 or c_copysign(1.0, y) < 0 else 0.0
@@ -1230,8 +1236,12 @@ cdef object _binary_special(object left, object right, int op, object out=None, 
                 for i in range(start, start + 8):
                     out_data[i] = _binary_special_float(a_data[i], b_data[i], op)
                 start += 8
-        for i in range(start, length):
-            out_data[i] = _binary_special_float(a_data[i], b_data[i], op)
+        if op == 0:
+            for i in range(start, length):
+                out_data[i] = _binary_special_float(a_data[i], b_data[i], 0)
+        else:
+            for i in range(start, length):
+                out_data[i] = _binary_special_float(a_data[i], b_data[i], 1)
         return _copy_output(result, output) if output is not None else _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
     if kind == FLOAT and a._storage.kind == b._storage.kind == FLOAT:
         out_data = <double *>result._storage.data + result._offset
