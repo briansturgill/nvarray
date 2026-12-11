@@ -1040,6 +1040,61 @@ def test_scalar_indexing_and_iteration_return_native_values(dtype):
     assert reconstructed.tolist() == a.tolist()
 
 
+def test_scalar_float_assignment_preserves_conversion_protocol():
+    class ConvertedFloat:
+        def __float__(self):
+            return 2.5
+
+    class InvalidFloat:
+        def __float__(self):
+            raise TypeError("cannot convert to float")
+
+    a = qa.zeros(3)
+    view = a[::-1]
+    view[-1] = ConvertedFloat()
+    assert a[0] == 2.5
+    view[-1] = np.float64(3.5)
+    assert a[0] == 3.5
+    with pytest.raises(TypeError, match="cannot convert to float"):
+        view[-1] = InvalidFloat()
+    assert a[0] == 3.5
+
+
+def test_scalar_int_assignment_checks_int64_bounds():
+    a = qa.zeros(3, dtype=int)
+    view = a[::-1]
+    for value in (-(2**63), -1, 2**63 - 1):
+        view[-1] = value
+        assert type(a[0]) is int
+        assert a[0] == value
+    for value in (-(2**63) - 1, 2**63):
+        with pytest.raises(OverflowError):
+            view[-1] = value
+        assert a[0] == 2**63 - 1
+    view[-1] = np.int64(-3)
+    assert a[0] == -3
+
+
+def test_scalar_bool_assignment_preserves_truth_conversion():
+    class FalseValue:
+        def __bool__(self):
+            return False
+
+    class InvalidBool:
+        def __bool__(self):
+            raise TypeError("cannot convert to bool")
+
+    a = qa.zeros(3, dtype=bool)
+    view = a[::-1]
+    view[-1] = True
+    assert a[0] is True
+    view[-1] = FalseValue()
+    assert a[0] is False
+    with pytest.raises(TypeError, match="cannot convert to bool"):
+        view[-1] = InvalidBool()
+    assert a[0] is False
+
+
 def test_scalar_operations_return_native_values():
     a = qa.array(4.0)
     operations = [

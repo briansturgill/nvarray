@@ -16,6 +16,60 @@ reads it from there for distribution metadata.
   small arrays, allow up to 5% more time than NumPy.
 - Aim for parity on `tobytes` and the `tolist*` family.
 
+## Scalar float indexing conversion
+
+A native C loop on Linux ARM64 measured 2.03 ns for `PyFloat_AsDouble`
+with a built-in float and 4.39 ns with `np.float64`. An unchecked
+`PyFloat_AS_DOUBLE` load took 0.27 ns, excluding the exact-type guard and
+indexing dispatch. `PyFloat_FromDouble` plus an immediate decref took
+9.77 ns.
+
+Handle exact-int 1D reads before memoryview and slice dispatch, and box a
+direct double load for float storage. For scalar writes, check the
+read-only flag directly and use an exact-float guard before the
+`PyFloat_AS_DOUBLE` store. Both paths reuse the stride-aware offset and
+bounds checks. Other assignment values retain the ordinary conversion path.
+
+On Linux ARM64 with CPython 3.15.2, the shuffled 10,000-index case in
+`testing_index.py` went from 22.99 to 19.45 ns/read, 20.76 to 8.89 ns/write,
+and 53.02 to 36.29 ns for `+=`. The subset of timed operations used the
+same preallocated 100,000-element container and seven repeats of 100,000
+operations before and after the change.
+
+Two full runs per build in reversed build order showed a flat median
+nvarray runtime. The largest repeatable changes in the full report came
+from single-call cases. Recheck those rows with batched `timeit` on the
+same inputs: the apparent 16.5% broadcast-output logical XOR regression
+shrank to 0.2%, and the apparent 16.6% in-place integer XOR gain did not
+reproduce. Keep the standalone scalar benchmark for the actual fast path.
+
+A temporary int64 prototype loaded the native value directly and cast exact
+Python integers to `int64_t` before the store, bypassing the generic
+`int(value)` conversion. Cython still checked overflow before writing.
+Compared with the float-only build on Linux ARM64, 10,000-index int64
+timings fell from 17.08 to 15.78 ns/read, 14.73 to 9.31 ns/write, and
+40.90 to 32.70 ns for `+=`. Float timings moved by at most 5% in either
+direction across the 1,000- and 10,000-index cases. Boolean reads and
+writes slowed by about 6% at 1,000 indices and under 2% at 10,000.
+
+The three-dtype implementation checks float, int64, then bool. Return a
+Boolean from the native byte comparison so Cython generates direct Python
+Boolean boxing without an intermediate Python integer. Exact Boolean
+stores compare the object with True and write a normalized byte. Other
+values still go through the existing conversion.
+
+Four alternating runs per build on Linux ARM64 compared the three-dtype
+path with the float-only build at 100, 1,000, 10,000, and 100,000 indices.
+Float assignment was 0.29–0.61 ns slower (3.5–7.1%), while float reads
+and `+=` varied in both directions. At 10,000 indices, int64 read,
+assignment, and `+=` took 6.5%, 36.6%, and 17.0% less time. Boolean
+read, assignment, and `+=` took 56.6%, 36.4%, and 5.7% less time.
+
+In a second alternating comparison with NumPy included, the float
+assignment slowdown did not reproduce. At 10,000 indices, the float-only
+and three-dtype builds respectively ran 2.23× and 2.24× as fast as NumPy
+for reads, 3.05× and 3.08× for assignment, and 2.92× and 2.80× for `+=`.
+
 ## Windows ARM64 reduction follow-up
 
 MSVC ARM64 builds leave the existing NEON extrema reducers disabled because

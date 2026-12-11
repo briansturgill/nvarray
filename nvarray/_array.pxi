@@ -348,6 +348,17 @@ cdef class nvarray:
         return bool(self._get(self._offset))
 
     def __getitem__(self, key):
+        cdef Py_ssize_t offset
+        cdef int kind
+        if self._ndim == 1 and type(key) is int:
+            offset = self._scalar_offset(key)
+            kind = self._storage.kind
+            if kind == FLOAT:
+                return (<double *>self._storage.data)[offset]
+            if kind == INT:
+                return (<int64_t *>self._storage.data)[offset]
+            return (<unsigned char *>self._storage.data)[offset] != 0
+
         cdef object direct_memoryview
         if isinstance(key, memoryview):
             direct_memoryview = _gather_memoryview_rows(self, key)
@@ -372,8 +383,6 @@ cdef class nvarray:
                     and type(simple_slice.step) is int and simple_slice.step == -1):
                 return _view(self._storage, self._shape, (-self._steps[0], self._steps[1]),
                              self._offset + (self._dims[0] - 1) * self._steps[0])
-        if self._ndim == 1 and type(key) is int:
-            return self._get(self._scalar_offset(key))
         if self._ndim == 2 and type(key) is int:
             return _row_view(self, self._scalar_offset(key))
         if self._ndim > 1 and type(key) is int:
@@ -389,9 +398,21 @@ cdef class nvarray:
         return self._get(selected)
 
     def __setitem__(self, key, value):
-        self._require_writable()
+        cdef Py_ssize_t offset
+        cdef int kind
+        if self._storage.readonly:
+            self._require_writable()
         if self._ndim == 1 and type(key) is int:
-            self._set_scalar(self._scalar_offset(key), value)
+            offset = self._scalar_offset(key)
+            kind = self._storage.kind
+            if kind == FLOAT and PyFloat_CheckExact(value):
+                (<double *>self._storage.data)[offset] = PyFloat_AS_DOUBLE(value)
+            elif kind == INT and type(value) is int:
+                (<int64_t *>self._storage.data)[offset] = <int64_t>value
+            elif kind == BOOL and type(value) is bool:
+                (<unsigned char *>self._storage.data)[offset] = value is True
+            else:
+                self._set_scalar(offset, value)
             return
         if self._ndim == 2 and _simple_2d_slices(key):
             if _assign_simple_2d_slices(self, key, value):
