@@ -245,7 +245,7 @@ cdef void _contiguous_power_int(const int64_t *left, const int64_t *right,
                                 Py_ssize_t left_step, Py_ssize_t right_step) except *:
     cdef Py_ssize_t i, start = 0
     cdef int64_t exponent
-    if NVARRAY_MSVC_ARM64 and size >= 32 and left_step == 1 and right_step == 1:
+    if size >= 32 and left_step == 1 and right_step == 1:
         start = nvarray_small_integer_power(left, right, out, size)
     for i in range(start, size):
         exponent = right[i * right_step]

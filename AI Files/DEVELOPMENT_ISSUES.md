@@ -305,9 +305,85 @@ GCC, with median speedups of 2.18× and 2.17×. All four builds passed
 11,483 tests with 37 skipped. The seeded random streams matched the
 prior builds across four rounding modes and the tested int64 ranges.
 
-Run `python -m benchmarks.full_benchmark --common` on Linux ARM64 to
-build the common kernels in a temporary checkout and run the complete
+Run `python -m benchmarks.full_benchmark --common` on Linux or Windows ARM64
+to build the common kernels in a temporary checkout and run the complete
 benchmark. It writes `benchmarks/COMMMON_FULL_BENCHMARK_<arch>_<platform>.md`.
+
+### Windows ARM64 common-path extrema
+
+Separate integer-bit screening from floating-point reduction. For axis 0,
+stream rows over a contiguous destination, using strict comparisons to keep
+the first zero's sign. For unit-stride axis 1, reuse the four-accumulator
+contiguous reducer and restore the first zero in logical order for reversed
+rows. NaNs and subnormals retain the original reduction path. These kernels
+use ordinary C++ and Cython loops, without compiler- or CPU-specific intrinsics.
+
+On native Windows ARM64 (CPython 3.15.0, NumPy 2.5.5, MSVC 14.51), the
+48 × 64 float64 amin/amax cases across both layouts and keepdims settings
+fell from 13.5–14.7 µs to 3.7 µs on axis 0 and 4.5–4.6 µs on axis 1.
+
+For two nonzero scalar clip bounds, the same integer screening allows plain
+comparisons and stores. Equal values cannot introduce a signed-zero tie at
+either bound. Keep the established code for zero bounds, NaNs and subnormals.
+At 512 × 3, portable `clip` fell from 6.83 to 2.30 µs with allocating bounds
+and from 6.63 to 2.75 µs with a supplied output.
+
+Alternating baseline and final builds in separate processes confirmed the
+improvement. Medians of five 10,000-call batches on four matrix extrema
+cases were 12.47–13.72 µs before and 3.38–4.56 µs after. The two clip cases
+went from 5.96–6.39 µs to 2.20–2.70 µs. The final common chart met 1,736
+of 1,997 targets, up from 1,727, and its median speedup rose from 2.08× to
+2.20×. The tuned Windows chart met 1,966 targets at a 2.42× median.
+
+Screening both inputs before a plain comparison loop for elementwise
+minimum and maximum left the 512 × 3 reused-output cases at about 2.51 µs.
+The 1,024-element allocating cases stayed near 1.8–2.0 µs. Keep the
+existing single-pass handling of NaN payloads and signaling flags.
+
+The reflected integer division table can be shared across platforms. Scan
+for nonzero divisors in [-8, 8] before writing outputs, using unsigned bias
+to cover the full int64 range. On Windows ARM64, the portable scan and table
+reduced 48 × 64 reflected divmod from 5.8–7.1 µs to 4.4 µs. The tuned
+build previously took about 3 µs, so retain a NEON scan shared by ARM64
+toolchains and use the same table and writes with either scan.
+
+For array conversion, a second builtin dispatch layer saved only a few ns
+on no-copy calls and did not reach the target. A matrix copy layout shortcut
+and replacing short calloc requests with malloc plus memset also failed to
+give a repeatable material improvement on Windows. These trials were removed.
+
+For contiguous integer power, OR four exponents and check the unsigned
+result against 3 before storing any results. A shared unsigned multiply loop
+then handles exponents 0–3 and retains modular overflow. The Windows common
+1,024-element case took 0.69 µs, close to the former Windows-specific kernel
+at 0.66 µs. Keep the established fallback for larger or negative exponents.
+
+Reuse the native length on integer-shape creation so the vector allocator
+does not convert it from the shape tuple again. For exact tuple shapes, defer
+the temporary list until an axis actually needs index conversion. An
+`empty_like` shape override can use an exact input array's stored dtype
+directly and allocate without a second public call.
+
+The standalone Windows `zeros(1024)` probe measured 196 ns after removing
+redundant private storage initialization. A one-block thread-local cache
+for 1–16 KiB zero-filled allocations reduced it to 184 ns versus 224 ns
+for NumPy. Reuse only exact byte sizes, clear every acquired block, and
+release to the cache only when storage ownership ends. This bounds retained
+memory at 16 KiB per thread and leaves exported views holding their storage.
+
+Sharing the same slot with uninitialized allocations, including 64-byte
+and larger buffers, also sped up Windows `empty(1024)`. Alternating focused
+timings measured 181.5 ns for `zeros(1024)` and 102.9 ns for `empty(1024)`,
+versus 224.5 and 132.8 ns for NumPy. Switching from `empty` to `zeros` at
+the same size still clears a block before it becomes visible to the caller.
+
+Across three unchanged Windows ARM64 full runs, all 35 measured non-small
+creation cases cleared 1.2× using the ratio of per-backend medians. The
+closest was `fromiter(1024)` at 1.318×. The resulting ratios were 1.368×
+for `zeros(1024)`, 1.479× for `empty(1024)`, and 1.429× for the 8 × 3
+`empty_like` shape-override fixture. The `asarray` and `ascontiguousarray`
+identity calls and the `copy=False` fixtures remain separate no-copy timings.
+Across all comparisons, 1,980 of 1,997 cleared their documented targets.
 
 ## Windows ARM64 reduction follow-up
 

@@ -10,7 +10,7 @@ cdef inline nvarray _new_shape_array(object shape, object dtype, bint zero_fill)
         elif dim == 2: dimensions = (2,)
         elif dim == 3: dimensions = (3,)
         else: dimensions = (shape,)
-        return _new_array(dimensions, _dtype_code(dtype), zero_fill)
+        return _new_vector(dimensions, dim, FLOAT if dtype is float else _dtype_code(dtype), zero_fill)
     if not isinstance(shape, (tuple, list)):
         shape = (shape,)
     return _new_array(_shape_tuple(shape), _dtype_code(dtype), zero_fill)
@@ -171,6 +171,8 @@ def empty_like(value, dtype=None, *, shape=None):
     `shape` overrides the input shape; dtype still defaults to the input.
     """
     if shape is not None:
+        if (dtype is None and type(value) is nvarray and type(shape) is tuple and shape):
+            return _new_array(_shape_tuple(shape), (<nvarray>value)._storage.kind, False)
         target_dtype = asarray(value).dtype if dtype is None and not _is_scalar_input(value) else (type(value) if dtype is None else dtype)
         return empty(shape, dtype=target_dtype)
     cdef object converted = array(value) if _is_scalar_input(value) else _as_array(value)
