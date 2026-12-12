@@ -2,7 +2,10 @@ PYTHON ?= ./bin/python
 
 .PHONY: all documents test benchmark savebenchmark package check-package wheels download clean
 
-all: test documents
+all: force_build test documents
+
+force_build:
+	CYTHON_FORCE_REGEN=1 ./bin/python setup.py build_ext --inplace --force
 
 documents:
 	black nvarray tests *.py 
