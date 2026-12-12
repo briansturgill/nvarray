@@ -43,7 +43,7 @@ def atleast_2d(*values):
     for value in values:
         a = _as_array(value) if _is_scalar_input(value) else asarray(value)
         if a._ndim == 1:
-            a = _view(a._storage, (1, a._dims[0]), (0, a._steps[0]), a._offset)
+            a = _view(a, (1, a._dims[0]), (0, a._steps[0]), a._offset)
         result.append(a)
     return result[0] if len(result) == 1 else result
 
@@ -550,7 +550,7 @@ def column_stack(arrays):
     for value in items:
         a = _as_array(value) if _is_scalar_input(value) else asarray(value)
         if a._ndim == 1:
-            a = _view(a._storage, (a._dims[0], 1), (a._steps[0], 0), a._offset)
+            a = _view(a, (a._dims[0], 1), (a._steps[0], 0), a._offset)
         values.append(a)
     return concatenate(values, axis=1)
 

@@ -84,7 +84,7 @@ cdef bint _strided_storage_overlaps_output(
     cdef uintptr_t low_address, high_address
     cdef uintptr_t output_start, output_end
     if (
-        source._storage is not output._storage
+        source._storage != output._storage
         and not source._storage.has_buffer
         and not output._storage.has_buffer
     ):
@@ -126,7 +126,7 @@ cdef bint _strided_output_safe(
     if (
         not source._storage.has_buffer
         and not output._storage.has_buffer
-        and source._storage is not output._storage
+        and source._storage != output._storage
     ):
         return True
     if source._storage.kind == output._storage.kind and source._shape == output._shape:
@@ -739,8 +739,8 @@ def divide(left, right, out=None, *, casting="same_kind"):
                     and not fast_a._storage.has_buffer
                     and not fast_b._storage.has_buffer
                     and not fast_out._storage.has_buffer
-                    and fast_out._storage is not fast_a._storage
-                    and fast_out._storage is not fast_b._storage
+                    and fast_out._storage != fast_a._storage
+                    and fast_out._storage != fast_b._storage
                 ):
                     fast_temporary = False
                 else:

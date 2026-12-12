@@ -211,6 +211,20 @@ cdef nvarray _float_array_floor_divide(nvarray a, nvarray b):
     return result
 
 
+cdef inline void _contiguous_integer_multiply(
+    const uint64_t *left, const uint64_t *right, uint64_t *target, Py_ssize_t size
+) noexcept:
+    cdef Py_ssize_t stop = size - (size & 3)
+    cdef Py_ssize_t i
+    for i in range(0, stop, 4):
+        target[i] = left[i] * right[i]
+        target[i + 1] = left[i + 1] * right[i + 1]
+        target[i + 2] = left[i + 2] * right[i + 2]
+        target[i + 3] = left[i + 3] * right[i + 3]
+    for i in range(stop, size):
+        target[i] = left[i] * right[i]
+
+
 cdef nvarray _contiguous_integer_arithmetic(nvarray a, nvarray b, int op):
     cdef nvarray result = _new_array(a._shape, INT, False)
     cdef Py_ssize_t i, size = _array_size(a)
@@ -224,8 +238,7 @@ cdef nvarray _contiguous_integer_arithmetic(nvarray a, nvarray b, int op):
         for i in range(size):
             target[i] = <int64_t>(left[i] - right[i])
     else:
-        for i in range(size):
-            target[i] = <int64_t>(left[i] * right[i])
+        _contiguous_integer_multiply(left, right, <uint64_t*>target, size)
     return result
 
 
@@ -413,8 +426,7 @@ cdef object _binary(object left, object right, int op, object out=None):
                     for i in range(size):
                         int_result[i] = int_left[i] - int_right[i]
                 else:
-                    for i in range(size):
-                        int_result[i] = int_left[i] * int_right[i]
+                    _contiguous_integer_multiply(int_left, int_right, int_result, size)
             return result
     if (
         not options
@@ -630,8 +642,8 @@ cdef object _binary(object left, object right, int op, object out=None):
                 and not output._storage.has_buffer
                 and not a._storage.has_buffer
                 and not b._storage.has_buffer
-                and output._storage is not a._storage
-                and output._storage is not b._storage
+                and output._storage != a._storage
+                and output._storage != b._storage
                 and _is_contiguous(output)
             ):
                 _begin_float_errors(&saved_errors)
@@ -744,8 +756,8 @@ cdef object _binary(object left, object right, int op, object out=None):
                     and not output._storage.has_buffer
                     and not a._storage.has_buffer
                     and not b._storage.has_buffer
-                    and output._storage is not a._storage
-                    and output._storage is not b._storage
+                    and output._storage != a._storage
+                    and output._storage != b._storage
                 )
             ):
                 output._require_writable()
@@ -1166,8 +1178,8 @@ cdef object _binary(object left, object right, int op, object out=None):
             and not output._storage.has_buffer
             and not a._storage.has_buffer
             and not b._storage.has_buffer
-            and output._storage is not a._storage
-            and output._storage is not b._storage
+            and output._storage != a._storage
+            and output._storage != b._storage
         ):
             size = _array_size(output)
             if size == 0:
@@ -1303,8 +1315,8 @@ cdef object _binary(object left, object right, int op, object out=None):
             and not output._storage.has_buffer
             and not a._storage.has_buffer
             and not b._storage.has_buffer
-            and output._storage is not a._storage
-            and output._storage is not b._storage
+            and output._storage != a._storage
+            and output._storage != b._storage
         ):
             size = _array_size(output)
             if size == 0:
@@ -1329,8 +1341,8 @@ cdef object _binary(object left, object right, int op, object out=None):
             and not output._storage.has_buffer
             and not a._storage.has_buffer
             and not b._storage.has_buffer
-            and output._storage is not a._storage
-            and output._storage is not b._storage
+            and output._storage != a._storage
+            and output._storage != b._storage
         ):
             size = _array_size(output)
             if size == 0:

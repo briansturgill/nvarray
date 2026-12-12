@@ -17,7 +17,7 @@ cdef bint _inplace_float_binary(nvarray a, object value, int op) except -1:
             b._storage.kind != FLOAT
             or a._shape != b._shape
             or not _is_contiguous(b)
-            or (a._storage is b._storage and a._offset != b._offset)
+            or (a._storage == b._storage and a._offset != b._offset)
         ):
             return False
     else:
@@ -93,7 +93,7 @@ cdef bint _inplace_integer_binary(nvarray a, object value, int op) except -1:
             b._storage.kind != a._storage.kind
             or a._shape != b._shape
             or not _is_contiguous(b)
-            or (a._storage is b._storage and a._offset != b._offset)
+            or (a._storage == b._storage and a._offset != b._offset)
         ):
             return False
     else:

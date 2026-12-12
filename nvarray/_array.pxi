@@ -1,84 +1,137 @@
+from libc.stdint cimport uint8_t
+
 cdef extern from *:
     """
+    #include <cstddef>
     #include <cstdlib>
+    #include <cstdint>
     #include <cstring>
+    #include <new>
 
-    // Keep at most one allocation per thread, after all views are gone.
+    struct nvarray_storage_data {
+        void *data;
+        Py_ssize_t refs;
+        uint16_t reusable_bytes;
+        uint8_t kind;
+        bool use_pymem;
+        bool has_buffer;
+        bool readonly;
+    };
+
+    constexpr size_t nvarray_storage_alignment = alignof(std::max_align_t);
+    constexpr size_t nvarray_storage_header =
+        (sizeof(nvarray_storage_data) + nvarray_storage_alignment - 1) /
+        nvarray_storage_alignment * nvarray_storage_alignment;
+
     struct nvarray_buffer_spare {
         void *data = nullptr;
         size_t bytes = 0;
         ~nvarray_buffer_spare() { std::free(data); }
     };
+
     static thread_local nvarray_buffer_spare nvarray_spare_buffer;
 
-    static void *nvarray_acquire_buffer(size_t bytes, int zero_fill) {
-        auto &spare = nvarray_spare_buffer;
-        if (spare.data == nullptr || spare.bytes != bytes)
-            return zero_fill ? std::calloc(1, bytes) : std::malloc(bytes);
-        void *data = spare.data;
-        spare.data = nullptr;
-        if (zero_fill) std::memset(data, 0, bytes);
-        return data;
+    static nvarray_storage_data *nvarray_new_owned_storage(size_t bytes, int kind, bool zero_fill) {
+        const bool small = bytes < 64;
+        const bool reusable = !small && bytes <= 16384;
+        constexpr size_t cache_line = 64;
+        const size_t alignment = bytes >= 1024 ? cache_line : nvarray_storage_alignment;
+        const size_t padding = alignment > nvarray_storage_alignment ? alignment - 1 : 0;
+        const size_t total = nvarray_storage_header + padding + bytes;
+        void *block = nullptr;
+        if (reusable) {
+            auto &spare = nvarray_spare_buffer;
+            if (spare.bytes == total) {
+                block = spare.data;
+                spare.data = nullptr;
+            }
+        }
+        const bool clear_data = zero_fill && (small || block != nullptr);
+        if (block == nullptr) {
+            if (small) {
+                block = PyMem_Malloc(total);
+            } else {
+                block = zero_fill ? std::calloc(1, total) : std::malloc(total);
+            }
+            if (block == nullptr) return nullptr;
+        }
+        char *data = static_cast<char *>(block) + nvarray_storage_header;
+        if (padding) {
+            const uintptr_t addr = reinterpret_cast<uintptr_t>(data);
+            data = reinterpret_cast<char *>((addr + padding) & ~uintptr_t(padding));
+        }
+        if (clear_data) std::memset(data, 0, bytes);
+        return new (block) nvarray_storage_data{
+            data, 1, static_cast<uint16_t>(reusable ? total : 0),
+            static_cast<uint8_t>(kind), small, false, false
+        };
     }
 
-    static void nvarray_release_buffer(void *data, size_t bytes) {
-        auto &spare = nvarray_spare_buffer;
-        if (spare.data != nullptr) std::free(spare.data);
-        spare.data = data;
-        spare.bytes = bytes;
+    static void nvarray_retain_storage_ref(nvarray_storage_data *storage) {
+        ++storage->refs;
     }
+
+    static void nvarray_release_storage_ref(nvarray_storage_data *storage) {
+        if (--storage->refs) return;
+        if (storage->use_pymem) {
+            PyMem_Free(storage);
+        } else if (storage->reusable_bytes) {
+            auto &spare = nvarray_spare_buffer;
+            std::free(spare.data);
+            spare.data = storage;
+            spare.bytes = storage->reusable_bytes;
+        } else {
+            std::free(storage);
+        }
+    }
+
+    struct nvarray_storage_pin {
+        nvarray_storage_data *backing = nullptr;
+
+        void acquire(nvarray_storage_data *storage) {
+            backing = storage;
+            nvarray_retain_storage_ref(storage);
+        }
+
+        void release() {
+            if (backing == nullptr) return;
+            nvarray_release_storage_ref(backing);
+            backing = nullptr;
+        }
+
+        ~nvarray_storage_pin() { release(); }
+    };
     """
-    void *nvarray_acquire_buffer(size_t bytes, bint zero_fill) noexcept
-    void nvarray_release_buffer(void *data, size_t bytes) noexcept
+    ctypedef struct _StorageData "nvarray_storage_data":
+        void *data
+        uint8_t kind
+        bint has_buffer
+        bint readonly
+    cppclass _StoragePin "nvarray_storage_pin":
+        _StorageData *backing
+        void acquire(_StorageData *storage) noexcept
+        void release() noexcept
+    _StorageData *nvarray_new_owned_storage(size_t bytes, int kind, bint zero_fill) noexcept
+    void nvarray_retain_storage_ref(_StorageData *storage) noexcept
+    void nvarray_release_storage_ref(_StorageData *storage) noexcept
+
+
+cdef struct _ExportedBuffer:
+    PyObject *storage
+    _StorageData *backing
+    Py_ssize_t shape[4]
+    Py_ssize_t strides[4]
 
 
 @cython.freelist(8)
 @cython.final
 cdef class _Storage:
-    cdef void *data
-    cdef Py_ssize_t length
-    cdef int kind
-    cdef _StorageMemory memory
-    cdef bint has_buffer
-    cdef bint readonly
-    cdef size_t reusable_bytes
-
-    cdef inline void allocate(
-        self, Py_ssize_t length, int kind, bint zero_fill=True
-    ) except *:
-        cdef Py_ssize_t width = _itemsize(kind)
-        cdef Py_ssize_t count = length if length else 1
-        if length > PY_SSIZE_T_MAX // width:
-            raise OverflowError("array is too large")
-        if length <= 3:
-            if kind == FLOAT:
-                self.data = <void*>&self.memory.floats[0]
-            elif kind == INT:
-                self.data = <void*>&self.memory.integers[0]
-            else:
-                self.data = <void*>&self.memory.bytes[0]
-            if zero_fill:
-                memset(self.data, 0, count * width)
-        elif 64 <= count * width <= 16384:
-            self.reusable_bytes = count * width
-            self.data = nvarray_acquire_buffer(self.reusable_bytes, zero_fill)
-        elif zero_fill:
-            self.data = calloc(count, width)
-        else:
-            self.data = malloc(count * width)
-        if self.data == NULL:
-            raise MemoryError()
-        self.length = length
-        self.kind = kind
+    cdef _StorageData backing
+    cdef Py_buffer buffer
 
     def __dealloc__(self):
-        if self.has_buffer:
-            PyBuffer_Release(&self.memory.buffer)
-        elif self.data != NULL and self.data != <void*>&self.memory:
-            if self.reusable_bytes:
-                nvarray_release_buffer(self.data, self.reusable_bytes)
-            else:
-                free(self.data)
+        if self.backing.has_buffer:
+            PyBuffer_Release(&self.buffer)
 
 
 @cython.freelist(8)
@@ -92,7 +145,11 @@ cdef class nvarray:
     advanced indexing copies. Assignment broadcasts and handles overlapping
     views.
     """
-    cdef _Storage _storage
+    cdef _StorageData *_storage
+    # An external owner, None, or cached child metadata. Native unit-stride
+    # rows need only their shape; other cached layouts also carry the owner.
+    cdef object _owner_or_child_layout
+    cdef _StoragePin _storage_pin
     cdef tuple _shape
     cdef tuple _strides
     cdef Py_ssize_t _offset
@@ -100,12 +157,48 @@ cdef class nvarray:
     cdef Py_ssize_t _steps[4]
     cdef Py_ssize_t _ndim
 
+    cdef inline int _allocate_owned_storage(
+        self, Py_ssize_t length, int kind, bint zero_fill
+    ) except -1:
+        cdef Py_ssize_t width = _itemsize(kind)
+        cdef Py_ssize_t count = length if length else 1
+        cdef _StorageData *backing
+        if length > PY_SSIZE_T_MAX // width:
+            raise OverflowError("array is too large")
+        backing = nvarray_new_owned_storage(count * width, kind, zero_fill)
+        if backing == NULL:
+            raise MemoryError()
+        self._storage_pin.release()
+        self._storage_pin.backing = backing
+        self._storage = backing
+        if self._owner_or_child_layout is not None:
+            self._owner_or_child_layout = None
+        return 0
+
+    cdef inline void _use_external_storage(self, _Storage owner) noexcept:
+        self._storage = &owner.backing
+        self._owner_or_child_layout = owner
+
+    cdef inline object _external_storage_owner(self):
+        cdef object owner = self._owner_or_child_layout
+        if type(owner) is tuple:
+            return (<tuple>owner)[2]
+        return owner
+
+    cdef inline void _share_storage(self, nvarray source) noexcept:
+        self._storage = source._storage
+        if source._storage_pin.backing != NULL:
+            self._storage_pin.acquire(self._storage)
+        else:
+            self._owner_or_child_layout = source._external_storage_owner()
+
     def __getbuffer__(self, Py_buffer *view, int flags):
         cdef _ExportedBuffer *export
         cdef Py_buffer layout
         cdef Py_ssize_t i, width, size
         cdef bint readonly, c_contiguous, f_contiguous
-        if self._storage is None:
+        cdef object owner
+        if self._storage == NULL:
             raise BufferError("array has no storage")
         width = _itemsize(self._storage.kind)
         size = _array_size(self)
@@ -157,8 +250,13 @@ cdef class nvarray:
             ):
                 free(export)
                 raise BufferError("requested buffer layout is not contiguous")
-        Py_INCREF(self._storage)
-        export.storage = <PyObject*>self._storage
+        export.backing = self._storage_pin.backing
+        if export.backing != NULL:
+            nvarray_retain_storage_ref(export.backing)
+        else:
+            owner = self._external_storage_owner()
+            export.storage = <PyObject*>owner
+            Py_INCREF(owner)
         view.buf = (
             <char*>self._storage.data + self._offset * width
             if size
@@ -192,7 +290,10 @@ cdef class nvarray:
     def __releasebuffer__(self, Py_buffer *view):
         cdef _ExportedBuffer *export = <_ExportedBuffer*>view.internal
         if export != NULL:
-            Py_DECREF(<object>export.storage)
+            if export.backing != NULL:
+                nvarray_release_storage_ref(export.backing)
+            else:
+                Py_DECREF(<object>export.storage)
             free(export)
             view.internal = NULL
 
@@ -206,27 +307,31 @@ cdef class nvarray:
 
     def __init__(self, *dimensions, dtype=float):
         cdef Py_ssize_t dim
+        cdef tuple shape, strides
+        # Hold the previous owner until the new backing and layout are published.
+        cdef object previous_owner = self._owner_or_child_layout
         if len(dimensions) == 1 and type(dimensions[0]) is int:
             dim = dimensions[0]
             if dim < 0:
                 raise ValueError("negative dimensions are not allowed")
+            self._allocate_owned_storage(dim, _dtype_code(dtype), True)
             self._shape = dimensions
             self._strides = (1,)
             self._ndim = 1
             self._dims[0] = dim
             self._steps[0] = 1
             self._offset = 0
-            self._storage = _Storage()
-            self._storage.allocate(dim, _dtype_code(dtype))
             return
         if len(dimensions) == 1 and isinstance(dimensions[0], (tuple, list)):
             dimensions = tuple(dimensions[0])
-        self._shape = _shape_tuple(dimensions)
-        self._strides = _contiguous_strides(self._shape)
+        shape = _shape_tuple(dimensions)
+        dim = _shape_size(shape)
+        strides = _contiguous_strides(shape)
+        self._allocate_owned_storage(dim, _dtype_code(dtype), True)
+        self._shape = shape
+        self._strides = strides
         self._set_layout()
         self._offset = 0
-        self._storage = _Storage()
-        self._storage.allocate(_array_size(self), _dtype_code(dtype))
 
     @property
     def shape(self):
@@ -266,13 +371,13 @@ cdef class nvarray:
             return _view_1d_same(self)
         if self._ndim == 2:
             return _view(
-                self._storage,
+                self,
                 (self._shape[1], self._shape[0]),
                 (self._strides[1], self._strides[0]),
                 self._offset,
             )
         return _view(
-            self._storage,
+            self,
             tuple(reversed(self._shape)),
             tuple(reversed(self._strides)),
             self._offset,
@@ -314,13 +419,13 @@ cdef class nvarray:
             (<unsigned char*>self._storage.data)[offset] = bool(value)
 
     cdef inline Py_ssize_t _scalar_offset(self, object key) except? -1:
-        cdef Py_ssize_t index = key
-        cdef Py_ssize_t dim = self._dims[0]
-        if index < 0:
-            index += dim
-        if index < 0 or index >= dim:
-            raise IndexError("array index out of range")
+        cdef Py_ssize_t index = _checked_scalar_index(key, self._dims[0])
         return self._offset + index * self._steps[0]
+
+    cdef inline Py_ssize_t _scalar_offset_2d(self, tuple key) except? -1:
+        cdef Py_ssize_t row = _checked_scalar_index(key[0], self._dims[0])
+        cdef Py_ssize_t column = _checked_scalar_index(key[1], self._dims[1])
+        return self._offset + row * self._steps[0] + column * self._steps[1]
 
     cdef inline void _set_scalar(self, Py_ssize_t offset, object value) except *:
         self._set(offset, value)
@@ -421,6 +526,7 @@ cdef class nvarray:
     def __getitem__(self, key):
         cdef Py_ssize_t offset
         cdef int kind
+        cdef tuple child_layout
         if self._ndim == 1 and type(key) is int:
             offset = self._scalar_offset(key)
             kind = self._storage.kind
@@ -429,6 +535,11 @@ cdef class nvarray:
             if kind == INT:
                 return (<int64_t*>self._storage.data)[offset]
             return (<unsigned char*>self._storage.data)[offset] != 0
+        if self._ndim == 2:
+            if type(key) is int:
+                return _row_view(self, self._scalar_offset(key))
+            if _is_2d_scalar_key(key):
+                return self._get(self._scalar_offset_2d(<tuple>key))
 
         cdef object direct_memoryview
         if isinstance(key, memoryview):
@@ -454,7 +565,7 @@ cdef class nvarray:
                 and simple_slice.step == -1
             ):
                 return _view(
-                    self._storage,
+                    self,
                     self._shape,
                     (-self._steps[0],),
                     self._offset + (self._dims[0] - 1) * self._steps[0],
@@ -469,7 +580,7 @@ cdef class nvarray:
                     or (type(simple_slice.step) is int and simple_slice.step == 1)
                 )
             ):
-                return _view(self._storage, self._shape, self._strides, self._offset)
+                return _view(self, self._shape, self._strides, self._offset)
             if (
                 simple_slice.start is None
                 and simple_slice.stop is None
@@ -477,20 +588,15 @@ cdef class nvarray:
                 and simple_slice.step == -1
             ):
                 return _view(
-                    self._storage,
+                    self,
                     self._shape,
                     (-self._steps[0], self._steps[1]),
                     self._offset + (self._dims[0] - 1) * self._steps[0],
                 )
-        if self._ndim == 2 and type(key) is int:
-            return _row_view(self, self._scalar_offset(key))
         if self._ndim > 1 and type(key) is int:
-            return _view(
-                self._storage,
-                self._shape[1:],
-                self._strides[1:],
-                self._scalar_offset(key),
-            )
+            offset = self._scalar_offset(key)
+            child_layout = _indexed_child_layout(self)
+            return _view(self, child_layout[0], child_layout[1], offset)
         if self._ndim == 2 and _simple_2d_slices(key):
             return _slice_view_2d(self, key[0], key[1])
         if isinstance(key, (list, nvarray)) or _has_advanced_index(key):
@@ -516,6 +622,9 @@ cdef class nvarray:
                 (<unsigned char*>self._storage.data)[offset] = value is True
             else:
                 self._set_scalar(offset, value)
+            return
+        if self._ndim == 2 and _is_2d_scalar_key(key):
+            self._set_scalar(self._scalar_offset_2d(<tuple>key), value)
             return
         if self._ndim == 2 and _simple_2d_slices(key):
             if _assign_simple_2d_slices(self, key, value):
@@ -599,7 +708,7 @@ cdef class nvarray:
             raise IndexError("arrays support at most four dimensions")
         if not shape:
             return offset
-        return _view(self._storage, tuple(shape), tuple(strides), offset)
+        return _view(self, tuple(shape), tuple(strides), offset)
 
     cdef void _require_writable(self) except *:
         if self._storage.readonly:
@@ -635,7 +744,7 @@ cdef class nvarray:
                     )
                     return
                 if (
-                    self._storage is not other._storage
+                    self._storage != other._storage
                     and not self._storage.has_buffer
                     and not other._storage.has_buffer
                 ):
@@ -663,7 +772,7 @@ cdef class nvarray:
             if (
                 self._ndim == 3
                 and self._storage.kind == other._storage.kind
-                and self._storage is not other._storage
+                and self._storage != other._storage
                 and not self._storage.has_buffer
                 and not other._storage.has_buffer
             ):
@@ -963,8 +1072,11 @@ cdef class nvarray:
                             break
                         stride *= self._dims[i]
                 else:
-                    result = self if force_copy else nvarray.__new__(nvarray)
-                    result._storage = self._storage
+                    if force_copy:
+                        result = self
+                    else:
+                        result = nvarray.__new__(nvarray)
+                        result._share_storage(self)
                     result._shape = shape
                     if second == 3:
                         result._strides = (3, 1)
@@ -1006,7 +1118,7 @@ cdef class nvarray:
                 raise ValueError("this reshape requires a copy")
             source = self.copy()
         return _view(
-            source._storage,
+            source,
             tuple(dims),
             _contiguous_strides(tuple(dims)),
             source._offset,
@@ -1033,7 +1145,7 @@ cdef class nvarray:
                 stride *= self._dims[axis]
         else:
             result = nvarray.__new__(nvarray)
-            result._storage = self._storage
+            result._share_storage(self)
             result._offset = self._offset
         if self._ndim == 1:
             result._shape = self._shape
@@ -1546,6 +1658,24 @@ cdef nvarray _copy_array(nvarray value):
     return result
 
 
+cdef inline Py_ssize_t _checked_scalar_index(object key, Py_ssize_t dim) except -1:
+    cdef Py_ssize_t index = key
+    if index < 0:
+        index += dim
+    if index < 0 or index >= dim:
+        raise IndexError("array index out of range")
+    return index
+
+
+cdef inline bint _is_2d_scalar_key(object key) noexcept:
+    return (
+        type(key) is tuple
+        and len(<tuple>key) == 2
+        and type((<tuple>key)[0]) is int
+        and type((<tuple>key)[1]) is int
+    )
+
+
 cdef inline bint _simple_2d_slices(object key):
     cdef object step
     cdef slice part
@@ -1616,7 +1746,7 @@ cdef bint _assign_simple_2d_slices(nvarray target, tuple key, object value) exce
     if (
         other._ndim != 2
         or target._storage.kind != other._storage.kind
-        or target._storage is other._storage
+        or target._storage == other._storage
         or target._storage.has_buffer
         or other._storage.has_buffer
     ):
@@ -1649,16 +1779,30 @@ cdef nvarray _slice_view_2d(nvarray source, object first, object second):
     PySlice_GetIndicesEx(first, source._dims[0], &start0, &stop0, &step0, &length0)
     PySlice_GetIndicesEx(second, source._dims[1], &start1, &stop1, &step1, &length1)
     return _view(
-        source._storage,
+        source,
         (length0, length1),
         (source._steps[0] * step0, source._steps[1] * step1),
         source._offset + start0 * source._steps[0] + start1 * source._steps[1],
     )
 
 
-cdef nvarray _view(_Storage storage, tuple shape, tuple strides, Py_ssize_t offset):
+cdef nvarray _view(nvarray source, tuple shape, tuple strides, Py_ssize_t offset):
     cdef nvarray result = nvarray.__new__(nvarray)
-    result._storage = storage
+    result._share_storage(source)
+    _set_view_layout(result, shape, strides, offset)
+    return result
+
+
+cdef nvarray _external_view(_Storage storage, tuple shape, tuple strides, Py_ssize_t offset):
+    cdef nvarray result = nvarray.__new__(nvarray)
+    result._use_external_storage(storage)
+    _set_view_layout(result, shape, strides, offset)
+    return result
+
+
+cdef inline int _set_view_layout(
+    nvarray result, tuple shape, tuple strides, Py_ssize_t offset
+) except -1:
     result._shape = shape
     result._strides = strides
     if len(shape) == 1:
@@ -1674,12 +1818,12 @@ cdef nvarray _view(_Storage storage, tuple shape, tuple strides, Py_ssize_t offs
     else:
         result._set_layout()
     result._offset = offset
-    return result
+    return 0
 
 
 cdef nvarray _view_1d_same(nvarray source):
     cdef nvarray result = nvarray.__new__(nvarray)
-    result._storage = source._storage
+    result._share_storage(source)
     result._shape = source._shape
     result._strides = source._strides
     result._ndim = 1
@@ -1689,16 +1833,48 @@ cdef nvarray _view_1d_same(nvarray source):
     return result
 
 
+cdef inline tuple _indexed_child_layout(nvarray source):
+    cdef object cached = source._owner_or_child_layout
+    if type(cached) is tuple:
+        return <tuple>cached
+    cdef tuple layout = (
+        source._shape[1:],
+        (1,) if source._ndim == 2 and source._steps[1] == 1 else source._strides[1:],
+        cached,
+    )
+    source._owner_or_child_layout = layout
+    return layout
+
+
+cdef inline tuple _indexed_contiguous_row_shape(nvarray source):
+    if source._storage_pin.backing == NULL:
+        return _indexed_child_layout(source)[0]
+    cdef object shape = source._owner_or_child_layout
+    if shape is None:
+        shape = source._shape[1:]
+        source._owner_or_child_layout = shape
+    return <tuple>shape
+
+
 cdef nvarray _row_view(nvarray source, Py_ssize_t offset):
     cdef nvarray result = nvarray.__new__(nvarray)
-    result._storage = source._storage
+    cdef tuple child_layout = None
+    result._share_storage(source)
     if source._dims[1] == 2:
         result._shape = (2,)
     elif source._dims[1] == 3:
         result._shape = (3,)
+    elif source._steps[1] == 1:
+        result._shape = _indexed_contiguous_row_shape(source)
     else:
-        result._shape = source._shape[1:]
-    result._strides = (1,) if source._steps[1] == 1 else source._strides[1:]
+        child_layout = _indexed_child_layout(source)
+        result._shape = child_layout[0]
+    if source._steps[1] == 1:
+        result._strides = (1,)
+    else:
+        if child_layout is None:
+            child_layout = _indexed_child_layout(source)
+        result._strides = child_layout[1]
     result._ndim = 1
     result._dims[0] = source._dims[1]
     result._steps[0] = source._steps[1]
@@ -1742,7 +1918,7 @@ cdef class _QArrayIterator:
             result = source._get(source._offset + self.index * source._steps[0])
         else:
             result = _view(
-                source._storage,
+                source,
                 self.shape,
                 self.strides,
                 source._offset + self.index * source._steps[0],
@@ -1796,8 +1972,7 @@ cdef inline nvarray _new_vector(
     result._ndim = 1
     result._dims[0] = length
     result._steps[0] = 1
-    result._storage = _Storage.__new__(_Storage)
-    result._storage.allocate(length, dtype, zero_fill)
+    result._allocate_owned_storage(length, dtype, zero_fill)
     return result
 
 
@@ -1899,8 +2074,7 @@ cdef nvarray _new_array(tuple shape, int dtype, bint zero_fill=True):
         result._set_layout()
         length = _shape_size(shape)
     result._offset = 0
-    result._storage = _Storage.__new__(_Storage)
-    result._storage.allocate(length, dtype, zero_fill)
+    result._allocate_owned_storage(length, dtype, zero_fill)
     return result
 
 

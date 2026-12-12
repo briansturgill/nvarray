@@ -582,14 +582,14 @@ cdef object _scatter_bool_mask(nvarray target, object key, object value):
         if other._storage.kind != kind:
             return None
         if (
-            other._storage is target._storage
+            other._storage == target._storage
             or target._storage.has_buffer
             or other._storage.has_buffer
             or not _is_contiguous(other)
         ):
             other = other.copy()
     if (
-        mask._storage is target._storage
+        mask._storage == target._storage
         or target._storage.has_buffer
         or mask._storage.has_buffer
         or not _is_contiguous(mask)
@@ -701,9 +701,9 @@ cdef bint _scatter_integer_pairs(nvarray target, object key, object value) excep
         or rows._storage.has_buffer
         or columns._storage.has_buffer
         or values._storage.has_buffer
-        or target._storage is rows._storage
-        or target._storage is columns._storage
-        or target._storage is values._storage
+        or target._storage == rows._storage
+        or target._storage == columns._storage
+        or target._storage == values._storage
     ):
         return False
     for i in range(n):
@@ -849,7 +849,7 @@ cdef Py_ssize_t _fast_broadcast_offset(
     return offset
 
 
-cdef double _read_double(_Storage storage, Py_ssize_t offset) noexcept:
+cdef double _read_double(_StorageData *storage, Py_ssize_t offset) noexcept:
     if storage.kind == FLOAT:
         return (<double*>storage.data)[offset]
     if storage.kind == INT:
@@ -857,17 +857,17 @@ cdef double _read_double(_Storage storage, Py_ssize_t offset) noexcept:
     return <double>((<unsigned char*>storage.data)[offset] != 0)
 
 
-cdef int64_t _read_int(_Storage storage, Py_ssize_t offset) noexcept:
+cdef int64_t _read_int(_StorageData *storage, Py_ssize_t offset) noexcept:
     if storage.kind == BOOL:
         return (<unsigned char*>storage.data)[offset] != 0
     return (<int64_t*>storage.data)[offset]
 
 
-cdef void _write_double(_Storage storage, Py_ssize_t offset, double value) noexcept:
+cdef void _write_double(_StorageData *storage, Py_ssize_t offset, double value) noexcept:
     (<double*>storage.data)[offset] = value
 
 
-cdef void _write_int(_Storage storage, Py_ssize_t offset, int64_t value) noexcept:
+cdef void _write_int(_StorageData *storage, Py_ssize_t offset, int64_t value) noexcept:
     if storage.kind == BOOL:
         (<unsigned char*>storage.data)[offset] = value != 0
     else:

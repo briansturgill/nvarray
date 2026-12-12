@@ -732,7 +732,7 @@ cdef object _math_unary(object value, int op):
             (a._ndim == 1 and a._steps[0] == 1) or (a._ndim == 2 and _is_contiguous(a))
         ):
             result = _new_array(a._shape, FLOAT, False)
-            size = result._storage.length
+            size = _array_size(result)
             if size:
                 source = <double*>a._storage.data + a._offset
                 target = <double*>result._storage.data
@@ -1059,7 +1059,7 @@ cdef object _transcendental_output(object value, int op, object out):
         a._storage.kind == FLOAT
         and _is_contiguous(a)
         and _is_contiguous(output)
-        and a._storage is not output._storage
+        and a._storage != output._storage
         and not a._storage.has_buffer
         and not output._storage.has_buffer
     ):
@@ -1552,7 +1552,7 @@ def degrees(value, out=None, *, casting="same_kind"):
     cdef nvarray result = (
         _new_array(a._shape, FLOAT, False) if direct_output is None else direct_output
     )
-    cdef Py_ssize_t i, size = a._dims[0] if a._ndim == 1 else _array_size(a)
+    cdef Py_ssize_t i, blocks, size = a._dims[0] if a._ndim == 1 else _array_size(a)
     cdef double factor
     cdef double *target_data
     cdef double *floats
@@ -1587,7 +1587,13 @@ def degrees(value, out=None, *, casting="same_kind"):
     if _is_contiguous(a):
         if a._storage.kind == FLOAT:
             floats = <double*>a._storage.data + a._offset
-            for i in range(size):
+            blocks = size & ~<Py_ssize_t>3
+            for i in range(0, blocks, 4):
+                target_data[i] = floats[i] * factor
+                target_data[i + 1] = floats[i + 1] * factor
+                target_data[i + 2] = floats[i + 2] * factor
+                target_data[i + 3] = floats[i + 3] * factor
+            for i in range(blocks, size):
                 target_data[i] = floats[i] * factor
         elif a._storage.kind == INT:
             ints = <int64_t*>a._storage.data + a._offset

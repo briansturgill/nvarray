@@ -53,7 +53,7 @@ cdef nvarray _broadcast_view(nvarray a, tuple dimensions):
             else 0
         )
     shared = _readonly_array_storage(a)
-    return _view(shared, dimensions, tuple(strides), 0)
+    return _external_view(shared, dimensions, tuple(strides), 0)
 
 
 def broadcast_to(value, shape):
@@ -86,7 +86,7 @@ def broadcast_arrays(*values):
         if identical and a._ndim == 1:
             strides = (0 if a._dims[0] == 1 else a._steps[0],)
             shared = _readonly_array_storage(a)
-            return [_view(shared, a._shape, strides, 0) for value in arrays]
+            return [_external_view(shared, a._shape, strides, 0) for value in arrays]
     for a in arrays:
         dimensions = _broadcast_shape(dimensions, a._shape)
     return [_broadcast_view(a, dimensions) for a in arrays]
@@ -141,7 +141,7 @@ def meshgrid(*values, indexing="xy", sparse=False, copy=True):
             else:
                 result.append(
                     _view(
-                        a._storage,
+                        a,
                         tuple(view_shape),
                         _contiguous_strides(tuple(view_shape)),
                         a._offset,
@@ -286,9 +286,9 @@ def transpose(value, axes=None):
         return _view_1d_same(a)
     if a._ndim == 2:
         if axes[0] == 0:
-            return _view(a._storage, a._shape, a._strides, a._offset)
+            return _view(a, a._shape, a._strides, a._offset)
         return _view(
-            a._storage,
+            a,
             (a._shape[1], a._shape[0]),
             (a._strides[1], a._strides[0]),
             a._offset,
@@ -297,7 +297,7 @@ def transpose(value, axes=None):
     for i in axes:
         dimensions.append(a._shape[i])
         strides.append(a._strides[i])
-    return _view(a._storage, tuple(dimensions), tuple(strides), a._offset)
+    return _view(a, tuple(dimensions), tuple(strides), a._offset)
 
 
 def moveaxis(value, source, destination):
@@ -328,7 +328,7 @@ def rollaxis(value, axis, start=0):
         and type(start) is int
         and start in (-1, 0, 1)
     ):
-        return _view(a._storage, a._shape, a._strides, a._offset)
+        return _view(a, a._shape, a._strides, a._offset)
     if (
         a._ndim == 2
         and type(axis) is int
@@ -341,7 +341,7 @@ def rollaxis(value, axis, start=0):
         if ax < beginning:
             beginning -= 1
         if ax == beginning:
-            return _view(a._storage, a._shape, a._strides, a._offset)
+            return _view(a, a._shape, a._strides, a._offset)
         return a.T
     ax = _axes_tuple(axis, a._ndim)[0]
     beginning = operator.index(start)
@@ -352,7 +352,7 @@ def rollaxis(value, axis, start=0):
     if ax < beginning:
         beginning -= 1
     if ax == beginning:
-        return _view(a._storage, a._shape, a._strides, a._offset)
+        return _view(a, a._shape, a._strides, a._offset)
     return moveaxis(a, ax, beginning)
 
 
@@ -367,7 +367,7 @@ def expand_dims(value, axis):
     for position in sorted(_axes_tuple(axes, ndim)):
         shape.insert(position, 1)
         strides.insert(position, 0)
-    return _view(a._storage, tuple(shape), tuple(strides), a._offset)
+    return _view(a, tuple(shape), tuple(strides), a._offset)
 
 
 def squeeze(value, axis=None):
@@ -385,7 +385,7 @@ def squeeze(value, axis=None):
                 return a._get(a._offset)
             return _view_1d_same(a)
         if a._ndim == 3 and a._dims[0] == 1 and a._dims[1] != 1 and a._dims[2] != 1:
-            return _view(a._storage, a._shape[1:], a._strides[1:], a._offset)
+            return _view(a, a._shape[1:], a._strides[1:], a._offset)
         shape_values = []
         stride_values = []
         for i in range(a._ndim):
@@ -394,7 +394,7 @@ def squeeze(value, axis=None):
                 stride_values.append(a._steps[i])
         if not shape_values:
             return a._get(a._offset)
-        return _view(a._storage, tuple(shape_values), tuple(stride_values), a._offset)
+        return _view(a, tuple(shape_values), tuple(stride_values), a._offset)
     else:
         axes = _axes_tuple(axis, a._ndim)
         if builtins.any(a._dims[i] != 1 for i in axes):
@@ -403,7 +403,7 @@ def squeeze(value, axis=None):
     strides = tuple(a._steps[i] for i in range(a._ndim) if i not in axes)
     if not shape:
         return a._get(a._offset)
-    return _view(a._storage, shape, strides, a._offset)
+    return _view(a, shape, strides, a._offset)
 
 
 def flip(value, axis=None):
@@ -421,7 +421,7 @@ def flip(value, axis=None):
         if a._dims[ax]:
             offset += (a._dims[ax] - 1) * a._steps[ax]
         strides[ax] = -strides[ax]
-    return _view(a._storage, a._shape, tuple(strides), offset)
+    return _view(a, a._shape, tuple(strides), offset)
 
 
 def fliplr(value):
@@ -435,7 +435,7 @@ def fliplr(value):
     if a._ndim == 2:
         if a._dims[1]:
             offset += (a._dims[1] - 1) * a._steps[1]
-        return _view(a._storage, a._shape, (a._steps[0], -a._steps[1]), offset)
+        return _view(a, a._shape, (a._steps[0], -a._steps[1]), offset)
     return flip(a, axis=1)
 
 
@@ -787,9 +787,9 @@ def diff(value, n=1, axis=-1, prepend=_ARG_MISSING, append=_ARG_MISSING):
         return _diff_last_2d(a, order)
     if order == 1 and a._ndim == 1:
         length = a._dims[0] - 1 if a._dims[0] else 0
-        earlier = _view(a._storage, (length,), a._strides, a._offset)
+        earlier = _view(a, (length,), a._strides, a._offset)
         later = _view(
-            a._storage,
+            a,
             (length,),
             a._strides,
             a._offset + a._steps[0] if length else a._offset,
@@ -799,9 +799,9 @@ def diff(value, n=1, axis=-1, prepend=_ARG_MISSING, append=_ARG_MISSING):
         dimensions = list(a._shape)
         length = a._dims[ax] - 1 if a._dims[ax] else 0
         dimensions[ax] = length
-        earlier = _view(a._storage, tuple(dimensions), a._strides, a._offset)
+        earlier = _view(a, tuple(dimensions), a._strides, a._offset)
         later = _view(
-            a._storage,
+            a,
             tuple(dimensions),
             a._strides,
             a._offset + a._steps[ax] if length else a._offset,
@@ -834,7 +834,7 @@ def diagonal(value, offset=0, axis1=0, axis2=1):
             length = builtins.min(a._dims[0] - start1, a._dims[1] - start2)
             base = start1 * a._steps[0] + start2 * a._steps[1] if length else 0
         shared = _readonly_array_storage(a)
-        return _view(shared, (length,), (a._steps[0] + a._steps[1],), base)
+        return _external_view(shared, (length,), (a._steps[0] + a._steps[1],), base)
     ax1 = _axis_index(axis1, a._ndim)
     ax2 = _axis_index(axis2, a._ndim)
     if ax1 == ax2:
@@ -852,7 +852,7 @@ def diagonal(value, offset=0, axis1=0, axis2=1):
     strides.append(a._steps[ax1] + a._steps[ax2])
     shared = _readonly_array_storage(a)
     base = start1 * a._steps[ax1] + start2 * a._steps[ax2] if length else 0
-    return _view(shared, tuple(dimensions), tuple(strides), base)
+    return _external_view(shared, tuple(dimensions), tuple(strides), base)
 
 
 def diag(value, k=0):
@@ -977,7 +977,7 @@ def trace(value, offset=0, axis1=0, axis2=1, *, dtype=None, out=None):
         if a._ndim == 2:
             length = a._dims[0] if a._dims[0] < a._dims[1] else a._dims[1]
             return _reduce(
-                _view(a._storage, (length,), (a._steps[0] + a._steps[1],), a._offset),
+                _view(a, (length,), (a._steps[0] + a._steps[1],), a._offset),
                 -1,
                 False,
                 0,

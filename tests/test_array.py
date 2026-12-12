@@ -1,4 +1,5 @@
 import ctypes
+import math
 import operator
 import pickle
 import sys
@@ -340,6 +341,70 @@ def test_small_storage_view_lifetime_and_copy(dtype, size):
         view[0] = dtype(0)
         assert view[0] == dtype(0)
         assert copy[0].tolist() == values
+
+
+@pytest.mark.parametrize("size", [0, 3, 1024])
+def test_views_and_exports_keep_backing_when_owner_is_reinitialized(size):
+    source = qa.zeros(size)
+    view = source[::-1]
+    export = memoryview(source)
+    numpy_export = np.asarray(source)
+
+    with pytest.raises(OverflowError, match="array is too large"):
+        source.__init__(sys.maxsize)
+    assert source.shape == (size,)
+
+    source.__init__(2)
+    second_view = source[:]
+    source.__init__(4)
+    assert source.shape == (4,)
+    assert second_view.tolist() == [0.0, 0.0]
+    del source
+
+    assert view.shape == (size,)
+    assert len(export) == len(numpy_export) == size
+    if size:
+        view[0] = 17.0
+        assert export[-1] == numpy_export[-1] == 17.0
+    export.release()
+    del view
+    if size:
+        assert numpy_export[-1] == 17.0
+
+
+@pytest.mark.parametrize("foreign", [False, True])
+@pytest.mark.parametrize("shape", [(4, 5), (4, 2, 3), (4, 1, 2, 3)])
+@pytest.mark.parametrize("step", [1, -1])
+def test_indexed_sibling_layout_survives_parent_reinitialization(shape, foreign, step):
+    size = math.prod(shape)
+    selection = (slice(None),) * (len(shape) - 1) + (slice(None, None, step),)
+    expected = np.arange(size, dtype=float).reshape(shape)[selection]
+    expected_strides = expected.strides
+    expected_values = expected.tolist()
+    exporter = weakref.ref(expected)
+    if foreign:
+        parent = _typed_buffer_view(expected)
+    else:
+        parent = qa.arange(size, dtype=float).reshape(shape)[selection]
+
+    first, last = parent[0], parent[-1]
+    export = memoryview(parent)
+    parent.__init__(4, 7)
+    del expected
+
+    assert parent[-1].shape == (7,)
+    assert first.tolist() == expected_values[0]
+    assert last.tolist() == expected_values[-1]
+    assert first.strides == last.strides == expected_strides[1:]
+    assert export.shape == shape
+    assert export.strides == expected_strides
+    assert export.tolist() == expected_values
+    if foreign:
+        assert exporter() is not None
+        del first, last
+        assert exporter() is not None
+        export.release()
+        assert exporter() is None
 
 
 @pytest.mark.parametrize("dtype", [float, int, bool])
@@ -1130,6 +1195,29 @@ def test_scalar_indexing_and_iteration_return_native_values(dtype):
     reconstructed = qa.array(list(a))
     assert reconstructed.dtype is dtype
     assert reconstructed.tolist() == a.tolist()
+
+
+@pytest.mark.parametrize("dtype", [float, int, bool])
+def test_scalar_tuple_indexing_on_reversed_external_buffer(dtype):
+    source = (np.arange(12) % 2).astype(dtype).reshape(3, 4)
+    reversed_source = source[::-1, ::-1]
+    a = qa.asarray(reversed_source, copy=False)
+
+    # Column 1 is at storage offset -1 because the exporter starts at column 3.
+    assert type(a[0, 1]) is dtype
+    assert a[0, 1] == source[-1, -2]
+    a[0, 1] = dtype(1)
+    assert source[-1, -2] == dtype(1)
+    a[-1, -1] = dtype(1)
+    assert a[-1, -1] == source[0, 0] == dtype(1)
+
+    for key in ((3, 0), (0, -5), (0, 4), (-4, 0)):
+        with pytest.raises(IndexError, match="out of range"):
+            a[key]
+        with pytest.raises(IndexError, match="out of range"):
+            a[key] = dtype(0)
+    with pytest.raises(OverflowError):
+        a[0, sys.maxsize + 1]
 
 
 def test_scalar_float_assignment_preserves_conversion_protocol():
