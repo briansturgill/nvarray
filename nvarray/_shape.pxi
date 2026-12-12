@@ -47,7 +47,11 @@ cdef nvarray _broadcast_view(nvarray a, tuple dimensions):
     cdef Py_ssize_t i, source_axis
     for i in range(len(dimensions)):
         source_axis = i - (len(dimensions) - a._ndim)
-        strides.append(a._steps[source_axis] if source_axis >= 0 and a._dims[source_axis] != 1 else 0)
+        strides.append(
+            a._steps[source_axis]
+            if source_axis >= 0 and a._dims[source_axis] != 1
+            else 0
+        )
     shared = _readonly_array_storage(a)
     return _view(shared, dimensions, tuple(strides), 0)
 
@@ -109,7 +113,11 @@ def meshgrid(*values, indexing="xy", sparse=False, copy=True):
     arrays = []
     for value in values:
         a = _as_array(value)
-        arrays.append(a if type(a) is nvarray and a._ndim == 1 and _is_contiguous(a) else a.ravel())
+        arrays.append(
+            a
+            if type(a) is nvarray and a._ndim == 1 and _is_contiguous(a)
+            else a.ravel()
+        )
     order = list(range(n))
     if indexing == "xy" and n > 1:
         order[0], order[1] = 1, 0
@@ -123,11 +131,22 @@ def meshgrid(*values, indexing="xy", sparse=False, copy=True):
                 independent = _new_array(tuple(view_shape), a._storage.kind, False)
                 width = _itemsize(a._storage.kind)
                 if a._dims[0]:
-                    memcpy(independent._storage.data,
-                           <char *>a._storage.data + a._offset * width, a._dims[0] * width)
+                    memcpy(
+                        independent._storage.data,
+                        <char*
+                        >a._storage.data + a._offset * width,
+                        a._dims[0] * width,
+                    )
                 result.append(independent)
             else:
-                result.append(_view(a._storage, tuple(view_shape), _contiguous_strides(tuple(view_shape)), a._offset))
+                result.append(
+                    _view(
+                        a._storage,
+                        tuple(view_shape),
+                        _contiguous_strides(tuple(view_shape)),
+                        a._offset,
+                    )
+                )
             continue
         view = a.reshape(tuple(view_shape))
         if not sparse:
@@ -142,8 +161,9 @@ ctypedef fused _grid_type:
     unsigned char
 
 
-cdef void _fill_index_grid(_grid_type *target, Py_ssize_t length,
-                           Py_ssize_t dim, Py_ssize_t stride) noexcept:
+cdef void _fill_index_grid(
+    _grid_type *target, Py_ssize_t length, Py_ssize_t dim, Py_ssize_t stride
+) noexcept:
     cdef Py_ssize_t block, coordinate, i
     cdef _grid_type value
     if not length:
@@ -189,20 +209,29 @@ def indices(dimensions, dtype=int, sparse=False):
         for axis in range(ndim - 1, -1, -1):
             dim = shape[axis]
             if kind == FLOAT:
-                _fill_index_grid(<double *>result._storage.data + axis * length,
-                                 length, dim, stride)
+                _fill_index_grid(
+                    <double*>result._storage.data + axis * length, length, dim, stride
+                )
             elif kind == INT:
-                _fill_index_grid(<int64_t *>result._storage.data + axis * length,
-                                 length, dim, stride)
+                _fill_index_grid(
+                    <int64_t*>result._storage.data + axis * length, length, dim, stride
+                )
             else:
-                _fill_index_grid(<unsigned char *>result._storage.data + axis * length,
-                                 length, dim, stride)
+                _fill_index_grid(
+                    <unsigned char*>result._storage.data + axis * length,
+                    length,
+                    dim,
+                    stride,
+                )
             stride *= dim
         return result
-    coordinates = meshgrid(*(arange(dim, dtype=dtype) for dim in shape),
-                           indexing="ij", sparse=sparse, copy=True)
+    coordinates = meshgrid(
+        *(arange(dim, dtype=dtype) for dim in shape),
+        indexing="ij",
+        sparse=sparse,
+        copy=True,
+    )
     return tuple(coordinates) if sparse else stack(coordinates)
-
 
 
 cdef Py_ssize_t _axis_index(object axis, Py_ssize_t ndim) except -1:
@@ -214,6 +243,7 @@ cdef Py_ssize_t _axis_index(object axis, Py_ssize_t ndim) except -1:
     normalized = axis
     return normalized + ndim if normalized < 0 else normalized
 
+
 cdef tuple _axes_tuple(object axes, Py_ssize_t ndim):
     cdef Py_ssize_t normalized_axis
     cdef object axis
@@ -223,7 +253,8 @@ cdef tuple _axes_tuple(object axes, Py_ssize_t ndim):
         if axes < -ndim or axes >= ndim:
             raise ValueError("axis out of bounds")
         normalized_axis = axes
-        if normalized_axis < 0: normalized_axis += ndim
+        if normalized_axis < 0:
+            normalized_axis += ndim
         return (normalized_axis,)
     axes = axes if isinstance(axes, (tuple, list)) else (axes,)
     for axis in axes:
@@ -232,7 +263,8 @@ cdef tuple _axes_tuple(object axes, Py_ssize_t ndim):
         if axis < -ndim or axis >= ndim:
             raise ValueError("axis out of bounds")
         normalized_axis = axis
-        if normalized_axis < 0: normalized_axis += ndim
+        if normalized_axis < 0:
+            normalized_axis += ndim
         if seen & (1 << normalized_axis):
             raise ValueError("repeated axis")
         seen |= 1 << normalized_axis
@@ -255,8 +287,12 @@ def transpose(value, axes=None):
     if a._ndim == 2:
         if axes[0] == 0:
             return _view(a._storage, a._shape, a._strides, a._offset)
-        return _view(a._storage, (a._shape[1], a._shape[0]),
-                     (a._strides[1], a._strides[0]), a._offset)
+        return _view(
+            a._storage,
+            (a._shape[1], a._shape[0]),
+            (a._strides[1], a._strides[0]),
+            a._offset,
+        )
     dimensions, strides = [], []
     for i in axes:
         dimensions.append(a._shape[i])
@@ -285,11 +321,21 @@ def rollaxis(value, axis, start=0):
     Roll an axis backward to `start`, returning a shared view."""
     cdef nvarray a = _as_array(value)
     cdef Py_ssize_t ax, beginning
-    if (a._ndim == 1 and type(axis) is int and axis in (0, -1)
-            and type(start) is int and start in (-1, 0, 1)):
+    if (
+        a._ndim == 1
+        and type(axis) is int
+        and axis in (0, -1)
+        and type(start) is int
+        and start in (-1, 0, 1)
+    ):
         return _view(a._storage, a._shape, a._strides, a._offset)
-    if (a._ndim == 2 and type(axis) is int and type(start) is int
-            and -2 <= axis < 2 and -2 <= start <= 2):
+    if (
+        a._ndim == 2
+        and type(axis) is int
+        and type(start) is int
+        and -2 <= axis < 2
+        and -2 <= start <= 2
+    ):
         ax = axis + 2 if axis < 0 else axis
         beginning = start + 2 if start < 0 else start
         if ax < beginning:
@@ -365,7 +411,9 @@ def flip(value, axis=None):
 
     Reverse the specified axes, or all axes, as a shared view."""
     cdef nvarray a = _as_array(value)
-    cdef tuple axes = tuple(range(a._ndim)) if axis is None else _axes_tuple(axis, a._ndim)
+    cdef tuple axes = (
+        tuple(range(a._ndim)) if axis is None else _axes_tuple(axis, a._ndim)
+    )
     cdef list strides = list(a._strides)
     cdef Py_ssize_t offset = a._offset
     cdef Py_ssize_t ax
@@ -409,10 +457,14 @@ def roll(value, shift, axis=None):
             amount %= size
             if a._storage.kind != BOOL and _is_contiguous(a):
                 width = _itemsize(a._storage.kind)
-                source_data = <char *>a._storage.data + a._offset * width
-                target_data = <char *>result._storage.data
-                memcpy(target_data, source_data + (size - amount) * width, amount * width)
-                memcpy(target_data + amount * width, source_data, (size - amount) * width)
+                source_data = <char*>a._storage.data + a._offset * width
+                target_data = <char*>result._storage.data
+                memcpy(
+                    target_data, source_data + (size - amount) * width, amount * width
+                )
+                memcpy(
+                    target_data + amount * width, source_data, (size - amount) * width
+                )
                 return result
             for i in range(size):
                 result._set(i, a._get(a._linear_offset((i - amount) % size)))
@@ -470,22 +522,34 @@ cdef object _cumulative(object value, object axis, object dtype, bint product):
             float_total = 1 if product else 0
             integer_total = 1 if product else 0
             if a._storage.kind == FLOAT:
-                float_source = <double *>a._storage.data + a._offset
-                float_target = <double *>result._storage.data
+                float_source = <double*>a._storage.data + a._offset
+                float_target = <double*>result._storage.data
                 for i in range(size):
-                    float_total = float_total * float_source[i] if product else float_total + float_source[i]
+                    float_total = (
+                        float_total * float_source[i]
+                        if product
+                        else float_total + float_source[i]
+                    )
                     float_target[i] = float_total
             elif a._storage.kind == INT:
-                int_source = <int64_t *>a._storage.data + a._offset
-                int_target = <int64_t *>result._storage.data
+                int_source = <int64_t*>a._storage.data + a._offset
+                int_target = <int64_t*>result._storage.data
                 for i in range(size):
-                    integer_total = integer_total * <uint64_t>int_source[i] if product else integer_total + <uint64_t>int_source[i]
+                    integer_total = (
+                        integer_total * <uint64_t>int_source[i]
+                        if product
+                        else integer_total + <uint64_t>int_source[i]
+                    )
                     int_target[i] = <int64_t>integer_total
             else:
-                bool_source = <unsigned char *>a._storage.data + a._offset
-                int_target = <int64_t *>result._storage.data
+                bool_source = <unsigned char*>a._storage.data + a._offset
+                int_target = <int64_t*>result._storage.data
                 for i in range(size):
-                    integer_total = integer_total * (bool_source[i] != 0) if product else integer_total + (bool_source[i] != 0)
+                    integer_total = (
+                        integer_total * (bool_source[i] != 0)
+                        if product
+                        else integer_total + (bool_source[i] != 0)
+                    )
                     int_target[i] = <int64_t>integer_total
             return result
         integer_total = 1 if product else 0
@@ -493,10 +557,18 @@ cdef object _cumulative(object value, object axis, object dtype, bint product):
         for i in range(size):
             source = a._linear_offset(i)
             if kind == FLOAT:
-                float_total = float_total * _read_double(a._storage, source) if product else float_total + _read_double(a._storage, source)
+                float_total = (
+                    float_total * _read_double(a._storage, source)
+                    if product
+                    else float_total + _read_double(a._storage, source)
+                )
                 _write_double(result._storage, i, float_total)
             else:
-                integer_total = integer_total * <uint64_t>_read_int(a._storage, source) if product else integer_total + <uint64_t>_read_int(a._storage, source)
+                integer_total = (
+                    integer_total * <uint64_t>_read_int(a._storage, source)
+                    if product
+                    else integer_total + <uint64_t>_read_int(a._storage, source)
+                )
                 _write_int(result._storage, i, <int64_t>integer_total)
         return result
     ax = operator.index(axis)
@@ -511,28 +583,40 @@ cdef object _cumulative(object value, object axis, object dtype, bint product):
     slices = size // n
     if ax == a._ndim - 1 and _is_contiguous(a) and kind in (FLOAT, INT):
         if kind == FLOAT:
-            float_source = <double *>a._storage.data + a._offset
-            float_target = <double *>result._storage.data
+            float_source = <double*>a._storage.data + a._offset
+            float_target = <double*>result._storage.data
             for i in range(slices):
                 float_total = 1 if product else 0
                 for k in range(n):
-                    float_total = float_total * float_source[i * n + k] if product else float_total + float_source[i * n + k]
+                    float_total = (
+                        float_total * float_source[i * n + k]
+                        if product
+                        else float_total + float_source[i * n + k]
+                    )
                     float_target[i * n + k] = float_total
         elif a._storage.kind == INT:
-            int_source = <int64_t *>a._storage.data + a._offset
-            int_target = <int64_t *>result._storage.data
+            int_source = <int64_t*>a._storage.data + a._offset
+            int_target = <int64_t*>result._storage.data
             for i in range(slices):
                 integer_total = 1 if product else 0
                 for k in range(n):
-                    integer_total = integer_total * <uint64_t>int_source[i * n + k] if product else integer_total + <uint64_t>int_source[i * n + k]
+                    integer_total = (
+                        integer_total * <uint64_t>int_source[i * n + k]
+                        if product
+                        else integer_total + <uint64_t>int_source[i * n + k]
+                    )
                     int_target[i * n + k] = <int64_t>integer_total
         else:
-            bool_source = <unsigned char *>a._storage.data + a._offset
-            int_target = <int64_t *>result._storage.data
+            bool_source = <unsigned char*>a._storage.data + a._offset
+            int_target = <int64_t*>result._storage.data
             for i in range(slices):
                 integer_total = 1 if product else 0
                 for k in range(n):
-                    integer_total = integer_total * (bool_source[i * n + k] != 0) if product else integer_total + (bool_source[i * n + k] != 0)
+                    integer_total = (
+                        integer_total * (bool_source[i * n + k] != 0)
+                        if product
+                        else integer_total + (bool_source[i * n + k] != 0)
+                    )
                     int_target[i * n + k] = <int64_t>integer_total
         return result
     for i in range(slices):
@@ -550,13 +634,30 @@ cdef object _cumulative(object value, object axis, object dtype, bint product):
         float_total = 1 if product else 0
         for k in range(n):
             if kind == FLOAT:
-                float_total = float_total * _read_double(a._storage, source + k * a._steps[ax]) if product else float_total + _read_double(a._storage, source + k * a._steps[ax])
-                _write_double(result._storage, target + k * result._steps[ax], float_total)
+                float_total = (
+                    float_total * _read_double(a._storage, source + k * a._steps[ax])
+                    if product
+                    else float_total
+                    + _read_double(a._storage, source + k * a._steps[ax])
+                )
+                _write_double(
+                    result._storage, target + k * result._steps[ax], float_total
+                )
             else:
-                integer_total = integer_total * <uint64_t>_read_int(a._storage, source + k * a._steps[ax]) if product else integer_total + <uint64_t>_read_int(a._storage, source + k * a._steps[ax])
-                _write_int(result._storage, target + k * result._steps[ax], <int64_t>integer_total)
+                integer_total = (
+                    integer_total *
+                    <uint64_t
+                    >_read_int(a._storage, source + k * a._steps[ax])
+                    if product
+                    else integer_total +
+                    <uint64_t
+                    >_read_int(a._storage, source + k * a._steps[ax])
+                )
+                _write_int(
+                    result._storage,
+                    target + k * result._steps[ax], <int64_t>integer_total,
+                )
     return result
-
 
 
 def cumsum(value, axis=None, out=None, *, dtype=None):
@@ -570,7 +671,9 @@ def cumsum(value, axis=None, out=None, *, dtype=None):
     Reduction outputs permit dtype conversion.
     """
     if out is not None:
-        return _store_result(cumsum(value, axis=axis, dtype=dtype), out, "unsafe", False)
+        return _store_result(
+            cumsum(value, axis=axis, dtype=dtype), out, "unsafe", False
+        )
 
     return _cumulative(value, axis, dtype, False)
 
@@ -586,7 +689,9 @@ def cumprod(value, axis=None, out=None, *, dtype=None):
     Reduction outputs permit dtype conversion.
     """
     if out is not None:
-        return _store_result(cumprod(value, axis=axis, dtype=dtype), out, "unsafe", False)
+        return _store_result(
+            cumprod(value, axis=axis, dtype=dtype), out, "unsafe", False
+        )
 
     return _cumulative(value, axis, dtype, True)
 
@@ -605,28 +710,38 @@ cdef nvarray _diff_last_2d(nvarray a, Py_ssize_t order):
         n = a._dims[1] - 1 if a._dims[1] else 0
         result = _new_array((a._dims[0], n), a._storage.kind, False)
         if a._storage.kind == FLOAT:
-            floats = <double *>a._storage.data
-            float_out = <double *>result._storage.data
+            floats = <double*>a._storage.data
+            float_out = <double*>result._storage.data
             _begin_float_errors(&saved)
             for i in range(a._dims[0]):
                 offset = a._offset + i * a._steps[0]
                 for j in range(n):
-                    float_out[i * n + j] = floats[offset + (j + 1) * a._steps[1]] - floats[offset + j * a._steps[1]]
+                    float_out[i * n + j] = (
+                        floats[offset + (j + 1) * a._steps[1]]
+                        - floats[offset + j * a._steps[1]]
+                    )
             _finish_float_errors(&saved, 1, False, False)
         elif a._storage.kind == INT:
-            ints = <int64_t *>a._storage.data
-            int_out = <int64_t *>result._storage.data
+            ints = <int64_t*>a._storage.data
+            int_out = <int64_t*>result._storage.data
             for i in range(a._dims[0]):
                 offset = a._offset + i * a._steps[0]
                 for j in range(n):
-                    int_out[i * n + j] = <int64_t>(<uint64_t>ints[offset + (j + 1) * a._steps[1]] - <uint64_t>ints[offset + j * a._steps[1]])
+                    int_out[i * n + j] = <int64_t>(
+                        <uint64_t
+                        >ints[offset + (j + 1) * a._steps[1]] -
+                        <uint64_t
+                        >ints[offset + j * a._steps[1]]
+                    )
         else:
-            bools = <unsigned char *>a._storage.data
-            bool_out = <unsigned char *>result._storage.data
+            bools = <unsigned char*>a._storage.data
+            bool_out = <unsigned char*>result._storage.data
             for i in range(a._dims[0]):
                 offset = a._offset + i * a._steps[0]
                 for j in range(n):
-                    bool_out[i * n + j] = (bools[offset + (j + 1) * a._steps[1]] != 0) != (bools[offset + j * a._steps[1]] != 0)
+                    bool_out[i * n + j] = (
+                        bools[offset + (j + 1) * a._steps[1]] != 0
+                    ) != (bools[offset + j * a._steps[1]] != 0)
         a = result
         order -= 1
     return a
@@ -662,23 +777,35 @@ def diff(value, n=1, axis=-1, prepend=_ARG_MISSING, append=_ARG_MISSING):
         else:
             pieces.append(_as_array(boundary))
     if pieces[0] is not None or pieces[1] is not None:
-        a = concatenate(([pieces[0]] if pieces[0] is not None else []) + [a]
-                        + ([pieces[1]] if pieces[1] is not None else []), axis=ax)
+        a = concatenate(
+            ([pieces[0]] if pieces[0] is not None else [])
+            + [a]
+            + ([pieces[1]] if pieces[1] is not None else []),
+            axis=ax,
+        )
     if a._ndim == 2 and ax == 1:
         return _diff_last_2d(a, order)
     if order == 1 and a._ndim == 1:
         length = a._dims[0] - 1 if a._dims[0] else 0
         earlier = _view(a._storage, (length,), a._strides, a._offset)
-        later = _view(a._storage, (length,), a._strides,
-                      a._offset + a._steps[0] if length else a._offset)
+        later = _view(
+            a._storage,
+            (length,),
+            a._strides,
+            a._offset + a._steps[0] if length else a._offset,
+        )
         return _binary(later, earlier, 11 if a._storage.kind == BOOL else 1)
     for _ in range(order):
         dimensions = list(a._shape)
         length = a._dims[ax] - 1 if a._dims[ax] else 0
         dimensions[ax] = length
         earlier = _view(a._storage, tuple(dimensions), a._strides, a._offset)
-        later = _view(a._storage, tuple(dimensions), a._strides,
-                      a._offset + a._steps[ax] if length else a._offset)
+        later = _view(
+            a._storage,
+            tuple(dimensions),
+            a._strides,
+            a._offset + a._steps[ax] if length else a._offset,
+        )
         a = _binary(later, earlier, 11 if a._storage.kind == BOOL else 1)
     return a
 
@@ -691,8 +818,13 @@ def diagonal(value, offset=0, axis1=0, axis2=1):
     cdef _Storage shared
     cdef Py_ssize_t k = operator.index(offset), ax1, ax2, start1, start2, length, base
     cdef list dimensions, strides
-    if (a._ndim == 2 and type(axis1) is int and axis1 == 0
-            and type(axis2) is int and axis2 == 1):
+    if (
+        a._ndim == 2
+        and type(axis1) is int
+        and axis1 == 0
+        and type(axis2) is int
+        and axis2 == 1
+    ):
         if k <= -a._dims[0] or k >= a._dims[1]:
             length = 0
             base = 0
@@ -748,18 +880,18 @@ def diag(value, k=0):
     result = _new_array((side, side), a._storage.kind)
     start = offset if offset >= 0 else -offset * side
     if a._storage.kind == FLOAT:
-        float_source = <double *>a._storage.data + a._offset
-        float_target = <double *>result._storage.data
+        float_source = <double*>a._storage.data + a._offset
+        float_target = <double*>result._storage.data
         for i in range(a._dims[0]):
             float_target[start + i * (side + 1)] = float_source[i * a._steps[0]]
     elif a._storage.kind == INT:
-        int_source = <int64_t *>a._storage.data + a._offset
-        int_target = <int64_t *>result._storage.data
+        int_source = <int64_t*>a._storage.data + a._offset
+        int_target = <int64_t*>result._storage.data
         for i in range(a._dims[0]):
             int_target[start + i * (side + 1)] = int_source[i * a._steps[0]]
     else:
-        bool_source = <unsigned char *>a._storage.data + a._offset
-        bool_target = <unsigned char *>result._storage.data
+        bool_source = <unsigned char*>a._storage.data + a._offset
+        bool_target = <unsigned char*>result._storage.data
         for i in range(a._dims[0]):
             bool_target[start + i * (side + 1)] = bool_source[i * a._steps[0]] != 0
     return result
@@ -782,18 +914,25 @@ cdef object _batched_float_trace(nvarray a, object out):
         if type(out) is not nvarray:
             return _ARG_MISSING
         result = out
-        if (result._ndim != 1 or result._dims[0] != rows or result._storage.kind != FLOAT
-                or result._storage.readonly or not _is_contiguous(result)
-                or _strided_storage_overlaps_output(a, result, rows)):
+        if (
+            result._ndim != 1
+            or result._dims[0] != rows
+            or result._storage.kind != FLOAT
+            or result._storage.readonly
+            or not _is_contiguous(result)
+            or _strided_storage_overlaps_output(a, result, rows)
+        ):
             return _ARG_MISSING
     if rows:
-        target = <double *>result._storage.data + result._offset
+        target = <double*>result._storage.data + result._offset
         if length == 0:
             memset(target, 0, rows * sizeof(double))
         else:
-            source = <double *>a._storage.data + a._offset
+            source = <double*>a._storage.data + a._offset
             for row in range(rows):
-                target[row] = _strided_sum_float(source + row * a._steps[0], length, diagonal_step)
+                target[row] = _strided_sum_float(
+                    source + row * a._steps[0], length, diagonal_step
+                )
     return result
 
 
@@ -804,26 +943,45 @@ def trace(value, offset=0, axis1=0, axis2=1, *, dtype=None, out=None):
     """
     cdef nvarray a
     cdef Py_ssize_t length
-    if (type(value) is nvarray and dtype is None and type(offset) is int and offset == 0
-            and type(axis1) is int and type(axis2) is int and axis1 == 1 and axis2 == 2):
+    if (
+        type(value) is nvarray
+        and dtype is None
+        and type(offset) is int
+        and offset == 0
+        and type(axis1) is int
+        and type(axis2) is int
+        and axis1 == 1
+        and axis2 == 2
+    ):
         a = value
         if a._ndim == 3 and a._storage.kind == FLOAT and _is_contiguous(a):
             direct = _batched_float_trace(a, out)
             if direct is not _ARG_MISSING:
                 return direct
     if out is not None:
-        return _store_result(trace(value, offset, axis1, axis2, dtype=dtype), out, "unsafe", False)
+        return _store_result(
+            trace(value, offset, axis1, axis2, dtype=dtype), out, "unsafe", False
+        )
     if dtype is not None:
         return sum(diagonal(value, offset, axis1, axis2), axis=-1, dtype=dtype)
-    if (type(value) is nvarray and type(offset) is int and offset == 0
-            and type(axis1) is int and axis1 == 0
-            and type(axis2) is int and axis2 == 1):
+    if (
+        type(value) is nvarray
+        and type(offset) is int
+        and offset == 0
+        and type(axis1) is int
+        and axis1 == 0
+        and type(axis2) is int
+        and axis2 == 1
+    ):
         a = value
         if a._ndim == 2:
             length = a._dims[0] if a._dims[0] < a._dims[1] else a._dims[1]
-            return _reduce(_view(a._storage, (length,),
-                                 (a._steps[0] + a._steps[1],), a._offset),
-                           -1, False, 0)
+            return _reduce(
+                _view(a._storage, (length,), (a._steps[0] + a._steps[1],), a._offset),
+                -1,
+                False,
+                0,
+            )
     return _reduce(diagonal(value, offset, axis1, axis2), -1, False, 0)
 
 
@@ -847,21 +1005,30 @@ def tile(value, reps):
         if count == 0:
             return result
         if a._storage.kind == BOOL:
-            bool_source = <unsigned char *>a._storage.data + a._offset
-            bool_target = <unsigned char *>result._storage.data
+            bool_source = <unsigned char*>a._storage.data + a._offset
+            bool_target = <unsigned char*>result._storage.data
             for i in range(length):
                 bool_target[i] = bool_source[i * a._steps[0]] != 0
         else:
             width = _itemsize(a._storage.kind)
-            target = <char *>result._storage.data
-            _copy_strided_bytes(<char *>a._storage.data + a._offset * width,
-                                target, length, a._steps[0], width)
+            target = <char*>result._storage.data
+            _copy_strided_bytes(
+                <char*>a._storage.data + a._offset * width,
+                target,
+                length,
+                a._steps[0],
+                width,
+            )
         width = _itemsize(a._storage.kind)
-        target = <char *>result._storage.data
+        target = <char*>result._storage.data
         block = length * width
         copied = block
         while copied < length * count * width:
-            chunk = copied if copied < length * count * width - copied else length * count * width - copied
+            chunk = (
+                copied
+                if copied < length * count * width - copied
+                else length * count * width - copied
+            )
             memcpy(target + copied, target, chunk)
             copied += chunk
         return result
@@ -874,8 +1041,11 @@ def tile(value, reps):
     dimensions = [1] * builtins.max(0, len(repeats) - a._ndim) + list(a._shape)
     strides = [0] * (len(dimensions) - a._ndim) + list(a._strides)
     repeats = [1] * (len(dimensions) - len(repeats)) + repeats
-    result = _new_array(tuple(dim * repeat for dim, repeat in zip(dimensions, repeats)),
-                        a._storage.kind, False)
+    result = _new_array(
+        tuple(dim * repeat for dim, repeat in zip(dimensions, repeats)),
+        a._storage.kind,
+        False,
+    )
     length = _array_size(result)
     for i in range(length):
         linear = i
@@ -906,8 +1076,12 @@ def repeat(value, repeats, axis=None):
     cdef unsigned char *bool_source
     cdef unsigned char *bool_target
     cdef unsigned char bool_value
-    if (a._ndim == 1 and a._dims[0] and type(repeats) is int
-            and (axis is None or (type(axis) is int and axis in (0, -1)))):
+    if (
+        a._ndim == 1
+        and a._dims[0]
+        and type(repeats) is int
+        and (axis is None or (type(axis) is int and axis in (0, -1)))
+    ):
         count = repeats
         if count < 0:
             raise ValueError("repeats may not be negative")
@@ -919,8 +1093,8 @@ def repeat(value, repeats, axis=None):
             return result
         offset = a._offset
         if a._storage.kind == FLOAT:
-            float_source = <double *>a._storage.data
-            float_target = <double *>result._storage.data
+            float_source = <double*>a._storage.data
+            float_target = <double*>result._storage.data
             for i in range(length):
                 float_value = float_source[offset + i * a._steps[0]]
                 j = 0
@@ -933,8 +1107,8 @@ def repeat(value, repeats, axis=None):
                     float_target[0] = float_value
                     float_target += 1
         elif a._storage.kind == INT:
-            int_source = <int64_t *>a._storage.data
-            int_target = <int64_t *>result._storage.data
+            int_source = <int64_t*>a._storage.data
+            int_target = <int64_t*>result._storage.data
             for i in range(length):
                 int_value = int_source[offset + i * a._steps[0]]
                 j = 0
@@ -947,8 +1121,8 @@ def repeat(value, repeats, axis=None):
                     int_target[0] = int_value
                     int_target += 1
         else:
-            bool_source = <unsigned char *>a._storage.data
-            bool_target = <unsigned char *>result._storage.data
+            bool_source = <unsigned char*>a._storage.data
+            bool_target = <unsigned char*>result._storage.data
             for i in range(length):
                 bool_value = bool_source[offset + i * a._steps[0]] != 0
                 j = 0
@@ -997,8 +1171,8 @@ def repeat(value, repeats, axis=None):
     if a._ndim == 1:
         offset = a._offset
         if a._storage.kind == FLOAT:
-            float_source = <double *>a._storage.data
-            float_target = <double *>result._storage.data
+            float_source = <double*>a._storage.data
+            float_target = <double*>result._storage.data
             for i in range(len(counts)):
                 count = counts[i]
                 if count:
@@ -1014,8 +1188,8 @@ def repeat(value, repeats, axis=None):
                         float_target += 1
                 end += count
         elif a._storage.kind == INT:
-            int_source = <int64_t *>a._storage.data
-            int_target = <int64_t *>result._storage.data
+            int_source = <int64_t*>a._storage.data
+            int_target = <int64_t*>result._storage.data
             for i in range(len(counts)):
                 count = counts[i]
                 if count:
@@ -1031,8 +1205,8 @@ def repeat(value, repeats, axis=None):
                         int_target += 1
                 end += count
         else:
-            bool_source = <unsigned char *>a._storage.data
-            bool_target = <unsigned char *>result._storage.data
+            bool_source = <unsigned char*>a._storage.data
+            bool_target = <unsigned char*>result._storage.data
             for i in range(len(counts)):
                 count = counts[i]
                 if count:
@@ -1069,7 +1243,9 @@ def take(value, indices, axis=None, mode="raise", *, out=None):
     shape; dtype conversion is permitted. Indices are validated before writing.
     """
     if out is not None:
-        return _store_result(take(value, indices, axis=axis, mode=mode), out, "unsafe", False)
+        return _store_result(
+            take(value, indices, axis=axis, mode=mode), out, "unsafe", False
+        )
     cdef nvarray a = _as_array(value), idx, normalized
     cdef Py_ssize_t ax, i, count, n, index, width
     cdef int64_t raw
@@ -1111,8 +1287,14 @@ def take(value, indices, axis=None, mode="raise", *, out=None):
     count = _array_size(idx)
     if count and not n:
         raise IndexError("cannot take from an empty axis")
-    if (a._ndim == 2 and ax == 1 and a._dims[0] and idx._ndim == 1
-            and idx._storage.kind == INT and mode == "raise"):
+    if (
+        a._ndim == 2
+        and ax == 1
+        and a._dims[0]
+        and idx._ndim == 1
+        and idx._storage.kind == INT
+        and mode == "raise"
+    ):
         for i in range(count):
             raw = _read_int(idx._storage, idx._linear_offset(i))
             if raw < -n or raw >= n:
@@ -1121,19 +1303,23 @@ def take(value, indices, axis=None, mode="raise", *, out=None):
     if a._ndim == 1 and idx._storage.kind == INT and _is_contiguous(idx):
         mode_code = 1 if mode == "wrap" else 2 if mode == "clip" else 0
         result = _new_array(idx._shape, a._storage.kind, False)
-        index_data = <int64_t *>idx._storage.data + idx._offset
+        index_data = <int64_t*>idx._storage.data + idx._offset
         width = _itemsize(a._storage.kind)
-        source_data = <char *>a._storage.data + a._offset * width
-        target_data = <char *>(<nvarray>result)._storage.data
+        source_data = <char*>a._storage.data + a._offset * width
+        target_data = <char*>(<nvarray>result)._storage.data
         if mode_code == 0 and a._storage.kind != BOOL:
-            integer_source = <int64_t *>source_data
-            integer_target = <int64_t *>target_data
+            integer_source = <int64_t*>source_data
+            integer_target = <int64_t*>target_data
             for i in range(count):
                 raw = index_data[i]
                 if raw < -n or raw >= n:
                     raise IndexError("index out of bounds")
                 index = raw + n if raw < 0 else raw
-                memcpy(integer_target + i, integer_source + index * a._steps[0], sizeof(int64_t))
+                memcpy(
+                    integer_target + i,
+                    integer_source + index * a._steps[0],
+                    sizeof(int64_t),
+                )
             return result
         for i in range(count):
             raw = index_data[i]
@@ -1148,8 +1334,11 @@ def take(value, indices, axis=None, mode="raise", *, out=None):
             if a._storage.kind == BOOL:
                 target_data[i] = source_data[index * a._steps[0]] != 0
             else:
-                memcpy(target_data + i * width,
-                       source_data + index * a._steps[0] * width, width)
+                memcpy(
+                    target_data + i * width,
+                    source_data + index * a._steps[0] * width,
+                    width,
+                )
         return result
     normalized = _new_array(idx._shape, INT, False)
     for i in range(count):
@@ -1215,5 +1404,3 @@ def split(value, indices_or_sections, axis=0):
         if a._dims[ax] % sections:
             raise ValueError("array split does not result in an equal division")
     return array_split(a, indices_or_sections, ax)
-
-

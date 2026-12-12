@@ -36,8 +36,8 @@ cdef object _dot_vectors(nvarray a, nvarray b):
     if a._storage.kind == FLOAT and b._storage.kind == FLOAT:
         if n == 0:
             return total
-        left = <double *>a._storage.data + a._offset
-        right = <double *>b._storage.data + b._offset
+        left = <double*>a._storage.data + a._offset
+        right = <double*>b._storage.data + b._offset
         if n >= 32 and a._steps[0] == 1 and b._steps[0] == 1:
             return _contiguous_float_dot(left, right, n)
         for k in range(n):
@@ -45,12 +45,13 @@ cdef object _dot_vectors(nvarray a, nvarray b):
         return total
     if a._storage.kind == FLOAT or b._storage.kind == FLOAT:
         for k in range(n):
-            total += (_read_double(a._storage, a._offset + k * a._steps[0]) *
-                      _read_double(b._storage, b._offset + k * b._steps[0]))
+            total += _read_double(
+                a._storage, a._offset + k * a._steps[0]
+            ) * _read_double(b._storage, b._offset + k * b._steps[0])
         return total
     if a._storage.kind == b._storage.kind == INT:
-        left_int = <uint64_t *>a._storage.data + a._offset
-        right_int = <uint64_t *>b._storage.data + b._offset
+        left_int = <uint64_t*>a._storage.data + a._offset
+        right_int = <uint64_t*>b._storage.data + b._offset
         if a._steps[0] == 1 and b._steps[0] == 1:
             for k in range(n):
                 total_bits += left_int[k] * right_int[k]
@@ -59,8 +60,9 @@ cdef object _dot_vectors(nvarray a, nvarray b):
                 total_bits += left_int[k * a._steps[0]] * right_int[k * b._steps[0]]
         return int(<int64_t>total_bits)
     for k in range(n):
-        total_int += (_read_int(a._storage, a._offset + k * a._steps[0]) *
-                      _read_int(b._storage, b._offset + k * b._steps[0]))
+        total_int += _read_int(a._storage, a._offset + k * a._steps[0]) * _read_int(
+            b._storage, b._offset + k * b._steps[0]
+        )
     if a._storage.kind == BOOL and b._storage.kind == BOOL:
         return bool(total_int)
     return int(total_int)
@@ -69,9 +71,9 @@ cdef object _dot_vectors(nvarray a, nvarray b):
 cdef nvarray _contiguous_float_matmul(nvarray a, nvarray b, Py_ssize_t n):
     cdef Py_ssize_t rows = a._dims[0], columns = b._dims[1]
     cdef nvarray result = _new_array((a._shape[0], b._shape[1]), FLOAT, False)
-    cdef double *left = <double *>a._storage.data + a._offset
-    cdef double *right = <double *>b._storage.data + b._offset
-    cdef double *out = <double *>result._storage.data
+    cdef double *left = <double*>a._storage.data + a._offset
+    cdef double *right = <double*>b._storage.data + b._offset
+    cdef double *out = <double*>result._storage.data
     cdef double value, x0, x1, x2, x3, x4, x5, x6, x7
     cdef Py_ssize_t i, j, k
     for i in range(rows):
@@ -122,10 +124,10 @@ cdef nvarray _contiguous_float_matmul(nvarray a, nvarray b, Py_ssize_t n):
 cdef nvarray _small_float_matvec(nvarray a, nvarray b, Py_ssize_t n):
     cdef Py_ssize_t i, rows = a._dims[0]
     cdef Py_ssize_t row_step = a._steps[0], column_step = a._steps[1]
-    cdef double *left = <double *>a._storage.data + a._offset
-    cdef double *right = <double *>b._storage.data + b._offset
+    cdef double *left = <double*>a._storage.data + a._offset
+    cdef double *right = <double*>b._storage.data + b._offset
     cdef nvarray result = _new_array((rows,), FLOAT, False)
-    cdef double *out = <double *>result._storage.data
+    cdef double *out = <double*>result._storage.data
     cdef double x0 = right[0], x1 = right[b._steps[0]], x2, total
     if n == 3:
         x2 = right[2 * b._steps[0]]
@@ -148,10 +150,10 @@ cdef nvarray _small_float_matmul_3(nvarray a, nvarray b):
     cdef Py_ssize_t i, j, rows = a._dims[0]
     cdef Py_ssize_t ar = a._steps[0], ac = a._steps[1]
     cdef Py_ssize_t br = b._steps[0], bc = b._steps[1]
-    cdef double *left = <double *>a._storage.data + a._offset
-    cdef double *right = <double *>b._storage.data + b._offset
+    cdef double *left = <double*>a._storage.data + a._offset
+    cdef double *right = <double*>b._storage.data + b._offset
     cdef nvarray result = _new_array((rows, 3), FLOAT, False)
-    cdef double *out = <double *>result._storage.data
+    cdef double *out = <double*>result._storage.data
     cdef double total
     for i in range(rows):
         for j in range(3):
@@ -180,43 +182,77 @@ ctypedef fused _matrix_int_right_type:
     unsigned char
 
 
-cdef void _matrix_float_rows(_matrix_left_type *left, _matrix_right_type *right,
-                             double *out, Py_ssize_t rows, Py_ssize_t columns,
-                             Py_ssize_t n, Py_ssize_t ar, Py_ssize_t ac,
-                             Py_ssize_t br, Py_ssize_t bc) noexcept:
+cdef void _matrix_float_rows(
+    _matrix_left_type *left,
+    _matrix_right_type *right,
+    double *out,
+    Py_ssize_t rows,
+    Py_ssize_t columns,
+    Py_ssize_t n,
+    Py_ssize_t ar,
+    Py_ssize_t ac,
+    Py_ssize_t br,
+    Py_ssize_t bc,
+) noexcept:
     cdef Py_ssize_t i, j, k
     cdef double total
     for i in range(rows):
         for j in range(columns):
             total = 0.0
             for k in range(n):
-                total += <double>_numeric_value(left[i * ar + k * ac]) * <double>_numeric_value(right[k * br + j * bc])
+                total += (
+                    <double
+                    >_numeric_value(left[i * ar + k * ac]) *
+                    <double
+                    >_numeric_value(right[k * br + j * bc])
+                )
             out[i * columns + j] = total
 
 
-cdef void _matrix_integer_rows(_bitwise_type *left, _matrix_int_right_type *right,
-                               int64_t *out, unsigned char *bool_out,
-                               Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t n,
-                               Py_ssize_t ar, Py_ssize_t ac, Py_ssize_t br,
-                               Py_ssize_t bc, bint boolean_result) noexcept:
+cdef void _matrix_integer_rows(
+    _bitwise_type *left,
+    _matrix_int_right_type *right,
+    int64_t *out,
+    unsigned char *bool_out,
+    Py_ssize_t rows,
+    Py_ssize_t columns,
+    Py_ssize_t n,
+    Py_ssize_t ar,
+    Py_ssize_t ac,
+    Py_ssize_t br,
+    Py_ssize_t bc,
+    bint boolean_result,
+) noexcept:
     cdef Py_ssize_t i, j, k
     cdef int64_t total
     for i in range(rows):
         for j in range(columns):
             total = 0
             for k in range(n):
-                total += (<int64_t>_numeric_value(left[i * ar + k * ac])
-                          * <int64_t>_numeric_value(right[k * br + j * bc]))
+                total += (
+                    <int64_t
+                    >_numeric_value(left[i * ar + k * ac]) *
+                    <int64_t
+                    >_numeric_value(right[k * br + j * bc])
+                )
             if boolean_result:
                 bool_out[i * columns + j] = total != 0
             else:
                 out[i * columns + j] = total
 
 
-cdef Py_ssize_t _matrix_integer_row_tiles(uint64_t *left, uint64_t *right, uint64_t *out,
-                                         Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t n,
-                                         Py_ssize_t ar, Py_ssize_t ac, Py_ssize_t br,
-                                         Py_ssize_t bc) noexcept:
+cdef Py_ssize_t _matrix_integer_row_tiles(
+    uint64_t *left,
+    uint64_t *right,
+    uint64_t *out,
+    Py_ssize_t rows,
+    Py_ssize_t columns,
+    Py_ssize_t n,
+    Py_ssize_t ar,
+    Py_ssize_t ac,
+    Py_ssize_t br,
+    Py_ssize_t bc,
+) noexcept:
     cdef Py_ssize_t i = 0, j, k
     cdef uint64_t x, y, z, value
     cdef uint64_t *first
@@ -249,16 +285,26 @@ cdef Py_ssize_t _matrix_integer_row_tiles(uint64_t *left, uint64_t *right, uint6
     return i
 
 
-cdef void _matrix_integer_columns(uint64_t *left, uint64_t *right, uint64_t *out,
-                                  Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t n,
-                                  Py_ssize_t ar, Py_ssize_t ac, Py_ssize_t br,
-                                  Py_ssize_t bc) noexcept:
+cdef void _matrix_integer_columns(
+    uint64_t *left,
+    uint64_t *right,
+    uint64_t *out,
+    Py_ssize_t rows,
+    Py_ssize_t columns,
+    Py_ssize_t n,
+    Py_ssize_t ar,
+    Py_ssize_t ac,
+    Py_ssize_t br,
+    Py_ssize_t bc,
+) noexcept:
     cdef Py_ssize_t i, j, k, start = 0
     cdef uint64_t x
     cdef uint64_t *target_row
     cdef uint64_t *right_row
     if (NVARRAY_MSVC_X64 or NVARRAY_MSVC_ARM64) and rows >= 3:
-        start = _matrix_integer_row_tiles(left, right, out, rows, columns, n, ar, ac, br, bc)
+        start = _matrix_integer_row_tiles(
+            left, right, out, rows, columns, n, ar, ac, br, bc
+        )
     # Read both layouts in increasing physical column order. Reverse the
     # remaining output rows once after all of the multiply-accumulate work.
     if bc == -1:
@@ -285,55 +331,175 @@ cdef nvarray _matrix_rows(nvarray a, nvarray b, Py_ssize_t n):
     cdef Py_ssize_t ar = a._steps[0], ac = a._steps[1]
     cdef Py_ssize_t br = b._steps[0], bc = b._steps[1]
     cdef int ak = a._storage.kind, bk = b._storage.kind
-    cdef int kind = FLOAT if ak == FLOAT or bk == FLOAT else BOOL if ak == bk == BOOL else INT
+    cdef int kind = (
+        FLOAT if ak == FLOAT or bk == FLOAT else BOOL if ak == bk == BOOL else INT
+    )
     cdef nvarray result = _new_array((rows, columns), kind, False)
-    cdef double *out = <double *>result._storage.data
-    cdef int64_t *int_out = <int64_t *>result._storage.data
-    cdef unsigned char *bool_out = <unsigned char *>result._storage.data
+    cdef double *out = <double*>result._storage.data
+    cdef int64_t *int_out = <int64_t*>result._storage.data
+    cdef unsigned char *bool_out = <unsigned char*>result._storage.data
     if kind == FLOAT:
         if ak == FLOAT:
             if bk == FLOAT:
-                _matrix_float_rows(<double *>a._storage.data + a._offset,
-                                   <double *>b._storage.data + b._offset,
-                                   out, rows, columns, n, ar, ac, br, bc)
+                _matrix_float_rows(
+                    <double*
+                    >a._storage.data + a._offset,
+                    <double*
+                    >b._storage.data + b._offset,
+                    out,
+                    rows,
+                    columns,
+                    n,
+                    ar,
+                    ac,
+                    br,
+                    bc,
+                )
             elif bk == INT:
-                _matrix_float_rows(<double *>a._storage.data + a._offset,
-                                   <int64_t *>b._storage.data + b._offset,
-                                   out, rows, columns, n, ar, ac, br, bc)
+                _matrix_float_rows(
+                    <double*
+                    >a._storage.data + a._offset,
+                    <int64_t*
+                    >b._storage.data + b._offset,
+                    out,
+                    rows,
+                    columns,
+                    n,
+                    ar,
+                    ac,
+                    br,
+                    bc,
+                )
             else:
-                _matrix_float_rows(<double *>a._storage.data + a._offset,
-                                   <unsigned char *>b._storage.data + b._offset,
-                                   out, rows, columns, n, ar, ac, br, bc)
+                _matrix_float_rows(
+                    <double*
+                    >a._storage.data + a._offset,
+                    <unsigned char*
+                    >b._storage.data + b._offset,
+                    out,
+                    rows,
+                    columns,
+                    n,
+                    ar,
+                    ac,
+                    br,
+                    bc,
+                )
         elif ak == INT:
-            _matrix_float_rows(<int64_t *>a._storage.data + a._offset,
-                               <double *>b._storage.data + b._offset,
-                               out, rows, columns, n, ar, ac, br, bc)
+            _matrix_float_rows(
+                <int64_t*
+                >a._storage.data + a._offset,
+                <double*
+                >b._storage.data + b._offset,
+                out,
+                rows,
+                columns,
+                n,
+                ar,
+                ac,
+                br,
+                bc,
+            )
         else:
-            _matrix_float_rows(<unsigned char *>a._storage.data + a._offset,
-                               <double *>b._storage.data + b._offset,
-                               out, rows, columns, n, ar, ac, br, bc)
+            _matrix_float_rows(
+                <unsigned char*
+                >a._storage.data + a._offset,
+                <double*
+                >b._storage.data + b._offset,
+                out,
+                rows,
+                columns,
+                n,
+                ar,
+                ac,
+                br,
+                bc,
+            )
     elif ak == INT and bk == INT:
         if rows and columns >= 8 and n >= 8 and (bc == 1 or bc == -1):
-            _matrix_integer_columns(<uint64_t *>a._storage.data + a._offset,
-                                    <uint64_t *>b._storage.data + b._offset,
-                                    <uint64_t *>result._storage.data,
-                                    rows, columns, n, ar, ac, br, bc)
+            _matrix_integer_columns(
+                <uint64_t*
+                >a._storage.data + a._offset,
+                <uint64_t*
+                >b._storage.data + b._offset,
+                <uint64_t*
+                >result._storage.data,
+                rows,
+                columns,
+                n,
+                ar,
+                ac,
+                br,
+                bc,
+            )
         else:
-            _matrix_integer_rows(<int64_t *>a._storage.data + a._offset,
-                                 <int64_t *>b._storage.data + b._offset,
-                                 int_out, bool_out, rows, columns, n, ar, ac, br, bc, False)
+            _matrix_integer_rows(
+                <int64_t*
+                >a._storage.data + a._offset,
+                <int64_t*
+                >b._storage.data + b._offset,
+                int_out,
+                bool_out,
+                rows,
+                columns,
+                n,
+                ar,
+                ac,
+                br,
+                bc,
+                False,
+            )
     elif ak == INT:
-        _matrix_integer_rows(<int64_t *>a._storage.data + a._offset,
-                             <unsigned char *>b._storage.data + b._offset,
-                             int_out, bool_out, rows, columns, n, ar, ac, br, bc, False)
+        _matrix_integer_rows(
+            <int64_t*
+            >a._storage.data + a._offset,
+            <unsigned char*
+            >b._storage.data + b._offset,
+            int_out,
+            bool_out,
+            rows,
+            columns,
+            n,
+            ar,
+            ac,
+            br,
+            bc,
+            False,
+        )
     elif bk == INT:
-        _matrix_integer_rows(<unsigned char *>a._storage.data + a._offset,
-                             <int64_t *>b._storage.data + b._offset,
-                             int_out, bool_out, rows, columns, n, ar, ac, br, bc, False)
+        _matrix_integer_rows(
+            <unsigned char*
+            >a._storage.data + a._offset,
+            <int64_t*
+            >b._storage.data + b._offset,
+            int_out,
+            bool_out,
+            rows,
+            columns,
+            n,
+            ar,
+            ac,
+            br,
+            bc,
+            False,
+        )
     else:
-        _matrix_integer_rows(<unsigned char *>a._storage.data + a._offset,
-                             <unsigned char *>b._storage.data + b._offset,
-                             int_out, bool_out, rows, columns, n, ar, ac, br, bc, True)
+        _matrix_integer_rows(
+            <unsigned char*
+            >a._storage.data + a._offset,
+            <unsigned char*
+            >b._storage.data + b._offset,
+            int_out,
+            bool_out,
+            rows,
+            columns,
+            n,
+            ar,
+            ac,
+            br,
+            bc,
+            True,
+        )
     return result
 
 
@@ -350,19 +516,27 @@ cdef object _direct_float_matrix_output(object left, object right, object out):
     if type(out) is not nvarray:
         return None
     a, b, output = left, right, out
-    if (a._ndim != 2 or b._ndim != 2 or a._storage.kind != FLOAT
-            or b._storage.kind != FLOAT or output._storage.kind != FLOAT
-            or a._dims[1] != b._dims[0]
-            or output._shape != (a._dims[0], b._dims[1]) or not _is_contiguous(output)):
+    if (
+        a._ndim != 2
+        or b._ndim != 2
+        or a._storage.kind != FLOAT
+        or b._storage.kind != FLOAT
+        or output._storage.kind != FLOAT
+        or a._dims[1] != b._dims[0]
+        or output._shape != (a._dims[0], b._dims[1])
+        or not _is_contiguous(output)
+    ):
         return None
     size = _array_size(output)
     output._require_writable()
-    if _strided_storage_overlaps_output(a, output, size) or _strided_storage_overlaps_output(b, output, size):
+    if _strided_storage_overlaps_output(
+        a, output, size
+    ) or _strided_storage_overlaps_output(b, output, size):
         return None
     n, rows = a._dims[1], a._dims[0]
-    ap = <double *>a._storage.data + a._offset
-    bp = <double *>b._storage.data + b._offset
-    target = <double *>output._storage.data + output._offset
+    ap = <double*>a._storage.data + a._offset
+    bp = <double*>b._storage.data + b._offset
+    target = <double*>output._storage.data + output._offset
     if b._dims[1] == 1 and n == 3:
         x0, x1, x2 = bp[0], bp[b._steps[0]], bp[2 * b._steps[0]]
         for i in range(rows):
@@ -372,8 +546,18 @@ cdef object _direct_float_matrix_output(object left, object right, object out):
             total += ap[i * a._steps[0] + 2 * a._steps[1]] * x2
             target[i] = total
     else:
-        _matrix_float_rows(ap, bp, target, rows, b._dims[1], n,
-                           a._steps[0], a._steps[1], b._steps[0], b._steps[1])
+        _matrix_float_rows(
+            ap,
+            bp,
+            target,
+            rows,
+            b._dims[1],
+            n,
+            a._steps[0],
+            a._steps[1],
+            b._steps[0],
+            b._steps[1],
+        )
     return output
 
 
@@ -423,16 +607,33 @@ def dot(left, right, out=None):
         raise ValueError("shapes are not aligned for dot product")
     if (ad - 1) + builtins.max(bd - 2, 0) + (bd > 1) > 4:
         raise ValueError("dot result exceeds four dimensions")
-    if (ad == 2 and bd == 2 and a._storage.kind == FLOAT and b._storage.kind == FLOAT
-            and _is_contiguous(a) and _is_contiguous(b)):
+    if (
+        ad == 2
+        and bd == 2
+        and a._storage.kind == FLOAT
+        and b._storage.kind == FLOAT
+        and _is_contiguous(a)
+        and _is_contiguous(b)
+    ):
         return _contiguous_float_matmul(a, b, n)
-    if (ad == 2 and bd == 2 and n == 3 and b._dims[1] == 3
-            and a._storage.kind == FLOAT and b._storage.kind == FLOAT):
+    if (
+        ad == 2
+        and bd == 2
+        and n == 3
+        and b._dims[1] == 3
+        and a._storage.kind == FLOAT
+        and b._storage.kind == FLOAT
+    ):
         return _small_float_matmul_3(a, b)
     if ad == 2 and bd == 2:
         return _matrix_rows(a, b, n)
-    if (ad == 2 and bd == 1 and n in (2, 3)
-            and a._storage.kind == FLOAT and b._storage.kind == FLOAT):
+    if (
+        ad == 2
+        and bd == 1
+        and n in (2, 3)
+        and a._storage.kind == FLOAT
+        and b._storage.kind == FLOAT
+    ):
         return _small_float_matvec(a, b, n)
     shape = []
     for i in range(ad - 1):
@@ -474,14 +675,16 @@ def dot(left, right, out=None):
         if kind == FLOAT:
             total = 0
             for k in range(n):
-                total += (_read_double(a._storage, ao + k * a._steps[ad - 1]) *
-                          _read_double(b._storage, bo + k * b._steps[bd - 2 if bd > 1 else 0]))
+                total += _read_double(
+                    a._storage, ao + k * a._steps[ad - 1]
+                ) * _read_double(b._storage, bo + k * b._steps[bd - 2 if bd > 1 else 0])
             _write_double(result._storage, i, total)
         else:
             total_int = 0
             for k in range(n):
-                total_int += (_read_int(a._storage, ao + k * a._steps[ad - 1]) *
-                              _read_int(b._storage, bo + k * b._steps[bd - 2 if bd > 1 else 0]))
+                total_int += _read_int(
+                    a._storage, ao + k * a._steps[ad - 1]
+                ) * _read_int(b._storage, bo + k * b._steps[bd - 2 if bd > 1 else 0])
             _write_int(result._storage, i, total_int)
     return result
 
@@ -505,11 +708,16 @@ def squared_distance(left, right):
     n = a._dims[0]
     if n != b._dims[0]:
         raise ValueError("squared distance requires vectors of equal length")
-    if (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
-            and 2 <= n <= 3 and a._storage.kind == FLOAT and b._storage.kind == FLOAT):
+    if (
+        NVARRAY_IEEE_BINARY64
+        and sizeof(double) == sizeof(uint64_t)
+        and 2 <= n <= 3
+        and a._storage.kind == FLOAT
+        and b._storage.kind == FLOAT
+    ):
         for i in range(n):
-            av[i] = (<double *>a._storage.data)[a._offset + i * a._steps[0]]
-            bv[i] = (<double *>b._storage.data)[b._offset + i * b._steps[0]]
+            av[i] = (<double*>a._storage.data)[a._offset + i * a._steps[0]]
+            bv[i] = (<double*>b._storage.data)[b._offset + i * b._steps[0]]
             if not _small_float_safe(av[i]) or not _small_float_safe(bv[i]):
                 break
         else:
@@ -583,18 +791,22 @@ def normalize(value):
     a = _as_array(value)
     if a._ndim != 1:
         raise ValueError("normalize requires a one-dimensional vector")
-    if (_small_float_norm(a, values, &length) and _small_float_safe(length)
-            and _float_magnitude_bits(length) >= _float_magnitude_bits(1e-150)):
+    if (
+        _small_float_norm(a, values, &length)
+        and _small_float_safe(length)
+        and _float_magnitude_bits(length) >= _float_magnitude_bits(1e-150)
+    ):
         result = _new_array(a._shape, FLOAT, False)
-        out = <double *>result._storage.data
+        out = <double*>result._storage.data
         for i in range(a._dims[0]):
             out[i] = values[i] / length
         return result
     return _binary(a, linalg.norm(a), 3)
 
 
-cdef bint _coplanar_float(const double *points, Py_ssize_t count,
-                          Py_ssize_t row_step, Py_ssize_t col_step) noexcept:
+cdef bint _coplanar_float(
+    const double *points, Py_ssize_t count, Py_ssize_t row_step, Py_ssize_t col_step
+) noexcept:
     cdef const double *second = points + row_step
     cdef const double *third = second + row_step
     cdef const double *point
@@ -637,7 +849,9 @@ def coplanar(points):
     row_step = a._steps[0]
     col_step = a._steps[1]
     if a._storage.kind == FLOAT:
-        return _coplanar_float(<const double *>a._storage.data + o, n, row_step, col_step)
+        return _coplanar_float(
+            <const double*>a._storage.data + o, n, row_step, col_step
+        )
     x0 = a._get(o)
     y0 = a._get(o + col_step)
     z0 = a._get(o + 2 * col_step)
@@ -650,10 +864,14 @@ def coplanar(points):
     nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
     for i in range(3, n):
         o = a._offset + i * row_step
-        if builtins.abs(
-            nx * (a._get(o) - x0) + ny * (a._get(o + col_step) - y0)
-            + nz * (a._get(o + 2 * col_step) - z0)
-        ) > 1e-12:
+        if (
+            builtins.abs(
+                nx * (a._get(o) - x0)
+                + ny * (a._get(o + col_step) - y0)
+                + nz * (a._get(o + 2 * col_step) - z0)
+            )
+            > 1e-12
+        ):
             return False
     return True
 
@@ -679,5 +897,3 @@ def matmul(left, right, out=None, *, casting="same_kind"):
     if _is_scalar_input(left) or _is_scalar_input(right):
         raise ValueError("matrix multiplication requires at least one dimension")
     return _as_array(left) @ _as_array(right)
-
-

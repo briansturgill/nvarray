@@ -202,11 +202,3 @@ nvarray.vstack
 nvarray.where
 nvarray.zeros
 nvarray.zeros_like
-
--- Might ought to be removed.
-nvarray.real
-nvarray.imag
-nvarray.iscomplex
-nvarray.iscomplexobj
--- Not there might need to be added
-arrange

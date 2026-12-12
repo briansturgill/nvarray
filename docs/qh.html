@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>nvarray Quick Help</title>
+<style>
+.item {
+    margin: 5px 0;
+}
+.ahover {
+    position: relative;
+    cursor: pointer;
+}
+.popup {
+    position: fixed;
+    top: 5%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    display: none;
+    background-color: #f9f9f9;
+    border: 1px solid #ccc;
+    padding: 10px;
+    z-index: 1;
+    color: black;
+    width: max-content;
+    max-width: 100vw;
+    box-sizing: border-box;
+    padding: 10px;
+    margin: auto;
+}
+.ahover:hover .popup {
+    display: block;
+}
+.container {
+    /* The widest heading word measured about 165px at the default font size. */
+    column-width: 10.5rem;
+    column-count: 7;
+    column-gap: 10px;
+    column-rule: 1px solid lightblue;
+    overflow-wrap: anywhere;
+}
+code {
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-wrap: break-word;
+    display: inline-block;
+    background: #f4f4f4;
+    padding: 2px 4px;
+    border-radius: 4px;
+    font-family: monospace;
+}
+pre {
+    display: inline;
+}
+</style>
+</head>
+<body>
+<h1>Quick Help</h1>
+<div class="container">
+<a href="https://github.com/briansturgill/nvarray">nvarray on GitHub</a><br>
+<a href="index.html">nvarray documentation</a>
+<h2>Arithmetic</h2>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.abs">abs<span class="popup"><code>abs</code> (operator)<br>Return elementwise absolute values.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.absolute">absolute<span class="popup"><code>absolute</code> (operator)<br>Return elementwise absolute values.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.add">add<span class="popup"><code>add</code> (operator)<br>Add elements, broadcasting operands.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.arccos">arccos<span class="popup"><code>arccos</code> (function)<br>Compute elementwise inverse cosines.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.arcsin">arcsin<span class="popup"><code>arcsin</code> (function)<br>Compute inverse sines elementwise.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.arcsinh">arcsinh<span class="popup"><code>arcsinh</code> (function)<br>Compute inverse hyperbolic sines elementwise.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.arctan">arctan<span class="popup"><code>arctan</code> (function)<br>Compute inverse tangents elementwise.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.arctan2">arctan2<span class="popup"><code>arctan2</code> (function)<br>Compute quadrant-aware inverse tangents.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.around">around<span class="popup"><code>around</code> (function)<br>Round elements to the specified decimal places.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.ceil">ceil<span class="popup"><code>ceil</code> (function)<br>Round elements toward positive infinity.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.clip">clip<span class="popup"><code>clip</code> (function)<br>Limit elements to specified bounds.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.copysign">copysign<span class="popup"><code>copysign</code> (function)<br>Copy signs onto the corresponding magnitudes.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.cos">cos<span class="popup"><code>cos</code> (function)<br>Compute elementwise cosines.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.deg2rad">deg2rad<span class="popup"><code>deg2rad</code> (function)<br>Convert angles from degrees to radians.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.degrees">degrees<span class="popup"><code>degrees</code> (function)<br>Convert angles from radians to degrees.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.diff">diff<span class="popup"><code>diff</code> (function)<br>Compute `n` successive differences along an axis.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.divide">divide<span class="popup"><code>divide</code> (operator)<br>Divide elements, producing floating-point values.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.divmod">divmod<span class="popup"><code>divmod</code> (operator)<br>Return floor quotients and remainders.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.exp">exp<span class="popup"><code>exp</code> (function)<br>Compute exponentials elementwise.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.expm1">expm1<span class="popup"><code>expm1</code> (function)<br>Compute exp(x) - 1 elementwise.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.fabs">fabs<span class="popup"><code>fabs</code> (function)<br>Return elementwise absolute values as floats.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.floor">floor<span class="popup"><code>floor</code> (function)<br>Round elements toward negative infinity.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.floor_divide">floor_divide<span class="popup"><code>floor_divide</code> (operator)<br>Divide elements and round quotients downward.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.fmax">fmax<span class="popup"><code>fmax</code> (function)<br>Compute maxima while ignoring single NaNs.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.fmin">fmin<span class="popup"><code>fmin</code> (function)<br>Compute minima while ignoring single NaNs.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.hypot">hypot<span class="popup"><code>hypot</code> (function)<br>Return the elementwise Euclidean hypotenuse.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.interp">interp<span class="popup"><code>interp</code> (function)<br>Interpolate values from one-dimensional samples.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.log">log<span class="popup"><code>log</code> (function)<br>Compute natural logarithms elementwise.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.log10">log10<span class="popup"><code>log10</code> (function)<br>Compute base-10 logarithms elementwise.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.log1p">log1p<span class="popup"><code>log1p</code> (function)<br>Compute log(1 + x) elementwise.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.log2">log2<span class="popup"><code>log2</code> (function)<br>Compute base-2 logarithms elementwise.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.maximum">maximum<span class="popup"><code>maximum</code> (function)<br>Return elementwise maxima, propagating NaNs.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.minimum">minimum<span class="popup"><code>minimum</code> (function)<br>Return elementwise minima, propagating NaNs.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.mod">mod<span class="popup"><code>mod</code> (operator)<br>Return elementwise remainders; `mod` is an alias.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.multiply">multiply<span class="popup"><code>multiply</code> (operator)<br>Multiply elements, broadcasting operands.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.negative">negative<span class="popup"><code>negative</code> (operator)<br>Negate elements; Boolean inputs are unsupported.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.positive">positive<span class="popup"><code>positive</code> (operator)<br>Return an elementwise positive copy.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.pow">pow<span class="popup"><code>pow</code> (operator)<br>Raise elements to powers.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.power">power<span class="popup"><code>power</code> (operator)<br>Raise elements to powers.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.rad2deg">rad2deg<span class="popup"><code>rad2deg</code> (function)<br>Convert angles from radians to degrees.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.radians">radians<span class="popup"><code>radians</code> (function)<br>Convert angles from degrees to radians.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.remainder">remainder<span class="popup"><code>remainder</code> (operator)<br>Return elementwise remainders; `mod` is an alias.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.rint">rint<span class="popup"><code>rint</code> (function)<br>Round elements to the nearest even integers.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.round">round<span class="popup"><code>round</code> (function)<br>Round elements to the specified decimal places.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.sign">sign<span class="popup"><code>sign</code> (function)<br>Return the sign of each element.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.sin">sin<span class="popup"><code>sin</code> (function)<br>Compute elementwise sines.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.sinh">sinh<span class="popup"><code>sinh</code> (function)<br>Compute hyperbolic sines elementwise.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.sqrt">sqrt<span class="popup"><code>sqrt</code> (function)<br>Compute square roots elementwise.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.square">square<span class="popup"><code>square</code> (function)<br>Return elementwise squares.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.subtract">subtract<span class="popup"><code>subtract</code> (operator)<br>Subtract elements, broadcasting operands.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.tan">tan<span class="popup"><code>tan</code> (function)<br>Compute tangents elementwise.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.true_divide">true_divide<span class="popup"><code>true_divide</code> (operator)<br>Divide elements, producing floating-point values.</span></a></p>
+<p class="item"><a class="ahover" href="arithmetic.html#nvarray.arithmetic.trunc">trunc<span class="popup"><code>trunc</code> (function)<br>Truncate elements toward zero.</span></a></p>
+<h2>Arrays</h2>
+<p class="item"><a class="ahover" href="arrays.html">bool<span class="popup"><code>bool</code> (class)<br>Returns True when the argument is true, False otherwise.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.copy">copy<span class="popup"><code>copy</code> (function)<br>Return a contiguous copy of an array-like value.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html">float64<span class="popup"><code>float64</code> (class)<br>Convert a string or number to a floating-point number, if possible.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html">inf<span class="popup"><code>inf</code> (constant)<br>Positive floating-point infinity.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html">int64<span class="popup"><code>int64</code> (class)<br>int([x]) -&gt; integer</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html">intp<span class="popup"><code>intp</code> (class)<br>int([x]) -&gt; integer</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.iterable">iterable<span class="popup"><code>iterable</code> (function)<br>Return whether `value` can be iterated.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html">nan<span class="popup"><code>nan</code> (constant)<br>A floating-point value representing NaN.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.ndim">ndim<span class="popup"><code>ndim</code> (function)<br>Return the number of dimensions.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html">newaxis<span class="popup"><code>newaxis</code> (constant)<br>Insert a singleton axis when indexing.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.nvarray">nvarray<span class="popup"><code>nvarray</code> (class)<br>Create a zero-filled native array.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.nvarray.T">T<span class="popup"><code>T</code> (property)<br>A shared view with dimensions in reverse order.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.nvarray.all">all<span class="popup"><code>all</code> (method)<br>Test whether all elements are true.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.nvarray.any">any<span class="popup"><code>any</code> (method)<br>Test whether any element is true.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.nvarray.astype">astype<span class="popup"><code>astype</code> (method)<br>Convert elements to a requested dtype.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.nvarray.copy">copy<span class="popup"><code>copy</code> (method)<br>Create an independent contiguous copy.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.nvarray.dtype">dtype<span class="popup"><code>dtype</code> (property)<br>Python type representing the stored dtype.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.nvarray.flatten">flatten<span class="popup"><code>flatten</code> (method)<br>Return an independent one-dimensional copy.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.nvarray.max">max<span class="popup"><code>max</code> (method)<br>Find maximum values along an axis.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.nvarray.mean">mean<span class="popup"><code>mean</code> (method)<br>Compute arithmetic means.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.nvarray.min">min<span class="popup"><code>min</code> (method)<br>Find minimum values along an axis.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.nvarray.ndim">ndim<span class="popup"><code>ndim</code> (property)<br>Number of dimensions.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.nvarray.prod">prod<span class="popup"><code>prod</code> (method)<br>Compute products along an axis.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.nvarray.ravel">ravel<span class="popup"><code>ravel</code> (method)<br>Flatten an array in C order.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.nvarray.readonly">readonly<span class="popup"><code>readonly</code> (property)<br>Whether the array rejects writes.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.nvarray.reshape">reshape<span class="popup"><code>reshape</code> (method)<br>Return an array with a new shape in C order.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.nvarray.shape">shape<span class="popup"><code>shape</code> (property)<br>Array dimensions.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.nvarray.size">size<span class="popup"><code>size</code> (property)<br>Total number of elements.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.nvarray.strides">strides<span class="popup"><code>strides</code> (property)<br>Byte stride for each dimension.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.nvarray.sum">sum<span class="popup"><code>sum</code> (method)<br>Sum elements along specified axes.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.nvarray.tobytes">tobytes<span class="popup"><code>tobytes</code> (method)<br>Serialize elements in C or Fortran order.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.nvarray.tolist">tolist<span class="popup"><code>tolist</code> (method)<br>Convert elements to nested Python lists.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.nvarray.tolistoftuples">tolistoftuples<span class="popup"><code>tolistoftuples</code> (method)<br>Convert rows to tuples in nested Python lists.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.nvarray.transpose">transpose<span class="popup"><code>transpose</code> (method)<br>Return a view with permuted axes.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html">pi<span class="popup"><code>pi</code> (constant)<br>The circle constant π as a Python float.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.result_type">result_type<span class="popup"><code>result_type</code> (function)<br>Return the resulting supported dtype.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.shape">shape<span class="popup"><code>shape</code> (function)<br>Return the dimensions of an array-like value.</span></a></p>
+<p class="item"><a class="ahover" href="arrays.html#nvarray.arrays.size">size<span class="popup"><code>size</code> (function)<br>Return the number of elements or axis length.</span></a></p>
+<h2>Creation</h2>
+<p class="item"><a class="ahover" href="creation.html#nvarray.creation.arange">arange<span class="popup"><code>arange</code> (function)<br>Create evenly spaced values in a half-open range.</span></a></p>
+<p class="item"><a class="ahover" href="creation.html#nvarray.creation.array">array<span class="popup"><code>array</code> (function)<br>Create an array from array-like values.</span></a></p>
+<p class="item"><a class="ahover" href="creation.html#nvarray.creation.asarray">asarray<span class="popup"><code>asarray</code> (function)<br>Convert to an array, sharing compatible storage.</span></a></p>
+<p class="item"><a class="ahover" href="creation.html#nvarray.creation.ascontiguousarray">ascontiguousarray<span class="popup"><code>ascontiguousarray</code> (function)<br>Return a contiguous array.</span></a></p>
+<p class="item"><a class="ahover" href="creation.html#nvarray.creation.empty">empty<span class="popup"><code>empty</code> (function)<br>Allocate an uninitialized array.</span></a></p>
+<p class="item"><a class="ahover" href="creation.html#nvarray.creation.empty_like">empty_like<span class="popup"><code>empty_like</code> (function)<br>Allocate uninitialized storage like an input.</span></a></p>
+<p class="item"><a class="ahover" href="creation.html#nvarray.creation.eye">eye<span class="popup"><code>eye</code> (function)<br>Create a matrix with a diagonal of ones.</span></a></p>
+<p class="item"><a class="ahover" href="creation.html#nvarray.creation.frombuffer">frombuffer<span class="popup"><code>frombuffer</code> (function)<br>Interpret a buffer as a shared array.</span></a></p>
+<p class="item"><a class="ahover" href="creation.html#nvarray.creation.fromiter">fromiter<span class="popup"><code>fromiter</code> (function)<br>Create a vector from an iterable.</span></a></p>
+<p class="item"><a class="ahover" href="creation.html#nvarray.creation.full">full<span class="popup"><code>full</code> (function)<br>Create an array filled with specified values.</span></a></p>
+<p class="item"><a class="ahover" href="creation.html#nvarray.creation.full_like">full_like<span class="popup"><code>full_like</code> (function)<br>Create a filled array like `value`.</span></a></p>
+<p class="item"><a class="ahover" href="creation.html#nvarray.creation.identity">identity<span class="popup"><code>identity</code> (function)<br>Create an n-by-n identity matrix.</span></a></p>
+<p class="item"><a class="ahover" href="creation.html#nvarray.creation.linspace">linspace<span class="popup"><code>linspace</code> (function)<br>Create evenly spaced samples between endpoints.</span></a></p>
+<p class="item"><a class="ahover" href="creation.html#nvarray.creation.ones">ones<span class="popup"><code>ones</code> (function)<br>Create an array filled with ones.</span></a></p>
+<p class="item"><a class="ahover" href="creation.html#nvarray.creation.ones_like">ones_like<span class="popup"><code>ones_like</code> (function)<br>Create ones with the shape of `value`.</span></a></p>
+<p class="item"><a class="ahover" href="creation.html#nvarray.creation.zeros">zeros<span class="popup"><code>zeros</code> (function)<br>Create an array filled with zeros.</span></a></p>
+<p class="item"><a class="ahover" href="creation.html#nvarray.creation.zeros_like">zeros_like<span class="popup"><code>zeros_like</code> (function)<br>Create zeros with the shape of `value`.</span></a></p>
+<h2>Indexing</h2>
+<p class="item"><a class="ahover" href="indexing.html#nvarray.indexing.argsort">argsort<span class="popup"><code>argsort</code> (function)<br>Return stable sorting indices.</span></a></p>
+<p class="item"><a class="ahover" href="indexing.html#nvarray.indexing.argwhere">argwhere<span class="popup"><code>argwhere</code> (function)<br>Return coordinates of nonzero elements.</span></a></p>
+<p class="item"><a class="ahover" href="indexing.html#nvarray.indexing.bincount">bincount<span class="popup"><code>bincount</code> (function)<br>Count occurrences of nonnegative integers.</span></a></p>
+<p class="item"><a class="ahover" href="indexing.html#nvarray.indexing.flatnonzero">flatnonzero<span class="popup"><code>flatnonzero</code> (function)<br>Return flattened indices of nonzero elements.</span></a></p>
+<p class="item"><a class="ahover" href="indexing.html#nvarray.indexing.ix_">ix_<span class="popup"><code>ix_</code> (function)<br>Create an open mesh of index vectors.</span></a></p>
+<p class="item"><a class="ahover" href="indexing.html#nvarray.indexing.nonzero">nonzero<span class="popup"><code>nonzero</code> (function)<br>Return indices of nonzero elements for each axis.</span></a></p>
+<p class="item"><a class="ahover" href="indexing.html#nvarray.indexing.ravel_multi_index">ravel_multi_index<span class="popup"><code>ravel_multi_index</code> (function)<br>Convert coordinates to flat indices.</span></a></p>
+<p class="item"><a class="ahover" href="indexing.html#nvarray.indexing.searchsorted">searchsorted<span class="popup"><code>searchsorted</code> (function)<br>Find insertion positions in sorted values.</span></a></p>
+<p class="item"><a class="ahover" href="indexing.html#nvarray.indexing.sort">sort<span class="popup"><code>sort</code> (function)<br>Return a stably sorted copy.</span></a></p>
+<p class="item"><a class="ahover" href="indexing.html#nvarray.indexing.take">take<span class="popup"><code>take</code> (function)<br>Gather elements along an axis.</span></a></p>
+<p class="item"><a class="ahover" href="indexing.html#nvarray.indexing.unique">unique<span class="popup"><code>unique</code> (function)<br>Find sorted unique values and their indices.</span></a></p>
+<p class="item"><a class="ahover" href="indexing.html#nvarray.indexing.unravel_index">unravel_index<span class="popup"><code>unravel_index</code> (function)<br>Convert flat indices to coordinates.</span></a></p>
+<p class="item"><a class="ahover" href="indexing.html#nvarray.indexing.where">where<span class="popup"><code>where</code> (function)<br>Select elements according to a condition.</span></a></p>
+<h2>Linear Algebra</h2>
+<p class="item"><a class="ahover" href="linear_algebra.html#nvarray.linear_algebra.coplanar">coplanar<span class="popup"><code>coplanar</code> (function)<br>Test whether points lie in one plane.</span></a></p>
+<p class="item"><a class="ahover" href="linear_algebra.html#nvarray.linear_algebra.cross">cross<span class="popup"><code>cross</code> (function)<br>Compute vector cross products.</span></a></p>
+<p class="item"><a class="ahover" href="linear_algebra.html#nvarray.linear_algebra.det">det<span class="popup"><code>det</code> (method)<br>Compute determinants of square matrices.</span></a></p>
+<p class="item"><a class="ahover" href="linear_algebra.html#nvarray.linear_algebra.determinant">determinant<span class="popup"><code>determinant</code> (method)<br>Compute determinants of square matrices.</span></a></p>
+<p class="item"><a class="ahover" href="linear_algebra.html#nvarray.linear_algebra.distance">distance<span class="popup"><code>distance</code> (function)<br>Compute Euclidean distance.</span></a></p>
+<p class="item"><a class="ahover" href="linear_algebra.html#nvarray.linear_algebra.dot">dot<span class="popup"><code>dot</code> (function)<br>Compute a dot product over array axes.</span></a></p>
+<p class="item"><a class="ahover" href="linear_algebra.html#nvarray.linear_algebra.inner">inner<span class="popup"><code>inner</code> (function)<br>Compute inner products along the last axes.</span></a></p>
+<p class="item"><a class="ahover" href="linear_algebra.html">linalg<span class="popup"><code>linalg</code> (namespace)</span></a></p>
+<p class="item"><a class="ahover" href="linear_algebra.html#nvarray.linear_algebra.det">linalg.det<span class="popup"><code>linalg.det</code> (method)<br>Compute determinants of square matrices.</span></a></p>
+<p class="item"><a class="ahover" href="linear_algebra.html#nvarray.linear_algebra.norm">linalg.norm<span class="popup"><code>linalg.norm</code> (method)<br>Compute vector or matrix norms.</span></a></p>
+<p class="item"><a class="ahover" href="linear_algebra.html#nvarray.linear_algebra.matmul">matmul<span class="popup"><code>matmul</code> (operator)<br>Multiply vectors or matrices.</span></a></p>
+<p class="item"><a class="ahover" href="linear_algebra.html#nvarray.linear_algebra.norm">norm<span class="popup"><code>norm</code> (method)<br>Compute vector or matrix norms.</span></a></p>
+<p class="item"><a class="ahover" href="linear_algebra.html#nvarray.linear_algebra.normalize">normalize<span class="popup"><code>normalize</code> (function)<br>Scale a vector to unit Euclidean length.</span></a></p>
+<p class="item"><a class="ahover" href="linear_algebra.html#nvarray.linear_algebra.outer">outer<span class="popup"><code>outer</code> (function)<br>Compute the outer product of flattened inputs.</span></a></p>
+<p class="item"><a class="ahover" href="linear_algebra.html#nvarray.linear_algebra.squared_distance">squared_distance<span class="popup"><code>squared_distance</code> (function)<br>Compute squared Euclidean distance.</span></a></p>
+<p class="item"><a class="ahover" href="linear_algebra.html#nvarray.linear_algebra.squared_length">squared_length<span class="popup"><code>squared_length</code> (function)<br>Compute the squared length of a vector.</span></a></p>
+<p class="item"><a class="ahover" href="linear_algebra.html#nvarray.linear_algebra.vecdot">vecdot<span class="popup"><code>vecdot</code> (function)<br>Compute broadcasted vector dot products.</span></a></p>
+<h2>Logic</h2>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.allclose">allclose<span class="popup"><code>allclose</code> (function)<br>Test whether all corresponding elements are close.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.array_equal">array_equal<span class="popup"><code>array_equal</code> (function)<br>Test whether shapes and all elements match.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.array_equiv">array_equiv<span class="popup"><code>array_equiv</code> (function)<br>Test equality after broadcasting inputs.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.bitwise_and">bitwise_and<span class="popup"><code>bitwise_and</code> (operator)<br>Compute elementwise bitwise AND.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.bitwise_invert">bitwise_invert<span class="popup"><code>bitwise_invert</code> (operator)<br>Invert integer bits or Boolean values elementwise.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.bitwise_not">bitwise_not<span class="popup"><code>bitwise_not</code> (operator)<br>Invert integer bits or Boolean values elementwise.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.bitwise_or">bitwise_or<span class="popup"><code>bitwise_or</code> (operator)<br>Compute elementwise integer or Boolean bitwise OR.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.bitwise_xor">bitwise_xor<span class="popup"><code>bitwise_xor</code> (operator)<br>Compute elementwise bitwise XOR.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.equal">equal<span class="popup"><code>equal</code> (operator)<br>Compare elements for equality.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.greater">greater<span class="popup"><code>greater</code> (operator)<br>Compare elements with greater-than.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.greater_equal">greater_equal<span class="popup"><code>greater_equal</code> (operator)<br>Compare elements with greater-than-or-equal.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.invert">invert<span class="popup"><code>invert</code> (operator)<br>Invert integer bits or Boolean values elementwise.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.isclose">isclose<span class="popup"><code>isclose</code> (function)<br>Compare elements using numeric tolerances.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.isfinite">isfinite<span class="popup"><code>isfinite</code> (function)<br>Test elementwise for finite values.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.isinf">isinf<span class="popup"><code>isinf</code> (function)<br>Test elements for infinite values.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.isnan">isnan<span class="popup"><code>isnan</code> (function)<br>Test elementwise for NaN.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.isneginf">isneginf<span class="popup"><code>isneginf</code> (function)<br>Test elementwise for negative infinity.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.isposinf">isposinf<span class="popup"><code>isposinf</code> (function)<br>Test elementwise for positive infinity.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.isscalar">isscalar<span class="popup"><code>isscalar</code> (function)<br>Return whether `value` is treated as a scalar.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.left_shift">left_shift<span class="popup"><code>left_shift</code> (operator)<br>Shift integer bits to the left.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.less">less<span class="popup"><code>less</code> (operator)<br>Compare elements with less-than.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.less_equal">less_equal<span class="popup"><code>less_equal</code> (operator)<br>Compare elements with less-than-or-equal.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.logical_and">logical_and<span class="popup"><code>logical_and</code> (function)<br>Compute elementwise logical AND.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.logical_not">logical_not<span class="popup"><code>logical_not</code> (function)<br>Compute elementwise logical NOT.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.logical_or">logical_or<span class="popup"><code>logical_or</code> (function)<br>Compute elementwise logical OR.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.logical_xor">logical_xor<span class="popup"><code>logical_xor</code> (function)<br>Compute elementwise logical XOR.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.not_equal">not_equal<span class="popup"><code>not_equal</code> (operator)<br>Compare elements for inequality.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.right_shift">right_shift<span class="popup"><code>right_shift</code> (operator)<br>Shift integer bits to the right.</span></a></p>
+<p class="item"><a class="ahover" href="logic.html#nvarray.logic.signbit">signbit<span class="popup"><code>signbit</code> (function)<br>Test the sign bit of each element.</span></a></p>
+<h2>Random Sampling</h2>
+<p class="item"><a class="ahover" href="random_sampling.html#nvarray.random_sampling.rand">rand<span class="popup"><code>rand</code> (method)<br>Return uniform samples in [0, 1).</span></a></p>
+<p class="item"><a class="ahover" href="random_sampling.html#nvarray.random_sampling.randint">randint<span class="popup"><code>randint</code> (method)<br>Return random integers or Booleans.</span></a></p>
+<p class="item"><a class="ahover" href="random_sampling.html">random<span class="popup"><code>random</code> (namespace)</span></a></p>
+<p class="item"><a class="ahover" href="random_sampling.html#nvarray.random_sampling.rand">random.rand<span class="popup"><code>random.rand</code> (method)<br>Return uniform samples in [0, 1).</span></a></p>
+<p class="item"><a class="ahover" href="random_sampling.html#nvarray.random_sampling.randint">random.randint<span class="popup"><code>random.randint</code> (method)<br>Return random integers or Booleans.</span></a></p>
+<p class="item"><a class="ahover" href="random_sampling.html#nvarray.random_sampling.seed">random.seed<span class="popup"><code>random.seed</code> (method)<br>Seed the independent C++ generator.</span></a></p>
+<p class="item"><a class="ahover" href="random_sampling.html#nvarray.random_sampling.uniform">random.uniform<span class="popup"><code>random.uniform</code> (method)<br>Return uniform samples between scalar bounds.</span></a></p>
+<p class="item"><a class="ahover" href="random_sampling.html#nvarray.random_sampling.seed">seed<span class="popup"><code>seed</code> (method)<br>Seed the independent C++ generator.</span></a></p>
+<p class="item"><a class="ahover" href="random_sampling.html#nvarray.random_sampling.uniform">uniform<span class="popup"><code>uniform</code> (method)<br>Return uniform samples between scalar bounds.</span></a></p>
+<h2>Reductions</h2>
+<p class="item"><a class="ahover" href="reductions.html#nvarray.reductions.all">all<span class="popup"><code>all</code> (function)<br>Test whether all elements are true.</span></a></p>
+<p class="item"><a class="ahover" href="reductions.html#nvarray.reductions.amax">amax<span class="popup"><code>amax</code> (function)<br>Find maximum values along an axis.</span></a></p>
+<p class="item"><a class="ahover" href="reductions.html#nvarray.reductions.amin">amin<span class="popup"><code>amin</code> (function)<br>Find minimum values along an axis.</span></a></p>
+<p class="item"><a class="ahover" href="reductions.html#nvarray.reductions.any">any<span class="popup"><code>any</code> (function)<br>Test whether any element is true.</span></a></p>
+<p class="item"><a class="ahover" href="reductions.html#nvarray.reductions.argmax">argmax<span class="popup"><code>argmax</code> (function)<br>Find indices of maximum values.</span></a></p>
+<p class="item"><a class="ahover" href="reductions.html#nvarray.reductions.argmin">argmin<span class="popup"><code>argmin</code> (function)<br>Find indices of minimum values.</span></a></p>
+<p class="item"><a class="ahover" href="reductions.html#nvarray.reductions.count_nonzero">count_nonzero<span class="popup"><code>count_nonzero</code> (function)<br>Count nonzero elements.</span></a></p>
+<p class="item"><a class="ahover" href="reductions.html#nvarray.reductions.cumprod">cumprod<span class="popup"><code>cumprod</code> (function)<br>Compute cumulative products.</span></a></p>
+<p class="item"><a class="ahover" href="reductions.html#nvarray.reductions.cumsum">cumsum<span class="popup"><code>cumsum</code> (function)<br>Compute cumulative sums.</span></a></p>
+<p class="item"><a class="ahover" href="reductions.html#nvarray.reductions.mean">mean<span class="popup"><code>mean</code> (function)<br>Compute arithmetic means.</span></a></p>
+<p class="item"><a class="ahover" href="reductions.html#nvarray.reductions.nanmax">nanmax<span class="popup"><code>nanmax</code> (function)<br>Find maximum values while ignoring NaNs.</span></a></p>
+<p class="item"><a class="ahover" href="reductions.html#nvarray.reductions.nanmin">nanmin<span class="popup"><code>nanmin</code> (function)<br>Find minimum values while ignoring NaNs.</span></a></p>
+<p class="item"><a class="ahover" href="reductions.html#nvarray.reductions.nansum">nansum<span class="popup"><code>nansum</code> (function)<br>Sum elements while treating NaNs as zero.</span></a></p>
+<p class="item"><a class="ahover" href="reductions.html#nvarray.reductions.prod">prod<span class="popup"><code>prod</code> (function)<br>Compute products along an axis.</span></a></p>
+<p class="item"><a class="ahover" href="reductions.html#nvarray.reductions.ptp">ptp<span class="popup"><code>ptp</code> (function)<br>Compute the range between minimum and maximum.</span></a></p>
+<p class="item"><a class="ahover" href="reductions.html#nvarray.reductions.std">std<span class="popup"><code>std</code> (function)<br>Compute standard deviation.</span></a></p>
+<p class="item"><a class="ahover" href="reductions.html#nvarray.reductions.sum">sum<span class="popup"><code>sum</code> (function)<br>Sum over axes, with optional dtype and output.</span></a></p>
+<p class="item"><a class="ahover" href="reductions.html#nvarray.reductions.var">var<span class="popup"><code>var</code> (function)<br>Compute variance.</span></a></p>
+<h2>Shape Manipulation</h2>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.array_split">array_split<span class="popup"><code>array_split</code> (function)<br>Split an array into possibly unequal sections.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.atleast_1d">atleast_1d<span class="popup"><code>atleast_1d</code> (function)<br>Ensure inputs have at least one dimension.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.atleast_2d">atleast_2d<span class="popup"><code>atleast_2d</code> (function)<br>Ensure inputs have at least two dimensions.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.broadcast_arrays">broadcast_arrays<span class="popup"><code>broadcast_arrays</code> (function)<br>Broadcast inputs to a common shape.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.broadcast_shapes">broadcast_shapes<span class="popup"><code>broadcast_shapes</code> (function)<br>Find the common broadcast shape.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.broadcast_to">broadcast_to<span class="popup"><code>broadcast_to</code> (function)<br>Return a read-only broadcast view of `value`.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.column_stack">column_stack<span class="popup"><code>column_stack</code> (function)<br>Stack vectors as columns.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.concatenate">concatenate<span class="popup"><code>concatenate</code> (function)<br>Join arrays along an existing axis.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.diag">diag<span class="popup"><code>diag</code> (function)<br>Extract or construct a diagonal.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.diagflat">diagflat<span class="popup"><code>diagflat</code> (function)<br>Construct a diagonal matrix from flattened values.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.diagonal">diagonal<span class="popup"><code>diagonal</code> (function)<br>Return a read-only view of a diagonal.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.expand_dims">expand_dims<span class="popup"><code>expand_dims</code> (function)<br>Insert singleton axes and return a shared view.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.flip">flip<span class="popup"><code>flip</code> (function)<br>Reverse elements along specified axes.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.fliplr">fliplr<span class="popup"><code>fliplr</code> (function)<br>Reverse elements along the second axis.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.hstack">hstack<span class="popup"><code>hstack</code> (function)<br>Stack arrays horizontally.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.indices">indices<span class="popup"><code>indices</code> (function)<br>Return coordinate grids for the given dimensions.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.meshgrid">meshgrid<span class="popup"><code>meshgrid</code> (function)<br>Create coordinate grids from input vectors.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.moveaxis">moveaxis<span class="popup"><code>moveaxis</code> (function)<br>Move specified axes to new positions.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.repeat">repeat<span class="popup"><code>repeat</code> (function)<br>Repeat array elements.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.reshape">reshape<span class="popup"><code>reshape</code> (function)<br>Return an array with a new shape in C order.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.roll">roll<span class="popup"><code>roll</code> (function)<br>Roll elements, copying in logical C order.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.rollaxis">rollaxis<span class="popup"><code>rollaxis</code> (function)<br>Move one axis backward to a specified position.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.split">split<span class="popup"><code>split</code> (function)<br>Split an array into equal sections or at indices.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.squeeze">squeeze<span class="popup"><code>squeeze</code> (function)<br>Remove axes of length one.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.stack">stack<span class="popup"><code>stack</code> (function)<br>Join matching-shape arrays along a new axis.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.tile">tile<span class="popup"><code>tile</code> (function)<br>Repeat an array according to `reps`.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.trace">trace<span class="popup"><code>trace</code> (function)<br>Sum a diagonal along the specified axes.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.transpose">transpose<span class="popup"><code>transpose</code> (function)<br>Return a view with reordered axes.</span></a></p>
+<p class="item"><a class="ahover" href="shape_manipulation.html#nvarray.shape_manipulation.vstack">vstack<span class="popup"><code>vstack</code> (function)<br>Stack arrays vertically.</span></a></p>
+</div></body></html>

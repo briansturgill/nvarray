@@ -13,44 +13,59 @@ cdef bint _inplace_float_binary(nvarray a, object value, int op) except -1:
         scalar = PyFloat_AsDouble(value)
     elif isinstance(value, nvarray):
         b = <nvarray>value
-        if (b._storage.kind != FLOAT or a._shape != b._shape or not _is_contiguous(b)
-                or (a._storage is b._storage and a._offset != b._offset)):
+        if (
+            b._storage.kind != FLOAT
+            or a._shape != b._shape
+            or not _is_contiguous(b)
+            or (a._storage is b._storage and a._offset != b._offset)
+        ):
             return False
     else:
         return False
     size = _array_size(a)
     if size == 0:
         return True
-    if (b is not None and (a._storage.has_buffer or b._storage.has_buffer)
-            and <double *>a._storage.data + a._offset != <double *>b._storage.data + b._offset
-            and _contiguous_storage_overlaps(a, size, b, size)):
+    if (
+        b is not None
+        and (a._storage.has_buffer or b._storage.has_buffer)
+        and <double*>a._storage.data + a._offset != <double*>b._storage.data + b._offset
+        and _contiguous_storage_overlaps(a, size, b, size)
+    ):
         return False
-    out = <double *>a._storage.data + a._offset
+    out = <double*>a._storage.data + a._offset
     if b is None:
         if op == 3 and scalar == 0:
             return False
         if op == 0:
-            for i in range(size): out[i] += scalar
+            for i in range(size):
+                out[i] += scalar
         elif op == 1:
-            for i in range(size): out[i] -= scalar
+            for i in range(size):
+                out[i] -= scalar
         elif op == 2:
-            for i in range(size): out[i] *= scalar
+            for i in range(size):
+                out[i] *= scalar
         else:
-            for i in range(size): out[i] /= scalar
+            for i in range(size):
+                out[i] /= scalar
     else:
-        rhs = <double *>b._storage.data + b._offset
+        rhs = <double*>b._storage.data + b._offset
         if op == 3:
             for i in range(size):
                 if rhs[i] == 0:
                     return False
         if op == 0:
-            for i in range(size): out[i] += rhs[i]
+            for i in range(size):
+                out[i] += rhs[i]
         elif op == 1:
-            for i in range(size): out[i] -= rhs[i]
+            for i in range(size):
+                out[i] -= rhs[i]
         elif op == 2:
-            for i in range(size): out[i] *= rhs[i]
+            for i in range(size):
+                out[i] *= rhs[i]
         else:
-            for i in range(size): out[i] /= rhs[i]
+            for i in range(size):
+                out[i] /= rhs[i]
     return True
 
 
@@ -62,8 +77,11 @@ cdef bint _inplace_integer_binary(nvarray a, object value, int op) except -1:
     cdef uint64_t *rhs
     cdef unsigned char *bool_out
     cdef unsigned char *bool_rhs
-    if (a._storage.kind == FLOAT or not _is_contiguous(a)
-            or (a._storage.kind == BOOL and op == 1)):
+    if (
+        a._storage.kind == FLOAT
+        or not _is_contiguous(a)
+        or (a._storage.kind == BOOL and op == 1)
+    ):
         return False
     if type(value) is int and a._storage.kind == INT:
         scalar = <uint64_t>PyLong_AsLongLong(value)
@@ -71,49 +89,71 @@ cdef bint _inplace_integer_binary(nvarray a, object value, int op) except -1:
         scalar = value is True
     elif isinstance(value, nvarray):
         b = <nvarray>value
-        if (b._storage.kind != a._storage.kind or a._shape != b._shape or not _is_contiguous(b)
-                or (a._storage is b._storage and a._offset != b._offset)):
+        if (
+            b._storage.kind != a._storage.kind
+            or a._shape != b._shape
+            or not _is_contiguous(b)
+            or (a._storage is b._storage and a._offset != b._offset)
+        ):
             return False
     else:
         return False
     size = _array_size(a)
     if size == 0:
         return True
-    if (b is not None and (a._storage.has_buffer or b._storage.has_buffer)
-            and (<char *>a._storage.data + a._offset * _itemsize(a._storage.kind)
-                 != <char *>b._storage.data + b._offset * _itemsize(b._storage.kind))
-            and _contiguous_storage_overlaps(a, size, b, size)):
+    if (
+        b is not None
+        and (a._storage.has_buffer or b._storage.has_buffer)
+        and (
+            <char*
+            >a._storage.data + a._offset * _itemsize(a._storage.kind)
+            !=
+            <char*
+            >b._storage.data + b._offset * _itemsize(b._storage.kind)
+        )
+        and _contiguous_storage_overlaps(a, size, b, size)
+    ):
         return False
     if a._storage.kind == INT:
-        out = <uint64_t *>a._storage.data + a._offset
+        out = <uint64_t*>a._storage.data + a._offset
         if b is None:
             if op == 0:
-                for i in range(size): out[i] += scalar
+                for i in range(size):
+                    out[i] += scalar
             elif op == 1:
-                for i in range(size): out[i] -= scalar
+                for i in range(size):
+                    out[i] -= scalar
             else:
-                for i in range(size): out[i] *= scalar
+                for i in range(size):
+                    out[i] *= scalar
         else:
-            rhs = <uint64_t *>b._storage.data + b._offset
+            rhs = <uint64_t*>b._storage.data + b._offset
             if op == 0:
-                for i in range(size): out[i] += rhs[i]
+                for i in range(size):
+                    out[i] += rhs[i]
             elif op == 1:
-                for i in range(size): out[i] -= rhs[i]
+                for i in range(size):
+                    out[i] -= rhs[i]
             else:
-                for i in range(size): out[i] *= rhs[i]
+                for i in range(size):
+                    out[i] *= rhs[i]
     else:
-        bool_out = <unsigned char *>a._storage.data + a._offset
+        bool_out = <unsigned char*>a._storage.data + a._offset
         if b is None:
             if op == 0:
-                for i in range(size): bool_out[i] = bool_out[i] != 0 or scalar != 0
+                for i in range(size):
+                    bool_out[i] = bool_out[i] != 0 or scalar != 0
             else:
-                for i in range(size): bool_out[i] = bool_out[i] != 0 and scalar != 0
+                for i in range(size):
+                    bool_out[i] = bool_out[i] != 0 and scalar != 0
         else:
-            bool_rhs = <unsigned char *>b._storage.data + b._offset
+            bool_rhs = <unsigned char*>b._storage.data + b._offset
             if op == 0:
-                for i in range(size): bool_out[i] = bool_out[i] != 0 or bool_rhs[i] != 0
+                for i in range(size):
+                    bool_out[i] = bool_out[i] != 0 or bool_rhs[i] != 0
             else:
-                for i in range(size): bool_out[i] = bool_out[i] != 0 and bool_rhs[i] != 0
+                for i in range(size):
+                    bool_out[i] = bool_out[i] != 0 and bool_rhs[i] != 0
     return True
 
 
@@ -124,7 +164,11 @@ cdef bint _inplace_integer_scalar(nvarray a, object value, int op) except -1:
     cdef uint64_t *unsigned_data
     cdef volatile double scalar_float
     cdef bint divide_by_zero = False
-    if a._storage.kind != INT or not _is_contiguous(a) or type(value) not in (int, bool):
+    if (
+        a._storage.kind != INT
+        or not _is_contiguous(a)
+        or type(value) not in (int, bool)
+    ):
         return False
     scalar = PyLong_AsLongLong(value)
     if op == 4 and scalar == 0:
@@ -133,14 +177,14 @@ cdef bint _inplace_integer_scalar(nvarray a, object value, int op) except -1:
     size = _array_size(a)
     if not size:
         return True
-    data = <int64_t *>a._storage.data + a._offset
+    data = <int64_t*>a._storage.data + a._offset
     if op == 4:
         _repeated_integer_remainder(data, scalar, data, size, 1, 1, &divide_by_zero)
     elif op == 5:
         if scalar < 0:
             raise ValueError("integers to negative powers are not supported")
         if scalar == 2:
-            unsigned_data = <uint64_t *>data
+            unsigned_data = <uint64_t*>data
             for i in range(size):
                 unsigned_data[i] *= unsigned_data[i]
         else:
@@ -152,41 +196,65 @@ cdef bint _inplace_integer_scalar(nvarray a, object value, int op) except -1:
     return True
 
 
-cdef void _float_scalar_loop(double *source, double *out, Py_ssize_t size,
-                             double scalar, int op, bint reverse) noexcept:
+cdef void _float_scalar_loop(
+    double *source, double *out, Py_ssize_t size, double scalar, int op, bint reverse
+) noexcept:
     cdef Py_ssize_t i
     if reverse:
         if op == 0:
-            for i in range(size): out[i] = scalar + source[i]
+            for i in range(size):
+                out[i] = scalar + source[i]
         elif op == 1:
-            for i in range(size): out[i] = scalar - source[i]
+            for i in range(size):
+                out[i] = scalar - source[i]
         else:
-            for i in range(size): out[i] = scalar * source[i]
+            for i in range(size):
+                out[i] = scalar * source[i]
     else:
         if op == 0:
-            for i in range(size): out[i] = source[i] + scalar
+            for i in range(size):
+                out[i] = source[i] + scalar
         elif op == 1:
-            for i in range(size): out[i] = source[i] - scalar
+            for i in range(size):
+                out[i] = source[i] - scalar
         else:
-            for i in range(size): out[i] = source[i] * scalar
+            for i in range(size):
+                out[i] = source[i] * scalar
 
 
-cdef void _integer_scalar_loop(uint64_t *source, uint64_t *out, Py_ssize_t size,
-                               uint64_t scalar, Py_ssize_t step, int op, bint reverse) noexcept:
+cdef void _integer_scalar_loop(
+    uint64_t *source,
+    uint64_t *out,
+    Py_ssize_t size,
+    uint64_t scalar,
+    Py_ssize_t step,
+    int op,
+    bint reverse,
+) noexcept:
     cdef Py_ssize_t i
     if op == 0:
-        for i in range(size): out[i] = source[i * step] + scalar
+        for i in range(size):
+            out[i] = source[i * step] + scalar
     elif op == 1:
         if reverse:
-            for i in range(size): out[i] = scalar - source[i * step]
+            for i in range(size):
+                out[i] = scalar - source[i * step]
         else:
-            for i in range(size): out[i] = source[i * step] - scalar
+            for i in range(size):
+                out[i] = source[i * step] - scalar
     else:
-        for i in range(size): out[i] = source[i * step] * scalar
+        for i in range(size):
+            out[i] = source[i * step] * scalar
 
 
-cdef void _integer_scalar_rows(nvarray source, nvarray output, Py_ssize_t size,
-                               uint64_t scalar, int op, bint reverse) noexcept:
+cdef void _integer_scalar_rows(
+    nvarray source,
+    nvarray output,
+    Py_ssize_t size,
+    uint64_t scalar,
+    int op,
+    bint reverse,
+) noexcept:
     cdef Py_ssize_t axis, inner, rows, row, i, source_step, output_step
     cdef uint64_t *src
     cdef uint64_t *dst
@@ -200,53 +268,71 @@ cdef void _integer_scalar_rows(nvarray source, nvarray output, Py_ssize_t size,
     source_step = source._steps[axis]
     output_step = output._steps[axis]
     for row in range(rows):
-        src = <uint64_t *>source._storage.data + source._linear_offset(row * inner)
-        dst = <uint64_t *>output._storage.data + output._linear_offset(row * inner)
+        src = <uint64_t*>source._storage.data + source._linear_offset(row * inner)
+        dst = <uint64_t*>output._storage.data + output._linear_offset(row * inner)
         if output_step == 1:
             _integer_scalar_loop(src, dst, inner, scalar, source_step, op, reverse)
         elif op == 0:
-            for i in range(inner): dst[i * output_step] = src[i * source_step] + scalar
+            for i in range(inner):
+                dst[i * output_step] = src[i * source_step] + scalar
         elif op == 1:
             if reverse:
-                for i in range(inner): dst[i * output_step] = scalar - src[i * source_step]
+                for i in range(inner):
+                    dst[i * output_step] = scalar - src[i * source_step]
             else:
-                for i in range(inner): dst[i * output_step] = src[i * source_step] - scalar
+                for i in range(inner):
+                    dst[i * output_step] = src[i * source_step] - scalar
         else:
-            for i in range(inner): dst[i * output_step] = src[i * source_step] * scalar
+            for i in range(inner):
+                dst[i * output_step] = src[i * source_step] * scalar
 
 
-cdef void _float_scalar_compare(double *source, unsigned char *out, Py_ssize_t size,
-                                double scalar, int op) noexcept:
+cdef void _float_scalar_compare(
+    double *source, unsigned char *out, Py_ssize_t size, double scalar, int op
+) noexcept:
     cdef Py_ssize_t i
     if op == 8:
-        for i in range(size): out[i] = source[i] < scalar
+        for i in range(size):
+            out[i] = source[i] < scalar
     elif op == 9:
-        for i in range(size): out[i] = source[i] <= scalar
+        for i in range(size):
+            out[i] = source[i] <= scalar
     elif op == 10:
-        for i in range(size): out[i] = source[i] == scalar
+        for i in range(size):
+            out[i] = source[i] == scalar
     elif op == 11:
-        for i in range(size): out[i] = source[i] != scalar
+        for i in range(size):
+            out[i] = source[i] != scalar
     elif op == 12:
-        for i in range(size): out[i] = source[i] > scalar
+        for i in range(size):
+            out[i] = source[i] > scalar
     else:
-        for i in range(size): out[i] = source[i] >= scalar
+        for i in range(size):
+            out[i] = source[i] >= scalar
 
 
-cdef void _int_scalar_compare(int64_t *source, unsigned char *out, Py_ssize_t size,
-                              int64_t scalar, int op) noexcept:
+cdef void _int_scalar_compare(
+    int64_t *source, unsigned char *out, Py_ssize_t size, int64_t scalar, int op
+) noexcept:
     cdef Py_ssize_t i
     if op == 8:
-        for i in range(size): out[i] = source[i] < scalar
+        for i in range(size):
+            out[i] = source[i] < scalar
     elif op == 9:
-        for i in range(size): out[i] = source[i] <= scalar
+        for i in range(size):
+            out[i] = source[i] <= scalar
     elif op == 10:
-        for i in range(size): out[i] = source[i] == scalar
+        for i in range(size):
+            out[i] = source[i] == scalar
     elif op == 11:
-        for i in range(size): out[i] = source[i] != scalar
+        for i in range(size):
+            out[i] = source[i] != scalar
     elif op == 12:
-        for i in range(size): out[i] = source[i] > scalar
+        for i in range(size):
+            out[i] = source[i] > scalar
     else:
-        for i in range(size): out[i] = source[i] >= scalar
+        for i in range(size):
+            out[i] = source[i] >= scalar
 
 
 ctypedef fused _comparison_type:
@@ -255,8 +341,13 @@ ctypedef fused _comparison_type:
     unsigned char
 
 
-cdef void _array_compare(_comparison_type *left, _comparison_type *right,
-                         unsigned char *out, Py_ssize_t size, int op) noexcept:
+cdef void _array_compare(
+    _comparison_type *left,
+    _comparison_type *right,
+    unsigned char *out,
+    Py_ssize_t size,
+    int op,
+) noexcept:
     cdef Py_ssize_t i, start = 0
     if _comparison_type is double:
         start = nvarray_double_compare(left, right, out, size, op)
@@ -267,17 +358,23 @@ cdef void _array_compare(_comparison_type *left, _comparison_type *right,
         if op == 8 and size >= 16:
             start = nvarray_bool_binary(left, right, out, size, op)
     if op == 8:
-        for i in range(start, size): out[i] = _numeric_value(left[i]) < _numeric_value(right[i])
+        for i in range(start, size):
+            out[i] = _numeric_value(left[i]) < _numeric_value(right[i])
     elif op == 9:
-        for i in range(start, size): out[i] = _numeric_value(left[i]) <= _numeric_value(right[i])
+        for i in range(start, size):
+            out[i] = _numeric_value(left[i]) <= _numeric_value(right[i])
     elif op == 10:
-        for i in range(start, size): out[i] = _numeric_value(left[i]) == _numeric_value(right[i])
+        for i in range(start, size):
+            out[i] = _numeric_value(left[i]) == _numeric_value(right[i])
     elif op == 11:
-        for i in range(start, size): out[i] = _numeric_value(left[i]) != _numeric_value(right[i])
+        for i in range(start, size):
+            out[i] = _numeric_value(left[i]) != _numeric_value(right[i])
     elif op == 12:
-        for i in range(start, size): out[i] = _numeric_value(left[i]) > _numeric_value(right[i])
+        for i in range(start, size):
+            out[i] = _numeric_value(left[i]) > _numeric_value(right[i])
     else:
-        for i in range(start, size): out[i] = _numeric_value(left[i]) >= _numeric_value(right[i])
+        for i in range(start, size):
+            out[i] = _numeric_value(left[i]) >= _numeric_value(right[i])
 
 
 ctypedef fused _bitwise_type:
@@ -306,8 +403,9 @@ cdef inline int64_t _shift_integer(int64_t value, int64_t count, int op) noexcep
     return <int64_t>(((bits ^ sign) >> shift) ^ sign)
 
 
-cdef void _contiguous_shift(int64_t *left, int64_t *right, int64_t *out,
-                            Py_ssize_t size, int op) noexcept:
+cdef void _contiguous_shift(
+    int64_t *left, int64_t *right, int64_t *out, Py_ssize_t size, int op
+) noexcept:
     cdef Py_ssize_t i, start = 0
     if size >= 16:
         start = nvarray_shift_neon(left, right, out, size, op)
@@ -319,9 +417,15 @@ cdef void _contiguous_shift(int64_t *left, int64_t *right, int64_t *out,
             out[i] = _shift_integer(left[i], right[i], 17)
 
 
-cdef void _strided_scalar_shift(int64_t *source, int64_t *out,
-                                Py_ssize_t size, Py_ssize_t step,
-                                int64_t scalar, int op, bint reverse) noexcept:
+cdef void _strided_scalar_shift(
+    int64_t *source,
+    int64_t *out,
+    Py_ssize_t size,
+    Py_ssize_t step,
+    int64_t scalar,
+    int op,
+    bint reverse,
+) noexcept:
     cdef Py_ssize_t i, start = 0
     if not reverse and step == 1 and size >= 16:
         start = nvarray_forward_scalar_shift(source, out, size, scalar, op)
@@ -329,51 +433,76 @@ cdef void _strided_scalar_shift(int64_t *source, int64_t *out,
         if size >= 16:
             start = nvarray_reflected_shift_neon(source, out, size, step, scalar, op)
         if op == 16:
-            for i in range(start, size): out[i] = _shift_integer(scalar, source[i * step], 16)
+            for i in range(start, size):
+                out[i] = _shift_integer(scalar, source[i * step], 16)
         else:
-            for i in range(start, size): out[i] = _shift_integer(scalar, source[i * step], 17)
+            for i in range(start, size):
+                out[i] = _shift_integer(scalar, source[i * step], 17)
     elif op == 16:
-        for i in range(start, size): out[i] = _shift_integer(source[i * step], scalar, 16)
+        for i in range(start, size):
+            out[i] = _shift_integer(source[i * step], scalar, 16)
     else:
-        for i in range(start, size): out[i] = _shift_integer(source[i * step], scalar, 17)
+        for i in range(start, size):
+            out[i] = _shift_integer(source[i * step], scalar, 17)
 
 
-cdef void _contiguous_scalar_shift(int64_t *source, int64_t *out,
-                                   Py_ssize_t size, int64_t scalar,
-                                   int op, bint reverse) noexcept:
+cdef void _contiguous_scalar_shift(
+    int64_t *source, int64_t *out, Py_ssize_t size, int64_t scalar, int op, bint reverse
+) noexcept:
     _strided_scalar_shift(source, out, size, 1, scalar, op, reverse)
 
 
-cdef void _array_bitwise(_bitwise_type *left, _bitwise_type *right,
-                         _bitwise_type *out, Py_ssize_t size, int op) noexcept:
+cdef void _array_bitwise(
+    _bitwise_type *left,
+    _bitwise_type *right,
+    _bitwise_type *out,
+    Py_ssize_t size,
+    int op,
+) noexcept:
     cdef Py_ssize_t i, start = 0
     if _bitwise_type is int64_t and size >= 16:
         start = nvarray_integer_bitwise(left, right, out, size, op, False)
     if op == 6:
-        for i in range(start, size): out[i] = _numeric_value(left[i]) & _numeric_value(right[i])
+        for i in range(start, size):
+            out[i] = _numeric_value(left[i]) & _numeric_value(right[i])
     elif op == 7:
-        for i in range(start, size): out[i] = _numeric_value(left[i]) | _numeric_value(right[i])
+        for i in range(start, size):
+            out[i] = _numeric_value(left[i]) | _numeric_value(right[i])
     else:
-        for i in range(start, size): out[i] = _numeric_value(left[i]) ^ _numeric_value(right[i])
+        for i in range(start, size):
+            out[i] = _numeric_value(left[i]) ^ _numeric_value(right[i])
 
 
-cdef void _scalar_bitwise(_bitwise_type *source, _bitwise_result_type *out,
-                          Py_ssize_t size, int64_t scalar, int op) noexcept:
+cdef void _scalar_bitwise(
+    _bitwise_type *source,
+    _bitwise_result_type *out,
+    Py_ssize_t size,
+    int64_t scalar,
+    int op,
+) noexcept:
     cdef Py_ssize_t i, start = 0
     if _bitwise_type is int64_t and _bitwise_result_type is int64_t and size >= 16:
         start = nvarray_integer_bitwise(source, &scalar, out, size, op, True)
     if op == 6:
-        for i in range(start, size): out[i] = _numeric_value(source[i]) & scalar
+        for i in range(start, size):
+            out[i] = _numeric_value(source[i]) & scalar
     elif op == 7:
-        for i in range(start, size): out[i] = _numeric_value(source[i]) | scalar
+        for i in range(start, size):
+            out[i] = _numeric_value(source[i]) | scalar
     else:
-        for i in range(start, size): out[i] = _numeric_value(source[i]) ^ scalar
+        for i in range(start, size):
+            out[i] = _numeric_value(source[i]) ^ scalar
 
 
-cdef void _strided_array_bitwise(_bitwise_type *left, _bitwise_type *right,
-                                 _bitwise_type *out, Py_ssize_t size,
-                                 Py_ssize_t left_step, Py_ssize_t right_step,
-                                 int op) noexcept:
+cdef void _strided_array_bitwise(
+    _bitwise_type *left,
+    _bitwise_type *right,
+    _bitwise_type *out,
+    Py_ssize_t size,
+    Py_ssize_t left_step,
+    Py_ssize_t right_step,
+    int op,
+) noexcept:
     cdef Py_ssize_t i
     if left_step == 1 and right_step == 1:
         _array_bitwise(left, right, out, size, op)
@@ -383,55 +512,87 @@ cdef void _strided_array_bitwise(_bitwise_type *left, _bitwise_type *right,
         _scalar_bitwise(left, out, size, _numeric_value(right[0]), op)
     elif left_step == 2 and right_step == 2:
         if op == 6:
-            for i in range(size): out[i] = _numeric_value(left[i * 2]) & _numeric_value(right[i * 2])
+            for i in range(size):
+                out[i] = _numeric_value(left[i * 2]) & _numeric_value(right[i * 2])
         elif op == 7:
-            for i in range(size): out[i] = _numeric_value(left[i * 2]) | _numeric_value(right[i * 2])
+            for i in range(size):
+                out[i] = _numeric_value(left[i * 2]) | _numeric_value(right[i * 2])
         else:
-            for i in range(size): out[i] = _numeric_value(left[i * 2]) ^ _numeric_value(right[i * 2])
+            for i in range(size):
+                out[i] = _numeric_value(left[i * 2]) ^ _numeric_value(right[i * 2])
     elif left_step == -1 and right_step == -1:
         if op == 6:
-            for i in range(size): out[i] = _numeric_value(left[-i]) & _numeric_value(right[-i])
+            for i in range(size):
+                out[i] = _numeric_value(left[-i]) & _numeric_value(right[-i])
         elif op == 7:
-            for i in range(size): out[i] = _numeric_value(left[-i]) | _numeric_value(right[-i])
+            for i in range(size):
+                out[i] = _numeric_value(left[-i]) | _numeric_value(right[-i])
         else:
-            for i in range(size): out[i] = _numeric_value(left[-i]) ^ _numeric_value(right[-i])
+            for i in range(size):
+                out[i] = _numeric_value(left[-i]) ^ _numeric_value(right[-i])
     elif op == 6:
-        for i in range(size): out[i] = _numeric_value(left[i * left_step]) & _numeric_value(right[i * right_step])
+        for i in range(size):
+            out[i] = _numeric_value(left[i * left_step]) & _numeric_value(
+                right[i * right_step]
+            )
     elif op == 7:
-        for i in range(size): out[i] = _numeric_value(left[i * left_step]) | _numeric_value(right[i * right_step])
+        for i in range(size):
+            out[i] = _numeric_value(left[i * left_step]) | _numeric_value(
+                right[i * right_step]
+            )
     else:
-        for i in range(size): out[i] = _numeric_value(left[i * left_step]) ^ _numeric_value(right[i * right_step])
+        for i in range(size):
+            out[i] = _numeric_value(left[i * left_step]) ^ _numeric_value(
+                right[i * right_step]
+            )
 
 
-cdef void _mixed_bitwise(int64_t *integers, unsigned char *booleans, int64_t *out,
-                         Py_ssize_t size, Py_ssize_t int_step, Py_ssize_t bool_step,
-                         int op) noexcept:
+cdef void _mixed_bitwise(
+    int64_t *integers,
+    unsigned char *booleans,
+    int64_t *out,
+    Py_ssize_t size,
+    Py_ssize_t int_step,
+    Py_ssize_t bool_step,
+    int op,
+) noexcept:
     cdef Py_ssize_t i
     if int_step == 1 and bool_step == 1:
         if op == 6:
-            for i in range(size): out[i] = integers[i] & _numeric_value(booleans[i])
+            for i in range(size):
+                out[i] = integers[i] & _numeric_value(booleans[i])
         elif op == 7:
-            for i in range(size): out[i] = integers[i] | _numeric_value(booleans[i])
+            for i in range(size):
+                out[i] = integers[i] | _numeric_value(booleans[i])
         else:
-            for i in range(size): out[i] = integers[i] ^ _numeric_value(booleans[i])
+            for i in range(size):
+                out[i] = integers[i] ^ _numeric_value(booleans[i])
     elif int_step == 1 and bool_step == 0:
         _scalar_bitwise(integers, out, size, _numeric_value(booleans[0]), op)
     elif int_step == 0 and bool_step == 1:
         _scalar_bitwise(booleans, out, size, integers[0], op)
     elif op == 6:
-        for i in range(size): out[i] = integers[i * int_step] & _numeric_value(booleans[i * bool_step])
+        for i in range(size):
+            out[i] = integers[i * int_step] & _numeric_value(booleans[i * bool_step])
     elif op == 7:
-        for i in range(size): out[i] = integers[i * int_step] | _numeric_value(booleans[i * bool_step])
+        for i in range(size):
+            out[i] = integers[i * int_step] | _numeric_value(booleans[i * bool_step])
     else:
-        for i in range(size): out[i] = integers[i * int_step] ^ _numeric_value(booleans[i * bool_step])
+        for i in range(size):
+            out[i] = integers[i * int_step] ^ _numeric_value(booleans[i * bool_step])
 
 
 cdef bint _direct_output_layout(nvarray output) noexcept:
-    return (_is_contiguous(output)
-            or (output._ndim == 1 and output._steps[0] != 0)
-            or (output._ndim == 2 and output._steps[1] > 0
-                and output._steps[0] > 0
-                and output._steps[0] // output._steps[1] >= output._dims[1]))
+    return (
+        _is_contiguous(output)
+        or (output._ndim == 1 and output._steps[0] != 0)
+        or (
+            output._ndim == 2
+            and output._steps[1] > 0
+            and output._steps[0] > 0
+            and output._steps[0] // output._steps[1] >= output._dims[1]
+        )
+    )
 
 
 cdef struct _BroadcastRows:
@@ -442,8 +603,9 @@ cdef struct _BroadcastRows:
     Py_ssize_t dims[4]
 
 
-cdef void _broadcast_rows_init(_BroadcastRows *it, nvarray a, nvarray b,
-                               nvarray result, Py_ssize_t size) noexcept:
+cdef void _broadcast_rows_init(
+    _BroadcastRows *it, nvarray a, nvarray b, nvarray result, Py_ssize_t size
+) noexcept:
     cdef Py_ssize_t axis, source_axis
     it.inner = result._dims[result._ndim - 1]
     it.rows = size // it.inner if size else 0
@@ -454,11 +616,17 @@ cdef void _broadcast_rows_init(_BroadcastRows *it, nvarray a, nvarray b,
         it.coordinates[axis] = 0
         it.dims[axis] = result._dims[axis]
         source_axis = axis - (result._ndim - a._ndim)
-        it.a_steps[axis] = (a._steps[source_axis]
-                            if source_axis >= 0 and a._dims[source_axis] != 1 else 0)
+        it.a_steps[axis] = (
+            a._steps[source_axis]
+            if source_axis >= 0 and a._dims[source_axis] != 1
+            else 0
+        )
         source_axis = axis - (result._ndim - b._ndim)
-        it.b_steps[axis] = (b._steps[source_axis]
-                            if source_axis >= 0 and b._dims[source_axis] != 1 else 0)
+        it.b_steps[axis] = (
+            b._steps[source_axis]
+            if source_axis >= 0 and b._dims[source_axis] != 1
+            else 0
+        )
 
 
 cdef inline void _broadcast_rows_next(_BroadcastRows *it) noexcept:
@@ -475,70 +643,121 @@ cdef inline void _broadcast_rows_next(_BroadcastRows *it) noexcept:
         it.bi -= it.dims[axis] * it.b_steps[axis]
 
 
-cdef void _broadcast_bitwise_arrays(nvarray a, nvarray b, nvarray result,
-                                    Py_ssize_t size, int op) noexcept:
+cdef void _broadcast_bitwise_arrays(
+    nvarray a, nvarray b, nvarray result, Py_ssize_t size, int op
+) noexcept:
     cdef Py_ssize_t row
     cdef _BroadcastRows it
     _broadcast_rows_init(&it, a, b, result, size)
     for row in range(it.rows):
         if a._storage.kind == INT and b._storage.kind == INT:
-            _strided_array_bitwise(<int64_t *>a._storage.data + it.ai,
-                                   <int64_t *>b._storage.data + it.bi,
-                                   <int64_t *>result._storage.data + row * it.inner,
-                                   it.inner, it.step_a, it.step_b, op)
+            _strided_array_bitwise(
+                <int64_t*
+                >a._storage.data + it.ai,
+                <int64_t*
+                >b._storage.data + it.bi,
+                <int64_t*
+                >result._storage.data + row * it.inner,
+                it.inner,
+                it.step_a,
+                it.step_b,
+                op,
+            )
         elif a._storage.kind == BOOL and b._storage.kind == BOOL:
-            _strided_array_bitwise(<unsigned char *>a._storage.data + it.ai,
-                                   <unsigned char *>b._storage.data + it.bi,
-                                   <unsigned char *>result._storage.data + row * it.inner,
-                                   it.inner, it.step_a, it.step_b, op)
+            _strided_array_bitwise(
+                <unsigned char*
+                >a._storage.data + it.ai,
+                <unsigned char*
+                >b._storage.data + it.bi,
+                <unsigned char*
+                >result._storage.data + row * it.inner,
+                it.inner,
+                it.step_a,
+                it.step_b,
+                op,
+            )
         elif a._storage.kind == INT:
-            _mixed_bitwise(<int64_t *>a._storage.data + it.ai,
-                           <unsigned char *>b._storage.data + it.bi,
-                           <int64_t *>result._storage.data + row * it.inner,
-                           it.inner, it.step_a, it.step_b, op)
+            _mixed_bitwise(
+                <int64_t*
+                >a._storage.data + it.ai,
+                <unsigned char*
+                >b._storage.data + it.bi,
+                <int64_t*
+                >result._storage.data + row * it.inner,
+                it.inner,
+                it.step_a,
+                it.step_b,
+                op,
+            )
         else:
-            _mixed_bitwise(<int64_t *>b._storage.data + it.bi,
-                           <unsigned char *>a._storage.data + it.ai,
-                           <int64_t *>result._storage.data + row * it.inner,
-                           it.inner, it.step_b, it.step_a, op)
+            _mixed_bitwise(
+                <int64_t*
+                >b._storage.data + it.bi,
+                <unsigned char*
+                >a._storage.data + it.ai,
+                <int64_t*
+                >result._storage.data + row * it.inner,
+                it.inner,
+                it.step_b,
+                it.step_a,
+                op,
+            )
         _broadcast_rows_next(&it)
 
 
-cdef void _strided_scalar_bitwise(_bitwise_type *source, _bitwise_result_type *out,
-                                  Py_ssize_t size, Py_ssize_t step,
-                                  int64_t scalar, int op) noexcept:
+cdef void _strided_scalar_bitwise(
+    _bitwise_type *source,
+    _bitwise_result_type *out,
+    Py_ssize_t size,
+    Py_ssize_t step,
+    int64_t scalar,
+    int op,
+) noexcept:
     cdef Py_ssize_t i
     if step == 1:
         if op == 6:
-            for i in range(size): out[i] = _numeric_value(source[i]) & scalar
+            for i in range(size):
+                out[i] = _numeric_value(source[i]) & scalar
         elif op == 7:
-            for i in range(size): out[i] = _numeric_value(source[i]) | scalar
+            for i in range(size):
+                out[i] = _numeric_value(source[i]) | scalar
         else:
-            for i in range(size): out[i] = _numeric_value(source[i]) ^ scalar
+            for i in range(size):
+                out[i] = _numeric_value(source[i]) ^ scalar
     elif step == 2:
         if op == 6:
-            for i in range(size): out[i] = _numeric_value(source[i * 2]) & scalar
+            for i in range(size):
+                out[i] = _numeric_value(source[i * 2]) & scalar
         elif op == 7:
-            for i in range(size): out[i] = _numeric_value(source[i * 2]) | scalar
+            for i in range(size):
+                out[i] = _numeric_value(source[i * 2]) | scalar
         else:
-            for i in range(size): out[i] = _numeric_value(source[i * 2]) ^ scalar
+            for i in range(size):
+                out[i] = _numeric_value(source[i * 2]) ^ scalar
     elif step == -1:
         if op == 6:
-            for i in range(size): out[i] = _numeric_value(source[-i]) & scalar
+            for i in range(size):
+                out[i] = _numeric_value(source[-i]) & scalar
         elif op == 7:
-            for i in range(size): out[i] = _numeric_value(source[-i]) | scalar
+            for i in range(size):
+                out[i] = _numeric_value(source[-i]) | scalar
         else:
-            for i in range(size): out[i] = _numeric_value(source[-i]) ^ scalar
+            for i in range(size):
+                out[i] = _numeric_value(source[-i]) ^ scalar
     elif op == 6:
-        for i in range(size): out[i] = _numeric_value(source[i * step]) & scalar
+        for i in range(size):
+            out[i] = _numeric_value(source[i * step]) & scalar
     elif op == 7:
-        for i in range(size): out[i] = _numeric_value(source[i * step]) | scalar
+        for i in range(size):
+            out[i] = _numeric_value(source[i * step]) | scalar
     else:
-        for i in range(size): out[i] = _numeric_value(source[i * step]) ^ scalar
+        for i in range(size):
+            out[i] = _numeric_value(source[i * step]) ^ scalar
 
 
-cdef void _strided_bitwise_arrays(nvarray a, nvarray b, nvarray result,
-                                  Py_ssize_t size, int op) noexcept:
+cdef void _strided_bitwise_arrays(
+    nvarray a, nvarray b, nvarray result, Py_ssize_t size, int op
+) noexcept:
     cdef Py_ssize_t inner, row, rows, ai, bi, step_a, step_b
     if size == 0:
         return
@@ -550,19 +769,36 @@ cdef void _strided_bitwise_arrays(nvarray a, nvarray b, nvarray result,
         ai = a._offset if a._ndim == 1 else a._linear_offset(row * inner)
         bi = b._offset if b._ndim == 1 else b._linear_offset(row * inner)
         if a._storage.kind == INT:
-            _strided_array_bitwise(<int64_t *>a._storage.data + ai,
-                                   <int64_t *>b._storage.data + bi,
-                                   <int64_t *>result._storage.data + row * inner,
-                                   inner, step_a, step_b, op)
+            _strided_array_bitwise(
+                <int64_t*
+                >a._storage.data + ai,
+                <int64_t*
+                >b._storage.data + bi,
+                <int64_t*
+                >result._storage.data + row * inner,
+                inner,
+                step_a,
+                step_b,
+                op,
+            )
         else:
-            _strided_array_bitwise(<unsigned char *>a._storage.data + ai,
-                                   <unsigned char *>b._storage.data + bi,
-                                   <unsigned char *>result._storage.data + row * inner,
-                                   inner, step_a, step_b, op)
+            _strided_array_bitwise(
+                <unsigned char*
+                >a._storage.data + ai,
+                <unsigned char*
+                >b._storage.data + bi,
+                <unsigned char*
+                >result._storage.data + row * inner,
+                inner,
+                step_a,
+                step_b,
+                op,
+            )
 
 
-cdef void _strided_bitwise_scalar(nvarray a, nvarray result, Py_ssize_t size,
-                                  int64_t scalar, int op) noexcept:
+cdef void _strided_bitwise_scalar(
+    nvarray a, nvarray result, Py_ssize_t size, int64_t scalar, int op
+) noexcept:
     cdef Py_ssize_t inner, row, rows, offset, step
     if size == 0:
         return
@@ -572,17 +808,38 @@ cdef void _strided_bitwise_scalar(nvarray a, nvarray result, Py_ssize_t size,
     for row in range(rows):
         offset = a._offset if a._ndim == 1 else a._linear_offset(row * inner)
         if a._storage.kind == INT:
-            _strided_scalar_bitwise(<int64_t *>a._storage.data + offset,
-                                    <int64_t *>result._storage.data + row * inner,
-                                    inner, step, scalar, op)
+            _strided_scalar_bitwise(
+                <int64_t*
+                >a._storage.data + offset,
+                <int64_t*
+                >result._storage.data + row * inner,
+                inner,
+                step,
+                scalar,
+                op,
+            )
         elif result._storage.kind == BOOL:
-            _strided_scalar_bitwise(<unsigned char *>a._storage.data + offset,
-                                    <unsigned char *>result._storage.data + row * inner,
-                                    inner, step, scalar, op)
+            _strided_scalar_bitwise(
+                <unsigned char*
+                >a._storage.data + offset,
+                <unsigned char*
+                >result._storage.data + row * inner,
+                inner,
+                step,
+                scalar,
+                op,
+            )
         else:
-            _strided_scalar_bitwise(<unsigned char *>a._storage.data + offset,
-                                    <int64_t *>result._storage.data + row * inner,
-                                    inner, step, scalar, op)
+            _strided_scalar_bitwise(
+                <unsigned char*
+                >a._storage.data + offset,
+                <int64_t*
+                >result._storage.data + row * inner,
+                inner,
+                step,
+                scalar,
+                op,
+            )
 
 
 cdef bint _nonzero_divisors(double *values, Py_ssize_t size) noexcept:
@@ -601,8 +858,9 @@ cdef bint _nonzero_divisors(double *values, Py_ssize_t size) noexcept:
     return (zero0 | zero1 | zero2 | zero3) == 0
 
 
-cdef bint _nonzero_strided_divisors(double *values, Py_ssize_t size,
-                                     Py_ssize_t step) noexcept:
+cdef bint _nonzero_strided_divisors(
+    double *values, Py_ssize_t size, Py_ssize_t step
+) noexcept:
     cdef Py_ssize_t i, start = 0
     cdef uint64_t bits, zero = 0
     if step == 1:
@@ -615,14 +873,14 @@ cdef bint _nonzero_strided_divisors(double *values, Py_ssize_t size,
             return False
     for i in range(start, size):
         memcpy(&bits, values + i * step, sizeof(bits))
-        zero |= <uint64_t>((bits & <uint64_t>0x7fffffffffffffff) == 0)
+        zero |= <uint64_t>((bits & <uint64_t>0x7FFFFFFFFFFFFFFF) == 0)
     return zero == 0
 
 
 cdef inline uint64_t _float_magnitude_bits(double value) noexcept:
     cdef uint64_t bits
     memcpy(&bits, &value, sizeof(bits))
-    return bits & <uint64_t>0x7fffffffffffffff
+    return bits & <uint64_t>0x7FFFFFFFFFFFFFFF
 
 
 cdef inline bint _small_float_safe(double value) noexcept:
@@ -642,11 +900,19 @@ cdef bint _small_float_norm(nvarray vector, double *values, double *length) noex
     cdef Py_ssize_t i, n = vector._dims[0]
     cdef double total = 0.0
     cdef volatile double square
-    if (not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
-            or vector._ndim != 1 or n < 2 or n > 3 or vector._storage.kind != FLOAT):
+    if (
+        not NVARRAY_IEEE_BINARY64
+        or sizeof(double) != sizeof(uint64_t)
+        or vector._ndim != 1
+        or n < 2
+        or n > 3
+        or vector._storage.kind != FLOAT
+    ):
         return False
     for i in range(n):
-        values[i] = (<double *>vector._storage.data)[vector._offset + i * vector._steps[0]]
+        values[i] = (<double*>vector._storage.data)[
+            vector._offset + i * vector._steps[0]
+        ]
         if not _small_float_safe(values[i]):
             return False
     for i in range(n):
@@ -668,8 +934,14 @@ cdef object _small_float_binary(nvarray a, object other, int op, bint reverse):
     cdef PyObject *item
     cdef bint tuple_operand = type(other) is tuple
     cdef bint scalar_operand = type(other) is float
-    if (not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
-            or a._ndim != 1 or n < 2 or n > 3 or a._storage.kind != FLOAT):
+    if (
+        not NVARRAY_IEEE_BINARY64
+        or sizeof(double) != sizeof(uint64_t)
+        or a._ndim != 1
+        or n < 2
+        or n > 3
+        or a._storage.kind != FLOAT
+    ):
         return None
     if tuple_operand:
         if len(other) != n:
@@ -681,7 +953,7 @@ cdef object _small_float_binary(nvarray a, object other, int op, bint reverse):
         if b._ndim != 1 or b._dims[0] != n or b._storage.kind != FLOAT:
             return None
     for i in range(n):
-        av[i] = (<double *>a._storage.data)[a._offset + i * a._steps[0]]
+        av[i] = (<double*>a._storage.data)[a._offset + i * a._steps[0]]
         if tuple_operand:
             # The exact tuple owns each borrowed item for the duration of this loop.
             item = PyTuple_GET_ITEM(other, i)
@@ -691,98 +963,130 @@ cdef object _small_float_binary(nvarray a, object other, int op, bint reverse):
         elif scalar_operand:
             bv[i] = PyFloat_AS_DOUBLE(other)
         else:
-            bv[i] = (<double *>b._storage.data)[b._offset + i * b._steps[0]]
+            bv[i] = (<double*>b._storage.data)[b._offset + i * b._steps[0]]
         if not _small_float_safe(av[i]) or not _small_float_safe(bv[i]):
             return None
-        if (op == 3 and _float_magnitude_bits(av[i] if reverse else bv[i])
-                < _float_magnitude_bits(minimum)):
+        if op == 3 and _float_magnitude_bits(
+            av[i] if reverse else bv[i]
+        ) < _float_magnitude_bits(minimum):
             return None
     result = _new_array(a._shape, FLOAT, False)
-    out = <double *>result._storage.data
+    out = <double*>result._storage.data
     for i in range(n):
-        if op == 0: out[i] = av[i] + bv[i]
-        elif op == 1: out[i] = bv[i] - av[i] if reverse else av[i] - bv[i]
-        elif op == 2: out[i] = av[i] * bv[i]
-        else: out[i] = bv[i] / av[i] if reverse else av[i] / bv[i]
+        if op == 0:
+            out[i] = av[i] + bv[i]
+        elif op == 1:
+            out[i] = bv[i] - av[i] if reverse else av[i] - bv[i]
+        elif op == 2:
+            out[i] = av[i] * bv[i]
+        else:
+            out[i] = bv[i] / av[i] if reverse else av[i] / bv[i]
     return result
 
 
 @cython.cdivision(True)
-cdef void _float_scalar_divide(double *source, double *out, Py_ssize_t size,
-                               double scalar, bint reverse) noexcept:
+cdef void _float_scalar_divide(
+    double *source, double *out, Py_ssize_t size, double scalar, bint reverse
+) noexcept:
     cdef Py_ssize_t i
     if reverse:
-        for i in range(size): out[i] = scalar / source[i]
+        for i in range(size):
+            out[i] = scalar / source[i]
     else:
-        for i in range(size): out[i] = source[i] / scalar
+        for i in range(size):
+            out[i] = source[i] / scalar
 
 
 @cython.cdivision(True)
-cdef void _float_array_divide(double *left, double *right, double *out,
-                              Py_ssize_t size) noexcept:
+cdef void _float_array_divide(
+    double *left, double *right, double *out, Py_ssize_t size
+) noexcept:
     cdef Py_ssize_t i = nvarray_divide_neon(left, right, out, size)
     for i in range(i, size):
         out[i] = left[i] / right[i]
 
 
 @cython.cdivision(True)
-cdef bint _contiguous_float_binary(nvarray a, nvarray b, nvarray result,
-                                   Py_ssize_t size, int op) except -1:
+cdef bint _contiguous_float_binary(
+    nvarray a, nvarray b, nvarray result, Py_ssize_t size, int op
+) except -1:
     cdef bint a_scalar, b_scalar
     cdef double *ap
     cdef double *bp
-    cdef double *out = <double *>result._storage.data
+    cdef double *out = <double*>result._storage.data
     cdef double scalar
     cdef Py_ssize_t i
     if op > 3 or result._storage.kind != FLOAT:
         return False
     a_scalar = _array_size(a) == 1
     b_scalar = _array_size(b) == 1
-    if not a_scalar and (a._storage.kind != FLOAT or a._shape != result._shape or not _is_contiguous(a)):
+    if not a_scalar and (
+        a._storage.kind != FLOAT or a._shape != result._shape or not _is_contiguous(a)
+    ):
         return False
-    if not b_scalar and (b._storage.kind != FLOAT or b._shape != result._shape or not _is_contiguous(b)):
+    if not b_scalar and (
+        b._storage.kind != FLOAT or b._shape != result._shape or not _is_contiguous(b)
+    ):
         return False
     if a_scalar:
         scalar = _read_double(a._storage, a._offset)
-        bp = <double *>b._storage.data + b._offset
+        bp = <double*>b._storage.data + b._offset
         if op == 3:
-            if (not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
-                    or not _nonzero_divisors(bp, size)):
+            if (
+                not NVARRAY_IEEE_BINARY64
+                or sizeof(double) != sizeof(uint64_t)
+                or not _nonzero_divisors(bp, size)
+            ):
                 return False
             _float_scalar_divide(bp, out, size, scalar, True)
         else:
             _float_scalar_loop(bp, out, size, scalar, op, True)
     elif b_scalar:
         scalar = _read_double(b._storage, b._offset)
-        ap = <double *>a._storage.data + a._offset
+        ap = <double*>a._storage.data + a._offset
         if op == 3:
-            if (not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
-                    or not _nonzero_divisors(&scalar, 1)):
+            if (
+                not NVARRAY_IEEE_BINARY64
+                or sizeof(double) != sizeof(uint64_t)
+                or not _nonzero_divisors(&scalar, 1)
+            ):
                 return False
             _float_scalar_divide(ap, out, size, scalar, False)
         else:
             _float_scalar_loop(ap, out, size, scalar, op, False)
     else:
-        ap = <double *>a._storage.data + a._offset
-        bp = <double *>b._storage.data + b._offset
+        ap = <double*>a._storage.data + a._offset
+        bp = <double*>b._storage.data + b._offset
         if op == 0:
-            for i in range(size): out[i] = ap[i] + bp[i]
+            for i in range(size):
+                out[i] = ap[i] + bp[i]
         elif op == 1:
-            for i in range(size): out[i] = ap[i] - bp[i]
+            for i in range(size):
+                out[i] = ap[i] - bp[i]
         elif op == 2:
-            for i in range(size): out[i] = ap[i] * bp[i]
+            for i in range(size):
+                out[i] = ap[i] * bp[i]
         else:
-            if (not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
-                    or not _nonzero_divisors(bp, size)):
+            if (
+                not NVARRAY_IEEE_BINARY64
+                or sizeof(double) != sizeof(uint64_t)
+                or not _nonzero_divisors(bp, size)
+            ):
                 return False
             _float_array_divide(ap, bp, out, size)
     return True
 
 
 @cython.cdivision(True)
-cdef void _broadcast_float_row(double *left, double *right, double *out,
-                               Py_ssize_t size, Py_ssize_t astep, Py_ssize_t bstep,
-                               int op) noexcept:
+cdef void _broadcast_float_row(
+    double *left,
+    double *right,
+    double *out,
+    Py_ssize_t size,
+    Py_ssize_t astep,
+    Py_ssize_t bstep,
+    int op,
+) noexcept:
     cdef Py_ssize_t i
     if astep == 1 and bstep == 0:
         if op == 3:
@@ -796,36 +1100,53 @@ cdef void _broadcast_float_row(double *left, double *right, double *out,
             _float_scalar_loop(right, out, size, left[0], op, True)
     elif astep == 1 and bstep == 1:
         if op == 0:
-            for i in range(size): out[i] = left[i] + right[i]
+            for i in range(size):
+                out[i] = left[i] + right[i]
         elif op == 1:
-            for i in range(size): out[i] = left[i] - right[i]
+            for i in range(size):
+                out[i] = left[i] - right[i]
         elif op == 2:
-            for i in range(size): out[i] = left[i] * right[i]
+            for i in range(size):
+                out[i] = left[i] * right[i]
         else:
             _float_array_divide(left, right, out, size)
     elif astep == -1 and bstep == -1:
         if op == 0:
-            for i in range(size): out[i] = left[-i] + right[-i]
+            for i in range(size):
+                out[i] = left[-i] + right[-i]
         elif op == 1:
-            for i in range(size): out[i] = left[-i] - right[-i]
+            for i in range(size):
+                out[i] = left[-i] - right[-i]
         elif op == 2:
-            for i in range(size): out[i] = left[-i] * right[-i]
+            for i in range(size):
+                out[i] = left[-i] * right[-i]
         else:
-            for i in range(size): out[i] = left[-i] / right[-i]
+            for i in range(size):
+                out[i] = left[-i] / right[-i]
     elif op == 0:
-        for i in range(size): out[i] = left[i * astep] + right[i * bstep]
+        for i in range(size):
+            out[i] = left[i * astep] + right[i * bstep]
     elif op == 1:
-        for i in range(size): out[i] = left[i * astep] - right[i * bstep]
+        for i in range(size):
+            out[i] = left[i * astep] - right[i * bstep]
     elif op == 2:
-        for i in range(size): out[i] = left[i * astep] * right[i * bstep]
+        for i in range(size):
+            out[i] = left[i * astep] * right[i * bstep]
     else:
         for i in range(size):
             out[i] = left[i * astep] / right[i * bstep]
 
 
-cdef void _strided_float_scalar_rows(nvarray source, double *out, Py_ssize_t size,
-                                     double scalar, int op, bint reverse,
-                                     bint *divide_by_zero, bint *invalid) noexcept:
+cdef void _strided_float_scalar_rows(
+    nvarray source,
+    double *out,
+    Py_ssize_t size,
+    double scalar,
+    int op,
+    bint reverse,
+    bint *divide_by_zero,
+    bint *invalid,
+) noexcept:
     cdef Py_ssize_t inner, rows, row, offset, step, axis
     cdef double *data
     cdef double *left
@@ -840,8 +1161,10 @@ cdef void _strided_float_scalar_rows(nvarray source, double *out, Py_ssize_t siz
     rows = size // inner
     step = source._steps[axis]
     for row in range(rows):
-        offset = source._offset if source._ndim == 1 else source._linear_offset(row * inner)
-        data = <double *>source._storage.data + offset
+        offset = (
+            source._offset if source._ndim == 1 else source._linear_offset(row * inner)
+        )
+        data = <double*>source._storage.data + offset
         if reverse:
             left, right = &scalar, data
             left_step, right_step = 0, step
@@ -849,17 +1172,33 @@ cdef void _strided_float_scalar_rows(nvarray source, double *out, Py_ssize_t siz
             left, right = data, &scalar
             left_step, right_step = step, 0
         if op == 3 and (reverse or _float_magnitude_bits(scalar) == 0):
-            _divide_strided_with_zeros(left, right, out + row * inner, inner,
-                                       left_step, right_step, divide_by_zero, invalid)
+            _divide_strided_with_zeros(
+                left,
+                right,
+                out + row * inner,
+                inner,
+                left_step,
+                right_step,
+                divide_by_zero,
+                invalid,
+            )
         else:
-            _broadcast_float_row(left, right, out + row * inner, inner,
-                                 left_step, right_step, op)
+            _broadcast_float_row(
+                left, right, out + row * inner, inner, left_step, right_step, op
+            )
 
 
 @cython.cdivision(True)
-cdef void _strided_float_scalar_output(nvarray source, nvarray output, Py_ssize_t size,
-                                       double scalar, int op, bint reverse,
-                                       bint *divide_by_zero, bint *invalid) noexcept:
+cdef void _strided_float_scalar_output(
+    nvarray source,
+    nvarray output,
+    Py_ssize_t size,
+    double scalar,
+    int op,
+    bint reverse,
+    bint *divide_by_zero,
+    bint *invalid,
+) noexcept:
     cdef Py_ssize_t axis, inner, rows, row, i, src_step, out_step
     cdef double *src
     cdef double *dst
@@ -872,42 +1211,58 @@ cdef void _strided_float_scalar_output(nvarray source, nvarray output, Py_ssize_
     rows = size // inner
     src_step, out_step = source._steps[axis], output._steps[axis]
     for row in range(rows):
-        src = <double *>source._storage.data + source._linear_offset(row * inner)
-        dst = <double *>output._storage.data + output._linear_offset(row * inner)
+        src = <double*>source._storage.data + source._linear_offset(row * inner)
+        dst = <double*>output._storage.data + output._linear_offset(row * inner)
         if op == 0:
             if reverse:
-                for i in range(inner): dst[i * out_step] = scalar + src[i * src_step]
+                for i in range(inner):
+                    dst[i * out_step] = scalar + src[i * src_step]
             else:
-                for i in range(inner): dst[i * out_step] = src[i * src_step] + scalar
+                for i in range(inner):
+                    dst[i * out_step] = src[i * src_step] + scalar
         elif op == 1:
             if reverse:
-                for i in range(inner): dst[i * out_step] = scalar - src[i * src_step]
+                for i in range(inner):
+                    dst[i * out_step] = scalar - src[i * src_step]
             else:
-                for i in range(inner): dst[i * out_step] = src[i * src_step] - scalar
+                for i in range(inner):
+                    dst[i * out_step] = src[i * src_step] - scalar
         elif op == 2:
             if reverse:
-                for i in range(inner): dst[i * out_step] = scalar * src[i * src_step]
+                for i in range(inner):
+                    dst[i * out_step] = scalar * src[i * src_step]
             else:
-                for i in range(inner): dst[i * out_step] = src[i * src_step] * scalar
+                for i in range(inner):
+                    dst[i * out_step] = src[i * src_step] * scalar
         elif reverse:
             if _nonzero_strided_divisors(src, inner, src_step):
-                for i in range(inner): dst[i * out_step] = scalar / src[i * src_step]
+                for i in range(inner):
+                    dst[i * out_step] = scalar / src[i * src_step]
             else:
                 for i in range(inner):
                     dst[i * out_step] = _divide_with_zero(
-                        scalar, src[i * src_step], divide_by_zero, invalid)
+                        scalar, src[i * src_step], divide_by_zero, invalid
+                    )
         elif _float_magnitude_bits(scalar) == 0:
             for i in range(inner):
                 dst[i * out_step] = _divide_with_zero(
-                    src[i * src_step], scalar, divide_by_zero, invalid)
+                    src[i * src_step], scalar, divide_by_zero, invalid
+                )
         else:
-            for i in range(inner): dst[i * out_step] = src[i * src_step] / scalar
+            for i in range(inner):
+                dst[i * out_step] = src[i * src_step] / scalar
 
 
 @cython.cdivision(True)
-cdef bint _strided_float_arrays_output(nvarray a, nvarray b, nvarray output,
-                                        Py_ssize_t size, int op,
-                                        bint *divide_by_zero, bint *invalid) noexcept:
+cdef bint _strided_float_arrays_output(
+    nvarray a,
+    nvarray b,
+    nvarray output,
+    Py_ssize_t size,
+    int op,
+    bint *divide_by_zero,
+    bint *invalid,
+) noexcept:
     cdef Py_ssize_t axis, inner, rows, row, i, astep, bstep, out_step
     cdef double *left
     cdef double *right
@@ -921,12 +1276,16 @@ cdef bint _strided_float_arrays_output(nvarray a, nvarray b, nvarray output,
     rows = size // inner
     astep, bstep, out_step = a._steps[axis], b._steps[axis], output._steps[axis]
     for row in range(rows):
-        left = <double *>a._storage.data + a._linear_offset(row * inner)
-        right = <double *>b._storage.data + b._linear_offset(row * inner)
-        dst = <double *>output._storage.data + output._linear_offset(row * inner)
+        left = <double*>a._storage.data + a._linear_offset(row * inner)
+        right = <double*>b._storage.data + b._linear_offset(row * inner)
+        dst = <double*>output._storage.data + output._linear_offset(row * inner)
         if op in (0, 2):
-            if nvarray_arithmetic_strided_neon(
-                    left, right, dst, inner, astep, bstep, out_step, op) == 0:
+            if (
+                nvarray_arithmetic_strided_neon(
+                    left, right, dst, inner, astep, bstep, out_step, op
+                )
+                == 0
+            ):
                 return False
         elif op == 1:
             for i in range(inner):
@@ -937,13 +1296,20 @@ cdef bint _strided_float_arrays_output(nvarray a, nvarray b, nvarray output,
         else:
             for i in range(inner):
                 dst[i * out_step] = _divide_with_zero(
-                    left[i * astep], right[i * bstep], divide_by_zero, invalid)
+                    left[i * astep], right[i * bstep], divide_by_zero, invalid
+                )
     return True
 
 
-cdef void _strided_float_division_rows(nvarray a, nvarray b, nvarray result,
-                                       double *out, Py_ssize_t size,
-                                       bint *divide_by_zero, bint *invalid) noexcept:
+cdef void _strided_float_division_rows(
+    nvarray a,
+    nvarray b,
+    nvarray result,
+    double *out,
+    Py_ssize_t size,
+    bint *divide_by_zero,
+    bint *invalid,
+) noexcept:
     cdef Py_ssize_t axis, inner, row, rows, ai, bi
     cdef _BroadcastRows it
     if size == 0:
@@ -958,106 +1324,199 @@ cdef void _strided_float_division_rows(nvarray a, nvarray b, nvarray result,
             ai = a._linear_offset(row * inner)
             bi = b._linear_offset(row * inner)
             _divide_strided_with_zeros(
-                <double *>a._storage.data + ai, <double *>b._storage.data + bi,
-                out + row * inner, inner, a._steps[axis], b._steps[axis],
-                divide_by_zero, invalid)
+                <double*>a._storage.data + ai, <double*>b._storage.data + bi,
+                out + row * inner,
+                inner,
+                a._steps[axis],
+                b._steps[axis],
+                divide_by_zero,
+                invalid,
+            )
         return
     _broadcast_rows_init(&it, a, b, result, size)
     for row in range(it.rows):
         _divide_strided_with_zeros(
-            <double *>a._storage.data + it.ai, <double *>b._storage.data + it.bi,
-            out + row * it.inner, it.inner, it.step_a, it.step_b, divide_by_zero, invalid)
+            <double*>a._storage.data + it.ai, <double*>b._storage.data + it.bi,
+            out + row * it.inner,
+            it.inner,
+            it.step_a,
+            it.step_b,
+            divide_by_zero,
+            invalid,
+        )
         _broadcast_rows_next(&it)
 
 
-cdef void _broadcast_compare_row(_comparison_type *left, _comparison_type *right,
-                                  unsigned char *out, Py_ssize_t size,
-                                  Py_ssize_t astep, Py_ssize_t bstep, int op, Py_ssize_t out_step=1) noexcept:
+cdef void _broadcast_compare_row(
+    _comparison_type *left,
+    _comparison_type *right,
+    unsigned char *out,
+    Py_ssize_t size,
+    Py_ssize_t astep,
+    Py_ssize_t bstep,
+    int op,
+    Py_ssize_t out_step=1,
+) noexcept:
     cdef Py_ssize_t i
     if astep == 1 and bstep == 1 and out_step == 1:
         _array_compare(left, right, out, size, op)
     elif op == 8:
-        for i in range(size): out[i * out_step] = _numeric_value(left[i * astep]) < _numeric_value(right[i * bstep])
+        for i in range(size):
+            out[i * out_step] = _numeric_value(left[i * astep]) < _numeric_value(
+                right[i * bstep]
+            )
     elif op == 9:
-        for i in range(size): out[i * out_step] = _numeric_value(left[i * astep]) <= _numeric_value(right[i * bstep])
+        for i in range(size):
+            out[i * out_step] = _numeric_value(left[i * astep]) <= _numeric_value(
+                right[i * bstep]
+            )
     elif op == 10:
-        for i in range(size): out[i * out_step] = _numeric_value(left[i * astep]) == _numeric_value(right[i * bstep])
+        for i in range(size):
+            out[i * out_step] = _numeric_value(left[i * astep]) == _numeric_value(
+                right[i * bstep]
+            )
     elif op == 11:
-        for i in range(size): out[i * out_step] = _numeric_value(left[i * astep]) != _numeric_value(right[i * bstep])
+        for i in range(size):
+            out[i * out_step] = _numeric_value(left[i * astep]) != _numeric_value(
+                right[i * bstep]
+            )
     elif op == 12:
-        for i in range(size): out[i * out_step] = _numeric_value(left[i * astep]) > _numeric_value(right[i * bstep])
+        for i in range(size):
+            out[i * out_step] = _numeric_value(left[i * astep]) > _numeric_value(
+                right[i * bstep]
+            )
     else:
-        for i in range(size): out[i * out_step] = _numeric_value(left[i * astep]) >= _numeric_value(right[i * bstep])
+        for i in range(size):
+            out[i * out_step] = _numeric_value(left[i * astep]) >= _numeric_value(
+                right[i * bstep]
+            )
 
 
-cdef void _broadcast_integer_arithmetic_row(_bitwise_type *left, _bitwise_type *right,
-                                             _bitwise_type *out, Py_ssize_t size,
-                                             Py_ssize_t astep, Py_ssize_t bstep,
-                                             int op, Py_ssize_t out_step=1) noexcept:
+cdef void _broadcast_integer_arithmetic_row(
+    _bitwise_type *left,
+    _bitwise_type *right,
+    _bitwise_type *out,
+    Py_ssize_t size,
+    Py_ssize_t astep,
+    Py_ssize_t bstep,
+    int op,
+    Py_ssize_t out_step=1,
+) noexcept:
     cdef Py_ssize_t i, start = 0
     if _bitwise_type is int64_t:
         if op == 0:
-            for i in range(size): out[i * out_step] = _numeric_value(left[i * astep]) + _numeric_value(right[i * bstep])
+            for i in range(size):
+                out[i * out_step] = _numeric_value(left[i * astep]) + _numeric_value(
+                    right[i * bstep]
+                )
         elif op == 1:
-            for i in range(size): out[i * out_step] = _numeric_value(left[i * astep]) - _numeric_value(right[i * bstep])
+            for i in range(size):
+                out[i * out_step] = _numeric_value(left[i * astep]) - _numeric_value(
+                    right[i * bstep]
+                )
         else:
-            for i in range(size): out[i * out_step] = _numeric_value(left[i * astep]) * _numeric_value(right[i * bstep])
+            for i in range(size):
+                out[i * out_step] = _numeric_value(left[i * astep]) * _numeric_value(
+                    right[i * bstep]
+                )
     else:
         if size >= 16 and astep == 1 and bstep == 1 and out_step == 1:
             start = nvarray_bool_binary(left, right, out, size, op)
         if op == 0:
-            for i in range(start, size): out[i * out_step] = _numeric_value(left[i * astep]) | _numeric_value(right[i * bstep])
+            for i in range(start, size):
+                out[i * out_step] = _numeric_value(left[i * astep]) | _numeric_value(
+                    right[i * bstep]
+                )
         else:
-            for i in range(start, size): out[i * out_step] = _numeric_value(left[i * astep]) & _numeric_value(right[i * bstep])
+            for i in range(start, size):
+                out[i * out_step] = _numeric_value(left[i * astep]) & _numeric_value(
+                    right[i * bstep]
+                )
 
 
-cdef void _mixed_float_arithmetic(double *floats, _bitwise_type *integers, double *out,
-                                  Py_ssize_t size, int op, bint reverse) noexcept:
+cdef void _mixed_float_arithmetic(
+    double *floats,
+    _bitwise_type *integers,
+    double *out,
+    Py_ssize_t size,
+    int op,
+    bint reverse,
+) noexcept:
     cdef Py_ssize_t i
     if op == 0:
         if reverse:
-            for i in range(size): out[i] = <double>_numeric_value(integers[i]) + floats[i]
+            for i in range(size):
+                out[i] = <double>_numeric_value(integers[i]) + floats[i]
         else:
-            for i in range(size): out[i] = floats[i] + <double>_numeric_value(integers[i])
+            for i in range(size):
+                out[i] = floats[i] + <double>_numeric_value(integers[i])
     elif op == 1:
         if reverse:
-            for i in range(size): out[i] = <double>_numeric_value(integers[i]) - floats[i]
+            for i in range(size):
+                out[i] = <double>_numeric_value(integers[i]) - floats[i]
         else:
-            for i in range(size): out[i] = floats[i] - <double>_numeric_value(integers[i])
+            for i in range(size):
+                out[i] = floats[i] - <double>_numeric_value(integers[i])
     else:
         if reverse:
-            for i in range(size): out[i] = <double>_numeric_value(integers[i]) * floats[i]
+            for i in range(size):
+                out[i] = <double>_numeric_value(integers[i]) * floats[i]
         else:
-            for i in range(size): out[i] = floats[i] * <double>_numeric_value(integers[i])
+            for i in range(size):
+                out[i] = floats[i] * <double>_numeric_value(integers[i])
 
 
-cdef void _mixed_float_compare(double *floats, _bitwise_type *integers, unsigned char *out,
-                               Py_ssize_t size, int op, bint reverse) noexcept:
+cdef void _mixed_float_compare(
+    double *floats,
+    _bitwise_type *integers,
+    unsigned char *out,
+    Py_ssize_t size,
+    int op,
+    bint reverse,
+) noexcept:
     cdef Py_ssize_t i
     if reverse:
-        if op == 8: op = 12
-        elif op == 9: op = 13
-        elif op == 12: op = 8
-        elif op == 13: op = 9
+        if op == 8:
+            op = 12
+        elif op == 9:
+            op = 13
+        elif op == 12:
+            op = 8
+        elif op == 13:
+            op = 9
     if op == 8:
-        for i in range(size): out[i] = floats[i] < <double>_numeric_value(integers[i])
+        for i in range(size):
+            out[i] = floats[i] < <double>_numeric_value(integers[i])
     elif op == 9:
-        for i in range(size): out[i] = floats[i] <= <double>_numeric_value(integers[i])
+        for i in range(size):
+            out[i] = floats[i] <= <double>_numeric_value(integers[i])
     elif op == 10:
-        for i in range(size): out[i] = floats[i] == <double>_numeric_value(integers[i])
+        for i in range(size):
+            out[i] = floats[i] == <double>_numeric_value(integers[i])
     elif op == 11:
-        for i in range(size): out[i] = floats[i] != <double>_numeric_value(integers[i])
+        for i in range(size):
+            out[i] = floats[i] != <double>_numeric_value(integers[i])
     elif op == 12:
-        for i in range(size): out[i] = floats[i] > <double>_numeric_value(integers[i])
+        for i in range(size):
+            out[i] = floats[i] > <double>_numeric_value(integers[i])
     else:
-        for i in range(size): out[i] = floats[i] >= <double>_numeric_value(integers[i])
+        for i in range(size):
+            out[i] = floats[i] >= <double>_numeric_value(integers[i])
 
 
 @cython.cdivision(True)
-cdef void _broadcast_mixed_float_row(double *floats, _bitwise_type *integers,
-                                      double *out, unsigned char *comparison, Py_ssize_t size,
-                                      Py_ssize_t fstep, Py_ssize_t istep, int op,
-                                      bint reverse, Py_ssize_t out_step=1) noexcept:
+cdef void _broadcast_mixed_float_row(
+    double *floats,
+    _bitwise_type *integers,
+    double *out,
+    unsigned char *comparison,
+    Py_ssize_t size,
+    Py_ssize_t fstep,
+    Py_ssize_t istep,
+    int op,
+    bint reverse,
+    Py_ssize_t out_step=1,
+) noexcept:
     cdef Py_ssize_t i
     cdef double x, y
     if fstep == 1 and istep == 1 and out_step == 1 and op not in (3, 4, 5, 14):
@@ -1068,24 +1527,48 @@ cdef void _broadcast_mixed_float_row(double *floats, _bitwise_type *integers,
         return
     if op == 0:
         if reverse:
-            for i in range(size): out[i * out_step] = <double>_numeric_value(integers[i * istep]) + floats[i * fstep]
+            for i in range(size):
+                out[i * out_step] = (
+                    <double>_numeric_value(integers[i * istep]) + floats[i * fstep]
+                )
         else:
-            for i in range(size): out[i * out_step] = floats[i * fstep] + <double>_numeric_value(integers[i * istep])
+            for i in range(size):
+                out[i * out_step] = (
+                    floats[i * fstep] + <double>_numeric_value(integers[i * istep])
+                )
     elif op == 1:
         if reverse:
-            for i in range(size): out[i * out_step] = <double>_numeric_value(integers[i * istep]) - floats[i * fstep]
+            for i in range(size):
+                out[i * out_step] = (
+                    <double>_numeric_value(integers[i * istep]) - floats[i * fstep]
+                )
         else:
-            for i in range(size): out[i * out_step] = floats[i * fstep] - <double>_numeric_value(integers[i * istep])
+            for i in range(size):
+                out[i * out_step] = (
+                    floats[i * fstep] - <double>_numeric_value(integers[i * istep])
+                )
     elif op == 2:
         if reverse:
-            for i in range(size): out[i * out_step] = <double>_numeric_value(integers[i * istep]) * floats[i * fstep]
+            for i in range(size):
+                out[i * out_step] = (
+                    <double>_numeric_value(integers[i * istep]) * floats[i * fstep]
+                )
         else:
-            for i in range(size): out[i * out_step] = floats[i * fstep] * <double>_numeric_value(integers[i * istep])
+            for i in range(size):
+                out[i * out_step] = (
+                    floats[i * fstep] * <double>_numeric_value(integers[i * istep])
+                )
     elif op == 3:
         if reverse:
-            for i in range(size): out[i * out_step] = <double>_numeric_value(integers[i * istep]) / floats[i * fstep]
+            for i in range(size):
+                out[i * out_step] = (
+                    <double>_numeric_value(integers[i * istep]) / floats[i * fstep]
+                )
         else:
-            for i in range(size): out[i * out_step] = floats[i * fstep] / <double>_numeric_value(integers[i * istep])
+            for i in range(size):
+                out[i * out_step] = (
+                    floats[i * fstep] / <double>_numeric_value(integers[i * istep])
+                )
     elif op in (4, 5, 14):
         for i in range(size):
             x = floats[i * fstep]
@@ -1100,60 +1583,133 @@ cdef void _broadcast_mixed_float_row(double *floats, _bitwise_type *integers,
                 out[i * out_step] = _floor_divide_float(x, y)
     else:
         if reverse:
-            if op == 8: op = 12
-            elif op == 9: op = 13
-            elif op == 12: op = 8
-            elif op == 13: op = 9
+            if op == 8:
+                op = 12
+            elif op == 9:
+                op = 13
+            elif op == 12:
+                op = 8
+            elif op == 13:
+                op = 9
         if op == 8:
-            for i in range(size): comparison[i * out_step] = floats[i * fstep] < <double>_numeric_value(integers[i * istep])
+            for i in range(size):
+                comparison[i * out_step] = (
+                    floats[i * fstep] < <double>_numeric_value(integers[i * istep])
+                )
         elif op == 9:
-            for i in range(size): comparison[i * out_step] = floats[i * fstep] <= <double>_numeric_value(integers[i * istep])
+            for i in range(size):
+                comparison[i * out_step] = (
+                    floats[i * fstep] <= <double>_numeric_value(integers[i * istep])
+                )
         elif op == 10:
-            for i in range(size): comparison[i * out_step] = floats[i * fstep] == <double>_numeric_value(integers[i * istep])
+            for i in range(size):
+                comparison[i * out_step] = (
+                    floats[i * fstep] == <double>_numeric_value(integers[i * istep])
+                )
         elif op == 11:
-            for i in range(size): comparison[i * out_step] = floats[i * fstep] != <double>_numeric_value(integers[i * istep])
+            for i in range(size):
+                comparison[i * out_step] = (
+                    floats[i * fstep] != <double>_numeric_value(integers[i * istep])
+                )
         elif op == 12:
-            for i in range(size): comparison[i * out_step] = floats[i * fstep] > <double>_numeric_value(integers[i * istep])
+            for i in range(size):
+                comparison[i * out_step] = (
+                    floats[i * fstep] > <double>_numeric_value(integers[i * istep])
+                )
         else:
-            for i in range(size): comparison[i * out_step] = floats[i * fstep] >= <double>_numeric_value(integers[i * istep])
+            for i in range(size):
+                comparison[i * out_step] = (
+                    floats[i * fstep] >= <double>_numeric_value(integers[i * istep])
+                )
 
 
-cdef void _broadcast_mixed_integer_row(int64_t *integers, unsigned char *booleans,
-                                       int64_t *out, unsigned char *comparison,
-                                       Py_ssize_t size, Py_ssize_t istep,
-                                       Py_ssize_t bstep, int op, bint reverse, Py_ssize_t out_step=1) noexcept:
+cdef void _broadcast_mixed_integer_row(
+    int64_t *integers,
+    unsigned char *booleans,
+    int64_t *out,
+    unsigned char *comparison,
+    Py_ssize_t size,
+    Py_ssize_t istep,
+    Py_ssize_t bstep,
+    int op,
+    bint reverse,
+    Py_ssize_t out_step=1,
+) noexcept:
     cdef Py_ssize_t i
     if reverse:
-        if op == 8: op = 12
-        elif op == 9: op = 13
-        elif op == 12: op = 8
-        elif op == 13: op = 9
+        if op == 8:
+            op = 12
+        elif op == 9:
+            op = 13
+        elif op == 12:
+            op = 8
+        elif op == 13:
+            op = 9
     if op == 0:
-        for i in range(size): out[i * out_step] = integers[i * istep] + _numeric_value(booleans[i * bstep])
+        for i in range(size):
+            out[i * out_step] = integers[i * istep] + _numeric_value(
+                booleans[i * bstep]
+            )
     elif op == 1 and reverse:
-        for i in range(size): out[i * out_step] = _numeric_value(booleans[i * bstep]) - integers[i * istep]
+        for i in range(size):
+            out[i * out_step] = (
+                _numeric_value(booleans[i * bstep]) - integers[i * istep]
+            )
     elif op == 1:
-        for i in range(size): out[i * out_step] = integers[i * istep] - _numeric_value(booleans[i * bstep])
+        for i in range(size):
+            out[i * out_step] = integers[i * istep] - _numeric_value(
+                booleans[i * bstep]
+            )
     elif op == 2:
-        for i in range(size): out[i * out_step] = integers[i * istep] * _numeric_value(booleans[i * bstep])
+        for i in range(size):
+            out[i * out_step] = integers[i * istep] * _numeric_value(
+                booleans[i * bstep]
+            )
     elif op == 6:
-        for i in range(size): out[i * out_step] = integers[i * istep] & _numeric_value(booleans[i * bstep])
+        for i in range(size):
+            out[i * out_step] = integers[i * istep] & _numeric_value(
+                booleans[i * bstep]
+            )
     elif op == 7:
-        for i in range(size): out[i * out_step] = integers[i * istep] | _numeric_value(booleans[i * bstep])
+        for i in range(size):
+            out[i * out_step] = integers[i * istep] | _numeric_value(
+                booleans[i * bstep]
+            )
     elif op == 15:
-        for i in range(size): out[i * out_step] = integers[i * istep] ^ _numeric_value(booleans[i * bstep])
+        for i in range(size):
+            out[i * out_step] = integers[i * istep] ^ _numeric_value(
+                booleans[i * bstep]
+            )
     elif op == 8:
-        for i in range(size): comparison[i * out_step] = integers[i * istep] < _numeric_value(booleans[i * bstep])
+        for i in range(size):
+            comparison[i * out_step] = integers[i * istep] < _numeric_value(
+                booleans[i * bstep]
+            )
     elif op == 9:
-        for i in range(size): comparison[i * out_step] = integers[i * istep] <= _numeric_value(booleans[i * bstep])
+        for i in range(size):
+            comparison[i * out_step] = integers[i * istep] <= _numeric_value(
+                booleans[i * bstep]
+            )
     elif op == 10:
-        for i in range(size): comparison[i * out_step] = integers[i * istep] == _numeric_value(booleans[i * bstep])
+        for i in range(size):
+            comparison[i * out_step] = integers[i * istep] == _numeric_value(
+                booleans[i * bstep]
+            )
     elif op == 11:
-        for i in range(size): comparison[i * out_step] = integers[i * istep] != _numeric_value(booleans[i * bstep])
+        for i in range(size):
+            comparison[i * out_step] = integers[i * istep] != _numeric_value(
+                booleans[i * bstep]
+            )
     elif op == 12:
-        for i in range(size): comparison[i * out_step] = integers[i * istep] > _numeric_value(booleans[i * bstep])
+        for i in range(size):
+            comparison[i * out_step] = integers[i * istep] > _numeric_value(
+                booleans[i * bstep]
+            )
     else:
-        for i in range(size): comparison[i * out_step] = integers[i * istep] >= _numeric_value(booleans[i * bstep])
+        for i in range(size):
+            comparison[i * out_step] = integers[i * istep] >= _numeric_value(
+                booleans[i * bstep]
+            )
 
 
 cdef bint _contains_nan(double *values, Py_ssize_t size) noexcept:
@@ -1163,12 +1719,13 @@ cdef bint _contains_nan(double *values, Py_ssize_t size) noexcept:
         return True
     for i in range(i, size):
         memcpy(&bits, values + i, sizeof(bits))
-        has_nan |= (bits & <uint64_t>0x7fffffffffffffff) > <uint64_t>0x7ff0000000000000
+        has_nan |= (bits & <uint64_t>0x7FFFFFFFFFFFFFFF) > <uint64_t>0x7FF0000000000000
     return has_nan != 0
 
 
-cdef bint _contains_nan_strided(double *values, Py_ssize_t size,
-                                 Py_ssize_t step) noexcept:
+cdef bint _contains_nan_strided(
+    double *values, Py_ssize_t size, Py_ssize_t step
+) noexcept:
     cdef Py_ssize_t i, start = 0
     cdef uint64_t bits, has_nan = 0
     if step == 1:
@@ -1179,14 +1736,19 @@ cdef bint _contains_nan_strided(double *values, Py_ssize_t size,
             return True
     for i in range(start, size):
         memcpy(&bits, values + i * step, sizeof(bits))
-        has_nan |= (bits & <uint64_t>0x7fffffffffffffff) > <uint64_t>0x7ff0000000000000
+        has_nan |= (bits & <uint64_t>0x7FFFFFFFFFFFFFFF) > <uint64_t>0x7FF0000000000000
     return has_nan != 0
 
 
 cdef inline bint _broadcast_columns(_BroadcastRows *it) noexcept:
     cdef Py_ssize_t astep, bstep, rows
-    if (it.ndim != 2 or it.rows < 32 or it.inner <= 1 or it.inner > 4
-            or (it.a_steps[0] != 0 and it.b_steps[0] != 0)):
+    if (
+        it.ndim != 2
+        or it.rows < 32
+        or it.inner <= 1
+        or it.inner > 4
+        or (it.a_steps[0] != 0 and it.b_steps[0] != 0)
+    ):
         return False
     astep, bstep, rows = it.step_a, it.step_b, it.rows
     it.rows = it.dims[0] = it.inner
@@ -1196,9 +1758,13 @@ cdef inline bint _broadcast_columns(_BroadcastRows *it) noexcept:
     return True
 
 
-cdef inline Py_ssize_t _output_row_offset(nvarray output, Py_ssize_t row,
-                                         Py_ssize_t inner, bint contiguous,
-                                         bint columns=False) noexcept:
+cdef inline Py_ssize_t _output_row_offset(
+    nvarray output,
+    Py_ssize_t row,
+    Py_ssize_t inner,
+    bint contiguous,
+    bint columns=False,
+) noexcept:
     if columns:
         return output._offset + row * output._steps[1]
     if contiguous:
@@ -1208,8 +1774,14 @@ cdef inline Py_ssize_t _output_row_offset(nvarray output, Py_ssize_t row,
     return output._linear_offset(row * inner)
 
 
-cdef void _broadcast_mixed_float_arrays(nvarray a, nvarray b, nvarray result,
-                                         Py_ssize_t size, int op, bint output_supplied=False) noexcept:
+cdef void _broadcast_mixed_float_arrays(
+    nvarray a,
+    nvarray b,
+    nvarray result,
+    Py_ssize_t size,
+    int op,
+    bint output_supplied=False,
+) noexcept:
     cdef _BroadcastRows it
     cdef bint contiguous = not output_supplied or _is_contiguous(result)
     cdef bint columns
@@ -1224,81 +1796,199 @@ cdef void _broadcast_mixed_float_arrays(nvarray a, nvarray b, nvarray result,
         cached_operation = _remainder_float
     elif op == 14:
         cached_operation = _floor_divide_float
-    if (((NVARRAY_MSVC_SCALAR_LIBM and op in (4, 5, 14)) or (NVARRAY_ARM64_LIBM and op == 5))
-            and output_supplied and it.ndim == 2
-            and it.a_steps[0] != 0 and it.b_steps[0] == 0
-            and a._storage.kind != BOOL and b._storage.kind != BOOL
-            and nvarray_cached_mixed_binary(
-                <char *>a._storage.data + it.ai * sizeof(double),
-                <char *>b._storage.data + it.bi * sizeof(double),
-                <double *>result._storage.data + result._offset, it.rows, it.inner,
-                it.a_steps[0], it.step_a, it.step_b,
-                result._steps[0], result._steps[1], a._storage.kind == FLOAT,
-                cached_operation)):
+    if (
+        (
+            (NVARRAY_MSVC_SCALAR_LIBM and op in (4, 5, 14))
+            or (NVARRAY_ARM64_LIBM and op == 5)
+        )
+        and output_supplied
+        and it.ndim == 2
+        and it.a_steps[0] != 0
+        and it.b_steps[0] == 0
+        and a._storage.kind != BOOL
+        and b._storage.kind != BOOL
+        and nvarray_cached_mixed_binary(
+            <char*
+            >a._storage.data + it.ai * sizeof(double),
+            <char*
+            >b._storage.data + it.bi * sizeof(double),
+            <double*
+            >result._storage.data + result._offset,
+            it.rows,
+            it.inner,
+            it.a_steps[0],
+            it.step_a,
+            it.step_b,
+            result._steps[0],
+            result._steps[1],
+            a._storage.kind == FLOAT,
+            cached_operation,
+        )
+    ):
         return
-    if (NVARRAY_ARM64_KERNELS and output_supplied and it.ndim == 2 and it.rows >= 32
-            and it.inner == 3 and it.step_a in (1, -1)
-            and it.a_steps[0] == 3 * it.step_a and it.b_steps[0] == 0):
-        comparison = <unsigned char *>result._storage.data + result._offset
-        if (op == 13 and a._storage.kind == FLOAT and b._storage.kind == INT
-                and nvarray_mixed_ge_three_rows(<double *>a._storage.data + it.ai,
-                    <int64_t *>b._storage.data + it.bi, comparison, it.rows, it.step_b,
-                    result._steps[0], result._steps[1], True, it.step_a < 0)):
+    if (
+        NVARRAY_ARM64_KERNELS
+        and output_supplied
+        and it.ndim == 2
+        and it.rows >= 32
+        and it.inner == 3
+        and it.step_a in (1, -1)
+        and it.a_steps[0] == 3 * it.step_a
+        and it.b_steps[0] == 0
+    ):
+        comparison = <unsigned char*>result._storage.data + result._offset
+        if (
+            op == 13
+            and a._storage.kind == FLOAT
+            and b._storage.kind == INT
+            and nvarray_mixed_ge_three_rows(
+                <double*>a._storage.data + it.ai, <int64_t*>b._storage.data + it.bi,
+                comparison,
+                it.rows,
+                it.step_b,
+                result._steps[0],
+                result._steps[1],
+                True,
+                it.step_a < 0,
+            )
+        ):
             return
-        if (op == 9 and a._storage.kind == INT and b._storage.kind == FLOAT
-                and nvarray_mixed_ge_three_rows(<double *>b._storage.data + it.bi,
-                    <int64_t *>a._storage.data + it.ai, comparison, it.rows, it.step_b,
-                    result._steps[0], result._steps[1], False, it.step_a < 0)):
+        if (
+            op == 9
+            and a._storage.kind == INT
+            and b._storage.kind == FLOAT
+            and nvarray_mixed_ge_three_rows(
+                <double*>b._storage.data + it.bi, <int64_t*>a._storage.data + it.ai,
+                comparison,
+                it.rows,
+                it.step_b,
+                result._steps[0],
+                result._steps[1],
+                False,
+                it.step_a < 0,
+            )
+        ):
             return
-    columns = (output_supplied and it.ndim == 2 and it.rows >= 32
-               and nvarray_can_reorder_float_columns(
-                   op <= 3 or 8 <= op <= 13, result._steps[0], result._steps[1], result._dims[1])
-               and _broadcast_columns(&it))
+    columns = (
+        output_supplied
+        and it.ndim == 2
+        and it.rows >= 32
+        and nvarray_can_reorder_float_columns(
+            op <= 3 or 8 <= op <= 13,
+            result._steps[0],
+            result._steps[1],
+            result._dims[1],
+        )
+        and _broadcast_columns(&it)
+    )
     if columns:
         out_step = result._steps[0]
-    elif (output_supplied and it.ndim == 2 and it.rows >= 32 and it.inner == 3
-            and it.step_a in (1, -1) and it.a_steps[0] == 3 * it.step_a
-            and it.b_steps[0] == 0 and (op <= 3 or 8 <= op <= 13)
-            and a._storage.kind != BOOL and b._storage.kind != BOOL):
-        target = <char *>result._storage.data + result._offset * _itemsize(result._storage.kind)
+    elif (
+        output_supplied
+        and it.ndim == 2
+        and it.rows >= 32
+        and it.inner == 3
+        and it.step_a in (1, -1)
+        and it.a_steps[0] == 3 * it.step_a
+        and it.b_steps[0] == 0
+        and (op <= 3 or 8 <= op <= 13)
+        and a._storage.kind != BOOL
+        and b._storage.kind != BOOL
+    ):
+        target = <char*>result._storage.data + result._offset * _itemsize(
+            result._storage.kind
+        )
         if a._storage.kind == FLOAT:
-            nvarray_mixed_three_rows(<double *>a._storage.data + it.ai,
-                                      <int64_t *>b._storage.data + it.bi, target, it.rows,
-                                      it.step_a, it.step_b, result._steps[0], out_step, op)
+            nvarray_mixed_three_rows(
+                <double*>a._storage.data + it.ai, <int64_t*>b._storage.data + it.bi,
+                target,
+                it.rows,
+                it.step_a,
+                it.step_b,
+                result._steps[0],
+                out_step,
+                op,
+            )
         else:
-            nvarray_mixed_three_rows(<int64_t *>a._storage.data + it.ai,
-                                      <double *>b._storage.data + it.bi, target, it.rows,
-                                      it.step_a, it.step_b, result._steps[0], out_step, op)
+            nvarray_mixed_three_rows(
+                <int64_t*>a._storage.data + it.ai, <double*>b._storage.data + it.bi,
+                target,
+                it.rows,
+                it.step_a,
+                it.step_b,
+                result._steps[0],
+                out_step,
+                op,
+            )
         return
     for row in range(it.rows):
         offset = _output_row_offset(result, row, it.inner, contiguous, columns)
-        out = (<double *>result._storage.data + offset
-               if op <= 5 or op == 14 else NULL)
-        comparison = (<unsigned char *>result._storage.data + offset
-                      if 8 <= op <= 13 else NULL)
+        out = <double*>result._storage.data + offset if op <= 5 or op == 14 else NULL
+        comparison = (
+            <unsigned char*>result._storage.data + offset if 8 <= op <= 13 else NULL
+        )
         if a._storage.kind == FLOAT:
             if b._storage.kind == INT:
                 _broadcast_mixed_float_row(
-                    <double *>a._storage.data + it.ai, <int64_t *>b._storage.data + it.bi,
-                    out, comparison, it.inner, it.step_a, it.step_b, op, False, out_step)
+                    <double*>a._storage.data + it.ai, <int64_t*>b._storage.data + it.bi,
+                    out,
+                    comparison,
+                    it.inner,
+                    it.step_a,
+                    it.step_b,
+                    op,
+                    False,
+                    out_step,
+                )
             else:
                 _broadcast_mixed_float_row(
-                    <double *>a._storage.data + it.ai, <unsigned char *>b._storage.data + it.bi,
-                    out, comparison, it.inner, it.step_a, it.step_b, op, False, out_step)
+                    <double*
+                    >a._storage.data + it.ai,
+                    <unsigned char*
+                    >b._storage.data + it.bi,
+                    out,
+                    comparison,
+                    it.inner,
+                    it.step_a,
+                    it.step_b,
+                    op,
+                    False,
+                    out_step,
+                )
         elif a._storage.kind == INT:
             _broadcast_mixed_float_row(
-                <double *>b._storage.data + it.bi, <int64_t *>a._storage.data + it.ai,
-                out, comparison, it.inner, it.step_b, it.step_a, op, True, out_step)
+                <double*>b._storage.data + it.bi, <int64_t*>a._storage.data + it.ai,
+                out,
+                comparison,
+                it.inner,
+                it.step_b,
+                it.step_a,
+                op,
+                True,
+                out_step,
+            )
         else:
             _broadcast_mixed_float_row(
-                <double *>b._storage.data + it.bi, <unsigned char *>a._storage.data + it.ai,
-                out, comparison, it.inner, it.step_b, it.step_a, op, True, out_step)
+                <double*
+                >b._storage.data + it.bi,
+                <unsigned char*
+                >a._storage.data + it.ai,
+                out,
+                comparison,
+                it.inner,
+                it.step_b,
+                it.step_a,
+                op,
+                True,
+                out_step,
+            )
         _broadcast_rows_next(&it)
 
 
 @cython.cdivision(True)
-cdef void _broadcast_int_true_divide(nvarray a, nvarray b, nvarray result,
-                                      Py_ssize_t size) noexcept:
+cdef void _broadcast_int_true_divide(
+    nvarray a, nvarray b, nvarray result, Py_ssize_t size
+) noexcept:
     cdef _BroadcastRows it
     cdef Py_ssize_t row, i, offset, step = result._steps[result._ndim - 1]
     cdef bint contiguous = _is_contiguous(result), columns
@@ -1311,16 +2001,22 @@ cdef void _broadcast_int_true_divide(nvarray a, nvarray b, nvarray result,
         step = result._steps[0]
     for row in range(it.rows):
         offset = _output_row_offset(result, row, it.inner, contiguous, columns)
-        ap = <int64_t *>a._storage.data + it.ai
-        bp = <int64_t *>b._storage.data + it.bi
-        target = <double *>result._storage.data + offset
+        ap = <int64_t*>a._storage.data + it.ai
+        bp = <int64_t*>b._storage.data + it.bi
+        target = <double*>result._storage.data + offset
         for i in range(it.inner):
             target[i * step] = <double>ap[i * it.step_a] / <double>bp[i * it.step_b]
         _broadcast_rows_next(&it)
 
 
-cdef bint _broadcast_binary_native(nvarray a, nvarray b, nvarray result,
-                                   Py_ssize_t size, int op, bint output_supplied=False) except -1:
+cdef bint _broadcast_binary_native(
+    nvarray a,
+    nvarray b,
+    nvarray result,
+    Py_ssize_t size,
+    int op,
+    bint output_supplied=False,
+) except -1:
     cdef _BroadcastRows it
     cdef bint contiguous = not output_supplied or _is_contiguous(result)
     cdef bint columns = False
@@ -1339,47 +2035,82 @@ cdef bint _broadcast_binary_native(nvarray a, nvarray b, nvarray result,
         _broadcast_int_true_divide(a, b, result, size)
         return True
     if kind != b._storage.kind:
-        if ((kind == FLOAT or b._storage.kind == FLOAT)
-                and (op <= 3 or 8 <= op <= 13 or (output_supplied and op in (4, 5, 14)))):
+        if (kind == FLOAT or b._storage.kind == FLOAT) and (
+            op <= 3 or 8 <= op <= 13 or (output_supplied and op in (4, 5, 14))
+        ):
             _broadcast_mixed_float_arrays(a, b, result, size, op, output_supplied)
             return True
-        if (kind != FLOAT and b._storage.kind != FLOAT
-                and (op <= 2 or op in (6, 7, 15) or 8 <= op <= 13)):
+        if (
+            kind != FLOAT
+            and b._storage.kind != FLOAT
+            and (op <= 2 or op in (6, 7, 15) or 8 <= op <= 13)
+        ):
             _broadcast_rows_init(&it, a, b, result, size)
             columns = output_supplied and _broadcast_columns(&it)
             if columns:
                 out_step = result._steps[0]
             for row in range(it.rows):
                 offset = _output_row_offset(result, row, it.inner, contiguous, columns)
-                out = (<int64_t *>result._storage.data + offset
-                       if op <= 2 or op in (6, 7, 15) else NULL)
+                out = (
+                    <int64_t*>result._storage.data + offset
+                    if op <= 2 or op in (6, 7, 15)
+                    else NULL
+                )
                 if kind == INT:
                     _broadcast_mixed_integer_row(
-                        <int64_t *>a._storage.data + it.ai,
-                        <unsigned char *>b._storage.data + it.bi,
-                        out, <unsigned char *>result._storage.data + offset,
-                        it.inner, it.step_a, it.step_b, op, False, out_step)
+                        <int64_t*
+                        >a._storage.data + it.ai,
+                        <unsigned char*
+                        >b._storage.data + it.bi,
+                        out, <unsigned char*>result._storage.data + offset,
+                        it.inner,
+                        it.step_a,
+                        it.step_b,
+                        op,
+                        False,
+                        out_step,
+                    )
                 else:
                     _broadcast_mixed_integer_row(
-                        <int64_t *>b._storage.data + it.bi,
-                        <unsigned char *>a._storage.data + it.ai,
-                        out, <unsigned char *>result._storage.data + offset,
-                        it.inner, it.step_b, it.step_a, op, True, out_step)
+                        <int64_t*
+                        >b._storage.data + it.bi,
+                        <unsigned char*
+                        >a._storage.data + it.ai,
+                        out, <unsigned char*>result._storage.data + offset,
+                        it.inner,
+                        it.step_b,
+                        it.step_a,
+                        op,
+                        True,
+                        out_step,
+                    )
                 _broadcast_rows_next(&it)
             return True
         return False
-    if not ((op <= 3 and kind == FLOAT) or (op <= 2 and kind == INT)
-            or (op in (0, 2) and kind == BOOL) or 8 <= op <= 13
-            or (op in (16, 17) and kind == INT)):
+    if not (
+        (op <= 3 and kind == FLOAT)
+        or (op <= 2 and kind == INT)
+        or (op in (0, 2) and kind == BOOL)
+        or 8 <= op <= 13
+        or (op in (16, 17) and kind == INT)
+    ):
         return False
     if not contiguous and ((kind == FLOAT and op <= 3) or op in (16, 17)):
         return False
-    if (kind == FLOAT and op == 1 and a._ndim == 2 and b._ndim == 1
-            and a._dims[1] == 3 and b._dims[0] == 3
-            and a._shape == result._shape and _is_contiguous(a) and _is_contiguous(b)):
-        first = <double *>a._storage.data + a._offset
-        second = <double *>b._storage.data + b._offset
-        target = <double *>result._storage.data + result._offset
+    if (
+        kind == FLOAT
+        and op == 1
+        and a._ndim == 2
+        and b._ndim == 1
+        and a._dims[1] == 3
+        and b._dims[0] == 3
+        and a._shape == result._shape
+        and _is_contiguous(a)
+        and _is_contiguous(b)
+    ):
+        first = <double*>a._storage.data + a._offset
+        second = <double*>b._storage.data + b._offset
+        target = <double*>result._storage.data + result._offset
         x0, x1, x2 = second[0], second[1], second[2]
         for row in range(a._dims[0]):
             target[3 * row] = first[3 * row] - x0
@@ -1390,39 +2121,58 @@ cdef bint _broadcast_binary_native(nvarray a, nvarray b, nvarray result,
     if kind == FLOAT and op in (0, 2):
         if not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t):
             return False
-        if (size >= 8 and a._ndim == 1 and b._ndim == 1 and result._ndim == 1
-                and a._shape == b._shape == result._shape
-                and nvarray_arithmetic_strided_neon(
-                    <double *>a._storage.data + a._offset,
-                    <double *>b._storage.data + b._offset,
-                    <double *>result._storage.data + result._offset,
-                    size, a._steps[0], b._steps[0], 1, op) == size):
+        if (
+            size >= 8
+            and a._ndim == 1
+            and b._ndim == 1
+            and result._ndim == 1
+            and a._shape == b._shape == result._shape
+            and nvarray_arithmetic_strided_neon(
+                <double*
+                >a._storage.data + a._offset,
+                <double*
+                >b._storage.data + b._offset,
+                <double*
+                >result._storage.data + result._offset,
+                size,
+                a._steps[0],
+                b._steps[0],
+                1,
+                op,
+            )
+            == size
+        ):
             return True
         # Commutative vector instructions can select a different NaN payload.
         if _is_contiguous(b):
             operand_size = _array_size(b)
             if operand_size <= size:
-                nan_checked = not _contains_nan(<double *>b._storage.data + b._offset, operand_size)
+                nan_checked = not _contains_nan(
+                    <double*>b._storage.data + b._offset, operand_size
+                )
         if not nan_checked and _is_contiguous(a):
             operand_size = _array_size(a)
             if operand_size <= size:
-                nan_checked = not _contains_nan(<double *>a._storage.data + a._offset, operand_size)
+                nan_checked = not _contains_nan(
+                    <double*>a._storage.data + a._offset, operand_size
+                )
         if not nan_checked:
             for row in range(it.rows):
                 if it.step_b == 0:
-                    first = <double *>b._storage.data + it.bi
+                    first = <double*>b._storage.data + it.bi
                     first_step = it.step_b
-                    second = <double *>a._storage.data + it.ai
+                    second = <double*>a._storage.data + it.ai
                     second_step = it.step_a
                 else:
-                    first = <double *>a._storage.data + it.ai
+                    first = <double*>a._storage.data + it.ai
                     first_step = it.step_a
-                    second = <double *>b._storage.data + it.bi
+                    second = <double*>b._storage.data + it.bi
                     second_step = it.step_b
                 first_size = it.inner if first_step else 1
                 second_size = it.inner if second_step else 1
-                if (_contains_nan_strided(first, first_size, first_step)
-                        and _contains_nan_strided(second, second_size, second_step)):
+                if _contains_nan_strided(
+                    first, first_size, first_step
+                ) and _contains_nan_strided(second, second_size, second_step):
                     return False
                 _broadcast_rows_next(&it)
             _broadcast_rows_init(&it, a, b, result, size)
@@ -1431,59 +2181,119 @@ cdef bint _broadcast_binary_native(nvarray a, nvarray b, nvarray result,
             return False
         if _is_contiguous(b):
             operand_size = _array_size(b)
-            if not _nonzero_divisors(<double *>b._storage.data + b._offset, operand_size):
+            if not _nonzero_divisors(
+                <double*>b._storage.data + b._offset, operand_size
+            ):
                 return False
         else:
             for row in range(it.rows):
-                if not _nonzero_strided_divisors(<double *>b._storage.data + it.bi,
-                                                 it.inner, it.step_b):
+                if not _nonzero_strided_divisors(
+                    <double*>b._storage.data + it.bi, it.inner, it.step_b
+                ):
                     return False
                 _broadcast_rows_next(&it)
             _broadcast_rows_init(&it, a, b, result, size)
-    if (output_supplied and it.ndim == 2 and it.rows >= 32
-            and op not in (16, 17)
-            and (kind != FLOAT or (op >= 8 and nvarray_can_defer_divide()))):
+    if (
+        output_supplied
+        and it.ndim == 2
+        and it.rows >= 32
+        and op not in (16, 17)
+        and (kind != FLOAT or (op >= 8 and nvarray_can_defer_divide()))
+    ):
         columns = _broadcast_columns(&it)
         if columns:
             out_step = result._steps[0]
     for row in range(it.rows):
         offset = _output_row_offset(result, row, it.inner, contiguous, columns)
         if op <= 3 and kind == FLOAT:
-            _broadcast_float_row(<double *>a._storage.data + it.ai,
-                                 <double *>b._storage.data + it.bi,
-                                 <double *>result._storage.data + offset,
-                                 it.inner, it.step_a, it.step_b, op)
+            _broadcast_float_row(
+                <double*
+                >a._storage.data + it.ai,
+                <double*
+                >b._storage.data + it.bi,
+                <double*
+                >result._storage.data + offset,
+                it.inner,
+                it.step_a,
+                it.step_b,
+                op,
+            )
         elif op <= 2:
             if kind == INT:
-                _broadcast_integer_arithmetic_row(<int64_t *>a._storage.data + it.ai,
-                                                  <int64_t *>b._storage.data + it.bi,
-                                                  <int64_t *>result._storage.data + offset,
-                                                  it.inner, it.step_a, it.step_b, op, out_step)
+                _broadcast_integer_arithmetic_row(
+                    <int64_t*
+                    >a._storage.data + it.ai,
+                    <int64_t*
+                    >b._storage.data + it.bi,
+                    <int64_t*
+                    >result._storage.data + offset,
+                    it.inner,
+                    it.step_a,
+                    it.step_b,
+                    op,
+                    out_step,
+                )
             else:
-                _broadcast_integer_arithmetic_row(<unsigned char *>a._storage.data + it.ai,
-                                                  <unsigned char *>b._storage.data + it.bi,
-                                                  <unsigned char *>result._storage.data + offset,
-                                                  it.inner, it.step_a, it.step_b, op, out_step)
+                _broadcast_integer_arithmetic_row(
+                    <unsigned char*
+                    >a._storage.data + it.ai,
+                    <unsigned char*
+                    >b._storage.data + it.bi,
+                    <unsigned char*
+                    >result._storage.data + offset,
+                    it.inner,
+                    it.step_a,
+                    it.step_b,
+                    op,
+                    out_step,
+                )
         elif 8 <= op <= 13:
             if kind == FLOAT:
-                _broadcast_compare_row(<double *>a._storage.data + it.ai,
-                                       <double *>b._storage.data + it.bi,
-                                       <unsigned char *>result._storage.data + offset,
-                                       it.inner, it.step_a, it.step_b, op, out_step)
+                _broadcast_compare_row(
+                    <double*
+                    >a._storage.data + it.ai,
+                    <double*
+                    >b._storage.data + it.bi,
+                    <unsigned char*
+                    >result._storage.data + offset,
+                    it.inner,
+                    it.step_a,
+                    it.step_b,
+                    op,
+                    out_step,
+                )
             elif kind == INT:
-                _broadcast_compare_row(<int64_t *>a._storage.data + it.ai,
-                                       <int64_t *>b._storage.data + it.bi,
-                                       <unsigned char *>result._storage.data + offset,
-                                       it.inner, it.step_a, it.step_b, op, out_step)
+                _broadcast_compare_row(
+                    <int64_t*
+                    >a._storage.data + it.ai,
+                    <int64_t*
+                    >b._storage.data + it.bi,
+                    <unsigned char*
+                    >result._storage.data + offset,
+                    it.inner,
+                    it.step_a,
+                    it.step_b,
+                    op,
+                    out_step,
+                )
             else:
-                _broadcast_compare_row(<unsigned char *>a._storage.data + it.ai,
-                                       <unsigned char *>b._storage.data + it.bi,
-                                       <unsigned char *>result._storage.data + offset,
-                                       it.inner, it.step_a, it.step_b, op, out_step)
+                _broadcast_compare_row(
+                    <unsigned char*
+                    >a._storage.data + it.ai,
+                    <unsigned char*
+                    >b._storage.data + it.bi,
+                    <unsigned char*
+                    >result._storage.data + offset,
+                    it.inner,
+                    it.step_a,
+                    it.step_b,
+                    op,
+                    out_step,
+                )
         else:
-            ip = <int64_t *>a._storage.data + it.ai
-            jp = <int64_t *>b._storage.data + it.bi
-            out = <int64_t *>result._storage.data + offset
+            ip = <int64_t*>a._storage.data + it.ai
+            jp = <int64_t*>b._storage.data + it.bi
+            out = <int64_t*>result._storage.data + offset
             if it.step_a == 1 and it.step_b == 1:
                 _contiguous_shift(ip, jp, out, it.inner, op)
             elif it.step_a == 1 and it.step_b == 0:
@@ -1505,22 +2315,33 @@ cdef void _begin_float_errors(fexcept_t *saved) except *:
         raise RuntimeError("could not clear floating-point exception state")
 
 
-cdef void _finish_float_errors(fexcept_t *saved, int op,
-                               bint divide_by_zero, bint invalid) except *:
+cdef void _finish_float_errors(
+    fexcept_t *saved, int op, bint divide_by_zero, bint invalid
+) except *:
     cdef int mask = FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW
     cdef int flags = fetestexcept(mask)
     cdef object name
     if fesetexceptflag(saved, mask) != 0:
         raise RuntimeError("could not restore floating-point exception state")
-    name = "divmod" if op == 18 else "floor_divide" if op == 14 else (
-        "add", "subtract", "multiply", "divide", "remainder", "power"
-    )[op]
+    name = (
+        "divmod"
+        if op == 18
+        else (
+            "floor_divide"
+            if op == 14
+            else ("add", "subtract", "multiply", "divide", "remainder", "power")[op]
+        )
+    )
     if divide_by_zero or flags & FE_DIVBYZERO:
-        warnings.warn(f"divide by zero encountered in {name}", RuntimeWarning, stacklevel=2)
+        warnings.warn(
+            f"divide by zero encountered in {name}", RuntimeWarning, stacklevel=2
+        )
     if flags & FE_OVERFLOW:
         warnings.warn(f"overflow encountered in {name}", RuntimeWarning, stacklevel=2)
     if invalid or flags & FE_INVALID:
-        warnings.warn(f"invalid value encountered in {name}", RuntimeWarning, stacklevel=2)
+        warnings.warn(
+            f"invalid value encountered in {name}", RuntimeWarning, stacklevel=2
+        )
 
 
 cdef void _require_distinct_output_elements(nvarray output) except *:
@@ -1570,8 +2391,9 @@ cdef inline int _promoted_kind(object left, object right):
     return FLOAT if a == FLOAT or b == FLOAT else INT if a == INT or b == INT else BOOL
 
 
-cdef void _check_input_casting(object casting, object left,
-                               object right=_ARG_MISSING, bint floating=False) except *:
+cdef void _check_input_casting(
+    object casting, object left, object right=_ARG_MISSING, bint floating=False
+) except *:
     cdef int first, second
     if casting not in ("no", "equiv"):
         return
@@ -1619,13 +2441,17 @@ cdef bint _output_fallback(object out, tuple shape, int kind, object casting):
     cdef nvarray output = _require_output(out, False)
     if not _can_cast_output(kind, output._storage.kind, casting):
         raise TypeError("result dtype cannot be cast to out under the casting rule")
-    if output._shape != shape and _broadcast_shape(shape, output._shape) != output._shape:
+    if (
+        output._shape != shape
+        and _broadcast_shape(shape, output._shape) != output._shape
+    ):
         raise ValueError("out has an incompatible shape")
     return output._shape != shape or output._storage.kind != kind
 
 
-cdef object _store_result(object result, object out, object casting="same_kind",
-                          bint broadcast=True):
+cdef object _store_result(
+    object result, object out, object casting="same_kind", bint broadcast=True
+):
     cdef nvarray output, converted
     cdef Py_ssize_t block, copies, i, width
     cdef char *source_data
@@ -1645,19 +2471,29 @@ cdef object _store_result(object result, object out, object casting="same_kind",
         raise TypeError("result dtype cannot be cast to out under the casting rule")
     if converted._storage.kind != output._storage.kind:
         converted = converted.astype(output.dtype)
-    if (dimensions == output._shape and converted._storage.kind == output._storage.kind
-            and (converted is output or not _strided_storage_overlaps_output(converted, output, output.size))):
+    if (
+        dimensions == output._shape
+        and converted._storage.kind == output._storage.kind
+        and (
+            converted is output
+            or not _strided_storage_overlaps_output(converted, output, output.size)
+        )
+    ):
         return _copy_output(converted, output)
-    if (dimensions and len(dimensions) < output._ndim
-            and output._shape[output._ndim - len(dimensions):] == dimensions
-            and _is_contiguous(converted) and _is_contiguous(output)
-            and not _strided_storage_overlaps_output(converted, output, output.size)):
+    if (
+        dimensions
+        and len(dimensions) < output._ndim
+        and output._shape[output._ndim - len(dimensions) :] == dimensions
+        and _is_contiguous(converted)
+        and _is_contiguous(output)
+        and not _strided_storage_overlaps_output(converted, output, output.size)
+    ):
         block = _shape_size(dimensions)
         if block:
             width = _itemsize(output._storage.kind)
             copies = output.size // block
-            source_data = <char *>converted._storage.data + converted._offset * width
-            target_data = <char *>output._storage.data + output._offset * width
+            source_data = <char*>converted._storage.data + converted._offset * width
+            target_data = <char*>output._storage.data + output._offset * width
             for i in range(copies):
                 memcpy(target_data + i * block * width, source_data, block * width)
         return output
@@ -1702,30 +2538,48 @@ cdef inline nvarray _copy_output(nvarray result, nvarray output):
     if not size:
         return output
     width = _itemsize(result._storage.kind)
-    source = <char *>result._storage.data + result._offset * width
-    target = <char *>output._storage.data + output._offset * width
+    source = <char*>result._storage.data + result._offset * width
+    target = <char*>output._storage.data + output._offset * width
     # Callers provide either the destination itself or an independent result.
     if _is_contiguous(result) and _is_contiguous(output):
         memcpy(target, source, size * width)
     elif _is_contiguous(result) and output._ndim == 2:
-        _copy_disjoint_2d(output._storage.data, output._offset,
-                          output._dims[0], output._dims[1],
-                          output._steps[0], output._steps[1], result, width)
+        _copy_disjoint_2d(
+            output._storage.data,
+            output._offset,
+            output._dims[0],
+            output._dims[1],
+            output._steps[0],
+            output._steps[1],
+            result,
+            width,
+        )
     else:
         for i in range(size):
-            memcpy(<char *>output._storage.data + output._linear_offset(i) * width,
-                   <char *>result._storage.data + result._linear_offset(i) * width, width)
+            memcpy(
+                <char*
+                >output._storage.data + output._linear_offset(i) * width,
+                <char*
+                >result._storage.data + result._linear_offset(i) * width,
+                width,
+            )
     return output
 
 
-cdef bint _output_arrays_overlap(nvarray left, nvarray right, Py_ssize_t size) except -1:
+cdef bint _output_arrays_overlap(
+    nvarray left, nvarray right, Py_ssize_t size
+) except -1:
     cdef Py_ssize_t i, byte, width = _itemsize(left._storage.kind)
     cdef Py_ssize_t right_width = _itemsize(right._storage.kind)
     cdef uintptr_t left_start = <uintptr_t>left._storage.data
     cdef uintptr_t right_start = <uintptr_t>right._storage.data
     cdef uintptr_t address
     cdef set addresses
-    if not left.size or not right.size or not _strided_storage_overlaps_output(left, right, right.size):
+    if (
+        not left.size
+        or not right.size
+        or not _strided_storage_overlaps_output(left, right, right.size)
+    ):
         return False
     if _is_contiguous(left) and _is_contiguous(right):
         return True
@@ -1751,8 +2605,12 @@ cdef nvarray _direct_unary_destination(object value, object out, int kind):
     if type(out) is not nvarray:
         return None
     a, output = value, out
-    if (output._shape != a._shape or output._storage.kind != kind
-            or not _is_contiguous(a) or not _is_contiguous(output)):
+    if (
+        output._shape != a._shape
+        or output._storage.kind != kind
+        or not _is_contiguous(a)
+        or not _is_contiguous(output)
+    ):
         return None
     output._require_writable()
     if _strided_storage_overlaps_output(a, output, _array_size(a)):
@@ -1767,8 +2625,12 @@ cdef nvarray _expanded_scalar_destination(nvarray a, object out, int kind):
     if type(out) is not nvarray:
         return None
     output = out
-    if (output._storage.kind != kind or output._ndim <= a._ndim
-            or not _is_contiguous(a) or not _is_contiguous(output)):
+    if (
+        output._storage.kind != kind
+        or output._ndim <= a._ndim
+        or not _is_contiguous(a)
+        or not _is_contiguous(output)
+    ):
         return None
     shift = output._ndim - a._ndim
     for i in range(a._ndim):
@@ -1781,8 +2643,10 @@ cdef nvarray _expanded_scalar_destination(nvarray a, object out, int kind):
 
 
 cdef void _repeat_output_prefix(nvarray output, Py_ssize_t block) noexcept:
-    cdef Py_ssize_t size = _array_size(output), i, width = _itemsize(output._storage.kind)
-    cdef char *target = <char *>output._storage.data + output._offset * width
+    cdef Py_ssize_t size = _array_size(output), i, width = _itemsize(
+        output._storage.kind
+    )
+    cdef char *target = <char*>output._storage.data + output._offset * width
     if block:
         for i in range(block, size, block):
             memcpy(target + i * width, target, block * width)

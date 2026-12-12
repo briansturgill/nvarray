@@ -78,7 +78,8 @@ def test_linear_math_comparison(benchmark, dimension, name, backend):
     elif backend == "numpy":
         rows = np.array((left, right))
         operation = (
-            _numpy_cross_2d if name == "cross" and dimension == 2
+            _numpy_cross_2d
+            if name == "cross" and dimension == 2
             else _NUMPY_VECTOR_OPERATIONS[name]
         )
         args = (rows[0], rows[1])[:arity]
@@ -92,8 +93,11 @@ def test_linear_math_comparison(benchmark, dimension, name, backend):
 
 
 @pytest.mark.parametrize("dimension", [2, 3])
-@pytest.mark.parametrize("operation", [qa.squared_distance, _vector_squared_distance],
-                         ids=["fused", "expression"])
+@pytest.mark.parametrize(
+    "operation",
+    [qa.squared_distance, _vector_squared_distance],
+    ids=["fused", "expression"],
+)
 def test_squared_distance_comparison(benchmark, dimension, operation):
     rows = qa.array(((3.0, 4.0, 12.0), (5.0, 6.0, 7.0)))[:, :dimension]
     result = benchmark(operation, rows[0], rows[1])
@@ -126,7 +130,9 @@ _ROW_TUPLE_OPERATIONS = {
 @pytest.mark.parametrize("tuple_side", ["left", "right"])
 @pytest.mark.parametrize("row_mode", ["indexed", "existing"])
 @pytest.mark.parametrize("backend", ["lin_math", "numpy", "nvarray"])
-def test_linear_math_tuple_comparison(benchmark, dimension, name, tuple_side, row_mode, backend):
+def test_linear_math_tuple_comparison(
+    benchmark, dimension, name, tuple_side, row_mode, backend
+):
     vec = Vec2 if dimension == 2 else Vec3
     left = (3.0, 4.0) if dimension == 2 else (3.0, 4.0, 12.0)
     right = (5.0, 6.0) if dimension == 2 else (5.0, 6.0, 7.0)
@@ -136,7 +142,8 @@ def test_linear_math_tuple_comparison(benchmark, dimension, name, tuple_side, ro
     if backend == "lin_math":
         if row_mode == "indexed":
             operation = (
-                (lambda rows, value: reference(value, rows[0])) if tuple_side == "left"
+                (lambda rows, value: reference(value, rows[0]))
+                if tuple_side == "left"
                 else (lambda rows, value: reference(rows[0], value))
             )
             args = ((left,), right)
@@ -254,7 +261,9 @@ def test_operator_benchmark(benchmark, backend, name, operation, integer):
         args, expected_args = (original, 3), (data, 3)
     result = benchmark.pedantic(operation, args=args, rounds=30, warmup_rounds=2)
     expected = operation(*expected_args)
-    np.testing.assert_allclose(result.tolist() if hasattr(result, "tolist") else result, expected)
+    np.testing.assert_allclose(
+        result.tolist() if hasattr(result, "tolist") else result, expected
+    )
 
 
 @pytest.mark.parametrize("backend", ["numpy", "nvarray"])
@@ -266,7 +275,7 @@ def test_operator_benchmark(benchmark, backend, name, operation, integer):
         ("multiply", lambda a: 3 * a, False),
         ("divide", lambda a: 3 / a, False),
         ("modulo", lambda a: 3 % a, False),
-        ("power", lambda a: 3 ** a, False),
+        ("power", lambda a: 3**a, False),
         ("and", lambda a: 3 & a, True),
         ("or", lambda a: 3 | a, True),
     ],
@@ -291,7 +300,9 @@ def test_reverse_operator_benchmark(benchmark, backend, name, operation, integer
         ("boolean_bitwise_or", operator.or_, "bool", False),
     ],
 )
-def test_scalar_layout_benchmark(benchmark, backend, layout, name, operation, dtype, scalar):
+def test_scalar_layout_benchmark(
+    benchmark, backend, layout, name, operation, dtype, scalar
+):
     data = (np.arange(20_000, dtype=np.int64) % 3 + 1).astype(dtype)
     if dtype == "bool":
         data = (np.arange(20_000) // 2) % 2 == 0
@@ -357,7 +368,9 @@ def test_iteration_benchmark(benchmark, backend, layout, reverse):
         selection = slice(None, None, 2) if layout == "strided" else slice(0, 10_000)
         data, original = data[selection], original[selection]
     observed = list(reversed(original)) if reverse else list(original)
-    observed = [value.tolist() if hasattr(value, "tolist") else value for value in observed]
+    observed = [
+        value.tolist() if hasattr(value, "tolist") else value for value in observed
+    ]
     np.testing.assert_array_equal(observed, data[::-1] if reverse else data)
 
     def consume(a):
@@ -372,7 +385,9 @@ def test_iteration_benchmark(benchmark, backend, layout, reverse):
 def test_membership_benchmark(benchmark, backend, value):
     data = np.arange(10_000, dtype=np.float64)
     original = qa.array(data.tolist()) if backend == "nvarray" else data
-    result = benchmark.pedantic(operator.contains, args=(original, value), rounds=30, warmup_rounds=2)
+    result = benchmark.pedantic(
+        operator.contains, args=(original, value), rounds=30, warmup_rounds=2
+    )
     assert result == (value in data)
 
 
@@ -380,7 +395,9 @@ def test_membership_benchmark(benchmark, backend, value):
 def test_scalar_write_benchmark(benchmark, backend):
     data = np.arange(10_000, dtype=np.float64)
     original = qa.array(data.tolist()) if backend == "nvarray" else data
-    benchmark.pedantic(operator.setitem, args=(original, 5000, 42.0), rounds=50, iterations=1000)
+    benchmark.pedantic(
+        operator.setitem, args=(original, 5000, 42.0), rounds=50, iterations=1000
+    )
     assert original[5000] == 42.0
 
 
@@ -400,7 +417,9 @@ def test_index_benchmark(benchmark, backend, name, operation):
         operation, setup=lambda: ((original.copy(),), {}), rounds=30, warmup_rounds=2
     )
     expected = operation(data.copy())
-    np.testing.assert_allclose(result.tolist() if hasattr(result, "tolist") else result, expected)
+    np.testing.assert_allclose(
+        result.tolist() if hasattr(result, "tolist") else result, expected
+    )
 
 
 @pytest.mark.parametrize("backend", ["numpy", "nvarray"])
@@ -417,8 +436,14 @@ def test_index_benchmark(benchmark, backend, name, operation):
 def test_inplace_operator_benchmark(benchmark, backend, operand, name, operation):
     data = np.arange(1, 10_001, dtype=np.float64)
     original = qa.array(data.tolist()) if backend == "nvarray" else data
-    expected_rhs = np.arange(len(data), dtype=np.float64) % 5 + 1 if operand == "array" else 3
-    rhs = qa.array(expected_rhs.tolist()) if operand == "array" and backend == "nvarray" else expected_rhs
+    expected_rhs = (
+        np.arange(len(data), dtype=np.float64) % 5 + 1 if operand == "array" else 3
+    )
+    rhs = (
+        qa.array(expected_rhs.tolist())
+        if operand == "array" and backend == "nvarray"
+        else expected_rhs
+    )
     result = benchmark.pedantic(
         operation,
         setup=lambda: ((original.copy(), rhs), {}),
@@ -441,7 +466,9 @@ def test_inplace_operator_benchmark(benchmark, backend, operand, name, operation
         ("multiply", operator.imul, "bool", True),
     ],
 )
-def test_inplace_integer_operator_benchmark(benchmark, backend, operand, name, operation, dtype, scalar):
+def test_inplace_integer_operator_benchmark(
+    benchmark, backend, operand, name, operation, dtype, scalar
+):
     data = np.arange(1, 10_001, dtype=np.int64)
     if dtype == "bool":
         data = data % 2
@@ -454,7 +481,10 @@ def test_inplace_integer_operator_benchmark(benchmark, backend, operand, name, o
     else:
         expected_rhs = rhs = scalar
     result = benchmark.pedantic(
-        operation, setup=lambda: ((original.copy(), rhs), {}), rounds=30, warmup_rounds=2
+        operation,
+        setup=lambda: ((original.copy(), rhs), {}),
+        rounds=30,
+        warmup_rounds=2,
     )
     expected = operation(data.copy(), expected_rhs)
     np.testing.assert_array_equal(result.tolist(), expected)
@@ -485,18 +515,56 @@ def test_method_benchmark(benchmark, backend, name, operation):
     if isinstance(expected, bytes):
         assert result == expected
     else:
-        np.testing.assert_allclose(result.tolist() if hasattr(result, "tolist") else result, expected)
+        np.testing.assert_allclose(
+            result.tolist() if hasattr(result, "tolist") else result, expected
+        )
 
 
 @pytest.mark.parametrize("backend", ["numpy", "nvarray"])
 @pytest.mark.parametrize(
     "name",
     [
-        "array", "nvarray", "empty", "ones", "zeros", "zeros_like", "arange", "linspace", "result_type",
-        "sum", "amin", "amax", "all", "norm", "dot",
-        "abs", "arccos", "ceil", "cos", "floor", "radians", "round", "sign", "sin", "sqrt", "tan",
-        "arctan2", "hypot", "logical_and", "maximum", "minimum", "multiply", "divide",
-        "where", "clip", "stack", "hstack", "cross", "argwhere", "ix_", "unique",
+        "array",
+        "nvarray",
+        "empty",
+        "ones",
+        "zeros",
+        "zeros_like",
+        "arange",
+        "linspace",
+        "result_type",
+        "sum",
+        "amin",
+        "amax",
+        "all",
+        "norm",
+        "dot",
+        "abs",
+        "arccos",
+        "ceil",
+        "cos",
+        "floor",
+        "radians",
+        "round",
+        "sign",
+        "sin",
+        "sqrt",
+        "tan",
+        "arctan2",
+        "hypot",
+        "logical_and",
+        "maximum",
+        "minimum",
+        "multiply",
+        "divide",
+        "where",
+        "clip",
+        "stack",
+        "hstack",
+        "cross",
+        "argwhere",
+        "ix_",
+        "unique",
     ],
 )
 def test_module_function_benchmark(benchmark, backend, name):
@@ -523,7 +591,15 @@ def test_module_function_benchmark(benchmark, backend, name):
             return (operand, int), {}
         if name == "logical_and":
             return (operand > 0.5, other_operand > 0.5), {}
-        if name in ("arctan2", "hypot", "maximum", "minimum", "multiply", "divide", "dot"):
+        if name in (
+            "arctan2",
+            "hypot",
+            "maximum",
+            "minimum",
+            "multiply",
+            "divide",
+            "dot",
+        ):
             return (operand, other_operand), {}
         if name == "where":
             return (operand > 0.5, operand, -1.0), {}
@@ -550,7 +626,9 @@ def test_module_function_benchmark(benchmark, backend, name):
         operation, reference = getattr(module, name), getattr(np, name)
     args, kwargs = arguments(module, array, other_array)
     expected_args, expected_kwargs = arguments(np, numpy_array, other_data)
-    result = benchmark.pedantic(operation, args=args, kwargs=kwargs, rounds=30, warmup_rounds=2)
+    result = benchmark.pedantic(
+        operation, args=args, kwargs=kwargs, rounds=30, warmup_rounds=2
+    )
     expected = reference(*expected_args, **expected_kwargs)
     if name in ("empty", "nvarray"):
         assert result.shape == expected.shape
@@ -562,7 +640,9 @@ def test_module_function_benchmark(benchmark, backend, name):
         for actual_item, expected_item in zip(result, expected):
             np.testing.assert_allclose(actual_item.tolist(), expected_item)
     else:
-        np.testing.assert_allclose(result.tolist() if hasattr(result, "tolist") else result, expected)
+        np.testing.assert_allclose(
+            result.tolist() if hasattr(result, "tolist") else result, expected
+        )
 
 
 @pytest.mark.parametrize("backend", ["numpy", "nvarray"])
@@ -613,8 +693,9 @@ def test_knot_operation_benchmark(benchmark, backend, size, dtype, reversed_view
     else:
         args, kwargs = (array,), {"return_inverse": True}
         expected = np.unique(source, return_inverse=True)
-    result = benchmark.pedantic(getattr(module, name), args=args, kwargs=kwargs,
-                                rounds=20, warmup_rounds=2)
+    result = benchmark.pedantic(
+        getattr(module, name), args=args, kwargs=kwargs, rounds=20, warmup_rounds=2
+    )
     if name == "unique":
         assert len(result) == len(expected)
         for actual_item, expected_item in zip(result, expected):
@@ -630,7 +711,9 @@ def test_knot_operation_benchmark(benchmark, backend, size, dtype, reversed_view
 @pytest.mark.parametrize("dtype", [float, int, bool], ids=["float64", "int64", "bool"])
 @pytest.mark.parametrize("reversed_view", [False, True], ids=["contiguous", "reversed"])
 @pytest.mark.parametrize("axis", [0, 1])
-def test_concatenate_unequal_shapes_benchmark(benchmark, backend, rows, dtype, reversed_view, axis):
+def test_concatenate_unequal_shapes_benchmark(
+    benchmark, backend, rows, dtype, reversed_view, axis
+):
     left_data = np.arange(rows * 3).reshape(rows, 3) % 11 - 5
     right_shape = (rows // 2, 3) if axis == 0 else (rows, 2)
     right_data = np.arange(np.prod(right_shape)).reshape(right_shape) % 7 + 1
@@ -648,8 +731,11 @@ def test_concatenate_unequal_shapes_benchmark(benchmark, backend, rows, dtype, r
         left, right = left[::-1, ::-1], right[::-1, ::-1]
         left_data, right_data = left_data[::-1, ::-1], right_data[::-1, ::-1]
     result = benchmark.pedantic(
-        module.concatenate, args=((left, right),), kwargs={"axis": axis},
-        rounds=20, warmup_rounds=2,
+        module.concatenate,
+        args=((left, right),),
+        kwargs={"axis": axis},
+        rounds=20,
+        warmup_rounds=2,
     )
     expected = np.concatenate((left_data, right_data), axis=axis)
     np.testing.assert_array_equal(result.tolist(), expected)
@@ -666,8 +752,9 @@ def test_vector_batch_norm_benchmark(benchmark, backend, rows, dtype, reversed_v
     if reversed_view:
         array, source = array[::-1, ::-1], source[::-1, ::-1]
     operation = qa.linalg.norm if backend == "nvarray" else np.linalg.norm
-    result = benchmark.pedantic(operation, args=(array,), kwargs={"axis": 1},
-                                rounds=20, warmup_rounds=2)
+    result = benchmark.pedantic(
+        operation, args=(array,), kwargs={"axis": 1}, rounds=20, warmup_rounds=2
+    )
     expected = np.linalg.norm(source, axis=1)
     np.testing.assert_allclose(result.tolist(), expected)
     assert np.dtype(result.dtype) == expected.dtype
@@ -679,7 +766,9 @@ def test_vector_batch_norm_benchmark(benchmark, backend, rows, dtype, reversed_v
 @pytest.mark.parametrize("reversed_view", [False, True], ids=["contiguous", "reversed"])
 @pytest.mark.parametrize("axis", [0, 1])
 @pytest.mark.parametrize("keepdims", [False, True])
-@pytest.mark.parametrize("name", ["sum", "prod", "mean", "amin", "amax", "all", "any", "var", "std"])
+@pytest.mark.parametrize(
+    "name", ["sum", "prod", "mean", "amin", "amax", "all", "any", "var", "std"]
+)
 def test_axis_reduction_layout_benchmark(
     benchmark, backend, shape, dtype, reversed_view, axis, keepdims, name
 ):
@@ -694,8 +783,11 @@ def test_axis_reduction_layout_benchmark(
         array, source = array[::-1, ::-1], source[::-1, ::-1]
     operation = getattr(qa if backend == "nvarray" else np, name)
     result = benchmark.pedantic(
-        operation, args=(array,), kwargs={"axis": axis, "keepdims": keepdims},
-        rounds=20, warmup_rounds=2,
+        operation,
+        args=(array,),
+        kwargs={"axis": axis, "keepdims": keepdims},
+        rounds=20,
+        warmup_rounds=2,
     )
     expected = getattr(np, name)(source, axis=axis, keepdims=keepdims)
     np.testing.assert_allclose(result.tolist(), expected, rtol=1e-12, atol=1e-12)
@@ -704,24 +796,53 @@ def test_axis_reduction_layout_benchmark(
 
 @pytest.mark.parametrize("backend", ["numpy", "nvarray"])
 @pytest.mark.parametrize("rows", [8, 512], ids=["small", "batch"])
-@pytest.mark.parametrize("dtypes", [(float, int), (int, float), (int, int)],
-                         ids=["float-int", "int-float", "int-int"])
+@pytest.mark.parametrize(
+    "dtypes",
+    [(float, int), (int, float), (int, int)],
+    ids=["float-int", "int-float", "int-int"],
+)
 @pytest.mark.parametrize("strided", [False, True], ids=["contiguous", "strided"])
 @pytest.mark.parametrize(
     "name",
     [
-        "add", "subtract", "multiply", "divide", "true_divide", "floor_divide", "remainder",
-        "mod", "power", "less", "less_equal", "greater", "greater_equal", "equal",
-        "not_equal", "logical_and", "logical_or", "logical_xor",
+        "add",
+        "subtract",
+        "multiply",
+        "divide",
+        "true_divide",
+        "floor_divide",
+        "remainder",
+        "mod",
+        "power",
+        "less",
+        "less_equal",
+        "greater",
+        "greater_equal",
+        "equal",
+        "not_equal",
+        "logical_and",
+        "logical_or",
+        "logical_xor",
     ],
 )
 def test_broadcast_output_benchmark(benchmark, backend, rows, dtypes, strided, name):
     left_dtype, right_dtype = dtypes
     left_data = (np.arange(rows * 3).reshape(rows, 3) % 11 - 5).astype(left_dtype)
     right_data = np.array([[1, 2, 4]], dtype=right_dtype)
-    comparisons = {"less", "less_equal", "greater", "greater_equal", "equal", "not_equal"}
+    comparisons = {
+        "less",
+        "less_equal",
+        "greater",
+        "greater_equal",
+        "equal",
+        "not_equal",
+    }
     logical = {"logical_and", "logical_or", "logical_xor"}
-    output_dtype = bool if name in comparisons | logical else np.result_type(left_dtype, right_dtype)
+    output_dtype = (
+        bool
+        if name in comparisons | logical
+        else np.result_type(left_dtype, right_dtype)
+    )
     if name in ("divide", "true_divide"):
         output_dtype = float
     fill_value = True if output_dtype is bool else -123
@@ -744,8 +865,11 @@ def test_broadcast_output_benchmark(benchmark, backend, rows, dtypes, strided, n
         getattr(np, name)(left_data, right_data, out=expected)
     out = storage[:, ::2] if strided else storage
     result = benchmark.pedantic(
-        getattr(module, name), args=(left, right),
-        kwargs={"out": out}, rounds=20, warmup_rounds=2,
+        getattr(module, name),
+        args=(left, right),
+        kwargs={"out": out},
+        rounds=20,
+        warmup_rounds=2,
     )
     assert result is out
     np.testing.assert_array_equal(storage.tolist(), expected_storage)
@@ -758,11 +882,26 @@ def test_broadcast_output_benchmark(benchmark, backend, rows, dtypes, strided, n
 @pytest.mark.parametrize(
     "name",
     [
-        "sin", "cos", "tan", "arcsin", "arccos", "arctan", "sinh", "arcsinh",
-        "exp", "expm1", "log", "log1p", "log2", "log10", "sqrt",
+        "sin",
+        "cos",
+        "tan",
+        "arcsin",
+        "arccos",
+        "arctan",
+        "sinh",
+        "arcsinh",
+        "exp",
+        "expm1",
+        "log",
+        "log1p",
+        "log2",
+        "log10",
+        "sqrt",
     ],
 )
-def test_transcendental_domain_layout_benchmark(benchmark, backend, shape, reversed_view, name):
+def test_transcendental_domain_layout_benchmark(
+    benchmark, backend, shape, reversed_view, name
+):
     source = ((np.arange(shape[0] * shape[1]).reshape(shape) % 161) - 80) / 100
     if name in ("log", "log2", "log10", "sqrt"):
         source = np.abs(source) + 0.125
@@ -771,7 +910,10 @@ def test_transcendental_domain_layout_benchmark(benchmark, backend, shape, rever
         array, source = array[::-1, ::-1], source[::-1, ::-1]
     operation = getattr(qa if backend == "nvarray" else np, name)
     result = benchmark.pedantic(
-        operation, args=(array,), rounds=20, warmup_rounds=2,
+        operation,
+        args=(array,),
+        rounds=20,
+        warmup_rounds=2,
         iterations=1000 if name == "sqrt" else 1,
     )
     expected = getattr(np, name)(source)
@@ -797,7 +939,11 @@ def _new_option_arguments(case, size, backend):
         axes = (0, 2) if option in ("axis_tuple", "combined") else 1
         kwargs = {"axis": axes}
         if option.startswith("dtype_"):
-            kwargs["dtype"] = {"dtype_int": int, "dtype_float": float, "dtype_bool": bool}[option]
+            kwargs["dtype"] = {
+                "dtype_int": int,
+                "dtype_float": float,
+                "dtype_bool": bool,
+            }[option]
         elif option == "combined":
             kwargs["dtype"] = float
         if option in ("out", "combined"):
@@ -825,8 +971,7 @@ def _new_option_arguments(case, size, backend):
     if case.startswith("linspace_"):
         option = case.removeprefix("linspace_")
         if option in ("axis", "combined"):
-            args = (array(np.array([-3.0, 1.0, 5.0])),
-                    array(np.array([2.0, 4.0, 9.0])))
+            args = (array(np.array([-3.0, 1.0, 5.0])), array(np.array([2.0, 4.0, 9.0])))
             kwargs = {"num": size, "axis": 1}
         else:
             args = (-3.0, 9.0)
@@ -836,14 +981,24 @@ def _new_option_arguments(case, size, backend):
         if option in ("retstep", "combined"):
             kwargs["retstep"] = True
         if option.startswith("dtype_"):
-            kwargs["dtype"] = {"dtype_int": int, "dtype_float": float, "dtype_bool": bool}[option]
+            kwargs["dtype"] = {
+                "dtype_int": int,
+                "dtype_float": float,
+                "dtype_bool": bool,
+            }[option]
         elif option == "combined":
             kwargs["dtype"] = int
         return module.linspace, args, kwargs
 
     if case.startswith("zeros_like_"):
-        dtype = {"zeros_like_int": int, "zeros_like_float": float, "zeros_like_bool": bool}[case]
-        values = array(np.arange(size) if dtype is float else np.linspace(0.125, 2.0, size))
+        dtype = {
+            "zeros_like_int": int,
+            "zeros_like_float": float,
+            "zeros_like_bool": bool,
+        }[case]
+        values = array(
+            np.arange(size) if dtype is float else np.linspace(0.125, 2.0, size)
+        )
         return module.zeros_like, (values,), {"dtype": dtype}
 
     if case.startswith("where_nonzero_"):
@@ -856,19 +1011,32 @@ def _new_option_arguments(case, size, backend):
         vector = case.startswith("vector_")
         option = case.removeprefix("vector_norm_" if vector else "matrix_norm_")
         orders = {
-            "0": 0, "1": 1, "minus1": -1, "2": 2, "minus2": -2, "3": 3,
-            "inf": float("inf"), "minusinf": -float("inf"),
-            "default": None, "fro": "fro", "nuc": "nuc", "swapped_axes": None,
+            "0": 0,
+            "1": 1,
+            "minus1": -1,
+            "2": 2,
+            "minus2": -2,
+            "3": 3,
+            "inf": float("inf"),
+            "minusinf": -float("inf"),
+            "default": None,
+            "fro": "fro",
+            "nuc": "nuc",
+            "swapped_axes": None,
         }
         if vector:
             values = np.linspace(0.125, 2.0, size)
             kwargs = {"axis": 0, "ord": orders[option]}
         else:
             side = 3 if size == 8 else 8
-            matrix = np.eye(side) * 4 + np.arange(side * side).reshape(side, side) / (side * side)
+            matrix = np.eye(side) * 4 + np.arange(side * side).reshape(side, side) / (
+                side * side
+            )
             values = np.stack((matrix, matrix + np.eye(side)))
-            kwargs = {"axis": (2, 0) if option == "swapped_axes" else (1, 2),
-                      "ord": orders[option]}
+            kwargs = {
+                "axis": (2, 0) if option == "swapped_axes" else (1, 2),
+                "ord": orders[option],
+            }
         return module.linalg.norm, (array(values),), kwargs
     raise ValueError(f"Unknown option benchmark: {case}")
 
@@ -884,7 +1052,9 @@ def _assert_option_result(actual, expected):
     assert actual.shape == expected.shape
     assert actual.dtype == expected.dtype
     if expected.dtype.kind == "f":
-        np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=1e-12, equal_nan=True)
+        np.testing.assert_allclose(
+            actual, expected, rtol=1e-12, atol=1e-12, equal_nan=True
+        )
     else:
         np.testing.assert_array_equal(actual, expected)
 
@@ -894,10 +1064,13 @@ def _assert_option_result(actual, expected):
 @pytest.mark.parametrize("case", OPTION_CASES)
 def test_new_option_benchmark(benchmark, backend, size, case):
     operation, args, kwargs = _new_option_arguments(case, size, backend)
-    reference, reference_args, reference_kwargs = _new_option_arguments(case, size, "numpy")
+    reference, reference_args, reference_kwargs = _new_option_arguments(
+        case, size, "numpy"
+    )
     expected = reference(*reference_args, **reference_kwargs)
-    result = benchmark.pedantic(operation, args=args, kwargs=kwargs,
-                                rounds=20, iterations=10, warmup_rounds=2)
+    result = benchmark.pedantic(
+        operation, args=args, kwargs=kwargs, rounds=20, iterations=10, warmup_rounds=2
+    )
     if kwargs.get("out") is not None:
         assert result is kwargs["out"]
     _assert_option_result(result, expected)
@@ -909,12 +1082,26 @@ def test_new_option_benchmark(benchmark, backend, size, case):
 @pytest.mark.parametrize("layout", ["contiguous", "reversed", "transposed-strided"])
 @pytest.mark.parametrize(
     "name",
-    ["axis_sum", "take", "mask", "gather", "where", "add", "compare", "module_add", "module_less"],
+    [
+        "axis_sum",
+        "take",
+        "mask",
+        "gather",
+        "where",
+        "add",
+        "compare",
+        "module_add",
+        "module_less",
+    ],
 )
-def test_multidimensional_selection_layout_benchmark(benchmark, backend, shape, dtype, layout, name):
+def test_multidimensional_selection_layout_benchmark(
+    benchmark, backend, shape, dtype, layout, name
+):
     source = (np.arange(shape[0] * shape[1]).reshape(shape) % 17) - 8
     source = (source % 3 == 0) if dtype is bool else source.astype(dtype)
-    original = qa.array(source.tolist(), dtype=dtype) if backend == "nvarray" else source
+    original = (
+        qa.array(source.tolist(), dtype=dtype) if backend == "nvarray" else source
+    )
     if layout == "reversed":
         original, source = original[::-1, ::-1], source[::-1, ::-1]
     elif layout == "transposed-strided":
@@ -923,21 +1110,29 @@ def test_multidimensional_selection_layout_benchmark(benchmark, backend, shape, 
     indices_data = np.array([source.shape[1] - 1, 0, source.shape[1] // 2])
     row_indices_data = np.array([source.shape[0] - 1, 0, source.shape[0] // 2])
     module = qa if backend == "nvarray" else np
-    mask = qa.array(mask_data.tolist(), dtype=bool) if backend == "nvarray" else mask_data
-    indices = qa.array(indices_data.tolist(), dtype=int) if backend == "nvarray" else indices_data
+    mask = (
+        qa.array(mask_data.tolist(), dtype=bool) if backend == "nvarray" else mask_data
+    )
+    indices = (
+        qa.array(indices_data.tolist(), dtype=int)
+        if backend == "nvarray"
+        else indices_data
+    )
     row_indices = (
-        qa.array(row_indices_data.tolist(), dtype=int) if backend == "nvarray" else row_indices_data
+        qa.array(row_indices_data.tolist(), dtype=int)
+        if backend == "nvarray"
+        else row_indices_data
     )
     operations = {
-        "axis_sum": (lambda a, m, i: m.sum(a, axis=1)),
-        "take": (lambda a, m, i: m.take(a, i, axis=1)),
-        "mask": (lambda a, m, i: a[i]),
-        "gather": (lambda a, m, i: a[i]),
-        "where": (lambda a, m, i: m.where(i, a, a[::-1])),
-        "add": (lambda a, m, i: a + a[::-1]),
-        "compare": (lambda a, m, i: a < a[::-1]),
-        "module_add": (lambda a, m, i: m.add(a, a[::-1])),
-        "module_less": (lambda a, m, i: m.less(a, a[::-1])),
+        "axis_sum": lambda a, m, i: m.sum(a, axis=1),
+        "take": lambda a, m, i: m.take(a, i, axis=1),
+        "mask": lambda a, m, i: a[i],
+        "gather": lambda a, m, i: a[i],
+        "where": lambda a, m, i: m.where(i, a, a[::-1]),
+        "add": lambda a, m, i: a + a[::-1],
+        "compare": lambda a, m, i: a < a[::-1],
+        "module_add": lambda a, m, i: m.add(a, a[::-1]),
+        "module_less": lambda a, m, i: m.less(a, a[::-1]),
     }
     operation = operations[name]
     extra, reference_extra = {
@@ -956,19 +1151,34 @@ def test_multidimensional_selection_layout_benchmark(benchmark, backend, shape, 
 @pytest.mark.parametrize("reversed_view", [False, True], ids=["contiguous", "reversed"])
 @pytest.mark.parametrize(
     "method",
-    ["__rfloordiv__", "__rdivmod__", "__rlshift__", "__rrshift__", "__rxor__", "__rmatmul__"],
+    [
+        "__rfloordiv__",
+        "__rdivmod__",
+        "__rlshift__",
+        "__rrshift__",
+        "__rxor__",
+        "__rmatmul__",
+    ],
 )
-def test_reflected_integer_layout_benchmark(benchmark, backend, shape, reversed_view, method):
+def test_reflected_integer_layout_benchmark(
+    benchmark, backend, shape, reversed_view, method
+):
     source = np.arange(shape[0] * shape[1], dtype=int).reshape(shape) % 5 + 1
     array = qa.array(source.tolist(), dtype=int) if backend == "nvarray" else source
     if reversed_view:
         array, source = array[::-1, ::-1], source[::-1, ::-1]
     if method == "__rmatmul__":
         left_data = np.arange(3 * shape[0], dtype=int).reshape(3, shape[0]) % 7 - 3
-        left = qa.array(left_data.tolist(), dtype=int) if backend == "nvarray" else left_data
+        left = (
+            qa.array(left_data.tolist(), dtype=int)
+            if backend == "nvarray"
+            else left_data
+        )
     else:
         left_data = left = 17
-    result = benchmark.pedantic(getattr(array, method), args=(left,), rounds=20, warmup_rounds=2)
+    result = benchmark.pedantic(
+        getattr(array, method), args=(left,), rounds=20, warmup_rounds=2
+    )
     expected = getattr(source, method)(left_data)
     if isinstance(expected, tuple):
         for actual_item, expected_item in zip(result, expected):
@@ -981,7 +1191,9 @@ def test_reflected_integer_layout_benchmark(benchmark, backend, shape, reversed_
 @pytest.mark.parametrize("dtype", [float, int, bool], ids=["float64", "int64", "bool"])
 @pytest.mark.parametrize("reversed_view", [False, True], ids=["contiguous", "reversed"])
 @pytest.mark.parametrize("name", ["mask", "paired_indices", "negative_slice"])
-def test_multidimensional_assignment_benchmark(benchmark, backend, dtype, reversed_view, name):
+def test_multidimensional_assignment_benchmark(
+    benchmark, backend, dtype, reversed_view, name
+):
     source = np.arange(8 * 12).reshape(8, 12) % 7 - 3
     source = source % 3 == 0 if dtype is bool else source.astype(dtype)
     mask_data = np.indices(source.shape).sum(axis=0) % 3 == 0
@@ -1007,7 +1219,12 @@ def test_multidimensional_assignment_benchmark(benchmark, backend, dtype, revers
     expected = source.copy()
     if reversed_view:
         expected = expected[::-1, ::-1]
-    values = np.arange(expected[reference_index].size).reshape(expected[reference_index].shape) % 2
+    values = (
+        np.arange(expected[reference_index].size).reshape(
+            expected[reference_index].shape
+        )
+        % 2
+    )
     values = values.astype(dtype)
     rhs = qa.array(values.tolist(), dtype=dtype) if backend == "nvarray" else values
     expected[reference_index] = values
@@ -1089,9 +1306,7 @@ def test_box_sdf(benchmark, backend):
         (((i % 97) - 48) * 0.04, ((i % 89) - 44) * 0.05, ((i % 83) - 41) * 0.06)
         for i in range(100_000)
     ]
-    np_points, np_center, np_half = map(
-        np.array, (points, center, half_size)
-    )
+    np_points, np_center, np_half = map(np.array, (points, center, half_size))
     expected = _box_sdf(np, np_points, np_center, np_half)
     if backend == "nvarray":
         module = qa
@@ -1105,7 +1320,9 @@ def test_box_sdf(benchmark, backend):
 
 @pytest.mark.parametrize("backend", ["numpy", "nvarray"])
 @pytest.mark.parametrize("size", [3, 1024])
-@pytest.mark.parametrize("operation", ["repr", "contains", "len", "pickle", "unpickle", "iter", "reversed"])
+@pytest.mark.parametrize(
+    "operation", ["repr", "contains", "len", "pickle", "unpickle", "iter", "reversed"]
+)
 def test_public_protocol_benchmark(benchmark, backend, size, operation):
     import pickle
 

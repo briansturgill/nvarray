@@ -22,7 +22,9 @@ def fromiter(iterable, dtype, count=-1):
         while size < requested:
             next_item = _PyIter_Next(iterator)
             if next_item == NULL:
-                raise ValueError(f"iterator too short: Expected {requested} but iterator had only {size} items.") from None
+                raise ValueError(
+                    f"iterator too short: Expected {requested} but iterator had only {size} items."
+                ) from None
             item = <object>next_item
             Py_DECREF(item)
             result._set(size, item)
@@ -39,11 +41,16 @@ def fromiter(iterable, dtype, count=-1):
         if size == capacity:
             if capacity == limit:
                 raise OverflowError("array is too large")
-            new_capacity = 4 if capacity == 0 else (
-                limit if capacity > limit // 2 else capacity * 2)
+            new_capacity = (
+                4
+                if capacity == 0
+                else (limit if capacity > limit // 2 else capacity * 2)
+            )
             grown = _new_array((new_capacity,), kind, False)
             if size:
-                memcpy(grown._storage.data, result._storage.data, size * _itemsize(kind))
+                memcpy(
+                    grown._storage.data, result._storage.data, size * _itemsize(kind)
+                )
             result = grown
             capacity = new_capacity
         result._set(size, item)
@@ -70,7 +77,9 @@ def _typed_buffer_view(value, *, dtype=float, writable=False):
     cdef bytes format, native_prefix
     cdef char *format_ptr
     width = _itemsize(kind)
-    PyObject_GetBuffer(value, &storage.memory.buffer, PyBUF_FULL if writable else PyBUF_FULL_RO)
+    PyObject_GetBuffer(
+        value, &storage.memory.buffer, PyBUF_FULL if writable else PyBUF_FULL_RO
+    )
     storage.has_buffer = True
     if writable and storage.memory.buffer.readonly:
         raise BufferError("buffer is read-only")
@@ -79,29 +88,52 @@ def _typed_buffer_view(value, *, dtype=float, writable=False):
     if storage.memory.buffer.format == NULL:
         raise TypeError("buffer must contain native float64, int64 or Boolean values")
     format_ptr = storage.memory.buffer.format
-    if not (format_ptr[0] != 0 and format_ptr[1] == 0
-            and storage.memory.buffer.itemsize == width
-            and ((kind == FLOAT and format_ptr[0] == b'd')
-                 or (kind == INT and format_ptr[0] in (b'q', b'l', b'n'))
-                 or (kind == BOOL and format_ptr[0] == b'?'))):
+    if not (
+        format_ptr[0] != 0
+        and format_ptr[1] == 0
+        and storage.memory.buffer.itemsize == width
+        and (
+            (kind == FLOAT and format_ptr[0] == b"d")
+            or (kind == INT and format_ptr[0] in (b"q", b"l", b"n"))
+            or (kind == BOOL and format_ptr[0] == b"?")
+        )
+    ):
         format = format_ptr
         native_prefix = b"<" if sys.byteorder == "little" else b">"
         if kind == FLOAT:
-            if (format not in (b"d", b"@d", b"=d", native_prefix + b"d")
-                    or storage.memory.buffer.itemsize != width):
+            if (
+                format not in (b"d", b"@d", b"=d", native_prefix + b"d")
+                or storage.memory.buffer.itemsize != width
+            ):
                 raise TypeError("buffer must contain native float64 values")
         elif kind == INT:
-            if (format not in (b"q", b"@q", b"=q", native_prefix + b"q",
-                               b"l", b"@l", b"=l", native_prefix + b"l", b"n", b"@n")
-                    or storage.memory.buffer.itemsize != width):
+            if (
+                format not in (
+                    b"q",
+                    b"@q",
+                    b"=q",
+                    native_prefix + b"q",
+                    b"l",
+                    b"@l",
+                    b"=l",
+                    native_prefix + b"l",
+                    b"n",
+                    b"@n",
+                )
+                or storage.memory.buffer.itemsize != width
+            ):
                 raise TypeError("buffer must contain native int64 values")
-        elif (format not in (b"?", b"@?", b"=?", b"<?", b">?")
-              or storage.memory.buffer.itemsize != width):
+        elif (
+            format not in (b"?", b"@?", b"=?", b"<?", b">?")
+            or storage.memory.buffer.itemsize != width
+        ):
             raise TypeError("buffer must contain Boolean values")
     return _typed_buffer_layout(storage, kind, width, writable)
 
 
-cdef nvarray _typed_buffer_layout(_Storage storage, int kind, Py_ssize_t width, bint writable):
+cdef nvarray _typed_buffer_layout(
+    _Storage storage, int kind, Py_ssize_t width, bint writable
+):
     cdef Py_ssize_t i, dim, stride
     cdef list shape, strides
     cdef nvarray result
@@ -110,12 +142,19 @@ cdef nvarray _typed_buffer_layout(_Storage storage, int kind, Py_ssize_t width, 
     if <uintptr_t>storage.memory.buffer.buf % width != 0:
         raise ValueError("buffer data must be aligned for the requested dtype")
     if storage.memory.buffer.ndim == 1:
-        if storage.memory.buffer.suboffsets != NULL and storage.memory.buffer.suboffsets[0] >= 0:
+        if (
+            storage.memory.buffer.suboffsets != NULL
+            and storage.memory.buffer.suboffsets[0] >= 0
+        ):
             raise ValueError("indirect buffers are not supported")
         dim = storage.memory.buffer.shape[0]
         if dim < 0:
             raise ValueError("negative dimensions are not allowed")
-        stride = width if storage.memory.buffer.strides == NULL else storage.memory.buffer.strides[0]
+        stride = (
+            width
+            if storage.memory.buffer.strides == NULL
+            else storage.memory.buffer.strides[0]
+        )
         if stride % width != 0:
             raise ValueError("buffer strides must be aligned for the requested dtype")
         storage.length = dim
@@ -137,7 +176,10 @@ cdef nvarray _typed_buffer_layout(_Storage storage, int kind, Py_ssize_t width, 
         return result
     shape, strides = [], []
     for i in range(storage.memory.buffer.ndim):
-        if storage.memory.buffer.suboffsets != NULL and storage.memory.buffer.suboffsets[i] >= 0:
+        if (
+            storage.memory.buffer.suboffsets != NULL
+            and storage.memory.buffer.suboffsets[i] >= 0
+        ):
             raise ValueError("indirect buffers are not supported")
         shape.append(storage.memory.buffer.shape[i])
         if storage.memory.buffer.strides == NULL:
@@ -199,7 +241,9 @@ def frombuffer(buffer, dtype=float, count=-1, offset=0):
     storage.has_buffer = True
     available = storage.memory.buffer.len
     if start < 0 or start > available:
-        raise ValueError("offset must be non-negative and no greater than buffer length")
+        raise ValueError(
+            "offset must be non-negative and no greater than buffer length"
+        )
     available -= start
     if items < 0:
         if available % width:
@@ -207,7 +251,7 @@ def frombuffer(buffer, dtype=float, count=-1, offset=0):
         items = available // width
     elif items > available // width:
         raise ValueError("buffer is smaller than requested size")
-    data = <char *>storage.memory.buffer.buf
+    data = <char*>storage.memory.buffer.buf
     if data != NULL:
         data += start
     if items and <uintptr_t>data % width:
@@ -257,27 +301,28 @@ def array(value, dtype=None, *, copy=True):
     if copy is not True and copy is not False and copy is not None:
         raise TypeError("copy must be True, False, or None")
     if copy is not True:
-        if isinstance(value, nvarray) and (dtype is None or _dtype_code(dtype) == (<nvarray>value)._storage.kind):
+        if isinstance(value, nvarray) and (
+            dtype is None or _dtype_code(dtype) == (<nvarray>value)._storage.kind
+        ):
             return value
         return asarray(value, dtype=dtype, copy=copy)
-    if (type(value) in (tuple, list) and (dtype is None or dtype is float)):
+    if type(value) in (tuple, list) and (dtype is None or dtype is float):
         for item in value:
             if not PyFloat_CheckExact(item):
                 break
         else:
             result = _new_array((len(value),), FLOAT, False)
-            floats = <double *>result._storage.data
+            floats = <double*>result._storage.data
             for i in range(len(value)):
                 floats[i] = PyFloat_AS_DOUBLE(value[i])
             return result
-    if (type(value) in (tuple, list) and value
-            and (dtype is None or dtype is int)):
+    if type(value) in (tuple, list) and value and (dtype is None or dtype is int):
         for item in value:
             if type(item) is not int:
                 break
         else:
             result = _new_array((len(value),), INT, False)
-            integers = <int64_t *>result._storage.data
+            integers = <int64_t*>result._storage.data
             for i in range(len(value)):
                 integers[i] = PyLong_AsLongLong(value[i])
             return result
@@ -378,16 +423,20 @@ def asarray(value, dtype=None, *, copy=None):
     buffer = PyMemoryView_GET_BUFFER(view)
     format = buffer.format
     if buffer.ndim >= 1 and format != NULL:
-        explicit_size = format[0] == b'='
-        if explicit_size or format[0] == b'@':
+        explicit_size = format[0] == b"="
+        if explicit_size or format[0] == b"@":
             format += 1
         if format[0] != 0 and format[1] == 0:
             if buffer.itemsize == 8:
-                if format[0] == b'd':
+                if format[0] == b"d":
                     kind = FLOAT
-                elif format[0] == b'q' or format[0] == b'l' or (format[0] == b'n' and not explicit_size):
+                elif (
+                    format[0] == b"q"
+                    or format[0] == b"l"
+                    or (format[0] == b"n" and not explicit_size)
+                ):
                     kind = INT
-            elif buffer.itemsize == 1 and format[0] == b'?':
+            elif buffer.itemsize == 1 and format[0] == b"?":
                 kind = BOOL
     if kind < 0 or (dtype is not None and _dtype_code(dtype) != kind):
         if copy is False and not _is_scalar_input(value):
@@ -398,7 +447,9 @@ def asarray(value, dtype=None, *, copy=None):
         if buffer.ndim > 4:
             raise ValueError("arrays must have one to four dimensions")
         storage = _Storage()
-        PyObject_GetBuffer(view, &storage.memory.buffer, PyBUF_FULL if writable else PyBUF_FULL_RO)
+        PyObject_GetBuffer(
+            view, &storage.memory.buffer, PyBUF_FULL if writable else PyBUF_FULL_RO
+        )
         storage.has_buffer = True
         return _typed_buffer_layout(storage, kind, buffer.itemsize, writable)
     except (TypeError, ValueError, BufferError):
@@ -406,7 +457,11 @@ def asarray(value, dtype=None, *, copy=None):
             raise ValueError("this buffer requires a copy") from None
         # Typed exporters can use formats such as '=q' which memoryview's
         # tolist() cannot decode. Copy logical bytes in the known native kind.
-        return frombuffer(view.tobytes(), dtype=_dtype_object(kind)).copy().reshape(view.shape)
+        return (
+            frombuffer(view.tobytes(), dtype=_dtype_object(kind))
+            .copy()
+            .reshape(view.shape)
+        )
 
 
 @cython.binding(False)
@@ -477,5 +532,6 @@ def iterable(value):
 
 def isscalar(value):
     """Return whether `value` is treated as a scalar."""
-    return (isinstance(value, (numbers.Number, str, bytes))
-            or (getattr(value, "shape", None) == () and not hasattr(value, "__len__")))
+    return isinstance(value, (numbers.Number, str, bytes)) or (
+        getattr(value, "shape", None) == () and not hasattr(value, "__len__")
+    )

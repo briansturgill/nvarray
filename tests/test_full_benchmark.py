@@ -9,10 +9,17 @@ from benchmarks.full_benchmark import SUPPLEMENTAL_CASES, _supplemental_case
 from lin_math import Geom, Mat3, Vec3
 
 
-@pytest.mark.parametrize("platform, expected_misses", [
-    ("amd64, windows", 4), ("arm64, windows", 0), ("x86_64, linux", 0),
-])
-def test_target_report_uses_transcendental_threshold_for_measured_platform(tmp_path, platform, expected_misses):
+@pytest.mark.parametrize(
+    "platform, expected_misses",
+    [
+        ("amd64, windows", 4),
+        ("arm64, windows", 0),
+        ("x86_64, linux", 0),
+    ],
+)
+def test_target_report_uses_transcendental_threshold_for_measured_platform(
+    tmp_path, platform, expected_misses
+):
     target_reports = import_module("AI Files.tools.benchmark_targets")
     operations = [
         ("Output reuse: cos", "512 × 3, float64"),
@@ -22,55 +29,173 @@ def test_target_report_uses_transcendental_threshold_for_measured_platform(tmp_p
         ("2D power with broadcast output", "8 × 3, int64/int64, contiguous"),
         ("logical not", "512 elements"),
     ]
-    rows = [f"| {name} | {inputs} | 122 | 100 | 1.22× faster |" for name, inputs in operations]
+    rows = [
+        f"| {name} | {inputs} | 122 | 100 | 1.22× faster |"
+        for name, inputs in operations
+    ]
     source = tmp_path / "benchmark.md"
-    source.write_text(f"# nvarray full benchmark ({platform})\n" + "\n".join(rows), encoding="utf-8")
-    for report in (target_reports.report(source), target_reports.report(source, repeats=(source, source))):
-        assert f"{len(rows) - expected_misses}/{len(rows)} comparisons meet their target" in report
+    source.write_text(
+        f"# nvarray full benchmark ({platform})\n" + "\n".join(rows), encoding="utf-8"
+    )
+    for report in (
+        target_reports.report(source),
+        target_reports.report(source, repeats=(source, source)),
+    ):
+        assert (
+            f"{len(rows) - expected_misses}/{len(rows)} comparisons meet their target"
+            in report
+        )
         assert report.count("| ≥1.25× faster |") == expected_misses
 
 
 _UNARY = (
-    "abs", "absolute", "arccos", "bitwise_invert", "bitwise_not", "ceil",
-    "cos", "deg2rad", "degrees", "floor", "invert", "logical_not", "negative",
-    "positive", "rad2deg", "radians", "round", "sign", "sin", "sqrt", "tan",
+    "abs",
+    "absolute",
+    "arccos",
+    "bitwise_invert",
+    "bitwise_not",
+    "ceil",
+    "cos",
+    "deg2rad",
+    "degrees",
+    "floor",
+    "invert",
+    "logical_not",
+    "negative",
+    "positive",
+    "rad2deg",
+    "radians",
+    "round",
+    "sign",
+    "sin",
+    "sqrt",
+    "tan",
 )
 _BINARY = (
-    "add", "arctan2", "bitwise_and", "bitwise_or", "bitwise_xor", "divide",
-    "divmod", "equal", "floor_divide", "greater", "greater_equal", "hypot",
-    "left_shift", "less", "less_equal", "logical_and", "logical_or",
-    "logical_xor", "maximum", "minimum", "mod", "multiply", "not_equal",
-    "pow", "power", "remainder", "right_shift", "subtract", "true_divide",
+    "add",
+    "arctan2",
+    "bitwise_and",
+    "bitwise_or",
+    "bitwise_xor",
+    "divide",
+    "divmod",
+    "equal",
+    "floor_divide",
+    "greater",
+    "greater_equal",
+    "hypot",
+    "left_shift",
+    "less",
+    "less_equal",
+    "logical_and",
+    "logical_or",
+    "logical_xor",
+    "maximum",
+    "minimum",
+    "mod",
+    "multiply",
+    "not_equal",
+    "pow",
+    "power",
+    "remainder",
+    "right_shift",
+    "subtract",
+    "true_divide",
 )
 _OTHER = (
-    "all", "amax", "amin", "arange", "argwhere", "array", "clip", "cross",
-    "distance", "dot", "empty", "hstack", "ix_", "linalg.norm",
-    "linspace", "matmul", "normalize", "ones", "nvarray", "result_type",
-    "squared_distance", "squared_length", "stack", "sum", "unique", "where",
-    "zeros", "zeros_like", "cumprod",
+    "all",
+    "amax",
+    "amin",
+    "arange",
+    "argwhere",
+    "array",
+    "clip",
+    "cross",
+    "distance",
+    "dot",
+    "empty",
+    "hstack",
+    "ix_",
+    "linalg.norm",
+    "linspace",
+    "matmul",
+    "normalize",
+    "ones",
+    "nvarray",
+    "result_type",
+    "squared_distance",
+    "squared_length",
+    "stack",
+    "sum",
+    "unique",
+    "where",
+    "zeros",
+    "zeros_like",
+    "cumprod",
 )
 _METHODS = (
-    "all", "astype", "copy", "max", "min", "ravel", "reshape", "sum",
-    "tobytes", "tolist", "flatten",
+    "all",
+    "astype",
+    "copy",
+    "max",
+    "min",
+    "ravel",
+    "reshape",
+    "sum",
+    "tobytes",
+    "tolist",
+    "flatten",
 )
 _INTEGER = {
-    "bitwise_invert", "bitwise_not", "invert", "bitwise_and", "bitwise_or",
-    "bitwise_xor", "left_shift", "right_shift", "operator.xor",
-    "operator.left_shift", "operator.right_shift", "operator.floordiv",
+    "bitwise_invert",
+    "bitwise_not",
+    "invert",
+    "bitwise_and",
+    "bitwise_or",
+    "bitwise_xor",
+    "left_shift",
+    "right_shift",
+    "operator.xor",
+    "operator.left_shift",
+    "operator.right_shift",
+    "operator.floordiv",
     "operator.divmod",
 }
 _OPERATORS = (
-    "operator.floordiv", "operator.xor", "operator.left_shift",
-    "operator.right_shift", "operator.divmod",
+    "operator.floordiv",
+    "operator.xor",
+    "operator.left_shift",
+    "operator.right_shift",
+    "operator.divmod",
 )
 _LIN_VECTOR = {
-    "abs": "abs", "absolute": "abs", "negative": "neg", "positive": "pos",
-    "add": "add", "subtract": "sub", "multiply": "mul", "divide": "div",
-    "true_divide": "div", "cross": "cross", "distance": "distance", "dot": "dot",
-    "linalg.norm": "length", "matmul": "dot", "normalize": "normalize",
-    "squared_distance": "squaredDistance", "squared_length": "squaredLength",
+    "abs": "abs",
+    "absolute": "abs",
+    "negative": "neg",
+    "positive": "pos",
+    "add": "add",
+    "subtract": "sub",
+    "multiply": "mul",
+    "divide": "div",
+    "true_divide": "div",
+    "cross": "cross",
+    "distance": "distance",
+    "dot": "dot",
+    "linalg.norm": "length",
+    "matmul": "dot",
+    "normalize": "normalize",
+    "squared_distance": "squaredDistance",
+    "squared_length": "squaredLength",
 }
-_LIN_UNARY = {"abs", "absolute", "negative", "positive", "linalg.norm", "normalize", "squared_length"}
+_LIN_UNARY = {
+    "abs",
+    "absolute",
+    "negative",
+    "positive",
+    "linalg.norm",
+    "normalize",
+    "squared_length",
+}
 
 
 def _numpy_squared_distance(a, b):
@@ -81,7 +206,11 @@ def _numpy_squared_distance(a, b):
 def _cases():
     for name in (*_UNARY, *_BINARY, *_OTHER):
         for size in (3, 1024):
-            backends = ("numpy", "lin_math", "nvarray") if size == 3 and name in _LIN_VECTOR else ("numpy", "nvarray")
+            backends = (
+                ("numpy", "lin_math", "nvarray")
+                if size == 3 and name in _LIN_VECTOR
+                else ("numpy", "nvarray")
+            )
             for backend in backends:
                 yield pytest.param(name, size, backend, id=f"{backend}-{name}-{size}")
     for name in _OPERATORS:
@@ -91,11 +220,22 @@ def _cases():
     for name in _METHODS:
         for size in (3, 1024):
             for backend in ("numpy", "nvarray"):
-                yield pytest.param(f"method.{name}", size, backend, id=f"{backend}-method.{name}-{size}")
+                yield pytest.param(
+                    f"method.{name}",
+                    size,
+                    backend,
+                    id=f"{backend}-method.{name}-{size}",
+                )
     for name in ("linalg.det", "determinant", "coplanar"):
         for size in (3, 1024):
-            backends = ("numpy", "lin_math", "nvarray") if size == 3 and name != "coplanar" else (
-                ("lin_math", "nvarray") if name == "coplanar" else ("numpy", "nvarray")
+            backends = (
+                ("numpy", "lin_math", "nvarray")
+                if size == 3 and name != "coplanar"
+                else (
+                    ("lin_math", "nvarray")
+                    if name == "coplanar"
+                    else ("numpy", "nvarray")
+                )
             )
             for backend in backends:
                 yield pytest.param(name, size, backend, id=f"{backend}-{name}-{size}")
@@ -103,9 +243,15 @@ def _cases():
 
 def _arguments(name, size, backend):
     if backend == "lin_math" and name in _LIN_VECTOR:
-        value = (3.0, 4.0, 5.0) if name == "cross" else tuple((i % 19 + 1) / 20 for i in range(size))
-        other_value = (-2.0, 1.0, 6.0) if name == "cross" else tuple(
-            (i % 23 + 3) / 17 for i in range(size)
+        value = (
+            (3.0, 4.0, 5.0)
+            if name == "cross"
+            else tuple((i % 19 + 1) / 20 for i in range(size))
+        )
+        other_value = (
+            (-2.0, 1.0, 6.0)
+            if name == "cross"
+            else tuple((i % 23 + 3) / 17 for i in range(size))
         )
         if name in _LIN_UNARY:
             args = (value,)
@@ -134,7 +280,9 @@ def _arguments(name, size, backend):
 
     if name.startswith("method."):
         method = name.removeprefix("method.")
-        args = (int,) if method == "astype" else ((1, size) if method == "reshape" else ())
+        args = (
+            (int,) if method == "astype" else ((1, size) if method == "reshape" else ())
+        )
         return operator.methodcaller(method, *args), (value,), {}
     if name.startswith("operator."):
         operation = {
@@ -170,20 +318,28 @@ def _arguments(name, size, backend):
     if name == "cross":
         left_vectors = (
             np.array([3.0, 4.0, 5.0])
-            if size == 3 else np.tile([3.0, 4.0, 5.0], (size, 1))
+            if size == 3
+            else np.tile([3.0, 4.0, 5.0], (size, 1))
         )
         right_vectors = (
             np.array([-2.0, 1.0, 6.0])
-            if size == 3 else np.tile([-2.0, 1.0, 6.0], (size, 1))
+            if size == 3
+            else np.tile([-2.0, 1.0, 6.0], (size, 1))
         )
         left = qa.array(left_vectors.tolist()) if backend == "nvarray" else left_vectors
-        right = qa.array(right_vectors.tolist()) if backend == "nvarray" else right_vectors
+        right = (
+            qa.array(right_vectors.tolist()) if backend == "nvarray" else right_vectors
+        )
         return module.cross, (left, right), {}
     if name in ("stack", "hstack"):
         return getattr(module, name), ((value, other),), {}
     if name == "ix_":
         indices = qa.arange(size) if backend == "nvarray" else np.arange(size)
-        other_indices = qa.arange(size // 2 + 1) if backend == "nvarray" else np.arange(size // 2 + 1)
+        other_indices = (
+            qa.arange(size // 2 + 1)
+            if backend == "nvarray"
+            else np.arange(size // 2 + 1)
+        )
         return module.ix_, (indices, other_indices), {}
     if name == "where":
         return module.where, (value > 0.1, value, -1.0), {}
@@ -192,16 +348,24 @@ def _arguments(name, size, backend):
     if name == "linalg.norm":
         return module.linalg.norm, (value,), {}
     if name == "distance":
-        operation = qa.distance if backend == "nvarray" else lambda a, b: np.linalg.norm(b - a)
+        operation = (
+            qa.distance if backend == "nvarray" else lambda a, b: np.linalg.norm(b - a)
+        )
         return operation, (value, other), {}
     if name == "squared_distance":
-        operation = qa.squared_distance if backend == "nvarray" else _numpy_squared_distance
+        operation = (
+            qa.squared_distance if backend == "nvarray" else _numpy_squared_distance
+        )
         return operation, (value, other), {}
     if name == "squared_length":
-        operation = qa.squared_length if backend == "nvarray" else lambda a: np.dot(a, a)
+        operation = (
+            qa.squared_length if backend == "nvarray" else lambda a: np.dot(a, a)
+        )
         return operation, (value,), {}
     if name == "normalize":
-        operation = qa.normalize if backend == "nvarray" else lambda a: a / np.linalg.norm(a)
+        operation = (
+            qa.normalize if backend == "nvarray" else lambda a: a / np.linalg.norm(a)
+        )
         return operation, (value,), {}
     if name in ("linalg.det", "determinant"):
         side = 3 if size == 3 else 32
@@ -215,10 +379,16 @@ def _arguments(name, size, backend):
         return np.linalg.det, (matrix,), {}
     if name == "coplanar":
         points = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]
-        points += [(float(i), float(i % 11), 0.0) for i in range(1 if size == 3 else size - 3)]
+        points += [
+            (float(i), float(i % 11), 0.0) for i in range(1 if size == 3 else size - 3)
+        ]
         if size != 3:
             points[-1] = (points[-1][0], points[-1][1], 1.0)
-        return (qa.coplanar, (qa.array(points),), {}) if backend == "nvarray" else (Geom.coplanar, (points,), {})
+        return (
+            (qa.coplanar, (qa.array(points),), {})
+            if backend == "nvarray"
+            else (Geom.coplanar, (points,), {})
+        )
     return getattr(module, name), (value,), {}
 
 
@@ -249,17 +419,31 @@ def test_benchmark_inventory_covers_public_native_callables():
     missing = []
     for name in qa.__all__:
         value = getattr(qa, name)
-        if (callable(value) and getattr(value, "__module__", "").startswith("nvarray")
-                and id(value) not in covered):
+        if (
+            callable(value)
+            and getattr(value, "__module__", "").startswith("nvarray")
+            and id(value) not in covered
+        ):
             missing.append(name)
     assert not missing, missing
 
 
 @pytest.mark.parametrize("size", [3, 1024])
-@pytest.mark.parametrize("name", [
-    "isnan", "isinf", "isfinite", "signbit", "isneginf", "isposinf",
-    "isclose", "allclose", "array_equal", "array_equiv",
-])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "isnan",
+        "isinf",
+        "isfinite",
+        "signbit",
+        "isneginf",
+        "isposinf",
+        "isclose",
+        "allclose",
+        "array_equal",
+        "array_equiv",
+    ],
+)
 def test_supplemental_benchmark_fixtures_exercise_results(name, size):
     actual = _supplemental_case(name, size, qa)()
     expected = _supplemental_case(name, size, np)()
@@ -275,7 +459,9 @@ def test_full_operation_benchmark(benchmark, name, size, backend):
     operation, args, kwargs = _arguments(name, size, backend)
     result = benchmark(operation, *args, **kwargs)
     reference_backend = "lin_math" if name == "coplanar" else "numpy"
-    reference, reference_args, reference_kwargs = _arguments(name, size, reference_backend)
+    reference, reference_args, reference_kwargs = _arguments(
+        name, size, reference_backend
+    )
     expected = reference(*reference_args, **reference_kwargs)
     if name == "empty":
         assert result.shape == expected.shape
@@ -289,49 +475,80 @@ def test_full_operation_benchmark(benchmark, name, size, backend):
         for actual, ref in zip(result, expected):
             np.testing.assert_array_equal(_as_numpy(actual), _as_numpy(ref))
     else:
-        np.testing.assert_allclose(_as_numpy(result), _as_numpy(expected), rtol=1e-12, atol=1e-12)
+        np.testing.assert_allclose(
+            _as_numpy(result), _as_numpy(expected), rtol=1e-12, atol=1e-12
+        )
 
 
 @pytest.mark.parametrize("backend", ["numpy", "nvarray"])
 @pytest.mark.parametrize("size", [3, 1024])
-@pytest.mark.parametrize(("name", "operation", "unary"), [
-    *((name, None, False) for name in (
-        "add", "subtract", "multiply", "divide", "true_divide", "floor_divide",
-        "mod", "remainder", "power", "pow", "divmod", "equal", "not_equal",
-        "less", "less_equal", "greater", "greater_equal", "minimum", "maximum",
-    )),
-    *((name, None, True) for name in ("negative", "positive", "abs", "absolute")),
-    ("operator.add", operator.add, False),
-    ("operator.subtract", operator.sub, False),
-    ("operator.multiply", operator.mul, False),
-    ("operator.true_divide", operator.truediv, False),
-    ("operator.remainder", operator.mod, False),
-    ("operator.power", operator.pow, False),
-    ("operator.bitwise_and", operator.and_, False),
-    ("operator.bitwise_or", operator.or_, False),
-    ("operator.less", operator.lt, False),
-    ("operator.less_equal", operator.le, False),
-    ("operator.equal", operator.eq, False),
-    ("operator.not_equal", operator.ne, False),
-    ("operator.greater", operator.gt, False),
-    ("operator.greater_equal", operator.ge, False),
-    ("operator.matmul", operator.matmul, False),
-    ("operator.negative", operator.neg, True),
-    ("operator.positive", operator.pos, True),
-    ("operator.absolute", operator.abs, True),
-    ("operator.invert", operator.invert, True),
-])
+@pytest.mark.parametrize(
+    ("name", "operation", "unary"),
+    [
+        *(
+            (name, None, False)
+            for name in (
+                "add",
+                "subtract",
+                "multiply",
+                "divide",
+                "true_divide",
+                "floor_divide",
+                "mod",
+                "remainder",
+                "power",
+                "pow",
+                "divmod",
+                "equal",
+                "not_equal",
+                "less",
+                "less_equal",
+                "greater",
+                "greater_equal",
+                "minimum",
+                "maximum",
+            )
+        ),
+        *((name, None, True) for name in ("negative", "positive", "abs", "absolute")),
+        ("operator.add", operator.add, False),
+        ("operator.subtract", operator.sub, False),
+        ("operator.multiply", operator.mul, False),
+        ("operator.true_divide", operator.truediv, False),
+        ("operator.remainder", operator.mod, False),
+        ("operator.power", operator.pow, False),
+        ("operator.bitwise_and", operator.and_, False),
+        ("operator.bitwise_or", operator.or_, False),
+        ("operator.less", operator.lt, False),
+        ("operator.less_equal", operator.le, False),
+        ("operator.equal", operator.eq, False),
+        ("operator.not_equal", operator.ne, False),
+        ("operator.greater", operator.gt, False),
+        ("operator.greater_equal", operator.ge, False),
+        ("operator.matmul", operator.matmul, False),
+        ("operator.negative", operator.neg, True),
+        ("operator.positive", operator.pos, True),
+        ("operator.absolute", operator.abs, True),
+        ("operator.invert", operator.invert, True),
+    ],
+)
 def test_integer_operator_benchmark(benchmark, backend, size, name, operation, unary):
     data = np.arange(size, dtype=np.int64) % 7 + 1
     other_data = (np.arange(size, dtype=np.int64) + 2) % 3 + 1
     if name.removeprefix("operator.") in (
-        "equal", "not_equal", "less", "less_equal", "greater", "greater_equal",
+        "equal",
+        "not_equal",
+        "less",
+        "less_equal",
+        "greater",
+        "greater_equal",
     ):
         data = np.resize(np.array([1, 2, 3], dtype=np.int64), size)
         other_data = np.resize(np.array([2, 2, 1], dtype=np.int64), size)
     module = qa if backend == "nvarray" else np
     value = qa.array(data.tolist(), dtype=int) if backend == "nvarray" else data
-    other = qa.array(other_data.tolist(), dtype=int) if backend == "nvarray" else other_data
+    other = (
+        qa.array(other_data.tolist(), dtype=int) if backend == "nvarray" else other_data
+    )
     args = (value,) if unary else (value, other)
     expected_args = (data,) if unary else (data, other_data)
     result = benchmark(operation or getattr(module, name), *args)
@@ -340,7 +557,9 @@ def test_integer_operator_benchmark(benchmark, backend, size, name, operation, u
     results = result if isinstance(result, tuple) else (result,)
     references = expected if isinstance(expected, tuple) else (expected,)
     for actual, reference in zip(results, references):
-        actual_dtype = actual.dtype if hasattr(actual, "dtype") else np.asarray(actual).dtype
+        actual_dtype = (
+            actual.dtype if hasattr(actual, "dtype") else np.asarray(actual).dtype
+        )
         assert np.dtype(actual_dtype) == np.asarray(reference).dtype
 
 

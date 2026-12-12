@@ -19,11 +19,11 @@ cdef object _determinant(object value):
         raise OverflowError("matrix is too large")
     size = n * n
     if a._ndim > 2:
-        shape = a._shape[:a._ndim - 2]
+        shape = a._shape[: a._ndim - 2]
         result = _new_array(shape, FLOAT, False)
         batch_count = _shape_size(shape)
     if n > 3:
-        work = <double *>malloc(size * sizeof(double))
+        work = <double*>malloc(size * sizeof(double))
         if work == NULL:
             raise MemoryError()
     try:
@@ -35,15 +35,21 @@ cdef object _determinant(object value):
                 coordinate = linear % a._dims[axis]
                 linear //= a._dims[axis]
                 offset += coordinate * a._steps[axis]
-            if (size and a._storage.kind == FLOAT and a._steps[a._ndim - 1] == 1
-                    and a._steps[a._ndim - 2] == n):
-                memcpy(work, <double *>a._storage.data + offset, size * sizeof(double))
+            if (
+                size
+                and a._storage.kind == FLOAT
+                and a._steps[a._ndim - 1] == 1
+                and a._steps[a._ndim - 2] == n
+            ):
+                memcpy(work, <double*>a._storage.data + offset, size * sizeof(double))
             else:
                 for i in range(n):
                     for j in range(n):
                         work[i * n + j] = _read_double(
-                            a._storage, offset + i * a._steps[a._ndim - 2]
-                            + j * a._steps[a._ndim - 1]
+                            a._storage,
+                            offset
+                            + i * a._steps[a._ndim - 2]
+                            + j * a._steps[a._ndim - 1],
                         )
             determinant_value = _determinant_lu(work, n, &invalid, &overflow)
             if result is not None:
@@ -89,8 +95,9 @@ def _norm_singular_values(rows):
                 right_norm = math.hypot(*right)
                 if left_norm == 0 or right_norm == 0:
                     continue
-                correlation = math.fsum((x / left_norm) * (y / right_norm)
-                                        for x, y in zip(left, right))
+                correlation = math.fsum(
+                    (x / left_norm) * (y / right_norm) for x, y in zip(left, right)
+                )
                 if builtins.abs(correlation) <= 2.220446049250313e-16:
                     continue
                 common = builtins.max(left_norm, right_norm)
@@ -103,8 +110,16 @@ def _norm_singular_values(rows):
                 if difference == 0:
                     tangent = math.copysign(1.0, gamma)
                 else:
-                    tangent = (2 * gamma / (difference
-                               + math.copysign(math.hypot(difference, 2 * gamma), difference)))
+                    tangent = (
+                        2
+                        * gamma
+                        / (
+                            difference
+                            + math.copysign(
+                                math.hypot(difference, 2 * gamma), difference
+                            )
+                        )
+                    )
                 cosine = 1.0 / math.hypot(1.0, tangent)
                 sine = cosine * tangent
                 columns[p] = [cosine * x - sine * y for x, y in zip(left, right)]
@@ -132,34 +147,55 @@ def _norm_vector_values(values, order):
     if not isinstance(order, numbers.Real):
         raise ValueError("invalid norm order for vectors")
     if order < 0 and 0 in magnitudes:
-        warnings.warn("divide by zero encountered in power", RuntimeWarning, stacklevel=2)
+        warnings.warn(
+            "divide by zero encountered in power", RuntimeWarning, stacklevel=2
+        )
         return 0.0
     return power(builtins.sum(power(x, order) for x in magnitudes), 1.0 / order)
 
 
 @cython.cdivision(True)
-cdef bint _ordinary_vector_norm(nvarray a, Py_ssize_t offset, Py_ssize_t n,
-                                 Py_ssize_t step, object order, double *answer) except -1:
+cdef bint _ordinary_vector_norm(
+    nvarray a,
+    Py_ssize_t offset,
+    Py_ssize_t n,
+    Py_ssize_t step,
+    object order,
+    double *answer,
+) except -1:
     cdef double *source
     cdef double x, term, total = 0.0, correction = 0.0, next_total, exponent
     cdef Py_ssize_t i
     cdef uint64_t magnitude
     cdef int mode, guarded = -1
-    if (a._storage.kind != FLOAT or not n or not NVARRAY_IEEE_BINARY64
-            or sizeof(double) != sizeof(uint64_t)
-            or fegetround() != FE_TONEAREST
-            or (type(order) is not int and type(order) is not float)):
+    if (
+        a._storage.kind != FLOAT
+        or not n
+        or not NVARRAY_IEEE_BINARY64
+        or sizeof(double) != sizeof(uint64_t)
+        or fegetround() != FE_TONEAREST
+        or (type(order) is not int and type(order) is not float)
+    ):
         return False
-    if order == 0: mode = 0
-    elif order == 1: mode = 1
-    elif order == 2: mode = 2
-    elif order == -1: mode = -1
-    elif order == -2: mode = -2
-    elif order == 3: mode = 3
-    elif order == INFINITY: mode = 4
-    elif order == -INFINITY: mode = -4
-    else: return False
-    source = <double *>a._storage.data + offset
+    if order == 0:
+        mode = 0
+    elif order == 1:
+        mode = 1
+    elif order == 2:
+        mode = 2
+    elif order == -1:
+        mode = -1
+    elif order == -2:
+        mode = -2
+    elif order == 3:
+        mode = 3
+    elif order == INFINITY:
+        mode = 4
+    elif order == -INFINITY:
+        mode = -4
+    else:
+        return False
+    source = <double*>a._storage.data + offset
     if mode in (4, -4) and step == 1 and n >= 16:
         guarded = nvarray_norm_extreme(source, n, mode == 4, answer)
         if guarded >= 0:
@@ -171,9 +207,11 @@ cdef bint _ordinary_vector_norm(nvarray a, Py_ssize_t offset, Py_ssize_t n,
     if guarded < 0:
         for i in range(n):
             magnitude = _float_magnitude_bits(source[i * step])
-            if (magnitude > _float_magnitude_bits(1e50)
-                    or (magnitude != 0 and magnitude < _float_magnitude_bits(1e-50))
-                    or (magnitude == 0 and mode in (-1, -2))):
+            if (
+                magnitude > _float_magnitude_bits(1e50)
+                or (magnitude != 0 and magnitude < _float_magnitude_bits(1e-50))
+                or (magnitude == 0 and mode in (-1, -2))
+            ):
                 return False
     if mode == 0:
         for i in range(n):
@@ -211,9 +249,12 @@ cdef bint _ordinary_vector_norm(nvarray a, Py_ssize_t offset, Py_ssize_t n,
         return True
     for i in range(n):
         x = c_fabs(source[i * step])
-        if mode == 1: term = x
-        elif mode == 2: term = x * x
-        elif mode == -1: term = 1.0 / x
+        if mode == 1:
+            term = x
+        elif mode == 2:
+            term = x * x
+        elif mode == -1:
+            term = 1.0 / x
         else:
             exponent = -2.0 if mode == -2 else 3.0
             term = c_pow(x, exponent)
@@ -224,41 +265,58 @@ cdef bint _ordinary_vector_norm(nvarray a, Py_ssize_t offset, Py_ssize_t n,
             correction += (term - next_total) + total
         total = next_total
     total += correction
-    if mode == 1: answer[0] = total
-    elif mode == 2: answer[0] = c_sqrt(total)
-    elif mode == -1: answer[0] = 1.0 / total
-    elif mode == -2: answer[0] = c_pow(total, -0.5)
-    else: answer[0] = c_pow(total, 1.0 / 3.0)
+    if mode == 1:
+        answer[0] = total
+    elif mode == 2:
+        answer[0] = c_sqrt(total)
+    elif mode == -1:
+        answer[0] = 1.0 / total
+    elif mode == -2:
+        answer[0] = c_pow(total, -0.5)
+    else:
+        answer[0] = c_pow(total, 1.0 / 3.0)
     return True
 
 
 @cython.cdivision(True)
-cdef bint _ordinary_matrix_norm(nvarray a, Py_ssize_t offset, Py_ssize_t rows,
-                                 Py_ssize_t cols, Py_ssize_t row_step,
-                                 Py_ssize_t col_step, object order,
-                                 double *answer) except -1:
+cdef bint _ordinary_matrix_norm(
+    nvarray a,
+    Py_ssize_t offset,
+    Py_ssize_t rows,
+    Py_ssize_t cols,
+    Py_ssize_t row_step,
+    Py_ssize_t col_step,
+    object order,
+    double *answer,
+) except -1:
     cdef double *source
     cdef double x, term, total = 0.0, correction = 0.0, next_total, value
     cdef Py_ssize_t i, j, count, length, outer_step, inner_step
     cdef uint64_t magnitude
     cdef bint frobenius, minimum
-    if (a._storage.kind != FLOAT or not rows or not cols
-            or not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
-            or fegetround() != FE_TONEAREST):
+    if (
+        a._storage.kind != FLOAT
+        or not rows
+        or not cols
+        or not NVARRAY_IEEE_BINARY64
+        or sizeof(double) != sizeof(uint64_t)
+        or fegetround() != FE_TONEAREST
+    ):
         return False
     frobenius = order is None or (type(order) is str and order in ("fro", "f"))
     if not frobenius and type(order) is not int and type(order) is not float:
         return False
     if not frobenius and order not in (1, -1, INFINITY, -INFINITY):
         return False
-    source = <double *>a._storage.data + offset
+    source = <double*>a._storage.data + offset
     if frobenius:
         for i in range(rows):
             for j in range(cols):
                 x = source[i * row_step + j * col_step]
                 magnitude = _float_magnitude_bits(x)
-                if (magnitude > _float_magnitude_bits(1e50)
-                        or (magnitude != 0 and magnitude < _float_magnitude_bits(1e-50))):
+                if magnitude > _float_magnitude_bits(1e50) or (
+                    magnitude != 0 and magnitude < _float_magnitude_bits(1e-50)
+                ):
                     return False
         for i in range(rows):
             for j in range(cols):
@@ -278,8 +336,9 @@ cdef bint _ordinary_matrix_norm(nvarray a, Py_ssize_t offset, Py_ssize_t rows,
         count, length, outer_step, inner_step = rows, cols, row_step, col_step
     minimum = order == -1 or order == -INFINITY
     for i in range(count):
-        if not _ordinary_vector_norm(a, offset + i * outer_step, length,
-                                     inner_step, 1, &value):
+        if not _ordinary_vector_norm(
+            a, offset + i * outer_step, length, inner_step, 1, &value
+        ):
             return False
         if i == 0 or (minimum and value < total) or (not minimum and value > total):
             total = value
@@ -288,10 +347,16 @@ cdef bint _ordinary_matrix_norm(nvarray a, Py_ssize_t offset, Py_ssize_t rows,
 
 
 @cython.cdivision(True)
-cdef bint _ordinary_matrix_singular_norm(nvarray a, Py_ssize_t offset,
-                                          Py_ssize_t rows, Py_ssize_t cols,
-                                          Py_ssize_t row_step, Py_ssize_t col_step,
-                                          object order, double *answer) except -1:
+cdef bint _ordinary_matrix_singular_norm(
+    nvarray a,
+    Py_ssize_t offset,
+    Py_ssize_t rows,
+    Py_ssize_t cols,
+    Py_ssize_t row_step,
+    Py_ssize_t col_step,
+    object order,
+    double *answer,
+) except -1:
     cdef double data[256]
     cdef double *source
     cdef double x, y, scale = 0, left_norm, right_norm, correlation, correction
@@ -301,14 +366,20 @@ cdef bint _ordinary_matrix_singular_norm(nvarray a, Py_ssize_t offset,
     cdef Py_ssize_t i, j, p, q, m, n, sweep, limit, tmp
     cdef uint64_t magnitude
     cdef bint changed
-    if (a._storage.kind != FLOAT or rows <= 0 or cols <= 0
-            or rows > 16 or cols > 16
-            or not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
-            or fegetround() != FE_TONEAREST
-            or (type(order) is not int and type(order) is not str)
-            or order not in (2, -2, "nuc")):
+    if (
+        a._storage.kind != FLOAT
+        or rows <= 0
+        or cols <= 0
+        or rows > 16
+        or cols > 16
+        or not NVARRAY_IEEE_BINARY64
+        or sizeof(double) != sizeof(uint64_t)
+        or fegetround() != FE_TONEAREST
+        or (type(order) is not int and type(order) is not str)
+        or order not in (2, -2, "nuc")
+    ):
         return False
-    source = <double *>a._storage.data + offset
+    source = <double*>a._storage.data + offset
     if rows < cols:
         m, n = cols, rows
         tmp = row_step
@@ -319,8 +390,9 @@ cdef bint _ordinary_matrix_singular_norm(nvarray a, Py_ssize_t offset,
         for i in range(m):
             x = source[i * row_step + j * col_step]
             magnitude = _float_magnitude_bits(x)
-            if (magnitude > _float_magnitude_bits(1e50)
-                    or (magnitude != 0 and magnitude < _float_magnitude_bits(1e-50))):
+            if magnitude > _float_magnitude_bits(1e50) or (
+                magnitude != 0 and magnitude < _float_magnitude_bits(1e-50)
+            ):
                 return False
             x = c_fabs(x)
             if x > scale:
@@ -358,8 +430,9 @@ cdef bint _ordinary_matrix_singular_norm(nvarray a, Py_ssize_t offset,
                 left_inverse = 1.0 / left_norm
                 right_inverse = 1.0 / right_norm
                 for i in range(m):
-                    term = ((data[p * m + i] * left_inverse)
-                            * (data[q * m + i] * right_inverse))
+                    term = (data[p * m + i] * left_inverse) * (
+                        data[q * m + i] * right_inverse
+                    )
                     next_total = correlation + term
                     if c_fabs(correlation) >= c_fabs(term):
                         correction += (correlation - next_total) + term
@@ -379,8 +452,10 @@ cdef bint _ordinary_matrix_singular_norm(nvarray a, Py_ssize_t offset,
                 if difference == 0:
                     tangent = c_copysign(1.0, gamma)
                 else:
-                    tangent = ((2 * gamma) / (difference
-                               + c_copysign(c_hypot(difference, 2 * gamma), difference)))
+                    tangent = (2 * gamma) / (
+                        difference
+                        + c_copysign(c_hypot(difference, 2 * gamma), difference)
+                    )
                 # The stable rotation formula bounds abs(tangent) by one.
                 # Below 2**-26 hypot(1,tangent) rounds to one; avoid t*t
                 # underflow while preserving that rounded cosine.
@@ -459,38 +534,71 @@ cdef object _norm_options(object value, object order, object axis, bint keepdims
                 offset += coord * a._steps[j]
         row_axis = axes[0]
         if len(axes) == 1:
-            if not _ordinary_vector_norm(a, offset, a._dims[row_axis],
-                                         a._steps[row_axis], order, &answer):
-                values = [_read_double(a._storage, offset + j * a._steps[row_axis])
-                          for j in range(a._dims[row_axis])]
+            if not _ordinary_vector_norm(
+                a, offset, a._dims[row_axis], a._steps[row_axis], order, &answer
+            ):
+                values = [
+                    _read_double(a._storage, offset + j * a._steps[row_axis])
+                    for j in range(a._dims[row_axis])
+                ]
                 answer = _norm_vector_values(values, order)
         else:
             col_axis = axes[1]
-            if (not _ordinary_matrix_norm(a, offset, a._dims[row_axis], a._dims[col_axis],
-                                          a._steps[row_axis], a._steps[col_axis], order, &answer)
-                    and not _ordinary_matrix_singular_norm(
-                        a, offset, a._dims[row_axis], a._dims[col_axis],
-                        a._steps[row_axis], a._steps[col_axis], order, &answer)):
-                rows = [[_read_double(a._storage, offset + j * a._steps[row_axis] + k * a._steps[col_axis])
-                         for k in range(a._dims[col_axis])] for j in range(a._dims[row_axis])]
+            if not _ordinary_matrix_norm(
+                a,
+                offset,
+                a._dims[row_axis],
+                a._dims[col_axis],
+                a._steps[row_axis],
+                a._steps[col_axis],
+                order,
+                &answer,
+            ) and not _ordinary_matrix_singular_norm(
+                a,
+                offset,
+                a._dims[row_axis],
+                a._dims[col_axis],
+                a._steps[row_axis],
+                a._steps[col_axis],
+                order,
+                &answer,
+            ):
+                rows = [
+                    [
+                        _read_double(
+                            a._storage,
+                            offset + j * a._steps[row_axis] + k * a._steps[col_axis],
+                        )
+                        for k in range(a._dims[col_axis])
+                    ]
+                    for j in range(a._dims[row_axis])
+                ]
                 if order is None or order == "fro" or order == "f":
                     answer = math.sqrt(builtins.sum(x * x for row in rows for x in row))
                 elif order in (1, -1, math.inf, -math.inf):
                     if order in (1, -1):
-                        values = [builtins.sum(builtins.abs(row[k]) for row in rows)
-                                  for k in range(a._dims[col_axis])]
+                        values = [
+                            builtins.sum(builtins.abs(row[k]) for row in rows)
+                            for k in range(a._dims[col_axis])
+                        ]
                     else:
-                        values = [builtins.sum(builtins.abs(x) for x in row) for row in rows]
+                        values = [
+                            builtins.sum(builtins.abs(x) for x in row) for row in rows
+                        ]
                     if builtins.any(math.isnan(x) for x in values):
                         answer = NAN
                     else:
-                        answer = (builtins.max if order in (1, math.inf) else builtins.min)(values)
+                        answer = (
+                            builtins.max if order in (1, math.inf) else builtins.min
+                        )(values)
                 elif order in (2, -2, "nuc"):
                     singular = _norm_singular_values(rows)
                     if order == "nuc":
                         answer = builtins.sum(singular)
                     else:
-                        answer = (builtins.max if order == 2 else builtins.min)(singular)
+                        answer = (builtins.max if order == 2 else builtins.min)(
+                            singular
+                        )
                 else:
                     raise ValueError("invalid norm order for matrices")
         _write_double(result._storage, i, answer)
@@ -520,17 +628,27 @@ class _Linalg:
         cdef double length
         cdef double *source
         cdef fexcept_t saved_errors
-        if (type(value) is nvarray and keepdims is False and type(axis) is int
-                and axis in (0, -1) and ord is not None):
+        if (
+            type(value) is nvarray
+            and keepdims is False
+            and type(axis) is int
+            and axis in (0, -1)
+            and ord is not None
+        ):
             vector = value
-            if (vector._ndim == 1
-                    and _ordinary_vector_norm(vector, vector._offset, vector._dims[0],
-                                              vector._steps[0], ord, &length)):
+            if vector._ndim == 1 and _ordinary_vector_norm(
+                vector, vector._offset, vector._dims[0], vector._steps[0], ord, &length
+            ):
                 return length
         if ord is not None or isinstance(axis, tuple):
             return _norm_options(value, ord, axis, keepdims)
-        if (axis is None and keepdims is False and isinstance(value, nvarray)
-                and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
+        if (
+            axis is None
+            and keepdims is False
+            and isinstance(value, nvarray)
+            and NVARRAY_IEEE_BINARY64
+            and sizeof(double) == sizeof(uint64_t)
+        ):
             vector = value
             if _small_float_norm(vector, values, &length):
                 return length
@@ -538,20 +656,28 @@ class _Linalg:
                 size = _array_size(vector)
                 if not size:
                     return 0.0
-                source = <double *>vector._storage.data + vector._offset
+                source = <double*>vector._storage.data + vector._offset
                 if _small_float_array_safe(source, size):
                     return c_sqrt(_contiguous_squared_sum(source, size))
-        if (keepdims is False and type(axis) is int and isinstance(value, nvarray)
-                and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
+        if (
+            keepdims is False
+            and type(axis) is int
+            and isinstance(value, nvarray)
+            and NVARRAY_IEEE_BINARY64
+            and sizeof(double) == sizeof(uint64_t)
+        ):
             vector = value
-            if (vector._ndim == 2 and (axis == 1 or axis == -1)
-                    and 1 <= vector._dims[1] <= 4):
+            if (
+                vector._ndim == 2
+                and (axis == 1 or axis == -1)
+                and 1 <= vector._dims[1] <= 4
+            ):
                 if vector._storage.kind != FLOAT:
                     vector = vector.astype(float)
                 elif not _is_contiguous(vector):
                     vector = _copy_array(vector)
                     size = _array_size(vector)
-                    source = <double *>vector._storage.data + vector._offset
+                    source = <double*>vector._storage.data + vector._offset
                     if size and not _small_float_array_safe(source, size):
                         a = _as_array(value)
                         return sqrt(_reduce(a * a, axis, keepdims, 0))
@@ -560,8 +686,14 @@ class _Linalg:
                 result = _new_array((rows,), FLOAT, False)
                 if rows:
                     _begin_float_errors(&saved_errors)
-                    nvarray_row_norm(<double *>vector._storage.data + vector._offset,
-                                     <double *>result._storage.data, rows, cols)
+                    nvarray_row_norm(
+                        <double*
+                        >vector._storage.data + vector._offset,
+                        <double*
+                        >result._storage.data,
+                        rows,
+                        cols,
+                    )
                     _finish_float_errors(&saved_errors, 2, False, False)
                 return result
         a = _as_array(value)

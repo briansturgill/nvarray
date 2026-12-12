@@ -5,9 +5,11 @@ PYTHON ?= ./bin/python
 all: test documents
 
 documents:
+	black nvarray tests *.py 
 	$(PYTHON) -m pdoc --html --force --output-dir docs --template-dir templates-pdoc3 nvarray
 	mv docs/nvarray/* docs
 	rmdir docs/nvarray
+	$(PYTHON) mk_qh_html.py
 
 test:
 	$(PYTHON) -m pytest tests

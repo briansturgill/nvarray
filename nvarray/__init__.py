@@ -35,19 +35,33 @@ from .arithmetic import *
 from .logic import *
 from .reductions import *
 from .linear_algebra import (
-    coplanar, cross, determinant, distance, dot, inner, linalg, matmul,
-    normalize, outer, squared_distance, squared_length, vecdot,
+    coplanar,
+    cross,
+    determinant,
+    distance,
+    dot,
+    inner,
+    linalg,
+    matmul,
+    normalize,
+    outer,
+    squared_distance,
+    squared_length,
+    vecdot,
 )
 from .random_sampling import random
-from ._core import builtins, itertools, math, numbers, operator, sys, warnings
 
 __all__ = [
-    *_arrays.__all__, *_creation.__all__, *_shape_manipulation.__all__,
-    *_indexing.__all__, *_arithmetic.__all__, *_logic.__all__,
+    *_arrays.__all__,
+    *_creation.__all__,
+    *_shape_manipulation.__all__,
+    *_indexing.__all__,
+    *_arithmetic.__all__,
+    *_logic.__all__,
     *_reductions.__all__,
     *(name for name in _linear_algebra.__all__ if name not in ("det", "norm")),
-    "linalg", "random", "builtins", "itertools", "math", "numbers", "operator",
-    "sys", "warnings",
+    "linalg",
+    "random",
 ]
 
 # Category pages own the API reference; the package still re-exports it.
