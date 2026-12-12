@@ -78,20 +78,20 @@ def _typed_buffer_view(value, *, dtype=float, writable=False):
     cdef char *format_ptr
     width = _itemsize(kind)
     PyObject_GetBuffer(
-        value, &storage.memory.buffer, PyBUF_FULL if writable else PyBUF_FULL_RO
+        value, &storage.buffer, PyBUF_FULL if writable else PyBUF_FULL_RO
     )
-    storage.has_buffer = True
-    if writable and storage.memory.buffer.readonly:
+    storage.backing.has_buffer = True
+    if writable and storage.buffer.readonly:
         raise BufferError("buffer is read-only")
-    if storage.memory.buffer.ndim < 1 or storage.memory.buffer.ndim > 4:
+    if storage.buffer.ndim < 1 or storage.buffer.ndim > 4:
         raise ValueError("arrays must have one to four dimensions")
-    if storage.memory.buffer.format == NULL:
+    if storage.buffer.format == NULL:
         raise TypeError("buffer must contain native float64, int64 or Boolean values")
-    format_ptr = storage.memory.buffer.format
+    format_ptr = storage.buffer.format
     if not (
         format_ptr[0] != 0
         and format_ptr[1] == 0
-        and storage.memory.buffer.itemsize == width
+        and storage.buffer.itemsize == width
         and (
             (kind == FLOAT and format_ptr[0] == b"d")
             or (kind == INT and format_ptr[0] in (b"q", b"l", b"n"))
@@ -103,7 +103,7 @@ def _typed_buffer_view(value, *, dtype=float, writable=False):
         if kind == FLOAT:
             if (
                 format not in (b"d", b"@d", b"=d", native_prefix + b"d")
-                or storage.memory.buffer.itemsize != width
+                or storage.buffer.itemsize != width
             ):
                 raise TypeError("buffer must contain native float64 values")
         elif kind == INT:
@@ -120,12 +120,12 @@ def _typed_buffer_view(value, *, dtype=float, writable=False):
                     b"n",
                     b"@n",
                 )
-                or storage.memory.buffer.itemsize != width
+                or storage.buffer.itemsize != width
             ):
                 raise TypeError("buffer must contain native int64 values")
         elif (
             format not in (b"?", b"@?", b"=?", b"<?", b">?")
-            or storage.memory.buffer.itemsize != width
+            or storage.buffer.itemsize != width
         ):
             raise TypeError("buffer must contain Boolean values")
     return _typed_buffer_layout(storage, kind, width, writable)
@@ -137,33 +137,32 @@ cdef nvarray _typed_buffer_layout(
     cdef Py_ssize_t i, dim, stride
     cdef list shape, strides
     cdef nvarray result
-    if storage.memory.buffer.shape == NULL:
+    if storage.buffer.shape == NULL:
         raise ValueError("buffer must provide a shape")
-    if <uintptr_t>storage.memory.buffer.buf % width != 0:
+    if <uintptr_t>storage.buffer.buf % width != 0:
         raise ValueError("buffer data must be aligned for the requested dtype")
-    if storage.memory.buffer.ndim == 1:
+    if storage.buffer.ndim == 1:
         if (
-            storage.memory.buffer.suboffsets != NULL
-            and storage.memory.buffer.suboffsets[0] >= 0
+            storage.buffer.suboffsets != NULL
+            and storage.buffer.suboffsets[0] >= 0
         ):
             raise ValueError("indirect buffers are not supported")
-        dim = storage.memory.buffer.shape[0]
+        dim = storage.buffer.shape[0]
         if dim < 0:
             raise ValueError("negative dimensions are not allowed")
         stride = (
             width
-            if storage.memory.buffer.strides == NULL
-            else storage.memory.buffer.strides[0]
+            if storage.buffer.strides == NULL
+            else storage.buffer.strides[0]
         )
         if stride % width != 0:
             raise ValueError("buffer strides must be aligned for the requested dtype")
-        storage.length = dim
-        storage.kind = kind
-        storage.readonly = not writable
-        storage.data = storage.memory.buffer.buf
+        storage.backing.kind = kind
+        storage.backing.readonly = not writable
+        storage.backing.data = storage.buffer.buf
         stride //= width
         result = nvarray.__new__(nvarray)
-        result._storage = storage
+        result._use_external_storage(storage)
         result._shape = (dim,)
         if stride == 1:
             result._strides = (1,)
@@ -175,38 +174,37 @@ cdef nvarray _typed_buffer_layout(
         result._offset = 0
         return result
     shape, strides = [], []
-    for i in range(storage.memory.buffer.ndim):
+    for i in range(storage.buffer.ndim):
         if (
-            storage.memory.buffer.suboffsets != NULL
-            and storage.memory.buffer.suboffsets[i] >= 0
+            storage.buffer.suboffsets != NULL
+            and storage.buffer.suboffsets[i] >= 0
         ):
             raise ValueError("indirect buffers are not supported")
-        shape.append(storage.memory.buffer.shape[i])
-        if storage.memory.buffer.strides == NULL:
+        shape.append(storage.buffer.shape[i])
+        if storage.buffer.strides == NULL:
             continue
-        if storage.memory.buffer.strides[i] % width != 0:
+        if storage.buffer.strides[i] % width != 0:
             raise ValueError("buffer strides must be aligned for the requested dtype")
-        strides.append(storage.memory.buffer.strides[i] // width)
+        strides.append(storage.buffer.strides[i] // width)
     shape_tuple = _shape_tuple(shape)
-    if storage.memory.buffer.strides == NULL:
+    if storage.buffer.strides == NULL:
         strides = list(_contiguous_strides(shape_tuple))
-    storage.length = _shape_size(shape_tuple)
-    storage.kind = kind
-    storage.readonly = not writable
-    storage.data = storage.memory.buffer.buf
-    return _view(storage, shape_tuple, tuple(strides), 0)
+    _shape_size(shape_tuple)
+    storage.backing.kind = kind
+    storage.backing.readonly = not writable
+    storage.backing.data = storage.buffer.buf
+    return _external_view(storage, shape_tuple, tuple(strides), 0)
 
 
 cdef _Storage _readonly_array_storage(nvarray value):
     cdef _Storage storage = _Storage()
-    PyObject_GetBuffer(value, &storage.memory.buffer, PyBUF_FULL_RO)
-    storage.has_buffer = True
-    if <uintptr_t>storage.memory.buffer.buf % _itemsize(value._storage.kind) != 0:
+    PyObject_GetBuffer(value, &storage.buffer, PyBUF_FULL_RO)
+    storage.backing.has_buffer = True
+    if <uintptr_t>storage.buffer.buf % _itemsize(value._storage.kind) != 0:
         raise ValueError("buffer data must be aligned for the requested dtype")
-    storage.data = storage.memory.buffer.buf
-    storage.length = _array_size(value)
-    storage.kind = value._storage.kind
-    storage.readonly = True
+    storage.backing.data = storage.buffer.buf
+    storage.backing.kind = value._storage.kind
+    storage.backing.readonly = True
     return storage
 
 
@@ -237,9 +235,9 @@ def frombuffer(buffer, dtype=float, count=-1, offset=0):
     cdef Py_ssize_t start = offset if type(offset) is int else operator.index(offset)
     cdef Py_ssize_t available
     cdef char *data
-    PyObject_GetBuffer(buffer, &storage.memory.buffer, PyBUF_SIMPLE)
-    storage.has_buffer = True
-    available = storage.memory.buffer.len
+    PyObject_GetBuffer(buffer, &storage.buffer, PyBUF_SIMPLE)
+    storage.backing.has_buffer = True
+    available = storage.buffer.len
     if start < 0 or start > available:
         raise ValueError(
             "offset must be non-negative and no greater than buffer length"
@@ -251,17 +249,16 @@ def frombuffer(buffer, dtype=float, count=-1, offset=0):
         items = available // width
     elif items > available // width:
         raise ValueError("buffer is smaller than requested size")
-    data = <char*>storage.memory.buffer.buf
+    data = <char*>storage.buffer.buf
     if data != NULL:
         data += start
     if items and <uintptr_t>data % width:
         raise ValueError("buffer data must be aligned for the requested dtype")
-    storage.data = data
-    storage.length = items
-    storage.kind = kind
-    storage.readonly = storage.memory.buffer.readonly
+    storage.backing.data = data
+    storage.backing.kind = kind
+    storage.backing.readonly = storage.buffer.readonly
     result = nvarray.__new__(nvarray)
-    result._storage = storage
+    result._use_external_storage(storage)
     result._shape = (items,)
     result._strides = (1,)
     result._ndim = 1
@@ -448,9 +445,9 @@ def asarray(value, dtype=None, *, copy=None):
             raise ValueError("arrays must have one to four dimensions")
         storage = _Storage()
         PyObject_GetBuffer(
-            view, &storage.memory.buffer, PyBUF_FULL if writable else PyBUF_FULL_RO
+            view, &storage.buffer, PyBUF_FULL if writable else PyBUF_FULL_RO
         )
-        storage.has_buffer = True
+        storage.backing.has_buffer = True
         return _typed_buffer_layout(storage, kind, buffer.itemsize, writable)
     except (TypeError, ValueError, BufferError):
         if copy is False:

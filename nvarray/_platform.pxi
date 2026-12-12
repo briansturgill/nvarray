@@ -2948,6 +2948,11 @@ cdef extern from *:
         return 1;
     }
 
+    // GCC on ARM64 can generate a slower inner loop when it inlines this
+    // helper into the reduction dispatcher.
+    #if defined(__aarch64__) && defined(__GNUC__) && !defined(__clang__)
+    __attribute__((noinline))
+    #endif
     static int nvarray_axis0_extreme(const double *source, double *target,
                                      Py_ssize_t rows, Py_ssize_t columns,
                                      Py_ssize_t row_step, Py_ssize_t column_step, int op) {
@@ -6039,20 +6044,6 @@ cdef tuple _contiguous_strides(tuple shape):
         strides[i] = stride
         stride *= shape[i]
     return tuple(strides)
-
-
-# Owned inline data and an exported buffer are never needed at the same time.
-cdef union _StorageMemory:
-    Py_buffer buffer
-    double floats[3]
-    int64_t integers[3]
-    unsigned char bytes[24]
-
-
-cdef struct _ExportedBuffer:
-    PyObject *storage
-    Py_ssize_t shape[4]
-    Py_ssize_t strides[4]
 
 
 cdef extern from *:

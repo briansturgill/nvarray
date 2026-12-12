@@ -385,6 +385,201 @@ for `zeros(1024)`, 1.479× for `empty(1024)`, and 1.429× for the 8 × 3
 identity calls and the `copy=False` fixtures remain separate no-copy timings.
 Across all comparisons, 1,980 of 1,997 cleared their documented targets.
 
+## Owned array storage
+
+On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the
+storage descriptor and inline bytes in each owned array eliminated a Python
+object from creation. In two focused runs per build, `empty(3)` went from
+73–76 ns to 54 ns and `empty(1024)` from 107–109 ns to 86–87 ns. An initial
+implementation used Cython `__dealloc__` to release a backing reference on
+every view. `a[1]` on a 512 × 3 array regressed from 31–32 ns to 40 ns, and
+`list(a)` from 18.2–18.6 µs to 22.6–22.7 µs. In the baseline, neither view
+needed a Cython deallocation hook of its own.
+
+A native destructor avoided that hook while retaining the exact backing for
+slices and exported buffers. With the same focused fixtures, `empty(3)` took
+45–47 ns, `empty(1024)` 81 ns, and `empty_like` for 1,024 elements 65–66 ns
+versus 91–93 ns. Row views took 31–33 ns and `list(a)` took 19.1–19.5 µs.
+The Python object size on this host grew from 128 to 200 bytes for a view.
+An owned array now uses one 200-byte object instead of 128- and 144-byte
+objects, excluding shape tuples and any out-of-line data. Keep imported
+buffers on a standalone owner and pin the exact backing across explicit
+reinitialization. Release a retired backing when its last view or export ends.
+
+The storage layout change also changed GCC's inlining decision for the
+ARM64 axis-0 extrema dispatcher. The 48 × 64 float64 min and max fixtures
+took 2.76–2.88 µs after inlining versus 2.04–2.16 µs in repeated focused
+runs of the pre-change build. Preserving the call boundary on GCC ARM64
+restored the fixtures to 2.04–2.15 µs. The same fixture set measured
+`prod(1024)` at 1.28–1.29 µs after the fix, compared with 1.29 µs before
+the storage change.
+
+The final full benchmarks met 1,979 of 1,997 targets on the native build and
+1,867 on the common build. The same-machine native baseline met 1,976.
+`empty(1024)` took 135.7 ns before, 109.8 ns in the final native run, and
+101.7 ns in the common run. The full native sample flagged descending sort
+and argsort for 512 × 3 float64. Focused repeats with those inputs took
+4.23–4.27 µs versus 4.28–4.34 µs on the baseline.
+
+Pinned Linux ARM64 indexing timings on the same two builds put one-dimensional
+float reads at 21.8 → 22.0 ns and writes at 14.6 → 14.5 ns. A 2D float scalar
+read stayed near 566 ns. Three-column row view creation cost 29.5 → 31.3 ns,
+and summing one element from each of 512 iterated rows took 24.9 → 26.1 µs.
+Gathering 128 elements from a float vector took 298 → 318 ns. Gathering eight
+rows from a 512 × 3 float matrix took 125 → 103 ns. Boolean selection and
+assignment in the same matrix stayed within 2%. In a cache-sensitive probe,
+random scalar reads through 32,768 retained row views took 56 → 60 ns per
+read. Random reads from the same number of independent three-element arrays
+took 75 → 59 ns per read. These cache-sensitive timings varied across runs.
+
+On the same Linux ARM64 builds, exporting a 1,024-element float vector via
+`memoryview` took 114 → 112 ns and `np.asarray` took 189 → 195 ns. NumPy
+export of a reversed 512 × 3 view took 196 → 205 ns, with overlap between run
+medians. Byte and Python list conversions stayed within 2% in focused runs.
+An initial 8% difference for creating and releasing 256 memoryviews of the
+same array measured 32.7 → 32.9 µs in dedicated repeats. Batches of 256 NumPy
+exports from existing row views or small owned arrays were within 2%.
+
+An interleaved comparison with NumPy 2.5.5 on this host measured nvarray
+versus NumPy at 44 versus 89 ns for `empty(3)`, 79 versus 107 ns for
+`empty(1024)`, and 31 versus 64 ns for creating a three-column row view.
+`sys.getsizeof` reported 216 versus 112 bytes for those row views, excluding
+shared backing. One-dimensional float reads took 21 versus 44 ns. Reading
+`float(a[i, j])` from a 2D float array took 621 versus 77 ns. The same tuple
+read before the storage change took 628 ns in nvarray.
+
+### Two-integer scalar indexing
+
+Dispatch an exact tuple of two Python integers on 2D arrays before the
+general selector. Reuse bounds checks and negative-index normalization for
+each axis and compute the offset from the cached strides. The result can be
+negative for an imported reversed buffer. Keep such an offset distinct from
+an error and use the regular scalar assignment conversions.
+
+On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, repeated focused
+timings put a contiguous 2D float read at 669 → 38 ns and a write at
+658 → 25 ns. NumPy took 79 and 46 ns respectively. Negative-index reads and
+writes through a reversed view improved from 677 → 41 ns and 666 → 27 ns.
+Transposed scalar reads took 678 → 38 ns. Single row views and 1D reads
+remained near 32 ns in the same runs.
+
+The indexing change moved the common-build AArch64 integer multiply loop
+across a 64-byte instruction boundary without changing the instructions.
+Repeated GCC 13.3 timings for 1,024 `int64` elements went from 414–431 ns
+to 722–739 ns for `multiply`, with a similar result for `*`. The native
+full run still measured 432 ns for `multiply`. A `divmod` slowdown in the
+common full report did not reproduce in focused timings.
+
+Process four values per iteration in the portable contiguous unsigned
+multiply loop, then handle the tail with the same modular arithmetic. This
+reduced the common-build fixture to 358–368 ns for `multiply` and 338 ns for
+`*`. The final native build took 362 ns for `multiply`. The exact 2D tuple
+read and write stayed at approximately 38 ns and 24 ns in both builds.
+
+The final full runs met 1,980 of 1,997 targets on native and 1,854 on common.
+The pre-indexing runs met 1,979 and 1,867 respectively. Focused repeats put
+common `tobytes(3)` at 107 → 104 ns, `tobytes(1024)` at 216 → 222 ns, and
+three-element `concatenate` at 297 → 303 ns. Native spectral norms for the
+2 × 8 × 8 fixture took 10.22 → 10.57 µs in the focused repeat.
+
+### Compact views with separate native backing
+
+An isolated prototype moves the storage descriptor and data into one native
+block, with independent references for arrays, views, and buffer exports.
+This removed the reserved three-element payload from each array object. On
+Linux ARM64 (GCC 13.3, CPython 3.15.2, NumPy 2.5.5), a row view shrank from
+216 to 160 bytes. Creating and releasing 32,768 views took 85 → 63 ns per
+view, and shuffled reads of those retained views took 61 → 54 ns. Single
+rows, tuple reads, and exports were close to baseline. The first prototype
+used separate thread-local spares for tiny and larger blocks. It measured
+`empty(3)` at 44 → 64 ns, a batch of 512 tiny owners at 30 → 54 µs, and
+`zeros(1024)` at 127 → 180 ns. The tiny inline payload had a measured benefit
+for owning arrays.
+
+A second prototype used Python's small-block allocator for backing below
+64 bytes, kept one C-allocated spare per thread for larger buffers, and
+aligned the payload of larger allocations to 64 bytes. `empty(3)` took
+46 → 58 ns and a batch of 512 tiny owners took 30 → 34 µs. `empty(1024)`
+took 78 → 81 ns and `zeros(1024)` took 128 → 143 ns. A native 2D tuple read
+stayed at 38 ns and a vector memoryview took 110 → 112 ns. Creating and
+releasing 32,768 views took 85 → 69 ns per view, and shuffled reads took
+61 → 51 ns. The 160-byte view size was the same as the first prototype.
+
+The compact layout sizes backing by byte count. In the size sweep, an
+integer shape of three versus four `float64` elements took 63 versus 87 ns.
+Passing prebuilt one-element shape tuples took about 72 ns in both cases.
+Keep the existing shape-tuple shortcut for lengths up to three. The storage
+allocator needs no three-element cutoff. The selected compact build met
+1,979 of 1,997 targets on native and 1,860 on common, versus 1,980 and 1,854
+on the prior build. Both full runs kept `zeros(1024)` above 1.2× NumPy.
+
+### Sharing layout tuples across indexed views
+
+On Linux ARM64 (GCC 13.3, CPython 3.15.2, NumPy 2.5.5), the 160-byte
+array object understates the cost of indexed views. A five-column row
+retains a separate shape tuple, and an indexed 2 × 3 slice retains both
+shape and stride tuples. In batches of 131,072 live views, the process's
+private resident memory grew by 225 and 289 bytes per view respectively.
+Indexing children of one parent can share the layout tuples, as iteration
+already does. Populate the cache on demand in the existing reference slot
+and keep any foreign buffer owner in the same slot. Clear the cache when
+replacing the parent's backing and layout. Views and exports keep their own
+references across parent reinitialization.
+
+The first prototype stored a layout tuple for all rows that missed the
+existing two- and three-column shortcuts. It reduced both measured
+footprints to 161 bytes per view and improved repeated five-column indexing
+from 49 to 35 ns. But batches that take one row from each fresh five-column
+parent took 128 → 147 ns per row. A native row with unit column stride can
+store the child shape tuple directly and reuse the existing `(1,)` stride
+tuple, avoiding the additional allocation on the first access.
+
+With that shortcut, the median time for the first five-column view was
+122 ns before and after. Repeated five-column indexing took 49 → 31 ns,
+reversed five-column indexing 63 → 33 ns, and indexing a 2 × 3 slice
+72 → 40 ns. Creating 32,768 indexed 2 × 3 views took 157 → 94 ns per view.
+Three-column row creation, two-integer scalar reads, and vector buffer
+exports stayed near 32, 39, and 115 ns respectively. The retained size of
+the five-column and 2 × 3 views stayed at 161 bytes each. NumPy used 127
+and 143 bytes in the same fixtures.
+
+When retaining one child per parent, native contiguous 2D parents reused
+the one tuple already needed by the view, with no material size change.
+For one 2 × 3 slice per 3D parent, the combined cache tuple raised the
+measured view-and-cache cost from 290 to 370 bytes. The cache lives with
+the parent and helps when multiple children share it.
+
+Before layout sharing, a forced full garbage collection with 131,072 live
+three-column row views took 10.7 ms for nvarray and 2.6 ms for NumPy. With
+the same list filled with `None`, both took about 1.9 ms. nvarray row views
+are GC-tracked, so measuring allocation alone misses this traversal cost.
+
+Recompiling moved the GCC 13.3 contiguous float degrees loop from
+`0x1ec958` to `0x1a9ff8` without changing its operations. The latter loop
+crosses a 64-byte instruction boundary. Focused repeats put 1,024-element
+`degrees` at 334 → 474 ns, its `rad2deg` alias at 325 → 484 ns, and the
+512 × 3 reusable output at 447 → 691 ns. Apparent `around(decimals=2)`
+and transpose slowdowns in one full report did not reproduce.
+
+Process four contiguous float values per iteration in the portable degrees
+loop and keep the scalar tail. This restored the throughput without changing
+the overflow boundary or the strided and integer paths. With that change,
+the same three timings were 250, 250, and 358 ns. The prior and final builds
+matched result bits, flags, and warnings in 224 comparisons across four
+rounding modes, including remainder lengths, reversed views, and overlapping
+outputs. Final focused timings put five-column indexing at 48 → 32 ns, a
+2 × 3 view at 71 → 41 ns, a 1D scalar read at 21 ns in both builds, and a
+native vector `memoryview` at 113 → 112 ns. `memoryview` on a foreign-backed
+array took 117 → 120 ns.
+
+The final Linux ARM64 functional run passed 11,527 tests with 37 skips. Full
+native and common runs met 1,980 and 1,864 of 1,997 targets, respectively,
+versus 1,979 and 1,860 before sharing. The native run measured `empty(1024)`
+at 110 ns versus 148 ns for NumPy and `zeros(1024)` at 165 ns versus 201 ns.
+The [native chart](../benchmarks/CURRENT_BENCHMARK_aarch64_linux.md),
+[common chart](../benchmarks/COMMMON_FULL_BENCHMARK_aarch64_linux.md), and
+[native target report](BENCHMARK_TARGETS.md) record the final results.
+
 ## Windows ARM64 reduction follow-up
 
 MSVC ARM64 builds leave the existing NEON extrema reducers disabled because
