@@ -1,5 +1,6 @@
-cdef void _float_predicate_bits(double *source, unsigned char *target,
-                                Py_ssize_t length, Py_ssize_t step, int op) noexcept:
+cdef void _float_predicate_bits(
+    double *source, unsigned char *target, Py_ssize_t length, Py_ssize_t step, int op
+) noexcept:
     cdef Py_ssize_t i, start = 0
     cdef uint64_t bits, magnitude
     if step == 1:
@@ -11,21 +12,28 @@ cdef void _float_predicate_bits(double *source, unsigned char *target,
     elif op == 0:
         for i in range(start, length):
             memcpy(&bits, source + i * step, sizeof(bits))
-            target[i] = (bits & <uint64_t>0x7fffffffffffffff) > <uint64_t>0x7ff0000000000000
+            target[i] = (
+                (bits & <uint64_t>0x7FFFFFFFFFFFFFFF) > <uint64_t>0x7FF0000000000000
+            )
     elif op == 1:
         for i in range(start, length):
             memcpy(&bits, source + i * step, sizeof(bits))
-            target[i] = (bits & <uint64_t>0x7fffffffffffffff) == <uint64_t>0x7ff0000000000000
+            target[i] = (
+                (bits & <uint64_t>0x7FFFFFFFFFFFFFFF) == <uint64_t>0x7FF0000000000000
+            )
     elif op == 2:
         for i in range(start, length):
             memcpy(&bits, source + i * step, sizeof(bits))
-            target[i] = (bits & <uint64_t>0x7fffffffffffffff) < <uint64_t>0x7ff0000000000000
+            target[i] = (
+                (bits & <uint64_t>0x7FFFFFFFFFFFFFFF) < <uint64_t>0x7FF0000000000000
+            )
     else:
         for i in range(start, length):
             memcpy(&bits, source + i * step, sizeof(bits))
-            magnitude = bits & <uint64_t>0x7fffffffffffffff
-            target[i] = (magnitude == <uint64_t>0x7ff0000000000000
-                         and ((bits >> 63) != 0) == (op == 4))
+            magnitude = bits & <uint64_t>0x7FFFFFFFFFFFFFFF
+            target[i] = magnitude == <uint64_t>0x7FF0000000000000 and (
+                (bits >> 63) != 0
+            ) == (op == 4)
 
 
 cdef object _numeric_predicate(object value, int op, nvarray out=None):
@@ -35,25 +43,40 @@ cdef object _numeric_predicate(object value, int op, nvarray out=None):
     cdef double x
     cdef uint64_t bits, magnitude
     cdef bint negative, nan, infinity, contiguous
-    if (a._storage.kind == FLOAT and (NVARRAY_IEEE_BINARY64 or NVARRAY_DARWIN_ARM64)
-            and sizeof(double) == sizeof(uint64_t)):
+    if (
+        a._storage.kind == FLOAT
+        and (NVARRAY_IEEE_BINARY64 or NVARRAY_DARWIN_ARM64)
+        and sizeof(double) == sizeof(uint64_t)
+    ):
         # The direct-output caller already checked both layouts.
         contiguous = out is not None or _is_contiguous(a)
         if contiguous or a._ndim == 1:
-            _float_predicate_bits(<double *>a._storage.data + a._offset,
-                                  <unsigned char *>result._storage.data + result._offset, length,
-                                  1 if contiguous else a._steps[0], op)
-            return result if out is not None else _scalar_result(result, _is_scalar_input(value))
+            _float_predicate_bits(
+                <double*
+                >a._storage.data + a._offset,
+                <unsigned char*
+                >result._storage.data + result._offset,
+                length,
+                1 if contiguous else a._steps[0],
+                op,
+            )
+            return (
+                result
+                if out is not None
+                else _scalar_result(result, _is_scalar_input(value))
+            )
     for i in range(length):
         offset = a._linear_offset(i)
         if a._storage.kind == FLOAT:
             x = _read_double(a._storage, offset)
-            if (NVARRAY_IEEE_BINARY64 or NVARRAY_DARWIN_ARM64) and sizeof(double) == sizeof(uint64_t):
+            if (NVARRAY_IEEE_BINARY64 or NVARRAY_DARWIN_ARM64) and sizeof(
+                double
+            ) == sizeof(uint64_t):
                 memcpy(&bits, &x, sizeof(bits))
-                magnitude = bits & <uint64_t>0x7fffffffffffffff
+                magnitude = bits & <uint64_t>0x7FFFFFFFFFFFFFFF
                 negative = (bits >> 63) != 0
-                nan = magnitude > <uint64_t>0x7ff0000000000000
-                infinity = magnitude == <uint64_t>0x7ff0000000000000
+                nan = magnitude > <uint64_t>0x7FF0000000000000
+                infinity = magnitude == <uint64_t>0x7FF0000000000000
             else:
                 nan = c_isnan(x)
                 infinity = c_isinf(x)
@@ -74,7 +97,9 @@ cdef object _numeric_predicate(object value, int op, nvarray out=None):
             _write_int(result._storage, result._offset + i, infinity and negative)
         else:
             _write_int(result._storage, result._offset + i, infinity and not negative)
-    return result if out is not None else _scalar_result(result, _is_scalar_input(value))
+    return (
+        result if out is not None else _scalar_result(result, _is_scalar_input(value))
+    )
 
 
 def isnan(value, out=None, *, casting="same_kind"):
@@ -96,6 +121,8 @@ def isnan(value, out=None, *, casting="same_kind"):
         return _store_result(isnan(value), out, casting)
 
     return _numeric_predicate(value, 0)
+
+
 def isinf(value, out=None, *, casting="same_kind"):
     """Test elements for infinite values.
 
@@ -117,6 +144,8 @@ def isinf(value, out=None, *, casting="same_kind"):
         return _store_result(isinf(value), out, casting)
 
     return _numeric_predicate(value, 1)
+
+
 def isfinite(value, out=None, *, casting="same_kind"):
     """Test elementwise for finite values.
 
@@ -136,6 +165,8 @@ def isfinite(value, out=None, *, casting="same_kind"):
         return _store_result(isfinite(value), out, casting)
 
     return _numeric_predicate(value, 2)
+
+
 def signbit(value, out=None, *, casting="same_kind"):
     """Test the sign bit of each element.
 
@@ -155,6 +186,8 @@ def signbit(value, out=None, *, casting="same_kind"):
         return _store_result(signbit(value), out, casting)
 
     return _numeric_predicate(value, 3)
+
+
 def isneginf(value, out=None):
     """Test elementwise for negative infinity.
 
@@ -168,6 +201,8 @@ def isneginf(value, out=None):
         return _store_result(isneginf(value), out, "unsafe")
 
     return _numeric_predicate(value, 4)
+
+
 def isposinf(value, out=None):
     """Test elementwise for positive infinity.
 
@@ -197,20 +232,27 @@ cdef object _direct_real_output(object value, object out, int op):
     output = _direct_unary_destination(a, out, FLOAT)
     if output is None:
         return None
-    source = <double *>a._storage.data + a._offset
-    target = <double *>output._storage.data + output._offset
+    source = <double*>a._storage.data + a._offset
+    target = <double*>output._storage.data + output._offset
     length = _array_size(a)
     if op == 0:
         _begin_float_errors(&saved)
         start = nvarray_square_neon(source, target, length) if length >= 16 else 0
-        for i in range(start, length): target[i] = source[i] * source[i]
+        for i in range(start, length):
+            target[i] = source[i] * source[i]
         _finish_float_errors(&saved, 2, False, False)
     elif op == 1:
-        start = nvarray_float_sign_unary(source, target, length, 1) if length >= 16 else 0
-        for i in range(start, length): target[i] = c_fabs(source[i])
+        start = (
+            nvarray_float_sign_unary(source, target, length, 1) if length >= 16 else 0
+        )
+        for i in range(start, length):
+            target[i] = c_fabs(source[i])
     elif op == 3:
-        start = nvarray_float_sign_unary(source, target, length, 0) if length >= 16 else 0
-        for i in range(start, length): target[i] = -source[i]
+        start = (
+            nvarray_float_sign_unary(source, target, length, 0) if length >= 16 else 0
+        )
+        for i in range(start, length):
+            target[i] = -source[i]
     elif length and source != target:
         memcpy(target, source, length * sizeof(double))
     return output
@@ -242,12 +284,11 @@ def square(value, out=None, *, casting="same_kind"):
     cdef double *source
     cdef double *target
     cdef fexcept_t saved
-    if (type(value) is nvarray and a._storage.kind == FLOAT
-            and _is_contiguous(a)):
+    if type(value) is nvarray and a._storage.kind == FLOAT and _is_contiguous(a):
         length = a._dims[0] if a._ndim == 1 else _array_size(a)
         direct = _new_array(a._shape, FLOAT, False)
-        source = <double *>a._storage.data + a._offset
-        target = <double *>direct._storage.data
+        source = <double*>a._storage.data + a._offset
+        target = <double*>direct._storage.data
         _begin_float_errors(&saved)
         start = nvarray_square_neon(source, target, length) if length >= 16 else 0
         for i in range(start, length):
@@ -299,10 +340,13 @@ def array_equal(left, right, equal_nan=False):
         a = left
         if a._storage.kind != FLOAT:
             return True
-        if (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
-                and _is_contiguous(a)):
+        if (
+            NVARRAY_IEEE_BINARY64
+            and sizeof(double) == sizeof(uint64_t)
+            and _is_contiguous(a)
+        ):
             length = a._dims[0] if a._ndim == 1 else _array_size(a)
-            if not _contains_nan(<double *>a._storage.data + a._offset, length):
+            if not _contains_nan(<double*>a._storage.data + a._offset, length):
                 return True
     if shape(left) != shape(right):
         return False
@@ -323,8 +367,9 @@ def array_equiv(left, right):
     return all(equal(left, right))
 
 
-cdef inline bint _close_double(double x, double y, double rel, double absolute,
-                               bint equal_nan) noexcept:
+cdef inline bint _close_double(
+    double x, double y, double rel, double absolute, bint equal_nan
+) noexcept:
     if x == y:
         return True
     if c_isnan(x) or c_isnan(y):
@@ -348,18 +393,30 @@ def isclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=False):
     cdef unsigned char *target
     cdef fexcept_t saved
     cdef int mask = FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW
-    if (a is b and a._storage.kind == FLOAT and _is_contiguous(a)
-            and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
-            and type(equal_nan) is bool
-            and not _contains_nan(<double *>a._storage.data + a._offset, length)):
+    if (
+        a is b
+        and a._storage.kind == FLOAT
+        and _is_contiguous(a)
+        and NVARRAY_IEEE_BINARY64
+        and sizeof(double) == sizeof(uint64_t)
+        and type(equal_nan) is bool
+        and not _contains_nan(<double*>a._storage.data + a._offset, length)
+    ):
         memset(result._storage.data, 1, length)
-        return _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
+        return _scalar_result(
+            result, _is_scalar_input(left) and _is_scalar_input(right)
+        )
     _begin_float_errors(&saved)
-    if (a._storage.kind == b._storage.kind == FLOAT and a._shape == b._shape
-            and _is_contiguous(a) and _is_contiguous(b) and type(equal_nan) is bool):
-        ap = <double *>a._storage.data + a._offset
-        bp = <double *>b._storage.data + b._offset
-        target = <unsigned char *>result._storage.data
+    if (
+        a._storage.kind == b._storage.kind == FLOAT
+        and a._shape == b._shape
+        and _is_contiguous(a)
+        and _is_contiguous(b)
+        and type(equal_nan) is bool
+    ):
+        ap = <double*>a._storage.data + a._offset
+        bp = <double*>b._storage.data + b._offset
+        target = <unsigned char*>result._storage.data
         for i in range(length):
             target[i] = _close_double(ap[i], bp[i], rel, absolute, equal_nan)
     else:
@@ -373,7 +430,9 @@ def isclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=False):
             elif c_isinf(x) or c_isinf(y):
                 _write_int(result._storage, i, 0)
             else:
-                _write_int(result._storage, i, c_fabs(x - y) <= absolute + rel * c_fabs(y))
+                _write_int(
+                    result._storage, i, c_fabs(x - y) <= absolute + rel * c_fabs(y)
+                )
     if fesetexceptflag(&saved, mask) != 0:
         raise RuntimeError("could not restore floating-point exception state")
     return _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
@@ -391,16 +450,25 @@ def allclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=False):
     cdef bint result = True
     cdef fexcept_t saved
     cdef int mask = FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW
-    if (type(left) is nvarray and type(right) is nvarray
-            and left is not right and type(equal_nan) is bool
-            and type(rtol) in (float, int, bool) and type(atol) in (float, int, bool)):
+    if (
+        type(left) is nvarray
+        and type(right) is nvarray
+        and left is not right
+        and type(equal_nan) is bool
+        and type(rtol) in (float, int, bool)
+        and type(atol) in (float, int, bool)
+    ):
         a, b = left, right
-        if (a._storage.kind == b._storage.kind == FLOAT and a._shape == b._shape
-                and _is_contiguous(a) and _is_contiguous(b)):
+        if (
+            a._storage.kind == b._storage.kind == FLOAT
+            and a._shape == b._shape
+            and _is_contiguous(a)
+            and _is_contiguous(b)
+        ):
             rel, absolute = rtol, atol
             length = _array_size(a)
-            ap = <double *>a._storage.data + a._offset
-            bp = <double *>b._storage.data + b._offset
+            ap = <double*>a._storage.data + a._offset
+            bp = <double*>b._storage.data + b._offset
             _begin_float_errors(&saved)
             for i in range(length):
                 if not _close_double(ap[i], bp[i], rel, absolute, equal_nan):
@@ -426,17 +494,23 @@ def outer(left, right, out=None):
     cdef double *b_data
     cdef double *target
     cdef fexcept_t saved
-    if (a._ndim == 1 and b._ndim == 1
-            and a._storage.kind == FLOAT and b._storage.kind == FLOAT):
+    if (
+        a._ndim == 1
+        and b._ndim == 1
+        and a._storage.kind == FLOAT
+        and b._storage.kind == FLOAT
+    ):
         rows, columns = a._dims[0], b._dims[0]
         result = _new_array((rows, columns), FLOAT, False)
-        a_data = <double *>a._storage.data + a._offset
-        b_data = <double *>b._storage.data + b._offset
-        target = <double *>result._storage.data
+        a_data = <double*>a._storage.data + a._offset
+        b_data = <double*>b._storage.data + b._offset
+        target = <double*>result._storage.data
         _begin_float_errors(&saved)
         for i in range(rows):
             for j in range(columns):
-                target[i * columns + j] = a_data[i * a._steps[0]] * b_data[j * b._steps[0]]
+                target[i * columns + j] = (
+                    a_data[i * a._steps[0]] * b_data[j * b._steps[0]]
+                )
         _finish_float_errors(&saved, 2, False, False)
         return result
     a = a.ravel()
@@ -459,24 +533,31 @@ def inner(left, right):
     n = a._dims[a._ndim - 1]
     if n != b._dims[b._ndim - 1]:
         raise ValueError("inner dimensions must match")
-    if (a._ndim == 1 and b._ndim == 1 and a._storage.kind == FLOAT
-            and b._storage.kind == FLOAT):
-        left_data = <double *>a._storage.data + a._offset
-        right_data = <double *>b._storage.data + b._offset
+    if (
+        a._ndim == 1
+        and b._ndim == 1
+        and a._storage.kind == FLOAT
+        and b._storage.kind == FLOAT
+    ):
+        left_data = <double*>a._storage.data + a._offset
+        right_data = <double*>b._storage.data + b._offset
         if n >= 32 and a._steps[0] == 1 and b._steps[0] == 1:
             return _contiguous_float_dot(left_data, right_data, n)
         total = 0
         for k in range(n):
             total += left_data[k * a._steps[0]] * right_data[k * b._steps[0]]
         return total
-    dimensions = a._shape[:a._ndim - 1] + b._shape[:b._ndim - 1]
+    dimensions = a._shape[: a._ndim - 1] + b._shape[: b._ndim - 1]
     if len(dimensions) > 4:
         raise ValueError("arrays support at most four dimensions")
-    kind = (FLOAT if a._storage.kind == FLOAT or b._storage.kind == FLOAT else
-            BOOL if a._storage.kind == BOOL and b._storage.kind == BOOL else INT)
+    kind = (
+        FLOAT
+        if a._storage.kind == FLOAT or b._storage.kind == FLOAT
+        else BOOL if a._storage.kind == BOOL and b._storage.kind == BOOL else INT
+    )
     result = _new_array(dimensions if dimensions else (1,), kind, False)
-    rows = _shape_size(a._shape[:a._ndim - 1])
-    columns = _shape_size(b._shape[:b._ndim - 1])
+    rows = _shape_size(a._shape[: a._ndim - 1])
+    columns = _shape_size(b._shape[: b._ndim - 1])
     for i in range(rows):
         for j in range(columns):
             total = 0
@@ -486,14 +567,21 @@ def inner(left, right):
                 bo = b._linear_offset(j * n)
                 for k in range(n):
                     if kind == FLOAT:
-                        total += _read_double(a._storage, ao + k * a._steps[a._ndim - 1]) * \
-                                 _read_double(b._storage, bo + k * b._steps[b._ndim - 1])
+                        total += _read_double(
+                            a._storage, ao + k * a._steps[a._ndim - 1]
+                        ) * _read_double(b._storage, bo + k * b._steps[b._ndim - 1])
                     elif kind == BOOL:
-                        integer_total |= <uint64_t>(_read_int(a._storage, ao + k * a._steps[a._ndim - 1]) and
-                                                    _read_int(b._storage, bo + k * b._steps[b._ndim - 1]))
+                        integer_total |= <uint64_t>(
+                            _read_int(a._storage, ao + k * a._steps[a._ndim - 1])
+                            and _read_int(b._storage, bo + k * b._steps[b._ndim - 1])
+                        )
                     else:
-                        integer_total += (<uint64_t>_read_int(a._storage, ao + k * a._steps[a._ndim - 1]) *
-                                          <uint64_t>_read_int(b._storage, bo + k * b._steps[b._ndim - 1]))
+                        integer_total += (
+                            <uint64_t
+                            >_read_int(a._storage, ao + k * a._steps[a._ndim - 1]) *
+                            <uint64_t
+                            >_read_int(b._storage, bo + k * b._steps[b._ndim - 1])
+                        )
             if kind == FLOAT:
                 _write_double(result._storage, i * columns + j, total)
             else:
@@ -504,9 +592,16 @@ def inner(left, right):
 _VECDOT_AXIS_MISSING = object()
 
 
-cdef object _short_float_vecdot(nvarray a, nvarray b, Py_ssize_t ax1,
-                                  Py_ssize_t ax2, bint keepdims, object output_axis,
-                                  object out, object casting):
+cdef object _short_float_vecdot(
+    nvarray a,
+    nvarray b,
+    Py_ssize_t ax1,
+    Py_ssize_t ax2,
+    bint keepdims,
+    object output_axis,
+    object out,
+    object casting,
+):
     cdef Py_ssize_t n = a._dims[ax1], rows, outer_a, outer_b, i, k, ao, bo, position
     cdef Py_ssize_t arow, brow, astep = a._steps[ax1], bstep = b._steps[ax2]
     cdef tuple prefix, dimensions
@@ -516,13 +611,27 @@ cdef object _short_float_vecdot(nvarray a, nvarray b, Py_ssize_t ax1,
     cdef double *target
     cdef double total
     cdef volatile double product
-    if (not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
-            or a._storage.kind != FLOAT or b._storage.kind != FLOAT
-            or a._ndim > 2 or b._ndim > 2 or n > 4):
+    if (
+        not NVARRAY_IEEE_BINARY64
+        or sizeof(double) != sizeof(uint64_t)
+        or a._storage.kind != FLOAT
+        or b._storage.kind != FLOAT
+        or a._ndim > 2
+        or b._ndim > 2
+        or n > 4
+    ):
         return _ARG_MISSING
     outer_a = a._dims[1 - ax1] if a._ndim == 2 else 1
     outer_b = b._dims[1 - ax2] if b._ndim == 2 else 1
-    prefix = () if a._ndim == b._ndim == 1 else ((outer_a,) if outer_a == outer_b else _broadcast_shape((outer_a,), (outer_b,)))
+    prefix = (
+        ()
+        if a._ndim == b._ndim == 1
+        else (
+            (outer_a,)
+            if outer_a == outer_b
+            else _broadcast_shape((outer_a,), (outer_b,))
+        )
+    )
     rows = prefix[0] if prefix else 1
     arow = a._steps[1 - ax1] if a._ndim == 2 and outer_a != 1 else 0
     brow = b._steps[1 - ax2] if b._ndim == 2 and outer_b != 1 else 0
@@ -534,17 +643,27 @@ cdef object _short_float_vecdot(nvarray a, nvarray b, Py_ssize_t ax1,
         if position < 0 or position > len(prefix):
             raise ValueError("output axis out of bounds")
         dimensions = prefix[:position] + (1,) + prefix[position:]
-    ap = <double *>a._storage.data + a._offset
-    bp = <double *>b._storage.data + b._offset
+    ap = <double*>a._storage.data + a._offset
+    bp = <double*>b._storage.data + b._offset
     for i in range(rows):
         for k in range(n):
-            if (_float_magnitude_bits(ap[i * arow + k * astep]) > <uint64_t>0x54b249ad2594c37d
-                    or _float_magnitude_bits(bp[i * brow + k * bstep]) > <uint64_t>0x54b249ad2594c37d):
+            if (
+                _float_magnitude_bits(ap[i * arow + k * astep])
+                >
+                <uint64_t
+                >0x54B249AD2594C37D
+                or _float_magnitude_bits(bp[i * brow + k * bstep])
+                >
+                <uint64_t
+                >0x54B249AD2594C37D
+            ):
                 return _ARG_MISSING
     if out is not None:
         out = _normalize_out(out)
         if out is not None:
-            if _output_fallback(out, dimensions, FLOAT, casting) or not _is_contiguous(out):
+            if _output_fallback(out, dimensions, FLOAT, casting) or not _is_contiguous(
+                out
+            ):
                 return _ARG_MISSING
             output = out
     if output is None and not dimensions:
@@ -553,11 +672,15 @@ cdef object _short_float_vecdot(nvarray a, nvarray b, Py_ssize_t ax1,
             product = ap[k * astep] * bp[k * bstep]
             total += product
         return total
-    if output is not None and _strided_output_safe(a, output, rows) and _strided_output_safe(b, output, rows):
+    if (
+        output is not None
+        and _strided_output_safe(a, output, rows)
+        and _strided_output_safe(b, output, rows)
+    ):
         result = output
     else:
         result = _new_array(dimensions if dimensions else (1,), FLOAT, False)
-    target = <double *>result._storage.data + result._offset
+    target = <double*>result._storage.data + result._offset
     for i in range(rows):
         total = 0.0
         for k in range(n):
@@ -569,8 +692,16 @@ cdef object _short_float_vecdot(nvarray a, nvarray b, Py_ssize_t ax1,
     return result if dimensions else result._get(0)
 
 
-def vecdot(left, right, axis=_VECDOT_AXIS_MISSING, out=None, *, axes=_VECDOT_AXIS_MISSING,
-           keepdims=False, casting="same_kind"):
+def vecdot(
+    left,
+    right,
+    axis=_VECDOT_AXIS_MISSING,
+    out=None,
+    *,
+    axes=_VECDOT_AXIS_MISSING,
+    keepdims=False,
+    casting="same_kind",
+):
     """Compute broadcasted vector dot products.
 
     By default, use the last axis of each input. Use `axis` to select the
@@ -607,28 +738,40 @@ def vecdot(left, right, axis=_VECDOT_AXIS_MISSING, out=None, *, axes=_VECDOT_AXI
             output = axes[2]
             if keepdims:
                 if isinstance(output, tuple):
-                    output, = output
+                    (output,) = output
                 output_axis = operator.index(output)
             elif not isinstance(output, tuple) or len(output) != 0:
                 raise ValueError("the vecdot output has no core axes")
         left_axis, right_axis = axes[:2]
         if isinstance(left_axis, tuple):
-            left_axis, = left_axis
+            (left_axis,) = left_axis
         if isinstance(right_axis, tuple):
-            right_axis, = right_axis
-    if (not keepdims and a._ndim == 1 and b._ndim == 1
-            and type(left_axis) is int and left_axis in (-1, 0)
-            and type(right_axis) is int and right_axis in (-1, 0)):
+            (right_axis,) = right_axis
+    if (
+        not keepdims
+        and a._ndim == 1
+        and b._ndim == 1
+        and type(left_axis) is int
+        and left_axis in (-1, 0)
+        and type(right_axis) is int
+        and right_axis in (-1, 0)
+    ):
         if a._dims[0] != b._dims[0]:
             raise ValueError("vector dimensions must match")
         result = _short_float_vecdot(a, b, 0, 0, False, -1, out, casting)
         if result is not _ARG_MISSING:
             return result
         if out is not None:
-            return _store_result(vecdot(left, right, axis=axis, axes=axes), out, casting)
+            return _store_result(
+                vecdot(left, right, axis=axis, axes=axes), out, casting
+            )
         product = _binary(a, b, 2)
-        return _reduce(product, -1, False,
-                       4 if a._storage.kind == BOOL and b._storage.kind == BOOL else 0)
+        return _reduce(
+            product,
+            -1,
+            False,
+            4 if a._storage.kind == BOOL and b._storage.kind == BOOL else 0,
+        )
     ax1 = _axis_index(left_axis, a._ndim)
     ax2 = _axis_index(right_axis, b._ndim)
     if a._dims[ax1] != b._dims[ax2]:
@@ -637,7 +780,9 @@ def vecdot(left, right, axis=_VECDOT_AXIS_MISSING, out=None, *, axes=_VECDOT_AXI
     if result is not _ARG_MISSING:
         return result
     if out is not None:
-        return _store_result(vecdot(left, right, axis=axis, axes=axes, keepdims=keepdims), out, casting)
+        return _store_result(
+            vecdot(left, right, axis=axis, axes=axes, keepdims=keepdims), out, casting
+        )
     a = moveaxis(a, ax1, -1)
     b = moveaxis(b, ax2, -1)
     product = multiply(a, b)
@@ -648,5 +793,3 @@ def vecdot(left, right, axis=_VECDOT_AXIS_MISSING, out=None, *, axes=_VECDOT_AXI
     if keepdims and output_axis != -1:
         return moveaxis(result, -1, output_axis)
     return result
-
-

@@ -15,15 +15,37 @@ values and hazardous input/output overlaps use conservative fallback paths.
 """
 
 from ._core import (
-    coplanar, cross, determinant, distance, dot, inner, linalg, matmul,
-    normalize, outer, squared_distance, squared_length, vecdot,
+    coplanar,
+    cross,
+    determinant,
+    distance,
+    dot,
+    inner,
+    linalg,
+    matmul,
+    normalize,
+    outer,
+    squared_distance,
+    squared_length,
+    vecdot,
 )
 
 det = linalg.det
 norm = linalg.norm
 
 __all__ = [
-    "dot", "matmul", "cross", "inner", "outer", "vecdot", "squared_distance",
-    "squared_length", "distance", "normalize", "coplanar", "determinant",
-    "det", "norm",
+    "dot",
+    "matmul",
+    "cross",
+    "inner",
+    "outer",
+    "vecdot",
+    "squared_distance",
+    "squared_length",
+    "distance",
+    "normalize",
+    "coplanar",
+    "determinant",
+    "det",
+    "norm",
 ]

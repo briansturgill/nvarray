@@ -11,13 +11,39 @@ restoration. Earlier value-based pickles remain readable.
 """
 
 from ._core import (
-    bool, copy, float64, inf, int64, intp, iterable, nan, ndim, newaxis,
-    nvarray, pi, result_type, shape, size,
+    bool,
+    copy,
+    float64,
+    inf,
+    int64,
+    intp,
+    iterable,
+    nan,
+    ndim,
+    newaxis,
+    nvarray,
+    pi,
+    result_type,
+    shape,
+    size,
 )
 
 __all__ = [
-    "nvarray", "copy", "shape", "ndim", "size", "iterable", "result_type",
-    "float64", "int64", "intp", "bool", "inf", "nan", "newaxis", "pi",
+    "nvarray",
+    "copy",
+    "shape",
+    "ndim",
+    "size",
+    "iterable",
+    "result_type",
+    "float64",
+    "int64",
+    "intp",
+    "bool",
+    "inf",
+    "nan",
+    "newaxis",
+    "pi",
 ]
 
 __pdoc__ = {name: False for name in ("bool", "float64", "int64", "intp")}

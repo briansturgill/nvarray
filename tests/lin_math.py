@@ -74,9 +74,7 @@ class Vec2:
         return (v1[0] / v2[0], v1[1] / v2[1])
 
     @staticmethod
-    def cross(
-        v1: tuple[float, float], v2: tuple[float, float]
-    ) -> float:
+    def cross(v1: tuple[float, float], v2: tuple[float, float]) -> float:
         """
         Returns the signed Z component of the cross product of v1 and v2.
         """

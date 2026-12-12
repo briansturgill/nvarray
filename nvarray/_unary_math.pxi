@@ -8,47 +8,69 @@ cdef bint _is_reversed_contiguous_unary(nvarray a) noexcept:
 
 
 cdef inline double _libm_unary_value(double x, int op) noexcept:
-    if op == 0: return c_log(x)
-    if op == 1: return c_log10(x)
-    if op == 2: return c_log2(x)
-    if op == 3: return c_log1p(x)
-    if op == 4: return c_exp(x)
-    if op == 5: return c_expm1(x)
-    if op == 6: return c_asin(x)
-    if op == 7: return c_asinh(x)
-    if op == 8: return c_atan(x)
-    if op == 9: return c_sinh(x)
+    if op == 0:
+        return c_log(x)
+    if op == 1:
+        return c_log10(x)
+    if op == 2:
+        return c_log2(x)
+    if op == 3:
+        return c_log1p(x)
+    if op == 4:
+        return c_exp(x)
+    if op == 5:
+        return c_expm1(x)
+    if op == 6:
+        return c_asin(x)
+    if op == 7:
+        return c_asinh(x)
+    if op == 8:
+        return c_atan(x)
+    if op == 9:
+        return c_sinh(x)
     return c_trunc(x)
 
 
-cdef void _strided_libm_unary(_comparison_type *source, double *target,
-                              Py_ssize_t size, Py_ssize_t step, int op) noexcept:
+cdef void _strided_libm_unary(
+    _comparison_type *source, double *target, Py_ssize_t size, Py_ssize_t step, int op
+) noexcept:
     cdef Py_ssize_t i = 0
     if _comparison_type is double:
         if op == 10 and step == -1:
             i = nvarray_directed_round_neon(source, target, size, step, op)
     if op == 0:
-        for i in range(size): target[i] = c_log(<double>_numeric_value(source[i * step]))
+        for i in range(size):
+            target[i] = c_log(<double>_numeric_value(source[i * step]))
     elif op == 1:
-        for i in range(size): target[i] = c_log10(<double>_numeric_value(source[i * step]))
+        for i in range(size):
+            target[i] = c_log10(<double>_numeric_value(source[i * step]))
     elif op == 2:
-        for i in range(size): target[i] = c_log2(<double>_numeric_value(source[i * step]))
+        for i in range(size):
+            target[i] = c_log2(<double>_numeric_value(source[i * step]))
     elif op == 3:
-        for i in range(size): target[i] = c_log1p(<double>_numeric_value(source[i * step]))
+        for i in range(size):
+            target[i] = c_log1p(<double>_numeric_value(source[i * step]))
     elif op == 4:
-        for i in range(size): target[i] = c_exp(<double>_numeric_value(source[i * step]))
+        for i in range(size):
+            target[i] = c_exp(<double>_numeric_value(source[i * step]))
     elif op == 5:
-        for i in range(size): target[i] = c_expm1(<double>_numeric_value(source[i * step]))
+        for i in range(size):
+            target[i] = c_expm1(<double>_numeric_value(source[i * step]))
     elif op == 6:
-        for i in range(size): target[i] = c_asin(<double>_numeric_value(source[i * step]))
+        for i in range(size):
+            target[i] = c_asin(<double>_numeric_value(source[i * step]))
     elif op == 7:
-        for i in range(size): target[i] = c_asinh(<double>_numeric_value(source[i * step]))
+        for i in range(size):
+            target[i] = c_asinh(<double>_numeric_value(source[i * step]))
     elif op == 8:
-        for i in range(size): target[i] = c_atan(<double>_numeric_value(source[i * step]))
+        for i in range(size):
+            target[i] = c_atan(<double>_numeric_value(source[i * step]))
     elif op == 9:
-        for i in range(size): target[i] = c_sinh(<double>_numeric_value(source[i * step]))
+        for i in range(size):
+            target[i] = c_sinh(<double>_numeric_value(source[i * step]))
     else:
-        for i in range(i, size): target[i] = c_trunc(<double>_numeric_value(source[i * step]))
+        for i in range(i, size):
+            target[i] = c_trunc(<double>_numeric_value(source[i * step]))
 
 
 cdef object _libm_unary(object value, int op, object out=None):
@@ -65,18 +87,27 @@ cdef object _libm_unary(object value, int op, object out=None):
     cdef int flags
     cdef fexcept_t saved
     cdef object name
-    if (type(value) is nvarray and a._ndim == 1 and a._steps[0] == 1
-            and a._storage.kind == FLOAT and length <= 3 and op != 10
-            and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
-        source = <double *>a._storage.data + a._offset
-        target = <double *>result._storage.data + result._offset
+    if (
+        type(value) is nvarray
+        and a._ndim == 1
+        and a._steps[0] == 1
+        and a._storage.kind == FLOAT
+        and length <= 3
+        and op != 10
+        and NVARRAY_IEEE_BINARY64
+        and sizeof(double) == sizeof(uint64_t)
+    ):
+        source = <double*>a._storage.data + a._offset
+        target = <double*>result._storage.data + result._offset
         ordinary = True
         for i in range(length):
             memcpy(&bits, source + i, sizeof(bits))
-            magnitude = bits & <uint64_t>0x7fffffffffffffff
-            if (magnitude > <uint64_t>0x3ff0000000000000
-                    or (op <= 2 and (bits >> 63 or magnitude == 0))
-                    or (op == 3 and bits == <uint64_t>0xbff0000000000000)):
+            magnitude = bits & <uint64_t>0x7FFFFFFFFFFFFFFF
+            if (
+                magnitude > <uint64_t>0x3FF0000000000000
+                or (op <= 2 and (bits >> 63 or magnitude == 0))
+                or (op == 3 and bits == <uint64_t>0xBFF0000000000000)
+            ):
                 ordinary = False
                 break
         if ordinary:
@@ -87,8 +118,8 @@ cdef object _libm_unary(object value, int op, object out=None):
     start = 0
     contiguous = a._storage.kind == FLOAT and _is_contiguous(a)
     if op != 10 and contiguous:
-        source = <double *>a._storage.data + a._offset
-        target = <double *>result._storage.data + result._offset
+        source = <double*>a._storage.data + a._offset
+        target = <double*>result._storage.data + result._offset
         if length >= 16:
             start = nvarray_vector_libm(source, target, length, op)
         if start and fetestexcept(mask):
@@ -96,27 +127,33 @@ cdef object _libm_unary(object value, int op, object out=None):
                 raise RuntimeError("could not clear floating-point exception state")
             start = 0
     if op == 10 and contiguous:
-        source = <double *>a._storage.data + a._offset
-        target = <double *>result._storage.data + result._offset
+        source = <double*>a._storage.data + a._offset
+        target = <double*>result._storage.data + result._offset
         start = nvarray_trunc_neon(source, target, length)
         for i in range(start, length):
             target[i] = c_trunc(source[i])
     elif contiguous:
-        if (not start and (NVARRAY_MSVC_SCALAR_LIBM or op in (3, 5, 7, 9))
-                and nvarray_cached_scalar_libm(source, target, length, 1, op)):
+        if (
+            not start
+            and (NVARRAY_MSVC_SCALAR_LIBM or op in (3, 5, 7, 9))
+            and nvarray_cached_scalar_libm(source, target, length, 1, op)
+        ):
             start = length
         if start < length:
             _strided_libm_unary(source + start, target + start, length - start, 1, op)
     elif op != 10 and a._ndim > 0 and length and _is_reversed_contiguous_unary(a):
-        target = <double *>result._storage.data + result._offset
+        target = <double*>result._storage.data + result._offset
         if a._storage.kind == FLOAT:
-            source = <double *>a._storage.data + a._offset
+            source = <double*>a._storage.data + a._offset
             if NVARRAY_MSVC_ARM64:
                 start = nvarray_reversed_vector_libm(source, target, length, op)
-                if not start and nvarray_cached_scalar_libm(source, target, length, -1, op):
+                if not start and nvarray_cached_scalar_libm(
+                    source, target, length, -1, op
+                ):
                     start = length
-            elif ((NVARRAY_MSVC_SCALAR_LIBM or op in (3, 7))
-                    and nvarray_cached_scalar_libm(source, target, length, -1, op)):
+            elif (
+                NVARRAY_MSVC_SCALAR_LIBM or op in (3, 7)
+            ) and nvarray_cached_scalar_libm(source, target, length, -1, op):
                 start = length
             elif op in (3, 4, 5, 6, 7, 8, 9):
                 start = nvarray_reversed_vector_libm(source, target, length, op)
@@ -127,27 +164,50 @@ cdef object _libm_unary(object value, int op, object out=None):
             if start:
                 for i in range(start, length):
                     target[i] = _libm_unary_value(source[-i], op)
-            elif (NVARRAY_MSVC_SCALAR_LIBM or op not in (0, 1, 2, 3, 5, 7, 9) or op in (3, 7) or
-                  not nvarray_cached_scalar_libm(source, target, length, -1, op)):
+            elif (
+                NVARRAY_MSVC_SCALAR_LIBM
+                or op not in (0, 1, 2, 3, 5, 7, 9)
+                or op in (3, 7)
+                or not nvarray_cached_scalar_libm(source, target, length, -1, op)
+            ):
                 _strided_libm_unary(source, target, length, -1, op)
         elif a._storage.kind == INT:
-            _strided_libm_unary(<int64_t *>a._storage.data + a._offset, target, length, -1, op)
+            _strided_libm_unary(
+                <int64_t*>a._storage.data + a._offset, target, length, -1, op
+            )
         else:
-            _strided_libm_unary(<unsigned char *>a._storage.data + a._offset, target, length, -1, op)
+            _strided_libm_unary(
+                <unsigned char*>a._storage.data + a._offset, target, length, -1, op
+            )
     elif a._ndim > 0 and length:
         inner = a._dims[a._ndim - 1]
         for row in range(length // inner):
             offset = a._offset if a._ndim == 1 else a._linear_offset(row * inner)
-            target = <double *>result._storage.data + result._offset + row * inner
+            target = <double*>result._storage.data + result._offset + row * inner
             if a._storage.kind == FLOAT:
-                _strided_libm_unary(<double *>a._storage.data + offset, target,
-                                    inner, a._steps[a._ndim - 1], op)
+                _strided_libm_unary(
+                    <double*>a._storage.data + offset,
+                    target,
+                    inner,
+                    a._steps[a._ndim - 1],
+                    op,
+                )
             elif a._storage.kind == INT:
-                _strided_libm_unary(<int64_t *>a._storage.data + offset, target,
-                                    inner, a._steps[a._ndim - 1], op)
+                _strided_libm_unary(
+                    <int64_t*>a._storage.data + offset,
+                    target,
+                    inner,
+                    a._steps[a._ndim - 1],
+                    op,
+                )
             else:
-                _strided_libm_unary(<unsigned char *>a._storage.data + offset, target,
-                                    inner, a._steps[a._ndim - 1], op)
+                _strided_libm_unary(
+                    <unsigned char*>a._storage.data + offset,
+                    target,
+                    inner,
+                    a._steps[a._ndim - 1],
+                    op,
+                )
     else:
         for i in range(start, length):
             x = _read_double(a._storage, a._linear_offset(i))
@@ -156,14 +216,29 @@ cdef object _libm_unary(object value, int op, object out=None):
     if fesetexceptflag(&saved, mask) != 0:
         raise RuntimeError("could not restore floating-point exception state")
     if flags:
-        name = ("log", "log10", "log2", "log1p", "exp", "expm1",
-                "arcsin", "arcsinh", "arctan", "sinh", "trunc")[op]
+        name = (
+            "log",
+            "log10",
+            "log2",
+            "log1p",
+            "exp",
+            "expm1",
+            "arcsin",
+            "arcsinh",
+            "arctan",
+            "sinh",
+            "trunc",
+        )[op]
     if flags & FE_DIVBYZERO:
-        warnings.warn(f"divide by zero encountered in {name}", RuntimeWarning, stacklevel=2)
+        warnings.warn(
+            f"divide by zero encountered in {name}", RuntimeWarning, stacklevel=2
+        )
     if flags & FE_OVERFLOW:
         warnings.warn(f"overflow encountered in {name}", RuntimeWarning, stacklevel=2)
     if flags & FE_INVALID:
-        warnings.warn(f"invalid value encountered in {name}", RuntimeWarning, stacklevel=2)
+        warnings.warn(
+            f"invalid value encountered in {name}", RuntimeWarning, stacklevel=2
+        )
     if type(value) is nvarray:
         return result
     return _scalar_result(result, _is_scalar_input(value))
@@ -190,6 +265,8 @@ def log(value, out=None, *, casting="same_kind"):
         return _store_result(log(value), out, casting)
 
     return _libm_unary(value, 0)
+
+
 def log10(value, out=None, *, casting="same_kind"):
     """Compute base-10 logarithms elementwise.
 
@@ -211,6 +288,8 @@ def log10(value, out=None, *, casting="same_kind"):
         return _store_result(log10(value), out, casting)
 
     return _libm_unary(value, 1)
+
+
 def log2(value, out=None, *, casting="same_kind"):
     """Compute base-2 logarithms elementwise.
 
@@ -232,6 +311,8 @@ def log2(value, out=None, *, casting="same_kind"):
         return _store_result(log2(value), out, casting)
 
     return _libm_unary(value, 2)
+
+
 def log1p(value, out=None, *, casting="same_kind"):
     """Compute log(1 + x) elementwise.
 
@@ -253,6 +334,8 @@ def log1p(value, out=None, *, casting="same_kind"):
         return _store_result(log1p(value), out, casting)
 
     return _libm_unary(value, 3)
+
+
 def exp(value, out=None, *, casting="same_kind"):
     """Compute exponentials elementwise.
 
@@ -274,6 +357,8 @@ def exp(value, out=None, *, casting="same_kind"):
         return _store_result(exp(value), out, casting)
 
     return _libm_unary(value, 4)
+
+
 def expm1(value, out=None, *, casting="same_kind"):
     """Compute exp(x) - 1 elementwise.
 
@@ -295,6 +380,8 @@ def expm1(value, out=None, *, casting="same_kind"):
         return _store_result(expm1(value), out, casting)
 
     return _libm_unary(value, 5)
+
+
 def arcsin(value, out=None, *, casting="same_kind"):
     """Compute inverse sines elementwise.
 
@@ -316,6 +403,8 @@ def arcsin(value, out=None, *, casting="same_kind"):
         return _store_result(arcsin(value), out, casting)
 
     return _libm_unary(value, 6)
+
+
 def arcsinh(value, out=None, *, casting="same_kind"):
     """Compute inverse hyperbolic sines elementwise.
 
@@ -337,6 +426,8 @@ def arcsinh(value, out=None, *, casting="same_kind"):
         return _store_result(arcsinh(value), out, casting)
 
     return _libm_unary(value, 7)
+
+
 def arctan(value, out=None, *, casting="same_kind"):
     """Compute inverse tangents elementwise.
 
@@ -358,6 +449,8 @@ def arctan(value, out=None, *, casting="same_kind"):
         return _store_result(arctan(value), out, casting)
 
     return _libm_unary(value, 8)
+
+
 def sinh(value, out=None, *, casting="same_kind"):
     """Compute hyperbolic sines elementwise.
 
@@ -379,6 +472,8 @@ def sinh(value, out=None, *, casting="same_kind"):
         return _store_result(sinh(value), out, casting)
 
     return _libm_unary(value, 9)
+
+
 def trunc(value, out=None, *, casting="same_kind"):
     """Truncate elements toward zero.
 
@@ -417,8 +512,12 @@ cdef inline _round_input_type _absolute_value(_round_input_type value) noexcept:
         return value != 0
 
 
-cdef void _strided_absolute(_round_input_type *source, _round_input_type *target,
-                            Py_ssize_t size, Py_ssize_t step) noexcept:
+cdef void _strided_absolute(
+    _round_input_type *source,
+    _round_input_type *target,
+    Py_ssize_t size,
+    Py_ssize_t step,
+) noexcept:
     cdef Py_ssize_t i, start = 0
     if step == 1:
         if size >= 16:
@@ -426,7 +525,8 @@ cdef void _strided_absolute(_round_input_type *source, _round_input_type *target
                 start = nvarray_float_sign_unary(source, target, size, 1)
             elif _round_input_type is int64_t:
                 start = nvarray_integer_unary(source, target, size, 1)
-        for i in range(start, size): target[i] = _absolute_value(source[i])
+        for i in range(start, size):
+            target[i] = _absolute_value(source[i])
     elif step == 2:
         if _round_input_type is double:
             nvarray_abs_step2_double(source, target, size)
@@ -437,104 +537,151 @@ cdef void _strided_absolute(_round_input_type *source, _round_input_type *target
             for i in range(size - size % 2, size):
                 target[i] = _absolute_value(source[i * 2])
     elif step == -1:
-        for i in range(size): target[i] = _absolute_value(source[-i])
+        for i in range(size):
+            target[i] = _absolute_value(source[-i])
     else:
-        for i in range(size): target[i] = _absolute_value(source[i * step])
+        for i in range(size):
+            target[i] = _absolute_value(source[i * step])
 
 
-cdef void _floor_ceil(_round_input_type *source, double *target,
-                       Py_ssize_t size, int op) noexcept:
+cdef void _floor_ceil(
+    _round_input_type *source, double *target, Py_ssize_t size, int op
+) noexcept:
     cdef Py_ssize_t i = 0
     if _round_input_type is double:
         i = nvarray_directed_round_neon(source, target, size, 1, op)
     if op == 6:
-        for i in range(i, size): target[i] = c_floor(<double>_numeric_value(source[i]))
+        for i in range(i, size):
+            target[i] = c_floor(<double>_numeric_value(source[i]))
     else:
-        for i in range(i, size): target[i] = c_ceil(<double>_numeric_value(source[i]))
+        for i in range(i, size):
+            target[i] = c_ceil(<double>_numeric_value(source[i]))
 
 
-cdef void _contiguous_sqrt(_round_input_type *source, double *target,
-                           Py_ssize_t size) noexcept:
+cdef void _contiguous_sqrt(
+    _round_input_type *source, double *target, Py_ssize_t size
+) noexcept:
     cdef Py_ssize_t i
     for i in range(size):
         target[i] = c_sqrt(<double>_numeric_value(source[i]))
 
 
-cdef inline void _contiguous_sqrt_float(double *source, double *target,
-                                        Py_ssize_t size) noexcept:
+cdef inline void _contiguous_sqrt_float(
+    double *source, double *target, Py_ssize_t size
+) noexcept:
     cdef Py_ssize_t i = nvarray_sqrt_neon(source, target, size, 1)
     if i < size:
         _contiguous_sqrt(source + i, target + i, size - i)
 
 
-cdef void _strided_math_unary(_round_input_type *source, double *target,
-                             Py_ssize_t size, Py_ssize_t step, int op) noexcept:
+cdef void _strided_math_unary(
+    _round_input_type *source, double *target, Py_ssize_t size, Py_ssize_t step, int op
+) noexcept:
     cdef Py_ssize_t i = 0
     cdef double x
     if op == 1:
-        for i in range(size): target[i] = c_sin(<double>_numeric_value(source[i * step]))
+        for i in range(size):
+            target[i] = c_sin(<double>_numeric_value(source[i * step]))
     elif op == 2:
-        for i in range(size): target[i] = c_cos(<double>_numeric_value(source[i * step]))
+        for i in range(size):
+            target[i] = c_cos(<double>_numeric_value(source[i * step]))
     elif op == 3:
-        for i in range(size): target[i] = c_tan(<double>_numeric_value(source[i * step]))
+        for i in range(size):
+            target[i] = c_tan(<double>_numeric_value(source[i * step]))
     elif op == 4:
-        for i in range(size): target[i] = acos(<double>_numeric_value(source[i * step]))
+        for i in range(size):
+            target[i] = acos(<double>_numeric_value(source[i * step]))
     elif op == 5:
         if _round_input_type is double:
             if step == -1:
                 i = nvarray_sqrt_neon(source, target, size, step)
-        for i in range(i, size): target[i] = c_sqrt(<double>_numeric_value(source[i * step]))
+        for i in range(i, size):
+            target[i] = c_sqrt(<double>_numeric_value(source[i * step]))
     elif op == 6:
         if _round_input_type is double:
             i = nvarray_directed_round_neon(source, target, size, step, op)
-        for i in range(i, size): target[i] = c_floor(<double>_numeric_value(source[i * step]))
+        for i in range(i, size):
+            target[i] = c_floor(<double>_numeric_value(source[i * step]))
     elif op == 7:
         if _round_input_type is double:
             i = nvarray_directed_round_neon(source, target, size, step, op)
-        for i in range(i, size): target[i] = c_ceil(<double>_numeric_value(source[i * step]))
+        for i in range(i, size):
+            target[i] = c_ceil(<double>_numeric_value(source[i * step]))
     elif op == 9:
-        for i in range(size): target[i] = nearbyint(<double>_numeric_value(source[i * step]))
+        for i in range(size):
+            target[i] = nearbyint(<double>_numeric_value(source[i * step]))
     else:
         for i in range(size):
             x = <double>_numeric_value(source[i * step])
             target[i] = x if c_isnan(x) else (1 if x > 0 else (-1 if x < 0 else 0))
 
 
-cdef void _strided_math_integer(_bitwise_type *source, _bitwise_type *target,
-                               Py_ssize_t size, Py_ssize_t step, int op) noexcept:
+cdef void _strided_math_integer(
+    _bitwise_type *source,
+    _bitwise_type *target,
+    Py_ssize_t size,
+    Py_ssize_t step,
+    int op,
+) noexcept:
     cdef Py_ssize_t i
     cdef int64_t x
     if op == 9:
-        for i in range(size): target[i] = _numeric_value(source[i * step])
+        for i in range(size):
+            target[i] = _numeric_value(source[i * step])
     else:
         for i in range(size):
             x = _numeric_value(source[i * step])
             target[i] = (x > 0) - (x < 0)
 
 
-cdef void _strided_scale(_round_input_type *source, double *target, Py_ssize_t size,
-                         Py_ssize_t step, double factor) noexcept:
+cdef void _strided_scale(
+    _round_input_type *source,
+    double *target,
+    Py_ssize_t size,
+    Py_ssize_t step,
+    double factor,
+) noexcept:
     cdef Py_ssize_t i
     for i in range(size):
         target[i] = <double>_numeric_value(source[i * step]) * factor
 
 
-cdef void _strided_scale_rows(nvarray a, double *out, Py_ssize_t size,
-                              double factor) noexcept:
+cdef void _strided_scale_rows(
+    nvarray a, double *out, Py_ssize_t size, double factor
+) noexcept:
     cdef Py_ssize_t row, offset, inner = a._dims[a._ndim - 1]
     cdef Py_ssize_t step = a._steps[a._ndim - 1]
     for row in range(size // inner):
         offset = a._offset if a._ndim == 1 else a._linear_offset(row * inner)
         if a._storage.kind == FLOAT:
-            _strided_scale(<double *>a._storage.data + offset, out + row * inner, inner, step, factor)
+            _strided_scale(
+                <double*>a._storage.data + offset,
+                out + row * inner,
+                inner,
+                step,
+                factor,
+            )
         elif a._storage.kind == INT:
-            _strided_scale(<int64_t *>a._storage.data + offset, out + row * inner, inner, step, factor)
+            _strided_scale(
+                <int64_t*>a._storage.data + offset,
+                out + row * inner,
+                inner,
+                step,
+                factor,
+            )
         else:
-            _strided_scale(<unsigned char *>a._storage.data + offset, out + row * inner, inner, step, factor)
+            _strided_scale(
+                <unsigned char*>a._storage.data + offset,
+                out + row * inner,
+                inner,
+                step,
+                factor,
+            )
 
 
-cdef void _contiguous_sign_float(double *source, double *target,
-                                 Py_ssize_t size) except *:
+cdef void _contiguous_sign_float(
+    double *source, double *target, Py_ssize_t size
+) except *:
     cdef Py_ssize_t i
     cdef uint64_t bits, magnitude, nan_mask, nonzero_mask, result, signaling = 0
     cdef int vector_signaling = 0
@@ -542,20 +689,25 @@ cdef void _contiguous_sign_float(double *source, double *target,
     signaling = vector_signaling
     for i in range(start, size):
         memcpy(&bits, source + i, sizeof(bits))
-        magnitude = bits & <uint64_t>0x7fffffffffffffff
-        nan_mask = <uint64_t>0 - <uint64_t>(magnitude > <uint64_t>0x7ff0000000000000)
+        magnitude = bits & <uint64_t>0x7FFFFFFFFFFFFFFF
+        nan_mask = <uint64_t>0 - <uint64_t>(magnitude > <uint64_t>0x7FF0000000000000)
         nonzero_mask = <uint64_t>0 - <uint64_t>(magnitude != 0)
-        signaling |= (nan_mask & <uint64_t>((magnitude & <uint64_t>0x0008000000000000) == 0))
-        result = ((bits & nan_mask)
-                  | ((<uint64_t>0x3ff0000000000000 | (bits & <uint64_t>0x8000000000000000))
-                     & ~nan_mask & nonzero_mask))
+        signaling |= (
+            nan_mask & <uint64_t>((magnitude & <uint64_t>0x0008000000000000) == 0)
+        )
+        result = (bits & nan_mask) | (
+            (<uint64_t>0x3FF0000000000000 | (bits & <uint64_t>0x8000000000000000))
+            & ~nan_mask
+            & nonzero_mask
+        )
         memcpy(target + i, &result, sizeof(result))
     if signaling and feraiseexcept(FE_INVALID) != 0:
         raise RuntimeError("could not raise floating-point invalid exception")
 
 
-cdef void _contiguous_sign_integer(_bitwise_type *source, _bitwise_type *target,
-                                   Py_ssize_t size) noexcept:
+cdef void _contiguous_sign_integer(
+    _bitwise_type *source, _bitwise_type *target, Py_ssize_t size
+) noexcept:
     cdef Py_ssize_t i
     for i in range(size):
         target[i] = (source[i] > 0) - (source[i] < 0)
@@ -576,22 +728,26 @@ cdef object _math_unary(object value, int op):
     cdef unsigned char *bool_target
     if op == 5 and type(value) is nvarray:
         a = value
-        if (a._storage.kind == FLOAT and
-                ((a._ndim == 1 and a._steps[0] == 1)
-                 or (a._ndim == 2 and _is_contiguous(a)))):
+        if a._storage.kind == FLOAT and (
+            (a._ndim == 1 and a._steps[0] == 1) or (a._ndim == 2 and _is_contiguous(a))
+        ):
             result = _new_array(a._shape, FLOAT, False)
             size = result._storage.length
             if size:
-                source = <double *>a._storage.data + a._offset
-                target = <double *>result._storage.data
+                source = <double*>a._storage.data + a._offset
+                target = <double*>result._storage.data
                 _contiguous_sqrt_float(source, target, size)
             return result
         if a._ndim > 0 and a._storage.kind == FLOAT:
             size = _array_size(a)
             if size and _is_reversed_contiguous_unary(a):
                 result = _new_array(a._shape, FLOAT, False)
-                _strided_math_unary(<double *>a._storage.data + a._offset,
-                                    <double *>result._storage.data, size, -1, op)
+                _strided_math_unary(
+                    <double*>a._storage.data + a._offset, <double*>result._storage.data,
+                    size,
+                    -1,
+                    op,
+                )
                 return result
     a = _as_array(value)
     kind = a._storage.kind if op in (0, 9, 10, 11) else FLOAT
@@ -599,79 +755,112 @@ cdef object _math_unary(object value, int op):
         result = _new_array(a._shape, FLOAT, False)
         size = a._dims[0] if a._ndim == 1 else _array_size(a)
         if size:
-            source = <double *>a._storage.data + a._offset
-            target = <double *>result._storage.data
+            source = <double*>a._storage.data + a._offset
+            target = <double*>result._storage.data
             if op == 1:
                 if not nvarray_vector_trig(source, NULL, target, size, op):
-                    for i in range(size): target[i] = c_sin(source[i])
+                    for i in range(size):
+                        target[i] = c_sin(source[i])
             elif op == 2:
                 if not nvarray_vector_trig(source, NULL, target, size, op):
-                    for i in range(size): target[i] = c_cos(source[i])
+                    for i in range(size):
+                        target[i] = c_cos(source[i])
             elif op == 3:
                 if not nvarray_vector_tan(source, target, size):
-                    for i in range(size): target[i] = c_tan(source[i])
+                    for i in range(size):
+                        target[i] = c_tan(source[i])
             else:
                 if not nvarray_vector_trig(source, NULL, target, size, op):
-                    for i in range(size): target[i] = acos(source[i])
+                    for i in range(size):
+                        target[i] = acos(source[i])
         return _scalar_result(result, _is_scalar_input(value))
     if op in (1, 2, 3, 4) and a._ndim > 0:
         size = _array_size(a)
         if size and _is_reversed_contiguous_unary(a):
             result = _new_array(a._shape, FLOAT, False)
-            target = <double *>result._storage.data
+            target = <double*>result._storage.data
             if a._storage.kind == FLOAT:
-                source = <double *>a._storage.data + a._offset
+                source = <double*>a._storage.data + a._offset
                 if not nvarray_reversed_vector_trig(source, target, size, op):
                     _strided_math_unary(source, target, size, -1, op)
             elif a._storage.kind == INT:
-                _strided_math_unary(<int64_t *>a._storage.data + a._offset, target, size, -1, op)
+                _strided_math_unary(
+                    <int64_t*>a._storage.data + a._offset, target, size, -1, op
+                )
             else:
-                _strided_math_unary(<unsigned char *>a._storage.data + a._offset, target, size, -1, op)
+                _strided_math_unary(
+                    <unsigned char*>a._storage.data + a._offset, target, size, -1, op
+                )
             return _scalar_result(result, _is_scalar_input(value))
     if op == 9 and _is_contiguous(a):
         result = _new_array(a._shape, kind, False)
         size = a._dims[0] if a._ndim == 1 else _array_size(a)
         if size:
             if kind == FLOAT:
-                source = <double *>a._storage.data + a._offset
-                target = <double *>result._storage.data
+                source = <double*>a._storage.data + a._offset
+                target = <double*>result._storage.data
                 i = nvarray_round_neon(source, target, size)
                 for i in range(i, size):
                     target[i] = nearbyint(source[i])
             else:
-                memcpy(result._storage.data,
-                       <char *>a._storage.data + a._offset * _itemsize(kind),
-                       size * _itemsize(kind))
+                memcpy(
+                    result._storage.data,
+                    <char*
+                    >a._storage.data + a._offset * _itemsize(kind),
+                    size * _itemsize(kind),
+                )
         return _scalar_result(result, _is_scalar_input(value))
-    if (op in (5, 10) and _is_contiguous(a)
-            and (op != 10 or kind != FLOAT
-                 or (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)))):
+    if (
+        op in (5, 10)
+        and _is_contiguous(a)
+        and (
+            op != 10
+            or kind != FLOAT
+            or (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t))
+        )
+    ):
         result = _new_array(a._shape, kind, False)
         size = a._dims[0] if a._ndim == 1 else _array_size(a)
         if size:
             if op == 5:
-                target = <double *>result._storage.data
+                target = <double*>result._storage.data
                 if a._storage.kind == FLOAT:
-                    source = <double *>a._storage.data + a._offset
+                    source = <double*>a._storage.data + a._offset
                     _contiguous_sqrt_float(source, target, size)
                 elif a._storage.kind == INT:
-                    _contiguous_sqrt(<int64_t *>a._storage.data + a._offset, target, size)
+                    _contiguous_sqrt(
+                        <int64_t*>a._storage.data + a._offset, target, size
+                    )
                 else:
-                    _contiguous_sqrt(<unsigned char *>a._storage.data + a._offset, target, size)
+                    _contiguous_sqrt(
+                        <unsigned char*>a._storage.data + a._offset, target, size
+                    )
             elif kind == FLOAT:
-                _contiguous_sign_float(<double *>a._storage.data + a._offset,
-                                       <double *>result._storage.data, size)
+                _contiguous_sign_float(
+                    <double*>a._storage.data + a._offset, <double*>result._storage.data,
+                    size,
+                )
             elif kind == INT:
-                _contiguous_sign_integer(<int64_t *>a._storage.data + a._offset,
-                                         <int64_t *>result._storage.data, size)
+                _contiguous_sign_integer(
+                    <int64_t*
+                    >a._storage.data + a._offset,
+                    <int64_t*
+                    >result._storage.data,
+                    size,
+                )
             else:
-                _contiguous_sign_integer(<unsigned char *>a._storage.data + a._offset,
-                                         <unsigned char *>result._storage.data, size)
+                _contiguous_sign_integer(
+                    <unsigned char*
+                    >a._storage.data + a._offset,
+                    <unsigned char*
+                    >result._storage.data,
+                    size,
+                )
         return _scalar_result(result, _is_scalar_input(value))
     if op == 0 and a._ndim == 1 and 2 <= a._dims[0] <= 3 and kind == FLOAT:
         result = _new_array(a._shape, FLOAT, False)
-        source = <double *>a._storage.data + a._offset
-        target = <double *>result._storage.data
+        source = <double*>a._storage.data + a._offset
+        target = <double*>result._storage.data
         for i in range(a._dims[0]):
             target[i] = c_fabs(source[i * a._steps[0]])
         return result
@@ -680,14 +869,29 @@ cdef object _math_unary(object value, int op):
         result = _new_array(a._shape, kind, False)
         if size:
             if kind == FLOAT:
-                _strided_absolute(<double *>a._storage.data + a._offset,
-                                  <double *>result._storage.data, size, a._steps[0])
+                _strided_absolute(
+                    <double*>a._storage.data + a._offset, <double*>result._storage.data,
+                    size,
+                    a._steps[0],
+                )
             elif kind == INT:
-                _strided_absolute(<int64_t *>a._storage.data + a._offset,
-                                  <int64_t *>result._storage.data, size, a._steps[0])
+                _strided_absolute(
+                    <int64_t*
+                    >a._storage.data + a._offset,
+                    <int64_t*
+                    >result._storage.data,
+                    size,
+                    a._steps[0],
+                )
             else:
-                _strided_absolute(<unsigned char *>a._storage.data + a._offset,
-                                  <unsigned char *>result._storage.data, size, a._steps[0])
+                _strided_absolute(
+                    <unsigned char*
+                    >a._storage.data + a._offset,
+                    <unsigned char*
+                    >result._storage.data,
+                    size,
+                    a._steps[0],
+                )
         return _scalar_result(result, _is_scalar_input(value))
     if op in (0, 6, 7) and _is_contiguous(a):
         result = _new_array(a._shape, kind, False)
@@ -695,27 +899,30 @@ cdef object _math_unary(object value, int op):
         if size:
             if op == 0:
                 if kind == FLOAT:
-                    source = <double *>a._storage.data + a._offset
-                    target = <double *>result._storage.data
+                    source = <double*>a._storage.data + a._offset
+                    target = <double*>result._storage.data
                     _strided_absolute(source, target, size, 1)
                 elif kind == INT:
-                    int_source = <int64_t *>a._storage.data + a._offset
-                    int_target = <int64_t *>result._storage.data
+                    int_source = <int64_t*>a._storage.data + a._offset
+                    int_target = <int64_t*>result._storage.data
                     for i in range(size):
                         ix = int_source[i]
                         int_target[i] = -ix if ix < 0 else ix
                 else:
-                    bool_source = <unsigned char *>a._storage.data + a._offset
-                    bool_target = <unsigned char *>result._storage.data
-                    for i in range(size): bool_target[i] = bool_source[i] != 0
+                    bool_source = <unsigned char*>a._storage.data + a._offset
+                    bool_target = <unsigned char*>result._storage.data
+                    for i in range(size):
+                        bool_target[i] = bool_source[i] != 0
             else:
-                target = <double *>result._storage.data
+                target = <double*>result._storage.data
                 if a._storage.kind == FLOAT:
-                    _floor_ceil(<double *>a._storage.data + a._offset, target, size, op)
+                    _floor_ceil(<double*>a._storage.data + a._offset, target, size, op)
                 elif a._storage.kind == INT:
-                    _floor_ceil(<int64_t *>a._storage.data + a._offset, target, size, op)
+                    _floor_ceil(<int64_t*>a._storage.data + a._offset, target, size, op)
                 else:
-                    _floor_ceil(<unsigned char *>a._storage.data + a._offset, target, size, op)
+                    _floor_ceil(
+                        <unsigned char*>a._storage.data + a._offset, target, size, op
+                    )
         return _scalar_result(result, _is_scalar_input(value))
     if op == 0:
         result = _new_array(a._shape, kind, False)
@@ -727,14 +934,32 @@ cdef object _math_unary(object value, int op):
             for row in range(rows):
                 offset = a._offset if a._ndim == 1 else a._linear_offset(row * inner)
                 if kind == FLOAT:
-                    _strided_absolute(<double *>a._storage.data + offset,
-                                      <double *>result._storage.data + row * inner, inner, step)
+                    _strided_absolute(
+                        <double*
+                        >a._storage.data + offset,
+                        <double*
+                        >result._storage.data + row * inner,
+                        inner,
+                        step,
+                    )
                 elif kind == INT:
-                    _strided_absolute(<int64_t *>a._storage.data + offset,
-                                      <int64_t *>result._storage.data + row * inner, inner, step)
+                    _strided_absolute(
+                        <int64_t*
+                        >a._storage.data + offset,
+                        <int64_t*
+                        >result._storage.data + row * inner,
+                        inner,
+                        step,
+                    )
                 else:
-                    _strided_absolute(<unsigned char *>a._storage.data + offset,
-                                      <unsigned char *>result._storage.data + row * inner, inner, step)
+                    _strided_absolute(
+                        <unsigned char*
+                        >a._storage.data + offset,
+                        <unsigned char*
+                        >result._storage.data + row * inner,
+                        inner,
+                        step,
+                    )
         return _scalar_result(result, _is_scalar_input(value))
     if op in (1, 2, 3, 4, 5, 6, 7, 9, 10):
         result = _new_array(a._shape, kind, False)
@@ -746,41 +971,78 @@ cdef object _math_unary(object value, int op):
             for row in range(rows):
                 offset = a._offset if a._ndim == 1 else a._linear_offset(row * inner)
                 if kind == FLOAT:
-                    target = <double *>result._storage.data + row * inner
+                    target = <double*>result._storage.data + row * inner
                     if a._storage.kind == FLOAT:
-                        _strided_math_unary(<double *>a._storage.data + offset, target, inner, step, op)
+                        _strided_math_unary(
+                            <double*>a._storage.data + offset, target, inner, step, op
+                        )
                     elif a._storage.kind == INT:
-                        _strided_math_unary(<int64_t *>a._storage.data + offset, target, inner, step, op)
+                        _strided_math_unary(
+                            <int64_t*>a._storage.data + offset, target, inner, step, op
+                        )
                     else:
-                        _strided_math_unary(<unsigned char *>a._storage.data + offset, target, inner, step, op)
+                        _strided_math_unary(
+                            <unsigned char*>a._storage.data + offset,
+                            target,
+                            inner,
+                            step,
+                            op,
+                        )
                 elif kind == INT:
-                    _strided_math_integer(<int64_t *>a._storage.data + offset,
-                                          <int64_t *>result._storage.data + row * inner, inner, step, op)
+                    _strided_math_integer(
+                        <int64_t*
+                        >a._storage.data + offset,
+                        <int64_t*
+                        >result._storage.data + row * inner,
+                        inner,
+                        step,
+                        op,
+                    )
                 else:
-                    _strided_math_integer(<unsigned char *>a._storage.data + offset,
-                                          <unsigned char *>result._storage.data + row * inner, inner, step, op)
+                    _strided_math_integer(
+                        <unsigned char*
+                        >a._storage.data + offset,
+                        <unsigned char*
+                        >result._storage.data + row * inner,
+                        inner,
+                        step,
+                        op,
+                    )
         return _scalar_result(result, _is_scalar_input(value))
     result = _new_array(a._shape, kind)
     for i in range(a.size):
         offset = a._linear_offset(i)
         if kind != FLOAT:
             ix = _read_int(a._storage, offset)
-            if op == 0: ix = -ix if ix < 0 else ix
-            elif op == 10: ix = (ix > 0) - (ix < 0)
+            if op == 0:
+                ix = -ix if ix < 0 else ix
+            elif op == 10:
+                ix = (ix > 0) - (ix < 0)
             _write_int(result._storage, i, ix)
             continue
         x = _read_double(a._storage, offset)
-        if op == 0: z = c_fabs(x)
-        elif op == 1: z = c_sin(x)
-        elif op == 2: z = c_cos(x)
-        elif op == 3: z = c_tan(x)
-        elif op == 4: z = acos(x)
-        elif op == 5: z = c_sqrt(x)
-        elif op == 6: z = c_floor(x)
-        elif op == 7: z = c_ceil(x)
-        elif op == 9: z = nearbyint(x)
-        elif op == 10: z = x if c_isnan(x) else (1 if x > 0 else (-1 if x < 0 else 0))
-        else: z = x
+        if op == 0:
+            z = c_fabs(x)
+        elif op == 1:
+            z = c_sin(x)
+        elif op == 2:
+            z = c_cos(x)
+        elif op == 3:
+            z = c_tan(x)
+        elif op == 4:
+            z = acos(x)
+        elif op == 5:
+            z = c_sqrt(x)
+        elif op == 6:
+            z = c_floor(x)
+        elif op == 7:
+            z = c_ceil(x)
+        elif op == 9:
+            z = nearbyint(x)
+        elif op == 10:
+            z = x if c_isnan(x) else (1 if x > 0 else (-1 if x < 0 else 0))
+        else:
+            z = x
         _write_double(result._storage, i, z)
     return _scalar_result(result, _is_scalar_input(value))
 
@@ -793,12 +1055,16 @@ cdef object _transcendental_output(object value, int op, object out):
     cdef double *target
     output = _validated_output(out, a._shape, FLOAT, _is_scalar_input(value))
     size = _array_size(a)
-    if (a._storage.kind == FLOAT
-            and _is_contiguous(a) and _is_contiguous(output)
-            and a._storage is not output._storage
-            and not a._storage.has_buffer and not output._storage.has_buffer):
-        source = <double *>a._storage.data + a._offset
-        target = <double *>output._storage.data + output._offset
+    if (
+        a._storage.kind == FLOAT
+        and _is_contiguous(a)
+        and _is_contiguous(output)
+        and a._storage is not output._storage
+        and not a._storage.has_buffer
+        and not output._storage.has_buffer
+    ):
+        source = <double*>a._storage.data + a._offset
+        target = <double*>output._storage.data + output._offset
         if op == 5 and size:
             _contiguous_sqrt_float(source, target, size)
         elif op == 1:
@@ -808,25 +1074,50 @@ cdef object _transcendental_output(object value, int op, object out):
                     for j in range(block):
                         target[i + j] = c_sin(source[i + j])
         return output
-    if (op == 5 and size and a._storage.kind == FLOAT
-            and _is_contiguous(output) and _is_reversed_contiguous_unary(a)
-            and not _strided_storage_overlaps_output(a, output, size)):
-        _strided_math_unary(<double *>a._storage.data + a._offset,
-                            <double *>output._storage.data + output._offset, size, -1, op)
+    if (
+        op == 5
+        and size
+        and a._storage.kind == FLOAT
+        and _is_contiguous(output)
+        and _is_reversed_contiguous_unary(a)
+        and not _strided_storage_overlaps_output(a, output, size)
+    ):
+        _strided_math_unary(
+            <double*
+            >a._storage.data + a._offset,
+            <double*
+            >output._storage.data + output._offset,
+            size,
+            -1,
+            op,
+        )
         return output
-    if (NVARRAY_MSVC_ARM64 and op == 1 and size >= 16 and a._storage.kind == FLOAT
-            and _is_contiguous(output) and _is_reversed_contiguous_unary(a)
-            and not _strided_storage_overlaps_output(a, output, size)):
-        source = <double *>a._storage.data + a._offset
-        target = <double *>output._storage.data + output._offset
+    if (
+        NVARRAY_MSVC_ARM64
+        and op == 1
+        and size >= 16
+        and a._storage.kind == FLOAT
+        and _is_contiguous(output)
+        and _is_reversed_contiguous_unary(a)
+        and not _strided_storage_overlaps_output(a, output, size)
+    ):
+        source = <double*>a._storage.data + a._offset
+        target = <double*>output._storage.data + output._offset
         if nvarray_reversed_vector_trig(source, target, size, op):
             return output
-    result = output if _strided_output_safe(a, output, size) else _new_array(a._shape, FLOAT, False)
+    result = (
+        output
+        if _strided_output_safe(a, output, size)
+        else _new_array(a._shape, FLOAT, False)
+    )
     for i in range(size):
         offset = a._linear_offset(i)
         x = _read_double(a._storage, offset)
-        _write_double(result._storage, result._linear_offset(i),
-                      c_sin(x) if op == 1 else c_sqrt(x))
+        _write_double(
+            result._storage,
+            result._linear_offset(i),
+            c_sin(x) if op == 1 else c_sqrt(x),
+        )
     return _copy_output(result, output)
 
 
@@ -841,8 +1132,8 @@ cdef object _direct_math_unary(object value, object out, int op):
     if a._storage.kind != FLOAT:
         return None
     size = _array_size(a)
-    source = <double *>a._storage.data + a._offset
-    target = <double *>output._storage.data + output._offset
+    source = <double*>a._storage.data + a._offset
+    target = <double*>output._storage.data + output._offset
     if op == 5:
         _contiguous_sqrt_float(source, target, size)
     elif op == 1:
@@ -852,7 +1143,8 @@ cdef object _direct_math_unary(object value, object out, int op):
         _floor_ceil(source, target, size, op)
     elif op == 9:
         i = nvarray_round_neon(source, target, size)
-        for i in range(i, size): target[i] = nearbyint(source[i])
+        for i in range(i, size):
+            target[i] = nearbyint(source[i])
     elif op == 10 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
         _contiguous_sign_float(source, target, size)
     elif op == 2:
@@ -889,13 +1181,22 @@ def abs(value, out=None, *, casting="same_kind"):
             return direct_output
     if out is not None:
         out = _normalize_out(out)
-        if out is not None and (_is_scalar_input(value) or _output_fallback(out, _as_array(value)._shape, _as_array(value)._storage.kind, casting)):
+        if out is not None and (
+            _is_scalar_input(value)
+            or _output_fallback(
+                out, _as_array(value)._shape, _as_array(value)._storage.kind, casting
+            )
+        ):
             return _store_result(abs(value), out, casting)
 
     if out is None:
         return _math_unary(value, 0)
     return _unary(value, 1, out)
+
+
 absolute = abs
+
+
 def negative(value, out=None, *, casting="same_kind"):
     """Negate elements; Boolean inputs are unsupported.
 
@@ -914,10 +1215,17 @@ def negative(value, out=None, *, casting="same_kind"):
             return direct_output
     if out is not None:
         out = _normalize_out(out)
-        if out is not None and (_is_scalar_input(value) or _output_fallback(out, _as_array(value)._shape, _as_array(value)._storage.kind, casting)):
+        if out is not None and (
+            _is_scalar_input(value)
+            or _output_fallback(
+                out, _as_array(value)._shape, _as_array(value)._storage.kind, casting
+            )
+        ):
             return _store_result(negative(value), out, casting)
 
     return _unary(value, 0, out)
+
+
 def positive(value, out=None, *, casting="same_kind"):
     """Return an elementwise positive copy.
 
@@ -938,10 +1246,17 @@ def positive(value, out=None, *, casting="same_kind"):
             return direct_output
     if out is not None:
         out = _normalize_out(out)
-        if out is not None and (_is_scalar_input(value) or _output_fallback(out, _as_array(value)._shape, _as_array(value)._storage.kind, casting)):
+        if out is not None and (
+            _is_scalar_input(value)
+            or _output_fallback(
+                out, _as_array(value)._shape, _as_array(value)._storage.kind, casting
+            )
+        ):
             return _store_result(positive(value), out, casting)
 
     return _unary(value, 3, out)
+
+
 def invert(value, out=None, *, casting="same_kind"):
     """Invert integer bits or Boolean values elementwise.
 
@@ -960,17 +1275,32 @@ def invert(value, out=None, *, casting="same_kind"):
             destination = _direct_unary_destination(value, out, INT)
             if destination is not None:
                 source = value
-                _strided_unary(<int64_t *>source._storage.data + source._offset,
-                               <int64_t *>destination._storage.data + destination._offset,
-                               _array_size(source), 1, 2)
+                _strided_unary(
+                    <int64_t*
+                    >source._storage.data + source._offset,
+                    <int64_t*
+                    >destination._storage.data + destination._offset,
+                    _array_size(source),
+                    1,
+                    2,
+                )
                 return destination
         out = _normalize_out(out)
-        if out is not None and (_is_scalar_input(value) or _output_fallback(out, _as_array(value)._shape, _as_array(value)._storage.kind, casting)):
+        if out is not None and (
+            _is_scalar_input(value)
+            or _output_fallback(
+                out, _as_array(value)._shape, _as_array(value)._storage.kind, casting
+            )
+        ):
             return _store_result(invert(value), out, casting)
 
     return _unary(value, 2, out)
+
+
 bitwise_not = invert
 bitwise_invert = invert
+
+
 def sin(value, out=None, *, casting="same_kind"):
     """Compute elementwise sines.
 
@@ -991,12 +1321,17 @@ def sin(value, out=None, *, casting="same_kind"):
             return direct_output
     if out is not None:
         out = _normalize_out(out)
-        if out is not None and (_is_scalar_input(value) or _output_fallback(out, _as_array(value)._shape, FLOAT, casting)):
+        if out is not None and (
+            _is_scalar_input(value)
+            or _output_fallback(out, _as_array(value)._shape, FLOAT, casting)
+        ):
             return _store_result(sin(value), out, casting)
 
     if out is None:
         return _math_unary(value, 1)
     return _transcendental_output(value, 1, out)
+
+
 def cos(value, out=None, *, casting="same_kind"):
     """Compute elementwise cosines.
 
@@ -1018,6 +1353,8 @@ def cos(value, out=None, *, casting="same_kind"):
         return _store_result(cos(value), out, casting)
 
     return _math_unary(value, 2)
+
+
 def tan(value, out=None, *, casting="same_kind"):
     """Compute tangents elementwise.
 
@@ -1039,6 +1376,8 @@ def tan(value, out=None, *, casting="same_kind"):
         return _store_result(tan(value), out, casting)
 
     return _math_unary(value, 3)
+
+
 def arccos(value, out=None, *, casting="same_kind"):
     """Compute elementwise inverse cosines.
 
@@ -1060,6 +1399,8 @@ def arccos(value, out=None, *, casting="same_kind"):
         return _store_result(arccos(value), out, casting)
 
     return _math_unary(value, 4)
+
+
 def sqrt(value, out=None, *, casting="same_kind"):
     """Compute square roots elementwise.
 
@@ -1078,12 +1419,17 @@ def sqrt(value, out=None, *, casting="same_kind"):
             return direct_output
     if out is not None:
         out = _normalize_out(out)
-        if out is not None and (_is_scalar_input(value) or _output_fallback(out, _as_array(value)._shape, FLOAT, casting)):
+        if out is not None and (
+            _is_scalar_input(value)
+            or _output_fallback(out, _as_array(value)._shape, FLOAT, casting)
+        ):
             return _store_result(sqrt(value), out, casting)
 
     if out is None:
         return _math_unary(value, 5)
     return _transcendental_output(value, 5, out)
+
+
 def floor(value, out=None, *, casting="same_kind"):
     """Round elements toward negative infinity.
 
@@ -1105,6 +1451,8 @@ def floor(value, out=None, *, casting="same_kind"):
         return array(value)
 
     return _math_unary(value, 6)
+
+
 def ceil(value, out=None, *, casting="same_kind"):
     """Round elements toward positive infinity.
 
@@ -1126,6 +1474,8 @@ def ceil(value, out=None, *, casting="same_kind"):
         return array(value)
 
     return _math_unary(value, 7)
+
+
 def radians(value, out=None, *, casting="same_kind"):
     """Convert angles from degrees to radians.
 
@@ -1147,7 +1497,9 @@ def radians(value, out=None, *, casting="same_kind"):
             return _store_result(radians(value), out, casting)
 
     cdef nvarray a = _as_array(value)
-    cdef nvarray result = _new_array(a._shape, FLOAT, False) if direct_output is None else direct_output
+    cdef nvarray result = (
+        _new_array(a._shape, FLOAT, False) if direct_output is None else direct_output
+    )
     cdef Py_ssize_t i, size = a._dims[0] if a._ndim == 1 else _array_size(a)
     cdef double factor
     cdef double *target_data
@@ -1157,18 +1509,18 @@ def radians(value, out=None, *, casting="same_kind"):
     if not size:
         return _scalar_result(result, _is_scalar_input(value))
     factor = math.pi / 180.0
-    target_data = <double *>result._storage.data + result._offset
+    target_data = <double*>result._storage.data + result._offset
     if _is_contiguous(a):
         if a._storage.kind == FLOAT:
-            floats = <double *>a._storage.data + a._offset
+            floats = <double*>a._storage.data + a._offset
             for i in range(size):
                 target_data[i] = floats[i] * factor
         elif a._storage.kind == INT:
-            ints = <int64_t *>a._storage.data + a._offset
+            ints = <int64_t*>a._storage.data + a._offset
             for i in range(size):
                 target_data[i] = <double>ints[i] * factor
         else:
-            bools = <unsigned char *>a._storage.data + a._offset
+            bools = <unsigned char*>a._storage.data + a._offset
             for i in range(size):
                 target_data[i] = <double>(bools[i] != 0) * factor
     else:
@@ -1197,7 +1549,9 @@ def degrees(value, out=None, *, casting="same_kind"):
             return _store_result(degrees(value), out, casting)
 
     cdef nvarray a = _as_array(value)
-    cdef nvarray result = _new_array(a._shape, FLOAT, False) if direct_output is None else direct_output
+    cdef nvarray result = (
+        _new_array(a._shape, FLOAT, False) if direct_output is None else direct_output
+    )
     cdef Py_ssize_t i, size = a._dims[0] if a._ndim == 1 else _array_size(a)
     cdef double factor
     cdef double *target_data
@@ -1209,14 +1563,19 @@ def degrees(value, out=None, *, casting="same_kind"):
     if not size:
         return _scalar_result(result, _is_scalar_input(value))
     factor = 180.0 / math.pi
-    if (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
-            and a._ndim == 1 and 2 <= size <= 3 and a._storage.kind == FLOAT):
-        floats = <double *>a._storage.data + a._offset
+    if (
+        NVARRAY_IEEE_BINARY64
+        and sizeof(double) == sizeof(uint64_t)
+        and a._ndim == 1
+        and 2 <= size <= 3
+        and a._storage.kind == FLOAT
+    ):
+        floats = <double*>a._storage.data + a._offset
         for i in range(size):
             if not _small_float_safe(floats[i * a._steps[0]]):
                 break
         else:
-            target_data = <double *>result._storage.data + result._offset
+            target_data = <double*>result._storage.data + result._offset
             for i in range(size):
                 target_data[i] = floats[i * a._steps[0]] * factor
             return result
@@ -1224,18 +1583,18 @@ def degrees(value, out=None, *, casting="same_kind"):
         raise RuntimeError("could not save floating-point exception state")
     if feclearexcept(FE_OVERFLOW) != 0:
         raise RuntimeError("could not clear floating-point exception state")
-    target_data = <double *>result._storage.data + result._offset
+    target_data = <double*>result._storage.data + result._offset
     if _is_contiguous(a):
         if a._storage.kind == FLOAT:
-            floats = <double *>a._storage.data + a._offset
+            floats = <double*>a._storage.data + a._offset
             for i in range(size):
                 target_data[i] = floats[i] * factor
         elif a._storage.kind == INT:
-            ints = <int64_t *>a._storage.data + a._offset
+            ints = <int64_t*>a._storage.data + a._offset
             for i in range(size):
                 target_data[i] = <double>ints[i] * factor
         else:
-            bools = <unsigned char *>a._storage.data + a._offset
+            bools = <unsigned char*>a._storage.data + a._offset
             for i in range(size):
                 target_data[i] = <double>(bools[i] != 0) * factor
     else:
@@ -1266,7 +1625,9 @@ def round(value, decimals=0, out=None):
     """
     if out is not None:
         out = _normalize_out(out)
-        if out is not None and (<nvarray>_require_output(out, _is_scalar_input(value)))._storage.kind != _operand_kind(value):
+        if out is not None and (
+            <nvarray>_require_output(out, _is_scalar_input(value))
+        )._storage.kind != _operand_kind(value):
             return _store_result(round(value, decimals=decimals), out, "unsafe", False)
 
     cdef object digits
@@ -1288,7 +1649,11 @@ def round(value, decimals=0, out=None):
     else:
         if a._storage.kind != FLOAT:
             a = a.astype(float)
-        scale = INFINITY if builtins.abs(digits) > 308 else c_pow(10.0, <double>builtins.abs(digits))
+        scale = (
+            INFINITY
+            if builtins.abs(digits) > 308
+            else c_pow(10.0, <double>builtins.abs(digits))
+        )
         if digits > 0:
             result = divide(rint(multiply(a, scale)), scale)
         else:
@@ -1351,5 +1716,3 @@ def sign(value, out=None, *, casting="same_kind"):
         return _store_result(sign(value), out, casting)
 
     return _math_unary(value, 10)
-
-

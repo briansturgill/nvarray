@@ -25,7 +25,10 @@ def atleast_1d(*values):
     Convert inputs to arrays of at least one dimension."""
     if not values:
         raise TypeError("at least one argument is required")
-    result = [_as_array(value) if _is_scalar_input(value) else asarray(value) for value in values]
+    result = [
+        _as_array(value) if _is_scalar_input(value) else asarray(value)
+        for value in values
+    ]
     return result[0] if len(result) == 1 else result
 
 
@@ -45,9 +48,12 @@ def atleast_2d(*values):
     return result[0] if len(result) == 1 else result
 
 
-cdef nvarray _concatenate_2d(object values, tuple shape, int kind, Py_ssize_t ax,
-                             nvarray output=None):
-    cdef nvarray item, result = _new_array(shape, kind, False) if output is None else output
+cdef nvarray _concatenate_2d(
+    object values, tuple shape, int kind, Py_ssize_t ax, nvarray output=None
+):
+    cdef nvarray item, result = (
+        _new_array(shape, kind, False) if output is None else output
+    )
     cdef Py_ssize_t i, j, offset = 0, row, destination, chunk
     cdef Py_ssize_t width = _itemsize(kind), columns = result._dims[1]
     cdef Py_ssize_t item_columns, row_step, column_step
@@ -55,20 +61,23 @@ cdef nvarray _concatenate_2d(object values, tuple shape, int kind, Py_ssize_t ax
     cdef char *source
     cdef char *source_row
     cdef char *target_row
-    cdef char *target = <char *>result._storage.data + result._offset * width
+    cdef char *target = <char*>result._storage.data + result._offset * width
     for item in values:
-        source = <char *>item._storage.data
+        source = <char*>item._storage.data
         contiguous = _is_contiguous(item) if ax == 0 else False
-        if ax == 0 and (contiguous or (item._steps[1] == -1
-                                      and item._steps[0] == -item._dims[1])):
+        if ax == 0 and (
+            contiguous or (item._steps[1] == -1 and item._steps[0] == -item._dims[1])
+        ):
             chunk = item._dims[0] * item._dims[1]
             if chunk:
                 if kind == BOOL:
                     source_row = source + item._offset
                     target_row = target + offset * columns
                     i = nvarray_normalize_bool_neon(
-                        <unsigned char *>source_row, <unsigned char *>target_row,
-                        chunk, 1 if contiguous else -1)
+                        <unsigned char*>source_row, <unsigned char*>target_row,
+                        chunk,
+                        1 if contiguous else -1,
+                    )
                     if contiguous:
                         for i in range(i, chunk):
                             target_row[i] = source_row[i] != 0
@@ -76,9 +85,13 @@ cdef nvarray _concatenate_2d(object values, tuple shape, int kind, Py_ssize_t ax
                         for i in range(i, chunk):
                             target_row[i] = source_row[-i] != 0
                 else:
-                    _copy_strided_bytes(source + item._offset * width,
-                                        target + offset * columns * width,
-                                        chunk, 1 if contiguous else -1, width)
+                    _copy_strided_bytes(
+                        source + item._offset * width,
+                        target + offset * columns * width,
+                        chunk,
+                        1 if contiguous else -1,
+                        width,
+                    )
             offset += item._dims[0]
             continue
         item_columns = item._dims[1]
@@ -101,8 +114,9 @@ cdef nvarray _concatenate_2d(object values, tuple shape, int kind, Py_ssize_t ax
             continue
         if kind != BOOL and 0 < item._dims[1] <= 4:
             for row in range(item._dims[0]):
-                destination = ((offset + row) * columns if ax == 0
-                               else row * columns + offset)
+                destination = (
+                    (offset + row) * columns if ax == 0 else row * columns + offset
+                )
                 source_row = source + (item._offset + row * item._steps[0]) * width
                 target_row = target + destination * width
                 memcpy(target_row, source_row, 8)
@@ -115,57 +129,142 @@ cdef nvarray _concatenate_2d(object values, tuple shape, int kind, Py_ssize_t ax
             offset += item._dims[ax]
             continue
         for row in range(item._dims[0]):
-            destination = ((offset + row) * columns if ax == 0
-                           else row * columns + offset)
+            destination = (
+                (offset + row) * columns if ax == 0 else row * columns + offset
+            )
             if item._dims[1]:
                 if kind == BOOL:
                     for j in range(item._dims[1]):
-                        target[destination + j] = source[
-                            item._offset + row * item._steps[0] + j * item._steps[1]] != 0
+                        target[destination + j] = (
+                            source[
+                                item._offset + row * item._steps[0] + j * item._steps[1]
+                            ]
+                            != 0
+                        )
                 else:
                     _copy_strided_bytes(
                         source + (item._offset + row * item._steps[0]) * width,
-                        target + destination * width, item._dims[1], item._steps[1], width)
+                        target + destination * width,
+                        item._dims[1],
+                        item._steps[1],
+                        width,
+                    )
         offset += item._dims[ax]
     return result
 
 
-cdef void _cast_assembly_values(_matrix_left_type *source, _matrix_right_type *target,
-                                  Py_ssize_t count, Py_ssize_t step) noexcept:
+cdef void _cast_assembly_values(
+    _matrix_left_type *source,
+    _matrix_right_type *target,
+    Py_ssize_t count,
+    Py_ssize_t step,
+) noexcept:
     cdef Py_ssize_t i
     if _matrix_right_type is not double and _matrix_right_type is not int64_t:
-        for i in range(count): target[i] = source[i * step] != 0
+        for i in range(count):
+            target[i] = source[i * step] != 0
     else:
-        for i in range(count): target[i] = <_matrix_right_type>_numeric_value(source[i * step])
+        for i in range(count):
+            target[i] = <_matrix_right_type>_numeric_value(source[i * step])
 
 
-cdef void _assembly_cast_row(nvarray item, nvarray result, Py_ssize_t source_offset,
-                              Py_ssize_t target_offset, Py_ssize_t count, Py_ssize_t step) noexcept:
+cdef void _assembly_cast_row(
+    nvarray item,
+    nvarray result,
+    Py_ssize_t source_offset,
+    Py_ssize_t target_offset,
+    Py_ssize_t count,
+    Py_ssize_t step,
+) noexcept:
     if item._storage.kind == FLOAT:
         if result._storage.kind == FLOAT:
-            _cast_assembly_values(<double *>item._storage.data + source_offset, <double *>result._storage.data + target_offset, count, step)
+            _cast_assembly_values(
+                <double*
+                >item._storage.data + source_offset,
+                <double*
+                >result._storage.data + target_offset,
+                count,
+                step,
+            )
         elif result._storage.kind == INT:
-            _cast_assembly_values(<double *>item._storage.data + source_offset, <int64_t *>result._storage.data + target_offset, count, step)
+            _cast_assembly_values(
+                <double*
+                >item._storage.data + source_offset,
+                <int64_t*
+                >result._storage.data + target_offset,
+                count,
+                step,
+            )
         elif result._storage.kind == BOOL:
-            _cast_assembly_values(<double *>item._storage.data + source_offset, <unsigned char *>result._storage.data + target_offset, count, step)
+            _cast_assembly_values(
+                <double*
+                >item._storage.data + source_offset,
+                <unsigned char*
+                >result._storage.data + target_offset,
+                count,
+                step,
+            )
     elif item._storage.kind == INT:
         if result._storage.kind == FLOAT:
-            _cast_assembly_values(<int64_t *>item._storage.data + source_offset, <double *>result._storage.data + target_offset, count, step)
+            _cast_assembly_values(
+                <int64_t*
+                >item._storage.data + source_offset,
+                <double*
+                >result._storage.data + target_offset,
+                count,
+                step,
+            )
         elif result._storage.kind == INT:
-            _cast_assembly_values(<int64_t *>item._storage.data + source_offset, <int64_t *>result._storage.data + target_offset, count, step)
+            _cast_assembly_values(
+                <int64_t*
+                >item._storage.data + source_offset,
+                <int64_t*
+                >result._storage.data + target_offset,
+                count,
+                step,
+            )
         elif result._storage.kind == BOOL:
-            _cast_assembly_values(<int64_t *>item._storage.data + source_offset, <unsigned char *>result._storage.data + target_offset, count, step)
+            _cast_assembly_values(
+                <int64_t*
+                >item._storage.data + source_offset,
+                <unsigned char*
+                >result._storage.data + target_offset,
+                count,
+                step,
+            )
     elif item._storage.kind == BOOL:
         if result._storage.kind == FLOAT:
-            _cast_assembly_values(<unsigned char *>item._storage.data + source_offset, <double *>result._storage.data + target_offset, count, step)
+            _cast_assembly_values(
+                <unsigned char*
+                >item._storage.data + source_offset,
+                <double*
+                >result._storage.data + target_offset,
+                count,
+                step,
+            )
         elif result._storage.kind == INT:
-            _cast_assembly_values(<unsigned char *>item._storage.data + source_offset, <int64_t *>result._storage.data + target_offset, count, step)
+            _cast_assembly_values(
+                <unsigned char*
+                >item._storage.data + source_offset,
+                <int64_t*
+                >result._storage.data + target_offset,
+                count,
+                step,
+            )
         elif result._storage.kind == BOOL:
-            _cast_assembly_values(<unsigned char *>item._storage.data + source_offset, <unsigned char *>result._storage.data + target_offset, count, step)
+            _cast_assembly_values(
+                <unsigned char*
+                >item._storage.data + source_offset,
+                <unsigned char*
+                >result._storage.data + target_offset,
+                count,
+                step,
+            )
 
 
-cdef object _concatenate_native_options(object arrays, object axis, object out,
-                                         object dtype, object casting):
+cdef object _concatenate_native_options(
+    object arrays, object axis, object out, object dtype, object casting
+):
     cdef nvarray a, item, result, output = None
     cdef Py_ssize_t ax, total = 0, row, start = 0, width, target_offset, count, columns
     cdef int kind
@@ -173,13 +272,19 @@ cdef object _concatenate_native_options(object arrays, object axis, object out,
     cdef fexcept_t saved
     cdef int invalid
     cdef bint converting_float = False, matching_kind = True
-    if type(arrays) not in (tuple, list) or not arrays or type(axis) is not int or type(arrays[0]) is not nvarray:
+    if (
+        type(arrays) not in (tuple, list)
+        or not arrays
+        or type(axis) is not int
+        or type(arrays[0]) is not nvarray
+    ):
         return None
     a = arrays[0]
     if a._ndim != 2 or axis not in (-2, -1, 0, 1):
         return None
     ax = axis
-    if ax < 0: ax += 2
+    if ax < 0:
+        ax += 2
     if out is not None:
         out = _normalize_out(out)
         if type(out) is not nvarray:
@@ -233,19 +338,36 @@ cdef object _concatenate_native_options(object arrays, object axis, object out,
     for item in arrays:
         if ax == 0 and _is_contiguous(item):
             count = _array_size(item)
-            _assembly_cast_row(item, result, item._offset, result._offset + start * a._dims[1], count, 1)
+            _assembly_cast_row(
+                item,
+                result,
+                item._offset,
+                result._offset + start * a._dims[1],
+                count,
+                1,
+            )
         else:
             for row in range(item._dims[0]):
-                target_offset = result._offset + ((start + row) * columns if ax == 0 else row * total + start)
-                _assembly_cast_row(item, result, item._offset + row * item._steps[0],
-                                   target_offset, item._dims[1], item._steps[1])
+                target_offset = result._offset + (
+                    (start + row) * columns if ax == 0 else row * total + start
+                )
+                _assembly_cast_row(
+                    item,
+                    result,
+                    item._offset + row * item._steps[0],
+                    target_offset,
+                    item._dims[1],
+                    item._steps[1],
+                )
         start += item._dims[ax]
     if converting_float:
         invalid = fetestexcept(FE_INVALID)
         if fesetexceptflag(&saved, FE_INVALID) != 0:
             raise RuntimeError("could not restore floating-point exception state")
         if invalid:
-            warnings.warn("invalid value encountered in cast", RuntimeWarning, stacklevel=2)
+            warnings.warn(
+                "invalid value encountered in cast", RuntimeWarning, stacklevel=2
+            )
     return result
 
 
@@ -267,25 +389,44 @@ def concatenate(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
         if dtype is not None and out is not None:
             raise TypeError("dtype and out cannot both be supplied")
         option_values = list(arrays)
-        result_kind = _dtype_code(dtype) if dtype is not None else (
-            (<nvarray>_require_output(out, False))._storage.kind if out is not None
-            else _dtype_code(result_type(*option_values)))
+        result_kind = (
+            _dtype_code(dtype)
+            if dtype is not None
+            else (
+                (<nvarray>_require_output(out, False))._storage.kind
+                if out is not None
+                else _dtype_code(result_type(*option_values))
+            )
+        )
         converted_values = []
         for option_value in option_values:
             converted = _as_array(option_value)
-            if not _can_cast_output((<nvarray>converted)._storage.kind, result_kind, casting):
+            if not _can_cast_output(
+                (<nvarray>converted)._storage.kind, result_kind, casting
+            ):
                 raise TypeError("input dtype cannot be cast under the casting rule")
-            converted_values.append(converted.astype(_dtype_object(result_kind), copy=False))
+            converted_values.append(
+                converted.astype(_dtype_object(result_kind), copy=False)
+            )
         result_value = concatenate(converted_values, axis=axis)
-        return result_value if out is None else _store_result(result_value, out, casting, False)
+        return (
+            result_value
+            if out is None
+            else _store_result(result_value, out, casting, False)
+        )
     cdef list items, values, shape, key
     cdef nvarray a, item, result
     cdef Py_ssize_t ax, i, offset = 0, end, total
     cdef int kind
     cdef bint same_kind = True
     cdef object value
-    if (type(arrays) in (tuple, list) and arrays and type(axis) is int
-            and axis in (0, 1, -1, -2) and type(arrays[0]) is nvarray):
+    if (
+        type(arrays) in (tuple, list)
+        and arrays
+        and type(axis) is int
+        and axis in (0, 1, -1, -2)
+        and type(arrays[0]) is nvarray
+    ):
         a = arrays[0]
         if a._ndim == 2:
             ax = axis if axis >= 0 else axis + 2
@@ -296,20 +437,31 @@ def concatenate(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
                     break
                 item = value
                 if item._storage.kind != kind:
-                    mixed_result = _concatenate_native_options(arrays, axis, None, None, casting)
+                    mixed_result = _concatenate_native_options(
+                        arrays, axis, None, None, casting
+                    )
                     if mixed_result is not None:
                         return mixed_result
-                if (item._ndim != 2 or item._storage.kind != kind
-                        or item._dims[1 - ax] != a._dims[1 - ax]
-                        or item._dims[ax] > PY_SSIZE_T_MAX - total):
+                if (
+                    item._ndim != 2
+                    or item._storage.kind != kind
+                    or item._dims[1 - ax] != a._dims[1 - ax]
+                    or item._dims[ax] > PY_SSIZE_T_MAX - total
+                ):
                     break
                 total += item._dims[ax]
             else:
                 return _concatenate_2d(
-                    arrays, (total, a._dims[1]) if ax == 0 else (a._dims[0], total),
-                    kind, ax)
-    if (type(arrays) in (tuple, list) and arrays
-            and (axis is None or (type(axis) is int and axis in (0, -1)))):
+                    arrays,
+                    (total, a._dims[1]) if ax == 0 else (a._dims[0], total),
+                    kind,
+                    ax,
+                )
+    if (
+        type(arrays) in (tuple, list)
+        and arrays
+        and (axis is None or (type(axis) is int and axis in (0, -1)))
+    ):
         for value in arrays:
             if type(value) is not nvarray:
                 break
@@ -367,13 +519,19 @@ def vstack(arrays):
     Stack arrays vertically after promoting one-dimensional inputs."""
     cdef list values
     cdef nvarray a, b
-    if (type(arrays) in (tuple, list) and len(arrays) == 2
-            and type(arrays[0]) is nvarray and type(arrays[1]) is nvarray):
+    if (
+        type(arrays) in (tuple, list)
+        and len(arrays) == 2
+        and type(arrays[0]) is nvarray
+        and type(arrays[1]) is nvarray
+    ):
         a, b = arrays[0], arrays[1]
         if a._ndim == 1 and b._ndim == 1:
             return stack(arrays, axis=0)
     values = list(arrays)
-    if values and builtins.all(isinstance(value, nvarray) and value.ndim == 1 for value in values):
+    if values and builtins.all(
+        isinstance(value, nvarray) and value.ndim == 1 for value in values
+    ):
         return stack(values, axis=0)
     return concatenate([atleast_2d(value) for value in values], axis=0)
 
@@ -385,7 +543,9 @@ def column_stack(arrays):
     cdef list items = list(arrays)
     cdef list values = []
     cdef nvarray a
-    if items and builtins.all(isinstance(value, nvarray) and value.ndim == 1 for value in items):
+    if items and builtins.all(
+        isinstance(value, nvarray) and value.ndim == 1 for value in items
+    ):
         return stack(items, axis=1)
     for value in items:
         a = _as_array(value) if _is_scalar_input(value) else asarray(value)
@@ -402,10 +562,18 @@ cdef object _stack_vector_columns(object arrays, object axis):
     cdef char *bp
     cdef char *cp = NULL
     cdef char *out
-    if type(arrays) not in (tuple, list) or type(axis) is not int or axis not in (1, -1):
+    if (
+        type(arrays) not in (tuple, list)
+        or type(axis) is not int
+        or axis not in (1, -1)
+    ):
         return None
     count = len(arrays)
-    if count not in (2, 3) or type(arrays[0]) is not nvarray or type(arrays[1]) is not nvarray:
+    if (
+        count not in (2, 3)
+        or type(arrays[0]) is not nvarray
+        or type(arrays[1]) is not nvarray
+    ):
         return None
     a, b = arrays[0], arrays[1]
     if a._ndim != 1 or b._shape != a._shape or b._storage.kind != a._storage.kind:
@@ -421,13 +589,13 @@ cdef object _stack_vector_columns(object arrays, object axis):
     if not n:
         return result
     width = _itemsize(a._storage.kind)
-    ap = <char *>a._storage.data + a._offset * width
-    bp = <char *>b._storage.data + b._offset * width
+    ap = <char*>a._storage.data + a._offset * width
+    bp = <char*>b._storage.data + b._offset * width
     astep, bstep = a._steps[0] * width, b._steps[0] * width
     if count == 3:
-        cp = <char *>c._storage.data + c._offset * width
+        cp = <char*>c._storage.data + c._offset * width
         cstep = c._steps[0] * width
-    out = <char *>result._storage.data
+    out = <char*>result._storage.data
     if width == 8:
         if count == 2:
             for i in range(n):
@@ -450,7 +618,9 @@ cdef object _stack_vector_columns(object arrays, object axis):
     return result
 
 
-cdef object _stack_native_arrays(object arrays, object axis, object out, object dtype, object casting):
+cdef object _stack_native_arrays(
+    object arrays, object axis, object out, object dtype, object casting
+):
     cdef nvarray a, item, result, output = None
     cdef Py_ssize_t ax, i, j, row, inner = 1, outer = 1, count, width, source_offset, dest_offset
     cdef int kind, invalid
@@ -475,7 +645,8 @@ cdef object _stack_native_arrays(object arrays, object axis, object out, object 
             return None
         kind = (<nvarray>out)._storage.kind
     ax = axis
-    if ax < 0: ax += a._ndim + 1
+    if ax < 0:
+        ax += a._ndim + 1
     if ax < 0 or ax > a._ndim:
         raise ValueError("axis out of bounds")
     for item_value in arrays:
@@ -500,7 +671,11 @@ cdef object _stack_native_arrays(object arrays, object axis, object out, object 
         if type(out) is not nvarray:
             return None
         output = out
-        if output._shape != shape or output._storage.kind != kind or not _is_contiguous(output):
+        if (
+            output._shape != shape
+            or output._storage.kind != kind
+            or not _is_contiguous(output)
+        ):
             return None
         output._require_writable()
         for item in arrays:
@@ -509,55 +684,83 @@ cdef object _stack_native_arrays(object arrays, object axis, object out, object 
         result = output
     else:
         result = _new_array(shape, kind, False)
-    for i in range(ax): outer *= a._dims[i]
-    for i in range(ax, a._ndim): inner *= a._dims[i]
+    for i in range(ax):
+        outer *= a._dims[i]
+    for i in range(ax, a._ndim):
+        inner *= a._dims[i]
     width = _itemsize(kind)
-    target = <char *>result._storage.data + result._offset * width
+    target = <char*>result._storage.data + result._offset * width
     if converting_float:
         if fegetexceptflag(&saved, FE_INVALID) != 0 or feclearexcept(FE_INVALID) != 0:
             raise RuntimeError("could not save floating-point exception state")
     i = 0
     for item in arrays:
         contiguous = _is_contiguous(item)
-        source = <char *>item._storage.data
+        source = <char*>item._storage.data
         if item._storage.kind != kind:
             for row in range(outer):
-                _assembly_cast_row(item, result, item._offset + row * inner,
-                                   result._offset + (row * count + i) * inner, inner, 1)
+                _assembly_cast_row(
+                    item,
+                    result,
+                    item._offset + row * inner,
+                    result._offset + (row * count + i) * inner,
+                    inner,
+                    1,
+                )
             i += 1
             continue
         if item._ndim == 2 and ax == 2:
             for row in range(item._dims[0]):
                 source_offset = item._offset + row * item._steps[0]
-                dest_offset = (row * item._dims[1] * count + i)
+                dest_offset = row * item._dims[1] * count + i
                 if kind == BOOL:
                     for j in range(item._dims[1]):
-                        target[dest_offset + j * count] = source[source_offset + j * item._steps[1]] != 0
+                        target[dest_offset + j * count] = (
+                            source[source_offset + j * item._steps[1]] != 0
+                        )
                 else:
                     for j in range(item._dims[1]):
-                        memcpy(target + (dest_offset + j * count) * 8,
-                               source + (source_offset + j * item._steps[1]) * 8, 8)
+                        memcpy(
+                            target + (dest_offset + j * count) * 8,
+                            source + (source_offset + j * item._steps[1]) * 8,
+                            8,
+                        )
             i += 1
             continue
         for row in range(outer):
             dest_offset = (row * count + i) * inner
-            source_offset = item._offset + row * inner if contiguous else item._linear_offset(row * inner)
+            source_offset = (
+                item._offset + row * inner
+                if contiguous
+                else item._linear_offset(row * inner)
+            )
             if kind != BOOL and (contiguous or inner == 1):
-                memcpy(target + dest_offset * width, source + source_offset * width, inner * width)
+                memcpy(
+                    target + dest_offset * width,
+                    source + source_offset * width,
+                    inner * width,
+                )
             elif kind == BOOL:
                 for j in range(inner):
-                    target[dest_offset + j] = source[item._linear_offset(row * inner + j)] != 0
+                    target[dest_offset + j] = (
+                        source[item._linear_offset(row * inner + j)] != 0
+                    )
             else:
                 for j in range(inner):
-                    memcpy(target + (dest_offset + j) * width,
-                           source + item._linear_offset(row * inner + j) * width, width)
+                    memcpy(
+                        target + (dest_offset + j) * width,
+                        source + item._linear_offset(row * inner + j) * width,
+                        width,
+                    )
         i += 1
     if converting_float:
         invalid = fetestexcept(FE_INVALID)
         if fesetexceptflag(&saved, FE_INVALID) != 0:
             raise RuntimeError("could not restore floating-point exception state")
         if invalid:
-            warnings.warn("invalid value encountered in cast", RuntimeWarning, stacklevel=2)
+            warnings.warn(
+                "invalid value encountered in cast", RuntimeWarning, stacklevel=2
+            )
     return result
 
 
@@ -582,17 +785,31 @@ def stack(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
         if dtype is not None and out is not None:
             raise TypeError("dtype and out cannot both be supplied")
         option_values = list(arrays)
-        result_kind = _dtype_code(dtype) if dtype is not None else (
-            (<nvarray>_require_output(out, False))._storage.kind if out is not None
-            else _dtype_code(result_type(*option_values)))
+        result_kind = (
+            _dtype_code(dtype)
+            if dtype is not None
+            else (
+                (<nvarray>_require_output(out, False))._storage.kind
+                if out is not None
+                else _dtype_code(result_type(*option_values))
+            )
+        )
         converted_values = []
         for option_value in option_values:
             converted = _as_array(option_value)
-            if not _can_cast_output((<nvarray>converted)._storage.kind, result_kind, casting):
+            if not _can_cast_output(
+                (<nvarray>converted)._storage.kind, result_kind, casting
+            ):
                 raise TypeError("input dtype cannot be cast under the casting rule")
-            converted_values.append(converted.astype(_dtype_object(result_kind), copy=False))
+            converted_values.append(
+                converted.astype(_dtype_object(result_kind), copy=False)
+            )
         result_value = stack(converted_values, axis=axis)
-        return result_value if out is None else _store_result(result_value, out, casting, False)
+        return (
+            result_value
+            if out is None
+            else _store_result(result_value, out, casting, False)
+        )
     cdef nvarray a, item, result
     cdef object value
     cdef list shape, key
@@ -610,8 +827,11 @@ def stack(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
                     if type(value) is not nvarray:
                         break
                     item = value
-                    if (item._shape != a._shape or item._storage.kind != kind
-                            or not _is_contiguous(item)):
+                    if (
+                        item._shape != a._shape
+                        or item._storage.kind != kind
+                        or not _is_contiguous(item)
+                    ):
                         break
                 else:
                     ax = operator.index(axis)
@@ -635,13 +855,22 @@ def stack(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
                         for row in range(outer):
                             for value in arrays:
                                 item = value
-                                memcpy(<char *>result._storage.data + offset * width,
-                                       <char *>item._storage.data + (item._offset + row * inner) * width,
-                                       inner * width)
+                                memcpy(
+                                    <char*
+                                    >result._storage.data + offset * width,
+                                    <char*
+                                    >item._storage.data
+                                    + (item._offset + row * inner) * width,
+                                    inner * width,
+                                )
                                 offset += inner
                     return result
-    if ((type(arrays) is tuple or type(arrays) is list) and len(arrays)
-            and type(arrays[0]) is nvarray and type(axis) is int):
+    if (
+        (type(arrays) is tuple or type(arrays) is list)
+        and len(arrays)
+        and type(arrays[0]) is nvarray
+        and type(axis) is int
+    ):
         a = arrays[0]
         if a._ndim < 4 and axis in (0, -a._ndim - 1):
             kind = a._storage.kind
@@ -661,7 +890,10 @@ def stack(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
                     for value in arrays:
                         item = value
                         _copy_strided_to_contiguous(
-                            item, <char *>result._storage.data + offset * width, size, width)
+                            item, <char*>result._storage.data + offset * width,
+                            size,
+                            width,
+                        )
                         offset += size
                 return result
     cdef list items = list(arrays)
@@ -672,7 +904,9 @@ def stack(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
     scalar_items = builtins.all(_is_scalar_input(value) for value in items)
     if builtins.any(_is_scalar_input(value) != scalar_items for value in items):
         raise ValueError("all arrays must have the same shape")
-    if not scalar_items and builtins.any((<nvarray>value)._shape != a._shape for value in values):
+    if not scalar_items and builtins.any(
+        (<nvarray>value)._shape != a._shape for value in values
+    ):
         raise ValueError("all arrays must have the same shape")
     if scalar_items:
         shape = []
@@ -710,8 +944,11 @@ def hstack(arrays):
                     if type(value) is not nvarray:
                         break
                     item = value
-                    if (item._ndim != 1 or item._storage.kind != kind
-                            or item._dims[0] > PY_SSIZE_T_MAX - size):
+                    if (
+                        item._ndim != 1
+                        or item._storage.kind != kind
+                        or item._dims[0] > PY_SSIZE_T_MAX - size
+                    ):
                         break
                     size += item._dims[0]
                 else:
@@ -722,9 +959,14 @@ def hstack(arrays):
                         end = item._dims[0]
                         if end:
                             _copy_strided_bytes(
-                                <char *>item._storage.data + item._offset * width,
-                                <char *>result._storage.data + offset * width,
-                                end, item._steps[0], width)
+                                <char*
+                                >item._storage.data + item._offset * width,
+                                <char*
+                                >result._storage.data + offset * width,
+                                end,
+                                item._steps[0],
+                                width,
+                            )
                         offset += end
                     return result
             else:
@@ -732,9 +974,12 @@ def hstack(arrays):
                     if type(value) is not nvarray:
                         break
                     item = value
-                    if (item._ndim != a._ndim or item._storage.kind != kind
-                            or item._dims[0] != a._dims[0]
-                            or item._dims[1] > PY_SSIZE_T_MAX - size):
+                    if (
+                        item._ndim != a._ndim
+                        or item._storage.kind != kind
+                        or item._dims[0] != a._dims[0]
+                        or item._dims[1] > PY_SSIZE_T_MAX - size
+                    ):
                         break
                     for j in range(2, a._ndim):
                         if item._dims[j] != a._dims[j]:
@@ -758,17 +1003,30 @@ def hstack(arrays):
                                 item = value
                                 chunk = item._dims[1] * inner
                                 if chunk and _is_contiguous(item):
-                                    memcpy(<char *>result._storage.data + offset * width,
-                                           <char *>item._storage.data
-                                           + (item._offset + row * chunk) * width, chunk * width)
+                                    memcpy(
+                                        <char*
+                                        >result._storage.data + offset * width,
+                                        <char*
+                                        >item._storage.data
+                                        + (item._offset + row * chunk) * width,
+                                        chunk * width,
+                                    )
                                 elif chunk:
-                                    for j in range(0, chunk, item._dims[item._ndim - 1]):
+                                    for j in range(
+                                        0, chunk, item._dims[item._ndim - 1]
+                                    ):
                                         _copy_strided_bytes(
-                                            <char *>item._storage.data
-                                            + item._linear_offset(row * chunk + j) * width,
-                                            <char *>result._storage.data + (offset + j) * width,
+                                            <char*
+                                            >item._storage.data
+                                            + item._linear_offset(row * chunk + j)
+                                            * width,
+                                            <char*
+                                            >result._storage.data
+                                            + (offset + j) * width,
                                             item._dims[item._ndim - 1],
-                                            item._steps[item._ndim - 1], width)
+                                            item._steps[item._ndim - 1],
+                                            width,
+                                        )
                                 offset += chunk
                     return result
     cdef list items = list(arrays)
@@ -799,27 +1057,31 @@ def hstack(arrays):
 
 
 cdef object _cross_float_vectors(nvarray a, nvarray b):
-    cdef double ax = (<double *>a._storage.data)[a._offset]
-    cdef double ay = (<double *>a._storage.data)[a._offset + a._steps[0]]
-    cdef double bx = (<double *>b._storage.data)[b._offset]
-    cdef double by = (<double *>b._storage.data)[b._offset + b._steps[0]]
+    cdef double ax = (<double*>a._storage.data)[a._offset]
+    cdef double ay = (<double*>a._storage.data)[a._offset + a._steps[0]]
+    cdef double bx = (<double*>b._storage.data)[b._offset]
+    cdef double by = (<double*>b._storage.data)[b._offset + b._steps[0]]
     cdef double az, bz
     cdef volatile double first, second
     cdef nvarray result
     cdef double *out
-    if not (_small_float_safe(ax) and _small_float_safe(ay)
-            and _small_float_safe(bx) and _small_float_safe(by)):
+    if not (
+        _small_float_safe(ax)
+        and _small_float_safe(ay)
+        and _small_float_safe(bx)
+        and _small_float_safe(by)
+    ):
         return None
     if a._dims[0] == 2:
         first = ax * by
         second = ay * bx
         return first - second
-    az = (<double *>a._storage.data)[a._offset + 2 * a._steps[0]]
-    bz = (<double *>b._storage.data)[b._offset + 2 * b._steps[0]]
+    az = (<double*>a._storage.data)[a._offset + 2 * a._steps[0]]
+    bz = (<double*>b._storage.data)[b._offset + 2 * b._steps[0]]
     if not (_small_float_safe(az) and _small_float_safe(bz)):
         return None
     result = _new_array((3,), FLOAT, False)
-    out = <double *>result._storage.data
+    out = <double*>result._storage.data
     first, second = ay * bz, az * by
     out[0] = first - second
     first, second = az * bx, ax * bz
@@ -837,16 +1099,17 @@ cdef object _cross_contiguous_float(nvarray a, nvarray b):
     cdef uint64_t bad = 0, limit_bits = _float_magnitude_bits(limit)
     cdef nvarray result
     if size:
-        ap = <double *>a._storage.data + a._offset
-        bp = <double *>b._storage.data + b._offset
+        ap = <double*>a._storage.data + a._offset
+        bp = <double*>b._storage.data + b._offset
         for i in range(size):
-            bad |= ((_float_magnitude_bits(ap[i]) > limit_bits)
-                    | (_float_magnitude_bits(bp[i]) > limit_bits))
+            bad |= (_float_magnitude_bits(ap[i]) > limit_bits) | (
+                _float_magnitude_bits(bp[i]) > limit_bits
+            )
         if bad:
             return None
     result = _new_array(a._shape, FLOAT, False)
     if size:
-        nvarray_cross_float(ap, bp, <double *>result._storage.data, size // 3)
+        nvarray_cross_float(ap, bp, <double*>result._storage.data, size // 3)
     return result
 
 
@@ -860,16 +1123,29 @@ def cross(left, right):
     if a._dims[a._ndim - 1] not in (2, 3) or b._dims[b._ndim - 1] not in (2, 3):
         raise ValueError("cross product requires vectors of length 2 or 3")
     # Keep the generic path's per-operation warnings for large or non-finite inputs.
-    if (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
-            and a._ndim == 1 and b._ndim == 1 and a._dims[0] == b._dims[0]
-            and a._storage.kind == FLOAT and b._storage.kind == FLOAT):
+    if (
+        NVARRAY_IEEE_BINARY64
+        and sizeof(double) == sizeof(uint64_t)
+        and a._ndim == 1
+        and b._ndim == 1
+        and a._dims[0] == b._dims[0]
+        and a._storage.kind == FLOAT
+        and b._storage.kind == FLOAT
+    ):
         fast = _cross_float_vectors(a, b)
         if fast is not None:
             return fast
-    if (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
-            and a._ndim > 1 and a._dims[a._ndim - 1] == 3
-            and a._shape == b._shape and a._storage.kind == FLOAT
-            and b._storage.kind == FLOAT and _is_contiguous(a) and _is_contiguous(b)):
+    if (
+        NVARRAY_IEEE_BINARY64
+        and sizeof(double) == sizeof(uint64_t)
+        and a._ndim > 1
+        and a._dims[a._ndim - 1] == 3
+        and a._shape == b._shape
+        and a._storage.kind == FLOAT
+        and b._storage.kind == FLOAT
+        and _is_contiguous(a)
+        and _is_contiguous(b)
+    ):
         fast = _cross_contiguous_float(a, b)
         if fast is not None:
             return fast
@@ -879,10 +1155,11 @@ def cross(left, right):
     bz = b[..., 2] if b._dims[b._ndim - 1] == 3 else 0
     if a._dims[a._ndim - 1] == 2 and b._dims[b._ndim - 1] == 2:
         return _binary(_binary(ax, by, 2), _binary(ay, bx, 2), 1)
-    return stack((
-        _binary(_binary(ay, bz, 2), _binary(az, by, 2), 1),
-        _binary(_binary(az, bx, 2), _binary(ax, bz, 2), 1),
-        _binary(_binary(ax, by, 2), _binary(ay, bx, 2), 1),
-    ), axis=-1)
-
-
+    return stack(
+        (
+            _binary(_binary(ay, bz, 2), _binary(az, by, 2), 1),
+            _binary(_binary(az, bx, 2), _binary(ax, bz, 2), 1),
+            _binary(_binary(ax, by, 2), _binary(ay, bx, 2), 1),
+        ),
+        axis=-1,
+    )

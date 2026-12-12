@@ -32,23 +32,47 @@ def test_zero_buffer_reuse_clears_values_and_keeps_live_views():
 def test_isfinite_normal_prefix_and_exceptional_tail():
     data = np.linspace(0.2, 0.8, 83)
     data.view(np.uint64)[64:70] = [
-        0, 0x8000000000000000, 1, 0x7ff0000000000000,
-        0x7ff0000000000001, 0xfff8000000000001,
+        0,
+        0x8000000000000000,
+        1,
+        0x7FF0000000000000,
+        0x7FF0000000000001,
+        0xFFF8000000000001,
     ]
     out = nv.empty(85, dtype=bool)[1:-1]
     assert nv.isfinite(nv.array(data), out=out) is out
     np.testing.assert_array_equal(out, np.isfinite(data))
 
 
-@pytest.mark.parametrize('name', ['amin', 'amax', 'prod', 'all', 'any', 'ptp', 'count_nonzero'])
+@pytest.mark.parametrize(
+    "name", ["amin", "amax", "prod", "all", "any", "ptp", "count_nonzero"]
+)
 def test_contiguous_row_reductions_match_strided_values(name):
-    values = np.resize(np.array([0., -0., 0., -0., 0., -0., 1., np.nan, -2.,
-                                 3., -4., 5., -1., 2., 0.]), (40, 3))
+    values = np.resize(
+        np.array([
+            0.0,
+            -0.0,
+            0.0,
+            -0.0,
+            0.0,
+            -0.0,
+            1.0,
+            np.nan,
+            -2.0,
+            3.0,
+            -4.0,
+            5.0,
+            -1.0,
+            2.0,
+            0.0,
+        ]),
+        (40, 3),
+    )
     source = nv.array(values)
     padded = nv.array(np.repeat(values, 2, axis=1))[:, ::2]
     operation = getattr(nv, name)
     reference = operation(padded, axis=1, keepdims=True)
-    if name == 'count_nonzero':
+    if name == "count_nonzero":
         result = operation(source, axis=-1, keepdims=True)
     else:
         storage = nv.empty(42, dtype=reference.dtype)
@@ -57,9 +81,9 @@ def test_contiguous_row_reductions_match_strided_values(name):
     assert result.tobytes() == reference.tobytes()
 
 
-@pytest.mark.parametrize('special', [False, True])
+@pytest.mark.parametrize("special", [False, True])
 def test_ptp_three_columns_matches_strided_ranges(special):
-    values = np.tile([[-0., 0., -0.], [3., -4., 5.], [-1., 2., 0.]], (19, 1))
+    values = np.tile([[-0.0, 0.0, -0.0], [3.0, -4.0, 5.0], [-1.0, 2.0, 0.0]], (19, 1))
     if special:
         values[-2, 2] = np.nan
     native = nv.asarray(values)
@@ -72,21 +96,23 @@ def test_ptp_three_columns_matches_strided_ranges(special):
 def test_ptp_three_columns_preserves_output_when_overflow_warns():
     largest = np.finfo(np.float64).max
     values = np.ones((33, 3), dtype=np.float64)
-    values[-1] = [-largest, 0., largest]
-    out = nv.full(33, 7.)
+    values[-1] = [-largest, 0.0, largest]
+    out = nv.full(33, 7.0)
     with warnings.catch_warnings():
-        warnings.simplefilter('error', RuntimeWarning)
-        with pytest.raises(RuntimeWarning, match='overflow encountered in subtract'):
+        warnings.simplefilter("error", RuntimeWarning)
+        with pytest.raises(RuntimeWarning, match="overflow encountered in subtract"):
             nv.ptp(nv.asarray(values), axis=1, out=out)
-    assert out.tolist() == [7.] * 33
+    assert out.tolist() == [7.0] * 33
 
 
-@pytest.mark.parametrize('float_rows', [False, True])
-@pytest.mark.parametrize('reverse', [False, True])
-@pytest.mark.parametrize('with_nan', [False, True])
-def test_mixed_order_comparison_three_column_reused_output(float_rows, reverse, with_nan):
-    integer_values = [-(2**63), -2**53 - 1, -1, 0, 2**53 + 1, 2**63 - 1]
-    float_values = [-np.inf, -float(2**53), -0., float(2**53), float(2**63), np.inf]
+@pytest.mark.parametrize("float_rows", [False, True])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("with_nan", [False, True])
+def test_mixed_order_comparison_three_column_reused_output(
+    float_rows, reverse, with_nan
+):
+    integer_values = [-(2**63), -(2**53) - 1, -1, 0, 2**53 + 1, 2**63 - 1]
+    float_values = [-np.inf, -float(2**53), -0.0, float(2**53), float(2**63), np.inf]
     rows = 67
     if float_rows:
         a = np.resize(np.array(float_values), (rows, 3))
@@ -110,18 +136,35 @@ def test_mixed_order_comparison_three_column_reused_output(float_rows, reverse, 
         assert nv.all(storage[:, 1::2])
 
 
-@pytest.mark.parametrize('divisor', [.5, -.5, 2., -2., 2.**256, -2.**-256, .3])
-@pytest.mark.parametrize('outside_guard', [False, True])
+@pytest.mark.parametrize("divisor", [0.5, -0.5, 2.0, -2.0, 2.0**256, -(2.0**-256), 0.3])
+@pytest.mark.parametrize("outside_guard", [False, True])
 def test_divmod_binary_scale_matches_strided_results(divisor, outside_guard):
-    values = np.resize(np.array([-0., 0., -3.5, 3.5, -1., 1., 2.**-511, -2.**-511,
-                                 2.**511, -2.**511, 2.**51 + .5]), 67)
+    values = np.resize(
+        np.array([
+            -0.0,
+            0.0,
+            -3.5,
+            3.5,
+            -1.0,
+            1.0,
+            2.0**-511,
+            -(2.0**-511),
+            2.0**511,
+            -(2.0**511),
+            2.0**51 + 0.5,
+        ]),
+        67,
+    )
     if outside_guard:
-        values[-3] = 2.**-520
+        values[-3] = 2.0**-520
     source = nv.array(values)
     strided = nv.asarray(np.repeat(values, 2))[::2]
     expected = nv.divmod(strided, divisor)
     remainder = nv.zeros(len(values) + 2)[1:-1]
-    assert nv.floor_divide(source, divisor).tobytes() == nv.floor_divide(strided, divisor).tobytes()
+    assert (
+        nv.floor_divide(source, divisor).tobytes()
+        == nv.floor_divide(strided, divisor).tobytes()
+    )
     # A direct quotient may alias the input while the remainder stays disjoint.
     quotient, actual_remainder = nv.divmod(source, divisor, out=(source, remainder))
     assert quotient is source and actual_remainder is remainder
@@ -129,31 +172,36 @@ def test_divmod_binary_scale_matches_strided_results(divisor, outside_guard):
     assert remainder.tobytes() == expected[1].tobytes()
 
 
-@pytest.mark.parametrize('scalar', [False, True])
-@pytest.mark.parametrize('mixed_sign', [False, True])
+@pytest.mark.parametrize("scalar", [False, True])
+@pytest.mark.parametrize("mixed_sign", [False, True])
 def test_divmod_same_sign_matches_strided_results(scalar, mixed_sign):
-    x = np.resize(np.array([.25, .3, .6, 1.5, 5.7, 0., 50., 1e-40]), 67)
-    y = .3 if scalar else np.resize(np.array([.17, .3, .29, .37, .6]), 67)
+    x = np.resize(np.array([0.25, 0.3, 0.6, 1.5, 5.7, 0.0, 50.0, 1e-40]), 67)
+    y = 0.3 if scalar else np.resize(np.array([0.17, 0.3, 0.29, 0.37, 0.6]), 67)
     if mixed_sign:
-        x[-5] = -x[-5] - .25
+        x[-5] = -x[-5] - 0.25
     reference_left = nv.asarray(np.repeat(x, 2))[::2]
     reference_right = y if scalar else nv.asarray(np.repeat(y, 2))[::2]
     reference = nv.divmod(reference_left, reference_right)
     a = nv.asarray(x)
     b = y if scalar else nv.asarray(y)
     result = nv.divmod(a, b)
-    assert tuple(item.tobytes() for item in result) == tuple(item.tobytes() for item in reference)
-    assert nv.floor_divide(a, b).tobytes() == nv.floor_divide(reference_left, reference_right).tobytes()
+    assert tuple(item.tobytes() for item in result) == tuple(
+        item.tobytes() for item in reference
+    )
+    assert (
+        nv.floor_divide(a, b).tobytes()
+        == nv.floor_divide(reference_left, reference_right).tobytes()
+    )
 
 
-@pytest.mark.parametrize('name', ['divmod', 'floor_divide'])
+@pytest.mark.parametrize("name", ["divmod", "floor_divide"])
 def test_windows_binary_divisor_preserves_inexact(name):
     import ctypes
     import platform
 
-    if platform.system() != 'Windows' or platform.machine().lower() != 'arm64':
-        pytest.skip('uses the Windows ARM64 floating-point environment')
-    env = ctypes.CDLL('ucrtbase.dll')
+    if platform.system() != "Windows" or platform.machine().lower() != "arm64":
+        pytest.skip("uses the Windows ARM64 floating-point environment")
+    env = ctypes.CDLL("ucrtbase.dll")
     saved = ctypes.c_ulong()
     assert env.fegetexceptflag(ctypes.byref(saved), 31) == 0
     values = nv.full(134, 2.5)
@@ -162,34 +210,36 @@ def test_windows_binary_divisor_preserves_inexact(name):
         flags = []
         for source in (values[:67], values[::2]):
             assert env.feclearexcept(31) == 0
-            operation(source, 2.)
+            operation(source, 2.0)
             flags.append(env.fetestexcept(31))
         assert flags[0] == flags[1]
     finally:
         assert env.fesetexceptflag(ctypes.byref(saved), 31) == 0
 
 
-@pytest.mark.parametrize('name', ['amin', 'amax', 'prod'])
+@pytest.mark.parametrize("name", ["amin", "amax", "prod"])
 def test_contiguous_row_reduction_overlapping_output(name):
-    values = np.arange(1., 121.).reshape(40, 3)
+    values = np.arange(1.0, 121.0).reshape(40, 3)
     source = nv.array(values)
     out = source.ravel()[3:43]
     assert getattr(nv, name)(source, axis=1, out=out) is out
     np.testing.assert_array_equal(out, getattr(np, name)(values, axis=1))
 
 
-@pytest.mark.parametrize('name', ['amin', 'amax'])
-@pytest.mark.parametrize('axis', [0, 1])
-@pytest.mark.parametrize('reverse', [False, True])
-@pytest.mark.parametrize('special', ['zeros', 'nan', 'subnormal'])
-def test_matrix_extrema_preserve_zero_ties_and_nan_payloads(name, axis, reverse, special):
+@pytest.mark.parametrize("name", ["amin", "amax"])
+@pytest.mark.parametrize("axis", [0, 1])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("special", ["zeros", "nan", "subnormal"])
+def test_matrix_extrema_preserve_zero_ties_and_nan_payloads(
+    name, axis, reverse, special
+):
     bits = np.zeros((11, 9), dtype=np.uint64)
     reduced = bits if axis == 1 else bits.T
     reduced[0, 0] = 0x8000000000000000
-    if special == 'nan':
-        reduced[1, 1] = 0x7ff8000000000011
-        reduced[1, -2] = 0x7ff8000000000022
-    elif special == 'subnormal':
+    if special == "nan":
+        reduced[1, 1] = 0x7FF8000000000011
+        reduced[1, -2] = 0x7FF8000000000022
+    elif special == "subnormal":
         reduced[1, 1] = 0x8000000000000001
         reduced[1, -2] = 1
     values = bits.view(np.float64)
@@ -198,12 +248,15 @@ def test_matrix_extrema_preserve_zero_ties_and_nan_payloads(name, axis, reverse,
     if reverse:
         array, reference = array[::-1, ::-1], reference[::-1, ::-1]
     operation = getattr(nv, name)
-    assert operation(array, axis=axis).tobytes() == operation(reference, axis=axis).tobytes()
+    assert (
+        operation(array, axis=axis).tobytes()
+        == operation(reference, axis=axis).tobytes()
+    )
 
 
-@pytest.mark.parametrize('bounds', [(-1., 2.), (2., -1.)])
+@pytest.mark.parametrize("bounds", [(-1.0, 2.0), (2.0, -1.0)])
 def test_clip_contiguous_with_nonzero_bounds(bounds):
-    values = np.resize(np.array([-np.inf, -1., -0., 0., 2., np.inf]), 65)
+    values = np.resize(np.array([-np.inf, -1.0, -0.0, 0.0, 2.0, np.inf]), 65)
     source = nv.asarray(values)
     strided = nv.asarray(np.repeat(values, 2))[::2]
     assert nv.clip(source, *bounds).tobytes() == nv.clip(strided, *bounds).tobytes()
@@ -220,9 +273,9 @@ def test_batched_float_trace_with_offset_and_overlapping_outputs():
         np.testing.assert_array_equal(out, expected)
 
 
-@pytest.mark.parametrize('name', ['floor_divide', 'remainder'])
+@pytest.mark.parametrize("name", ["floor_divide", "remainder"])
 def test_repeated_mixed_division_preserves_zero_signs_and_strided_output(name):
-    values = np.resize(np.array([-2., -0., 0., 2., 3.]), (160, 3))
+    values = np.resize(np.array([-2.0, -0.0, 0.0, 2.0, 3.0]), (160, 3))
     left = nv.array(values)[::-1, ::-1]
     right = nv.array([[1, -2, 4]])[:, ::-1]
     out = nv.empty((160, 6))[:, ::2]
@@ -232,12 +285,24 @@ def test_repeated_mixed_division_preserves_zero_signs_and_strided_output(name):
     assert out.tobytes() == expected.tobytes()
 
 
-@pytest.mark.parametrize('axis', [0, 1])
-@pytest.mark.parametrize('reverse', [False, True])
+@pytest.mark.parametrize("axis", [0, 1])
+@pytest.mark.parametrize("reverse", [False, True])
 def test_int64_matrix_mean_matches_explicit_float_conversion(axis, reverse):
-    values = np.resize(np.array([
-        2**62 + 1, 3, -2**62, 2**53 + 1, -2**53, -17, 5,
-    ], dtype=np.int64), (41, 65))
+    values = np.resize(
+        np.array(
+            [
+                2**62 + 1,
+                3,
+                -(2**62),
+                2**53 + 1,
+                -(2**53),
+                -17,
+                5,
+            ],
+            dtype=np.int64,
+        ),
+        (41, 65),
+    )
     array = nv.array(values)
     if reverse:
         array = array[::-1, ::-1]
@@ -250,60 +315,66 @@ def test_repeated_int64_division_keeps_exceptional_tail():
     right = np.resize(np.array([3, 3, -3, -3, 7]), 257)
     left[-2] = np.iinfo(np.int64).min
     right[-2:] = [-1, 0]
-    with np.errstate(all='ignore'):
+    with np.errstate(all="ignore"):
         expected = np.divmod(left, right)
     a, b = nv.array(left), nv.array(right)
     with pytest.warns(RuntimeWarning) as caught:
         actual = nv.divmod(a, b)
-    assert any('divide by zero' in str(w.message) for w in caught)
-    assert any('overflow' in str(w.message) for w in caught)
+    assert any("divide by zero" in str(w.message) for w in caught)
+    assert any("overflow" in str(w.message) for w in caught)
     for values, reference in zip(actual, expected):
         np.testing.assert_array_equal(values, reference)
 
 
-@pytest.mark.parametrize('base_dtype, exponent_dtype', [(float, int), (int, float)])
-@pytest.mark.parametrize('strided', [False, True])
-def test_mixed_broadcast_power_repeated_and_exceptional_bases(base_dtype, exponent_dtype, strided):
-    base_values = np.resize(np.array([-2., -1., -0., 0., 2., 3.]), (160, 3)).astype(base_dtype)
+@pytest.mark.parametrize("base_dtype, exponent_dtype", [(float, int), (int, float)])
+@pytest.mark.parametrize("strided", [False, True])
+def test_mixed_broadcast_power_repeated_and_exceptional_bases(
+    base_dtype, exponent_dtype, strided
+):
+    base_values = np.resize(
+        np.array([-2.0, -1.0, -0.0, 0.0, 2.0, 3.0]), (160, 3)
+    ).astype(base_dtype)
     base_values[-1, 0] = 0
     base_values[-2, 1] = np.nan if base_dtype is float else 2**54 + 1
     exponent_values = np.array([[-2, 3, 4]], dtype=exponent_dtype)
     base = nv.array(base_values, dtype=base_dtype)
     exponent = nv.array(exponent_values, dtype=exponent_dtype)
-    source = nv.full((160, 6), -123.)
+    source = nv.full((160, 6), -123.0)
     out = source[:, ::2]
     if strided:
         base, exponent, out = base[::-1, ::-1], exponent[:, ::-1], out[::-1, :]
         exponent_values = exponent_values[:, ::-1]
-    full_exponents = nv.array(np.repeat(exponent_values, 160, axis=0), dtype=exponent_dtype)
-    with pytest.warns(RuntimeWarning, match='divide by zero'):
+    full_exponents = nv.array(
+        np.repeat(exponent_values, 160, axis=0), dtype=exponent_dtype
+    )
+    with pytest.warns(RuntimeWarning, match="divide by zero"):
         expected = nv.power(base, full_exponents, out=nv.empty((160, 3)))
-    with pytest.warns(RuntimeWarning, match='divide by zero'):
+    with pytest.warns(RuntimeWarning, match="divide by zero"):
         assert nv.power(base, exponent, out=out) is out
     assert out.tobytes() == expected.tobytes()
-    np.testing.assert_array_equal(source[:, 1::2], -123.)
+    np.testing.assert_array_equal(source[:, 1::2], -123.0)
 
 
 def test_linux_arm64_mixed_broadcast_power_preserves_status():
     import ctypes
     import platform
 
-    if platform.system() != 'Linux' or platform.machine() != 'aarch64':
-        pytest.skip('uses the Linux ARM64 floating-point environment')
+    if platform.system() != "Linux" or platform.machine() != "aarch64":
+        pytest.skip("uses the Linux ARM64 floating-point environment")
     env = ctypes.CDLL(None)
     env.__errno_location.restype = ctypes.POINTER(ctypes.c_int)
     errno = env.__errno_location()
     saved_errno, saved_mode = errno[0], env.fegetround()
     saved_flags = ctypes.c_int()
     assert env.fegetexceptflag(ctypes.byref(saved_flags), 31) == 0
-    base = nv.array(np.resize([-0.0, -1.25, 0.25, 0.0, 3., 4.25], (160, 3)).tolist())
+    base = nv.array(np.resize([-0.0, -1.25, 0.25, 0.0, 3.0, 4.25], (160, 3)).tolist())
     exponents = nv.array([[-2, 3, 5]])
     repeated = nv.array([[-2, 3, 5]] * 160)
     out = nv.zeros((160, 3))
 
     def run(right):
         with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter('always')
+            warnings.simplefilter("always")
             assert env.feclearexcept(31) == 0
             assert env.feraiseexcept(2) == 0
             errno[0] = 33
@@ -312,7 +383,7 @@ def test_linux_arm64_mixed_broadcast_power_preserves_status():
         return out.tobytes(), status, [(w.category, str(w.message)) for w in caught]
 
     try:
-        for mode in (0, 0x400000, 0x800000, 0xc00000):
+        for mode in (0, 0x400000, 0x800000, 0xC00000):
             assert env.fesetround(mode) == 0
             assert run(exponents) == run(repeated)
     finally:
@@ -321,31 +392,41 @@ def test_linux_arm64_mixed_broadcast_power_preserves_status():
         errno[0] = saved_errno
 
 
-@pytest.mark.parametrize('side', ['left', 'right'])
+@pytest.mark.parametrize("side", ["left", "right"])
 def test_large_ordered_searchsorted_with_ties_and_endpoints(side):
-    subnormal = np.nextafter(0., 1.)
-    values = np.repeat([-np.inf, -2., -subnormal, -0., 0., subnormal, 2., np.inf], 24)
-    queries = np.repeat([-np.inf, -3., -subnormal, -0., 0., subnormal, 1., np.inf], 16)
+    subnormal = np.nextafter(0.0, 1.0)
+    values = np.repeat(
+        [-np.inf, -2.0, -subnormal, -0.0, 0.0, subnormal, 2.0, np.inf], 24
+    )
+    queries = np.repeat(
+        [-np.inf, -3.0, -subnormal, -0.0, 0.0, subnormal, 1.0, np.inf], 16
+    )
     source = nv.array(values)
-    np.testing.assert_array_equal(nv.searchsorted(source, source, side=side),
-                                  np.searchsorted(values, values, side=side))
-    np.testing.assert_array_equal(nv.searchsorted(source, nv.array(queries), side=side),
-                                  np.searchsorted(values, queries, side=side))
+    np.testing.assert_array_equal(
+        nv.searchsorted(source, source, side=side),
+        np.searchsorted(values, values, side=side),
+    )
+    np.testing.assert_array_equal(
+        nv.searchsorted(source, nv.array(queries), side=side),
+        np.searchsorted(values, queries, side=side),
+    )
     with_nan = np.append(values, np.nan)
-    np.testing.assert_array_equal(nv.searchsorted(nv.array(with_nan), nv.array(queries), side=side),
-                                  np.searchsorted(with_nan, queries, side=side))
+    np.testing.assert_array_equal(
+        nv.searchsorted(nv.array(with_nan), nv.array(queries), side=side),
+        np.searchsorted(with_nan, queries, side=side),
+    )
 
 
-@pytest.mark.parametrize('name', ['maximum', 'minimum'])
-@pytest.mark.parametrize('scalar_first', [False, True])
+@pytest.mark.parametrize("name", ["maximum", "minimum"])
+@pytest.mark.parametrize("scalar_first", [False, True])
 def test_scalar_extrema_vector_prefix_matches_strided_fallback(name, scalar_first):
-    data = np.resize(np.array([-0., 0., -1., 1., np.inf, -np.inf]), 65)
-    data.view(np.uint64)[19] = 0x7ff0000000000123
+    data = np.resize(np.array([-0.0, 0.0, -1.0, 1.0, np.inf, -np.inf]), 65)
+    data.view(np.uint64)[19] = 0x7FF0000000000123
     source = nv.array(data)
     fallback = nv.array(np.repeat(data, 2))[::2]
     actual, expected = nv.empty(65), nv.empty(65)
     op = getattr(nv, name)
-    for scalar in (-0., 0., 0.3):
+    for scalar in (-0.0, 0.0, 0.3):
         args = (scalar, source) if scalar_first else (source, scalar)
         reference_args = (scalar, fallback) if scalar_first else (fallback, scalar)
         assert op(*args, out=actual) is actual
@@ -353,17 +434,25 @@ def test_scalar_extrema_vector_prefix_matches_strided_fallback(name, scalar_firs
         assert actual.tobytes() == expected.tobytes()
 
 
-@pytest.mark.parametrize('name', ['fmax', 'fmin', 'copysign'])
-@pytest.mark.parametrize('shape', [(12,), (4, 3), (2, 2, 3)])
-@pytest.mark.parametrize('dtype', [float, int, bool])
-@pytest.mark.parametrize('right_dtype', [float, int, bool])
+@pytest.mark.parametrize("name", ["fmax", "fmin", "copysign"])
+@pytest.mark.parametrize("shape", [(12,), (4, 3), (2, 2, 3)])
+@pytest.mark.parametrize("dtype", [float, int, bool])
+@pytest.mark.parametrize("right_dtype", [float, int, bool])
 def test_special_binary_broadcast_output_offsets(name, shape, dtype, right_dtype):
     values = np.arange(12).reshape(shape).astype(dtype)
-    right = np.array([-1, 0, 1], dtype=right_dtype) if shape != (12,) else np.array([-1], dtype=right_dtype)
+    right = (
+        np.array([-1, 0, 1], dtype=right_dtype)
+        if shape != (12,)
+        else np.array([-1], dtype=right_dtype)
+    )
     a = nv.array(values.tolist(), dtype=dtype)
     b = nv.array(right.tolist(), dtype=right_dtype)
     expected = getattr(np, name)(values, right)
-    kind = bool if expected.dtype.kind == 'b' else int if expected.dtype.kind == 'i' else float
+    kind = (
+        bool
+        if expected.dtype.kind == "b"
+        else int if expected.dtype.kind == "i" else float
+    )
     storage = nv.full(expected.size + 2, 17, dtype=kind)
     destination = storage[1:-1].reshape(shape)
     result = getattr(nv, name)(a, b, out=destination)
@@ -372,11 +461,11 @@ def test_special_binary_broadcast_output_offsets(name, shape, dtype, right_dtype
     assert storage[0] == kind(17) and storage[-1] == kind(17)
 
 
-@pytest.mark.parametrize('name', ['fmax', 'fmin', 'copysign'])
-@pytest.mark.parametrize('reverse', [False, True])
+@pytest.mark.parametrize("name", ["fmax", "fmin", "copysign"])
+@pytest.mark.parametrize("reverse", [False, True])
 def test_special_binary_nan_zero_and_hazardous_overlap(name, reverse):
-    values = np.array([np.nan, -0., 0., -np.inf, np.inf, -2., 1., np.nan, 4.])
-    other = np.array([1., 0., -0., np.nan, np.nan, -3., 2., np.nan])
+    values = np.array([np.nan, -0.0, 0.0, -np.inf, np.inf, -2.0, 1.0, np.nan, 4.0])
+    other = np.array([1.0, 0.0, -0.0, np.nan, np.nan, -3.0, 2.0, np.nan])
     source = nv.array(values.tolist())
     left = source[:-1]
     destination = source[1:]
@@ -384,19 +473,26 @@ def test_special_binary_nan_zero_and_hazardous_overlap(name, reverse):
         left, destination = left[::-1], destination[::-1]
     left_values = np.asarray(left).copy()
     reference = getattr(np, name)(left_values, other)
-    if name in ('fmax', 'fmin'):
+    if name in ("fmax", "fmin"):
         # nvarray resolves opposite-signed zero ties consistently across platforms.
         both_zero = (left_values == 0) & (other == 0)
-        sign_op = np.logical_and if name == 'fmax' else np.logical_or
-        signs = sign_op(np.signbit(left_values[both_zero]), np.signbit(other[both_zero]))
-        reference[both_zero] = np.copysign(0., np.where(signs, -1., 1.))
-    assert getattr(nv, name)(left, nv.array(other.tolist()), out=destination) is destination
+        sign_op = np.logical_and if name == "fmax" else np.logical_or
+        signs = sign_op(
+            np.signbit(left_values[both_zero]), np.signbit(other[both_zero])
+        )
+        reference[both_zero] = np.copysign(0.0, np.where(signs, -1.0, 1.0))
+    assert (
+        getattr(nv, name)(left, nv.array(other.tolist()), out=destination)
+        is destination
+    )
     np.testing.assert_allclose(destination, reference, equal_nan=True)
-    np.testing.assert_array_equal(np.signbit(np.asarray(destination))[reference == 0],
-                                  np.signbit(reference)[reference == 0])
+    np.testing.assert_array_equal(
+        np.signbit(np.asarray(destination))[reference == 0],
+        np.signbit(reference)[reference == 0],
+    )
 
 
-@pytest.mark.parametrize('name', ['add', 'multiply', 'less'])
+@pytest.mark.parametrize("name", ["add", "multiply", "less"])
 def test_boolean_row_operations_normalize_external_bytes(name):
     # Include vector blocks, a scalar tail, and noncanonical true bytes.
     raw = np.resize(np.array([0, 1, 2, 128, 255], dtype=np.uint8), (5, 35))
@@ -404,10 +500,12 @@ def test_boolean_row_operations_normalize_external_bytes(name):
     source = nv.asarray(raw.view(np.bool_), copy=False)
     expected = getattr(np, name)(raw != 0, raw[::-1] != 0)
     result = getattr(nv, name)(source, source[::-1])
-    np.testing.assert_array_equal(np.asarray(result).view(np.uint8), expected.astype(np.uint8))
+    np.testing.assert_array_equal(
+        np.asarray(result).view(np.uint8), expected.astype(np.uint8)
+    )
 
 
-@pytest.mark.parametrize('name', ['subtract', 'divide'])
+@pytest.mark.parametrize("name", ["subtract", "divide"])
 def test_mixed_broadcast_into_strided_output_with_input_overlap(name):
     values = (np.arange(40 * 6).reshape(40, 6) % 13 - 6).astype(float)
     expected = values.copy()
@@ -437,11 +535,19 @@ def test_mixed_repeated_three_values_with_special_floats(name, integer_left):
     out = backing[:, ::2]
     with warnings.catch_warnings(record=True) as actual_warnings:
         warnings.simplefilter("always")
-        assert actual_op(nv.array(left)[::-1, ::-1], nv.array(right)[:, ::-1], out=out) is out
-    assert {str(w.message) for w in actual_warnings} == {str(w.message) for w in expected_warnings}
+        assert (
+            actual_op(nv.array(left)[::-1, ::-1], nv.array(right)[:, ::-1], out=out)
+            is out
+        )
+    assert (
+        {str(w.message) for w in actual_warnings}
+        == {str(w.message) for w in expected_warnings}
+    )
     np.testing.assert_array_equal(out, expected)
     if expected.dtype.kind == "f":
-        np.testing.assert_array_equal(np.signbit(out)[expected == 0], np.signbit(expected[expected == 0]))
+        np.testing.assert_array_equal(
+            np.signbit(out)[expected == 0], np.signbit(expected[expected == 0])
+        )
     assert (np.asarray(backing)[:, 1::2] == 0).all()
 
 
@@ -455,38 +561,67 @@ def test_nan_extrema_contiguous_signed_zero_and_empty_reduction(name, other):
         assert np.isnan(operation(nv.full(129, np.nan)))
 
 
-@pytest.mark.parametrize('shape', [(12,), (3, 4), (2, 2, 3), (2, 1, 2, 3)])
-@pytest.mark.parametrize('axis', [None, 0])
-@pytest.mark.parametrize('equal_nan', [False, True])
-@pytest.mark.parametrize('options', [dict(), dict(return_inverse=True), dict(return_counts=True),
-                                     dict(return_index=True, return_inverse=True, return_counts=True)])
+@pytest.mark.parametrize("shape", [(12,), (3, 4), (2, 2, 3), (2, 1, 2, 3)])
+@pytest.mark.parametrize("axis", [None, 0])
+@pytest.mark.parametrize("equal_nan", [False, True])
+@pytest.mark.parametrize(
+    "options",
+    [
+        dict(),
+        dict(return_inverse=True),
+        dict(return_counts=True),
+        dict(return_index=True, return_inverse=True, return_counts=True),
+    ],
+)
 def test_unique_nan_native_grouping(shape, axis, equal_nan, options):
-    values = np.resize(np.array([np.nan, -0., 0., 2., np.nan, -3.]), 12).reshape(shape)
+    values = np.resize(np.array([np.nan, -0.0, 0.0, 2.0, np.nan, -3.0]), 12).reshape(
+        shape
+    )
     values = values[..., ::-1]
     actual = nv.unique(nv.asarray(values), axis=axis, equal_nan=equal_nan, **options)
     expected = np.unique(values, axis=axis, equal_nan=equal_nan, **options)
     actual = actual if isinstance(actual, tuple) else (actual,)
     expected = expected if isinstance(expected, tuple) else (expected,)
-    inverse_position = 1 + bool(options.get('return_index'))
+    inverse_position = 1 + bool(options.get("return_index"))
     for position, (result, reference) in enumerate(zip(actual, expected)):
-        if options.get('return_inverse') and not options.get('return_index') and position == inverse_position:
+        if (
+            options.get("return_inverse")
+            and not options.get("return_index")
+            and position == inverse_position
+        ):
             # Distinct NaNs can occupy equivalent sorted positions. Check the
             # reconstruction contract rather than NumPy's unstable tie order.
             unique_values = np.asarray(actual[0])
             inverse = np.asarray(result)
-            reconstructed = unique_values[inverse] if axis is None else np.take(unique_values, inverse, axis=axis)
+            reconstructed = (
+                unique_values[inverse]
+                if axis is None
+                else np.take(unique_values, inverse, axis=axis)
+            )
             np.testing.assert_allclose(reconstructed, values, equal_nan=True)
         else:
             np.testing.assert_allclose(result, reference, equal_nan=True)
 
 
-@pytest.mark.parametrize('reverse', [False, True])
-@pytest.mark.parametrize('outside_bucket', [None, np.inf, np.nextafter(0.0, 1.0)])
-def test_unique_float_pairs_preserve_representations_and_indices(reverse, outside_bucket):
-    values = np.tile([[-0.0, 1.0], [0.0, 1.0], [-127.0, 3.0], [127.0, -2.0],
-                      [np.nan, 1.0], [np.nan, 2.0], [-6.0, np.nan]], (17, 1))
-    values.view(np.uint64)[4, 0] = 0x7ff8000000000017
-    values.view(np.uint64)[5, 0] = 0xfff8000000000019
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("outside_bucket", [None, np.inf, np.nextafter(0.0, 1.0)])
+def test_unique_float_pairs_preserve_representations_and_indices(
+    reverse, outside_bucket
+):
+    values = np.tile(
+        [
+            [-0.0, 1.0],
+            [0.0, 1.0],
+            [-127.0, 3.0],
+            [127.0, -2.0],
+            [np.nan, 1.0],
+            [np.nan, 2.0],
+            [-6.0, np.nan],
+        ],
+        (17, 1),
+    )
+    values.view(np.uint64)[4, 0] = 0x7FF8000000000017
+    values.view(np.uint64)[5, 0] = 0xFFF8000000000019
     if outside_bucket is not None:
         values[-1, 1] = outside_bucket
     source = nv.asarray(values)
@@ -498,14 +633,19 @@ def test_unique_float_pairs_preserve_representations_and_indices(reverse, outsid
     for result, reference in zip(actual, expected):
         np.testing.assert_array_equal(result, reference)
     first = np.asarray(actual[1])
-    np.testing.assert_array_equal(np.asarray(actual[0]).view(np.uint64), values[first].view(np.uint64))
+    np.testing.assert_array_equal(
+        np.asarray(actual[0]).view(np.uint64), values[first].view(np.uint64)
+    )
 
 
-@pytest.mark.parametrize('name', ['abs', 'positive'])
-@pytest.mark.parametrize('dtype', [float, int])
+@pytest.mark.parametrize("name", ["abs", "positive"])
+@pytest.mark.parametrize("dtype", [float, int])
 def test_unary_output_typed_rows_preserve_integer_limits_and_bits(name, dtype):
-    values = (np.array([-0., 0., -np.inf, np.inf, np.nan, -3.]) if dtype is float else
-              np.array([-(2**63), 2**63-1, -3, 0, 1, 7], dtype=np.int64))
+    values = (
+        np.array([-0.0, 0.0, -np.inf, np.inf, np.nan, -3.0])
+        if dtype is float
+        else np.array([-(2**63), 2**63 - 1, -3, 0, 1, 7], dtype=np.int64)
+    )
     a = nv.array(values.reshape(2, 3).tolist(), dtype=dtype)[:, ::-1]
     storage = nv.zeros(8, dtype=dtype)
     destination = storage[1:-1].reshape(2, 3)
@@ -516,12 +656,17 @@ def test_unary_output_typed_rows_preserve_integer_limits_and_bits(name, dtype):
         assert destination.tobytes() == expected.tobytes()
 
 
-@pytest.mark.parametrize('name', ['left_shift', 'right_shift'])
-@pytest.mark.parametrize('count', [-1, 0, 1, 63, 64, 65])
-@pytest.mark.parametrize('reverse', [False, True])
-@pytest.mark.parametrize('repeat', [1, 8])
+@pytest.mark.parametrize("name", ["left_shift", "right_shift"])
+@pytest.mark.parametrize("count", [-1, 0, 1, 63, 64, 65])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("repeat", [1, 8])
 def test_multidimensional_scalar_shift_output(name, count, reverse, repeat):
-    values = np.tile(np.array([-(2**63), 2**63-1, -2, -1, 0, 1, 2, 63, 64, 65, -64, 7], dtype=np.int64), repeat).reshape(2, 2, 3 * repeat)
+    values = np.tile(
+        np.array(
+            [-(2**63), 2**63 - 1, -2, -1, 0, 1, 2, 63, 64, 65, -64, 7], dtype=np.int64
+        ),
+        repeat,
+    ).reshape(2, 2, 3 * repeat)
     storage = nv.array(np.r_[99, values.ravel(), 99].tolist(), dtype=int)
     source = storage[1:-1].reshape(values.shape)
     args = (count, source) if reverse else (source, count)
@@ -532,7 +677,7 @@ def test_multidimensional_scalar_shift_output(name, count, reverse, repeat):
     assert storage[0] == 99 and storage[-1] == 99
 
 
-@pytest.mark.parametrize('length', [12, 33])
+@pytest.mark.parametrize("length", [12, 33])
 def test_scalar_shift_output_hazardous_alias(length):
     values = np.arange(length + 1, dtype=np.int64)
     source = nv.array(values.tolist(), dtype=int)
@@ -541,31 +686,35 @@ def test_scalar_shift_output_hazardous_alias(length):
     np.testing.assert_array_equal(output, (values[:-1] << 2).reshape(-1, 3))
 
 
-@pytest.mark.parametrize('name', ['fmax', 'fmin', 'copysign'])
+@pytest.mark.parametrize("name", ["fmax", "fmin", "copysign"])
 def test_special_binary_identical_inplace(name):
-    source = nv.array([[1., -0., 3.], [-4., 5., -6.]])
+    source = nv.array([[1.0, -0.0, 3.0], [-4.0, 5.0, -6.0]])
     expected = getattr(np, name)(np.asarray(source).copy(), np.asarray(source).copy())
     assert getattr(nv, name)(source, source, out=source) is source
     assert source.tobytes() == expected.tobytes()
 
 
-@pytest.mark.parametrize('length', [0, 1, 2, 3, 4, 5, 32])
-@pytest.mark.parametrize('keepdims', [False, True])
-@pytest.mark.parametrize('layout', ['contiguous', 'reverse', 'transpose'])
+@pytest.mark.parametrize("length", [0, 1, 2, 3, 4, 5, 32])
+@pytest.mark.parametrize("keepdims", [False, True])
+@pytest.mark.parametrize("layout", ["contiguous", "reverse", "transpose"])
 def test_fused_vecdot_matches_product_reduction(length, keepdims, layout):
     values = (np.arange(8 * length).reshape(8, length) % 7 - 3).astype(float) / 7
     a = nv.array(values.tolist()).reshape(values.shape)
-    b = nv.array((values * .75).tolist()).reshape(values.shape)
-    options = {'axis': -1, 'keepdims': keepdims}
-    if layout == 'reverse':
+    b = nv.array((values * 0.75).tolist()).reshape(values.shape)
+    options = {"axis": -1, "keepdims": keepdims}
+    if layout == "reverse":
         a, b = a[:, ::-1], b[:, ::-1]
-    elif layout == 'transpose':
+    elif layout == "transpose":
         b = b.T
-        options = {'axes': [(1,), (0,), (0,) if keepdims else ()], 'keepdims': keepdims}
-    product = np.asarray(a) * (np.asarray(b).T if layout == 'transpose' else np.asarray(b))
+        options = {"axes": [(1,), (0,), (0,) if keepdims else ()], "keepdims": keepdims}
+    product = np.asarray(a) * (
+        np.asarray(b).T if layout == "transpose" else np.asarray(b)
+    )
     # The old implementation rounds products separately before summing.
-    expected = nv.sum(nv.array(product.tolist()).reshape(product.shape), axis=1, keepdims=keepdims)
-    if keepdims and layout == 'transpose':
+    expected = nv.sum(
+        nv.array(product.tolist()).reshape(product.shape), axis=1, keepdims=keepdims
+    )
+    if keepdims and layout == "transpose":
         expected = expected.T
     actual = nv.vecdot(a, b, **options)
     assert actual.tobytes() == expected.tobytes()
@@ -575,41 +724,57 @@ def test_fused_vecdot_matches_product_reduction(length, keepdims, layout):
     assert destination.tobytes() == expected.tobytes()
 
 
-@pytest.mark.parametrize('special', [np.nan, np.inf, -np.inf, 1e200])
+@pytest.mark.parametrize("special", [np.nan, np.inf, -np.inf, 1e200])
 def test_fused_vecdot_nonfinite_fallback(special):
     import warnings
-    a = nv.array([[1., special, -0.], [2., 3., 4.]])
-    b = nv.array([[2., 0., 1.], [1., 2., 3.]])
+
+    a = nv.array([[1.0, special, -0.0], [2.0, 3.0, 4.0]])
+    b = nv.array([[2.0, 0.0, 1.0], [1.0, 2.0, 3.0]])
     with warnings.catch_warnings():
-        warnings.simplefilter('ignore', RuntimeWarning)
+        warnings.simplefilter("ignore", RuntimeWarning)
         expected = nv.sum(nv.multiply(a, b), axis=-1)
         actual = nv.vecdot(a, b)
     np.testing.assert_allclose(actual, expected, equal_nan=True)
 
 
 def test_fused_vecdot_output_alias_and_broadcast():
-    values = np.arange(24.).reshape(8, 3) / 7
+    values = np.arange(24.0).reshape(8, 3) / 7
     a = nv.array(values.tolist())
-    expected = np.vecdot(values, [1., 2., 3.])
+    expected = np.vecdot(values, [1.0, 2.0, 3.0])
     output = a.reshape(24)[:8]
-    assert nv.vecdot(a, nv.array([1., 2., 3.]), out=output) is output
+    assert nv.vecdot(a, nv.array([1.0, 2.0, 3.0]), out=output) is output
     np.testing.assert_allclose(output, expected)
     a = nv.array(values.tolist())
     expanded = nv.zeros((2, 8))
     assert nv.vecdot(a, a, out=expanded) is expanded
-    np.testing.assert_allclose(expanded, np.broadcast_to(np.vecdot(values, values), expanded.shape))
+    np.testing.assert_allclose(
+        expanded, np.broadcast_to(np.vecdot(values, values), expanded.shape)
+    )
 
 
-@pytest.mark.parametrize('equal_nan', [False, True])
-@pytest.mark.parametrize('return_counts', [False, True])
-@pytest.mark.parametrize('reverse', [False, True])
-def test_nan_unique_values_keep_payloads_and_first_zero(equal_nan, return_counts, reverse):
-    bits = np.array([0x7ff8000000000123, 0x8000000000000000, 0,
-                     0xfff8000000000456, 0x4000000000000000, 0x7ff8000000000789], dtype=np.uint64)
+@pytest.mark.parametrize("equal_nan", [False, True])
+@pytest.mark.parametrize("return_counts", [False, True])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_nan_unique_values_keep_payloads_and_first_zero(
+    equal_nan, return_counts, reverse
+):
+    bits = np.array(
+        [
+            0x7FF8000000000123,
+            0x8000000000000000,
+            0,
+            0xFFF8000000000456,
+            0x4000000000000000,
+            0x7FF8000000000789,
+        ],
+        dtype=np.uint64,
+    )
     values = bits.view(np.float64)
     if reverse:
         values = values[::-1]
-    actual = nv.unique(nv.asarray(values), equal_nan=equal_nan, return_counts=return_counts)
+    actual = nv.unique(
+        nv.asarray(values), equal_nan=equal_nan, return_counts=return_counts
+    )
     result, counts = actual if return_counts else (actual, None)
     ref = np.unique(values, equal_nan=equal_nan, return_counts=return_counts)
     np.testing.assert_array_equal(result, ref[0] if return_counts else ref)
@@ -619,45 +784,61 @@ def test_nan_unique_values_keep_payloads_and_first_zero(equal_nan, return_counts
     first_zero = values.view(np.uint64)[values == 0][0]
     assert output_bits[0] == first_zero
     nan_bits = values.view(np.uint64)[np.isnan(values)]
-    np.testing.assert_array_equal(output_bits[2:], nan_bits[:1] if equal_nan else nan_bits)
+    np.testing.assert_array_equal(
+        output_bits[2:], nan_bits[:1] if equal_nan else nan_bits
+    )
 
 
-@pytest.mark.parametrize('length', [0, 1, 2, 3, 4, 8, 15, 16, 17])
-@pytest.mark.parametrize('dtype', [float, int, bool])
-@pytest.mark.parametrize('descending', [False, True])
+@pytest.mark.parametrize("length", [0, 1, 2, 3, 4, 8, 15, 16, 17])
+@pytest.mark.parametrize("dtype", [float, int, bool])
+@pytest.mark.parametrize("descending", [False, True])
 def test_small_axis_sort_stability_and_dispatch_boundary(length, dtype, descending):
     values = (np.arange(5 * length).reshape(5, length) % 7 - 3).astype(dtype)
     if length >= 2:
         if dtype is float:
-            values[:, 0], values[:, -1] = np.nan, -0.
+            values[:, 0], values[:, -1] = np.nan, -0.0
         elif dtype is int:
-            values[:, 0], values[:, -1] = -(2**63), 2**63-1
+            values[:, 0], values[:, -1] = -(2**63), 2**63 - 1
     values = values[:, ::-1]
     source = nv.asarray(values)
     if descending:
-        positions = length - 1 - np.argsort(values[:, ::-1], axis=-1, kind='stable')[:, ::-1]
+        positions = (
+            length - 1 - np.argsort(values[:, ::-1], axis=-1, kind="stable")[:, ::-1]
+        )
     else:
-        positions = np.argsort(values, axis=-1, kind='stable')
+        positions = np.argsort(values, axis=-1, kind="stable")
     np.testing.assert_array_equal(nv.argsort(source, descending=descending), positions)
     expected = np.take_along_axis(values, positions, axis=-1)
     np.testing.assert_array_equal(nv.sort(source, descending=descending), expected)
 
 
-@pytest.mark.parametrize('length', [1, 2, 3, 4])
+@pytest.mark.parametrize("length", [1, 2, 3, 4])
 def test_fused_vecdot_preserves_zero_product_rounding(length):
-    a = nv.array(np.full((3, length), -0.).tolist())
+    a = nv.array(np.full((3, length), -0.0).tolist())
     b = nv.ones((3, length))
     expected = nv.sum(nv.multiply(a, b), axis=-1)
     assert nv.vecdot(a, b).tobytes() == expected.tobytes()
 
 
-@pytest.mark.parametrize('name', ['fmax', 'fmin', 'copysign'])
-@pytest.mark.parametrize('scalar', [-np.inf, -0., 0., 1., np.inf, np.nan])
-@pytest.mark.parametrize('reverse', [False, True])
-def test_special_scalar_direct_output_preserves_nan_and_zero_bits(name, scalar, reverse):
-    bits = np.array([0x7ff0000000001234, 0xfff8000000005678, 0x8000000000000000,
-                     0, 0x7ff0000000000000, 0xfff0000000000000,
-                     0x4000000000000000, 0xc000000000000000], dtype=np.uint64)
+@pytest.mark.parametrize("name", ["fmax", "fmin", "copysign"])
+@pytest.mark.parametrize("scalar", [-np.inf, -0.0, 0.0, 1.0, np.inf, np.nan])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_special_scalar_direct_output_preserves_nan_and_zero_bits(
+    name, scalar, reverse
+):
+    bits = np.array(
+        [
+            0x7FF0000000001234,
+            0xFFF8000000005678,
+            0x8000000000000000,
+            0,
+            0x7FF0000000000000,
+            0xFFF0000000000000,
+            0x4000000000000000,
+            0xC000000000000000,
+        ],
+        dtype=np.uint64,
+    )
     source = nv.asarray(bits.view(np.float64).reshape(2, 4))
     args = (float(scalar), source) if reverse else (source, float(scalar))
     expected = getattr(nv, name)(*args)
@@ -668,12 +849,23 @@ def test_special_scalar_direct_output_preserves_nan_and_zero_bits(name, scalar, 
     assert storage[0] == 0 and storage[-1] == 0
 
 
-@pytest.mark.parametrize('name', ['fmax', 'fmin'])
-@pytest.mark.parametrize('scalar', [-0., 0., -1., 1.])
-@pytest.mark.parametrize('reverse', [False, True])
+@pytest.mark.parametrize("name", ["fmax", "fmin"])
+@pytest.mark.parametrize("scalar", [-0.0, 0.0, -1.0, 1.0])
+@pytest.mark.parametrize("reverse", [False, True])
 def test_vectorized_scalar_extrema_zero_policy(name, scalar, reverse):
-    values = np.tile(np.array([-0., 0., -2., 2., -np.inf, np.inf,
-                                np.nextafter(0., 1.), -np.nextafter(0., 1.)]), 8)
+    values = np.tile(
+        np.array([
+            -0.0,
+            0.0,
+            -2.0,
+            2.0,
+            -np.inf,
+            np.inf,
+            np.nextafter(0.0, 1.0),
+            -np.nextafter(0.0, 1.0),
+        ]),
+        8,
+    )
     source = nv.array(values.reshape(8, 8).tolist())
     args = (scalar, source) if reverse else (source, scalar)
     reference_args = (scalar, values) if reverse else (values, scalar)
@@ -684,30 +876,34 @@ def test_vectorized_scalar_extrema_zero_policy(name, scalar, reverse):
     if scalar == 0:
         zeros = np.asarray(output).ravel() == 0
         signs = np.signbit(values)
-        expected_signs = signs & np.signbit(scalar) if name == 'fmax' else signs | np.signbit(scalar)
-        np.testing.assert_array_equal(np.signbit(np.asarray(output).ravel())[zeros], expected_signs[zeros])
+        expected_signs = (
+            signs & np.signbit(scalar) if name == "fmax" else signs | np.signbit(scalar)
+        )
+        np.testing.assert_array_equal(
+            np.signbit(np.asarray(output).ravel())[zeros], expected_signs[zeros]
+        )
 
 
-@pytest.mark.parametrize('name', ['fmax', 'fmin'])
-@pytest.mark.parametrize('position', [7, 31, 63])
+@pytest.mark.parametrize("name", ["fmax", "fmin"])
+@pytest.mark.parametrize("position", [7, 31, 63])
 def test_vectorized_scalar_extrema_nan_fallback_output(name, position):
-    data = np.resize(np.array([-0., 0., -1., 1.]), 65)
-    data.view(np.uint64)[position] = 0x7ff0000000001234
+    data = np.resize(np.array([-0.0, 0.0, -1.0, 1.0]), 65)
+    data.view(np.uint64)[position] = 0x7FF0000000001234
     source = nv.array(data)
     reversed_output = nv.empty(65)
     output = nv.empty(65)
     operation = getattr(nv, name)
-    operation(source, -0., out=output)
-    operation(source[::-1], -0., out=reversed_output)
+    operation(source, -0.0, out=output)
+    operation(source[::-1], -0.0, out=reversed_output)
     assert output.tobytes() == reversed_output[::-1].tobytes()
 
 
-@pytest.mark.parametrize('name', ['fmax', 'fmin'])
+@pytest.mark.parametrize("name", ["fmax", "fmin"])
 def test_pair_extrema_nan_payloads_with_inplace_output(name):
-    left = np.linspace(-1., 1., 65)
+    left = np.linspace(-1.0, 1.0, 65)
     right = -left
-    left.view(np.uint64)[13:15] = [0x7ff8000000000011, 0x7ff0000000000022]
-    right.view(np.uint64)[13:15] = [0x7ff8000000000033, 0x7ff8000000000044]
+    left.view(np.uint64)[13:15] = [0x7FF8000000000011, 0x7FF0000000000022]
+    right.view(np.uint64)[13:15] = [0x7FF8000000000033, 0x7FF8000000000044]
     operation = getattr(nv, name)
     reference_left = nv.array(np.repeat(left, 2))[::2]
     reference_right = nv.array(np.repeat(right, 2))[::2]
@@ -719,30 +915,43 @@ def test_pair_extrema_nan_payloads_with_inplace_output(name):
 
 
 def test_large_sort_preserves_values_and_tie_order():
-    exceptional_bits = np.resize(np.array([
-        0x3ff0000000000000, 0x8000000000000000, 0x7ff8000000000011,
-        0xbff0000000000000, 0, 0xfff8000000000022,
-    ], dtype=np.uint64), 167)
-    bounded = np.resize(np.array([127., -127., 0., 1., -3.]), 167)
+    exceptional_bits = np.resize(
+        np.array(
+            [
+                0x3FF0000000000000,
+                0x8000000000000000,
+                0x7FF8000000000011,
+                0xBFF0000000000000,
+                0,
+                0xFFF8000000000022,
+            ],
+            dtype=np.uint64,
+        ),
+        167,
+    )
+    bounded = np.resize(np.array([127.0, -127.0, 0.0, 1.0, -3.0]), 167)
     fractional = bounded.copy()
     fractional[-1] = 0.25
     for values in (bounded, fractional, exceptional_bits.view(np.float64)):
-        order = np.argsort(values, kind='stable')
+        order = np.argsort(values, kind="stable")
         assert nv.sort(nv.array(values)).tobytes() == values[order].tobytes()
         np.testing.assert_array_equal(nv.argsort(nv.array(values)), order)
     np.testing.assert_array_equal(
-        nv.argsort(nv.array(bounded), descending=True), np.argsort(-bounded, kind='stable'),
+        nv.argsort(nv.array(bounded), descending=True),
+        np.argsort(-bounded, kind="stable"),
     )
 
 
-@pytest.mark.parametrize('case', ['normal', 'mixed', 'subnormal', 'zero', 'infinity', 'snan'])
+@pytest.mark.parametrize(
+    "case", ["normal", "mixed", "subnormal", "zero", "infinity", "snan"]
+)
 def test_windows_arm64_contiguous_remainder_matches_scalar_status(case):
     import ctypes
     import platform
 
-    if platform.system() != 'Windows' or platform.machine().lower() != 'arm64':
-        pytest.skip('uses the Windows ARM64 floating-point environment')
-    env = ctypes.CDLL('ucrtbase.dll')
+    if platform.system() != "Windows" or platform.machine().lower() != "arm64":
+        pytest.skip("uses the Windows ARM64 floating-point environment")
+    env = ctypes.CDLL("ucrtbase.dll")
     env._errno.restype = ctypes.POINTER(ctypes.c_int)
     errno = env._errno()
     original_errno = errno[0]
@@ -753,18 +962,25 @@ def test_windows_arm64_contiguous_remainder_matches_scalar_status(case):
     tiny = np.finfo(np.float64).tiny
     left = np.resize([2.0, -2.0, 0.75, -0.75, np.nextafter(tiny, np.inf)], 65)
     right = np.resize([1.0, -1.0, 0.5, -0.5, tiny], 65)
-    special = {'mixed': -1.0, 'subnormal': np.nextafter(0.0, 1.0), 'zero': -0.0, 'infinity': np.inf}
-    if case == 'snan':
-        right.view(np.uint64)[-1] = 0x7ff0000000001234
-    elif case != 'normal':
+    special = {
+        "mixed": -1.0,
+        "subnormal": np.nextafter(0.0, 1.0),
+        "zero": -0.0,
+        "infinity": np.inf,
+    }
+    if case == "snan":
+        right.view(np.uint64)[-1] = 0x7FF0000000001234
+    elif case != "normal":
         right[-1] = special[case]
     contiguous = tuple(nv.frombuffer(values.tobytes()) for values in (left, right))
-    strided = tuple(nv.frombuffer(np.repeat(values, 2).tobytes())[::2] for values in (left, right))
+    strided = tuple(
+        nv.frombuffer(np.repeat(values, 2).tobytes())[::2] for values in (left, right)
+    )
     preset = ctypes.c_ulong(4)
 
     def run(args):
         with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter('always')
+            warnings.simplefilter("always")
             assert env.feclearexcept(31) == 0
             assert env.fesetexceptflag(ctypes.byref(preset), 31) == 0
             errno[0] = 33
@@ -782,22 +998,23 @@ def test_windows_arm64_contiguous_remainder_matches_scalar_status(case):
         errno[0] = original_errno
 
 
-@pytest.mark.parametrize('name', ['fmax', 'fmin'])
-@pytest.mark.parametrize('position', [0, 7, 8, 31, 63])
+@pytest.mark.parametrize("name", ["fmax", "fmin"])
+@pytest.mark.parametrize("position", [0, 7, 8, 31, 63])
 def test_vectorized_scalar_extrema_nan_fallback_flags(name, position):
     import ctypes
     import gc
     import platform
     import sys
-    if sys.platform != 'linux' or platform.machine() != 'aarch64':
-        pytest.skip('processor exception flags are specific to Linux aarch64')
+
+    if sys.platform != "linux" or platform.machine() != "aarch64":
+        pytest.skip("processor exception flags are specific to Linux aarch64")
     fenv = ctypes.CDLL(None)
     saved = ctypes.c_int()
     fenv.fegetexceptflag.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int]
     fenv.fesetexceptflag.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int]
     assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
-    data = np.linspace(-2., 2., 64)
-    data.view(np.uint64)[position] = 0x7ff0000000001234
+    data = np.linspace(-2.0, 2.0, 64)
+    data.view(np.uint64)[position] = 0x7FF0000000001234
     a = nv.asarray(data)
     was_enabled = gc.isenabled()
     gc.disable()
@@ -807,9 +1024,11 @@ def test_vectorized_scalar_extrema_nan_fallback_flags(name, position):
             output = nv.zeros(64)
             assert fenv.feclearexcept(31) == 0
             assert fenv.feraiseexcept(2) == 0
-            getattr(nv, name)(source, .3, out=output)
+            getattr(nv, name)(source, 0.3, out=output)
             flags = fenv.fetestexcept(31)
-            results.append((output.tobytes() if source is a else output[::-1].tobytes(), flags))
+            results.append(
+                (output.tobytes() if source is a else output[::-1].tobytes(), flags)
+            )
         assert results[0] == results[1]
     finally:
         fenv.fesetexceptflag(ctypes.byref(saved), 31)
@@ -817,13 +1036,23 @@ def test_vectorized_scalar_extrema_nan_fallback_flags(name, position):
             gc.enable()
 
 
-@pytest.mark.parametrize('dtype', [int, bool])
-@pytest.mark.parametrize('query', [False, True, -1, 0, 1, 7, 2**63-1, -(2**63), 2**100, -(2**100)])
+@pytest.mark.parametrize("dtype", [int, bool])
+@pytest.mark.parametrize(
+    "query", [False, True, -1, 0, 1, 7, 2**63 - 1, -(2**63), 2**100, -(2**100)]
+)
 def test_native_membership_matches_numpy(dtype, query):
-    values = np.array([-(2**63), 2**63-1, -3, 0, 1, 7], dtype=np.int64).astype(dtype).reshape(2, 3)
+    values = (
+        np.array([-(2**63), 2**63 - 1, -3, 0, 1, 7], dtype=np.int64)
+        .astype(dtype)
+        .reshape(2, 3)
+    )
     a = nv.array(values.tolist(), dtype=dtype)
-    for source, expected in [(a, values), (a[:, ::-1], values[:, ::-1]),
-                             (a.T, values.T), (a[:0], values[:0])]:
+    for source, expected in [
+        (a, values),
+        (a[:, ::-1], values[:, ::-1]),
+        (a.T, values.T),
+        (a[:0], values[:0]),
+    ]:
         try:
             reference = bool(np.any(expected == query))
         except OverflowError:
@@ -835,23 +1064,24 @@ def test_native_membership_matches_numpy(dtype, query):
     assert (1.0 in a) == bool(np.any(values == 1.0))
 
 
-@pytest.mark.parametrize('indices', [(2, 0), [], [[2, 0]], [True, False, True]])
+@pytest.mark.parametrize("indices", [(2, 0), [], [[2, 0]], [True, False, True]])
 def test_tuple_row_gather_full_slice_preserves_general_cases(indices):
     values = np.arange(12).reshape(3, 4)[:, ::-1]
     source = nv.asarray(values)
     key = (indices, slice(None))
     np.testing.assert_array_equal(source[key], values[key])
     with pytest.raises(TypeError):
-        source[(indices, slice(None, None, 1.0))]
+        source[indices, slice(None, None, 1.0)]
     with pytest.raises(IndexError):
-        source[(nv.ones((3, 4), dtype=bool), slice(None))]
+        source[nv.ones((3, 4), dtype=bool), slice(None)]
 
 
-@pytest.mark.parametrize('dtype', [float, int, bool])
-@pytest.mark.parametrize('protocol', list(range(6)))
-@pytest.mark.parametrize('shape', [(2, 3, 4), (2, 2, 2, 3)])
+@pytest.mark.parametrize("dtype", [float, int, bool])
+@pytest.mark.parametrize("protocol", list(range(6)))
+@pytest.mark.parametrize("shape", [(2, 3, 4), (2, 2, 2, 3)])
 def test_native_byte_pickle_protocols(dtype, protocol, shape):
     import pickle
+
     values = np.arange(24).astype(dtype).reshape(shape)[:, ::-1, ::-1]
     source = nv.asarray(memoryview(values).toreadonly())
     restored = pickle.loads(pickle.dumps(source, protocol=protocol))
@@ -863,23 +1093,29 @@ def test_native_byte_pickle_protocols(dtype, protocol, shape):
     np.testing.assert_array_equal(source, values)
 
 
-@pytest.mark.parametrize('dtype', [float, int, bool])
+@pytest.mark.parametrize("dtype", [float, int, bool])
 def test_native_byte_pickle_opposite_endian_and_validation(dtype):
     import sys
     from nvarray._core import _restore_pickled_buffer, _restore_pickled_array
-    values = ([1.5, -0., float('inf'), float('nan')] if dtype is float else
-              [-(2**63), 2**63-1, 0, 1] if dtype is int else [True, False, True, False])
+
+    values = (
+        [1.5, -0.0, float("inf"), float("nan")]
+        if dtype is float
+        else [-(2**63), 2**63 - 1, 0, 1] if dtype is int else [True, False, True, False]
+    )
     source = nv.array(values, dtype=dtype).reshape(2, 2)
     data = source.tobytes()
     width = 1 if dtype is bool else 8
-    opposite_data = b''.join(data[i:i+width][::-1] for i in range(0, len(data), width))
-    opposite = 'big' if sys.byteorder == 'little' else 'little'
+    opposite_data = b"".join(
+        data[i : i + width][::-1] for i in range(0, len(data), width)
+    )
+    opposite = "big" if sys.byteorder == "little" else "little"
     restored = _restore_pickled_buffer(source.shape, dtype, opposite_data, opposite)
     assert restored.tobytes() == source.tobytes()
     with pytest.raises(ValueError):
         _restore_pickled_buffer(source.shape, dtype, data[:-1], sys.byteorder)
     with pytest.raises(ValueError):
-        _restore_pickled_buffer(source.shape, dtype, data, 'invalid')
+        _restore_pickled_buffer(source.shape, dtype, data, "invalid")
     with pytest.raises(TypeError):
         _restore_pickled_buffer(source.shape, dtype, bytearray(data), sys.byteorder)
     legacy = _restore_pickled_array(source.shape, dtype, source.tolist())
@@ -888,6 +1124,7 @@ def test_native_byte_pickle_opposite_endian_and_validation(dtype):
 
 def test_native_byte_pickle_normalizes_boolean_storage():
     import pickle
+
     data = np.array([0, 2, 255], dtype=np.uint8)
     source = nv.asarray(data.view(np.bool_))
     restored = pickle.loads(pickle.dumps(source))
@@ -895,32 +1132,60 @@ def test_native_byte_pickle_normalizes_boolean_storage():
     assert source.tobytes() == bytes([0, 2, 255])
 
 
-@pytest.mark.parametrize('name', ['log', 'log10', 'log2', 'log1p', 'exp', 'expm1',
-    'arcsin', 'arcsinh', 'arctan', 'sinh', 'trunc', 'cos', 'tan', 'arccos',
-    'floor', 'ceil', 'rint', 'sign', 'isnan', 'isinf', 'isfinite', 'signbit'])
-@pytest.mark.parametrize('size', [0, 1, 3, 8, 33])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "log",
+        "log10",
+        "log2",
+        "log1p",
+        "exp",
+        "expm1",
+        "arcsin",
+        "arcsinh",
+        "arctan",
+        "sinh",
+        "trunc",
+        "cos",
+        "tan",
+        "arccos",
+        "floor",
+        "ceil",
+        "rint",
+        "sign",
+        "isnan",
+        "isinf",
+        "isfinite",
+        "signbit",
+    ],
+)
+@pytest.mark.parametrize("size", [0, 1, 3, 8, 33])
 def test_direct_unary_output_offset_and_overlap(name, size):
-    values = np.linspace(.1, .9, size * 3).reshape(size, 3)
+    values = np.linspace(0.1, 0.9, size * 3).reshape(size, 3)
     a = nv.array(values.tolist()).reshape(size, 3)
     operation = getattr(nv, name)
     reference = getattr(np, name)(values)
-    kind = bool if reference.dtype.kind == 'b' else float
-    storage = nv.full((size + 2, 3), True if kind is bool else -19., dtype=kind)
+    kind = bool if reference.dtype.kind == "b" else float
+    storage = nv.full((size + 2, 3), True if kind is bool else -19.0, dtype=kind)
     out = storage[1:-1]
     assert operation(a, out=out) is out
     np.testing.assert_allclose(np.asarray(out), reference, rtol=1e-13, atol=1e-15)
-    assert storage[0].tolist() == [True if kind is bool else -19.] * 3
-    assert storage[-1].tolist() == [True if kind is bool else -19.] * 3
+    assert storage[0].tolist() == [True if kind is bool else -19.0] * 3
+    assert storage[-1].tolist() == [True if kind is bool else -19.0] * 3
     if kind is float:
-        overlapping = nv.array(np.linspace(.1, .9, (size + 1) * 3).reshape(size + 1, 3).tolist())
+        overlapping = nv.array(
+            np.linspace(0.1, 0.9, (size + 1) * 3).reshape(size + 1, 3).tolist()
+        )
         expected = getattr(np, name)(np.asarray(overlapping[:-1]).copy())
         operation(overlapping[:-1], out=overlapping[1:])
-        np.testing.assert_allclose(np.asarray(overlapping[1:]), expected, rtol=1e-13, atol=1e-15)
+        np.testing.assert_allclose(
+            np.asarray(overlapping[1:]), expected, rtol=1e-13, atol=1e-15
+        )
 
 
-@pytest.mark.parametrize('name', ['logical_and', 'logical_or', 'logical_xor'])
-@pytest.mark.parametrize('scalar', [False, True, 0, 1, .3, float('nan')])
-@pytest.mark.parametrize('dtype', [bool, int, float])
+@pytest.mark.parametrize("name", ["logical_and", "logical_or", "logical_xor"])
+@pytest.mark.parametrize("scalar", [False, True, 0, 1, 0.3, float("nan")])
+@pytest.mark.parametrize("dtype", [bool, int, float])
 def test_direct_scalar_logical_output(name, scalar, dtype):
     values = np.array([[0, 1, -1], [2, 0, 3]], dtype=dtype)
     a = nv.array(values.tolist(), dtype=dtype)
@@ -933,29 +1198,34 @@ def test_direct_scalar_logical_output(name, scalar, dtype):
     np.testing.assert_array_equal(np.asarray(out), expected)
 
 
-@pytest.mark.parametrize('name', ['sum', 'mean', 'argmin', 'argmax', 'nanmin', 'nanmax', 'nansum', 'var', 'std'])
-@pytest.mark.parametrize('shape', [(0, 3), (8, 1), (8, 3), (8, 16), (8, 17), (2, 4, 3), (2, 1, 4, 3)])
-@pytest.mark.parametrize('keepdims', [False, True])
+@pytest.mark.parametrize(
+    "name",
+    ["sum", "mean", "argmin", "argmax", "nanmin", "nanmax", "nansum", "var", "std"],
+)
+@pytest.mark.parametrize(
+    "shape", [(0, 3), (8, 1), (8, 3), (8, 16), (8, 17), (2, 4, 3), (2, 1, 4, 3)]
+)
+@pytest.mark.parametrize("keepdims", [False, True])
 def test_short_row_reduction_and_output(name, shape, keepdims):
-    values = np.linspace(-.8, .9, np.prod(shape)).reshape(shape)
-    if values.size and name.startswith('nan'):
+    values = np.linspace(-0.8, 0.9, np.prod(shape)).reshape(shape)
+    if values.size and name.startswith("nan"):
         values.flat[::5] = np.nan
     operation = getattr(nv, name)
     a = nv.array(values.tolist()).reshape(shape)
     with warnings.catch_warnings():
-        warnings.simplefilter('ignore', RuntimeWarning)
+        warnings.simplefilter("ignore", RuntimeWarning)
         expected = getattr(np, name)(values, axis=-1, keepdims=keepdims)
         actual = operation(a, axis=-1, keepdims=keepdims)
         np.testing.assert_allclose(np.asarray(actual), expected, rtol=1e-13, atol=1e-15)
-        kind = int if name in ('argmin', 'argmax') else float
+        kind = int if name in ("argmin", "argmax") else float
         backing = nv.zeros((expected.size + 2,), dtype=kind)
         out = backing[1:-1].reshape(expected.shape)
         assert operation(a, axis=-1, keepdims=keepdims, out=out) is out
         np.testing.assert_allclose(np.asarray(out), expected, rtol=1e-13, atol=1e-15)
 
 
-@pytest.mark.parametrize('dtype', [bool, int, float])
-@pytest.mark.parametrize('shape', [(3,), (0, 3), (4, 3), (2, 3, 4)])
+@pytest.mark.parametrize("dtype", [bool, int, float])
+@pytest.mark.parametrize("shape", [(3,), (0, 3), (4, 3), (2, 3, 4)])
 def test_native_stack_axes_dtype_and_strided_output(dtype, shape):
     raw = (np.arange(np.prod(shape)).reshape(shape) % 5).astype(dtype)
     a = nv.array(raw.tolist(), dtype=dtype).reshape(shape)
@@ -968,73 +1238,98 @@ def test_native_stack_axes_dtype_and_strided_output(dtype, shape):
         out = backing[1:-1].reshape(expected.shape)
         assert nv.stack((a, b), axis=axis, out=out) is out
         np.testing.assert_array_equal(np.asarray(out), expected)
-        np.testing.assert_array_equal(np.asarray(nv.stack((a, b), axis=axis, dtype=dtype)), expected)
+        np.testing.assert_array_equal(
+            np.asarray(nv.stack((a, b), axis=axis, dtype=dtype)), expected
+        )
 
 
-@pytest.mark.parametrize('name', ['log', 'exp', 'log1p', 'expm1'])
+@pytest.mark.parametrize("name", ["log", "exp", "log1p", "expm1"])
 def test_libm_inplace_exceptional_replay(name):
-    values = np.resize(np.array([-np.inf, -1000., -1., 0., 1., 1000., np.inf, np.nan]), 40)
+    values = np.resize(
+        np.array([-np.inf, -1000.0, -1.0, 0.0, 1.0, 1000.0, np.inf, np.nan]), 40
+    )
     a = nv.array(values.tolist())
     with warnings.catch_warnings():
-        warnings.simplefilter('ignore', RuntimeWarning)
+        warnings.simplefilter("ignore", RuntimeWarning)
         expected = getattr(nv, name)(a).tolist()
         assert getattr(nv, name)(a, out=a) is a
     np.testing.assert_allclose(np.asarray(a), expected, equal_nan=True)
 
 
-@pytest.mark.parametrize('name', ['sum', 'mean', 'cumsum', 'cumprod', 'nansum'])
-@pytest.mark.parametrize('dtype', [bool, int, float])
-@pytest.mark.parametrize('shape', [(0, 3), (4, 0), (4, 3), (2, 4, 3)])
+@pytest.mark.parametrize("name", ["sum", "mean", "cumsum", "cumprod", "nansum"])
+@pytest.mark.parametrize("dtype", [bool, int, float])
+@pytest.mark.parametrize("shape", [(0, 3), (4, 0), (4, 3), (2, 4, 3)])
 def test_native_last_axis_dtype_accumulation(name, dtype, shape):
     values = np.linspace(-2.8, 3.2, np.prod(shape)).reshape(shape)
     a = nv.array(values.tolist()).reshape(shape)
-    options = {'axis': -1, 'dtype': dtype}
+    options = {"axis": -1, "dtype": dtype}
     with warnings.catch_warnings():
-        warnings.simplefilter('ignore', RuntimeWarning)
+        warnings.simplefilter("ignore", RuntimeWarning)
         expected = getattr(np, name)(values, **options)
         actual = getattr(nv, name)(a, **options)
         np.testing.assert_allclose(np.asarray(actual), expected, rtol=1e-13, atol=1e-15)
 
 
-@pytest.mark.parametrize('name', ['add', 'subtract', 'multiply', 'divide', 'floor_divide', 'remainder', 'power', 'equal', 'not_equal', 'less', 'less_equal', 'greater', 'greater_equal'])
-@pytest.mark.parametrize('reverse', [False, True])
-@pytest.mark.parametrize('scalar', [.3, -0., float('inf'), float('nan')])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "add",
+        "subtract",
+        "multiply",
+        "divide",
+        "floor_divide",
+        "remainder",
+        "power",
+        "equal",
+        "not_equal",
+        "less",
+        "less_equal",
+        "greater",
+        "greater_equal",
+    ],
+)
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("scalar", [0.3, -0.0, float("inf"), float("nan")])
 def test_direct_float_scalar_arithmetic_values_and_offset(name, reverse, scalar):
-    values = np.resize(np.array([-.8, -0., .2, .8, np.inf, np.nan]), 33).reshape(11, 3)
+    values = np.resize(np.array([-0.8, -0.0, 0.2, 0.8, np.inf, np.nan]), 33).reshape(
+        11, 3
+    )
     a = nv.array(values.tolist())
     left, right = (scalar, a) if reverse else (a, scalar)
     np_left, np_right = (scalar, values) if reverse else (values, scalar)
     with warnings.catch_warnings():
-        warnings.simplefilter('ignore', RuntimeWarning)
+        warnings.simplefilter("ignore", RuntimeWarning)
         expected = getattr(nv, name)(left, right)
         kind = expected.dtype
         backing = nv.zeros((13, 3), dtype=kind)
         out = backing[1:-1]
         assert getattr(nv, name)(left, right, out=out) is out
-        np.testing.assert_allclose(np.asarray(out), np.asarray(expected), rtol=1e-13, atol=1e-15)
+        np.testing.assert_allclose(
+            np.asarray(out), np.asarray(expected), rtol=1e-13, atol=1e-15
+        )
 
 
-@pytest.mark.parametrize('name', ['floor_divide', 'remainder', 'power'])
-@pytest.mark.parametrize('strided', [False, True])
+@pytest.mark.parametrize("name", ["floor_divide", "remainder", "power"])
+@pytest.mark.parametrize("strided", [False, True])
 def test_direct_native_integer_output_edges(name, strided):
-    values = np.array([[-2**63, -9, 0], [2**63-1, 4, -5]], dtype=np.int64)
+    values = np.array([[-(2**63), -9, 0], [2**63 - 1, 4, -5]], dtype=np.int64)
     divisors = np.array([[-1, 3, 0], [2, -3, 2]], dtype=np.int64)
-    if name == 'power':
+    if name == "power":
         divisors = np.abs(divisors)
     a, b = nv.array(values.tolist()), nv.array(divisors.tolist())
     storage = nv.zeros((4, 6), dtype=int)
     out = storage[1:3, ::2] if strided else nv.zeros((2, 3), dtype=int)
     with warnings.catch_warnings():
-        warnings.simplefilter('ignore', RuntimeWarning)
+        warnings.simplefilter("ignore", RuntimeWarning)
         expected = getattr(np, name)(values, divisors)
         assert getattr(nv, name)(a, b, out=out) is out
     np.testing.assert_array_equal(np.asarray(out), expected)
 
 
-@pytest.mark.parametrize('name', ['dot', 'matmul'])
-@pytest.mark.parametrize('core', [0, 1, 3, 5])
-@pytest.mark.parametrize('columns', [1, 3])
-@pytest.mark.parametrize('reverse', [False, True])
+@pytest.mark.parametrize("name", ["dot", "matmul"])
+@pytest.mark.parametrize("core", [0, 1, 3, 5])
+@pytest.mark.parametrize("columns", [1, 3])
+@pytest.mark.parametrize("reverse", [False, True])
 def test_native_matrix_output_offsets_and_strides(name, core, columns, reverse):
     values = np.arange(4 * core, dtype=float).reshape(4, core) / 7
     right = np.arange(core * columns, dtype=float).reshape(core, columns) / 5
@@ -1043,59 +1338,71 @@ def test_native_matrix_output_offsets_and_strides(name, core, columns, reverse):
         right = right[::-1, ::-1]
     a = nv.array(values.tolist()).reshape(values.shape)
     b = nv.array(right.tolist()).reshape(right.shape)
-    storage = nv.full((6, columns), -19.)
+    storage = nv.full((6, columns), -19.0)
     out = storage[1:-1]
     expected = getattr(np, name)(values, right)
     assert getattr(nv, name)(a, b, out=out) is out
     np.testing.assert_allclose(np.asarray(out), expected, rtol=1e-13, atol=1e-15)
-    assert storage[0].tolist() == [-19.] * columns
-    assert storage[-1].tolist() == [-19.] * columns
+    assert storage[0].tolist() == [-19.0] * columns
+    assert storage[-1].tolist() == [-19.0] * columns
 
 
-@pytest.mark.parametrize('dtype', [bool, int, float])
-@pytest.mark.parametrize('source_dtype', [bool, int, float])
-@pytest.mark.parametrize('axis', [0, 1, -1, -2])
-@pytest.mark.parametrize('shape', [(0, 3), (3, 0), (4, 3)])
+@pytest.mark.parametrize("dtype", [bool, int, float])
+@pytest.mark.parametrize("source_dtype", [bool, int, float])
+@pytest.mark.parametrize("axis", [0, 1, -1, -2])
+@pytest.mark.parametrize("shape", [(0, 3), (3, 0), (4, 3)])
 def test_native_concatenate_casts_and_offsets(dtype, source_dtype, axis, shape):
     values = np.linspace(-2.8, 3.9, np.prod(shape)).reshape(shape).astype(source_dtype)
     a = nv.array(values.tolist(), dtype=source_dtype).reshape(shape)
     b = a[::-1, ::-1]
-    expected = np.concatenate((values, values[::-1, ::-1]), axis=axis, dtype=dtype, casting='unsafe')
-    actual = nv.concatenate((a, b), axis=axis, dtype=dtype, casting='unsafe')
+    expected = np.concatenate(
+        (values, values[::-1, ::-1]), axis=axis, dtype=dtype, casting="unsafe"
+    )
+    actual = nv.concatenate((a, b), axis=axis, dtype=dtype, casting="unsafe")
     np.testing.assert_array_equal(np.asarray(actual), expected)
     backing = nv.zeros(expected.size + 2, dtype=dtype)
     out = backing[1:-1].reshape(expected.shape)
-    assert nv.concatenate((a, b), axis=axis, out=out, casting='unsafe') is out
+    assert nv.concatenate((a, b), axis=axis, out=out, casting="unsafe") is out
     np.testing.assert_array_equal(np.asarray(out), expected)
 
 
-@pytest.mark.parametrize('values', [[], [0], [1, -1, 99, -100],
-    [-(2**63), 2**63-1], list(range(-100, 100)), [10**n for n in range(19)]])
-@pytest.mark.parametrize('step', [1, -1, 2, -2])
+@pytest.mark.parametrize(
+    "values",
+    [
+        [],
+        [0],
+        [1, -1, 99, -100],
+        [-(2**63), 2**63 - 1],
+        list(range(-100, 100)),
+        [10**n for n in range(19)],
+    ],
+)
+@pytest.mark.parametrize("step", [1, -1, 2, -2])
 def test_native_integer_repr_is_exact(values, step):
     a = nv.array(values, dtype=int)[::step]
-    assert repr(a) == f'nvarray({values[::step]!r}, dtype=int)'
+    assert repr(a) == f"nvarray({values[::step]!r}, dtype=int)"
 
 
-@pytest.mark.parametrize('format_code', ['q', 'l', 'n', 'i', 'B', '?', 'd'])
-@pytest.mark.parametrize('reverse', [False, True])
-@pytest.mark.parametrize('dtype', [bool, int, float])
+@pytest.mark.parametrize("format_code", ["q", "l", "n", "i", "B", "?", "d"])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("dtype", [bool, int, float])
 def test_memoryview_row_index_formats(format_code, reverse, dtype):
     import array as python_array
-    if format_code == '?':
-        indices = memoryview(bytes([1, 0, 1, 0])).cast('?')
+
+    if format_code == "?":
+        indices = memoryview(bytes([1, 0, 1, 0])).cast("?")
         expected_indices = np.array([True, False, True, False])
-    elif format_code == 'n':
-        indices = memoryview(python_array.array('q', [3, 0, -1])).cast('B').cast('n')
+    elif format_code == "n":
+        indices = memoryview(python_array.array("q", [3, 0, -1])).cast("B").cast("n")
         expected_indices = np.array([3, 0, -1])
-    elif format_code == 'd':
-        indices = memoryview(python_array.array('d', [1., 0.]))
+    elif format_code == "d":
+        indices = memoryview(python_array.array("d", [1.0, 0.0]))
         a = nv.arange(12).reshape(4, 3)
         with pytest.raises((IndexError, TypeError)):
             a[indices]
         return
     else:
-        values = [3, 0, 1] if format_code == 'B' else [3, 0, -1]
+        values = [3, 0, 1] if format_code == "B" else [3, 0, -1]
         indices = memoryview(python_array.array(format_code, values))
         expected_indices = np.array(values)
     if reverse:
@@ -1104,31 +1411,51 @@ def test_memoryview_row_index_formats(format_code, reverse, dtype):
     raw = np.arange(12).reshape(4, 3).astype(dtype)
     a = nv.array(raw.tolist(), dtype=dtype)
     np.testing.assert_array_equal(np.asarray(a[indices]), raw[expected_indices])
-    np.testing.assert_array_equal(np.asarray(a[::-1, ::-1][indices]), raw[::-1, ::-1][expected_indices])
+    np.testing.assert_array_equal(
+        np.asarray(a[::-1, ::-1][indices]), raw[::-1, ::-1][expected_indices]
+    )
 
 
 def test_memoryview_row_index_unaligned_empty_and_invalid():
     import array as python_array
-    payload = bytearray(b'x' + python_array.array('q', [2, 0]).tobytes())
-    indices = memoryview(payload)[1:].cast('q')
+
+    payload = bytearray(b"x" + python_array.array("q", [2, 0]).tobytes())
+    indices = memoryview(payload)[1:].cast("q")
     a = nv.arange(12).reshape(4, 3)
     assert a[indices].tolist() == [[6, 7, 8], [0, 1, 2]]
     assert a[indices[:0]].shape == (0, 3)
     assert nv.zeros((4, 0))[indices].shape == (2, 0)
     with pytest.raises(IndexError):
-        a[memoryview(python_array.array('q', [4]))]
+        a[memoryview(python_array.array("q", [4]))]
 
 
-@pytest.mark.parametrize('name', ['isnan', 'isinf', 'isfinite', 'signbit', 'isneginf', 'isposinf'])
-@pytest.mark.parametrize('length', [0, 1, 7, 8, 9, 15, 16, 31, 32, 33, 129])
+@pytest.mark.parametrize(
+    "name", ["isnan", "isinf", "isfinite", "signbit", "isneginf", "isposinf"]
+)
+@pytest.mark.parametrize("length", [0, 1, 7, 8, 9, 15, 16, 31, 32, 33, 129])
 def test_predicate_vector_bits_and_tail(name, length):
-    bits = np.resize(np.array([0, 2**63, 1, 2**63+1, 0x7ff0000000000000,
-        0xfff0000000000000, 0x7ff8000000000001, 0x7ff0000000000001,
-        0xfff0000000000001, 0x3ff0000000000000], dtype=np.uint64), length)
+    bits = np.resize(
+        np.array(
+            [
+                0,
+                2**63,
+                1,
+                2**63 + 1,
+                0x7FF0000000000000,
+                0xFFF0000000000000,
+                0x7FF8000000000001,
+                0x7FF0000000000001,
+                0xFFF0000000000001,
+                0x3FF0000000000000,
+            ],
+            dtype=np.uint64,
+        ),
+        length,
+    )
     values = bits.view(np.float64)
     a = nv.frombuffer(values.tobytes(), dtype=float)
     with warnings.catch_warnings():
-        warnings.simplefilter('ignore', RuntimeWarning)
+        warnings.simplefilter("ignore", RuntimeWarning)
         expected = getattr(np, name)(values)
         actual = getattr(nv, name)(a)
         np.testing.assert_array_equal(np.asarray(actual), expected)
@@ -1138,22 +1465,24 @@ def test_predicate_vector_bits_and_tail(name, length):
         np.testing.assert_array_equal(np.asarray(out), expected)
 
 
-@pytest.mark.parametrize('scalar', [.5, -1e15, 1e15, float('nan'), float('inf')])
-@pytest.mark.parametrize('reverse', [False, True])
+@pytest.mark.parametrize("scalar", [0.5, -1e15, 1e15, float("nan"), float("inf")])
+@pytest.mark.parametrize("reverse", [False, True])
 def test_unsafe_add_fused_range_and_fallback(scalar, reverse):
-    values = np.array([-2.8, 1.9, 1e15, -1e15, 1e15 + 1, 2.**63, np.inf, np.nan])
+    values = np.array([-2.8, 1.9, 1e15, -1e15, 1e15 + 1, 2.0**63, np.inf, np.nan])
     for subset in (values[:4], values):
         a = nv.array(subset.tolist())
         args = (scalar, a) if reverse else (a, scalar)
         out = nv.zeros(len(subset), dtype=int)
         with warnings.catch_warnings():
-            warnings.simplefilter('ignore', RuntimeWarning)
+            warnings.simplefilter("ignore", RuntimeWarning)
             expected = nv.add(*args).astype(int)
-            assert nv.add(*args, out=out, casting='unsafe') is out
+            assert nv.add(*args, out=out, casting="unsafe") is out
         np.testing.assert_array_equal(np.asarray(out), np.asarray(expected))
 
 
-@pytest.mark.parametrize('shape', [(3,), (0, 3), (3, 0), (2, 3), (2, 0, 3), (2, 3, 4), (2, 1, 3, 4)])
+@pytest.mark.parametrize(
+    "shape", [(3,), (0, 3), (3, 0), (2, 3), (2, 0, 3), (2, 3, 4), (2, 1, 3, 4)]
+)
 def test_cached_native_size_views_and_reshape(shape):
     a = nv.zeros(shape, dtype=int)
     expected = np.zeros(shape, dtype=np.int64)
@@ -1167,45 +1496,60 @@ def test_cached_native_size_views_and_reshape(shape):
             assert actual.reshape((reference.size,), copy=True).size == reference.size
 
 
-@pytest.mark.parametrize('name', ['add', 'subtract', 'multiply', 'divide', 'power', 'equal', 'less'])
-@pytest.mark.parametrize('prefix', [0, 2])
+@pytest.mark.parametrize(
+    "name", ["add", "subtract", "multiply", "divide", "power", "equal", "less"]
+)
+@pytest.mark.parametrize("prefix", [0, 2])
 def test_scalar_output_expanded_prefix_and_empty_destination(name, prefix):
-    values = np.arange(6, dtype=float).reshape(2, 3) / 7 + .2
+    values = np.arange(6, dtype=float).reshape(2, 3) / 7 + 0.2
     a = nv.array(values.tolist())
-    kind = bool if name in ('equal', 'less') else float
-    backing = nv.full((2, 3), True if kind is bool else -19., dtype=kind)
+    kind = bool if name in ("equal", "less") else float
+    backing = nv.full((2, 3), True if kind is bool else -19.0, dtype=kind)
     if prefix == 0:
         out = backing[:0].reshape((0, 2, 3))
     else:
         out = nv.zeros((prefix, 2, 3), dtype=kind)
     expected = np.empty((prefix, 2, 3), dtype=kind)
-    getattr(np, name)(values, .3, out=expected)
-    assert getattr(nv, name)(a, .3, out=out) is out
+    getattr(np, name)(values, 0.3, out=expected)
+    assert getattr(nv, name)(a, 0.3, out=out) is out
     np.testing.assert_allclose(np.asarray(out), expected, rtol=1e-13, atol=1e-15)
     if prefix == 0:
-        assert backing.tolist() == [[True if kind is bool else -19.] * 3] * 2
+        assert backing.tolist() == [[True if kind is bool else -19.0] * 3] * 2
 
 
-@pytest.mark.parametrize('condition', [1., 1e3, 1e6, 1e12])
-@pytest.mark.parametrize('order', [2, -2, 'nuc'])
+@pytest.mark.parametrize("condition", [1.0, 1e3, 1e6, 1e12])
+@pytest.mark.parametrize("order", [2, -2, "nuc"])
 def test_guarded_jacobi_random_spectra(condition, order):
     rng = np.random.default_rng(741)
     for size in (2, 3, 8, 16):
         left, _ = np.linalg.qr(rng.normal(size=(size, size)))
         right, _ = np.linalg.qr(rng.normal(size=(size, size)))
-        singular = np.geomspace(1., 1./condition, size)
+        singular = np.geomspace(1.0, 1.0 / condition, size)
         matrix = (left * singular) @ right.T
         actual = nv.linalg.norm(nv.array(matrix.tolist()), ord=order)
         expected = np.linalg.norm(matrix, ord=order)
-        np.testing.assert_allclose(actual, expected, rtol=3e-5 if condition == 1e12 and order == -2 else 1e-9, atol=1e-14)
+        np.testing.assert_allclose(
+            actual,
+            expected,
+            rtol=3e-5 if condition == 1e12 and order == -2 else 1e-9,
+            atol=1e-14,
+        )
 
 
-@pytest.mark.parametrize('indexing', ['xy', 'ij'])
-@pytest.mark.parametrize('copy', [False, True])
-@pytest.mark.parametrize('strided', [False, True])
+@pytest.mark.parametrize("indexing", ["xy", "ij"])
+@pytest.mark.parametrize("copy", [False, True])
+@pytest.mark.parametrize("strided", [False, True])
 def test_sparse_meshgrid_storage_and_strides(indexing, copy, strided):
     raw = [np.arange(8, dtype=float), np.arange(6, dtype=int), np.array([False, True])]
-    arrays = [nv.array(a.tolist(), dtype=bool if a.dtype.kind == 'b' else int if a.dtype.kind == 'i' else float) for a in raw]
+    arrays = [
+        nv.array(
+            a.tolist(),
+            dtype=(
+                bool if a.dtype.kind == "b" else int if a.dtype.kind == "i" else float
+            ),
+        )
+        for a in raw
+    ]
     if strided:
         raw = [a[::-2] for a in raw]
         arrays = [a[::-2] for a in arrays]
@@ -1217,31 +1561,38 @@ def test_sparse_meshgrid_storage_and_strides(indexing, copy, strided):
             assert a.strides == reference.strides
 
 
-@pytest.mark.parametrize('strided', [False, True])
-@pytest.mark.parametrize('name', ['divide', 'true_divide'])
+@pytest.mark.parametrize("strided", [False, True])
+@pytest.mark.parametrize("name", ["divide", "true_divide"])
 def test_integer_true_divide_output_boundaries(name, strided):
-    values = np.array([[-2**63, 0, 1], [2**63-1, -1, 0]], dtype=np.int64)
+    values = np.array([[-(2**63), 0, 1], [2**63 - 1, -1, 0]], dtype=np.int64)
     divisors = np.array([[-1, 0, 0]], dtype=np.int64)
     a, b = nv.array(values.tolist()), nv.array(divisors.tolist())
     backing = nv.zeros((2, 6))
     out = backing[:, ::2] if strided else nv.zeros((2, 3))
     with warnings.catch_warnings():
-        warnings.simplefilter('ignore', RuntimeWarning)
+        warnings.simplefilter("ignore", RuntimeWarning)
         expected = getattr(np, name)(values, divisors)
         assert getattr(nv, name)(a, b, out=out) is out
     np.testing.assert_array_equal(np.asarray(out), expected)
 
 
-@pytest.mark.parametrize('shape', [
-    (2**63-1, 2**63-1, 0), (0, 2**63-1, 2**63-1),
-    (2**63-1, 2**63-1, 0, 0), (0, 0, 2**63-1, 2**63-1),
-])
+@pytest.mark.parametrize(
+    "shape",
+    [
+        (2**63 - 1, 2**63 - 1, 0),
+        (0, 2**63 - 1, 2**63 - 1),
+        (2**63 - 1, 2**63 - 1, 0, 0),
+        (0, 0, 2**63 - 1, 2**63 - 1),
+    ],
+)
 def test_new_array_metadata_overflow_with_zero_dimensions(shape):
     with pytest.raises(OverflowError):
         nv.zeros(shape)
 
 
-@pytest.mark.parametrize('shape', [(2**63-1, 0, 2**63-1), (2**63-1, 0, 0, 2**63-1)])
+@pytest.mark.parametrize(
+    "shape", [(2**63 - 1, 0, 2**63 - 1), (2**63 - 1, 0, 0, 2**63 - 1)]
+)
 def test_new_array_metadata_large_empty_shape(shape):
     a = nv.zeros(shape)
     assert a.shape == shape
@@ -1252,30 +1603,37 @@ def test_native_single_axis_index_objects_and_invalid_axes():
     class Axis:
         def __index__(self):
             return -1
+
     a = nv.arange(12).reshape(4, 3)
     assert nv.diff(a, axis=Axis()).tolist() == [[1, 1]] * 4
     assert nv.take(a, [2, 0], axis=Axis()).tolist() == [[2, 0], [5, 3], [8, 6], [11, 9]]
-    np.testing.assert_array_equal(np.asarray(nv.vecdot(a, a, axis=Axis())), np.vecdot(np.arange(12).reshape(4, 3), np.arange(12).reshape(4, 3)))
+    np.testing.assert_array_equal(
+        np.asarray(nv.vecdot(a, a, axis=Axis())),
+        np.vecdot(np.arange(12).reshape(4, 3), np.arange(12).reshape(4, 3)),
+    )
     for axis in (2**100, -(2**100)):
         with pytest.raises(ValueError):
             nv.diff(a, axis=axis)
     with pytest.raises(TypeError):
-        nv.diff(a, axis=1.)
+        nv.diff(a, axis=1.0)
 
 
 def test_native_repr_preserves_subclass_tolist_override():
     class Custom(nv.nvarray):
         def tolist(self):
-            return ['custom']
+            return ["custom"]
+
     a = Custom(3, dtype=int)
     assert repr(a) == "nvarray(['custom'], dtype=int)"
 
 
-@pytest.mark.parametrize('name', ['argmin', 'argmax'])
-@pytest.mark.parametrize('rows', [0, 1, 2, 3, 31, 32, 33])
-@pytest.mark.parametrize('special', [False, True])
+@pytest.mark.parametrize("name", ["argmin", "argmax"])
+@pytest.mark.parametrize("rows", [0, 1, 2, 3, 31, 32, 33])
+@pytest.mark.parametrize("special", [False, True])
 def test_three_component_arg_extrema_vector_and_nan_tail(name, rows, special):
-    values = np.resize(np.array([-.5, 0., .5, -0., 0., -0.]), rows * 3).reshape(rows, 3)
+    values = np.resize(np.array([-0.5, 0.0, 0.5, -0.0, 0.0, -0.0]), rows * 3).reshape(
+        rows, 3
+    )
     if special and rows:
         values[-1, 1] = np.nan
     a = nv.array(values.tolist()).reshape(values.shape)
@@ -1286,110 +1644,134 @@ def test_three_component_arg_extrema_vector_and_nan_tail(name, rows, special):
     np.testing.assert_array_equal(np.asarray(out), expected)
 
 
-@pytest.mark.parametrize('name', ['floor_divide', 'remainder', 'power'])
-@pytest.mark.parametrize('reverse', [False, True])
+@pytest.mark.parametrize("name", ["floor_divide", "remainder", "power"])
+@pytest.mark.parametrize("reverse", [False, True])
 def test_repeated_integer_output_retains_specialized_kernels(name, reverse):
-    values = np.resize(np.array([-2**63, 2**63-1, -7, 0, 3, 17], dtype=np.int64), 64 * 3).reshape(64, 3)
+    values = np.resize(
+        np.array([-(2**63), 2**63 - 1, -7, 0, 3, 17], dtype=np.int64), 64 * 3
+    ).reshape(64, 3)
     right = np.array([[1, 2, 4]], dtype=np.int64)
     a, b = nv.array(values.tolist()), nv.array(right.tolist())
     if reverse:
-        a, b, values, right = a[::-1, ::-1], b[:, ::-1], values[::-1, ::-1], right[:, ::-1]
+        a, b, values, right = (
+            a[::-1, ::-1],
+            b[:, ::-1],
+            values[::-1, ::-1],
+            right[:, ::-1],
+        )
     storage = nv.zeros((64, 6), dtype=int)
     out = storage[:, ::2]
     with warnings.catch_warnings():
-        warnings.simplefilter('ignore', RuntimeWarning)
+        warnings.simplefilter("ignore", RuntimeWarning)
         expected = getattr(np, name)(values, right)
         assert getattr(nv, name)(a, b, out=out) is out
     np.testing.assert_array_equal(np.asarray(out), expected)
 
 
-@pytest.mark.parametrize('length', [0, 15, 16, 63, 64, 65, 127, 128, 129])
-@pytest.mark.parametrize('reverse', [False, True])
-@pytest.mark.parametrize('special', [None, float('nan'), float('inf'), 0.])
+@pytest.mark.parametrize("length", [0, 15, 16, 63, 64, 65, 127, 128, 129])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("special", [None, float("nan"), float("inf"), 0.0])
 def test_scalar_atan2_vector_blocks_and_fallback(length, reverse, special):
-    values = np.linspace(.2, .8, length)
+    values = np.linspace(0.2, 0.8, length)
     if special is not None and length:
         values[-1] = special
     a = nv.array(values.tolist())
     storage = nv.zeros(length + 2)
     out = storage[1:-1]
-    args = (.3, a) if reverse else (a, .3)
-    expected = np.arctan2(.3, values) if reverse else np.arctan2(values, .3)
+    args = (0.3, a) if reverse else (a, 0.3)
+    expected = np.arctan2(0.3, values) if reverse else np.arctan2(values, 0.3)
     assert nv.arctan2(*args, out=out) is out
     np.testing.assert_allclose(np.asarray(out), expected, rtol=2e-14, atol=1e-15)
 
 
-@pytest.mark.parametrize('length', [0, 1, 15, 16, 17, 31, 32, 129])
-@pytest.mark.parametrize('scalar_side', [None, 'left', 'right'])
-@pytest.mark.parametrize('special', [None, -1., 0., np.inf, np.nan, 1e-100])
+@pytest.mark.parametrize("length", [0, 1, 15, 16, 17, 31, 32, 129])
+@pytest.mark.parametrize("scalar_side", [None, "left", "right"])
+@pytest.mark.parametrize("special", [None, -1.0, 0.0, np.inf, np.nan, 1e-100])
 def test_float_power_boundaries(length, scalar_side, special):
-    values = np.linspace(.1, .9, length)
-    exponents = np.linspace(.15, 1.4, length)
+    values = np.linspace(0.1, 0.9, length)
+    exponents = np.linspace(0.15, 1.4, length)
     if special is not None and length:
         values[-1] = special
     a, b = nv.array(values.tolist()), nv.array(exponents.tolist())
-    args = (.3, b) if scalar_side == 'left' else (a, .3) if scalar_side == 'right' else (a, b)
-    np_args = (.3, exponents) if scalar_side == 'left' else (values, .3) if scalar_side == 'right' else (values, exponents)
+    args = (
+        (0.3, b)
+        if scalar_side == "left"
+        else (a, 0.3) if scalar_side == "right" else (a, b)
+    )
+    np_args = (
+        (0.3, exponents)
+        if scalar_side == "left"
+        else (values, 0.3) if scalar_side == "right" else (values, exponents)
+    )
     with warnings.catch_warnings():
-        warnings.simplefilter('ignore', RuntimeWarning)
+        warnings.simplefilter("ignore", RuntimeWarning)
         expected = np.power(*np_args)
         actual = nv.power(*args)
-        np.testing.assert_allclose(np.asarray(actual), expected, rtol=2e-14, atol=0, equal_nan=True)
+        np.testing.assert_allclose(
+            np.asarray(actual), expected, rtol=2e-14, atol=0, equal_nan=True
+        )
         out = nv.zeros(length)
         assert nv.power(*args, out=out) is out
-        np.testing.assert_allclose(np.asarray(out), expected, rtol=2e-14, atol=0, equal_nan=True)
+        np.testing.assert_allclose(
+            np.asarray(out), expected, rtol=2e-14, atol=0, equal_nan=True
+        )
 
 
-@pytest.mark.parametrize(('name', 'values', 'other', 'exact'), [
-    ('log', [1.0], None, True),
-    ('log', [0.5, 2.0, 4.0, 16.0], None, False),
-    ('log', [0.5, 1.0, 0.0, -1.0], None, True),
-    ('log10', [1.0], None, True),
-    ('log10', [0.5, 2.0, 4.0, 16.0], None, False),
-    ('log10', [0.001, 0.01, 0.1, 1.0, 10.0, 100.0, 1000.0], None, False),
-    ('log10', [0.5, 1.0, 0.0, -1.0], None, True),
-    ('log2', [0.125, 0.5, 1.0, 2.0, 16.0], None, True),
-    ('log2', [0.3, 0.99, 1.01, 2.3], None, False),
-    ('log2', [0.8, 0.0, -1.0, np.inf], None, True),
-    ('log1p', [-0.0, 0.0, 2.0**-40, -2.0**-40], None, True),
-    ('log1p', [-0.875, -0.5, 0.25, 32.0], None, False),
-    ('log1p', [-1.5, -1.0, 0.0, np.nan], None, True),
-    ('exp', [0.0, -0.0], None, True),
-    ('exp', [-0.75, 0.0, 0.25, 32.0], None, False),
-    ('exp', [-32.0, 0.0, 40.0, np.inf], None, True),
-    ('expm1', [-0.0, 0.0, 2.0**-40, -2.0**-40], None, True),
-    ('expm1', [-32.0, -0.75, 0.5, 32.0], None, False),
-    ('expm1', [np.inf, -np.inf, 1000.0, np.nan], None, True),
-    ('arcsinh', [-0.0, 0.0, 2.0**-40, -2.0**-40], None, True),
-    ('arcsinh', [-32.0, -1.0, -0.9, 0.5, 1.0, 32.0], None, False),
-    ('arcsinh', [-np.inf, -0.5, 64.0, np.nan], None, True),
-    ('sinh', [0.0, -0.0, 2.0**-30, 2.0**-26], None, True),
-    ('sinh', [-32.0, -0.75, -0.0, 0.25, 32.0], None, False),
-    ('sinh', [-0.5, np.inf, -1000.0, np.nan], None, True),
-    ('power', [0.25, 0.8, 1.0, 2.0], 0.3, False),
-    ('power', [0.25, 0.8, 1.0, 2.0], [0.3, -0.8, 0.5, -2.0], False),
-    ('power', [0.25, 0.8, 1.0, 2.0], -2.0, True),
-    ('power', [0.25, 0.8, 0.0, -2.0], 0.3, True),
-    ('arctan2', [0.25, -0.8, 1.0, -2.0], [1.0, 0.3, -2.0, -0.5], False),
-    ('arctan2', [0.25, -0.8, 1.0, -2.0], -0.3, False),
-    ('arctan2', [0.5, -0.5, 1.0, -1.0], [0.5, -0.5, -1.0, 1.0], False),
-    ('arctan2', [-0.0, 0.5, np.inf, np.nan], [-1.0, -0.0, -np.inf, 0.5], True),
-])
+@pytest.mark.parametrize(
+    ("name", "values", "other", "exact"),
+    [
+        ("log", [1.0], None, True),
+        ("log", [0.5, 2.0, 4.0, 16.0], None, False),
+        ("log", [0.5, 1.0, 0.0, -1.0], None, True),
+        ("log10", [1.0], None, True),
+        ("log10", [0.5, 2.0, 4.0, 16.0], None, False),
+        ("log10", [0.001, 0.01, 0.1, 1.0, 10.0, 100.0, 1000.0], None, False),
+        ("log10", [0.5, 1.0, 0.0, -1.0], None, True),
+        ("log2", [0.125, 0.5, 1.0, 2.0, 16.0], None, True),
+        ("log2", [0.3, 0.99, 1.01, 2.3], None, False),
+        ("log2", [0.8, 0.0, -1.0, np.inf], None, True),
+        ("log1p", [-0.0, 0.0, 2.0**-40, -(2.0**-40)], None, True),
+        ("log1p", [-0.875, -0.5, 0.25, 32.0], None, False),
+        ("log1p", [-1.5, -1.0, 0.0, np.nan], None, True),
+        ("exp", [0.0, -0.0], None, True),
+        ("exp", [-0.75, 0.0, 0.25, 32.0], None, False),
+        ("exp", [-32.0, 0.0, 40.0, np.inf], None, True),
+        ("expm1", [-0.0, 0.0, 2.0**-40, -(2.0**-40)], None, True),
+        ("expm1", [-32.0, -0.75, 0.5, 32.0], None, False),
+        ("expm1", [np.inf, -np.inf, 1000.0, np.nan], None, True),
+        ("arcsinh", [-0.0, 0.0, 2.0**-40, -(2.0**-40)], None, True),
+        ("arcsinh", [-32.0, -1.0, -0.9, 0.5, 1.0, 32.0], None, False),
+        ("arcsinh", [-np.inf, -0.5, 64.0, np.nan], None, True),
+        ("sinh", [0.0, -0.0, 2.0**-30, 2.0**-26], None, True),
+        ("sinh", [-32.0, -0.75, -0.0, 0.25, 32.0], None, False),
+        ("sinh", [-0.5, np.inf, -1000.0, np.nan], None, True),
+        ("power", [0.25, 0.8, 1.0, 2.0], 0.3, False),
+        ("power", [0.25, 0.8, 1.0, 2.0], [0.3, -0.8, 0.5, -2.0], False),
+        ("power", [0.25, 0.8, 1.0, 2.0], -2.0, True),
+        ("power", [0.25, 0.8, 0.0, -2.0], 0.3, True),
+        ("arctan2", [0.25, -0.8, 1.0, -2.0], [1.0, 0.3, -2.0, -0.5], False),
+        ("arctan2", [0.25, -0.8, 1.0, -2.0], -0.3, False),
+        ("arctan2", [0.5, -0.5, 1.0, -1.0], [0.5, -0.5, -1.0, 1.0], False),
+        ("arctan2", [-0.0, 0.5, np.inf, np.nan], [-1.0, -0.0, -np.inf, 0.5], True),
+    ],
+)
 def test_arm64_vector_libm_values_and_status(name, values, other, exact):
     import ctypes
     import platform
 
     machine, system = platform.machine().lower(), platform.system()
-    if machine == 'arm64' and system == 'Windows':
-        env = ctypes.CDLL('ucrtbase.dll')
+    if machine == "arm64" and system == "Windows":
+        env = ctypes.CDLL("ucrtbase.dll")
         get_errno = env._errno
         modes = (0, 256, 512, 768)
-    elif machine == 'aarch64' and system == 'Linux' and name == 'power':
+    elif machine == "aarch64" and system == "Linux" and name == "power":
         env = ctypes.CDLL(None)
         get_errno = env.__errno_location
-        modes = (0, 0x400000, 0x800000, 0xc00000)
+        modes = (0, 0x400000, 0x800000, 0xC00000)
     else:
-        pytest.skip('uses the floating-point environment of an ARM64 vector math backend')
+        pytest.skip(
+            "uses the floating-point environment of an ARM64 vector math backend"
+        )
     get_errno.restype = ctypes.POINTER(ctypes.c_int)
     errno = get_errno()
     original_errno = errno[0]
@@ -1400,18 +1782,26 @@ def test_arm64_vector_libm_values_and_status(name, values, other, exact):
     values = np.resize(np.asarray(values, dtype=np.float64), 65)
     source = nv.frombuffer(values.tobytes())
     scalar = nv.frombuffer(np.repeat(values, 2).tobytes())[::2]
-    sources = (source, nv.frombuffer(values[::-1].tobytes())[::-1]) if other is None else (source,)
+    sources = (
+        (source, nv.frombuffer(values[::-1].tobytes())[::-1])
+        if other is None
+        else (source,)
+    )
     operation = getattr(nv, name)
     if isinstance(other, list):
-        other = nv.frombuffer(np.resize(np.asarray(other, dtype=np.float64), values.size).tobytes())
+        other = nv.frombuffer(
+            np.resize(np.asarray(other, dtype=np.float64), values.size).tobytes()
+        )
     options = () if other is None else (other,)
     preset = ctypes.c_ulong(4)
-    output = nv.zeros(values.size) if name == 'arctan2' else None
-    operand_orders = (False, True) if name == 'arctan2' and isinstance(other, float) else (False,)
+    output = nv.zeros(values.size) if name == "arctan2" else None
+    operand_orders = (
+        (False, True) if name == "arctan2" and isinstance(other, float) else (False,)
+    )
 
     def run(arg, reverse):
         with warnings.catch_warnings(record=True) as caught:
-            warnings.simplefilter('always')
+            warnings.simplefilter("always")
             assert env.feclearexcept(31) == 0
             assert env.fesetexceptflag(ctypes.byref(preset), 31) == 0
             errno[0] = 33
@@ -1431,81 +1821,109 @@ def test_arm64_vector_libm_values_and_status(name, values, other, exact):
                     if exact or mode:
                         assert actual[0] == reference[0]
                     else:
-                        np.testing.assert_array_max_ulp(np.frombuffer(actual[0]), np.frombuffer(reference[0]), maxulp=4)
+                        np.testing.assert_array_max_ulp(
+                            np.frombuffer(actual[0]),
+                            np.frombuffer(reference[0]),
+                            maxulp=4,
+                        )
     finally:
         assert env.fesetround(original_round) == 0
         assert env.fesetexceptflag(ctypes.byref(original_flags), 31) == 0
         errno[0] = original_errno
 
 
-@pytest.mark.parametrize('step', [-1, 2, -2])
+@pytest.mark.parametrize("step", [-1, 2, -2])
 def test_float_power_strided_rows(step):
-    raw = np.linspace(.1, .9, 160).reshape(2, 80)
+    raw = np.linspace(0.1, 0.9, 160).reshape(2, 80)
     a = nv.array(raw.tolist())[:, ::step]
-    expected = np.power(raw[:, ::step], .3)
-    np.testing.assert_allclose(np.asarray(nv.power(a, .3)), expected, rtol=2e-14, atol=0)
+    expected = np.power(raw[:, ::step], 0.3)
+    np.testing.assert_allclose(
+        np.asarray(nv.power(a, 0.3)), expected, rtol=2e-14, atol=0
+    )
 
 
-@pytest.mark.parametrize('name', ['add', 'subtract', 'multiply'])
-@pytest.mark.parametrize('length', [0, 1, 3, 8, 33, 1024])
+@pytest.mark.parametrize("name", ["add", "subtract", "multiply"])
+@pytest.mark.parametrize("length", [0, 1, 3, 8, 33, 1024])
 def test_contiguous_integer_arithmetic_modular_overflow(name, length):
-    left = np.resize(np.array([-2**63, 2**63-1, -1, 0, 1, 2**32+1], dtype=np.int64), length)
-    right = np.resize(np.array([-1, 2, -2**63, 2**63-1, 7, 2**32-1], dtype=np.int64), length)
+    left = np.resize(
+        np.array([-(2**63), 2**63 - 1, -1, 0, 1, 2**32 + 1], dtype=np.int64), length
+    )
+    right = np.resize(
+        np.array([-1, 2, -(2**63), 2**63 - 1, 7, 2**32 - 1], dtype=np.int64), length
+    )
     a, b = nv.array(left.tolist(), dtype=int), nv.array(right.tolist(), dtype=int)
     expected = getattr(np, name)(left, right)
     np.testing.assert_array_equal(np.asarray(getattr(nv, name)(a, b)), expected)
 
 
-@pytest.mark.parametrize('name', ['array', 'asarray', 'ascontiguousarray'])
+@pytest.mark.parametrize("name", ["array", "asarray", "ascontiguousarray"])
 def test_native_conversion_signature_and_doc_metadata(name):
     import inspect
+
     operation = getattr(nv, name)
     signature = inspect.signature(operation)
-    assert tuple(signature.parameters)[:2] == ('value', 'dtype')
-    assert signature.parameters['dtype'].default is None
+    assert tuple(signature.parameters)[:2] == ("value", "dtype")
+    assert signature.parameters["dtype"].default is None
     assert 0 < len(inspect.getdoc(operation).splitlines()[0]) <= 50
-    assert not inspect.getdoc(operation).startswith(name + '(')
+    assert not inspect.getdoc(operation).startswith(name + "(")
 
 
-@pytest.mark.parametrize('name', ['reshape', 'astype', 'ravel', 'flatten', 'copy',
-    'tolist', 'tolistoftuples', 'transpose', 'tobytes', '__reversed__'])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "reshape",
+        "astype",
+        "ravel",
+        "flatten",
+        "copy",
+        "tolist",
+        "tolistoftuples",
+        "transpose",
+        "tobytes",
+        "__reversed__",
+    ],
+)
 def test_native_method_signature_and_doc_metadata(name):
     import inspect
+
     a = nv.arange(3)
     unbound = inspect.signature(getattr(nv.nvarray, name))
     bound = inspect.signature(getattr(a, name))
-    assert 'self' in unbound.parameters
-    assert unbound.parameters['self'].kind is inspect.Parameter.POSITIONAL_ONLY
-    assert 'self' not in bound.parameters
+    assert "self" in unbound.parameters
+    assert unbound.parameters["self"].kind is inspect.Parameter.POSITIONAL_ONLY
+    assert "self" not in bound.parameters
     assert 0 < len(inspect.getdoc(getattr(a, name)).splitlines()[0]) <= 50
 
 
 def test_native_conversions_do_not_bind_python_class_instances():
     class Holder:
         convert = nv.asarray
+
     a = nv.arange(3)
     assert Holder().convert(a) is a
 
 
-@pytest.mark.parametrize('coupling', [0., 1e-100, 1e-12, 1e-8, .01, .5, 1.])
-@pytest.mark.parametrize('order', [2, -2, 'nuc'])
+@pytest.mark.parametrize("coupling", [0.0, 1e-100, 1e-12, 1e-8, 0.01, 0.5, 1.0])
+@pytest.mark.parametrize("order", [2, -2, "nuc"])
 def test_jacobi_bounded_rotation_normalizer(coupling, order):
-    values = np.array([[1., coupling, 0.], [0., 1. + coupling, coupling], [0., 0., 2.]])
+    values = np.array(
+        [[1.0, coupling, 0.0], [0.0, 1.0 + coupling, coupling], [0.0, 0.0, 2.0]]
+    )
     expected = np.linalg.norm(values, ord=order)
     actual = nv.linalg.norm(nv.array(values.tolist()), ord=order)
     np.testing.assert_allclose(actual, expected, rtol=1e-13, atol=1e-14)
 
 
-@pytest.mark.parametrize('name', ['add', 'subtract', 'multiply'])
-@pytest.mark.parametrize('layout', ['transpose', 'reversed', 'column_stride', 'empty'])
+@pytest.mark.parametrize("name", ["add", "subtract", "multiply"])
+@pytest.mark.parametrize("layout", ["transpose", "reversed", "column_stride", "empty"])
 def test_shape_matched_strided_float_arithmetic(name, layout):
     values = np.arange(48 * 64, dtype=float).reshape(48, 64) / 51
     a = nv.array(values.tolist())
-    if layout == 'transpose':
+    if layout == "transpose":
         a, values = a.T[::2], values.T[::2]
-    elif layout == 'reversed':
+    elif layout == "reversed":
         a, values = a[::-1, ::-1], values[::-1, ::-1]
-    elif layout == 'column_stride':
+    elif layout == "column_stride":
         a, values = a[:, ::3], values[:, ::3]
     else:
         a, values = a[:0, ::2], values[:0, ::2]
@@ -1514,10 +1932,11 @@ def test_shape_matched_strided_float_arithmetic(name, layout):
     np.testing.assert_allclose(np.asarray(result), expected, rtol=1e-14, atol=0)
 
 
-@pytest.mark.parametrize('shape', [(0,), (3,), (7,), (3, 2), (2, 2, 3)])
-@pytest.mark.parametrize('reverse', [False, True])
+@pytest.mark.parametrize("shape", [(0,), (3,), (7,), (3, 2), (2, 2, 3)])
+@pytest.mark.parametrize("reverse", [False, True])
 def test_native_iterator_factory_exhaustion_and_lifetime(shape, reverse):
     import operator
+
     values = np.arange(np.prod(shape)).reshape(shape)
     a = nv.array(values.tolist(), dtype=int).reshape(shape)
     iterator = reversed(a) if reverse else iter(a)
@@ -1533,9 +1952,9 @@ def test_native_iterator_factory_exhaustion_and_lifetime(shape, reverse):
         next(iterator)
 
 
-@pytest.mark.parametrize('dtype', [bool, int, float])
-@pytest.mark.parametrize('axis', [None, 0, 1, -1])
-@pytest.mark.parametrize('keepdims', [False, True])
+@pytest.mark.parametrize("dtype", [bool, int, float])
+@pytest.mark.parametrize("axis", [None, 0, 1, -1])
+@pytest.mark.parametrize("keepdims", [False, True])
 def test_direct_product_method_defaults_and_options(dtype, axis, keepdims):
     values = np.array([[1, 2, 0], [-1, 1, 2]], dtype=dtype)
     a = nv.array(values.tolist(), dtype=dtype)
@@ -1543,14 +1962,18 @@ def test_direct_product_method_defaults_and_options(dtype, axis, keepdims):
     actual = a.prod(axis=axis, keepdims=keepdims)
     np.testing.assert_array_equal(np.asarray(actual), expected)
     explicit = a.prod(axis=axis, keepdims=keepdims, dtype=float)
-    np.testing.assert_array_equal(np.asarray(explicit), np.prod(values, axis=axis, keepdims=keepdims, dtype=float))
+    np.testing.assert_array_equal(
+        np.asarray(explicit), np.prod(values, axis=axis, keepdims=keepdims, dtype=float)
+    )
 
 
-@pytest.mark.parametrize('name', ['left_shift', 'right_shift'])
-@pytest.mark.parametrize('count', [-2**63, -1, 0, 1, 62, 63, 64, 2**63-1])
-@pytest.mark.parametrize('length', [15, 16, 17, 31, 32, 129])
+@pytest.mark.parametrize("name", ["left_shift", "right_shift"])
+@pytest.mark.parametrize("count", [-(2**63), -1, 0, 1, 62, 63, 64, 2**63 - 1])
+@pytest.mark.parametrize("length", [15, 16, 17, 31, 32, 129])
 def test_forward_scalar_vector_shift_limits_and_tail(name, count, length):
-    values = np.resize(np.array([-2**63, 2**63-1, -7, 0, 1, 17], dtype=np.int64), length)
+    values = np.resize(
+        np.array([-(2**63), 2**63 - 1, -7, 0, 1, 17], dtype=np.int64), length
+    )
     a = nv.array(values.tolist())
     backing = nv.zeros(length + 2, dtype=int)
     out = backing[1:-1]
@@ -1560,15 +1983,15 @@ def test_forward_scalar_vector_shift_limits_and_tail(name, count, length):
     np.testing.assert_array_equal(np.asarray(a), getattr(np, name)(values, count))
 
 
-@pytest.mark.parametrize('name', ['sin', 'cos'])
-@pytest.mark.parametrize('special', [None, -0., np.inf, np.nan])
+@pytest.mark.parametrize("name", ["sin", "cos"])
+@pytest.mark.parametrize("special", [None, -0.0, np.inf, np.nan])
 def test_expanded_vector_trig_range_and_fallback(name, special):
-    values = np.linspace(-2., 2., 1025)
+    values = np.linspace(-2.0, 2.0, 1025)
     if special is not None:
         values[-1] = special
     a = nv.array(values.tolist())
     with warnings.catch_warnings():
-        warnings.simplefilter('ignore', RuntimeWarning)
+        warnings.simplefilter("ignore", RuntimeWarning)
         expected = getattr(np, name)(values)
         actual = getattr(nv, name)(a)
         np.testing.assert_allclose(np.asarray(actual), expected, rtol=2e-14, atol=2e-16)
@@ -1577,9 +2000,9 @@ def test_expanded_vector_trig_range_and_fallback(name, special):
         np.testing.assert_allclose(np.asarray(out), expected, rtol=2e-14, atol=2e-16)
 
 
-@pytest.mark.parametrize('dtype', [bool, int, float])
-@pytest.mark.parametrize('shape', [(8, 12), (1, 12), (12, 1), (2, 3, 4)])
-@pytest.mark.parametrize('scalar', [False, True])
+@pytest.mark.parametrize("dtype", [bool, int, float])
+@pytest.mark.parametrize("shape", [(8, 12), (1, 12), (12, 1), (2, 3, 4)])
+@pytest.mark.parametrize("scalar", [False, True])
 def test_reversed_contiguous_mask_assignment(dtype, shape, scalar):
     base = np.arange(np.prod(shape)).reshape(shape)
     values = (base % 3 != 0).astype(dtype) if dtype is bool else base.astype(dtype)
@@ -1589,16 +2012,23 @@ def test_reversed_contiguous_mask_assignment(dtype, shape, scalar):
     expected = values[reverse]
     mask = base % 3 == 0
     fill = dtype(1) if scalar else np.arange(np.count_nonzero(mask)).astype(dtype)
-    actual[nv.array(mask.tolist())] = fill if scalar else nv.array(fill.tolist(), dtype=dtype)
+    actual[nv.array(mask.tolist())] = (
+        fill if scalar else nv.array(fill.tolist(), dtype=dtype)
+    )
     expected[mask] = fill
     np.testing.assert_array_equal(np.asarray(a), values)
 
 
-@pytest.mark.parametrize('rows', [48, 71])
+@pytest.mark.parametrize("rows", [48, 71])
 def test_boolean_gather_buffer_mask_preserves_selected_bytes(rows):
     shape = (rows, 65)
-    bits = np.resize(np.array([0, 0x8000000000000000, 1, 0x7ff0000000000001,
-                              0xfff8000000000002], dtype=np.uint64), shape)
+    bits = np.resize(
+        np.array(
+            [0, 0x8000000000000000, 1, 0x7FF0000000000001, 0xFFF8000000000002],
+            dtype=np.uint64,
+        ),
+        shape,
+    )
     source = nv.frombuffer(bits.tobytes()).reshape(shape)
     mask_bytes = np.resize(np.array([0, 2, 128, 0, 255, 0, 1], dtype=np.uint8), shape)
     mask = nv.frombuffer(mask_bytes.tobytes(), dtype=bool).reshape(shape)
@@ -1606,8 +2036,8 @@ def test_boolean_gather_buffer_mask_preserves_selected_bytes(rows):
     assert selected.tobytes() == bits[::-1, ::-1][mask_bytes != 0].tobytes()
 
 
-@pytest.mark.parametrize('shape', [(0,), (3,), (2, 3), (2, 0, 3), (2, 2, 2, 3)])
-@pytest.mark.parametrize('dtype', [bool, int, float])
+@pytest.mark.parametrize("shape", [(0,), (3,), (2, 3), (2, 0, 3), (2, 2, 2, 3)])
+@pytest.mark.parametrize("dtype", [bool, int, float])
 def test_flatten_reuses_independent_copy_header(shape, dtype):
     values = np.arange(np.prod(shape)).reshape(shape).astype(dtype)
     a = nv.array(values.tolist(), dtype=dtype).reshape(shape)
@@ -1621,18 +2051,22 @@ def test_flatten_reuses_independent_copy_header(shape, dtype):
         np.testing.assert_array_equal(np.asarray(a), np.asarray(original))
 
 
-@pytest.mark.parametrize('name', ['array', 'asarray'])
-@pytest.mark.parametrize('flag', [0, 1, 'no', [], object()])
+@pytest.mark.parametrize("name", ["array", "asarray"])
+@pytest.mark.parametrize("flag", [0, 1, "no", [], object()])
 def test_copy_conversion_fastpath_rejects_non_boolean_flags(name, flag):
     with pytest.raises(TypeError):
         getattr(nv, name)(nv.arange(3), copy=flag)
 
 
-@pytest.mark.parametrize('shape', [(0,), (3,), (0, 3), (3, 0), (2, 3)])
+@pytest.mark.parametrize("shape", [(0,), (3,), (0, 3), (3, 0), (2, 3)])
 def test_transpose_small_rank_validated_layout_views(shape):
     values = np.arange(np.prod(shape)).reshape(shape)
     a = nv.array(values.tolist(), dtype=int).reshape(shape)
-    for axes in [tuple(range(len(shape))), tuple(reversed(range(len(shape)))), tuple(range(-len(shape), 0))]:
+    for axes in [
+        tuple(range(len(shape))),
+        tuple(reversed(range(len(shape)))),
+        tuple(range(-len(shape), 0)),
+    ]:
         result = nv.transpose(a, axes)
         expected = np.transpose(values, axes)
         np.testing.assert_array_equal(np.asarray(result), expected)
@@ -1649,18 +2083,21 @@ def test_explicit_transpose_axes_preserve_subclass_property_behavior():
     class Custom(nv.nvarray):
         @property
         def T(self):
-            return 'custom transpose'
+            return "custom transpose"
+
     a = Custom(2, 3)
-    assert nv.transpose(a) == 'custom transpose'
+    assert nv.transpose(a) == "custom transpose"
     explicit = nv.transpose(a, (1, 0))
     assert explicit.shape == (3, 2)
     np.testing.assert_array_equal(np.asarray(explicit), np.zeros((3, 2)))
 
 
-@pytest.mark.parametrize('length', [15, 16, 17, 31, 32, 129])
-@pytest.mark.parametrize('name', ['negative', 'absolute', 'invert'])
+@pytest.mark.parametrize("length", [15, 16, 17, 31, 32, 129])
+@pytest.mark.parametrize("name", ["negative", "absolute", "invert"])
 def test_integer_unary_neon_extrema_offsets_and_tail(name, length):
-    values = np.resize(np.array([-2**63, 2**63-1, -1, 0, 1, 17], dtype=np.int64), length)
+    values = np.resize(
+        np.array([-(2**63), 2**63 - 1, -1, 0, 1, 17], dtype=np.int64), length
+    )
     backing = nv.zeros(length + 2, dtype=int)
     a = backing[1:-1]
     a[:] = nv.array(values.tolist())
@@ -1671,39 +2108,56 @@ def test_integer_unary_neon_extrema_offsets_and_tail(name, length):
     assert backing[0] == backing[-1] == 0
 
 
-@pytest.mark.parametrize('reverse', [False, True])
-@pytest.mark.parametrize('columns', [8, 9, 12, 63, 64, 65])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("columns", [8, 9, 12, 63, 64, 65])
 def test_integer_matrix_column_direction_modular_overflow(reverse, columns):
     rng = np.random.default_rng(981)
-    left = rng.integers(-2**63, 2**63-1, size=(3, 48), dtype=np.int64)
-    right = rng.integers(-2**63, 2**63-1, size=(48, columns), dtype=np.int64)
+    left = rng.integers(-(2**63), 2**63 - 1, size=(3, 48), dtype=np.int64)
+    right = rng.integers(-(2**63), 2**63 - 1, size=(48, columns), dtype=np.int64)
     a, b = nv.array(left.tolist()), nv.array(right.tolist())
     if reverse:
         right, b = right[::-1, ::-1], b[::-1, ::-1]
     np.testing.assert_array_equal(np.asarray(a @ b), left @ right)
 
 
-@pytest.mark.parametrize('length', [15, 16, 17, 31, 32, 129])
-@pytest.mark.parametrize('name', ['negative', 'absolute', 'fabs'])
+@pytest.mark.parametrize("length", [15, 16, 17, 31, 32, 129])
+@pytest.mark.parametrize("name", ["negative", "absolute", "fabs"])
 def test_float_sign_unary_neon_preserves_payloads_and_tails(name, length):
-    bits = np.resize(np.array([0, 0x8000000000000000, 0x7ff0000000000001,
-        0xfff8000000000042, 0x7ff0000000000000, 0xfff0000000000000,
-        1, 0x8000000000000001], dtype=np.uint64), length)
+    bits = np.resize(
+        np.array(
+            [
+                0,
+                0x8000000000000000,
+                0x7FF0000000000001,
+                0xFFF8000000000042,
+                0x7FF0000000000000,
+                0xFFF0000000000000,
+                1,
+                0x8000000000000001,
+            ],
+            dtype=np.uint64,
+        ),
+        length,
+    )
     backing = nv.zeros(length + 2)
     view = np.asarray(backing)
     view[1:-1].view(np.uint64)[:] = bits
     a = backing[1:-1]
-    expected = bits ^ np.uint64(0x8000000000000000) if name == 'negative' else bits & np.uint64(0x7fffffffffffffff)
+    expected = (
+        bits ^ np.uint64(0x8000000000000000)
+        if name == "negative"
+        else bits & np.uint64(0x7FFFFFFFFFFFFFFF)
+    )
     actual = getattr(nv, name)(a)
     np.testing.assert_array_equal(np.asarray(actual).view(np.uint64), expected)
     assert getattr(nv, name)(a, out=a) is a
     np.testing.assert_array_equal(np.asarray(a).view(np.uint64), expected)
-    assert backing[0] == backing[-1] == 0.
+    assert backing[0] == backing[-1] == 0.0
 
 
-@pytest.mark.parametrize('dtype', [bool, int, float])
-@pytest.mark.parametrize('axis', [0, 1, -1, -2])
-@pytest.mark.parametrize('reverse', [False, True])
+@pytest.mark.parametrize("dtype", [bool, int, float])
+@pytest.mark.parametrize("axis", [0, 1, -1, -2])
+@pytest.mark.parametrize("reverse", [False, True])
 def test_matching_concatenate_native_output_offset(dtype, axis, reverse):
     values = (np.arange(6 * 5).reshape(6, 5) % 7).astype(dtype)
     a = nv.array(values.tolist(), dtype=dtype)
@@ -1714,5 +2168,7 @@ def test_matching_concatenate_native_output_offset(dtype, axis, reverse):
     out = backing[1:-1].reshape(expected.shape)
     assert nv.concatenate((a, a), axis=axis, out=out) is out
     np.testing.assert_array_equal(np.asarray(out), expected)
-    np.testing.assert_array_equal(np.asarray(nv.concatenate((a, a), axis=axis, dtype=dtype)), expected)
+    np.testing.assert_array_equal(
+        np.asarray(nv.concatenate((a, a), axis=axis, dtype=dtype)), expected
+    )
     assert backing[0] == backing[-1] == dtype(0)

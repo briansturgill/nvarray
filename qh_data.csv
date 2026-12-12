@@ -1,0 +1,1210 @@
+"nvarray","module","Native arrays for vectors and batch operations.
+
+Arrays contain native float64, int64, or Boolean values and have one to four
+dimensions. Scalars are returned as Python `float`, `int`, or `bool`. Complex
+and structured dtypes are not supported.
+
+Basic indexing and the `T` property share storage when they produce arrays;
+advanced indexing copies. Iteration traverses the first axis. Arrays export
+Python buffers, so compatible NumPy arrays can share their storage without a
+copy. NumPy or SciPy may still copy when converting dtype or layout.
+An exported view retains its original storage if the nvarray is reinitialized.
+Boolean operations treat every nonzero byte as true without changing the input.
+
+This is not a complete implementation of NumPy or the Python Array API.
+Scalar Boolean indexing, batched `@`, NumPy dtype objects, ufunc dispatch and
+NumPy's configurable `seterr` policy are not implemented. See the category
+modules for API details and limitations."
+"nvarray.arithmetic","module","Elementwise arithmetic and real-valued math.
+
+Elementwise `out` accepts a writable destination or a one-item tuple.
+Its shape may expand the operand broadcast shape. `casting` controls output
+conversion (default `same_kind`); `no` and `equiv` also prohibit implicit
+input promotion. `round` requires the exact shape and permits output conversion.
+`divmod` takes two destinations or None entries in a tuple. Destinations must
+occupy disjoint storage. Matching contiguous fmax/fmin/copysign destinations are written directly when
+input overlaps are safe. Other output paths can still use temporaries.
+Some kernels write directly, so a floating-point warning promoted to an
+exception can leave the destination modified.
+
+Boolean floor-division and shift results are int64, as are Boolean-only power
+and remainder. For nonzero divisors, float floor division follows Python's
+floor-division behavior. Scalar power exponents 0, 1, 2, -1, and 0.5 use specialized
+operations and can differ from array exponents.
+
+On supported systems, vectorized trigonometric results can differ slightly
+from scalar results depending on array size and other elements."
+"nvarray.arithmetic.abs","operator","Return elementwise absolute values.
+
+Return elementwise absolute values; `absolute` is an alias.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.absolute","operator","Return elementwise absolute values.
+
+Return elementwise absolute values; `absolute` is an alias.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.add","operator","Add elements, broadcasting operands.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.arccos","function","Compute elementwise inverse cosines.
+
+Compute inverse cosines elementwise; vector results can differ slightly from scalar results.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.arcsin","function","Compute inverse sines elementwise.
+
+Vector results can differ slightly from scalar results.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.arcsinh","function","Compute inverse hyperbolic sines elementwise.
+
+Vector results can differ slightly from scalar results.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.arctan","function","Compute inverse tangents elementwise.
+
+Vector results can differ slightly from scalar results.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.arctan2","function","Compute quadrant-aware inverse tangents.
+
+Return the quadrant-aware inverse tangent; vector results can differ slightly from scalar results.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.around","function","Round elements to the specified decimal places.
+
+Round to decimal places with ties to even; `around` is an alias.
+
+Scaling can differ from Python's scalar `round` and can overflow for
+extreme magnitudes. `out` must match the shape and dtype of the result.
+
+
+`out` reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion."
+"nvarray.arithmetic.ceil","function","Round elements toward positive infinity.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.clip","function","Limit elements to specified bounds.
+
+`min` and `max` are keyword synonyms for the lower and upper bounds.
+Supplying both spellings for a bound raises TypeError. None omits a bound.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.copysign","function","Copy signs onto the corresponding magnitudes.
+
+Copy each sign from `right` to the corresponding magnitude in `left`.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.cos","function","Compute elementwise cosines.
+
+Compute cosines elementwise; vector results can differ slightly from scalar results.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.deg2rad","function","Convert angles from degrees to radians.
+
+Convert angles from degrees to float64 radians; `deg2rad` is an alias.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.degrees","function","Convert angles from radians to degrees.
+
+Convert angles from radians to float64 degrees; `rad2deg` is an alias.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.diff","function","Compute `n` successive differences along an axis.
+
+Scalar boundaries expand along the selected axis. Array boundaries must
+match every other dimension. With n=0, return the input unchanged."
+"nvarray.arithmetic.divide","operator","Divide elements, producing floating-point values.
+
+Divide elementwise, producing floats; `true_divide` is an alias.
+
+`out`, when supplied, must be a writable float array of the exact
+broadcast shape.
+
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.divmod","operator","Return floor quotients and remainders.
+
+`out` is a pair of arrays or None entries. Output arrays must be disjoint;
+`casting` controls result-to-output conversions. Broadcast outputs are
+permitted. Input overlaps use temporary storage when needed."
+"nvarray.arithmetic.exp","function","Compute exponentials elementwise.
+
+Vector results can differ slightly from scalar results.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.expm1","function","Compute exp(x) - 1 elementwise.
+
+Vector results can differ slightly from scalar results.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.fabs","function","Return elementwise absolute values as floats.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.floor","function","Round elements toward negative infinity.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.floor_divide","operator","Divide elements and round quotients downward.
+
+Divide elements, rounding quotients toward negative infinity.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.fmax","function","Compute maxima while ignoring single NaNs.
+
+Return elementwise maxima, ignoring a NaN when the other input is not NaN.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.fmin","function","Compute minima while ignoring single NaNs.
+
+Return elementwise minima, ignoring a NaN when the other input is not NaN.
+
+If both inputs are NaNs, the second is returned. Signaling NaNs are also
+ignored when the other input is a number; NumPy may instead return a
+quieted NaN.
+
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.hypot","function","Return the elementwise Euclidean hypotenuse.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.interp","function","Interpolate values from one-dimensional samples.
+
+Interpolate real values at `x` from one-dimensional samples.
+
+`xp` and `fp` must be nonempty and have equal length. Query arrays retain
+their shape. Without a period, sample points are expected to increase and
+boundary values default to the first and last sample values. A nonzero
+period normalizes and stably sorts sample points and ignores `left` and
+`right`. Complex values are not supported."
+"nvarray.arithmetic.log","function","Compute natural logarithms elementwise.
+
+Vector results can differ slightly from scalar results.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.log10","function","Compute base-10 logarithms elementwise.
+
+Vector results can differ slightly from scalar results.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.log1p","function","Compute log(1 + x) elementwise.
+
+Vector results can differ slightly from scalar results.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.log2","function","Compute base-2 logarithms elementwise.
+
+Vector results can differ slightly from scalar results.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.maximum","function","Return elementwise maxima, propagating NaNs.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.minimum","function","Return elementwise minima, propagating NaNs.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.mod","operator","Return elementwise remainders; `mod` is an alias.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.multiply","operator","Multiply elements, broadcasting operands.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.negative","operator","Negate elements; Boolean inputs are unsupported.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.positive","operator","Return an elementwise positive copy.
+
+Return a positive copy; Boolean inputs are unsupported.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.pow","operator","Raise elements to powers.
+
+`pow` is an alias. Vector floating-point results can differ slightly
+from scalar results.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.power","operator","Raise elements to powers.
+
+`pow` is an alias. Vector floating-point results can differ slightly
+from scalar results.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.rad2deg","function","Convert angles from radians to degrees.
+
+Convert angles from radians to float64 degrees; `rad2deg` is an alias.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.radians","function","Convert angles from degrees to radians.
+
+Convert angles from degrees to float64 radians; `deg2rad` is an alias.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.remainder","operator","Return elementwise remainders; `mod` is an alias.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.rint","function","Round elements to the nearest even integers.
+
+Round elements to the nearest integer as floats, with ties to even.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.round","function","Round elements to the specified decimal places.
+
+Round to decimal places with ties to even; `around` is an alias.
+
+Scaling can differ from Python's scalar `round` and can overflow for
+extreme magnitudes. `out` must match the shape and dtype of the result.
+
+
+`out` reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion."
+"nvarray.arithmetic.sign","function","Return the sign of each element.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.sin","function","Compute elementwise sines.
+
+Compute sines elementwise; vector results can differ slightly from scalar results.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.sinh","function","Compute hyperbolic sines elementwise.
+
+Vector results can differ slightly from scalar results.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.sqrt","function","Compute square roots elementwise.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.square","function","Return elementwise squares.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.subtract","operator","Subtract elements, broadcasting operands.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.tan","function","Compute tangents elementwise.
+
+Vector results can differ slightly from scalar results.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.true_divide","operator","Divide elements, producing floating-point values.
+
+Divide elementwise, producing floats; `true_divide` is an alias.
+
+`out`, when supplied, must be a writable float array of the exact
+broadcast shape.
+
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arithmetic.trunc","function","Truncate elements toward zero.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.arrays","module","The array type, metadata, and dtype aliases.
+
+Arrays store native float64, int64, or Boolean values and have one to four
+dimensions. `float64`, `int64`, `intp`, and `bool` are Python type aliases,
+not NumPy dtype objects. `inf`, `nan`, `pi`, and `newaxis` are convenience
+constants.
+
+Pickle round trips preserve shape and dtype and restore independent, writable
+C-order storage. Native byte payloads include their byte order for cross-endian
+restoration. Earlier value-based pickles remain readable."
+"nvarray.arrays.bool","class","Returns True when the argument is true, False otherwise.
+The builtins True and False are the only two instances of the class bool.
+The class bool is a subclass of the class int, and cannot be subclassed."
+"nvarray.arrays.copy","function","Return a contiguous copy of an array-like value."
+"nvarray.arrays.float64","class","Convert a string or number to a floating-point number, if possible."
+"nvarray.arrays.inf","constant","Positive floating-point infinity."
+"nvarray.arrays.int64","class","int([x]) -> integer
+int(x, base=10) -> integer
+
+Convert a number or string to an integer, or return 0 if no arguments
+are given.  If x is a number, return x.__int__().  For floating-point
+numbers, this truncates towards zero.
+
+If x is not a number or if base is given, then x must be a string,
+bytes, or bytearray instance representing an integer literal in the
+given base.  The literal can be preceded by '+' or '-' and be surrounded
+by whitespace.  The base defaults to 10.  Valid bases are 0 and 2-36.
+Base 0 means to interpret the base from the string as an integer
+iteral.
+>>> int('0b100', base=0)
+4"
+"nvarray.arrays.intp","class","int([x]) -> integer
+int(x, base=10) -> integer
+
+Convert a number or string to an integer, or return 0 if no arguments
+are given.  If x is a number, return x.__int__().  For floating-point
+numbers, this truncates towards zero.
+
+If x is not a number or if base is given, then x must be a string,
+bytes, or bytearray instance representing an integer literal in the
+given base.  The literal can be preceded by '+' or '-' and be surrounded
+by whitespace.  The base defaults to 10.  Valid bases are 0 and 2-36.
+Base 0 means to interpret the base from the string as an integer
+iteral.
+>>> int('0b100', base=0)
+4"
+"nvarray.arrays.iterable","function","Return whether `value` can be iterated."
+"nvarray.arrays.nan","constant","A floating-point value representing NaN."
+"nvarray.arrays.ndim","function","Return the number of dimensions.
+
+Return the number of dimensions of an array-like value."
+"nvarray.arrays.newaxis","constant","Insert a singleton axis when indexing."
+"nvarray.arrays.nvarray","class","Create a zero-filled native array.
+
+A zero-filled array created with `nvarray(*dimensions, dtype=float)`.
+
+Dimensions may also be supplied as a tuple or list. The dtype is `float`,
+`int`, or `bool`. Basic indexing returns scalars or shared views, while
+advanced indexing copies. Assignment broadcasts and handles overlapping
+views."
+"nvarray.arrays.nvarray.T","property","A shared view with dimensions in reverse order."
+"nvarray.arrays.nvarray.all","method","Test whether all elements are true.
+
+Test whether all elements are true over an axis or the entire array."
+"nvarray.arrays.nvarray.any","method","Test whether any element is true.
+
+Test whether any element is true over an axis or the entire array."
+"nvarray.arrays.nvarray.astype","method","Convert elements to a requested dtype.
+
+`copy=False` returns self if the dtype already matches. Conversion
+to a different dtype still creates independent storage.
+
+Float-to-int conversion does not check each value for NaN, infinity,
+or integer overflow; those conversions have undefined behavior. A
+hardware-reported invalid conversion emits a `RuntimeWarning`."
+"nvarray.arrays.nvarray.copy","method","Create an independent contiguous copy.
+
+Return a writable, contiguous copy in logical C order."
+"nvarray.arrays.nvarray.dtype","property","Python type representing the stored dtype."
+"nvarray.arrays.nvarray.flatten","method","Return an independent one-dimensional copy.
+
+Elements follow logical C order, including strided and reversed views."
+"nvarray.arrays.nvarray.max","method","Find maximum values along an axis.
+
+Return the maximum over one axis or the entire array."
+"nvarray.arrays.nvarray.mean","method","Compute arithmetic means.
+
+Return means over axes with optional dtype and output."
+"nvarray.arrays.nvarray.min","method","Find minimum values along an axis.
+
+Return the minimum over one axis or the entire array."
+"nvarray.arrays.nvarray.ndim","property","Number of dimensions."
+"nvarray.arrays.nvarray.prod","method","Compute products along an axis.
+
+Multiply elements over one axis or the entire array."
+"nvarray.arrays.nvarray.ravel","method","Flatten an array in C order.
+
+Flatten in C order, sharing contiguous storage or copying otherwise."
+"nvarray.arrays.nvarray.readonly","property","Whether the array rejects writes."
+"nvarray.arrays.nvarray.reshape","method","Return an array with a new shape in C order.
+
+Reshape in C order, sharing contiguous storage or copying otherwise.
+
+`copy=True` forces independent storage. False raises if a copy is
+needed; None shares storage where the C-order reshape permits it.
+
+One dimension may be -1 to infer its size. An empty shape returns a
+Python scalar if the array contains exactly one element."
+"nvarray.arrays.nvarray.shape","property","Array dimensions."
+"nvarray.arrays.nvarray.size","property","Total number of elements."
+"nvarray.arrays.nvarray.strides","property","Byte stride for each dimension."
+"nvarray.arrays.nvarray.sum","method","Sum elements along specified axes.
+
+Sum elements over axes with optional dtype and output."
+"nvarray.arrays.nvarray.tobytes","method","Serialize elements in C or Fortran order.
+
+`order` is C (last axis fastest), F (first axis fastest), or A
+(F for Fortran-contiguous inputs, otherwise C). Native byte order
+is used. Storage layout is unchanged.
+
+The result does not encode shape or dtype. See `frombuffer`."
+"nvarray.arrays.nvarray.tolist","method","Convert elements to nested Python lists.
+
+Return nested Python lists with Python scalar leaves."
+"nvarray.arrays.nvarray.tolistoftuples","method","Convert rows to tuples in nested Python lists.
+
+Return nested lists with tuples along the innermost dimension.
+
+A one-dimensional array becomes a tuple. For example, an array of
+vertices with shape ``(n, 3)`` becomes a list of three-item tuples."
+"nvarray.arrays.nvarray.transpose","method","Return a view with permuted axes.
+
+Return a shared view with the specified axes, or reverse all axes."
+"nvarray.arrays.pi","constant","The circle constant π as a Python float."
+"nvarray.arrays.result_type","function","Return the resulting supported dtype.
+
+Return the supported Python dtype resulting from the supplied values."
+"nvarray.arrays.shape","function","Return the dimensions of an array-like value."
+"nvarray.arrays.size","function","Return the number of elements or axis length.
+
+Return the number of elements, or the length of one axis."
+"nvarray.creation","module","Array creation and buffer interoperability.
+
+The four like-constructors accept shape overrides. Allocated storage is
+C ordered; subclass and allocation-order options are not implemented.
+`array` and `asarray` accept copy=True, False, or None. False requires sharing
+existing native storage or a compatible buffer; list conversion must allocate.
+
+`asarray` can share compatible typed buffers, preserving their shape,
+strides, and read-only status. `frombuffer` instead interprets a contiguous
+buffer as a one-dimensional sequence of bytes in the requested dtype."
+"nvarray.creation.arange","function","Create evenly spaced values in a half-open range.
+
+Return evenly spaced values from `start` up to but excluding `stop`."
+"nvarray.creation.array","function","Create an array from array-like values.
+
+Create a copy of array-like values, inferring dtype unless supplied.
+
+`copy=True` creates independent storage; False requires sharing, and
+None shares when possible. Dtype conversion requires a copy.
+
+A scalar input returns a Python scalar. Arrays support one to four
+dimensions and `float`, `int`, or `bool` dtypes."
+"nvarray.creation.asarray","function","Convert to an array, sharing compatible storage.
+
+Convert to an array, sharing storage when possible.
+
+Convert to an array, sharing compatible arrays and buffers.
+
+`copy=True` always copies; `copy=False` raises if storage cannot be
+shared; None copies only when necessary. Scalars remain Python values.
+
+An existing nvarray with a matching dtype is returned unchanged.
+Compatible float64, int64, and Boolean buffers are shared, preserving
+their read-only status. Dtype conversion and other buffer formats copy.
+Shared buffers require aligned data and direct, aligned strides.
+To request a read-only view of a writable buffer, pass
+``memoryview(value).toreadonly()``."
+"nvarray.creation.ascontiguousarray","function","Return a contiguous array.
+
+Return a contiguous array, copying only when necessary."
+"nvarray.creation.empty","function","Allocate an uninitialized array.
+
+Create uninitialized array storage; write every element before reading.
+
+An empty shape returns a zero scalar."
+"nvarray.creation.empty_like","function","Allocate uninitialized storage like an input.
+
+Create uninitialized storage with the shape and optional dtype of `value`.
+`shape` overrides the input shape; dtype still defaults to the input."
+"nvarray.creation.eye","function","Create a matrix with a diagonal of ones.
+
+Create a matrix with ones on diagonal `k` and zeros elsewhere."
+"nvarray.creation.frombuffer","function","Interpret a buffer as a shared array.
+
+Interpret contiguous buffer bytes as a one-dimensional shared view.
+
+`dtype` is native float64 (`float`), int64 (`int`), or Boolean (`bool`);
+`offset` is measured in bytes. A negative `count` reads all remaining
+bytes, which must be a multiple of the element size. A nonnegative count
+may leave bytes unused. The exporter is retained and determines whether
+the view is writable.
+
+Bytes are interpreted in native byte order without swapping. Nonempty
+float64 and int64 views require an aligned starting address. `tobytes`
+does not include shape or dtype; communicate those separately.
+
+    wire = points.tobytes()
+    received = frombuffer(wire)              # read-only
+    mutable = frombuffer(bytearray(wire))   # writable"
+"nvarray.creation.fromiter","function","Create a vector from an iterable.
+
+Create a one-dimensional array directly from an iterable.
+
+`dtype` is `float`, `int`, or `bool`. With `count=-1`, storage grows as
+needed. A nonnegative count preallocates and reads exactly that many
+items, raising `ValueError` if the iterator ends early. Counts below -1
+produce an empty array."
+"nvarray.creation.full","function","Create an array filled with specified values.
+
+Create an array of the given shape filled with broadcastable values."
+"nvarray.creation.full_like","function","Create a filled array like `value`.
+
+Create an array like `value`, filled with `fill_value`.
+`shape` overrides the input shape; dtype still defaults to the input."
+"nvarray.creation.identity","function","Create an n-by-n identity matrix."
+"nvarray.creation.linspace","function","Create evenly spaced samples between endpoints.
+
+Return evenly spaced samples between broadcastable endpoints."
+"nvarray.creation.ones","function","Create an array filled with ones.
+
+Create ones of the given shape and dtype; an empty shape is a scalar."
+"nvarray.creation.ones_like","function","Create ones with the shape of `value`.
+
+Create ones with the shape and optional dtype of `value`.
+`shape` overrides the input shape; dtype still defaults to the input."
+"nvarray.creation.zeros","function","Create an array filled with zeros.
+
+Create zeros of the given shape and dtype; an empty shape is a scalar."
+"nvarray.creation.zeros_like","function","Create zeros with the shape of `value`.
+
+Create zeros with the shape and optional dtype of `value`.
+`shape` overrides the input shape; dtype still defaults to the input."
+"nvarray.indexing","module","Indexing, searching, sorting, and unique values.
+
+Advanced indices accept native sequences, including range and nested tuples.
+A top-level tuple still selects separate axes. NumPy index arrays require an
+explicit asarray conversion. Sorting is stable in either direction; descending
+sorts place NaNs first. Unique combines NaNs by default for flattened inputs,
+with equal_nan=False preserving distinct occurrences. Rows with NaNs remain
+distinct for axis=0. `take` supports exact-shape output reuse."
+"nvarray.indexing.argsort","function","Return stable sorting indices.
+
+`kind` may be `stable` or `mergesort`. `descending=True` reverses
+value order (NaNs first), preserving the input order of ties."
+"nvarray.indexing.argwhere","function","Return coordinates of nonzero elements.
+
+Return coordinates of nonzero elements as an integer array."
+"nvarray.indexing.bincount","function","Count occurrences of nonnegative integers.
+
+Count nonnegative one-dimensional integers, optionally using weights."
+"nvarray.indexing.flatnonzero","function","Return flattened indices of nonzero elements."
+"nvarray.indexing.ix_","function","Create an open mesh of index vectors.
+
+Create an open mesh from one-dimensional numeric or Boolean inputs."
+"nvarray.indexing.nonzero","function","Return indices of nonzero elements for each axis.
+
+Return a tuple of integer coordinate arrays for nonzero elements."
+"nvarray.indexing.ravel_multi_index","function","Convert coordinates to flat indices.
+
+Convert coordinates to flat indices in C or Fortran order.
+
+Out-of-bounds modes are `raise`, `wrap`, and `clip`."
+"nvarray.indexing.searchsorted","function","Find insertion positions in sorted values.
+
+Find insertion indices in sorted values; a sorter is not supported."
+"nvarray.indexing.sort","function","Return a stably sorted copy.
+
+`kind` may be `stable` or `mergesort`. `descending=True` reverses
+value order (NaNs first), preserving the input order of ties."
+"nvarray.indexing.take","function","Gather elements along an axis.
+
+Select integer or Boolean indices along an axis, returning a copy.
+
+`mode` is `raise`, `wrap`, or `clip`. `out` must have the result
+shape; dtype conversion is permitted. Indices are validated before writing."
+"nvarray.indexing.unique","function","Find sorted unique values and their indices.
+
+Return sorted unique values and optional indices, inverse indices and counts.
+
+`axis` may be None or 0. With axis=None, equal_nan=True combines
+repeated NaNs; False keeps them distinct. Rows containing NaNs remain
+distinct when axis=0, matching NumPy."
+"nvarray.indexing.unravel_index","function","Convert flat indices to coordinates.
+
+Convert flat indices into coordinates in C or Fortran order."
+"nvarray.indexing.where","function","Select elements according to a condition.
+
+Select values from `x` and `y` using a broadcastable condition.
+
+With only a condition, return its nonzero coordinates."
+"nvarray.linear_algebra","module","Linear algebra and vector geometry.
+
+`linalg` provides `linalg.norm` and `linalg.det`; their bound methods are
+listed below. `determinant` is also an alias for `linalg.det`. Matrix solves
+and inversion are outside the library's scope; NumPy and SciPy can use shared
+buffers. Long contiguous float vector dot products can use a different
+accumulation order from sequential summation.
+`linalg.norm` retains its existing positional `axis` and `keepdims` arguments;
+`ord` is keyword-only. Singular-value-based norms use Jacobi rotations rather
+than LAPACK.
+
+For one- and two-dimensional float64 inputs with up to four vector components,
+`vecdot` can write matching contiguous outputs directly. Nonfinite or extreme
+values and hazardous input/output overlaps use conservative fallback paths."
+"nvarray.linear_algebra.coplanar","function","Test whether points lie in one plane.
+
+Test whether points are coplanar using an absolute tolerance of 1e-12.
+
+Fewer than four points are coplanar. Otherwise, the first three determine
+the normal; collinear first points produce a zero normal."
+"nvarray.linear_algebra.cross","function","Compute vector cross products.
+
+Compute cross products of two- or three-component vectors."
+"nvarray.linear_algebra.det","method","Compute determinants of square matrices.
+
+Return determinants of square matrices, including batches.
+
+A single matrix returns a float; batches up to four dimensions return
+an array. This uses partial-pivoting elimination rather than LAPACK, so
+rounding and non-finite results may differ from NumPy. NaN input
+produces NaN and an invalid-value warning."
+"nvarray.linear_algebra.determinant","method","Compute determinants of square matrices.
+
+Return determinants of square matrices, including batches.
+
+A single matrix returns a float; batches up to four dimensions return
+an array. This uses partial-pivoting elimination rather than LAPACK, so
+rounding and non-finite results may differ from NumPy. NaN input
+produces NaN and an invalid-value warning."
+"nvarray.linear_algebra.distance","function","Compute Euclidean distance.
+
+Return the Euclidean distance between equal-length vectors."
+"nvarray.linear_algebra.dot","function","Compute a dot product over array axes.
+
+Return the dot product, multiplying scalars or contracting array axes.
+
+The result cannot exceed four dimensions. Vector accumulation order may
+differ for long contiguous float inputs.
+
+
+`out` reuses a writable destination. Its shape must match the result.
+The destination must have the exact result dtype."
+"nvarray.linear_algebra.inner","function","Compute inner products along the last axes."
+"nvarray.linear_algebra.linalg","namespace",""
+"nvarray.linear_algebra.linalg.det","method","Compute determinants of square matrices.
+
+Return determinants of square matrices, including batches.
+
+A single matrix returns a float; batches up to four dimensions return
+an array. This uses partial-pivoting elimination rather than LAPACK, so
+rounding and non-finite results may differ from NumPy. NaN input
+produces NaN and an invalid-value warning."
+"nvarray.linear_algebra.linalg.norm","method","Compute vector or matrix norms.
+
+Compute vector or matrix norms over the specified axes."
+"nvarray.linear_algebra.matmul","operator","Multiply vectors or matrices.
+
+Multiply vectors or matrices, as with `@`; batches are unsupported.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.linear_algebra.norm","method","Compute vector or matrix norms.
+
+Compute vector or matrix norms over the specified axes."
+"nvarray.linear_algebra.normalize","function","Scale a vector to unit Euclidean length.
+
+Return a float vector divided by its Euclidean length.
+
+Zero vectors produce NaNs and an invalid-value warning. The direct length
+calculation can overflow or underflow for extreme finite inputs."
+"nvarray.linear_algebra.outer","function","Compute the outer product of flattened inputs.
+
+`out` reuses a writable destination. Its shape may expand the result.
+Output conversion follows the same_kind casting rule."
+"nvarray.linear_algebra.squared_distance","function","Compute squared Euclidean distance.
+
+Return the squared Euclidean distance between equal-length vectors."
+"nvarray.linear_algebra.squared_length","function","Compute the squared length of a vector.
+
+Return the squared length of a one-dimensional vector.
+
+For Boolean vectors this counts the true elements."
+"nvarray.linear_algebra.vecdot","function","Compute broadcasted vector dot products.
+
+By default, use the last axis of each input. Use `axis` to select the
+same axis number for both inputs, or `axes` to select them separately.
+For example, `axes=[(-1,), (0,), ()]` uses the last axis of the left
+input and the first axis of the right input. The empty output tuple
+is optional because the dot product usually removes the vector dimension.
+With `keepdims=True`, retain a length-one axis. Its position follows
+`axis`, or defaults to last when `axes` omits the output position.
+
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.logic","module","Comparisons, predicates, and bit operations.
+
+Elementwise `out` is a writable nvarray or a one-item tuple. Its shape may
+expand the operand broadcast shape. `casting` defaults to `same_kind`;
+Boolean results can therefore be stored in integer or floating-point outputs."
+"nvarray.logic.allclose","function","Test whether all corresponding elements are close.
+
+Test whether all elements are close using scalar tolerances."
+"nvarray.logic.array_equal","function","Test whether shapes and all elements match.
+
+Test whether shapes and elements match, optionally considering NaNs equal."
+"nvarray.logic.array_equiv","function","Test equality after broadcasting inputs.
+
+Test whether broadcastable arrays have equal elements."
+"nvarray.logic.bitwise_and","operator","Compute elementwise bitwise AND.
+
+Compute elementwise integer or Boolean bitwise AND.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.logic.bitwise_invert","operator","Invert integer bits or Boolean values elementwise.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.logic.bitwise_not","operator","Invert integer bits or Boolean values elementwise.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.logic.bitwise_or","operator","Compute elementwise integer or Boolean bitwise OR.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.logic.bitwise_xor","operator","Compute elementwise bitwise XOR.
+
+Compute elementwise integer or Boolean bitwise XOR.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.logic.equal","operator","Compare elements for equality.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.logic.greater","operator","Compare elements with greater-than.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.logic.greater_equal","operator","Compare elements with greater-than-or-equal.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.logic.invert","operator","Invert integer bits or Boolean values elementwise.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.logic.isclose","function","Compare elements using numeric tolerances.
+
+Compare elements within scalar relative and absolute tolerances."
+"nvarray.logic.isfinite","function","Test elementwise for finite values.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.logic.isinf","function","Test elements for infinite values.
+
+Test elementwise for positive or negative infinity.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.logic.isnan","function","Test elementwise for NaN.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.logic.isneginf","function","Test elementwise for negative infinity.
+
+`out` reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion."
+"nvarray.logic.isposinf","function","Test elementwise for positive infinity.
+
+`out` reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion."
+"nvarray.logic.isscalar","function","Return whether `value` is treated as a scalar."
+"nvarray.logic.left_shift","operator","Shift integer bits to the left.
+
+Shift integer or Boolean operands left, producing integers.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.logic.less","operator","Compare elements with less-than.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.logic.less_equal","operator","Compare elements with less-than-or-equal.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.logic.logical_and","function","Compute elementwise logical AND.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.logic.logical_not","function","Compute elementwise logical NOT.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.logic.logical_or","function","Compute elementwise logical OR.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.logic.logical_xor","function","Compute elementwise logical XOR.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.logic.not_equal","operator","Compare elements for inequality.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.logic.right_shift","operator","Shift integer bits to the right.
+
+Shift integer or Boolean operands right, producing integers.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.logic.signbit","function","Test the sign bit of each element.
+
+`out` reuses a writable destination. `casting` controls result-to-output
+conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Outputs may expand the broadcast shape."
+"nvarray.random_sampling","module","Random sampling through the `random` namespace.
+
+The methods listed here are bound to the top-level random object. They use an
+independent C++ `std::mt19937` engine and uniform distributions, not Python's
+global random state or NumPy's sequence. Integer seeds are reduced modulo 2**32;
+other seed types are converted using Python's standard-library seeding. The
+engine is standardized, but distribution sequences can differ between C++
+standard-library implementations. The generator is not cryptographic. A missing
+size or empty shape returns a scalar; array shapes are limited to four dimensions."
+"nvarray.random_sampling.rand","method","Return uniform samples in [0, 1).
+
+Return a scalar if no shape is given. Array shapes are limited to four
+dimensions."
+"nvarray.random_sampling.randint","method","Return random integers or Booleans.
+
+The upper bound is exclusive. If `high` is omitted, sample from zero
+up to `low`. A missing size or
+empty shape returns a scalar."
+"nvarray.random_sampling.random","namespace",""
+"nvarray.random_sampling.random.rand","method","Return uniform samples in [0, 1).
+
+Return a scalar if no shape is given. Array shapes are limited to four
+dimensions."
+"nvarray.random_sampling.random.randint","method","Return random integers or Booleans.
+
+The upper bound is exclusive. If `high` is omitted, sample from zero
+up to `low`. A missing size or
+empty shape returns a scalar."
+"nvarray.random_sampling.random.seed","method","Seed the independent C++ generator.
+
+Integer seeds are reduced modulo 2**32. Other supported seed types
+are converted with Python's standard-library seeding. Sequences do not
+reproduce Python or NumPy, and distributions can vary between C++ libraries.
+This does not change Python's global random generator."
+"nvarray.random_sampling.random.uniform","method","Return uniform samples between scalar bounds.
+
+Rounding may include `high`. A missing size or empty shape returns
+a scalar."
+"nvarray.random_sampling.seed","method","Seed the independent C++ generator.
+
+Integer seeds are reduced modulo 2**32. Other supported seed types
+are converted with Python's standard-library seeding. Sequences do not
+reproduce Python or NumPy, and distributions can vary between C++ libraries.
+This does not change Python's global random generator."
+"nvarray.random_sampling.uniform","method","Return uniform samples between scalar bounds.
+
+Rounding may include `high`. A missing size or empty shape returns
+a scalar."
+"nvarray.reductions","module","Reductions and statistics.
+
+Reductions accept `out` with the exact result shape and permit output dtype
+conversion. Scalar output arrays are unavailable because arrays have at least
+one dimension; use `keepdims=True` on reductions supporting it.
+`sum` and `mean` accept tuples of axes; other reductions accept an integer
+axis or None. Their `dtype` and `out` options are keyword-only, preserving
+positional `keepdims`. Products, cumulative sums/products, NaN sums, and
+variance also accept accumulator dtypes. `std(dtype=...)` requires float.
+`correction` is a synonym for `ddof`; supplying both is an error.
+Floating-point results and warnings can differ from NumPy. Long contiguous sums may use a different accumulation order."
+"nvarray.reductions.all","function","Test whether all elements are true.
+
+Test whether all elements are true over one axis or the entire array.
+
+`out` reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion."
+"nvarray.reductions.amax","function","Find maximum values along an axis.
+
+Find the maximum over one axis or the entire array.
+
+`out` reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion."
+"nvarray.reductions.amin","function","Find minimum values along an axis.
+
+Find the minimum over one axis or the entire array.
+
+`out` reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion."
+"nvarray.reductions.any","function","Test whether any element is true.
+
+Test whether any element is true over one axis or the entire array.
+
+`out` reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion."
+"nvarray.reductions.argmax","function","Find indices of maximum values.
+
+Return indices of maxima over one axis or the flattened array.
+
+`out` reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion."
+"nvarray.reductions.argmin","function","Find indices of minimum values.
+
+Return indices of minima over one axis or the flattened array.
+
+`out` reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion."
+"nvarray.reductions.count_nonzero","function","Count nonzero elements.
+
+Count nonzero elements over one axis or the entire array."
+"nvarray.reductions.cumprod","function","Compute cumulative products.
+
+`dtype` selects float, int, or bool accumulation. With axis=None, flatten
+in C order. Integer products wrap modulo 2**64.
+
+
+`out` reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion."
+"nvarray.reductions.cumsum","function","Compute cumulative sums.
+
+`dtype` selects float, int, or bool accumulation. With axis=None, flatten
+in C order. Boolean inputs accumulate as integers unless dtype is given.
+
+
+`out` reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion."
+"nvarray.reductions.mean","function","Compute arithmetic means.
+
+Return arithmetic means; integer and Boolean inputs use float64.
+
+`out` reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion."
+"nvarray.reductions.nanmax","function","Find maximum values while ignoring NaNs.
+
+Return maxima ignoring NaNs; all-NaN slices warn and return NaN.
+
+`out` reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion."
+"nvarray.reductions.nanmin","function","Find minimum values while ignoring NaNs.
+
+Return minima ignoring NaNs; all-NaN slices warn and return NaN.
+
+`out` reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion."
+"nvarray.reductions.nansum","function","Sum elements while treating NaNs as zero.
+
+Sum over one axis or the whole array, treating NaNs as zero.
+`dtype` selects the accumulation type after NaNs are replaced.
+
+`out` reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion."
+"nvarray.reductions.prod","function","Compute products along an axis.
+
+`dtype` selects float, int, or bool accumulation.
+Multiply elements over one axis or the entire array.
+
+`out` reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion."
+"nvarray.reductions.ptp","function","Compute the range between minimum and maximum.
+
+Return the maximum minus the minimum over an axis or the whole array.
+
+`out` reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion."
+"nvarray.reductions.std","function","Compute standard deviation.
+
+`dtype` may be float; integral standard deviation is unsupported.
+`correction` is a keyword synonym for `ddof` (default zero).
+Supplying both raises ValueError. Fractional corrections are allowed.
+
+`out` reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion."
+"nvarray.reductions.sum","function","Sum over axes, with optional dtype and output.
+
+`out` reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion."
+"nvarray.reductions.var","function","Compute variance.
+
+`dtype` selects the accumulator and result type.
+`correction` is a keyword synonym for `ddof` (default zero).
+Supplying both raises ValueError. Fractional corrections are allowed.
+
+`out` reuses a writable destination. Its shape must match the result.
+Reduction outputs permit dtype conversion."
+"nvarray.shape_manipulation","module","Shapes, broadcasting, and array assembly.
+
+Reshape copy controls select forced copies, required sharing, or copies as
+needed. Internal reshaping uses C order. `concatenate` and `stack` support
+output reuse, dtype selection, and casting rules. `trace` supports accumulator
+dtypes and output reuse. Output shapes must match exactly for these operations."
+"nvarray.shape_manipulation.array_split","function","Split an array into possibly unequal sections.
+
+Split an array along an axis, allowing unequal section sizes."
+"nvarray.shape_manipulation.atleast_1d","function","Ensure inputs have at least one dimension.
+
+Convert inputs to arrays of at least one dimension."
+"nvarray.shape_manipulation.atleast_2d","function","Ensure inputs have at least two dimensions.
+
+Convert inputs to arrays of at least two dimensions."
+"nvarray.shape_manipulation.broadcast_arrays","function","Broadcast inputs to a common shape.
+
+Return read-only views broadcast to a common shape."
+"nvarray.shape_manipulation.broadcast_shapes","function","Find the common broadcast shape.
+
+Return the common broadcast shape, limited to four dimensions."
+"nvarray.shape_manipulation.broadcast_to","function","Return a read-only broadcast view of `value`."
+"nvarray.shape_manipulation.column_stack","function","Stack vectors as columns.
+
+Stack one-dimensional inputs as columns alongside two-dimensional inputs."
+"nvarray.shape_manipulation.concatenate","function","Join arrays along an existing axis.
+
+`out` must have the exact result shape. `dtype` selects the result type;
+it cannot be combined with out. `casting` controls input conversions."
+"nvarray.shape_manipulation.diag","function","Extract or construct a diagonal.
+
+Construct a diagonal matrix from a vector or view a matrix diagonal."
+"nvarray.shape_manipulation.diagflat","function","Construct a diagonal matrix from flattened values."
+"nvarray.shape_manipulation.diagonal","function","Return a read-only view of a diagonal.
+
+Return a read-only shared diagonal view along two axes."
+"nvarray.shape_manipulation.expand_dims","function","Insert singleton axes and return a shared view."
+"nvarray.shape_manipulation.flip","function","Reverse elements along specified axes.
+
+Reverse the specified axes, or all axes, as a shared view."
+"nvarray.shape_manipulation.fliplr","function","Reverse elements along the second axis.
+
+Reverse axis 1 of an array with at least two dimensions."
+"nvarray.shape_manipulation.hstack","function","Stack arrays horizontally.
+
+Stack arrays horizontally along their first or second axis."
+"nvarray.shape_manipulation.indices","function","Return coordinate grids for the given dimensions.
+
+Sparse output is a tuple; dense output is stacked and must fit within
+the four-dimensional array limit."
+"nvarray.shape_manipulation.meshgrid","function","Create coordinate grids from input vectors.
+
+Create coordinate grids using `xy` or `ij` indexing.
+
+With `sparse=True` each grid has singleton dimensions where possible.
+Non-sparse `copy=False` results are read-only broadcast views."
+"nvarray.shape_manipulation.moveaxis","function","Move specified axes to new positions.
+
+Move axes to new positions and return a shared view."
+"nvarray.shape_manipulation.repeat","function","Repeat array elements.
+
+Repeat elements along an axis, or in flattened order if axis is None."
+"nvarray.shape_manipulation.reshape","function","Return an array with a new shape in C order.
+
+`copy` is True (force), False (require sharing), or None (if needed).
+Reshape in C order; see `nvarray.arrays.nvarray.reshape` for sharing rules."
+"nvarray.shape_manipulation.roll","function","Roll elements, copying in logical C order."
+"nvarray.shape_manipulation.rollaxis","function","Move one axis backward to a specified position.
+
+Roll an axis backward to `start`, returning a shared view."
+"nvarray.shape_manipulation.split","function","Split an array into equal sections or at indices.
+
+Split an array along an axis; integer sections must divide evenly."
+"nvarray.shape_manipulation.squeeze","function","Remove axes of length one.
+
+Remove singleton axes, returning a shared view or a Python scalar."
+"nvarray.shape_manipulation.stack","function","Join matching-shape arrays along a new axis.
+
+`out` must have the exact result shape. `dtype` selects the result type;
+it cannot be combined with out. `casting` controls input conversions."
+"nvarray.shape_manipulation.tile","function","Repeat an array according to `reps`."
+"nvarray.shape_manipulation.trace","function","Sum a diagonal along the specified axes.
+
+`dtype` selects accumulation. `out` requires the exact result shape."
+"nvarray.shape_manipulation.transpose","function","Return a view with reordered axes.
+
+Return a shared view with reordered axes, reversed by default."
+"nvarray.shape_manipulation.vstack","function","Stack arrays vertically.
+
+Stack arrays vertically after promoting one-dimensional inputs."
