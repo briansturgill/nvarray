@@ -1,3 +1,11 @@
+cdef extern from "_probe_trig.h":
+    int nvarray_probe_trig_nearest() noexcept
+    double nvarray_probe_trig_value(double x, int op, int nearest) noexcept
+    void nvarray_probe_trig_apply(
+        const double *source, double *target, Py_ssize_t size, Py_ssize_t step, int op
+    ) noexcept
+
+
 cdef bint _is_reversed_contiguous_unary(nvarray a) noexcept:
     cdef Py_ssize_t axis, expected_step = -1
     for axis in range(a._ndim - 1, -1, -1):
@@ -36,6 +44,9 @@ cdef void _strided_libm_unary(
 ) noexcept:
     cdef Py_ssize_t i = 0
     if _comparison_type is double:
+        if op != 10:
+            nvarray_reference_unary_apply(source, target, size, step, op)
+            return
         if op == 10 and step == -1:
             i = nvarray_directed_round_neon(source, target, size, step, op)
     if op == 0:
@@ -117,15 +128,6 @@ cdef object _libm_unary(object value, int op, object out=None):
     _begin_float_errors(&saved)
     start = 0
     contiguous = a._storage.kind == FLOAT and _is_contiguous(a)
-    if op != 10 and contiguous:
-        source = <double*>a._storage.data + a._offset
-        target = <double*>result._storage.data + result._offset
-        if length >= 16:
-            start = nvarray_vector_libm(source, target, length, op)
-        if start and fetestexcept(mask):
-            if feclearexcept(mask) != 0:
-                raise RuntimeError("could not clear floating-point exception state")
-            start = 0
     if op == 10 and contiguous:
         source = <double*>a._storage.data + a._offset
         target = <double*>result._storage.data + result._offset
@@ -133,44 +135,14 @@ cdef object _libm_unary(object value, int op, object out=None):
         for i in range(start, length):
             target[i] = c_trunc(source[i])
     elif contiguous:
-        if (
-            not start
-            and (NVARRAY_MSVC_SCALAR_LIBM or op in (3, 5, 7, 9))
-            and nvarray_cached_scalar_libm(source, target, length, 1, op)
-        ):
-            start = length
-        if start < length:
-            _strided_libm_unary(source + start, target + start, length - start, 1, op)
+        source = <double*>a._storage.data + a._offset
+        target = <double*>result._storage.data + result._offset
+        nvarray_reference_unary_apply(source, target, length, 1, op)
     elif op != 10 and a._ndim > 0 and length and _is_reversed_contiguous_unary(a):
         target = <double*>result._storage.data + result._offset
         if a._storage.kind == FLOAT:
             source = <double*>a._storage.data + a._offset
-            if NVARRAY_MSVC_ARM64:
-                start = nvarray_reversed_vector_libm(source, target, length, op)
-                if not start and nvarray_cached_scalar_libm(
-                    source, target, length, -1, op
-                ):
-                    start = length
-            elif (
-                NVARRAY_MSVC_SCALAR_LIBM or op in (3, 7)
-            ) and nvarray_cached_scalar_libm(source, target, length, -1, op):
-                start = length
-            elif op in (3, 4, 5, 6, 7, 8, 9):
-                start = nvarray_reversed_vector_libm(source, target, length, op)
-            if start and fetestexcept(mask):
-                if feclearexcept(mask) != 0:
-                    raise RuntimeError("could not clear floating-point exception state")
-                start = 0
-            if start:
-                for i in range(start, length):
-                    target[i] = _libm_unary_value(source[-i], op)
-            elif (
-                NVARRAY_MSVC_SCALAR_LIBM
-                or op not in (0, 1, 2, 3, 5, 7, 9)
-                or op in (3, 7)
-                or not nvarray_cached_scalar_libm(source, target, length, -1, op)
-            ):
-                _strided_libm_unary(source, target, length, -1, op)
+            nvarray_reference_unary_apply(source, target, length, -1, op)
         elif a._storage.kind == INT:
             _strided_libm_unary(
                 <int64_t*>a._storage.data + a._offset, target, length, -1, op
@@ -579,15 +551,20 @@ cdef void _strided_math_unary(
 ) noexcept:
     cdef Py_ssize_t i = 0
     cdef double x
-    if op == 1:
-        for i in range(size):
-            target[i] = c_sin(<double>_numeric_value(source[i * step]))
-    elif op == 2:
-        for i in range(size):
-            target[i] = c_cos(<double>_numeric_value(source[i * step]))
-    elif op == 3:
-        for i in range(size):
-            target[i] = c_tan(<double>_numeric_value(source[i * step]))
+    cdef int nearest
+    if _round_input_type is double:
+        if op == 4:
+            nvarray_reference_unary_apply(source, target, size, step, 10)
+            return
+    if 1 <= op <= 3:
+        if _round_input_type is double:
+            nvarray_probe_trig_apply(source, target, size, step, op)
+        else:
+            nearest = nvarray_probe_trig_nearest()
+            for i in range(size):
+                target[i] = nvarray_probe_trig_value(
+                    <double>_numeric_value(source[i * step]), op, nearest
+                )
     elif op == 4:
         for i in range(size):
             target[i] = acos(<double>_numeric_value(source[i * step]))
@@ -715,7 +692,7 @@ cdef void _contiguous_sign_integer(
 
 cdef object _math_unary(object value, int op):
     cdef nvarray a
-    cdef int kind
+    cdef int kind, nearest
     cdef nvarray result
     cdef Py_ssize_t i, offset, size, inner, row, rows, step
     cdef double x, z
@@ -757,22 +734,10 @@ cdef object _math_unary(object value, int op):
         if size:
             source = <double*>a._storage.data + a._offset
             target = <double*>result._storage.data
-            if op == 1:
-                if not nvarray_vector_trig(source, NULL, target, size, op):
-                    for i in range(size):
-                        target[i] = c_sin(source[i])
-            elif op == 2:
-                if not nvarray_vector_trig(source, NULL, target, size, op):
-                    for i in range(size):
-                        target[i] = c_cos(source[i])
-            elif op == 3:
-                if not nvarray_vector_tan(source, target, size):
-                    for i in range(size):
-                        target[i] = c_tan(source[i])
+            if op <= 3:
+                nvarray_probe_trig_apply(source, target, size, 1, op)
             else:
-                if not nvarray_vector_trig(source, NULL, target, size, op):
-                    for i in range(size):
-                        target[i] = acos(source[i])
+                nvarray_reference_unary_apply(source, target, size, 1, 10)
         return _scalar_result(result, _is_scalar_input(value))
     if op in (1, 2, 3, 4) and a._ndim > 0:
         size = _array_size(a)
@@ -781,8 +746,7 @@ cdef object _math_unary(object value, int op):
             target = <double*>result._storage.data
             if a._storage.kind == FLOAT:
                 source = <double*>a._storage.data + a._offset
-                if not nvarray_reversed_vector_trig(source, target, size, op):
-                    _strided_math_unary(source, target, size, -1, op)
+                _strided_math_unary(source, target, size, -1, op)
             elif a._storage.kind == INT:
                 _strided_math_unary(
                     <int64_t*>a._storage.data + a._offset, target, size, -1, op
@@ -1010,6 +974,7 @@ cdef object _math_unary(object value, int op):
                     )
         return _scalar_result(result, _is_scalar_input(value))
     result = _new_array(a._shape, kind)
+    nearest = nvarray_probe_trig_nearest() if 1 <= op <= 3 else 0
     for i in range(a.size):
         offset = a._linear_offset(i)
         if kind != FLOAT:
@@ -1023,12 +988,8 @@ cdef object _math_unary(object value, int op):
         x = _read_double(a._storage, offset)
         if op == 0:
             z = c_fabs(x)
-        elif op == 1:
-            z = c_sin(x)
-        elif op == 2:
-            z = c_cos(x)
-        elif op == 3:
-            z = c_tan(x)
+        elif 1 <= op <= 3:
+            z = nvarray_probe_trig_value(x, op, nearest)
         elif op == 4:
             z = acos(x)
         elif op == 5:
@@ -1049,7 +1010,8 @@ cdef object _math_unary(object value, int op):
 
 cdef object _transcendental_output(object value, int op, object out):
     cdef nvarray a = _as_array(value), result, output
-    cdef Py_ssize_t i, j, block, offset, size
+    cdef Py_ssize_t i, offset, size
+    cdef int nearest
     cdef double x
     cdef double *source
     cdef double *target
@@ -1068,11 +1030,7 @@ cdef object _transcendental_output(object value, int op, object out):
         if op == 5 and size:
             _contiguous_sqrt_float(source, target, size)
         elif op == 1:
-            for i in range(0, size, 32):
-                block = size - i if size - i < 32 else 32
-                if not nvarray_vector_trig(source + i, NULL, target + i, block, op):
-                    for j in range(block):
-                        target[i + j] = c_sin(source[i + j])
+            nvarray_probe_trig_apply(source, target, size, 1, op)
         return output
     if (
         op == 5
@@ -1093,9 +1051,8 @@ cdef object _transcendental_output(object value, int op, object out):
         )
         return output
     if (
-        NVARRAY_MSVC_ARM64
-        and op == 1
-        and size >= 16
+        op == 1
+        and size
         and a._storage.kind == FLOAT
         and _is_contiguous(output)
         and _is_reversed_contiguous_unary(a)
@@ -1103,20 +1060,21 @@ cdef object _transcendental_output(object value, int op, object out):
     ):
         source = <double*>a._storage.data + a._offset
         target = <double*>output._storage.data + output._offset
-        if nvarray_reversed_vector_trig(source, target, size, op):
-            return output
+        nvarray_probe_trig_apply(source, target, size, -1, op)
+        return output
     result = (
         output
         if _strided_output_safe(a, output, size)
         else _new_array(a._shape, FLOAT, False)
     )
+    nearest = nvarray_probe_trig_nearest() if op == 1 else 0
     for i in range(size):
         offset = a._linear_offset(i)
         x = _read_double(a._storage, offset)
         _write_double(
             result._storage,
             result._linear_offset(i),
-            c_sin(x) if op == 1 else c_sqrt(x),
+            nvarray_probe_trig_value(x, 1, nearest) if op == 1 else c_sqrt(x),
         )
     return _copy_output(result, output)
 
@@ -1136,9 +1094,8 @@ cdef object _direct_math_unary(object value, object out, int op):
     target = <double*>output._storage.data + output._offset
     if op == 5:
         _contiguous_sqrt_float(source, target, size)
-    elif op == 1:
-        if not nvarray_vector_trig(source, NULL, target, size, op):
-            _strided_math_unary(source, target, size, 1, op)
+    elif 1 <= op <= 3:
+        nvarray_probe_trig_apply(source, target, size, 1, op)
     elif op in (6, 7):
         _floor_ceil(source, target, size, op)
     elif op == 9:
@@ -1147,15 +1104,8 @@ cdef object _direct_math_unary(object value, object out, int op):
             target[i] = nearbyint(source[i])
     elif op == 10 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
         _contiguous_sign_float(source, target, size)
-    elif op == 2:
-        if not nvarray_vector_trig(source, NULL, target, size, op):
-            _strided_math_unary(source, target, size, 1, op)
-    elif op == 3:
-        if not nvarray_vector_tan(source, target, size):
-            _strided_math_unary(source, target, size, 1, op)
     elif op == 4:
-        if not nvarray_vector_trig(source, NULL, target, size, op):
-            _strided_math_unary(source, target, size, 1, op)
+        nvarray_reference_unary_apply(source, target, size, 1, 10)
     else:
         _strided_math_unary(source, target, size, 1, op)
     return output

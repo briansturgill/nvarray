@@ -386,7 +386,7 @@ cdef void _contiguous_power_float(
             left, right, out, size, left_step, right_step
         ):
             for i in range(size):
-                out[i] = c_pow(left[i * left_step], right[i * right_step])
+                out[i] = nvarray_reference_pow(left[i * left_step], right[i * right_step])
 
 
 cdef void _repeated_integer_floor_divide(
@@ -592,7 +592,7 @@ cdef bint _broadcast_division_rows(
                 )
             elif op == 5:
                 for i in range(it.inner):
-                    fout[i] = c_pow(xp[i * it.step_a], yp[i * it.step_b])
+                    fout[i] = nvarray_reference_pow(xp[i * it.step_a], yp[i * it.step_b])
             else:
                 _contiguous_floor_divide_float(
                     xp, yp, fout, it.inner, it.step_a, it.step_b

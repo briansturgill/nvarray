@@ -5,3 +5,19 @@ include nvarray/_arm64_libm_data.h
 include nvarray/_windows_trig.h
 recursive-include docs *.html
 include tests/test_array.py
+
+include nvarray/_probe_trig.h
+include nvarray/_probe_trig_data.h
+include nvarray/_probe_quartic_data.h
+include nvarray/_probe_trig.c
+include nvarray/_probe_core_sin.c
+include nvarray/_probe_core_cos.c
+include nvarray/_probe_core_tan.c
+
+include nvarray/_probe_transcendental.c
+include nvarray/_probe_transcendental.h
+recursive-include nvarray/_coremath *.c *.h
+
+include nvarray/_bounded_transcendental.inc
+include nvarray/_bounded_transcendental_data.h
+include nvarray/_exp_reduction_data.h

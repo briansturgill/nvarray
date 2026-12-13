@@ -2989,7 +2989,7 @@ cdef object _binary(object left, object right, int op, object out=None):
                 if power_mode:
                     z = _special_power_float(x, power_mode)
                 else:
-                    z = c_pow(x, y)
+                    z = nvarray_reference_pow(x, y)
             elif op == 14:
                 z = _floor_divide_float(x, y)
             elif op == 8:
