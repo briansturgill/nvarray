@@ -48,6 +48,21 @@ def test_target_report_uses_transcendental_threshold_for_measured_platform(
         assert report.count("| ≥1.25× faster |") == expected_misses
 
 
+@pytest.mark.parametrize(
+    "operation, inputs, expected",
+    [
+        ("empty", "3 elements", 1 / 1.05),
+        ("empty like", "3 elements", 1 / 1.05),
+        ("empty", "1,024 elements", 1.2),
+        ("empty like", "1,024 elements", 1.2),
+        ("Arguments: empty like shape", "8 × 3, float64", 1.2),
+    ],
+)
+def test_only_small_empty_allocations_get_lower_target(operation, inputs, expected):
+    target_reports = import_module("AI Files.tools.benchmark_targets")
+    assert target_reports.target(operation, inputs)[0] == expected
+
+
 _UNARY = (
     "abs",
     "absolute",

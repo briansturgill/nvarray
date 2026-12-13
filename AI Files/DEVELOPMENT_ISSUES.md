@@ -1,6 +1,6 @@
 # Handoff 'phrase'
 
-Read DEVELOPMENT_ISSUES.md and the machine's `benchmarks/CURRENT_BENCHMARK_<arch>_<platform>.md` before optimizing. Establish an Intel baseline; ARM timings may not apply.
+Read DEVELOPMENT_ISSUES.md and the machine's `benchmarks/CURRENT_BENCHMARK_<arch>_<platform>.md` before optimizing. Establish the baseline on the target machine. For the Intel and macOS shared math pass, use the [transcendental handoff](TRANSCENDENTAL_HANDOFF.md).
 
 # Development issues and notes
 
@@ -12,8 +12,9 @@ reads it from there for distribution metadata.
 - Most benchmarks should be at least 1.2× faster than NumPy.
 - On Windows Intel, trigonometric, hyperbolic, exponential, logarithmic, and
   floating-point power operations should be at least 1.25× faster than NumPy.
-- For known allocation-heavy exceptions, mainly calls that create empty or
-  small arrays, allow up to 5% more time than NumPy.
+- For named constructors with at most three elements, including `empty`,
+  allow up to 1.05× NumPy's time. Non-small allocations, including `empty`,
+  must exceed 1.2× NumPy.
 - Aim for parity on `tobytes` and the `tolist*` family.
 
 ## Scalar float indexing conversion
@@ -612,6 +613,503 @@ and 3.0 ms in NumPy, including connectivity. Contiguous index columns,
 kept the work on the native array paths. A `bincount` and prefix sum built
 the vertex map without integer-array assignment. The revised prototype took
 1.74 ms in nvarray and 2.90 ms in NumPy for the same mesh.
+
+## CORE-MATH scalar trig probe
+
+An isolated probe built CORE-MATH `sin`, `cos`, and `tan` from commit
+`6dbc24a4ad09d6270979f453955d5cd1f73a22c1` with GCC 13.3, `-O3`,
+`-frounding-math`, `-ffp-contract=off`, and `CORE_MATH_SUPPORT_ERRNO`.
+The upstream worst-case checks passed 33,455,448 comparisons with MPFR
+on Linux ARM64 over all four rounding modes. A separate corpus of 242,433
+finite binary64 values gave byte-identical results for all three functions
+in all four modes on native ARM64 and on two emulated Linux x86-64 builds,
+one baseline and one with FMA. The x86-64 runs checked result bits.
+[CORE-MATH](https://core-math.gitlabpages.inria.fr/)
+
+Two alternating timing runs on Linux ARM64 with glibc 2.39 used the same
+262,144 input values for each comparison and reused the output buffers.
+The scalar columns use standalone C loops. The native column includes
+nvarray's array dispatch and its existing vector kernels when eligible.
+
+| Input range | Function | glibc scalar | CORE-MATH scalar | nvarray native |
+| --- | --- | ---: | ---: | ---: |
+| 0.05 to 0.9 | sin | 0.954 ms | 1.592 ms | 0.353 ms |
+| 0.05 to 0.9 | cos | 0.906 ms | 1.302 ms | 0.389 ms |
+| 0.05 to 0.9 | tan | 0.974 ms | 2.618 ms | 0.519 ms |
+| ±1e100 | sin | 12.157 ms | 1.716 ms | 12.170 ms |
+| ±1e100 | cos | 12.255 ms | 1.633 ms | 12.304 ms |
+| ±1e100 | tan | 12.821 ms | 3.807 ms | 12.788 ms |
+
+For ±5,000, CORE-MATH was close to scalar glibc for sine and cosine, and
+tangent took 3.42 ms versus 2.03 ms. The bounded-input regression rules
+out a blanket replacement under the current throughput targets. The
+large-argument gains and reproducible finite results make it useful as a
+reference. The probe stayed outside the nvarray extension.
+
+Special-value probes on ARM64 found `cr_sin` discarding NaN payloads and
+differences in subnormal `errno` and floating-point flags. Exact agreement on
+finite outputs and agreement on special-value policy require separate checks.
+The upstream C uses 128-bit integer extensions and compiler builtins. A
+Windows MSVC build and Windows timings remain unverified.
+
+### Table-based common sine experiment
+
+A separate scalar C prototype used MPFR-generated sine and cosine values
+at multiples of π/16384. For each input, it used fused multiply-add to
+compute the displacement from the nearest table entry, then reconstructed
+the sine with a short polynomial. It accepted the result when both ends of
+an estimated error interval rounded to the same binary64 value. For
+ambiguous inputs, arguments outside the fast range, and rounding modes
+other than round-to-nearest, it called CORE-MATH.
+
+The direct table covers absolute arguments through 4 and addresses about
+489 KiB of table data. Folding the table index and restoring the sine and
+cosine signs uses one quadrant of about 192 KiB and extends the fast range
+to absolute arguments through 8,192. Both start at an absolute argument
+of 1/32. A coarser one-quadrant table uses about 48 KiB but missed the
+1.2× NumPy target on the ordered bounded cases. Taking a separate direct
+branch for the first quadrant also slowed shuffled inputs across that
+branch substantially. The consistent fold was faster there.
+
+Two consecutive runs pinned to one CPU on Linux ARM64 WSL2 used GCC 13.3,
+the same flags as the scalar probe, glibc 2.39, and NumPy 2.5.5. The
+following medians are from the second run, with 262,144 ordered values
+and reused output buffers. Prototype and CORE-MATH timings cover
+standalone C loops. The NumPy and nvarray timings include their `out=`
+call paths. Times are in milliseconds.
+
+| Input range | NumPy | nvarray native | CORE-MATH | Direct table | One-quadrant table |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 0.05 to 0.9 | 0.942 | 0.344 | 1.377 | 0.572 | 0.677 |
+| ±4 | 1.118 | 1.115 | 1.424 | 0.601 | 0.726 |
+| ±5,000 | 1.546 | 1.542 | 1.406 | 1.567 | 0.818 |
+| ±1e100 | 12.261 | 12.194 | 1.715 | 1.828 | 1.837 |
+
+The finer one-quadrant kernel handled 99.5% of the bounded inputs and
+99.3% of the ±5,000 inputs without a fallback. It beat NumPy by 1.24×
+to 1.74× on the ordered 1,024-element fixtures, depending on the range
+through ±5,000. Its bounded throughput at both sizes still trailed the
+current native kernel. The huge-argument speedup comes from CORE-MATH's
+large-argument reduction.
+
+Every prototype matched CORE-MATH in 12,797,833 input and rounding-mode
+comparisons on ARM64, including upstream hard cases, random bit patterns,
+and neighbors of table boundaries and multiples of π/2. The direct and
+one-quadrant candidates also matched CORE-MATH and ARM64 result bits for
+1,042,433 inputs in each of four rounding modes on emulated Linux x86-64
+with baseline and FMA-enabled builds. The checks compared result bits.
+Production use requires validating the error intervals for the entire
+fast domain and checking floating-point flags, compiler portability, and
+throughput on other hardware. The experiment covered only binary64 sine
+and ran outside the extension.
+
+### Shared sine and cosine table and tangent follow-up
+
+Cosine uses the sine table by shifting the integer anchor by a quarter
+turn. The residual is still computed from the original argument, so this
+implements the phase shift without rounding a floating-point sum with
+π/2. Tangent uses the same grid spacing and range reduction, with its own
+table of tangent high and low parts and the squared secant of each anchor.
+With `t = tan(anchor)` and `u = tan(residual)`, the correction is
+`u * (1 + t*t) / (1 - t*u)`. The fast tangent path sends anchors with
+`abs(t) > 8` to CORE-MATH to cover the poles. Checking the folded index
+before the table load achieves the same cutoff and improves bounded
+throughput. The sine and cosine paths share about 192 KiB of table data.
+The eligible tangent rows account for another 177 KiB. All three
+prototypes use CORE-MATH outside the fast range and for rounding modes
+other than nearest-even.
+
+An MPFR checker using directed rounding enclosed the true grid step and
+its inverse, the 8,193 sine/cosine rows, and the 7,544 tangent rows its
+fast path can use. For `1/32 <= abs(x) <= 8192`, the rounded index keeps
+the residual below `1e-4`. The two rounded reduction operations, low-step
+product, and error in the split step contribute at most `2^-66 + 2^-93`
+of absolute residual error. The sine and cosine error budget includes
+the table, Taylor remainders, polynomial evaluation, fused reconstruction,
+and the rounding of both endpoint adjustments. Its sum is below
+`0.365 * 2^-63`. For tangent with a precomputed squared secant and a
+division, propagate the residual error through the cubic approximation
+to tangent. Then bound the numerator and denominator errors separately
+using `abs(t) <= 8 + 2^-50` and `abs(u) < 1/9900`. The total, including
+endpoint rounding, is below `0.823 * 2^-63` times the exact squared
+secant. This fits the interval margin scaled by the stored squared
+secant. When the two endpoint additions round to the same value, the
+exact result rounds to that value as well. These bounds apply to the
+stated binary64 operation order with explicit FMA and nearest-even
+rounding.
+
+Two alternating timing runs on Linux ARM64 WSL2 used GCC 13.3, the flags
+in the scalar probe above, glibc 2.39, and NumPy 2.5.5. The following
+medians from the repeat use 262,144 ordered inputs with reused outputs.
+Times are in milliseconds. The prototype is timed as a standalone C
+loop. NumPy and native nvarray include their array `out=` call paths.
+
+| Range | Function | NumPy | nvarray native | CORE-MATH | Prototype |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 0.05 to 0.9 | sin | 0.941 | 0.348 | 1.401 | 0.696 |
+| 0.05 to 0.9 | cos | 0.918 | 0.392 | 1.278 | 0.649 |
+| 0.05 to 0.9 | tan | 0.998 | 0.520 | 2.701 | 0.710 |
+| ±4 | sin | 1.125 | 1.124 | 1.456 | 0.726 |
+| ±4 | cos | 1.149 | 1.141 | 1.308 | 0.674 |
+| ±4 | tan | 1.354 | 1.347 | 2.690 | 0.905 |
+| ±5,000 | sin | 1.579 | 1.618 | 1.420 | 0.816 |
+| ±5,000 | cos | 1.713 | 1.684 | 1.421 | 0.803 |
+| ±5,000 | tan | 2.072 | 2.072 | 3.537 | 1.110 |
+| ±1e100 | sin | 12.761 | 12.349 | 1.739 | 1.871 |
+| ±1e100 | cos | 12.534 | 12.333 | 1.674 | 1.792 |
+| ±1e100 | tan | 13.073 | 13.062 | 4.015 | 4.044 |
+
+Each run cleared 1.2× NumPy on all 42 standalone cases, covering ordered
+and shuffled inputs at 1,024 and 262,144 elements. The narrowest margins
+were on ordered bounded inputs at 1,024 elements. The repeated speedups
+were 1.20× to 1.23× for sine, 1.22× to 1.27× for cosine, and 1.22× to
+1.26× for tangent. The coarse π/8192 tangent table with its wider error
+interval missed the bounded target. The fine table and index cutoff
+brought bounded tangent from 0.943 ms in the first variant to 0.710 ms.
+
+All three candidates matched CORE-MATH result bits across 37,187,343
+input, function, and rounding-mode comparisons on ARM64. A separate
+1,042,433-input corpus produced identical bits for all three functions
+in all four rounding modes on native ARM64 and emulated Linux x86-64
+with and without an FMA-enabled build. A 504-case check also matched
+CORE-MATH result bits, `errno`, and floating-point exception flags on
+ARM64. This check does not settle nvarray's own special-value policy.
+The experiments ran outside the extension. Real x86-64 and Windows
+throughput, full array fixtures, and integration with native dispatch
+remain open.
+
+### Array integration and MSVC build check
+
+An isolated checkout routed the three operations through the common C
+loops for allocating calls, output reuse, and contiguous and strided
+inputs on Linux ARM64. The compiled fallback remains CORE-MATH for
+finite normal arguments. Zeros, subnormals, and nonfinite inputs use the
+system functions to retain the platform's existing behavior for those
+values. Strict cross-platform agreement for those special inputs needs
+its own policy. The full functional suite passed, and 24,336 additional
+comparisons matched CORE-MATH for normal scalar inputs, contiguous,
+reversed, strided and transposed arrays, and exact and partial `out=`
+overlap across all four rounding modes.
+
+The first native and common full runs each had 23 of the 26 direct
+`sin`, `cos`, and `tan` rows above target. The three misses were on
+ordered 2D tangent fixtures. Both 48 × 64 layouts include values below
+1/32, where the initial range check called CORE-MATH. Widening the
+tangent fast range down to 1/128 preserved the error bound and reduced
+the standalone 48 × 64 loop from about 10.9 µs to 10.1 µs in both
+directions. A reciprocal with FMA and a polynomial replacement for the
+division gave no further gain on these fixtures.
+
+The final checkout passed 11,527 tests with 37 skipped. The full native
+run met all 26 trig targets and 1,980 of 1,997 targets overall. The full
+common run met 25 of 26 trig targets and 1,878 of 1,997 overall. Its
+8 × 12 contiguous sine was the one trig miss at 1.14× NumPy. A repeat
+on the unchanged common build with the same fixture and 49 batches of
+1,000 alternating calls put it at 1.46×. On the unchanged native and
+common builds, the 48 × 64 contiguous tangent fixture repeated at
+1.21× and the reversed fixture at 1.24×. The existing Linux ARM64 native
+kernel still took about 1.44 µs on the ordered 1,024-element sine fixture,
+compared with about 2.5 µs with the common kernel. The linked Linux
+extension grew by about 441 KiB in the `size` text, data, and BSS total,
+including the tables and CORE-MATH, relative to the existing native
+extension.
+
+The installed MSVC ARM64 toolchain compiled the table-driven C kernel
+into an object with `/fp:strict`. It rejected the pinned CORE-MATH sine
+fallback at `unsigned __int128` with C4235 and also rejected GNU syntax
+later in the file. The existing Windows checkout was untouched. The
+fallback needs a compatible compiler or a port before an integrated
+Windows benchmark can run. Windows ARM64 is available through the host
+of this WSL2 environment. Real Intel hardware remains unmeasured.
+
+### Windows Cython and Clang mixed-build check
+
+Cython 3.3.2 and setuptools built and imported a native Windows ARM64
+extension on CPython 3.15.0. The Cython wrapper passed typed buffers to
+the C table kernel through `cdef extern`. MSVC accepted the original
+table source as an object but left `__builtin_roundeven` unresolved at
+link time. Using C `nearbyint` after the existing nearest-even mode
+check fixed that dependency. The table object used MSVC 14.51 with
+`/MD /fp:strict`, matching the extension's CRT linkage.
+
+The pinned CORE-MATH sine, cosine and tangent sources compiled as
+unmodified Windows COFF objects with the Clang frontend in Zig 0.17.1.
+The build targeted `aarch64-windows-msvc` with the installed MSVC and
+UCRT headers and used `-O3 -frounding-math -ffp-contract=off`. The MSVC
+linker accepted all three objects in the Cython `.pyd`, and `dumpbin`
+showed the usual CPython and Windows runtime dependencies. The 128-bit
+arithmetic stayed inside the C objects. The extension interface passed
+only standard C types.
+
+The imported ARM64 extension matched 12,508,812 normal-input result
+bits from the Linux ARM64 corpus across all four rounding modes. The
+same C sources also built as `x86_64-windows-msvc` objects and linked
+into an x64 executable. Windows x64 emulation on the ARM64 host gave
+the same result-bit counts. Each Windows run had 150 differences in
+384 zero or subnormal comparisons against the Linux CORE-MATH
+reference. The Windows test deliberately used the system functions
+for those special inputs. Both builds were temporary probes. The
+packaged nvarray build and native x64 timings remain to be verified.
+
+### Packaged trig candidate and Windows ARM64 throughput
+
+A Windows ARM64 package candidate linked the shared table and the
+pinned CORE-MATH sources into `nvarray._core`. Compiling the table under
+MSVC `/fp:strict` emitted calls to UCRT `fma` and `nearbyint` and met
+3 of 26 trig targets. Clang with `-frounding-math -ffp-contract=off`
+emitted native fused operations and met 17 of 26 in the first native
+run. The 1,024-element sine median fell from 31.7 µs to 2.52 µs.
+This change kept MSVC for the generated Cython wrapper and linker.
+
+The scalar common build still missed several 2D and output-reuse
+targets. The candidate added a two-lane ARM64 path for bounded angles
+with unit or reversed strides. It reduces both angles together,
+loads each lane's table entry, and checks the rounding intervals
+independently so an ambiguous lane can fall back on its own. For
+bounded tangent, a table of four Taylor coefficients replaces the
+division used by the wider-range scalar path. The new tangent path
+applies through absolute arguments of 7/8. MPFR directed bounds
+certified all 4,565 coefficient rows and the fourth-degree polynomial
+used less than 0.881 of its scaled `2^-63` rounding margin, including
+the fifth-order remainder, reduction error, coefficient rounding,
+four fused Horner operations, and endpoint adjustments.
+
+The final Windows ARM64 native candidate passed all 26 trig rows
+and the full functional suite passed 10,752 tests with 812 skips.
+The 48 × 64 contiguous sine, cosine, and tangent fixtures took about
+5.7, 6.0, and 7.3 µs in the first two-lane run. Same-build repeats of
+the 48 × 64 tangent fixtures beat NumPy by 1.29× contiguous and 1.27×
+reversed. The final common build reported 17 of 26 trig rows meeting
+target. Its misses were both 48 × 64 layouts for all three calls, the
+8 × 12 contiguous tangent case, and 512 × 3 output reuse for sine and
+tangent. Across the full suite 1,974 of 1,997 native and 1,753 of 1,997
+common comparisons met their targets. The trig timings establish the
+need for the ARM64 specialization on this host.
+
+The source distribution declares Windows Zig as a build-only
+dependency. The Windows linker still consumes ordinary COFF objects.
+The x64 baseline Clang target otherwise emits a call to `roundeven`,
+which the Windows SDK did not resolve. On targets without a direct
+instruction, adding and subtracting `2^52` rounds the scaled grid
+index because nearest-even is active and the index is below `2^26`.
+With that change, the baseline Windows x64 executable linked and
+matched 12,508,812 normal-input results on Windows x64 emulation.
+The Windows ARM64 wheel built from an isolated source distribution,
+installed into a separate directory, and matched the same 12,508,812
+normal-input results through the public `out=` calls. The Windows
+wheel and the Linux candidate also matched on all 384 zero
+or subnormal results in that corpus. Both differed from the all-
+CORE-MATH reference in 150 of those cases because they preserve
+system behavior for those inputs. Zig is absent from the wheel's
+runtime dependency metadata.
+The real Intel throughput target and macOS qualification still need
+hardware runs. All package and benchmark checks use an isolated
+candidate and leave the release checkout untouched.
+
+The final Linux ARM64 build passed 11,527 tests with 37 skips and
+met all 26 trig targets. Its common build met 25 of 26, with the
+8 × 12 contiguous tangent reported at 1.125× NumPy in both full runs
+from the same source and flags. Across the full suite the final Linux
+native build met 1,980 of 1,997 targets, and the common runs met 1,883
+and 1,872. On Linux and Windows the common builds disable the two-lane
+trig path as well as the preexisting NEON paths. The source and Windows
+wheel include the CORE-MATH license notices.
+
+### Shared reference for the remaining transcendental calls
+
+The additional binary64 calls are `arcsin`, `arccos`, `arctan`,
+`arctan2`, `sinh`, `arcsinh`, `exp`, `expm1`, `log`, `log2`, `log10`,
+`log1p`, and floating `power` (`pow` and `**`). The isolated all-call
+reference uses the same pinned CORE-MATH revision as the trig candidate.
+It keeps existing domain and exceptional-value fallbacks and the integer
+power paths. Direct CORE-MATH loops did not meet 1.2× NumPy for any of
+the thirteen operations on the 262,144-element repeated 1D fixture on
+Linux ARM64 with GCC 13.3. For example, raw CORE-MATH took 2.15 ms for
+`arctan` and 5.83 ms for `power`, compared with 0.86 ms and 1.72 ms for
+NumPy 2.5.5 on those inputs.
+
+The reference candidate passed 11,527 functional tests on Linux ARM64
+and 10,752 on Windows ARM64, with 37 and 812 skips, respectively. Both
+array builds matched 13,893,632 references across allocating calls,
+reused outputs, reversed and strided inputs, and the floating power
+operator in all four rounding modes. The bounded fast-path experiments
+use split table values, four terms of a Taylor expansion, an endpoint
+rounding check, and the pinned reference for ambiguous values and
+arguments outside their fast ranges. On the repeated 1,024-element
+power fixture, two-lane ARM64 power took 4.36 µs compared with 5.21 µs
+for the tuned scalar path and 6.91 µs for NumPy in the standalone probe.
+
+The full suite exposed repeated rounding fallbacks for 2D `arctan`.
+For that call, doubling the grid resolution and reducing the interval
+radius from 2⁻⁶² to 2⁻⁶⁴ moved the worst Linux ARM64 layout from 0.66×
+to above 1.5× NumPy. Mixed-type outputs with small integral exponents
+benefit from separate cases for `x`, `x*x`, and a fourth power with a
+fused residual for the intermediate square. Keep system `pow` in the
+internal norm and rounding implementations. Applying the experimental
+public `power` backend inside the norm loop raised Linux ARM64 `ord=3`
+for 512 values from 3.85 µs to 13.54 µs.
+
+Use the ARM64 pairs only where the portable loop leaves a throughput
+gap. The pair implementations gather the same coefficients and use
+the same rounding bounds as the common kernels. Adding a power-of-two
+grid bias under nearest-even obtains both the exact grid index and the
+rounded anchor for `exp`, `expm1`, and the inverse-trig grids. The bias
+is chosen so the spacing between adjacent doubles equals the grid
+spacing. This removes the float-to-integer conversion and rescaling
+from the reduction. CORE-MATH handles other rounding modes.
+
+An independent check uses directed 220-bit MPFR intervals for each
+table constant. It found a spurious residual of −2⁻³³⁴ at one exact
+`log2` anchor. Generate the integral anchors directly with a zero
+residual. The fast-path arithmetic budgets are checked separately.
+The two array corpora exercise 34,603,008 comparisons per build across
+the four rounding modes, including inputs specifically drawn from the
+fast ranges, reversed 2D layouts, and aliasing.
+
+The edge-value policy still calls the platform math library for some
+inputs. An ARM64 comparison across 7,504 edge and rounding-mode cases
+found 254 bit differences, of which 160 were between NaNs. The remaining
+94 include `arctan2` with axes or subnormal operands and overflow-adjacent
+`sinh`. The normal-input corpus and the edge corpus measure different
+properties. An x86-64 Windows executable built from the same C sources
+also matched 6,815,744 results against the two Linux reference corpora
+under Windows ARM64 emulation. It exercises the scalar kernels and the
+four rounding modes. Intel throughput and the full x86-64 extension
+remain to be measured on Intel hardware.
+
+The bounded grids are expensive in binary size. The generated header
+is 18.4 MB and the Linux extension has 6.0 MB more read-only data than
+the trig-only candidate. Public calls reusing an output on 262,144
+values show what happens when most arguments reach CORE-MATH. For
+`exp` across [−600, 600], 432 inputs (0.165%) are eligible for the
+table path. On the unchanged Windows ARM64 build, repeats of the
+original public benchmark gave 1.212 ms for the candidate and
+0.584–0.586 ms for NumPy. A focused repeat gave 1.235 and 0.590 ms.
+The first 5.95 ms Windows `exp` result did not reproduce, and the
+first 6.05 ms `sinh` result likewise repeated at 1.64–1.68 ms.
+Linux ARM64 `exp` measured 1.261 ms for the candidate and 0.790 ms
+for NumPy in the focused repeat. Standalone loops calling each build's
+compiled CORE-MATH `exp` took 0.996 ms on Windows and 1.013 ms on Linux.
+The preceding Windows nvarray build took 0.599 ms for the same
+call with a reused output. The bigger Windows shortfall relative to
+NumPy comes from the faster comparison baseline.
+
+For `power`, with bases spaced logarithmically from `exp(-30)` to
+`exp(30)` and exponents from 0.04 to 2, NumPy and the candidate took
+1.66 and 5.66 ms on Linux, and 1.66 and 6.18–6.22 ms in the two
+Windows repeats. The preceding Linux candidate took 0.66 and 1.53 ms
+for `exp` and `power`, respectively. Within the ordinary dense input
+ranges, the new Linux `exp` and `power` measured 1.97× and 1.49× NumPy.
+The table check uses
+[GNU MPFR](https://www.mpfr.org/mpfr-current/mpfr.html).
+
+On Linux ARM64, the two-lane `log2` kernel varied from 2.56 to 3.61 µs
+for the 1,024-element case across three runs, with a median speedup of
+1.044×. The preceding scalar loop measured 2.70 µs versus 3.87 µs for
+NumPy and cleared the two major 2D layout cases. Restrict the two-lane
+dispatch to Windows ARM64, where the 48 × 64 common cases are still
+below target. The preprocessed Windows code is identical with this
+Linux dispatch change applied.
+
+The unchanged Windows ARM64 build used MSVC 14.51 with Zig 0.17.1
+for the C objects. In the median of three native runs, four out of 132
+transcendental cases miss 1.2×. They are `exp` at 1,024 elements
+(1.189×), 48 × 64 contiguous `exp` (1.161×), 48 × 64 reversed `exp`
+(1.164×), and 48 × 64 reversed `arccos` (1.198×). The native median
+meets 1,975 of 1,997 targets overall. The common Windows run meets
+116 of 132 transcendental targets and 1,797 of 1,997 overall. Its
+transcendental misses cover mixed-type broadcast `power`, reused
+`power` output, 48 × 64 `log2`, and several `sin`, `cos`, and `tan`
+layouts. The Linux native candidate meets all 132 transcendental
+targets and 1,978 of 1,997 overall. Linux common meets 129 of 132 and
+1,931 of 1,997 overall. Its transcendental misses are reused `power`
+output (1.063×), contiguous 512 × 3 `int64/float64` broadcast `power`
+(1.167×), and reused `arctan2` output (1.167×). The native and common
+`empty(1024)` timings on both systems meet the 1.2× allocation target.
+
+#### Wide-range `exp` reduction probe
+
+Use `x = k·log(2)/4096 + r` to reduce ordinary inputs to one interval.
+Split the grid step into two doubles, evaluate the existing exponential
+polynomial on the small residual, and rescale the rounded result by a
+power of two. One table of 4,096 split anchors takes 64 KiB. CORE-MATH
+handles ambiguous rounding, inputs outside the probe's supported range,
+and rounding directions other than nearest-even.
+
+On 262,144 values from −600 to 600 with preallocated outputs, the
+standalone scalar loop took 0.455 ms on Windows ARM64 with Zig/Clang
+0.17.1 and 0.532 ms on Linux ARM64 with GCC 13.3. In the same runs
+NumPy 2.5.5 took 0.599 and 0.832 ms, and the existing candidate's public
+`exp` took 1.244 and 1.292 ms. The two-lane implementation took 0.481 ms
+on Windows and 0.456 ms on Linux. The existing narrow path remains faster
+on 0.05 to 0.95, where its public call took 0.375 ms on Windows and
+0.355 ms on Linux versus 0.443 and 0.542 ms for the scalar probe.
+
+Both probes matched CORE-MATH in 6,291,448 comparisons per system,
+including inputs near reduction boundaries and all four rounding modes.
+Directed MPFR intervals verified the anchor table and the two rounded
+reduction constants. The arithmetic bound is 21% of the endpoint
+radius within the active range. These are standalone kernel results.
+The public array path and the effect on the full suite await integration.
+
+#### Integrated wide-range `exp` and `power`
+
+Keep the bounded pair loops for the narrow inputs. When both lanes
+leave their supported ranges, continue with the portable scalar loop.
+This avoids running a redundant SIMD range check over a broad array.
+Adding the expanded scalar `exp` reduction only behind the old pair
+fallback initially cost 0.78 ms on Linux ARM64 and 0.62 ms on Windows
+ARM64 for 262,144 values from −600 to 600. Moving the fallback to a
+scalar loop brought that down to roughly 0.62 and 0.48 ms, respectively.
+
+General `power` keeps a two-part `log2(x)` through multiplication by
+the exponent, then uses the same `exp2` anchor table as the wide `exp`
+kernel. A natural-log variant was close to NumPy parity. The base-2
+variant removes the split `log(2)` product from the logarithm and
+reduces the product directly onto the dyadic anchor grid. It matched
+7,076,946 finite reference results on Linux ARM64. A conservative
+arithmetic bound occupies less than 68% of the endpoint radius. The
+two-lane natural-log probe was slower than scalar on Windows ARM64,
+and the Linux gain was too small to justify another specialized path.
+The wide kernels share the new 64 KiB table. `power` reuses the
+existing `log2` anchors.
+
+With reusable outputs on 262,144 elements, the first integrated run
+measured wide `exp` at 0.613 ms on Linux ARM64 and 0.499 ms on Windows
+ARM64. NumPy 2.5.5 took 0.795 and 0.624 ms. Wide `power` measured 1.347
+and 1.306 ms on the same systems, versus 1.665 and 1.655 ms for NumPy.
+The `power` bases are logarithmically spaced between `exp(-30)` and
+`exp(30)`, with exponents from 0.04 to 2. Linux used GCC 13.3 and
+Windows used MSVC 14.51 with Zig 0.17.1 for the C objects.
+
+The final routing step makes the wide-array decision before the native
+pair dispatch, so the common build runs the same tight scalar loop.
+The first integration left a per-element dispatch in common `power`,
+costing 1.72 ms on Linux ARM64 and 1.90 ms on Windows ARM64 on the broad
+fixture. Moving the selection ahead of that loop cut Linux common
+`power` to 1.352 ms versus 1.668 ms for NumPy. On Linux the final common
+`exp` also reached 1.278× NumPy (0.621 versus 0.794 ms). The final two
+ARM64 builds matched both public-array corpora. All 7,504 edge values
+per platform also matched the preceding candidate, including the
+platform-specific results preserved by its exceptional fallbacks.
+
+The final three-run medians on Windows ARM64 put the common wide `exp`
+at 0.465 ms versus 0.585 ms for NumPy, and common wide `power` at
+1.260 ms versus 1.658 ms. Native wide `exp` and `power` reach 1.26× and
+1.35× NumPy on Windows and 1.27× and 1.23× on Linux. In the full suite,
+native Linux meets 132 of 132 transcendental targets and 1,978 of 1,997
+overall. Native Windows meets 130 of 132 and 1,972 of 1,997. The two
+Windows misses are 48 × 64 `exp`, contiguous at 1.097× and reversed at
+0.986×. The common runs meet 130 of 132 on Linux and 113 of 132 on
+Windows, with 1,931 and 1,803 overall. The C scalar kernels also matched
+6,815,744 reference results in the Windows x86-64 smoke test under
+emulation. Physical Intel and macOS runs remain pending.
+
+The [Intel and macOS qualification guide](TRANSCENDENTAL_HANDOFF.md)
+uses the `integration/shared-transcendentals` branch, its full benchmark
+fixtures, and the [checked-in ARM64 reference data and results](transcendental_validation/README.md).
+It keeps the shared numerical backend as the starting point for performance
+work on both targets.
 
 ## Windows ARM64 reduction follow-up
 
@@ -1266,6 +1764,10 @@ on Linux. Windows mixed `add` with unsafe casting rose from 0.84 to
 
 ### Apple Silicon handoff
 
+Use the [transcendental qualification guide](TRANSCENDENTAL_HANDOFF.md) for
+the current macOS math pass. The preceding native path supplies the vForce
+baseline for that comparison.
+
 Enable the shared ARM64 paths for quiet float predicates, bounded numeric
 sort and row `unique`, mixed three-column comparisons, and three-column
 `ptp`. Clang's Darwin target exposes `__aarch64__`, NEON and little-endian
@@ -1277,10 +1779,10 @@ and slow paths.
 A freestanding Clang compile targeting `arm64-apple-macos11` produced a
 Mach-O object from the predicate, comparison, and range kernels with a
 minimal header shim. This checks the Darwin instruction and macro selection.
-The full extension still needs a macOS SDK build and a native run. Retain
-Accelerate vForce for macOS transcendental calls and keep the scalar-library
-division and power alternatives under their existing platform guards until
-Darwin's numerical and exception behavior is measured.
+That earlier pass left the full macOS SDK build and native run open. Its
+Accelerate vForce and scalar-library paths are part of the comparison
+baseline. The current shared candidate needs its own native macOS result
+and exception checks.
 The full post-change suites passed 10,704 tests on Windows ARM64 and 11,471
 on Linux ARM64 under WSL.
 
@@ -1357,6 +1859,10 @@ Linux met 1,992, up four. The Linux 1,024-element `cos` case rose from
 passed 10,723 tests on Windows and 11,490 on Linux.
 
 ## Intel handoff
+
+Use the [transcendental qualification guide](TRANSCENDENTAL_HANDOFF.md) for
+the current Windows and Linux x86-64 math pass. The dispatch described here
+provides the previous-build baseline.
 
 The Linux x86-64 vector math backend resolves glibc's four-double
 `_ZGVdN4` libmvec symbols at runtime. Check AVX2 and FMA support before

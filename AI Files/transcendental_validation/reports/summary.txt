@@ -1,0 +1,39 @@
+linux
+Native median
+All 1978/1997, transcendental 132/132
+Common
+All 1931/1997, transcendental 130/132
+  Output reuse: power | 512 × 3, float64 | 1.006x
+  Output reuse: arctan2 | 512 × 3, float64 | 1.094x
+Broad
+  exp | 0.807 / 0.637 ms | 1.268x
+  power | 1.667 / 1.352 ms | 1.233x
+windows
+Native median
+All 1972/1997, transcendental 130/132
+  2D exp finite-domain | 48 × 64, float64, reversed | 0.986x
+  2D exp finite-domain | 48 × 64, float64, contiguous | 1.097x
+Common
+All 1803/1997, transcendental 113/132
+  Output reuse: power | 512 × 3, float64 | 0.920x
+  2D power with broadcast output | 512 × 3, float64/int64, contiguous | 0.951x
+  2D tan finite-domain | 48 × 64, float64, contiguous | 0.974x
+  2D power with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 0.980x
+  2D power with broadcast output | 512 × 3, int64/float64, contiguous | 1.040x
+  2D log2 finite-domain | 48 × 64, float64, contiguous | 1.069x
+  2D sin finite-domain | 48 × 64, float64, contiguous | 1.084x
+  Output reuse: tan | 512 × 3, float64 | 1.088x
+  2D power with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 1.092x
+  2D log2 finite-domain | 48 × 64, float64, reversed | 1.103x
+  Output reuse: sin | 512 × 3, float64 | 1.104x
+  2D sin finite-domain | 8 × 12, float64, contiguous | 1.111x
+  2D log finite-domain | 8 × 12, float64, contiguous | 1.111x
+  2D sin finite-domain | 48 × 64, float64, reversed | 1.133x
+  2D cos finite-domain | 48 × 64, float64, contiguous | 1.139x
+  power | 1,024 elements | 1.148x
+  2D exp finite-domain | 48 × 64, float64, contiguous | 1.153x
+  Output reuse: cos | 512 × 3, float64 | 1.171x
+  pow | 1,024 elements | 1.177x
+Broad
+  exp | 0.586 / 0.464 ms | 1.263x
+  power | 1.716 / 1.269 ms | 1.353x

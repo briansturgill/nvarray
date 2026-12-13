@@ -38,13 +38,12 @@ def rows(path):
 
 def target(operation, inputs, *, windows_intel=False):
     normalized = operation.lower().replace('_', ' ')
-    if normalized in ('empty', 'empty like') or normalized.startswith('arguments: empty like shape'):
-        return 1 / 1.05, 'empty allocation: ≤1.05× slower'
     if normalized == 'array protocol: len' or 'tobytes' in normalized or 'tolist' in normalized:
         return 1., 'parity'
     count = re.fullmatch(r'([0-9,]+) elements', inputs)
     if normalized in SMALL_CREATORS and count and int(count[1].replace(',', '')) <= 3:
-        return 1 / 1.05, 'small creation: ≤1.05× slower'
+        label = 'empty allocation' if normalized in ('empty', 'empty like') else 'small creation'
+        return 1 / 1.05, f'{label}: ≤1.05× slower'
     if windows_intel:
         name = normalized.removeprefix('output reuse: ').removeprefix('2d ')
         name = name.removesuffix(' with broadcast output').removesuffix(' finite-domain').removesuffix(' out')
@@ -97,7 +96,7 @@ def report(source, repeats=()):
         + ('On Windows Intel, trigonometric, hyperbolic, exponential, logarithmic, and '
            'floating-point power operations must reach at least 1.25× NumPy. ' if windows_intel else '')
         + 'Byte/list exports and array len() target parity. '
-        'Empty allocation calls and named array constructors with at most three elements may be up to 1.05× slower. '
+        'Named array constructors, including empty allocation, may be up to 1.05× slower for at most three elements. '
         'Other small cases retain the normal target; no additional exceptions are inferred.', '',
         'This is a per-case snapshot. Submicrosecond timings vary between runs; '
         'a NumPy win count alone does not show whether each target is met.', '',
