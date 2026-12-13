@@ -580,6 +580,39 @@ The [native chart](../benchmarks/CURRENT_BENCHMARK_aarch64_linux.md),
 [common chart](../benchmarks/COMMMON_FULL_BENCHMARK_aarch64_linux.md), and
 [native target report](BENCHMARK_TARGETS.md) record the final results.
 
+## README surface repair benchmark
+
+On Linux ARM64 under WSL2 (CPython 3.15.2, NumPy 2.5.5, SciPy 1.18.1),
+generate a smooth, noisy height profile with short positive and negative
+spikes and write one float64 height per line. Compare the README's exact
+program and a version with `numpy as nv`, keeping `loadtxt`, the SciPy filter,
+the mask expression, and the Python loop fixed. Both versions produced
+bit-identical repaired output and identical masks. The received arrays and
+the returned height array shared their buffers across the handoffs.
+
+With imports warm, medians of 11 alternating runs on one CPU gave full
+program speedups of 1.10–1.11× for 4,096 through 1,048,576 heights with
+about 4% defects, and 1.17× for 65,536 heights with about 21% defects.
+On the million-height input, the exact program took 262 ms with NumPy in
+both roles and 237 ms with nvarray in the repair pipeline. Module-scope
+instrumentation put the repair loop at 191 → 167 ms and file parsing at
+about 54 ms in both versions. A fresh process took about 220 ms for either
+backend on the smallest input and 502 → 480 ms on the largest input,
+including Python startup and imports. Running the same body inside a
+function took 139 → 116 ms on the largest input with warm imports.
+
+## Mesh component filtering
+
+The [mesh island example](../examples/remove_mesh_islands.md) hands a sparse
+vertex graph to SciPy and performs area aggregation and face reindexing
+with nvarray. In a Linux ARM64 prototype with 27,868 triangles, using direct
+Boolean row selection and integer-array assignment took 24.5 ms in nvarray
+and 3.0 ms in NumPy, including connectivity. Contiguous index columns,
+`take` for label lookup, and `flatnonzero` followed by an integer row gather
+kept the work on the native array paths. A `bincount` and prefix sum built
+the vertex map without integer-array assignment. The revised prototype took
+1.74 ms in nvarray and 2.90 ms in NumPy for the same mesh.
+
 ## Windows ARM64 reduction follow-up
 
 MSVC ARM64 builds leave the existing NEON extrema reducers disabled because

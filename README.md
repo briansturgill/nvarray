@@ -56,7 +56,7 @@ import numpy as np
 import nvarray as nv
 from scipy.ndimage import gaussian_filter1d
 
-# NumPy: Read surface measurements.
+# NumPy: Read one height measurement per line.
 data = np.loadtxt("surface.txt")
 
 # SciPy: Calculate a smoothed reference surface.
@@ -90,11 +90,17 @@ while i < len(height) - 1:
     slope = (height[right] - height[left]) / (right - left)
 
     for j in range(left + 1, right):
-        height[j] = height[left] + slope * (j - left)`
-    
-# to pass height back to numpy ... a = np.asarray(height)
-# or scipy                     ... a = scipy.asarray(height)
+        height[j] = height[left] + slope * (j - left)
+
+# Share the repaired heights with NumPy or SciPy without copying.
+a = np.asarray(height)
 ```
+
+The [surface repair](examples/repair_surface.md),
+[3D scan-path simplification](examples/simplify_scan_path.md),
+[mesh island removal](examples/remove_mesh_islands.md), and
+[heat conduction](examples/solve_heat_rods.md) examples include demo data,
+a runtime backend switch, and timings for both backends.
 
 ## Installation
 
