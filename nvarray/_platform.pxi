@@ -2570,6 +2570,70 @@ cdef extern from *:
         for (; i < size; i++) target[i] = fabs(source[i * 2]);
     }
 
+    #if NVARRAY_ARM64_KERNELS
+    #if !NVARRAY_MSVC_ARM64 && (defined(__GNUC__) || defined(__clang__))
+    #define NVARRAY_ARM64_STREAM_STORE 1
+    #else
+    #define NVARRAY_ARM64_STREAM_STORE 0
+    #endif
+
+    static bool nvarray_use_stream_store(const double *target, Py_ssize_t size) {
+        return NVARRAY_ARM64_STREAM_STORE && size >= 4096 &&
+               (reinterpret_cast<uintptr_t>(target) & 15) == 0;
+    }
+
+    template<bool stream>
+    static inline void nvarray_store_vector_pair(double *target, float64x2_t a,
+                                                  float64x2_t b) {
+    #if NVARRAY_ARM64_STREAM_STORE
+        if constexpr (stream) {
+            __asm__ volatile ("stnp %q1, %q2, [%0]" :: "r"(target), "w"(a), "w"(b) : "memory");
+            return;
+        }
+    #endif
+        vst1q_f64(target, a);
+        vst1q_f64(target + 2, b);
+    }
+
+    template<bool stream>
+    static Py_ssize_t nvarray_abs_step3_loop(const double *source, double *target,
+                                            Py_ssize_t size) {
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            const double *s = source + i * 3;
+            float64x2_t a = vld1q_lane_f64(s + 3, vld1q_dup_f64(s), 1);
+            float64x2_t b = vld1q_lane_f64(s + 9, vld1q_dup_f64(s + 6), 1);
+            float64x2_t c = vld1q_lane_f64(s + 15, vld1q_dup_f64(s + 12), 1);
+            float64x2_t d = vld1q_lane_f64(s + 21, vld1q_dup_f64(s + 18), 1);
+            nvarray_store_vector_pair<stream>(target + i, vabsq_f64(a), vabsq_f64(b));
+            nvarray_store_vector_pair<stream>(target + i + 4, vabsq_f64(c), vabsq_f64(d));
+        }
+        return i;
+    }
+    #endif
+
+    static Py_ssize_t nvarray_abs_step3_neon(const double *source, double *target,
+                                            Py_ssize_t size) {
+    #if NVARRAY_ARM64_KERNELS
+        return nvarray_use_stream_store(target, size)
+            ? nvarray_abs_step3_loop<true>(source, target, size)
+            : nvarray_abs_step3_loop<false>(source, target, size);
+    #else
+        return 0;
+    #endif
+    }
+
+    Py_NO_INLINE static void nvarray_abs_step3_common(const double * __restrict source,
+                                                       double * __restrict target,
+                                                       Py_ssize_t size) {
+        Py_ssize_t i = 0;
+        for (; i <= size - 2; i += 2) {
+            target[i] = fabs(source[3 * i]);
+            target[i + 1] = fabs(source[3 * i + 3]);
+        }
+        if (i < size) target[i] = fabs(source[3 * i]);
+    }
+
     #if NVARRAY_MSVC_ARM64
     static inline bool nvarray_arm64_extreme_fpcr_supported() {
         const uint64_t fpcr = static_cast<uint64_t>(_ReadStatusReg(ARM64_FPCR));
@@ -4446,6 +4510,58 @@ cdef extern from *:
     #endif
     }
 
+    static int nvarray_clip_zero_lower_neon(const double *source, double *target,
+                                            Py_ssize_t size, double low, double high) {
+    #if NVARRAY_ARM64_KERNELS && NVARRAY_IEEE_BINARY64
+        uint64_t fpcr, fpsr;
+    #if NVARRAY_MSVC_ARM64
+        fpcr = static_cast<uint64_t>(_ReadStatusReg(ARM64_FPCR));
+        fpsr = static_cast<uint64_t>(_ReadStatusReg(ARM64_FPSR));
+    #else
+        __asm__ volatile ("mrs %0, fpcr" : "=r"(fpcr));
+        __asm__ volatile ("mrs %0, fpsr" : "=r"(fpsr) :: "memory");
+    #endif
+        if (fpcr & (UINT64_C(0x1f) << 8 | UINT64_C(1) << 15 |
+                    UINT64_C(3) << 24 | UINT64_C(3))) return 0;
+
+        const float64x2_t lower = vdupq_n_f64(low), upper = vdupq_n_f64(high);
+        uint64x2_t seen[4] = {vdupq_n_u64(0), vdupq_n_u64(0),
+                             vdupq_n_u64(0), vdupq_n_u64(0)};
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            for (int j = 0; j < 4; j++) {
+                const float64x2_t x = vld1q_f64(source + i + 2*j);
+                const float64x2_t clipped = vminq_f64(vmaxq_f64(x, lower), upper);
+                seen[j] = vorrq_u64(seen[j], vreinterpretq_u64_f64(clipped));
+                vst1q_f64(target + i + 2*j, clipped);
+            }
+        }
+        // Results in [0, 1] have the high exponent bit clear. NaNs propagate
+        // through both vector instructions and set that bit.
+        const uint64x2_t combined = vorrq_u64(vorrq_u64(seen[0], seen[1]),
+                                             vorrq_u64(seen[2], seen[3]));
+        uint64_t bits = vgetq_lane_u64(combined, 0) | vgetq_lane_u64(combined, 1);
+        const uint64_t high_exponent = UINT64_C(0x4000000000000000);
+        for (; i < size && !(bits & high_exponent); i++) {
+            uint64_t raw;
+            memcpy(&raw, source + i, sizeof(raw));
+            if ((raw & UINT64_C(0x7fffffffffffffff)) > UINT64_C(0x7ff0000000000000)) {
+                bits |= high_exponent;
+                break;
+            }
+            target[i] = fmin(fmax(source[i], low), high);
+        }
+        if (!(bits & high_exponent)) return 1;
+        // Retry with the existing NaN rules and the caller's original flags.
+    #if NVARRAY_MSVC_ARM64
+        _WriteStatusReg(ARM64_FPSR, fpsr);
+    #else
+        __asm__ volatile ("msr fpsr, %0" :: "r"(fpsr) : "memory");
+    #endif
+    #endif
+        return 0;
+    }
+
     static Py_ssize_t nvarray_contains_nan_neon(const double *data, Py_ssize_t size) {
     #if NVARRAY_DARWIN_ARM64 || (NVARRAY_IEEE_BINARY64 && \
         ((defined(__aarch64__) && defined(__ARM_NEON)) || NVARRAY_MSVC_ARM64))
@@ -5332,6 +5448,80 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_ARM64_KERNELS && NVARRAY_IEEE_BINARY64
+    template <int op, int left_column>
+    static inline float64x2_t nvarray_interleaved_extreme_pair(const double *source) {
+        const float64x2x2_t columns = vld2q_f64(source);
+        const float64x2_t a = columns.val[left_column];
+        const float64x2_t b = columns.val[1 - left_column];
+        const uint64x2_t select = op == 0 ? vcgtq_f64(a, b) : vcltq_f64(a, b);
+        return vbslq_f64(select, a, b);
+    }
+
+    template <int op, int left_column>
+    static Py_ssize_t nvarray_interleaved_extreme_loop(
+            const double *source, double *out, Py_ssize_t size) {
+        Py_ssize_t i = 0;
+        if (nvarray_use_stream_store(out, size)) {
+            for (; i <= size - 16; i += 16) {
+                for (int j = 0; j < 16; j += 4) {
+                    const double *pair = source + 2 * (i + j);
+                    const float64x2_t a = nvarray_interleaved_extreme_pair<op, left_column>(pair);
+                    const float64x2_t b = nvarray_interleaved_extreme_pair<op, left_column>(pair + 4);
+                    nvarray_store_vector_pair<true>(out + i + j, a, b);
+                }
+            }
+        }
+        for (; i <= size - 8; i += 8) {
+            for (int j = 0; j < 8; j += 2) {
+                const double *pair = source + 2 * (i + j);
+                vst1q_f64(out + i + j, nvarray_interleaved_extreme_pair<op, left_column>(pair));
+            }
+        }
+        return i;
+    }
+    #endif
+
+    static Py_ssize_t nvarray_interleaved_extreme_neon(
+            const double *left, const double *right, double *out,
+            Py_ssize_t size, int op) {
+    #if NVARRAY_ARM64_KERNELS && NVARRAY_IEEE_BINARY64
+        uint64_t fpcr, before, after;
+    #if NVARRAY_MSVC_ARM64
+        fpcr = static_cast<uint64_t>(_ReadStatusReg(ARM64_FPCR));
+        before = static_cast<uint64_t>(_ReadStatusReg(ARM64_FPSR));
+    #else
+        __asm__ volatile ("mrs %0, fpcr" : "=r"(fpcr));
+        __asm__ volatile ("mrs %0, fpsr" : "=r"(before) :: "memory");
+    #endif
+        // Ordered comparisons let the invalid flag detect any NaN. Keep
+        // the portable NaN handling if traps are enabled or the flag is set.
+        if (before & 1 || fpcr & (UINT64_C(0x1f) << 8 | UINT64_C(1) << 15 |
+                                  UINT64_C(3) << 24 | UINT64_C(3))) return 0;
+        Py_ssize_t i;
+        if (left + 1 == right)
+            i = op == 0 ? nvarray_interleaved_extreme_loop<0, 0>(left, out, size)
+                        : nvarray_interleaved_extreme_loop<1, 0>(left, out, size);
+        else if (right + 1 == left)
+            i = op == 0 ? nvarray_interleaved_extreme_loop<0, 1>(right, out, size)
+                        : nvarray_interleaved_extreme_loop<1, 1>(right, out, size);
+        else
+            return 0;
+    #if NVARRAY_MSVC_ARM64
+        after = static_cast<uint64_t>(_ReadStatusReg(ARM64_FPSR));
+    #else
+        __asm__ volatile ("mrs %0, fpsr" : "=r"(after) :: "memory");
+    #endif
+        if (!(after & 1)) return i;
+    #if NVARRAY_MSVC_ARM64
+        _WriteStatusReg(ARM64_FPSR, before);
+    #else
+        __asm__ volatile ("msr fpsr, %0" :: "r"(before) : "memory");
+    #endif
+    #endif
+        return 0;
+    }
+
     #if NVARRAY_MSVC_ARM64
     template <int op, bool scalar_left>
     static Py_ssize_t nvarray_scalar_extreme_contiguous(const double *left, const double *right,
@@ -5486,6 +5676,12 @@ cdef extern from *:
     }
     """
     void nvarray_abs_step2_double(
+        const double *source, double *target, Py_ssize_t size
+    ) noexcept
+    Py_ssize_t nvarray_abs_step3_neon(
+        const double *source, double *target, Py_ssize_t size
+    ) noexcept
+    void nvarray_abs_step3_common(
         const double *source, double *target, Py_ssize_t size
     ) noexcept
     int NVARRAY_AARCH64_GLIBC_239
@@ -5727,6 +5923,9 @@ cdef extern from *:
     Py_ssize_t nvarray_clip_scalar_neon(
         const double *source, double *target, Py_ssize_t size, double low, double high
     ) noexcept
+    int nvarray_clip_zero_lower_neon(
+        const double *source, double *target, Py_ssize_t size, double low, double high
+    ) noexcept
     int nvarray_axis0_reduce(
         const double *source,
         double *target,
@@ -5856,6 +6055,10 @@ cdef extern from *:
         Py_ssize_t size,
         int op,
         int *signaling,
+    ) noexcept
+    Py_ssize_t nvarray_interleaved_extreme_neon(
+        const double *left, const double *right, double *out,
+        Py_ssize_t size, int op,
     ) noexcept
     Py_ssize_t nvarray_copysign_neon(
         const double *left,

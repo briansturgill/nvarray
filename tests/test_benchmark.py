@@ -1077,6 +1077,65 @@ def test_new_option_benchmark(benchmark, backend, size, case):
 
 
 @pytest.mark.parametrize("backend", ["numpy", "nvarray"])
+@pytest.mark.parametrize(
+    "case", ["maximum_columns", "abs_column", "clip_column", "dot_transposed_3x3"]
+)
+def test_knurling_array_layout_benchmark(benchmark, backend, case):
+    rows = 33**3
+    left = np.linspace(-1.0, 0.5, rows)
+    right = np.linspace(0.5, -1.0, rows)
+    module = qa if backend == "nvarray" else np
+    if case == "maximum_columns":
+        source = np.column_stack((left, right))
+        values = module.asarray(source)
+        operation, args = module.maximum, (values[:, 0], values[:, 1])
+        expected = np.maximum(source[:, 0], source[:, 1])
+    elif case == "abs_column":
+        source = np.column_stack((left, right, np.linspace(-2.5, 2.5, rows)))
+        operation, args = module.abs, (module.asarray(source)[:, 2],)
+        expected = np.abs(source[:, 2])
+    elif case == "clip_column":
+        source = np.linspace(0.4, 1.04, rows).reshape(-1, 1)
+        operation, args = module.clip, (module.asarray(source), 0, 1)
+        expected = np.clip(source, 0, 1)
+    else:
+        source = np.column_stack((left, right, np.linspace(-2.5, 2.5, rows)))
+        matrix = np.array([[0.8, -0.6, 0.0], [0.6, 0.8, 0.0], [0.0, 0.0, 1.0]])
+        operation, args = module.dot, (module.asarray(source), module.asarray(matrix).T)
+        expected = np.dot(source, matrix.T)
+    result = benchmark.pedantic(
+        operation, args=args, rounds=20, iterations=20, warmup_rounds=2
+    )
+    if case == "dot_transposed_3x3":
+        np.testing.assert_allclose(np.asarray(result), expected, rtol=1e-14, atol=1e-14)
+    else:
+        np.testing.assert_array_equal(np.asarray(result), expected)
+
+
+@pytest.mark.parametrize("backend", ["numpy", "nvarray"])
+@pytest.mark.parametrize(
+    "reversed_indices", [False, True], ids=["contiguous", "reversed"]
+)
+def test_multidimensional_row_gather_benchmark(benchmark, backend, reversed_indices):
+    rng = np.random.default_rng(2718)
+    vertices = rng.random((2673, 3))
+    indices = rng.integers(-len(vertices), len(vertices), size=(5056, 3), dtype=np.int64)
+    if reversed_indices:
+        indices = indices[:, ::-1]
+    expected = vertices[indices]
+    if backend == "nvarray":
+        vertices, indices = qa.asarray(vertices), qa.asarray(indices)
+    result = benchmark.pedantic(
+        operator.getitem,
+        args=(vertices, indices),
+        rounds=20,
+        iterations=20,
+        warmup_rounds=2,
+    )
+    np.testing.assert_array_equal(np.asarray(result), expected)
+
+
+@pytest.mark.parametrize("backend", ["numpy", "nvarray"])
 @pytest.mark.parametrize("shape", [(8, 12), (48, 64)], ids=["small", "batch"])
 @pytest.mark.parametrize("dtype", [float, int, bool], ids=["float64", "int64", "bool"])
 @pytest.mark.parametrize("layout", ["contiguous", "reversed", "transposed-strided"])

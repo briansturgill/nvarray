@@ -539,6 +539,11 @@ cdef void _strided_absolute(
     elif step == -1:
         for i in range(size):
             target[i] = _absolute_value(source[-i])
+    elif _round_input_type is double and step == 3:
+        if NVARRAY_ARM64_KERNELS:
+            start = nvarray_abs_step3_neon(source, target, size)
+        if start < size:
+            nvarray_abs_step3_common(source + 3 * start, target + start, size - start)
     else:
         for i in range(size):
             target[i] = _absolute_value(source[i * step])
