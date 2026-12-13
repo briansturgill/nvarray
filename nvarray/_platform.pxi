@@ -3,22 +3,10 @@ from libc.stdlib cimport calloc, free, malloc
 from libc.string cimport memcpy, memmove, memset
 from libcpp.algorithm cimport sort as cpp_sort, unique as cpp_unique
 from libc.math cimport (
-    acos,
-    asin as c_asin,
-    asinh as c_asinh,
-    atan as c_atan,
-    atan2,
     ceil as c_ceil,
     cos as c_cos,
-    exp as c_exp,
-    expm1 as c_expm1,
     fabs as c_fabs,
     floor as c_floor,
-    log as c_log,
-    log10 as c_log10,
-    log1p as c_log1p,
-    log2 as c_log2,
-    sinh as c_sinh,
     trunc as c_trunc,
     fmod,
     hypot as c_hypot,
@@ -37,6 +25,27 @@ from libc.math cimport (
     INFINITY,
     NAN,
 )
+cdef extern from "_probe_transcendental.h":
+    double c_log "nvarray_reference_log"(double x) noexcept
+    double c_log10 "nvarray_reference_log10"(double x) noexcept
+    double c_log2 "nvarray_reference_log2"(double x) noexcept
+    double c_log1p "nvarray_reference_log1p"(double x) noexcept
+    double c_exp "nvarray_reference_exp"(double x) noexcept
+    double c_expm1 "nvarray_reference_expm1"(double x) noexcept
+    double c_asin "nvarray_reference_asin"(double x) noexcept
+    double c_asinh "nvarray_reference_asinh"(double x) noexcept
+    double c_atan "nvarray_reference_atan"(double x) noexcept
+    double c_sinh "nvarray_reference_sinh"(double x) noexcept
+    double acos "nvarray_reference_acos"(double x) noexcept
+    double atan2 "nvarray_reference_atan2"(double x, double y) noexcept
+    double nvarray_reference_pow(double x, double y) noexcept
+    void nvarray_reference_unary_apply(const double* x, double* out,
+                                      Py_ssize_t size, Py_ssize_t step, int op) noexcept
+    void nvarray_reference_atan2_apply(const double* x, const double* y, double* out,
+                                     Py_ssize_t size, Py_ssize_t xstep, Py_ssize_t ystep) noexcept
+    void nvarray_reference_pow_apply(const double* x, const double* y, double* out,
+                                   Py_ssize_t size, Py_ssize_t xstep, Py_ssize_t ystep) noexcept
+
 from cpython.bytes cimport PyBytes_AS_STRING, PyBytes_FromStringAndSize
 from cpython.buffer cimport (
     Py_buffer,
@@ -2023,8 +2032,15 @@ cdef extern from *:
     }
     #endif
 
+    #include "_probe_transcendental.h"
+
     static int nvarray_vector_trig(const double *left, const double *right,
                                    double *target, Py_ssize_t size, int op) {
+        if (op == 5) {
+            nvarray_reference_atan2_apply(left, right, target, size, 1, 1);
+            return 1;
+        }
+
     #if NVARRAY_SYSTEM_VECTOR_MATH
         return op >= 1 && op <= 5 && (op != 5 || right) &&
                nvarray_system_math::run(left, right, target, size, 1, nvarray_system_math::trig_start + op - 1);
@@ -2118,12 +2134,11 @@ cdef extern from *:
 
     static int nvarray_vector_atan2_scalar(const double *source, double value, double *target,
                                            Py_ssize_t size, bool scalar_y) {
-    #if NVARRAY_MSVC_ARM64
-        if (scalar_y) return nvarray_windows_trig::apply_atan2<true, false>(&value, source, target, size);
-        return nvarray_windows_trig::apply_atan2<false, true>(source, &value, target, size);
-    #else
-        return 0;
-    #endif
+        if (scalar_y)
+            nvarray_reference_atan2_apply(&value, source, target, size, 0, 1);
+        else
+            nvarray_reference_atan2_apply(source, &value, target, size, 1, 0);
+        return 1;
     }
 
     static int nvarray_vector_tan(const double *source, double *target, Py_ssize_t size) {
@@ -2233,11 +2248,8 @@ cdef extern from *:
 
     static int nvarray_vector_power_float(const double *left, const double *right, double *target,
                                           Py_ssize_t size, Py_ssize_t left_step, Py_ssize_t right_step) {
-    #if NVARRAY_ARM64_LIBM
-        return nvarray_arm64_libm::power(left, right, target, size, left_step, right_step);
-    #else
-        return 0;
-    #endif
+        nvarray_reference_pow_apply(left, right, target, size, left_step, right_step);
+        return 1;
     }
 
     static Py_ssize_t nvarray_reversed_vector_libm(const double *source, double *target,
@@ -2417,7 +2429,7 @@ cdef extern from *:
                     result = values[slot];
                 } else {
                     const double x = static_cast<double>(*input);
-                    result = operation ? operation(x, exponent[j]) : pow(x, exponent[j]);
+                    result = operation ? operation(x, exponent[j]) : nvarray_reference_pow(x, exponent[j]);
                     // Evaluate exceptional pairs at every occurrence in row order.
                     if (nvarray_pow_cacheable(x, exponent[j]) && bits != empty &&
                         (!operation || exponent[j] != 0.0)) {

@@ -1578,7 +1578,7 @@ cdef void _broadcast_mixed_float_row(
             if op == 4:
                 out[i * out_step] = _remainder_float(x, y)
             elif op == 5:
-                out[i * out_step] = c_pow(x, y)
+                out[i * out_step] = nvarray_reference_pow(x, y)
             else:
                 out[i * out_step] = _floor_divide_float(x, y)
     else:

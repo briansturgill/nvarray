@@ -1,0 +1,338 @@
+#include <fenv.h>
+#include <math.h>
+#include <stdint.h>
+#include <stddef.h>
+#include <string.h>
+
+struct row { double high, tail, c1, c2, c3, c4; };
+struct exp_row { double high, tail, m1_high, m1_tail; };
+struct log_base { double high, tail; };
+
+#include "_bounded_transcendental_data.h"
+
+static inline double to_double(uint64_t bits) {
+    double x;
+    memcpy(&x, &bits, sizeof(x));
+    return x;
+}
+
+static inline uint64_t to_bits(double x) {
+    uint64_t bits;
+    memcpy(&bits, &x, sizeof(bits));
+    return bits;
+}
+
+static inline int accept(double high, double correction, double error, double *out) {
+    double low = high + (correction - error), upper = high + (correction + error);
+    if (low != upper) return 0;
+    *out = low;
+    return 1;
+}
+
+static inline double nearest(double x) {
+#if defined(__aarch64__) || defined(__SSE4_1__)
+    return __builtin_roundeven(x);
+#else
+    return nearbyint(x);
+#endif
+}
+
+static inline int direct_grid(double x, double *out, const struct row *table,
+                              double scale, double inv, int offset, int odd,
+                              double max, double eps) {
+    uint64_t bits = to_bits(x);
+    uint64_t mag = bits & UINT64_C(0x7fffffffffffffff);
+    if (mag < UINT64_C(0x3f80000000000000) || mag > to_bits(max))
+        return 0;
+    double angle = odd ? fabs(x) : x;
+    double bias = 0x1.8p52 * inv;
+    double biased = bias + angle;
+    size_t index = to_bits(biased) - (to_bits(bias) - (unsigned)offset);
+    const struct row *g = &table[index];
+    double r = angle - (biased - bias);
+    double p = fma(r, g->c4, g->c3);
+    p = fma(r, p, g->c2);
+    p = fma(r, p, g->c1);
+    double d = fma(r, p, g->tail);
+    double val;
+    if (scale == 16384.0 && mag < to_bits(0.9)) eps = 0x1p-64;
+    if (!accept(g->high, d, fabs(g->c1) * eps, &val)) return 0;
+    *out = odd ? to_double(to_bits(val) ^ (bits ^ mag)) : val;
+    return 1;
+}
+
+static inline int exponential_grid(double x, double *out, int minus_one) {
+    uint64_t mag = to_bits(x) & UINT64_C(0x7fffffffffffffff);
+    if (mag > to_bits(1.0) || mag < UINT64_C(0x3f80000000000000))
+        return 0;
+    double biased = 0x1.8p40 + x;
+    size_t index = to_bits(biased) - (to_bits(0x1.8p40) - 24576);
+    const struct exp_row *g = &exp_grid[index];
+    double r = x - (biased - 0x1.8p40);
+    double p = fma(r, 0x1.5555555555555p-5, 0x1.5555555555555p-3);
+    p = fma(r, p, 0.5);
+    p = fma(r, p, 1.);
+    double d = fma(g->high * r, p, minus_one ? g->m1_tail : g->tail);
+    return accept(minus_one ? g->m1_high : g->high, d, g->high * 0x1p-62, out);
+}
+
+// The per-exponent log anchors are exact dyadics before taking their logarithm.
+static inline int logarithm_parts(double x, const struct log_base table[][4097],
+                                  const double *reciprocal, double log_base, int plus_one,
+                                  double *high, double *low, double *error) {
+    uint64_t x_bits = to_bits(x);
+    if (plus_one && (x_bits & UINT64_C(0x7fffffffffffffff)) < UINT64_C(0x3f80000000000000))
+        return 0;
+    if (plus_one && (x_bits & UINT64_C(0x7fffffffffffffff)) >= UINT64_C(0x7ff0000000000000))
+        return 0;
+    double input = plus_one ? 1.0 + x : x;
+    uint64_t bits = to_bits(input);
+    if (bits < UINT64_C(0x3fa0000000000000) || bits >= UINT64_C(0x4010000000000000))
+        return 0;
+    size_t exponent = bits >> 52;
+    uint64_t fraction = bits & UINT64_C(0xfffffffffffff);
+    if (!plus_one && !fraction && (log_base == 0x1.62e42fefa39efp-1 || exponent == 1023))
+        return 0;
+    size_t k = (fraction + (UINT64_C(1) << 39)) >> 40;
+    double r;
+    if (plus_one) {
+        double anchor = to_double((exponent << 52) + ((uint64_t)k << 40));
+        r = (x - (anchor - 1.0)) * to_double((2046 - exponent) << 52);
+    } else {
+        double mantissa = to_double(UINT64_C(0x3ff0000000000000) | fraction);
+        double anchor = to_double(UINT64_C(0x3ff0000000000000) + ((uint64_t)k << 40));
+        r = mantissa - anchor;
+    }
+    const struct log_base *g = &table[exponent - 1018][k];
+    // Convert the residual to a relative residual for the alternating series.
+    double t = r * reciprocal[k];
+    double scaled = t * log_base;
+    double p = fma(scaled, -0.25, 0x1.5555555555555p-2);
+    p = fma(scaled, p, -0.5);
+    p = fma(scaled, p, 1.0);
+    *high = g->high;
+    *low = fma(t, p, g->tail);
+    *error = 0x1p-61 * fabs(reciprocal[k]);
+    return 1;
+}
+
+static inline int logarithm_grid(double x, double *out, const struct log_base table[][4097],
+                                 const double *reciprocal, double log_base, int plus_one) {
+    double high, low, error;
+    return logarithm_parts(x, table, reciprocal, log_base, plus_one, &high, &low, &error)
+        && accept(high, low, error, out);
+}
+
+static inline int try_atan2(double y, double x, double *out) {
+    uint64_t xb = to_bits(x), yb = to_bits(y);
+    double ax = fabs(x), ay = fabs(y);
+    if (!(ax >= 0x1p-500 && ax <= 0x1p500 && ay >= 0x1p-500 && ay <= 0x1p500))
+        return 0;
+    int swap = ay > ax;
+    double small = swap ? ax : ay, large = swap ? ay : ax;
+    double ratio = small / large;
+    if (ratio < 0x1p-7) return 0;
+    double residual = fma(-ratio, large, small) / large;
+    double k = nearest(ratio * 4096.0);
+    double r = (ratio - k * 0x1p-12) + residual;
+    const struct row *coeff = &grid_atan[(int)k];
+    double p = fma(r, coeff->c4, coeff->c3);
+    p = fma(r, p, coeff->c2);
+    p = fma(r, p, coeff->c1);
+    int negative_x = xb >> 63;
+    int quadrant = 2*negative_x + swap;
+    const struct log_base *base = &atan2_grid[quadrant][(int)k];
+    double value;
+    if (negative_x != swap) r = -r;
+    if (!accept(base->high, fma(r, p, base->tail), 0x1p-61, &value)) return 0;
+    *out = to_double(to_bits(value) ^ (yb & (UINT64_C(1) << 63)));
+    return 1;
+}
+
+static inline int try_bounded_pow(double x, double y, double *out) {
+    if (!(y >= -2.0 && y <= 2.0) || y == 0.0 || x == 1.0) return 0;
+    double hi, lo, error;
+    if (!logarithm_parts(x,log_base,log_reciprocal,1.0,0,&hi,&lo,&error))
+        return 0;
+    double t = hi * y;
+    if (!(t >= -5.99 && t <= 0.99)) return 0;
+    double low = fma(y,lo,fma(hi,y,-t));
+    double k = nearest(4096.0*t);
+    const struct exp_row *g = &exp_grid[(int)k + 24576];
+    double r = (t-k*0x1p-12)+low;
+    double p = fma(r, 0x1.5555555555555p-5, 0x1.5555555555555p-3);
+    p = fma(r,p,0.5);
+    double correction = fma(g->high*(r*r),p,fma(g->high,r,g->tail));
+    return accept(g->high, correction, g->high*0x1p-59, out);
+}
+
+#define UFAST(op, code) \
+    static inline int try_##op(double value, double *out) { return code; }
+
+UFAST(atan, direct_grid(value,out,grid_atan_fine,8192.0,0x1p-13,0,1,1.0,0x1p-64))
+UFAST(asinh, direct_grid(value,out,grid_asinh,4096.0,0x1p-12,0,1,1.0,0x1p-62))
+UFAST(sinh, direct_grid(value,out,grid_sinh,4096.0,0x1p-12,0,1,1.0,0x1p-62))
+UFAST(asin, direct_grid(value,out,grid_asin,16384.0,0x1p-14,0,1,0.953125,0x1p-60))
+UFAST(acos, direct_grid(value,out,grid_acos,16384.0,0x1p-14,15616,0,0.953125,0x1p-60))
+struct exp_reduction_row { double high, tail; };
+#include "_exp_reduction_data.h"
+
+static inline int try_reduced_exp(double x, double *out) {
+
+    // k indexes powers of 2^(1/4096). These operations run under nearest-even.
+    const double bias = 0x1.8p52;
+    const double biased = fma(x, 0x1.71547652b82fep+12, bias);
+    const uint64_t k = to_bits(biased) - to_bits(bias);
+    const double kd = biased - bias;
+    const struct exp_reduction_row a = exp_reduction_table[k & 4095];
+    const double r = fma(kd, 0x1.718432a1b0e26p-47, fma(-kd, 0x1.62e42ffp-13, x));
+    double p = fma(r, 0x1.5555555555555p-5, 0x1.5555555555555p-3);
+    p = fma(r,p,0.5);
+    p = fma(r,p,1.0);
+    const double correction = fma(a.high * r, p, a.tail);
+    const double eps = a.high * 0x1p-61;
+    double low;
+    if (!accept(a.high, correction, eps, &low)) return 0;
+    *out = to_double(to_bits(low) + ((k >> 12) << 52));
+    return 1;
+}
+
+static __attribute__((noinline)) int try_reduced_exp_scalar(double x, double *out) {
+    return try_reduced_exp(x, out);
+}
+
+static inline int try_exp(double x, double *out) {
+    uint64_t magnitude = to_bits(x) & UINT64_C(0x7fffffffffffffff);
+    if (magnitude <= UINT64_C(0x3ff0000000000000))
+        return exponential_grid(x, out, 0);
+    if (magnitude <= UINT64_C(0x4085e00000000000))
+        return try_reduced_exp_scalar(x, out);
+    return 0;
+}
+UFAST(expm1, exponential_grid(value,out,1))
+UFAST(log, logarithm_grid(value,out,log_base,log_reciprocal,1.0,0))
+UFAST(log1p, logarithm_grid(value,out,log_base,log_reciprocal,1.0,1))
+UFAST(log2, logarithm_grid(value,out,log2_base,log2_reciprocal,0x1.62e42fefa39efp-1,0))
+UFAST(log10, logarithm_grid(value,out,log10_base,log10_reciprocal,0x1.26bb1bbb55516p+1,0))
+
+// Positive normal base, finite exponent in the supported range, nearest-even.
+static inline int try_reduced_pow(double x, double y, double *out) {
+    const uint64_t xbits = to_bits(x);
+    const uint64_t ymag = to_bits(y) & UINT64_C(0x7fffffffffffffff);
+    if (xbits < UINT64_C(0x0010000000000000) || xbits >= UINT64_C(0x7ff0000000000000) ||
+        xbits == UINT64_C(0x3ff0000000000000) ||
+        ymag < UINT64_C(0x3cd0000000000000) || ymag > UINT64_C(0x4000000000000000)) return 0;
+
+    const size_t fraction = xbits & UINT64_C(0xfffffffffffff);
+    const size_t k = (fraction + (UINT64_C(1) << 39)) >> 40;
+    const double mantissa = to_double(UINT64_C(0x3ff0000000000000) | fraction);
+    const double anchor = to_double(UINT64_C(0x3ff0000000000000) + ((uint64_t)k << 40));
+    const double residual = (mantissa - anchor) * log2_reciprocal[k];
+    const double relative = residual * 0x1.62e42fefa39efp-1;
+    const double p = fma(relative*relative,
+                         fma(relative,-0.25,0x1.5555555555555p-2),
+                         fma(relative,-0.5,1.0));
+    const struct log_base a = log2_base[5][k];
+    const double log_tail = fma(residual,p,a.tail);
+
+    const double e = (int)(xbits >> 52) - 1023;
+    // Keep log2(x) in two parts through multiplication by the exponent.
+    const double log_high = e + a.high;
+    const double log_low = ((e - log_high) + a.high) + log_tail;
+
+    const double t = y * log_high;
+    const double t_low = fma(y,log_low,fma(y,log_high,-t));
+    const double sum = t + t_low;
+    if (!(sum >= -1010.0 && sum <= 1010.0)) return 0;
+
+    // The biased sum rounds to a 1/4096 grid, exactly the exp2 table grid.
+    const double bias = 0x1.8p40;
+    const double biased = bias + sum;
+    const uint64_t j = to_bits(biased) - to_bits(bias);
+    const struct exp_reduction_row b = exp_reduction_table[j & 4095];
+    const double r = ((t - (biased-bias)) + t_low) * 0x1.62e42fefa39efp-1;
+    const double q = fma(r*r, fma(r,0x1.5555555555555p-5,0x1.5555555555555p-3),
+                         fma(r,0.5,1.0));
+    const double correction = fma(b.high * r,q,b.tail);
+    double result;
+    if (!accept(b.high,correction,b.high * 0x1p-60,&result)) return 0;
+    *out = to_double(to_bits(result) + ((j >> 12) << 52));
+    return 1;
+}
+
+static inline int bounded_pow_base(double x) {
+    const uint64_t lower = UINT64_C(0x3fa0000000000000);
+    const uint64_t upper = UINT64_C(0x4010000000000000);
+    return to_bits(x) - lower < upper - lower;
+}
+
+static __attribute__((noinline)) int try_reduced_pow_scalar(double x, double y, double *out) {
+    return try_reduced_pow(x,y,out);
+}
+
+static inline int try_pow(double x, double y, double *out) {
+    return (bounded_pow_base(x) && try_bounded_pow(x,y,out)) ||
+           try_reduced_pow_scalar(x,y,out);
+}
+
+#if defined(__ARM_NEON) && !defined(NVARRAY_COMMON_KERNELS)
+#include <arm_neon.h>
+
+static inline float64x2_t gather_pair(double left, double right) {
+    return vsetq_lane_f64(right, vdupq_n_f64(left), 1);
+}
+
+static inline int pow_pair(float64x2_t x, float64x2_t y, double *out) {
+    uint64x2_t bits = vreinterpretq_u64_f64(x);
+    uint64x2_t legal = vandq_u64(vcgeq_u64(bits,vdupq_n_u64(UINT64_C(0x3fa0000000000000))),
+                                vcltq_u64(bits,vdupq_n_u64(UINT64_C(0x4010000000000000))));
+    uint64x2_t ym = vandq_u64(vreinterpretq_u64_f64(y),
+                             vdupq_n_u64(UINT64_C(0x7fffffffffffffff)));
+    legal = vandq_u64(legal,vcleq_u64(ym,vdupq_n_u64(UINT64_C(0x4000000000000000))));
+    legal = vbicq_u64(legal,vorrq_u64(vceqzq_u64(ym),vceqq_u64(bits,vdupq_n_u64(UINT64_C(0x3ff0000000000000)))));
+    if (!(vgetq_lane_u64(legal,0)&vgetq_lane_u64(legal,1))) return 0;
+    uint64x2_t bits_m = vandq_u64(bits,vdupq_n_u64(UINT64_C(0xfffffffffffff)));
+    uint64x2_t base = vdupq_n_u64(UINT64_C(0x3ff0000000000000));
+    float64x2_t mant = vreinterpretq_f64_u64(vorrq_u64(base,bits_m));
+    uint64x2_t kvec = vshrq_n_u64(vaddq_u64(bits_m,vdupq_n_u64(UINT64_C(1)<<39)),40);
+    float64x2_t anchor = vreinterpretq_f64_u64(vaddq_u64(base,vshlq_n_u64(kvec,40)));
+    uint64x2_t exponent = vsubq_u64(vshrq_n_u64(bits,52),vdupq_n_u64(1018));
+    unsigned k0 = vgetq_lane_u64(kvec,0), k1 = vgetq_lane_u64(kvec,1);
+    const struct log_base *l = &log_base[vgetq_lane_u64(exponent,0)][k0];
+    const struct log_base *r = &log_base[vgetq_lane_u64(exponent,1)][k1];
+    float64x2_t lh=vld1q_f64(&l->high), rh=vld1q_f64(&r->high);
+    float64x2_t hi=vzip1q_f64(lh,rh), tail=vzip2q_f64(lh,rh);
+    float64x2_t u = vmulq_f64(vsubq_f64(mant,anchor),
+                              gather_pair(log_reciprocal[k0],log_reciprocal[k1]));
+    float64x2_t p = vfmaq_n_f64(vdupq_n_f64(0x1.5555555555555p-2),u,-0.25);
+    p = vfmaq_f64(vdupq_n_f64(-0.5),u,p);
+    p = vfmaq_f64(vdupq_n_f64(1.0),u,p);
+    float64x2_t correction = vfmaq_f64(tail,u,p);
+    float64x2_t product = vmulq_f64(hi,y);
+    float64x2_t residual = vfmaq_f64(vfmaq_f64(vnegq_f64(product),hi,y),correction,y);
+    legal = vandq_u64(vcgeq_f64(product,vdupq_n_f64(-5.99)),
+                      vcleq_f64(product,vdupq_n_f64(0.99)));
+    if (!(vgetq_lane_u64(legal,0)&vgetq_lane_u64(legal,1))) return 0;
+    float64x2_t k = vrndnq_f64(vmulq_n_f64(product,4096));
+    int64x2_t kexp = vaddq_s64(vcvtq_s64_f64(k),vdupq_n_s64(24576));
+    const struct exp_row *a = &exp_grid[vgetq_lane_s64(kexp,0)];
+    const struct exp_row *b = &exp_grid[vgetq_lane_s64(kexp,1)];
+    float64x2_t left_exp=vld1q_f64(&a->high),right_exp=vld1q_f64(&b->high);
+    float64x2_t eh=vzip1q_f64(left_exp,right_exp);
+    float64x2_t el=vzip2q_f64(left_exp,right_exp);
+    float64x2_t delta = vaddq_f64(vsubq_f64(product,vmulq_n_f64(k,0x1p-12)),residual);
+    float64x2_t poly = vfmaq_n_f64(vdupq_n_f64(0x1.5555555555555p-3),delta,0x1.5555555555555p-5);
+    poly = vfmaq_f64(vdupq_n_f64(0.5),delta,poly);
+    float64x2_t corr = vfmaq_f64(vfmaq_f64(el,eh,delta),
+                                 vmulq_f64(eh,vmulq_f64(delta,delta)),poly);
+    float64x2_t eps = vmulq_n_f64(eh,0x1p-59);
+    float64x2_t lo = vaddq_f64(eh,vsubq_f64(corr,eps));
+    float64x2_t up = vaddq_f64(eh,vaddq_f64(corr,eps));
+    uint64x2_t match=vceqq_f64(lo,up);
+    vst1q_f64(out,lo);
+    if (!vgetq_lane_u64(match,0)) out[0] = ref_pow(vgetq_lane_f64(x,0), vgetq_lane_f64(y,0));
+    if (!vgetq_lane_u64(match,1)) out[1] = ref_pow(vgetq_lane_f64(x,1), vgetq_lane_f64(y,1));
+    return 1;
+}
+
+#endif

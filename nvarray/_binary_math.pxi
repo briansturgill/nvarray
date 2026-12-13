@@ -1332,8 +1332,7 @@ cdef object _math_binary(object left, object right, int op):
                     for i in range(size):
                         target[i] = c_hypot(ap[i * astep], bp[i * bstep])
                 else:
-                    for i in range(size):
-                        target[i] = atan2(ap[i * astep], bp[i * bstep])
+                    nvarray_reference_atan2_apply(ap, bp, target, size, astep, bstep)
             return result
     a = _as_array(left)
     b = _as_array(right)
