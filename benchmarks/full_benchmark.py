@@ -137,6 +137,21 @@ def _option_benchmark_key(case, size):
 
 def _layout_benchmark_key(fullname, params):
     test = fullname.split("::")[-1].split("[")[0]
+    if test == "test_knurling_array_layout_benchmark":
+        operation, inputs = {
+            "maximum_columns": ("maximum", "two stride-2 columns"),
+            "abs_column": ("abs", "one stride-3 column"),
+            "clip_column": ("clip", "contiguous column, bounds 0 and 1"),
+            "dot_transposed_3x3": ("dot", "three columns, transposed 3 × 3 right operand"),
+        }[params["case"]]
+        return operation, f"35,937 float64 rows, {inputs}", "layout"
+    if test == "test_multidimensional_row_gather_benchmark":
+        layout = "reversed" if params["reversed_indices"] else "contiguous"
+        return (
+            "First-axis gather with 2D integer indices",
+            f"2,673 × 3 float64 source, 5,056 × 3 {layout} indices",
+            "layout",
+        )
     if test == "test_public_output_benchmark":
         name, size = params["name"], params["size"]
         integer = name in ("invert", "bitwise_and", "bitwise_or", "bitwise_xor", "left_shift", "right_shift")
@@ -721,6 +736,8 @@ def run_benchmark(report_path=REPORT, *, common=False):
                 "test_full_operation_benchmark or test_inplace_new_operator_benchmark or "
                 "test_integer_operator_benchmark or "
                 "test_multidimensional_selection_layout_benchmark or "
+                "test_multidimensional_row_gather_benchmark or "
+                "test_knurling_array_layout_benchmark or "
                 "test_multidimensional_assignment_benchmark or test_reflected_integer_layout_benchmark or "
                 "test_axis_reduction_layout_benchmark or test_broadcast_output_benchmark or "
                 "test_public_protocol_benchmark or "

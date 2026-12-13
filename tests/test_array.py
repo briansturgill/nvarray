@@ -923,6 +923,35 @@ def test_direct_advanced_index_rejects_out_of_bounds(as_array):
 
 
 @pytest.mark.parametrize("dtype", [float, int, bool])
+@pytest.mark.parametrize("index_shape", [(2, 3), (2, 1, 3), (2, 0, 3)])
+def test_multidimensional_first_axis_integer_gather(dtype, index_shape):
+    data = np.arange(20).reshape(4, 5)
+    data = data % 3 == 0 if dtype is bool else data.astype(dtype)
+    rows = data[::-1, ::-2]
+    source = qa.asarray(rows)
+    original = rows.copy()
+    indices = np.resize(np.array([3, 0, -1, -4, 2, 2]), index_shape)
+    for key in (indices, indices[..., ::-1], indices.swapaxes(0, -1)):
+        index = qa.asarray(key)
+        expected = rows[key]
+        for result in (source[index], source[index,], source[index, :]):
+            assert result.shape == expected.shape
+            assert result.dtype is dtype
+            np.testing.assert_array_equal(np.asarray(result), expected)
+            if result.size:
+                first = (0,) * result.ndim
+                result[first] = dtype(not expected[first])
+                np.testing.assert_array_equal(np.asarray(source), original)
+
+
+def test_multidimensional_first_axis_integer_gather_rejects_invalid_indices():
+    source = qa.arange(12).reshape((4, 3))
+    for indices in ([[0, 4]], [[0, -5]], [[[[0]]]]):
+        with pytest.raises(IndexError):
+            _ = source[qa.array(indices)]
+
+
+@pytest.mark.parametrize("dtype", [float, int, bool])
 @pytest.mark.parametrize("layout", ["contiguous", "reversed", "transposed"])
 def test_take_axis_one_checked_integer_indices(dtype, layout):
     data = np.arange(24).reshape(4, 6).astype(dtype)
@@ -3888,9 +3917,9 @@ def test_absolute_step_two_small_and_tail_lengths(dtype, size):
     assert qa.abs(actual).tobytes() == np.abs(source[::2]).tobytes()
 
 
-@pytest.mark.parametrize("size", [8, 9, 15, 16, 17, 31, 1023, 1024, 1025])
-@pytest.mark.parametrize("offset", [0, 1])
-def test_absolute_step_two_float_vector_tails_preserve_bits(size, offset):
+@pytest.mark.parametrize("size", [8, 9, 15, 16, 17, 31, 1023, 1024, 1025, 4096, 4103])
+@pytest.mark.parametrize(("step", "offset"), [(2, 0), (2, 1), (3, 0), (3, 1), (3, 2)])
+def test_absolute_strided_float_vector_tails_preserve_bits(size, step, offset):
     patterns = np.array(
         [
             0x7FF0000000001234,
@@ -3901,10 +3930,10 @@ def test_absolute_step_two_float_vector_tails_preserve_bits(size, offset):
         ],
         dtype=np.uint64,
     )
-    bits = np.full(size * 2 + offset, 0x7FF0000000004321, dtype=np.uint64)
-    bits[offset::2] = np.resize(patterns, size)
-    actual = _typed_buffer_view(bits.view(np.float64))[offset::2]
-    expected = bits[offset::2] & np.uint64(0x7FFFFFFFFFFFFFFF)
+    bits = np.full((size - 1) * step + offset + 1, 0x7FF0000000004321, dtype=np.uint64)
+    bits[offset::step] = np.resize(patterns, size)
+    actual = _typed_buffer_view(bits.view(np.float64))[offset::step]
+    expected = bits[offset::step] & np.uint64(0x7FFFFFFFFFFFFFFF)
     assert qa.abs(actual).tobytes() == expected.tobytes()
 
 
@@ -6393,6 +6422,29 @@ def test_clip_preserves_nan_signed_zero_and_missing_bounds():
         qa.clip(values, None, None)
 
 
+@pytest.mark.parametrize("size", [33, 2057])
+@pytest.mark.parametrize("nan_index", [None, 3, -1])
+def test_clip_positive_interval_preserves_nan_bits_in_vector_and_tail(size, nan_index):
+    data = np.linspace(-1, 2, size)
+    expected = np.clip(data, 0.0, 1.0)
+    if nan_index is not None:
+        data.view(np.uint64)[nan_index] = 0xFFF8000000001234
+        expected.view(np.uint64)[nan_index] = 0xFFF8000000001234
+    assert qa.clip(qa.asarray(data), 0.0, 1.0).tobytes() == expected.tobytes()
+
+
+def test_clip_positive_interval_with_subnormal_and_zero_after_first_block():
+    data = np.full(2057, 0.5)
+    data.view(np.uint64)[-6:] = [
+        0x7FF0000000000000, 0xFFF0000000000000,
+        0x0000000000000001, 0x8000000000000001,
+        0, 0x8000000000000000,
+    ]
+    expected = data.copy()
+    expected.view(np.uint64)[-6:] = [0x3FF0000000000000, 0, 1, 0, 0, 0]
+    assert qa.clip(qa.asarray(data), 0.0, 1.0).tobytes() == expected.tobytes()
+
+
 def test_clip_scalar_empty_and_integer_precision():
     assert qa.clip(qa.array(4), 1, 3) == 3
     result = qa.clip(qa.zeros((2, 0, 3)), [[1.0, 2.0, 3.0]], 4.0)
@@ -6434,7 +6486,8 @@ def test_clip_quiet_nans_do_not_set_invalid_flag():
         assert fenv.fesetexceptflag(ctypes.byref(saved), 1) == 0
 
 
-def test_clip_signaling_nan_bits_and_existing_float_flags():
+@pytest.mark.parametrize("lower", [0.0, 0.25])
+def test_clip_signaling_nan_bits_and_existing_float_flags(lower):
     import ctypes
     import platform
     import sys
@@ -6461,7 +6514,7 @@ def test_clip_signaling_nan_bits_and_existing_float_flags():
     try:
         assert fenv.feclearexcept(3) == 0
         assert fenv.feraiseexcept(2) == 0
-        result = qa.clip(values, 0.25, 0.75)
+        result = qa.clip(values, lower, 0.75)
         assert fenv.fetestexcept(3) == 3
         assert result.tobytes() == bits.tobytes()
     finally:
@@ -6860,6 +6913,16 @@ def test_simd_extrema_clip_and_comparison_nan_flags():
     long_b = qa.array(long_other_bits.view(np.float64))
     long_a_strided = qa.array(np.repeat(long_bits, 2).view(np.float64))[::2]
     long_b_strided = qa.array(np.repeat(long_other_bits, 2).view(np.float64))[::2]
+    adjacent = _typed_buffer_view(
+        np.column_stack((long_bits, long_other_bits)).view(np.float64)
+    )
+    quiet_bits = np.column_stack((long_bits, long_other_bits))
+    nan_lanes = (quiet_bits & 0x7FFFFFFFFFFFFFFF) > 0x7FF0000000000000
+    quiet_bits[nan_lanes] |= np.uint64(0x0008000000000000)
+    quiet_adjacent = _typed_buffer_view(quiet_bits.view(np.float64))
+    large_bits = np.tile(np.column_stack((long_bits, long_other_bits)), (32, 1))
+    large_adjacent = _typed_buffer_view(large_bits.view(np.float64))
+    large_columns = [qa.asarray(column.copy()) for column in large_bits.view(np.float64).T]
     scalars = [
         0.0,
         -0.0,
@@ -6881,6 +6944,29 @@ def test_simd_extrema_clip_and_comparison_nan_flags():
             assert run(lambda: operation(a, b)) == run(
                 lambda: operation(a_strided, b_strided)
             )
+            assert run(lambda: operation(long_a, long_b)) == run(
+                lambda: operation(long_a_strided, long_b_strided)
+            )
+            assert run(lambda: operation(long_a, long_b)) == run(
+                lambda: operation(adjacent[:, 0], adjacent[:, 1])
+            )
+            assert run(lambda: operation(long_b, long_a)) == run(
+                lambda: operation(adjacent[:, 1], adjacent[:, 0])
+            )
+            assert run(lambda: operation(*large_columns)) == run(
+                lambda: operation(large_adjacent[:, 0], large_adjacent[:, 1])
+            )
+            for left, right in ((0, 1), (1, 0)):
+                expected = run(
+                    lambda: operation(
+                        qa.array(quiet_bits[:, left].view(np.float64).copy()),
+                        qa.array(quiet_bits[:, right].view(np.float64).copy()),
+                    )
+                )
+                assert expected[1] == 2
+                assert run(
+                    lambda: operation(quiet_adjacent[:, left], quiet_adjacent[:, right])
+                ) == expected
             for scalar in scalars:
                 assert run(lambda: operation(a, scalar)) == run(
                     lambda: operation(a_strided, scalar)
@@ -6939,6 +7025,59 @@ def test_dot_cross_and_stacking():
     assert qa.hstack(([[1], [2]], [[3], [4]])).tolist() == [[1, 3], [2, 4]]
     with pytest.raises(NotImplementedError):
         _ = a @ b
+
+
+@pytest.mark.parametrize("rows", [0, 1, 7, 257])
+def test_dot_transposed_3x3_matches_strided_path(rows):
+    values = np.resize([1.0, -2.0, 3.0, -0.0, 0.0, -0.0, 1e30, 1e-20, -1e30], (rows, 3))
+    padded = np.zeros((rows, 4))
+    padded[:, 1:] = values
+    source = qa.asarray(values)
+    strided = qa.asarray(padded)[:, 1:]
+    matrix = qa.asarray([[1.0, 1.0, 1.0], [0.0, -2.0, 0.0], [0.5, 0.0, -1.5]]).T
+    expected = qa.dot(strided, matrix)
+    assert qa.dot(source, matrix).tobytes() == expected.tobytes()
+    assert qa.dot(source, matrix, out=source) is source
+    assert source.tobytes() == expected.tobytes()
+
+
+def test_dot_transposed_3x3_preserves_float_flags_and_nan_bits():
+    import platform
+
+    if sys.platform != "linux" or platform.machine() != "aarch64":
+        pytest.skip("floating-point exception flags are specific to Linux aarch64")
+    fenv = ctypes.CDLL(None)
+    fenv.fegetexceptflag.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int]
+    fenv.fesetexceptflag.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int]
+    fenv.feclearexcept.argtypes = [ctypes.c_int]
+    fenv.fetestexcept.argtypes = [ctypes.c_int]
+    fenv.feraiseexcept.argtypes = [ctypes.c_int]
+    bits = np.array([
+        [0x7FF8000000001234, 0, 0x3FF0000000000000],
+        [0, 0xFFF0000000004321, 0x3FF0000000000000],
+        [0, 0x8000000000000000, 0x7FF0000000000000],
+        [0x8000000000000000, 0x8000000000000000, 0x8000000000000000],
+    ], dtype=np.uint64)
+    padded = np.zeros((len(bits), 4), dtype=np.uint64)
+    padded[:, :3] = bits
+    left = _typed_buffer_view(bits.view(np.float64))
+    strided = _typed_buffer_view(padded.view(np.float64))[:, :3]
+    right = qa.asarray([[1.0, -1.0, 0.0], [0.0, 1.0, 1.0], [-1.0, 0.0, -1.0]]).T
+    saved = ctypes.c_int()
+    assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
+
+    def run(value):
+        assert fenv.feclearexcept(31) == 0
+        assert fenv.feraiseexcept(2) == 0
+        result = qa.dot(value, right)
+        return result.tobytes(), fenv.fetestexcept(31)
+
+    try:
+        expected = run(strided)
+        assert expected[1] == 3
+        assert run(left) == expected
+    finally:
+        assert fenv.fesetexceptflag(ctypes.byref(saved), 31) == 0
 
 
 @pytest.mark.parametrize("dtype", [float, int, bool])

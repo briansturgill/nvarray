@@ -204,9 +204,27 @@ cdef tuple _advanced_offsets(nvarray source, object key):
     return tuple(dims), offsets
 
 
+cdef inline void _copy_gathered_row(
+    char *source, char *target, Py_ssize_t columns, Py_ssize_t step, Py_ssize_t width
+) noexcept:
+    cdef Py_ssize_t j
+    if width == 1:
+        for j in range(columns):
+            target[j] = source[j * step] != 0
+    elif columns == 3:
+        if step == 1:
+            memcpy(target, source, 24)
+        else:
+            memcpy(target, source, 8)
+            memcpy(target + 8, source + step * 8, 8)
+            memcpy(target + 16, source + step * 16, 8)
+    else:
+        _copy_strided_bytes(source, target, columns, step, width)
+
+
 cdef object _gather_memoryview_rows(nvarray source, object key):
     cdef Py_buffer *buffer = PyMemoryView_GET_BUFFER(key)
-    cdef Py_ssize_t rows, columns, i, j, index, step, offset, width
+    cdef Py_ssize_t rows, columns, i, index, step, offset, width
     cdef int64_t raw
     cdef const char *format_code
     cdef char *indices
@@ -241,33 +259,26 @@ cdef object _gather_memoryview_rows(nvarray source, object key):
         memcpy(&raw, indices + i * step, sizeof(raw))
         index = raw + source._dims[0] if raw < 0 else raw
         offset = source._offset + index * source._steps[0]
-        if source._storage.kind == BOOL:
-            for j in range(columns):
-                dst[i * columns + j] = src[offset + j * source._steps[1]] != 0
-        elif columns == 3:
-            memcpy(dst + i * 24, src + offset * 8, 8)
-            memcpy(dst + i * 24 + 8, src + (offset + source._steps[1]) * 8, 8)
-            memcpy(dst + i * 24 + 16, src + (offset + 2 * source._steps[1]) * 8, 8)
-        else:
-            _copy_strided_bytes(
-                src + offset * width,
-                dst + i * columns * width,
-                columns,
-                source._steps[1],
-                width,
-            )
+        _copy_gathered_row(
+            src + offset * width, dst + i * columns * width,
+            columns, source._steps[1], width,
+        )
     return result
 
 
 cdef object _gather_rows(nvarray source, object key):
     cdef nvarray indices, result
-    cdef Py_ssize_t rows, columns, i, j, index, offset, width
+    cdef Py_ssize_t rows, columns, index_step, i, index, row_bytes
+    cdef Py_ssize_t source_rows, row_step, column_step, width
     cdef int64_t raw
+    cdef const int64_t *index_data
     cdef char *src
     cdef char *dst
     cdef slice trailing
     if source._ndim != 2 or not source._dims[1]:
         return None
+    if type(key) is tuple and len(key) == 1 and isinstance(key[0], (list, nvarray)):
+        key = key[0]
     if type(key) is tuple and len(key) == 2 and type(key[1]) is slice:
         trailing = key[1]
         if (
@@ -285,33 +296,39 @@ cdef object _gather_rows(nvarray source, object key):
         if not isinstance(key, (list, nvarray)):
             return None
         indices = _index_array(key)
-    if indices._ndim != 1 or indices._storage.kind != INT:
+    if indices._ndim >= 4 or indices._storage.kind != INT:
         return None
-    rows = indices._dims[0]
+    if indices._ndim == 1:
+        rows = indices._dims[0]
+        index_step = indices._steps[0]
+    else:
+        if not _is_contiguous(indices):
+            indices = _copy_array(indices)
+        rows = _array_size(indices)
+        index_step = 1
     columns = source._dims[1]
+    source_rows = source._dims[0]
+    index_data = <const int64_t*>indices._storage.data + indices._offset
     for i in range(rows):
-        raw = _read_int(indices._storage, indices._offset + i * indices._steps[0])
-        if raw < -source._dims[0] or raw >= source._dims[0]:
+        raw = index_data[i * index_step]
+        if raw < -source_rows or raw >= source_rows:
             raise IndexError("array index out of range")
-    result = _new_array((rows, columns), source._storage.kind, False)
+    result = _new_array(indices._shape + (columns,), source._storage.kind, False)
+    if not rows:
+        return result
     width = _itemsize(source._storage.kind)
-    src = <char*>source._storage.data
+    row_bytes = columns * width
+    row_step = source._steps[0]
+    column_step = source._steps[1]
+    src = <char*>source._storage.data + source._offset * width
     dst = <char*>result._storage.data
     for i in range(rows):
-        raw = _read_int(indices._storage, indices._offset + i * indices._steps[0])
-        index = raw + source._dims[0] if raw < 0 else raw
-        offset = source._offset + index * source._steps[0]
-        if source._storage.kind == BOOL:
-            for j in range(columns):
-                dst[i * columns + j] = src[offset + j * source._steps[1]] != 0
-        else:
-            _copy_strided_bytes(
-                src + offset * width,
-                dst + i * columns * width,
-                columns,
-                source._steps[1],
-                width,
-            )
+        raw = index_data[i * index_step]
+        index = raw + source_rows if raw < 0 else raw
+        _copy_gathered_row(
+            src + (index * row_step) * width, dst, columns, column_step, width,
+        )
+        dst += row_bytes
     return result
 
 

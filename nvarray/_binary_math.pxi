@@ -1,24 +1,102 @@
-cdef inline uint64_t _quiet_extreme_bits(
-    uint64_t abits, uint64_t bbits, int op, uint64_t *signaling
-) noexcept:
-    cdef uint64_t nan_a = <uint64_t>(
-        (abits & <uint64_t>0x7FFFFFFFFFFFFFFF) > <uint64_t>0x7FF0000000000000
-    )
-    cdef uint64_t nan_b = <uint64_t>(
-        (bbits & <uint64_t>0x7FFFFFFFFFFFFFFF) > <uint64_t>0x7FF0000000000000
-    )
-    cdef uint64_t unordered = <uint64_t>0 - (nan_a | nan_b)
-    cdef uint64_t safe_a = abits & ~unordered
-    cdef uint64_t safe_b = bbits & ~unordered
-    cdef uint64_t select_a, selected
-    cdef double x, y
-    memcpy(&x, &safe_a, sizeof(x))
-    memcpy(&y, &safe_b, sizeof(y))
-    select_a = <uint64_t>0 - (<uint64_t>(x > y if op == 0 else x < y) | nan_a)
-    selected = (abits & select_a) | (bbits & ~select_a)
-    # If either input is NaN, the selected operand is NaN.
-    signaling[0] |= (nan_a | nan_b) & ((selected & <uint64_t>0x0008000000000000) == 0)
-    return selected
+cdef const uint64_t _EXTREME_QUIET_BIT = 0x0008000000000000
+
+
+cdef extern from *:
+    """
+    static inline uint64_t nvarray_quiet_extreme_bits(
+        uint64_t a, uint64_t b, bool maximum, uint64_t *nan_bits
+    ) {
+        constexpr uint64_t magnitude = UINT64_C(0x7fffffffffffffff);
+        constexpr uint64_t infinity = UINT64_C(0x7ff0000000000000);
+        const uint64_t nan_a = uint64_t(0) - ((a & magnitude) > infinity);
+        const uint64_t nan_b = uint64_t(0) - ((b & magnitude) > infinity);
+        const uint64_t unordered = nan_a | nan_b;
+        const uint64_t safe_a = a & ~unordered, safe_b = b & ~unordered;
+        double x, y;
+        memcpy(&x, &safe_a, sizeof(x));
+        memcpy(&y, &safe_b, sizeof(y));
+        const uint64_t select_a = (uint64_t(0) - (maximum ? x > y : x < y)) | nan_a;
+        const uint64_t selected = (a & select_a) | (b & ~select_a);
+        // Only the quiet bit matters. Check it after accumulating the NaN lanes.
+        *nan_bits |= unordered & ~selected;
+        return selected;
+    }
+
+    template<bool maximum, bool reverse>
+    Py_NO_INLINE static uint64_t nvarray_interleaved_extreme_rows(
+        const double * __restrict source, double * __restrict out, Py_ssize_t size
+    ) {
+        uint64_t nan_bits = 0;
+        // Compile-time column offsets expose the adjacent loads to the compiler.
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            uint64_t a, b;
+            memcpy(&a, source + 2 * i + reverse, sizeof(a));
+            memcpy(&b, source + 2 * i + !reverse, sizeof(b));
+            const uint64_t selected = nvarray_quiet_extreme_bits(a, b, maximum, &nan_bits);
+            memcpy(out + i, &selected, sizeof(selected));
+        }
+        return nan_bits & UINT64_C(0x0008000000000000);
+    }
+
+    static inline uint64_t nvarray_interleaved_extreme_common(
+        const double *source, double *out, Py_ssize_t size, bool maximum, bool reverse
+    ) {
+        if (maximum) {
+            return reverse ? nvarray_interleaved_extreme_rows<true, true>(source, out, size)
+                           : nvarray_interleaved_extreme_rows<true, false>(source, out, size);
+        }
+        return reverse ? nvarray_interleaved_extreme_rows<false, true>(source, out, size)
+                       : nvarray_interleaved_extreme_rows<false, false>(source, out, size);
+    }
+
+    Py_NO_INLINE static bool nvarray_clip_zero_lower_block(
+        const double * __restrict source, double * __restrict out,
+        Py_ssize_t size, uint64_t high
+    ) {
+        constexpr uint64_t sign = UINT64_C(0x8000000000000000);
+        constexpr uint64_t first_normal = UINT64_C(0x0010000000000000);
+        constexpr uint64_t infinity = UINT64_C(0x7ff0000000000000);
+        uint64_t exceptional = 0;
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            uint64_t raw;
+            memcpy(&raw, source + i, sizeof(raw));
+            const uint64_t magnitude = raw & ~sign;
+            // Leave zeros, subnormals, and NaNs to the floating-point path.
+            exceptional |= (magnitude - first_normal) > (infinity - first_normal);
+            const uint64_t nonnegative = uint64_t(0) - ((raw & sign) == 0);
+            const uint64_t clipped = (raw < high ? raw : high) & nonnegative;
+            memcpy(out + i, &clipped, sizeof(clipped));
+        }
+        return exceptional == 0;
+    }
+
+    static bool nvarray_clip_zero_lower_common(
+        const double *source, double *out, Py_ssize_t size, double low, double high
+    ) {
+        uint64_t lower, upper;
+        memcpy(&lower, &low, sizeof(lower));
+        memcpy(&upper, &high, sizeof(upper));
+        if (lower != 0 || upper < UINT64_C(0x0010000000000000) ||
+            upper > UINT64_C(0x3ff0000000000000)) return false;
+        constexpr Py_ssize_t block = 2048;
+        for (Py_ssize_t i = 0; i < size;) {
+            const Py_ssize_t count = size - i < block ? size - i : block;
+            if (!nvarray_clip_zero_lower_block(source + i, out + i, count, upper))
+                return false;
+            i += count;
+        }
+        return true;
+    }
+    """
+    uint64_t nvarray_quiet_extreme_bits(
+        uint64_t a, uint64_t b, bint maximum, uint64_t *nan_bits,
+    ) noexcept
+    uint64_t nvarray_interleaved_extreme_common(
+        const double *source, double *out, Py_ssize_t size, bint maximum, bint reverse,
+    ) noexcept
+    bint nvarray_clip_zero_lower_common(
+        const double *source, double *out, Py_ssize_t size, double low, double high,
+    ) noexcept
 
 
 cdef inline uint64_t _float_extreme_loop(
@@ -36,15 +114,15 @@ cdef inline uint64_t _float_extreme_loop(
         for i in range(size):
             memcpy(&abits, ap + i * astep, sizeof(abits))
             memcpy(&bbits, bp + i * bstep, sizeof(bbits))
-            rbits = _quiet_extreme_bits(abits, bbits, 0, &signaling)
+            rbits = nvarray_quiet_extreme_bits(abits, bbits, True, &signaling)
             memcpy(out + i, &rbits, sizeof(rbits))
     else:
         for i in range(size):
             memcpy(&abits, ap + i * astep, sizeof(abits))
             memcpy(&bbits, bp + i * bstep, sizeof(bbits))
-            rbits = _quiet_extreme_bits(abits, bbits, 1, &signaling)
+            rbits = nvarray_quiet_extreme_bits(abits, bbits, False, &signaling)
             memcpy(out + i, &rbits, sizeof(rbits))
-    return signaling
+    return signaling & _EXTREME_QUIET_BIT
 
 
 cdef void _float_extreme_row(
@@ -958,7 +1036,7 @@ cdef bint _broadcast_math_native(
     nvarray a, nvarray b, nvarray result, Py_ssize_t size, int op
 ) except -1:
     cdef _BroadcastRows it
-    cdef Py_ssize_t row, i
+    cdef Py_ssize_t row, i, start
     cdef double *ap
     cdef double *bp
     cdef double *out
@@ -990,11 +1068,31 @@ cdef bint _broadcast_math_native(
                 for i in range(it.inner):
                     x, y = ap[i * it.step_a], bp[i * it.step_b]
                     logical_out[i] = x != 0 and y != 0
+            elif it.step_a == 2 and it.step_b == 2:
+                start = 0
+                if NVARRAY_ARM64_KERNELS and it.inner >= 8:
+                    start = nvarray_interleaved_extreme_neon(
+                        ap, bp, out, it.inner, op
+                    )
+                if start < it.inner:
+                    if a._storage is b._storage and it.bi == it.ai + 1:
+                        signaling |= nvarray_interleaved_extreme_common(
+                            ap + 2 * start, out + start, it.inner - start, op == 0, False
+                        )
+                    elif a._storage is b._storage and it.ai == it.bi + 1:
+                        signaling |= nvarray_interleaved_extreme_common(
+                            bp + 2 * start, out + start, it.inner - start, op == 0, True
+                        )
+                    else:
+                        signaling |= _float_extreme_loop(
+                            ap + 2 * start, bp + 2 * start, out + start,
+                            it.inner - start, 2, 2, op,
+                        )
             else:
                 for i in range(it.inner):
                     memcpy(&abits, ap + i * it.step_a, sizeof(abits))
                     memcpy(&bbits, bp + i * it.step_b, sizeof(bbits))
-                    rbits = _quiet_extreme_bits(abits, bbits, op, &signaling)
+                    rbits = nvarray_quiet_extreme_bits(abits, bbits, op == 0, &signaling)
                     memcpy(out + i, &rbits, sizeof(rbits))
         elif a._storage.kind == INT:
             _broadcast_integer_math_row(
@@ -1021,7 +1119,7 @@ cdef bint _broadcast_math_native(
                 op,
             )
         _broadcast_rows_next(&it)
-    if signaling and feraiseexcept(FE_INVALID) != 0:
+    if (signaling & _EXTREME_QUIET_BIT) and feraiseexcept(FE_INVALID) != 0:
         raise RuntimeError("could not raise floating-point invalid exception")
     return True
 
@@ -4233,6 +4331,14 @@ def clip(
             and not c_isnan(low)
             and not c_isnan(high)
         ):
+            if (
+                NVARRAY_ARM64_KERNELS
+                and size >= 32 and low == 0 and 0 < high <= 1
+                and nvarray_clip_zero_lower_neon(source, target, size, low, high)
+            ):
+                return _scalar_result(result, scalar_output)
+            if size >= 128 and nvarray_clip_zero_lower_common(source, target, size, low, high):
+                return _scalar_result(result, scalar_output)
             # A NaN-free scan permits a clean vectorizable clip loop.
             bits = 0
             inner = nvarray_contains_nan_neon(source, size)

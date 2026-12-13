@@ -3694,3 +3694,436 @@ log1p, transpose, astype(copy=False), negative-stride assignment, divide,
 sign output and 8 × 8 singular-value norm cases. Those ratios can cross
 the threshold between full runs. The reversed row sum measured 1.19×
 and retains sequential float accumulation for that stride.
+
+## SDF mesh face indexing on ARM64 Linux
+
+The SDF `customizable_box` experiment at `8eba1bc` exposed a gap in
+multidimensional integer indexing. The upstream example took 8.683 s on
+NumPy and 13.297 s on the nvarray port with eight workers. A one-worker
+profile on the same inputs spent 7.313 s in NumPy's bulk distance field
+evaluation versus 5.354 s on nvarray, but 0.505 s versus 4.543 s in the
+marching-cubes wrapper. This is ARM64 WSL2 Ubuntu 24.04, CPython 3.12,
+GCC 13.3, NumPy 1.26.4, scikit-image 0.26.0, and nvarray built from
+`4ba3516`.
+
+For a 33³ box surface batch, scikit-image returned 2,673 float32 vertex
+rows and 5,056 int32 triangle rows with reversed columns. After conversion
+to nvarray's supported dtypes, indexing the vertices with the 2-D face
+array took 9,309.76 µs, versus 137.38 µs for NumPy's float64 gather on the
+same inputs. Flattening the nvarray face array in logical row order before
+gathering took 43.55 µs including the flatten, with identical vertex output.
+The complete wrapper fell from 10,378.61 to 1,121.40 µs. These are medians
+of eleven alternating rounds of 75 calls. Marching cubes alone took
+1,041.31 µs and buffer conversion alone took 28.75 µs.
+
+The 2-D face index places row gathering outside the current fast path.
+`_gather_rows` accepts only 1-D integer indices, so `vertices[faces]` for a
+2-D vertex table falls back to Python coordinate and offset construction
+in `_advanced_offsets`. Keeping faces 1-D for the gather is valid in this
+caller because it already produces a flat sequence of vertex rows. The
+earlier full benchmark's first-axis gather cases did not exercise this 2-D
+index shape or these triangle counts.
+
+A separate full-resolution A/B test used eight workers, three runs per
+variant on the unchanged nvarray build, and a runtime override of just
+`_marching_cubes`. The median combined box and lid time fell from 12.625 s
+to 9.005 s (29%) with the flat gather. Both STL files had identical SHA-256
+hashes in all six runs. A general nvarray fix should cover multidimensional
+and non-contiguous integer indices without changing the output shape or
+iteration order. No kernel or SDF source change was made in this diagnosis.
+
+### Shared row gather
+
+The first portable implementation reused the one-dimensional row-copy loop
+for dense indices of any supported rank and packed strided indices in logical
+order. In a CPython 3.15.2 / NumPy 2.5.5 run on the same machine, a seeded
+2,673 × 3 vertex table gathered with a 5,056 × 3 signed random index array
+took 8,955.5 µs before and 96.7 µs with that implementation, versus 104.8 µs
+for NumPy. With reversed index columns, nvarray went from 9,174.6 to
+115.1 µs versus NumPy's 115.5 µs. The generic loop alone reached roughly
+parity, below the 1.2× target for the new benchmark.
+
+The final portable loop reads indices through an int64 pointer and shares a
+fixed-width three-column copy with the existing memoryview gather. It uses
+one 24-byte copy for contiguous triples and individual 8-byte copies for
+strided triples. On the same seeded fixture, median times fell to 22.28 µs
+for contiguous indices and 43.12 µs for reversed indices, versus 104.08 and
+119.36 µs for NumPy (4.68× and 2.77×). Both variants return the original index
+shape followed by the source column count, and handle signed indices and
+non-contiguous source rows. The existing 48-index 1-D case measured 0.253 µs
+versus 0.290 µs before the change. GCC 13.3 compiled both native builds. The
+focused timings are medians of nine alternating rounds of 80 calls.
+
+With the rebuilt extension and the original SDF source, medians across three
+interleaved full-resolution runs at eight workers were 11.367 s before,
+8.014 s after, and 7.791 s for the NumPy branch. This verification used
+CPython 3.15.2, NumPy 2.5.5, and scikit-image 0.26.0 in all nine runs. Both STL
+files matched byte-for-byte across all runs.
+
+Final ARM64 Linux verification passed 11,550 functional tests with 37
+skipped. The new contiguous and reversed gather cases measured 4.69× and
+2.75× NumPy in the native full benchmark, and 4.76× and 2.75× in the common
+full benchmark. The full runs met 1,979 of 1,999 native targets and 1,918 of
+1,999 common targets. The common 1,024-element zeros allocation measured
+1.172× NumPy.
+
+## SDF knurling and worker scaling on ARM64 Linux
+
+After the row-gather fix, five uninstrumented eight-worker runs per branch
+put the SDF `example` at 0.914 s on NumPy versus 0.643 s on nvarray, and
+`image` at 1.919 s versus 1.448 s. The generated STL vertices and triangle
+counts agreed. The next previously slow case, `knurling`, was near parity in
+two alternating instrumented runs per branch, at 27.65 s on NumPy and
+26.96 s on nvarray. These runs used the same SDF sources as before, but
+CPython 3.15.2, NumPy 2.5.5, scikit-image 0.26.0, and the rebuilt native
+nvarray extension.
+
+Both `knurling` branches evaluated 1,546 non-skipped batches. NumPy spent
+56.22 aggregate worker CPU-seconds in their distance-field evaluations
+versus 21.87 for nvarray. Marching-cubes wrapper CPU times were 1.23 s and
+1.29 s, respectively. The nvarray wrapper accumulated much more elapsed
+time across workers than CPU time. That elapsed time includes contention
+and scheduling.
+
+A separate test evaluated 144 fixed 33³ surface batches per trial, three
+times at each worker count with BLAS limited to one thread. NumPy took
+2.376, 1.573, 1.309, and 1.811 s at one, two, four, and eight workers.
+nvarray took 1.674, 1.864, 1.981, and 2.059 s. In isolation, nvarray was
+faster for every sampled field component and primitive on this fixture.
+The GIL-enabled build holds the lock through those array kernels. The
+thread-count sweep points to worker scaling as the performance opportunity
+in this case. No kernel or SDF source changes were made in this diagnosis.
+
+### GIL release and worker isolation experiment
+
+On the same ARM64 WSL2 host and CPython 3.15.2, an initial portable prototype
+released the GIL for contiguous float64 sine and cosine and equal-shaped
+float64 atan2 and hypot above 16,384 elements. It copied inputs under the
+GIL before calling native kernels into a private result. The copies
+preserve coherent inputs during another Python thread's writes. It reused
+the original math routines and the caller thread's floating-point state.
+
+For 1,024 evaluations of `sin(atan2(y, x)) + cos(hypot(y, x))` on 33³-point
+batches, the prototype changed median times from 0.469 to 0.575 s at one
+worker and from 0.468 to 0.283 s at four. On 128 complete `knurling` field
+batches, eight-worker times were 1.824 s before and 1.785 s after. At full
+example resolution with eight workers, two alternating trials gave
+27.595 s before and 27.290 s with the prototype, within the baseline range.
+All four output STL files had identical SHA-256 hashes.
+
+On an isolated 33³-point batch, the original hypot took 76.46 µs and the
+prototype took 104.22 µs against 114.99 µs for NumPy. Copying the two
+strided inputs pushed hypot below the 1.2× case target. The one-worker
+cost rules out applying the same release to these kernels indiscriminately.
+A process control inherited the immutable field fixtures on Linux and
+returned only scalar results. The same 128 batches took 1.379, 0.828,
+0.479, and 0.417 s with one, two, four, and eight processes respectively.
+
+Restricting GIL release to sine, cosine, and atan2 brought hypot back to
+77.14 µs and put the eight-worker field batch test at 1.786 s versus
+1.841 s, but the one-worker test still took 1.514 s. The full example took
+27.205 s with that narrower release versus 27.840 s without it, inside the
+run-to-run spread measured above. Neither prototype was retained.
+
+A Linux-only fork-pool control then ran the full SDF example with the
+unchanged nvarray kernel, including transferring the batches and the NumPy
+triangle arrays through the process queue and writing the STL in the
+parent. It took 9.031 s across two four-process runs and 8.161 s in one
+eight-process run. The STL was byte-for-byte identical to the threaded
+runs. The process control inherited the SDF closure from a single-threaded
+launcher. This experiment used a runtime pool replacement and did not
+change the SDF branch or add a multiprocessing API to nvarray.
+
+### Knurling on free-threaded CPython 3.15.2t
+
+A separate pyenv environment used an unmodified nvarray source build with
+the multidimensional row-gather fix. It used NumPy 2.5.5, SciPy 1.18.1,
+Pillow 13.0.0 and scikit-image 0.27.0rc1, which had an ARM64 cp315t wheel.
+These dependencies imported with the GIL disabled. Importing nvarray
+enabled it because `nvarray._core` does not declare free-threading support.
+
+The full-resolution example used its original 2²⁶ samples, with BLAS set
+to one thread. The GIL state was checked before and after each successful
+run. At eight workers, NumPy with the GIL off took a median of 6.704 s
+(two runs), and nvarray with the GIL enabled took 29.750 s (two runs).
+Forcing the GIL off in nvarray with `-X gil=0` took 23.892 s at one worker.
+At eight workers, the first forced run took 10.117 s and the second aborted
+with glibc's `corrupted double-linked list` diagnostic. All six completed
+runs produced the same STL with 2,925,050 triangles. The two eight-worker
+reduced-resolution smoke tests passed before the full-size failure.
+
+The native crash trace resolved into the nvarray array deallocator.
+Storage pins currently increment and decrement a shared non-atomic
+reference count, so their lifetime handling is a candidate for investigation.
+The trace alone does not establish what corrupted the allocator metadata.
+
+### STL output assembly in knurling
+
+The SDF generator retains a Python list of all vertex rows before exporting
+the STL. The full-resolution knurling example makes 2,925,050 triangles
+and therefore 8,775,150 NumPy row views. On CPython 3.15.2 / NumPy 2.5.5
+on ARM64 Linux, those view headers alone account for about 937 MiB at
+112 bytes each. Converting the list to float32 points, computing normals,
+and creating the full structured STL array adds to the peak.
+
+A temporary runtime prototype retained the original worker and mesher,
+wrote each ordered triangle batch using the same float32 normal and vertex
+format, and filled in the final STL triangle count by seeking back to the
+header. In two one-worker trials per variant, run in alternating order,
+the median wall time fell from 22.753 s to 19.042 s and median peak RSS fell
+from 1,852 MiB to 214 MiB. All four STL files were byte-for-byte identical.
+The prototype exercised only the STL save path. Public mesh generation
+continues to use its list return value.
+
+### Duplicate Cartesian-to-polar work in knurling
+
+The knurling example evaluates a circular pattern after rotations of
+`+0.75*z` and `-0.75*z`. Each branch constructs rotated Cartesian
+coordinates and recovers their radius and azimuth. A temporary prototype
+computed the original radius and azimuth once, added or subtracted
+`0.75*z` from the azimuth, and folded each result into a sector. It kept
+the same rotated box, sector neighbors, blend, holes, resolution, and
+streaming STL export.
+
+On ARM64 WSL2 with CPython 3.15.2, NumPy 2.5.5, and scikit-image 0.26.0,
+median field evaluation fell from 10.872 ms to 7.822 ms across representative
+33³-point batches. Sharing only sine and cosine while retaining the
+Cartesian rotations measured 11.254 ms. The polar rewrite changed
+sampled distances by at most 1.024e-15 with no sign changes on those
+fixtures.
+
+In two interleaved full-resolution runs per variant at one worker,
+median wall time fell from 18.909 s to 14.527 s. The four outputs had
+identical SHA-256 hashes and 2,925,050 triangles. The prototype ran
+outside the SDF checkout.
+
+### Remaining array-operation gaps in knurling
+
+After both SDF changes, three actual Cartesian mesh batches were sampled
+from the full-resolution knurling grid with Python 3.15.2 and NumPy 2.5.5
+on ARM64 WSL2. Each fixture was evaluated with the current nvarray gather
+fix. nvarray and NumPy timed the same values and layouts, with conversion
+excluded. These are medians across three runs of eleven alternating
+rounds of 35 calls each.
+
+The base rounded cylinder takes `maximum(d[:,0], d[:,1])` once per evaluated
+batch. The stride-two float64 views bypass the contiguous pair kernel.
+On the 35,937-point batch, nvarray took 34.75 µs versus 13.95 µs for NumPy,
+and the 29,403-point batch reproduced the ratio at 28.45 versus 11.26 µs.
+The larger case accounts for about 21 µs of extra time per full-size
+batch. At the earlier count of 1,546 evaluated batches, that is on the
+order of 30 ms for the example.
+
+Other gaps on the larger batch were `clip(x, 0, 1)` on a contiguous column
+(10.02 versus 8.58 µs), `abs` on a stride-three view (11.92 versus 10.71 µs),
+and pair `minimum` on contiguous columns (8.76 versus 8.94 µs, below 1.2×).
+These fixtures confirm narrow throughput gaps. The timed angular
+remainder, atan2, hypot, trigonometry, small-matrix dot, and row reductions
+were faster than NumPy. Timings use the existing SDF and nvarray sources.
+
+### Portable candidates for the knurling layouts
+
+With GCC 13.3, Python 3.15.2, and NumPy 2.5.5 on ARM64 WSL2, specializing
+the shared extrema loop for literal stride two lowered the 35,937-row
+maximum from 34.52 to 29.79 µs. It remained below the target against
+NumPy's 13.63 µs. A fixed stride-three loop for abs took 12.11 µs versus
+11.70 µs before. A portable integer-bit clamp with a special-value
+fallback took 17.83 µs for the positive interval instead of 9.81 µs.
+The abs and clip trials did not pay off. The paired NumPy controls took
+10.64 and 8.90 µs respectively.
+
+### ARM64 follow-up for the knurling layouts
+
+The stride-two maximum now deinterleaves adjacent columns in one load,
+with a portable fixed-stride fallback. Its ARM64 loop compares and selects
+the existing operand bits. An invalid flag causes replay through the
+portable NaN-preserving loop after restoring the previous flags. The
+stride-three absolute value uses grouped lane loads that read only the
+selected elements. A deinterleaving load for abs took 13.07 µs on the
+35,937-element case, so the lane loads replaced it. The scalar clip path
+for a zero lower bound and an upper bound in (0, 1] combines NaN detection
+with its vector clamp. NaNs trigger replay with the original exception
+flags and fallback semantics.
+
+On the captured 35,937-point batch, median nvarray timings in three
+alternating comparisons of the unchanged builds were:
+
+| Operation | Before | After | NumPy in the after runs |
+|---|---:|---:|---:|
+| maximum, paired stride-two columns | 36.33 µs | 12.99 µs | 13.81 µs |
+| abs, stride-three column | 12.62 µs | 10.45 µs | 10.63 µs |
+| clip, scalar bounds 0 and 1 | 9.81 µs | 5.88 µs | 8.59 µs |
+
+On the 29,403-point batch, the respective before/after medians were
+28.49/10.55 µs, 9.70/8.59 µs, and 8.01/4.77 µs. Clipping exceeded the
+1.2× NumPy target on both batches. Maximum and abs improved to roughly
+NumPy parity and remain below the target. A standalone trial on the same
+host found similar results for deinterleaving versus explicit unzip for
+maximum, and for alternative lane loads and prefetching for abs.
+
+The full benchmark measured native ratios of 1.07× for maximum, 1.02×
+for abs, and 1.48× for clip on the synthetic 35,937-row fixtures. The
+corresponding common build ratios were 0.455×, 0.867×, and 0.530×. The
+native run met 1,985 of 2,002 targets and the common run met 1,926. The
+functional suite passed 11,587 tests with 37 skips. Full-resolution
+knurling produced a byte-identical STL.
+
+### Portable follow-up for adjacent-column extrema
+
+On ARM64 WSL2 with GCC 13.3, a standalone C++ trial on the captured
+35,937-row knurling batch confirmed that the compiler can deinterleave
+adjacent columns when they share one base pointer. Giving the original
+NaN-aware loop that layout measured 23.44 µs with preallocated output.
+Accumulating the complemented bits of selected NaNs and checking the
+quiet bit once after the loop measured 19.47 µs. Explicitly unrolling
+two rows measured 20.78 µs. Checking for NaNs in a separate portable
+scan measured 26.62–32.10 µs. An exception-held speculative comparison
+measured 11–13 µs, but the test did not qualify it for nonstandard
+floating-point modes and flags, such as ARM's input-denormal flag. The
+integer masks retain the original comparison and flag handling.
+
+The first inlined implementation in the extension took about 49 µs,
+versus 30–32 µs before. The generated ARM64 instructions used scalar
+loads and comparisons even with compile-time column offsets. Keep the
+adjacent-column loop out of the large broadcast function so the compiler
+can optimize the loop on its own.
+
+With the completed portable extension, the 35,937-row batch improved
+from 30.37 to 22.40 µs (NumPy 14.58 µs in the candidate runs). The
+29,403-row batch improved from 25.07 to 18.49 µs (NumPy 12.11 µs).
+The synthetic benchmark fixture improved from 30.14 to 22.20 µs.
+These are medians of three interleaved runs, each timed over eleven
+alternating rounds of 120 calls. Both captured layouts still fall
+short of the 1.2× NumPy target.
+
+The full benchmark measured 21.14 µs for the common stride-two case,
+down from 29.90 µs in the previous full run. Native ARM64 took 12.70 µs.
+The complete runs met 1,973 of 2,002 native targets and 1,925 common
+targets. The 1,024-element zeros allocation measured 1.169× NumPy in the
+native full run and 1.271× over three focused repeats on the same build.
+All 11,587 functional tests passed with 37 skips, and full-resolution
+knurling produced the same STL hash.
+
+### Batched common and ARM64 checks for knurling
+
+Tested the three layouts together on ARM64 WSL2 with GCC 13.3, Python
+3.15.2, and NumPy 2.5.5. The common build benefits from pairing the
+stride-three abs loads and stores in a standalone loop. Larger
+unrolls with packed temporaries slowed the standalone test. For clip
+with a positive zero lower bound and an upper bound in the normal
+range through 1.0, ordered binary64 bits allow clipping nonzero normal
+values and infinities without floating-point arithmetic. The loop
+checks each block for zeros, subnormals, and NaNs, and uses the existing
+floating-point path if any are present. This preserves handling of
+signed zero, NaN payloads, and floating-point flags across modes.
+
+On the captured 35,937-point batch, the common build measured 21.17 →
+21.02 µs for adjacent-column maximum, 11.96 → 10.72 µs for stride-three
+abs, and 16.72 → 12.43 µs for clip. The corresponding NumPy medians were
+13.76, 10.87, and 8.79 µs. The 29,403-point batch showed the same pattern.
+The maximum candidates that screened NaNs separately or masked and
+replayed lanes with high exponents were slower than the existing
+common loop. Each result is the median of three runs with thirteen
+alternating rounds of 75 calls per run.
+
+The ARM64 standalone comparison of paired non-temporal stores used
+both fresh and reused output buffers. On 35,937 inputs, with fresh output
+and an immediate vector consumer, stride-three abs took 22.67 µs before
+and 21.30 µs with paired non-temporal stores. Adjacent-column maximum
+took 21.39 µs before and 20.65 µs with groups of 16. These probes include
+allocation, call overhead, and the consumer, and compare identical
+layouts and values. The ARM64 scalar clip specialization already met
+the target.
+
+With both native changes in the extension, the captured 35,937-point
+batch improved from 12.93 to 10.70 µs for maximum and from 10.69 to
+9.84 µs for abs. NumPy took 13.90 and 11.32 µs respectively. Clip
+measured 6.21 µs versus NumPy's 9.11 µs. The 29,403-point batch confirmed
+the maximum and abs gains. Fresh-output probes on prefixes of 4,096,
+8,192, and 16,384 elements showed gains for both kernels. Non-temporal
+stores are limited to buffers aligned to 16 bytes and sizes of at least
+4,096 elements on compilers supporting the AArch64 assembly.
+
+On the synthetic fixtures in the full benchmark, the common build
+measured 20.73 µs for maximum, 11.01 µs for abs, and 12.21 µs for
+clip. The native ratios were 1.29×, 1.14×, and 1.48× NumPy. The native
+run met 1,985 of 2,002 targets and the common run met 1,926. Functional
+verification passed 11,601 tests with 37 skips. Full-resolution
+knurling again produced a byte-identical STL.
+
+### Native stride-three abs load and cache probes
+
+On the same ARM64 WSL2 machine and GCC 13.3, tested grouped scalar and
+vector loads, integer sign masking, paired non-temporal loads, prefetch
+modes, output alignment, and larger unrolls on both captured knurling
+batches. Retesting the fastest variants with a fresh output and an
+immediate consumer measured 20.521 µs for the fastest variant versus
+20.529 µs for the current loop at 35,937 points. At 29,403 points the
+current loop led that variant, 17.392 versus 17.454 µs. No kernel change
+was retained.
+
+User-mode ARM PMU counters on a pinned core showed 0.865 cycles per
+element and 0.087 L1 data refills per element for stride three at 35,937
+elements. A contiguous control using the same paired output stores
+measured 0.394 cycles and 0.006 refills per element. At 4,096 elements,
+the corresponding cycle counts were 0.522 and 0.325. The prefetch and
+non-temporal load alternatives remained near 0.86 cycles per element
+on the large strided case.
+
+The unchanged native kernel measured 9.268 µs in the full run. A
+slower NumPy control put that comparison at 1.206×, versus 1.143× in
+the previous full run. Three focused repeats on the unchanged build
+gave backend medians of 9.295 µs for nvarray and 10.617 µs for NumPy
+(1.142×). The functional rerun passed 11,601 tests with 37 skips. The
+full runs met 1,985 of 2,002 native targets and 1,926 common targets.
+
+### Knurling workload profile for choosing nvarray work
+
+A one-worker full-resolution profile on ARM64 WSL2 used thread CPU
+time around individual calls. The 1,578 large field batches made 9,468
+dot calls, totaling 1.52 CPU-seconds, and 7,890 stack calls, totaling
+1.24 CPU-seconds. Stride-three abs ran once per large batch and totaled
+about 18 ms. Closing its remaining 0.45 µs gap to the native target
+would save about 0.7 ms across those calls. The STL matched the prior
+SHA-256. The profile did not change either checkout's code.
+
+On a captured 35,937-row batch, dot used a contiguous N × 3 left
+matrix and a transposed 3 × 3 right matrix. Public nvarray and NumPy
+calls took 68.11 and 173.39 µs. Standalone GCC 13.3 probes with the
+extension's default contraction setting and preallocated output took
+68.61 µs for the runtime-stride loop, 28.77 µs with fixed strides,
+and 34.49 µs for explicit NEON. All three probes matched the current
+nvarray result bit-for-bit on this input. The stack layout with two
+contiguous columns and one stride-three column measured 29.38 µs
+with runtime strides, 23.75 µs with fixed strides, and 22.00 µs with
+NEON in standalone probes. These timings cover one captured layout
+per operation. The candidates were not integrated or qualified across
+the public APIs.
+
+### Fixed-stride dot with a transposed 3 × 3 operand
+
+The shared dot kernel recognizes a contiguous float64 N × 3 left input
+and a 3 × 3 right input with element strides (1, 3). The fixed strides
+expose row loads and column coefficients to the compiler and preserve
+the three products and accumulations in the original order. It uses the
+extension's normal floating-point compiler settings and keeps the existing
+runtime-stride loop for other layouts. No architecture-specific kernel
+was needed for this case.
+
+On the same ARM64 WSL2 host with GCC 13.3, CPython 3.15.2, and NumPy
+2.5.5, the public dot call on the captured 35,937-row batch went from
+70.14 to 27.35 µs in the native build and from 67.85 to 28.07 µs in
+the common build. NumPy took 168.77 and 167.49 µs in the respective
+candidate runs. On the new synthetic full-benchmark fixture, the
+corresponding comparisons were 68.36 → 27.50 µs and 68.56 → 27.17 µs.
+These are medians across three runs, each with thirteen alternating
+rounds of 80 calls. The before and after outputs were byte-identical
+for both fixtures.
+
+The same three captured field batches evaluated in 8.50 ms before and
+7.72 ms after, using medians from three interleaved runs per build.
+The full-resolution SDF example again produced a byte-identical STL.
+The synthetic dot case measured 6.17× NumPy in the native full
+benchmark and 6.12× in the common full benchmark. The full runs met
+1,982 of 2,003 native targets and 1,931 common targets. The functional
+suite passed 11,608 tests with 37 skips.

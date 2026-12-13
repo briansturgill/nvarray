@@ -146,6 +146,30 @@ cdef nvarray _small_float_matvec(nvarray a, nvarray b, Py_ssize_t n):
     return result
 
 
+cdef extern from *:
+    """
+    Py_NO_INLINE static void nvarray_dot_transposed_3x3(
+        const double * __restrict left, const double * __restrict right,
+        double * __restrict out, Py_ssize_t rows
+    ) {
+        for (Py_ssize_t i = 0; i < rows; ++i) {
+            const double x = left[3 * i], y = left[3 * i + 1], z = left[3 * i + 2];
+            for (int j = 0; j < 3; ++j) {
+                const double *column = right + 3 * j;
+                double total = 0.0;
+                total += x * column[0];
+                total += y * column[1];
+                total += z * column[2];
+                out[3 * i + j] = total;
+            }
+        }
+    }
+    """
+    void nvarray_dot_transposed_3x3(
+        const double *left, const double *right, double *out, Py_ssize_t rows,
+    ) noexcept
+
+
 cdef nvarray _small_float_matmul_3(nvarray a, nvarray b):
     cdef Py_ssize_t i, j, rows = a._dims[0]
     cdef Py_ssize_t ar = a._steps[0], ac = a._steps[1]
@@ -155,6 +179,9 @@ cdef nvarray _small_float_matmul_3(nvarray a, nvarray b):
     cdef nvarray result = _new_array((rows, 3), FLOAT, False)
     cdef double *out = <double*>result._storage.data
     cdef double total
+    if ar == 3 and ac == 1 and br == 1 and bc == 3:
+        nvarray_dot_transposed_3x3(left, right, out, rows)
+        return result
     for i in range(rows):
         for j in range(3):
             total = 0.0
