@@ -702,13 +702,18 @@ def benchmark_supplemental():
 
 
 def run_benchmark(report_path=REPORT, *, common=False):
-    if common:
-        from nvarray import _core
+    from nvarray import _core
 
+    built_common = getattr(_core, "_common_kernels", None)
+    if built_common is None:
+        raise RuntimeError("rebuild the extension from this checkout before benchmarking")
+    if common:
         if Path(_core.__file__).resolve().parent != ROOT / "nvarray":
             raise RuntimeError("the common benchmark must use the extension built in its checkout")
-        if not _core._common_kernels:
+        if not built_common:
             raise RuntimeError("the common benchmark requires a build with NVARRAY_COMMON_KERNELS")
+    elif built_common:
+        raise RuntimeError("the native benchmark requires a native-kernel build")
     env = os.environ.copy()
     env["OPENBLAS_NUM_THREADS"] = "1"
     env["OMP_NUM_THREADS"] = "1"
