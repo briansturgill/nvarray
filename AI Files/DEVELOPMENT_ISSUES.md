@@ -497,6 +497,26 @@ On Fluffy with GCC 13.3, the same loop increased from 0.57–0.60 µs to
 0.73–0.77 µs. A sparse NaN also slowed both compilers. These variants
 did not justify replacing the common loop.
 
+### Scalar power warnings with Clang
+
+Apple Clang 21 and Linux Clang 21.1.8 could raise divide-by-zero or
+invalid for a strided floating-power call that selected another
+exponent mode. Keep square, reciprocal and square-root loops behind
+separate calls so the compiler cannot execute an unselected operation.
+Preserve a unit-stride loop for each mode. An earlier experiment marking
+all three loops with Clang's `maytrap` exception behavior passed the
+warning tests but nearly doubled the 262,144-element square-root time
+on Theburrow, from about 82 to 165 µs. Separate calls retained the
+original large square-root throughput and passed all 25 focused tests.
+
+For portable `argmin` and `argmax`, a screened four-lane reduction
+followed by an index lookup helped some 1,024-element Bill MSVC
+cases, such as 1.80 → 1.05 µs for an increasing array's minimum.
+It slowed the same fixture on Fred ARM64 MSVC from 0.61 to 1.42 µs.
+Combining the screen and reduction with an integer ordering key also
+slowed Fred, at 0.82 µs for that minimum. Neither loop replaced the
+current common path.
+
 ### Windows ARM64 common-path extrema
 
 Separate integer-bit screening from floating-point reduction. For axis 0,
