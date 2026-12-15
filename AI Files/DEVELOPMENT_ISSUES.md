@@ -384,6 +384,17 @@ to C++ also failed to improve both hosts. It left the ARM64 1,024-element
 case near 0.84 µs and raised x86-64 `min` from 1.04 to 1.30 µs, so the
 existing reduction remains in use.
 
+One portable zero-divisor scan prototype ORed the low 32 bits with the
+sign-cleared high 32 bits before testing for zero. Eight independent
+32-bit accumulators gave GCC a simpler vectorization pattern. On
+1,024 finite divisors the standalone probe moved from 159 to 142 ns
+on ARM64 and 371 to 237 ns on x86-64 versus the four 64-bit accumulators.
+The predicate still distinguishes both signed zeros from subnormals,
+infinities, and NaNs using only integer operations. The change improved
+the 1,024-element x86-64 reused-output division from 1.32 to 1.12 µs,
+but repeated full-extension measurements on ARM64 rose from 0.50–0.51
+to 0.63 µs. The existing guard remains in use.
+
 After extending the floating-point loop to scalar bounds, the ARM64
 portable integer `maximum` fixture repeatedly moved from 276–293 ns
 to 430–433 ns. The disassembled integer loops had identical instructions
@@ -404,6 +415,19 @@ Repeated ARM64 timings for the reversed, strided-output 512 × 3 integer
 remainder fixture rose from 0.87–0.88 µs to 1.13–1.15 µs after the
 extrema changes. It still ran at least 3.2× as fast as NumPy on the
 same inputs. The apparent `meshgrid` regression did not repeat.
+
+The largest shared gaps in absolute time in the final portable reports
+include the 48 × 64 `arcsinh`, `sinh`, and `log10` fixtures. These
+contiguous and reversed cases are near NumPy parity on both hosts
+(about 1.01–1.08×), below the 1.2× target. Their inner loops call scalar
+libm, so they offer less scope for the loop and dispatch changes used
+in this pass.
+
+The final native and common builds each passed 11,529 tests with 37 skips
+on Linux ARM64 and 10,605 tests with 961 skips on Linux x86-64. The full
+ARM64 benchmarks met 1,976 native and 1,859 common targets. The full
+x86-64 benchmarks met 1,855 native and 1,732 common targets. Each report
+contained 1,997 NumPy comparisons.
 
 ### Windows ARM64 common-path extrema
 
