@@ -47,6 +47,48 @@ cdef inline uint64_t _float_extreme_loop(
     return signaling
 
 
+cdef inline uint32_t _float_extreme_needs_bit_selection(uint64_t bits) noexcept:
+    cdef uint32_t high = <uint32_t>(bits >> 32) & 0x7fffffff
+    # Unsigned wrap includes subnormals. A full bit check keeps signed zeros
+    # eligible for the ordinary comparison while preserving subnormal bits.
+    return ((high - <uint32_t>0x00100000) >= <uint32_t>0x7fe00000) & (
+        (high | <uint32_t>bits) != 0
+    )
+
+
+cdef inline uint64_t _float_extreme_contiguous(
+    double *ap, double *bp, double *out, Py_ssize_t size,
+    Py_ssize_t astep, Py_ssize_t bstep, int op
+) noexcept:
+    cdef Py_ssize_t block = 128
+    cdef Py_ssize_t start = 0, i
+    cdef uint64_t abits, bbits
+    cdef uint32_t special
+
+    while size - start >= block:
+        # Screen both inputs before any floating-point comparisons.
+        special = 0
+        for i in range(block):
+            memcpy(&abits, ap + (start + i) * astep, sizeof(abits))
+            memcpy(&bbits, bp + (start + i) * bstep, sizeof(bbits))
+            special |= _float_extreme_needs_bit_selection(abits)
+            special |= _float_extreme_needs_bit_selection(bbits)
+        if special:
+            # Keep scanning costs bounded when exceptional values are common.
+            break
+        if op == 0:
+            for i in range(start, start + block):
+                out[i] = ap[i * astep] if ap[i * astep] > bp[i * bstep] else bp[i * bstep]
+        else:
+            for i in range(start, start + block):
+                out[i] = ap[i * astep] if ap[i * astep] < bp[i * bstep] else bp[i * bstep]
+        start += block
+
+    return _float_extreme_loop(
+        ap + start * astep, bp + start * bstep, out + start, size - start, astep, bstep, op
+    )
+
+
 cdef void _float_extreme_row(
     double *ap,
     double *bp,
@@ -67,12 +109,16 @@ cdef void _float_extreme_row(
         )
     if start < size:
         # Literal strides expose the invariant scalar and contiguous loads.
-        if astep == 1 and bstep == 0:
-            signaling = _float_extreme_loop(
+        if astep == 1 and bstep == 1:
+            signaling = _float_extreme_contiguous(
+                ap + start, bp + start, out + start, size - start, 1, 1, op
+            )
+        elif astep == 1 and bstep == 0:
+            signaling = _float_extreme_contiguous(
                 ap + start, bp, out + start, size - start, 1, 0, op
             )
         elif astep == 0 and bstep == 1:
-            signaling = _float_extreme_loop(
+            signaling = _float_extreme_contiguous(
                 ap, bp + start, out + start, size - start, 0, 1, op
             )
         else:
@@ -224,18 +270,6 @@ cdef bint _contiguous_float_extreme(
     return True
 
 
-cdef void _int_extreme_contiguous(
-    int64_t *a, int64_t *b, int64_t *out, Py_ssize_t size, int op
-) noexcept:
-    cdef Py_ssize_t i
-    if op == 0:
-        for i in range(size):
-            out[i] = a[i] if a[i] > b[i] else b[i]
-    else:
-        for i in range(size):
-            out[i] = a[i] if a[i] < b[i] else b[i]
-
-
 cdef bint _contiguous_int_extreme(
     nvarray a, nvarray b, nvarray result, int op
 ) except -1:
@@ -273,7 +307,7 @@ cdef bint _contiguous_int_extreme(
         bp = &bscalar
     out = <int64_t*>result._storage.data
     if astep == bstep == 1:
-        _int_extreme_contiguous(ap, bp, out, size, op)
+        nvarray_contiguous_int_extreme(ap, bp, out, size, op)
     elif op == 0:
         for i in range(size):
             out[i] = ap[i * astep] if ap[i * astep] > bp[i * bstep] else bp[i * bstep]
@@ -1089,7 +1123,7 @@ cdef object _math_binary(object left, object right, int op):
             size = a._dims[0]
             result = _new_array(a._shape, INT, False)
             if size:
-                _int_extreme_contiguous(
+                nvarray_contiguous_int_extreme(
                     <int64_t*
                     >a._storage.data + a._offset,
                     <int64_t*

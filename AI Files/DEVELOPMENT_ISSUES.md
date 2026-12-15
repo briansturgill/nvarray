@@ -309,6 +309,86 @@ Run `python -m benchmarks.full_benchmark --common` on Linux or Windows ARM64
 to build the common kernels in a temporary checkout and run the complete
 benchmark. It writes `benchmarks/COMMMON_FULL_BENCHMARK_<arch>_<platform>.md`.
 
+Elementwise float64 `minimum` and `maximum` at 1,024 elements leave a
+gap on both hosts. On x86-64, `minimum` took 594 ns natively and
+5,355 ns with common kernels. On ARM64 it took 324 ns and 724 ns.
+NumPy took 655–668 ns and 456–470 ns on the respective hosts. These are
+single full runs with matching fixtures. Repeat focused timings before
+evaluating a kernel change.
+
+For contiguous elementwise `minimum` and `maximum`, screen both inputs in
+128-element blocks using the binary64 bits. The compiler can optimize a
+plain compare-and-select loop for blocks with ordinary values, including
+signed zeros. When the screen sees a subnormal, infinity, or NaN,
+run the existing bit-preserving loop over the remaining elements. A
+prototype that screened every block raised the ARM64 reused-output
+1,024-element `minimum` case from about 0.66 µs to 1.12 µs with one quiet
+NaN per block. Falling back for the rest of the row avoids that repeated
+screening cost. With a quiet NaN at the start of the row, the final
+version still costs about 0.04–0.07 µs extra on ARM64 and 0.20 µs extra
+on x86-64 in the reused-output case.
+
+Using the same compilers and Python environment as the paired baseline,
+the portable 1,024-element allocating `minimum` and `maximum` calls fell
+from 5.36 µs each to 1.05 and 0.97 µs on x86-64, and from 0.715 and
+0.718 µs to 0.663 µs each on ARM64. NumPy took about 0.70 µs on x86-64
+and 0.45 µs on ARM64, so both cases still miss the 1.2× target. The
+full runs met 1,847 native and 1,732 common targets on x86-64, and 1,982
+native and 1,871 common targets on ARM64, out of 1,997 comparisons each.
+The native and common builds passed the full functional suite on both
+hosts. The regression fixture covers operand bits and exact output aliasing
+across a block boundary.
+
+Standalone single-pass C++ probes on the same GCC toolchains compared
+combined-exponent branching, 32-bit NaN masks with conditional or bitwise
+selection, and branching on the classified NaNs. All matched the block
+kernel's output bits and signaling-NaN decision on the probe fixtures.
+On ARM64 the best single pass took 772 ns versus 640 ns for blocking on
+1,024 finite values and 25.6 µs versus 16.9 µs on 32,768. On x86-64
+the combined-exponent branch took 1,010 ns versus 947 ns on 1,024 finite
+values and 1,123 ns versus 5,431 ns with a NaN every 128 entries, but it
+took 6,627 ns versus 5,432 ns when every value was NaN. None of these
+variants warranted replacing the portable block loop across both hosts.
+
+The 512 × 3 reused-output benchmarks use a scalar bound, so the earlier
+contiguous pair optimization did not reach them. Reuse the same screened
+loop with literal strides of 0 and 1 for the scalar and array. In the
+first focused extension runs, a right scalar `minimum` took 8.13 → 0.94 µs
+on x86-64 and 0.88 → 0.67 µs on ARM64. A NaN at the start uses the prior
+bit-preserving loop with one block of additional screening.
+
+An eight-lane reduction prototype fused the special-value screen with
+the min/max accumulation. In the full extension it cut the portable ARM64
+1,024-element finite `min` from 869 to 637 ns, but increased x86-64
+from 1,047 to 1,168 ns. A NaN in the last lane caused a second scan and
+raised ARM64 time from 1.59 to 2.27 µs and x86-64 time from 2.76 to
+3.78 µs. That fused reduction was discarded.
+Keeping the existing checks and moving just the eight-lane accumulation
+to C++ also failed to improve both hosts. It left the ARM64 1,024-element
+case near 0.84 µs and raised x86-64 `min` from 1.04 to 1.30 µs, so the
+existing reduction remains in use.
+
+After extending the floating-point loop to scalar bounds, the ARM64
+portable integer `maximum` fixture repeatedly moved from 276–293 ns
+to 430–433 ns. The disassembled integer loops had identical instructions
+at different addresses. An isolated plain C++ loop probe with eight
+elements per iteration took 130 ns versus 210 ns on ARM64 and 506 ns
+versus 523 ns on x86-64. A four-element loop helped ARM64 and slowed
+x86-64.
+
+The shared eight-element loop measured 235 ns for the ARM64
+1,024-element integer `maximum`, versus 273 ns before the scalar-bound
+change. On x86-64 it measured 502 ns versus 642 ns. The 32,768-element
+ARM64 case was within 2% of the original, and x86-64 improved from
+18.1 to 17.2 µs. With the integer loop in place, the portable
+512 × 3 reused-output float `minimum` with a scalar on the right measured
+0.71 µs versus 0.88 µs on ARM64 and 1.05 µs versus 8.13 µs on x86-64.
+
+Repeated ARM64 timings for the reversed, strided-output 512 × 3 integer
+remainder fixture rose from 0.87–0.88 µs to 1.13–1.15 µs after the
+extrema changes. It still ran at least 3.2× as fast as NumPy on the
+same inputs. The apparent `meshgrid` regression did not repeat.
+
 ### Windows ARM64 common-path extrema
 
 Separate integer-bit screening from floating-point reduction. For axis 0,
