@@ -10,16 +10,10 @@ from lin_math import Geom, Mat3, Vec3
 
 
 @pytest.mark.parametrize(
-    "platform, expected_misses",
-    [
-        ("amd64, windows", 4),
-        ("arm64, windows", 0),
-        ("x86_64, linux", 0),
-    ],
+    "platform",
+    ["amd64, windows", "x86_64, windows", "arm64, windows", "x86_64, linux"],
 )
-def test_target_report_uses_transcendental_threshold_for_measured_platform(
-    tmp_path, platform, expected_misses
-):
+def test_target_report_applies_same_math_threshold_on_all_platforms(tmp_path, platform):
     target_reports = import_module("AI Files.tools.benchmark_targets")
     operations = [
         ("Output reuse: cos", "512 × 3, float64"),
@@ -30,8 +24,9 @@ def test_target_report_uses_transcendental_threshold_for_measured_platform(
         ("logical not", "512 elements"),
     ]
     rows = [
-        f"| {name} | {inputs} | 122 | 100 | 1.22× faster |"
+        f"| {name} | {inputs}, sample {ratio} | {ratio} | 100 | {ratio / 100:.2f}× faster |"
         for name, inputs in operations
+        for ratio in (119, 120, 122)
     ]
     source = tmp_path / "benchmark.md"
     source.write_text(
@@ -41,11 +36,8 @@ def test_target_report_uses_transcendental_threshold_for_measured_platform(
         target_reports.report(source),
         target_reports.report(source, repeats=(source, source)),
     ):
-        assert (
-            f"{len(rows) - expected_misses}/{len(rows)} comparisons meet their target"
-            in report
-        )
-        assert report.count("| ≥1.25× faster |") == expected_misses
+        assert f"{2 * len(operations)}/{len(rows)} comparisons meet their target" in report
+        assert report.count("| 1.190× | ≥1.2× faster |") == len(operations)
 
 
 @pytest.mark.parametrize(
@@ -53,12 +45,13 @@ def test_target_report_uses_transcendental_threshold_for_measured_platform(
     [
         ("empty", "3 elements", 1 / 1.05),
         ("empty like", "3 elements", 1 / 1.05),
-        ("empty", "1,024 elements", 1.2),
-        ("empty like", "1,024 elements", 1.2),
-        ("Arguments: empty like shape", "8 × 3, float64", 1.2),
+        ("empty", "1,024 elements", 1 / 1.05),
+        ("empty like", "1,024 elements", 1 / 1.05),
+        ("Arguments: empty like shape", "8 × 3, float64", 1 / 1.05),
+        ("zeros", "1,024 elements", 1.2),
     ],
 )
-def test_only_small_empty_allocations_get_lower_target(operation, inputs, expected):
+def test_empty_allocations_get_lower_target_at_all_sizes(operation, inputs, expected):
     target_reports = import_module("AI Files.tools.benchmark_targets")
     assert target_reports.target(operation, inputs)[0] == expected
 

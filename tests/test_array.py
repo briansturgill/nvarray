@@ -6537,6 +6537,35 @@ def test_extrema_block_nan_screen_matches_strided(operation, special, right_nan)
 
 
 @pytest.mark.parametrize("name", ["minimum", "maximum"])
+def test_extrema_contiguous_blocks_preserve_operand_bits(name):
+    left = np.resize(np.array([0, 1.5, -0.0, -2.0]), 513)
+    right = np.resize(np.array([-0.0, 0.5, 0, -3.0]), 513)
+    left.view(np.uint64)[[128, 255, 256, 512]] = [
+        0x7FF8000000001234, 0xFFF0000000005678, 1, 0x7FF0000000000000,
+    ]
+    right.view(np.uint64)[[128, 255, 256, 512]] = [
+        0xFFF8000000004321, 0x7FF8000000008765, 0, 0xFFF800000000ABCD,
+    ]
+    operation = getattr(qa, name)
+    expected = operation(
+        _typed_buffer_view(np.repeat(left, 2))[::2],
+        _typed_buffer_view(np.repeat(right, 2))[::2],
+    ).tobytes()
+
+    a = _typed_buffer_view(left).copy()
+    b = _typed_buffer_view(right).copy()
+    assert operation(a, b).tobytes() == expected
+    assert operation(a, b, out=a).tobytes() == expected
+    a = _typed_buffer_view(left).copy()
+    assert operation(a, b, out=b).tobytes() == expected
+    strided = _typed_buffer_view(np.repeat(left, 2))[::2]
+    out = qa.empty(len(left))
+    for scalar in (-0.0, float(right[128])):
+        assert operation(a, scalar, out=out).tobytes() == operation(strided, scalar).tobytes()
+        assert operation(scalar, a, out=out).tobytes() == operation(scalar, strided).tobytes()
+
+
+@pytest.mark.parametrize("name", ["minimum", "maximum"])
 def test_minimum_maximum_broadcast_nonuniform_values(name):
     left = np.array([[4.0, -3.0, 0.0], [-8.0, 2.5, 9.0]])
     right = np.array([1.0, -5.0, 0.5])

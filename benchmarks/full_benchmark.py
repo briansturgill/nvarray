@@ -10,7 +10,6 @@ import statistics
 import struct
 import subprocess
 import sys
-import sysconfig
 import tempfile
 import timeit
 from collections import defaultdict
@@ -406,7 +405,7 @@ def chart(data, *, common=False):
         f"Median nvarray vs NumPy: **{relative_time(1 / statistics.median(speeds))}** · "
         f"Average nvarray vs NumPy: **{relative_time(1 / statistics.fmean(speeds))}**",
         "",
-        *(["This build disables handwritten ARM NEON kernels and leaves compiler auto-vectorization enabled.",
+        *(["This build selects portable kernels and leaves compiler auto-vectorization enabled.",
            ""] if common else []),
         "Times are medians in nanoseconds. The comparison reports how many times faster or slower nvarray is than NumPy.",
         "Summary statistics use NumPy time divided by nvarray time for each comparable row; average is the arithmetic mean.",
@@ -702,11 +701,12 @@ def benchmark_supplemental():
 
 
 def run_benchmark(report_path=REPORT, *, common=False):
-    if common:
-        from nvarray import _core
+    from nvarray import _core
 
-        if Path(_core.__file__).resolve().parent != ROOT / "nvarray":
-            raise RuntimeError("the common benchmark must use the extension built in its checkout")
+    if Path(_core.__file__).resolve().parent != ROOT / "nvarray":
+        raise RuntimeError("the benchmark must use the extension built in its checkout")
+    if common != _core._common_kernels:
+        raise RuntimeError("the requested benchmark mode does not match the extension build")
     env = os.environ.copy()
     env["OPENBLAS_NUM_THREADS"] = "1"
     env["OMP_NUM_THREADS"] = "1"
@@ -767,11 +767,7 @@ def run_common_benchmark():
         if env.get("PYTHONPATH"):
             paths.append(env["PYTHONPATH"])
         env["PYTHONPATH"] = os.pathsep.join(paths)
-        if platform.system() == "Windows":
-            env["_CL_"] = f'{env.get("_CL_", "")} /DNVARRAY_COMMON_KERNELS'
-        else:
-            flags = env.get("CXXFLAGS", sysconfig.get_config_var("CFLAGS") or "")
-            env["CXXFLAGS"] = f"{flags} -U__ARM_NEON"
+        env["NVARRAY_COMMON_KERNELS"] = "1"
         subprocess.run(
             [sys.executable, "setup.py", "build_ext", "--inplace"],
             cwd=checkout, env=env, check=True,
@@ -789,12 +785,9 @@ def run_common_benchmark():
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--common", action="store_true",
-                        help="build and benchmark the common kernels on Linux or Windows ARM64")
+                        help="build and benchmark the portable kernels")
     args = parser.parse_args()
     if args.common:
-        if (platform.system() not in ("Linux", "Windows")
-                or platform.machine().lower() not in ("aarch64", "arm64")):
-            parser.error("--common requires Linux or Windows ARM64")
         run_common_benchmark()
     else:
         run_benchmark()

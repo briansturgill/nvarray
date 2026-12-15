@@ -6,6 +6,9 @@ import sys
 from setuptools.command.build_ext import build_ext
 
 
+COMMON_KERNELS = os.environ.get("NVARRAY_COMMON_KERNELS") == "1"
+
+
 TRIG_SOURCES = [
     "nvarray/_probe_trig.c",
     "nvarray/_probe_transcendental.c",
@@ -23,12 +26,14 @@ TRIG_SOURCES = [
     "nvarray/_coremath/atan2/atan2.c",
     "nvarray/_coremath/pow/pow.c",
     *(f"nvarray/_probe_core_{op}.c" for op in ("sin", "cos", "tan")),
+    "nvarray/_probe_core_tan_fma.c",
 ]
 TRIG_HEADERS = [
     "nvarray/_probe_trig.h",
     "nvarray/_probe_transcendental.h",
     "nvarray/_bounded_transcendental.inc",
     "nvarray/_bounded_transcendental_data.h",
+    "nvarray/_bounded_transcendental_log_data.h",
     "nvarray/_exp_reduction_data.h",
     "nvarray/_coremath/log/dint.h",
     "nvarray/_coremath/log10/dint.h",
@@ -38,6 +43,7 @@ TRIG_HEADERS = [
     "nvarray/_coremath/pow/qint.h",
     "nvarray/_probe_trig_data.h",
     "nvarray/_probe_quartic_data.h",
+    "nvarray/_probe_core_tan.c",
 ]
 
 
@@ -49,8 +55,8 @@ class TrigBuildExt(build_ext):
                 self.compiler.initialize(self.plat_name)
             targets = {"win-arm64": "aarch64-windows-msvc", "win-amd64": "x86_64-windows-msvc"}
             target = targets[self.plat_name]
-            if "NVARRAY_COMMON_KERNELS" in os.environ.get("_CL_", ""):
-                flags.append("-DNVARRAY_COMMON_KERNELS")
+            if COMMON_KERNELS:
+                flags.append("-DNVARRAY_COMMON_KERNELS=1")
             includes = [
                 argument
                 for directory in self.compiler.include_dirs
@@ -69,11 +75,9 @@ class TrigBuildExt(build_ext):
                 )
                 objects.append(str(obj))
         else:
-            if "-U__ARM_NEON" in os.environ.get("CXXFLAGS", ""):
-                flags.append("-DNVARRAY_COMMON_KERNELS")
             objects = self.compiler.compile(
                 TRIG_SOURCES, output_dir=self.build_temp, extra_postargs=flags,
-                depends=TRIG_HEADERS,
+                macros=ext.define_macros, depends=TRIG_HEADERS,
             )
         ext.extra_objects = objects
         ext.depends = [*ext.depends, *TRIG_SOURCES, *TRIG_HEADERS, *objects]
@@ -93,6 +97,7 @@ setup(
             Extension(
                 "nvarray._core",
                 ["nvarray/_core.pyx"],
+                define_macros=[("NVARRAY_COMMON_KERNELS", "1")] if COMMON_KERNELS else [],
                 depends=[
                     "nvarray/_arm64_libm.h",
                     "nvarray/_arm64_libm_data.h",

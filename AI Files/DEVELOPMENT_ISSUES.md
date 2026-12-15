@@ -306,9 +306,129 @@ GCC, with median speedups of 2.18× and 2.17×. All four builds passed
 11,483 tests with 37 skipped. The seeded random streams matched the
 prior builds across four rounding modes and the tested int64 ranges.
 
-Run `python -m benchmarks.full_benchmark --common` on Linux or Windows ARM64
-to build the common kernels in a temporary checkout and run the complete
-benchmark. It writes `benchmarks/COMMMON_FULL_BENCHMARK_<arch>_<platform>.md`.
+Run `python -m benchmarks.full_benchmark --common` to build the common
+kernels in a temporary checkout and run the complete benchmark. It writes
+`benchmarks/COMMMON_FULL_BENCHMARK_<arch>_<platform>.md`.
+
+Use `NVARRAY_COMMON_KERNELS` to select the portable implementation while
+preserving compiler auto-vectorization and feature detection for portable
+code. On x86-64, undefining ARM NEON leaves the SSE2 and system vector math
+paths enabled. The benchmark checks both the extension's checkout and its
+build mode before timing. On ARM64, the flag also excludes architecture or
+toolchain-specific paths that the previous NEON-only switch could leave
+enabled, so those older reports can measure different kernels.
+
+The first paired runs with this switch used CPython 3.15.2, NumPy 2.5.5,
+and Cython 3.3.2. Linux x86-64 on the Core i5-8279U with GCC 11.4 met
+1,845 of 1,997 targets natively and 1,729 with common kernels. The median
+speedups were 2.56× and 2.48×, respectively. Linux ARM64 with GCC 13.3
+met 1,980 targets natively and 1,862 with common kernels, with median
+speedups of 2.28× and 2.14×. Both builds passed the functional suite on
+each host.
+
+Elementwise float64 `minimum` and `maximum` at 1,024 elements leave a
+gap on both hosts. On x86-64, `minimum` took 594 ns natively and
+5,355 ns with common kernels. On ARM64 it took 324 ns and 724 ns.
+NumPy took 655–668 ns and 456–470 ns on the respective hosts. These are
+single full runs with matching fixtures. Repeat focused timings before
+evaluating a kernel change.
+
+For contiguous elementwise `minimum` and `maximum`, screen both inputs in
+128-element blocks using the binary64 bits. The compiler can optimize a
+plain compare-and-select loop for blocks with ordinary values, including
+signed zeros. When the screen sees a subnormal, infinity, or NaN,
+run the existing bit-preserving loop over the remaining elements. A
+prototype that screened every block raised the ARM64 reused-output
+1,024-element `minimum` case from about 0.66 µs to 1.12 µs with one quiet
+NaN per block. Falling back for the rest of the row avoids that repeated
+screening cost. With a quiet NaN at the start of the row, the final
+version still costs about 0.04–0.07 µs extra on ARM64 and 0.20 µs extra
+on x86-64 in the reused-output case.
+
+Using the same compilers and Python environment as the paired baseline,
+the portable 1,024-element allocating `minimum` and `maximum` calls fell
+from 5.36 µs each to 1.05 and 0.97 µs on x86-64, and from 0.715 and
+0.718 µs to 0.663 µs each on ARM64. NumPy took about 0.70 µs on x86-64
+and 0.45 µs on ARM64, so both cases still miss the 1.2× target. The
+full runs met 1,847 native and 1,732 common targets on x86-64, and 1,982
+native and 1,871 common targets on ARM64, out of 1,997 comparisons each.
+The native and common builds passed the full functional suite on both
+hosts. The regression fixture covers operand bits and exact output aliasing
+across a block boundary.
+
+Standalone single-pass C++ probes on the same GCC toolchains compared
+combined-exponent branching, 32-bit NaN masks with conditional or bitwise
+selection, and branching on the classified NaNs. All matched the block
+kernel's output bits and signaling-NaN decision on the probe fixtures.
+On ARM64 the best single pass took 772 ns versus 640 ns for blocking on
+1,024 finite values and 25.6 µs versus 16.9 µs on 32,768. On x86-64
+the combined-exponent branch took 1,010 ns versus 947 ns on 1,024 finite
+values and 1,123 ns versus 5,431 ns with a NaN every 128 entries, but it
+took 6,627 ns versus 5,432 ns when every value was NaN. None of these
+variants warranted replacing the portable block loop across both hosts.
+
+The 512 × 3 reused-output benchmarks use a scalar bound, so the earlier
+contiguous pair optimization did not reach them. Reuse the same screened
+loop with literal strides of 0 and 1 for the scalar and array. In the
+first focused extension runs, a right scalar `minimum` took 8.13 → 0.94 µs
+on x86-64 and 0.88 → 0.67 µs on ARM64. A NaN at the start uses the prior
+bit-preserving loop with one block of additional screening.
+
+An eight-lane reduction prototype fused the special-value screen with
+the min/max accumulation. In the full extension it cut the portable ARM64
+1,024-element finite `min` from 869 to 637 ns, but increased x86-64
+from 1,047 to 1,168 ns. A NaN in the last lane caused a second scan and
+raised ARM64 time from 1.59 to 2.27 µs and x86-64 time from 2.76 to
+3.78 µs. That fused reduction was discarded.
+Keeping the existing checks and moving just the eight-lane accumulation
+to C++ also failed to improve both hosts. It left the ARM64 1,024-element
+case near 0.84 µs and raised x86-64 `min` from 1.04 to 1.30 µs, so the
+existing reduction remains in use.
+
+One portable zero-divisor scan prototype ORed the low 32 bits with the
+sign-cleared high 32 bits before testing for zero. Eight independent
+32-bit accumulators gave GCC a simpler vectorization pattern. On
+1,024 finite divisors the standalone probe moved from 159 to 142 ns
+on ARM64 and 371 to 237 ns on x86-64 versus the four 64-bit accumulators.
+The predicate still distinguishes both signed zeros from subnormals,
+infinities, and NaNs using only integer operations. The change improved
+the 1,024-element x86-64 reused-output division from 1.32 to 1.12 µs,
+but repeated full-extension measurements on ARM64 rose from 0.50–0.51
+to 0.63 µs. The existing guard remains in use.
+
+After extending the floating-point loop to scalar bounds, the ARM64
+portable integer `maximum` fixture repeatedly moved from 276–293 ns
+to 430–433 ns. The disassembled integer loops had identical instructions
+at different addresses. An isolated plain C++ loop probe with eight
+elements per iteration took 130 ns versus 210 ns on ARM64 and 506 ns
+versus 523 ns on x86-64. A four-element loop helped ARM64 and slowed
+x86-64.
+
+The shared eight-element loop measured 235 ns for the ARM64
+1,024-element integer `maximum`, versus 273 ns before the scalar-bound
+change. On x86-64 it measured 502 ns versus 642 ns. The 32,768-element
+ARM64 case was within 2% of the original, and x86-64 improved from
+18.1 to 17.2 µs. With the integer loop in place, the portable
+512 × 3 reused-output float `minimum` with a scalar on the right measured
+0.71 µs versus 0.88 µs on ARM64 and 1.05 µs versus 8.13 µs on x86-64.
+
+Repeated ARM64 timings for the reversed, strided-output 512 × 3 integer
+remainder fixture rose from 0.87–0.88 µs to 1.13–1.15 µs after the
+extrema changes. It still ran at least 3.2× as fast as NumPy on the
+same inputs. The apparent `meshgrid` regression did not repeat.
+
+The largest shared gaps in absolute time in the final portable reports
+include the 48 × 64 `arcsinh`, `sinh`, and `log10` fixtures. These
+contiguous and reversed cases are near NumPy parity on both hosts
+(about 1.01–1.08×), below the 1.2× target. Their inner loops call scalar
+libm, so they offer less scope for the loop and dispatch changes used
+in this pass.
+
+The final native and common builds each passed 11,529 tests with 37 skips
+on Linux ARM64 and 10,605 tests with 961 skips on Linux x86-64. The full
+ARM64 benchmarks met 1,976 native and 1,859 common targets. The full
+x86-64 benchmarks met 1,855 native and 1,732 common targets. Each report
+contained 1,997 NumPy comparisons.
 
 ### Windows ARM64 common-path extrema
 
@@ -613,6 +733,1216 @@ and 3.0 ms in NumPy, including connectivity. Contiguous index columns,
 kept the work on the native array paths. A `bincount` and prefix sum built
 the vertex map without integer-array assignment. The revised prototype took
 1.74 ms in nvarray and 2.90 ms in NumPy for the same mesh.
+
+## Combined shared math and portable kernels
+
+The integration worktree carries the common build switch and measured
+extrema improvements from `main` into the shared transcendental backend.
+Both `--common` and the validation checkout helper set
+`NVARRAY_COMMON_KERNELS=1` for the C and C++ sources. The extension checks
+that the two C math translation units agree with the C++ build mode.
+This replaces the old qualification profile's source rewriting and
+compiler-flag detection. Its historical timing reports still describe the
+old profile.
+
+The branch base was `4ba3516`. The same source archive and integration
+patch (SHA-256 prefixes `f658f42bb776` and `ceda614e316f`) were used on all
+three hosts. CPython 3.15.2, NumPy 2.5.5, and Cython 3.3.2 were held
+constant. The local ARM64 build used GCC 13.3, `george2` used GCC 11.4,
+and the Apple M1 used Apple Clang 21.0.0.
+
+| Host | Functional tests passed per mode | Native targets met | Common targets met | Native math targets | Common math targets |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Linux ARM64 | 11,539 | 1,978 / 1,997 | 1,917 / 1,997 | 131 / 132 | 127 / 132 |
+| Linux x86-64 (`george2`) | 10,615 | 1,792 / 1,997 | 1,730 / 1,997 | 44 / 132 | 46 / 132 |
+| macOS ARM64 (`theburrow`) | 10,615 | 1,806 / 1,997 | 1,792 / 1,997 | 125 / 132 | 115 / 132 |
+
+Each of the six builds matched 12,508,812 ordinary trig results and
+34,603,008 other public array results in the reference checks. The trig
+probe reported 150 of 384 exceptional values differing from the
+reference in each build. The wide-range timing probes completed. Native
+and common target counts are single full-run snapshots using the
+current policy, including the empty allocation allowance at every size.
+
+### Portable scalar exp and log profiling
+
+The combined common build on `george2` uses GCC 11.4 without an FMA
+instruction-set flag. A separate instrumented build of the same grid
+functions counted C `fma` evaluations and accepted values. Native sampling
+tools were unavailable. Uninstrumented reused-output calls on 262,144
+values took about 2.20–2.24 ms for repeated and dense `exp`, and 3.17 ms
+over [−600, 600]. The grid accepted 261,447 of 262,144 dense inputs with
+four FMAs per input and 260,656 wide inputs with almost seven per input.
+For dense `log`, the grid accepted 259,600 values and evaluated four
+FMAs per input. For `log` over [exp(−600), exp(600)], only 1,060 inputs
+entered the grid arithmetic and 1,048 were accepted. The wide `log`
+call took 4.10 ms versus 2.27 ms on dense inputs even though it did
+very little grid work. Repeated and dense inputs were close in time,
+whereas dropping through to CORE-MATH dominated the wide `log` case.
+Shuffling the same 262,144 dense inputs increased `exp` time from
+2.240 to 2.293 ms and `log` time from 2.266 to 2.470 ms. The shuffled
+wide inputs stayed within 1% of their sorted timings for both calls.
+
+The `exp` trial keeps the range-reduction FMAs and fused anchor-tail
+correction. It evaluates the small-residual polynomial with separate
+Horner operations. For |r| ≤ 2⁻¹³, the separately rounded polynomial
+differs from the fused evaluation by at most 2⁻⁵². Its contribution to
+the correction, including rounding the final FMA, stays within
+anchor × 2⁻⁶³. Both endpoint intervals grow by that allowance before
+any value is accepted.
+
+On x86-64 the separate Horner trial cut dense `exp` from 2.25 to
+1.24 ms and broad `exp` from 3.17 to 2.27 ms. On Linux ARM64 repeated
+inputs slowed from 0.510 to 0.547 ms. Writing the polynomial as a sum
+of independent terms cut the x86-64 broad result further to 2.15 ms,
+but repeated inputs on ARM64 took 0.572 ms. The final candidate keeps
+the original fused expression and bounds where FMA is fast and uses
+the independent terms only where FMA otherwise costs a library call.
+
+On `george2`, the final shared kernel took 1.236 ms for the dense
+262,144-element input, down from 2.242 ms, and 2.152 ms for the wide
+input, down from 3.169 ms. The dense grid used one FMA per value and
+accepted 261,086 values. The wide grid used about four FMAs per value
+and accepted 260,256 values. For Linux ARM64 GCC 13.3 the only assembly
+differences in the math translation unit were swaps of the two
+multiplicands in fused multiply-add instructions. Alternating the
+builds on one ARM64 CPU gave medians of 0.525 to 0.511 ms (repeated),
+0.567 to 0.547 ms (dense), and 0.622 to 0.635 ms (wide).
+
+The Apple M1 rerun on `theburrow` used the same source archive and
+candidate patch as Linux (SHA-256 prefixes `f658f42bb776` and
+`40836cdcf586`). Apple Clang 21.0.0 with the macOS 27.3 SDK emitted
+identical ARM64 instructions for the math translation unit. The
+262,144-element common `exp` medians were 0.390 to 0.391 ms
+(repeated), 0.414 to 0.414 ms (dense), and 0.516 to 0.516 ms
+(wide).
+
+All three hosts passed the full functional and reference suites in native
+and common mode. Each common build matched 1,179,760 targeted normal-input
+CORE-MATH comparisons across the four rounding modes. The before-and-after
+edge fixtures matched for both result bits and floating-point status
+flags.
+
+| Host | Native targets met | Common targets met | Native math targets | Common math targets |
+| --- | ---: | ---: | ---: | ---: |
+| Linux ARM64 | 1,978 / 1,997 | 1,922 / 1,997 | 132 / 132 | 124 / 132 |
+| Linux x86-64 (`george2`) | 1,796 / 1,997 | 1,733 / 1,997 | 50 / 132 | 49 / 132 |
+| macOS ARM64 (`theburrow`) | 1,806 / 1,997 | 1,789 / 1,997 | 125 / 132 | 116 / 132 |
+
+Common counts use medians per backend across three full runs of the same
+build. On `george2`, the common `exp` and `expm1` cases meeting 1.2×
+increased from 3 of 16 in the baseline snapshot to 7 of 16. The large
+`exp` fixtures reached 1.07–1.17× and wide-range `exp` is still behind
+NumPy. Seven of eight common `log` cases are below target. All 16 ARM64
+common `exp` and `expm1` cases met their targets on both operating
+systems. macOS common math misses are in `arctan2`, `cos`, `pow`,
+`power`, `sin`, and `tan`.
+
+The targeted boundary check treats platform exceptional-value results
+separately. The unmodified Linux backend and both trial expressions
+returned negative minimum subnormal for `expm1(-2**-1074)` toward zero,
+where CORE-MATH returned negative zero. The public backend delegates
+that input to platform libm.
+
+### Portable scalar logarithm correction
+
+The four bounded logarithms share a small-residual correction. On
+`george2` with GCC 11.4, a separately evaluated polynomial that kept
+the final FMA cut dense `log` on 262,144 elements from 2.219 ms to
+1.459 ms. Computing the correction as
+`t + (tail + (t * scaled) * q)`, where `q = −1/2 + scaled *
+(1/3 − scaled/4)`, cut it to 1.348 ms and removed all four grid FMA
+calls. The same zero-FMA trial cut dense `log1p` from 2.310 to
+1.814 ms, `log2` from 2.249 to 1.558 ms, and `log10` from 2.278 to
+1.442 ms. The `log` grid accepted 258,970 of 262,144 dense values,
+compared with 259,600 before the change. Wide `log` still took about
+4.1 ms and primarily uses the CORE-MATH fallback.
+
+The mantissa residual obeys |r| ≤ 2⁻¹³, so the rounded relative
+residual obeys |t| ≤ 2⁻¹³ × |reciprocal|. For all four logarithms
+|scaled| ≤ 2⁻¹². The rounding of the fused polynomial contributes
+less than 2⁻⁶⁵ × |reciprocal| to its correction. In the separately
+rounded form, the smaller products and the sum with the table tail
+contribute less than 2⁻⁷⁶ × |reciprocal|. Each form's final rounding
+contributes at most 2⁻⁶⁵ × |reciprocal|. The endpoint test adds
+2⁻⁶³ × |reciprocal| to allow for the difference. When hardware FMA
+is fast, the original expression and error bound still apply. The
+bounded power kernel continues to use the fused split because it
+checks rounding after combining the logarithm with the exponent.
+
+Using the same candidate patch (SHA-256 prefix `6f6555810406`), Linux
+ARM64, `george2`, and the Apple M1 passed the full functional and
+reference suites in native and common builds. Each common build
+matched 4,653,368 direct CORE-MATH comparisons across the four
+rounding modes, including both sides of grid boundaries. The edge
+fixtures matched the prior result bits and floating-point flags.
+The dense common `log` median was 0.587 to 0.591 ms on Linux ARM64
+and about 0.562 ms before and after on macOS ARM64.
+
+| Host | Native targets met | Common targets met | Native math targets | Common math targets |
+| --- | ---: | ---: | ---: | ---: |
+| Linux ARM64 | 1,975 / 1,997 | 1,919 / 1,997 | 132 / 132 | 127 / 132 |
+| Linux x86-64 (`george2`) | 1,790 / 1,997 | 1,748 / 1,997 | 61 / 132 | 60 / 132 |
+| macOS ARM64 (`theburrow`) | 1,806 / 1,997 | 1,789 / 1,997 | 125 / 132 | 115 / 132 |
+
+Common scores use medians per backend across three runs of the same
+build. On `george2`, 16 of 32 common cases for the four logarithms met
+the 1.2× target, up from 5. Final counts were 2 of 8 for `log`, 3 of
+8 for `log1p`, 3 of 8 for `log2`, and 8 of 8 for `log10`. All 32
+common cases met their targets on both ARM64 hosts. The final paired
+`george2` timing was 2.219 to 1.352 ms for dense `log`, versus about
+1.412 ms for NumPy. Wide `log` took 4.082 ms versus 1.416 ms for NumPy.
+
+### Portable wide-range logarithm reduction
+
+The narrow common `log` grid handles inputs in [1/32, 4). The wide
+fixture uses 262,144 values between exp(−600) and exp(600). On
+`george2` with GCC 11.4, a reduction using the existing mantissa
+row, a split log(2), and a compensated sum took 1.616 ms versus
+4.081 ms before the change. On Linux ARM64 with GCC 13.3, the same
+trial cut wide `log` from 1.178 to 0.683 ms but raised dense `log`
+from 0.584 to 0.661 ms. Using only the coarser anchors of the existing
+table and adding polynomial terms was slower on both hosts.
+
+Splitting the new table anchors at 2⁻⁴² makes their sum with the high
+part of e·log(2) exact. This removes the runtime compensated sum.
+With a compact 1,025-row table and the narrow branch marked likely,
+the same Linux runs took 1.391 ms on `george2` and 0.751 ms on
+ARM64. Moving the reduced path into a separate fallback function
+cost more on both hosts.
+
+The 1,024 dyadic midpoints use the upper ten fraction bits as the
+table index and the lower 42 bits for a signed distance to the
+midpoint. The table includes the reciprocal scaled by 2⁻⁵², so the
+distance converts exactly to double and needs only one multiplication.
+The table occupies 24 KiB. Its generator uses 90-digit decimal
+precision and rounds the high part of each logarithm to a multiple of
+2⁻⁴².
+
+The exact relative residual has magnitude at most 2⁻¹¹. Rounded
+reciprocal and product change log(1 + t) by less than 2⁻⁶². The
+fifth-degree series has remainder below 2⁻⁶⁸ on this interval.
+Evaluating its nonlinear correction contributes less than 2⁻⁷³.
+The split exponent product and table-tail errors fit within
+2⁻⁸⁵, and rounding the low part and its two interval endpoints
+costs at most 2⁻⁶³ each. The endpoint test allows 2⁻⁶⁰. It runs
+for positive normal inputs outside the narrow grid in nearest-even
+mode. CORE-MATH handles uncertain endpoints and directed rounding.
+
+| Host | Wide common `log` before | Wide common `log` after | NumPy | Dense common `log` before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Linux ARM64 | 1.178 ms | 0.728 ms | 0.862 ms | 0.581 → 0.592 ms |
+| Linux x86-64 (`george2`) | 4.075 ms | 1.419 ms | 1.417 ms | 1.352 → 1.375 ms |
+| macOS ARM64 (`theburrow`) | 1.420 ms | 0.940 ms | 0.752 ms | 0.565 → 0.595 ms |
+
+The Linux x86-64 grid accepted 262,128 of 262,144 wide inputs, up
+from 1,044. Shuffling the wide inputs reached 1.429 ms on the
+same build. The dense macOS fixture was about 5% slower, and all
+eight of its common `log` benchmark cases still met 1.2× NumPy.
+The wide cases above did not reach 1.2× NumPy.
+
+The same source archive and candidate patch (SHA-256 prefix
+`6498ecbe9861`) passed the native and common functional and reference
+suites on all three hosts. Each common build matched 4,636,836
+direct CORE-MATH comparisons across all four rounding modes,
+including exponent, midpoint, and range boundaries. The edge
+fixtures matched the baseline result bits and floating-point flags.
+The source distribution included the generated header byte for byte.
+
+| Host | Native targets met | Common targets met | Native math targets | Common math targets |
+| --- | ---: | ---: | ---: | ---: |
+| Linux ARM64 | 1,981 / 1,997 | 1,924 / 1,997 | 132 / 132 | 127 / 132 |
+| Linux x86-64 (`george2`) | 1,802 / 1,997 | 1,753 / 1,997 | 64 / 132 | 63 / 132 |
+| macOS ARM64 (`theburrow`) | 1,805 / 1,997 | 1,792 / 1,997 | 127 / 132 | 115 / 132 |
+
+Common scores use per-backend medians across three runs of the same
+build. Six of the eight common `log` cases on `george2` still miss
+1.2×, with measured ratios from 1.055× to 1.153×. All eight common
+`log` cases on both ARM64 hosts meet the target.
+
+### Sharing wide-range logarithm reduction with log2
+
+On `george2` with GCC 11.4, wide `log2` on 262,144 inputs took
+2.785 ms before the change. A trial using the existing table
+quantization and a compensated exponent sum took 1.616 ms. With the
+same table footprint and the anchors quantized to 2⁻³³, the sum
+becomes exact and the trial took 1.517 ms. Linux ARM64 GCC 13.3 took
+1.246 ms, 0.812 ms, and 0.746 ms, respectively.
+
+The high part of 1/log(2) is a multiple of 2⁻¹⁰. Its product with the
+quantized anchor, and the sum of this product and the integer exponent,
+are multiples of 2⁻⁴³ with magnitude below 2¹⁰, so both are exact.
+The difference between 1/log(2) and the split constants is below
+2⁻⁶⁵. The mantissa correction inherits the wide `log` bounds.
+Scaling the low terms and forming the endpoints fits within the
+2⁻⁵⁹ acceptance radius. The natural-log high part still lies
+on the existing 2⁻⁴² grid, so its sum with the exponent product
+remains exact. Powers of two return the exponent before the
+mantissa calculation to preserve the exact result and flags.
+
+| Host | Wide common `log2` before | Wide common `log2` after | NumPy | Common `log2` on powers of two before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Linux ARM64 | 1.237 ms | 0.742 ms | 0.874 ms | 1.259 → 0.227 ms |
+| Linux x86-64 (`george2`) | 2.813 ms | 1.521 ms | 1.743 ms | 1.415 → 0.523 ms |
+| macOS ARM64 (`theburrow`) | 1.411 ms | 1.028 ms | 0.753 ms | 0.522 → 0.450 ms |
+
+On `george2`, 262,092 of 262,144 wide inputs were accepted by the
+shared grid, compared with 1,047 in the baseline. Wide common
+`log2` still misses the 1.2× target on all three hosts. On macOS the
+paired dense `log2` timing increased from 0.549 to 0.582 ms, and
+wide natural `log` from 0.939 to 0.983 ms. All eight standard common
+`log2` cases on macOS still met 1.2×.
+
+The native and common functional and reference suites passed on
+all three hosts using the same candidate patch (SHA-256 prefix
+`2f054d21cf1c`). On each common build, the natural-log and base-2
+boundary probes each matched 4,636,836 direct CORE-MATH comparisons
+across the four rounding modes. A separate comparison of 16,368
+contiguous and reversed normal powers of two returned exact
+exponents without raising floating-point flags. The edge fixtures
+agreed with the previous build on result bits and floating-point
+flags.
+
+| Host | Native targets met | Common targets met | Native math targets | Common math targets |
+| --- | ---: | ---: | ---: | ---: |
+| Linux ARM64 | 1,981 / 1,997 | 1,923 / 1,997 | 132 / 132 | 127 / 132 |
+| Linux x86-64 (`george2`) | 1,798 / 1,997 | 1,753 / 1,997 | 65 / 132 | 62 / 132 |
+| macOS ARM64 (`theburrow`) | 1,804 / 1,997 | 1,790 / 1,997 | 126 / 132 | 115 / 132 |
+
+Common scores use per-backend medians across three runs. On
+`george2`, six of the eight standard common `log2` cases met 1.2×,
+down from seven. The two misses were 8 × 12 contiguous at 1.192×
+and 8 × 3 with output reuse at 1.172×. All eight standard common
+`log2` cases met the target on both ARM64 hosts.
+
+### Sharing wide-range logarithm reduction with log10
+
+The decimal logarithm can reuse the 24 KiB mantissa table. On
+`george2` with GCC 11.4, the trial with the shared dispatch took
+1.587 ms on 262,144 wide inputs, down from 5.384 ms. Linux ARM64
+with GCC 13.3 took 0.840 ms, down from 1.428 ms. Moving the wide
+decimal reduction into a separate call raised the times to 1.649
+and 0.977 ms.
+
+The high part of log10(2) is a multiple of 2⁻⁴³. The high part of
+1/log(10) is a multiple of 2⁻¹⁰, and the table anchor is a multiple
+of 2⁻³³. The two high products and their sum therefore lie on a
+2⁻⁴³ grid with magnitude below 2⁹ and are exact. The split-constant
+errors contribute less than 2⁻⁶⁴ for the anchor and 2⁻⁹¹ for the
+exponent. Scaling the existing mantissa correction and rounding the
+low sum and its endpoints fits within the 2⁻⁶⁰ acceptance radius.
+
+Exact powers of ten are filtered before the polynomial. The binary
+exponents of 10¹ through 10²² map to their decade index with
+`((exponent + 1) * 77) >> 8`. A bit match against the 184-byte
+table returns that integer without raising inexact. The narrow
+path sends 10⁰ to the existing exact return in CORE-MATH.
+
+| Host | Wide common `log10` before | Wide common `log10` after | NumPy | Dense common `log10` before → after |
+| --- | ---: | ---: | ---: | ---: |
+| Linux ARM64 | 1.421 ms | 0.862 ms | 1.321 ms | 0.617 → 0.617 ms |
+| Linux x86-64 (`george2`) | 5.395 ms | 1.588 ms | 2.249 ms | 1.448 → 1.543 ms |
+| macOS ARM64 (`theburrow`) | 1.645 ms | 1.250 ms | 0.837 ms | 0.567 → 0.597 ms |
+
+Linux ARM64 wide timings use a second alternating run after one
+baseline block reported 1.946 ms. Wide common `log10` met the 1.2×
+target on both Linux hosts. On `george2`, 262,065 of 262,144 wide
+inputs were accepted by the grids, compared with 1,043 before the
+change. The macOS wide natural `log` control slowed from 0.983 to
+1.064 ms in the first paired run and from 0.977 to 1.031 ms in a
+second run with the order reversed. A second paired check of wide
+`log2` on `george2` gave 1.547 ms before and 1.523 ms after.
+
+The same candidate patch (SHA-256 prefix `89148d04b2c5`) passed
+native and common functional and reference suites on all three
+hosts. Each common build matched 4,644,228 direct CORE-MATH
+comparisons per operation for `log`, `log2`, and `log10` across
+all four rounding modes. The 47,288 exact-decade checks returned
+the expected integers with clear floating-point status flags. The
+exceptional-value fixtures matched baseline result bits and flags.
+
+| Host | Native targets met | Common targets met | Native math targets | Common math targets |
+| --- | ---: | ---: | ---: | ---: |
+| Linux ARM64 | 1,981 / 1,997 | 1,916 / 1,997 | 132 / 132 | 127 / 132 |
+| Linux x86-64 (`george2`) | 1,795 / 1,997 | 1,752 / 1,997 | 64 / 132 | 63 / 132 |
+| macOS ARM64 (`theburrow`) | 1,805 / 1,997 | 1,790 / 1,997 | 127 / 132 | 115 / 132 |
+
+Common scores use per-backend medians across three runs. All
+eight standard `log10` cases meet their targets in native and
+common mode on all three hosts. The wide macOS case is below
+1.2× NumPy.
+
+### NumPy transcendental baseline on Apple Silicon
+
+The NumPy 2.5.5 arm64 wheel in the benchmark environment on
+`theburrow` links Accelerate for BLAS and LAPACK. Its compiled
+float64 loops for `exp`, `exp2`, `expm1`, `log`, `log2`,
+`log10`, `log1p`, `sin`, `cos`, `tan`, the inverse trig
+functions, `sinh`, and `cosh` each call a scalar routine per
+value. The imported math symbols resolve through libSystem to
+`/usr/lib/system/libsystem_m.dylib`. The general `power` path
+calls `pow`. [NumPy exponential and logarithm loops](https://github.com/numpy/numpy/blob/v2.5.5/numpy/_core/src/umath/loops_exponent_log.dispatch.c.src) [NumPy real math loops](https://github.com/numpy/numpy/blob/v2.5.5/numpy/_core/src/umath/loops_umath_fp.dispatch.c.src)
+
+NumPy's `tanh` uses its own table and polynomial SIMD kernel for
+float32 and float64. The float32 sine and cosine loops also use
+NumPy's NEON kernel, with scalar calls for inputs beyond its
+vectorized range. [NumPy hyperbolic loops](https://github.com/numpy/numpy/blob/v2.5.5/numpy/_core/src/umath/loops_hyperbolic.dispatch.cpp.src) [NumPy trigonometric loops](https://github.com/numpy/numpy/blob/v2.5.5/numpy/_core/src/umath/loops_trigonometric.dispatch.cpp)
+
+A direct C loop over the same scalar symbols matched NumPy bitwise
+on all 262,144 inputs per operation for `log`, `log2`, `log10`,
+`log1p`, `exp`, `expm1`, `sin`, and `cos` on the range fixtures.
+Wide `log2` took 0.752 ms in both. Wide `log10` took 0.752 ms in C
+and 0.837 ms in NumPy. NumPy's baseline dispatch label identifies
+the build target and applies to both the scalar and SIMD loops.
+[NumPy dispatch introspection](https://numpy.org/doc/stable/reference/generated/numpy.lib.introspect.opt_func_info.html)
+
+### Merge qualification against `main` (2026-12-14)
+
+Compared the integration candidate with `main` at `e832edc` plus its
+tracked working-tree edits. The source archive SHA-256 prefixes were
+`110e339a1397` for the candidate and `8fd40f649282` for the baseline.
+Each comparison used NumPy 2.5.5 and the same 1,997 cases in each mode.
+The Windows builds used MSVC 14.51.36231, with Zig 0.17.1 for the candidate
+C kernels. The other builds used GCC 13.3 on Linux ARM64 WSL, GCC 11.4 on
+`george2`, and Apple Clang 21.0 on `theburrow`.
+
+| Host | Native targets met, main → candidate | Common targets met, main → candidate |
+| --- | ---: | ---: |
+| Linux ARM64 WSL (`fluffy`) | 1,975 → 1,981 | 1,867 → 1,916 |
+| Linux x86-64 (`george2`) | 1,844 → 1,795 | 1,731 → 1,752 |
+| macOS ARM64 (`theburrow`) | 1,711 → 1,805 | 1,735 → 1,790 |
+| Windows ARM64 (`fluffy`) | 1,976 → 1,971 | 1,753 → 1,798 |
+| Windows x86-64 (`bill`) | 1,877 → 1,850 | 1,778 → 1,775 |
+
+The Linux and macOS candidate common scores use three-run per-backend
+medians from the qualified build. The other full scores use one run per
+checkout. The candidate passed both functional suites on all five
+environments. Both Windows modes matched 12,508,812 ordinary trig
+results and 34,603,008 other public array results per mode across all
+four rounding modes. The trig verifier separately counted 150 differences
+among 384 exceptional results on each Windows build, where platform fallback
+is allowed. On macOS, both baseline builds failed the two existing
+float `pow` scalar-versus-array warning-parity tests. The candidate
+passed those cases.
+
+Alternating main/candidate/candidate/main on unchanged builds confirmed
+these timings for allocating contiguous 48 × 64 float64 arrays.
+
+| Host | Mode | Operation | Main → candidate |
+| --- | --- | --- | ---: |
+| Linux x86-64 | Native | `sin` | 5.54 → 33.72 µs |
+| Linux x86-64 | Common | `sin` | 19.50 → 33.82 µs |
+| Windows x86-64 | Native | `sin` | 9.04 → 35.38 µs |
+| Windows x86-64 | Common | `sin` | 10.36 → 32.89 µs |
+| Windows ARM64 | Native | `log2` | 3.05 → 7.53 µs |
+| Windows ARM64 | Common | `log2` | 9.36 → 7.01 µs |
+| macOS ARM64 | Native | `sin` | 10.89 → 5.48 µs |
+
+On Linux x86-64 the loader trace confirmed the native baseline resolved
+`sin`, `cos`, and `tan` to glibc's four-lane `libmvec` functions.
+The candidate uses the shared trig table and rounding-bound check, with
+scalar `fma` calls in the default x86-64 build. The 262,144-element
+reused-output fixture over ±1e100 merits separate measurement. Native
+`sin` improved from 14.79 to 4.93 ms on Linux x86-64, and native `tan`
+slowed from 1.66 to 5.68 ms on macOS. Compare ordinary and large arguments
+before changing dispatch. The x86-64 trig and Windows ARM64 native log
+regressions hold up the merge. Any faster path needs to preserve the
+shared backend's reference results and floating-point behavior.
+
+### Portable trig on builds without fast FMA
+
+The baseline scalar grid calls libm `fma` during range reduction and
+reconstruction on baseline x86-64. In nearest-even mode, round the
+scaled angle by adding 2^52 and read the grid index from the low bits.
+Split π/16384 into a 27-bit leading part and a tail. The index is
+below 2^26, so the leading product is exact. For angles in the fast
+range, the leading product and angle differ by less than a factor of
+two. Their subtraction is exact, and rounding the tail product and
+subtraction contributes less than 2^-66 of residual error, including
+the error in the tail constant.
+
+Folding the table lets the correction use the positive anchor and apply
+the final quadrant sign after rounding. Separate evaluation of the
+sine and cosine correction adds at most 2^-67 for rounding the cross
+product and less than 2^-77 for the smaller terms. The existing 2^-63
+enclosure has room for those terms. For tangent, the additional rounding
+of the cubic product contributes less than 2^-91 before scaling by the
+squared secant. The split-step reduction has a smaller error budget
+than the fused reduction it replaces. Tangent retains its division,
+pole cutoff and scaled enclosure. Replacing the division with a
+short geometric series slowed the trial.
+
+With GCC 11.4 on `george2`, processing eight eligible inputs together
+let the compiler vectorize the arithmetic around the scalar table
+loads. A combined check of the eight intervals avoids testing
+individual lanes unless a result needs CORE-MATH. Larger blocks
+helped some dense inputs and slowed the 48 × 64 sine case. Apple
+Clang 21 and GCC 13.3 on ARM64 did better with the fused scalar path
+on several fixtures, so the block path is for builds without fast
+binary64 FMA. Non-nearest rounding and exceptional inputs keep their
+existing fallbacks.
+
+Alternating standalone common loops on one `george2` CPU reduced
+the 48 × 64 float64 sine, cosine and tangent fixtures from 32.15,
+32.68 and 33.39 µs to 14.78, 14.26 and 22.76 µs. The NumPy loops
+took 19.32, 20.96 and 21.40 µs. At 262,144 values over ±5,000,
+the timings were 3.137 → 1.350, 3.158 → 1.328 and 3.959 → 3.082 ms.
+The ±1e100 fixtures slowed 3–4% and still use the scalar fallback.
+The standalone before-and-after checks matched 6,044,114 inputs
+per operation on Linux x86-64, including neighbors of grid centers
+and half-grid steps, both signs and random bounded values.
+
+Clang 14 on Linux and the Clang frontend in Zig 0.17.1 on Windows
+left the strict-rounding arithmetic loops scalar. Two-element vector
+types explicitly group the same arithmetic, while scalar loads gather
+the table entries. Sixteen-input blocks with those vectors improved
+the 48 × 64 Windows x86-64 common benchmark from 22.20 to 15.20 µs
+for sine, 21.30 to 14.80 µs for cosine, and 28.20 to 22.60 µs for
+tangent compared with the first portable trial. GCC 11.4 did better
+with eight inputs and its auto-vectorized arithmetic. Both compilers
+keep the same rounding-mode check and interval and table eligibility
+guards. Four-element vectors gave similar timings on Windows. An
+extra first-lane eligibility check slowed the bounded fixtures.
+
+On Linux x86-64 the final GCC and Clang code each matched 69,552
+before-and-after calls for bits, floating-point flags and `errno`,
+across all rounding modes. These include neighbors of the fast range
+and tangent pole cutoffs, zeros, subnormals, nonfinite values, positive
+and negative strides, and contiguous in-place output. The separate
+Windows vector trials matched 6,044,114 ordinary results per operation.
+
+The relevant full benchmark counts use the 1,997 fixed comparisons,
+including 26 direct trig cases. The baseline is the merge candidate
+from the preceding section. Linux and macOS use per-backend medians
+for repeated charts. Each Windows score uses one full chart, with
+separate alternating repeats for the focused timings.
+
+| Host | Native targets met | Common targets met | Native trig targets met | Common trig targets met |
+| --- | ---: | ---: | ---: | ---: |
+| Linux ARM64 WSL | 1,981 → 1,979 | 1,916 → 1,929 | 26 → 26 | 25 → 24 |
+| Linux x86-64 | 1,795 → 1,815 | 1,752 → 1,765 | 7 → 23 | 7 → 23 |
+| macOS ARM64 | 1,805 → 1,805 | 1,790 → 1,797 | 26 → 26 | 15 → 16 |
+| Windows ARM64 | 1,971 → 1,969 | 1,798 → 1,806 | 26 → 26 | 17 → 23 |
+| Windows x86-64 | 1,850 → 1,863 | 1,775 → 1,785 | 5 → 10 | 5 → 10 |
+
+The native and common functional and reference suites passed on all
+five environments. The Windows ARM64 full runs predate the Clang
+vector refinement, which is compiled out there. Zig confirmed
+identical preprocessed native and common trig code with the final
+source. The final x86-64 trig source SHA-256 starts with `da4154772412`.
+The trig reference reports separately count the same 150 platform
+fallback differences among 384 exceptional comparisons.
+
+Alternating public calls on the common 48 × 64 contiguous fixture
+gave 33.74 → 14.05 µs for sine, 31.32 → 13.35 µs for cosine, and
+32.46 → 21.43 µs for tangent on Linux x86-64. The same Windows x86-64
+repeats gave 30.72 → 15.29 µs, 31.05 → 14.96 µs, and 28.85 → 21.38 µs.
+The remaining Linux x86-64 trig misses in both modes are the contiguous
+8 × 12 tangent and both 48 × 64 tangent layouts. The Linux ARM64
+common 48 × 64 contiguous tangent case reached 1.23× NumPy in the
+focused repeat and 1.19× in the full charts. Windows x86-64 still
+misses the 1.25× target on the three large contiguous cases. The
+native x86-64 trig gap versus `main` and the Windows ARM64 native log
+gap remain open.
+
+### Native x86-64 trig
+
+The first four-lane AVX2/FMA trial reused the shared table, split
+range reduction, rounding intervals and CORE-MATH fallback.
+Four ordinary scalar table loads per field and packed arithmetic
+reduced the contiguous 48 × 64 sine, cosine and tangent loops on
+`george2` from 14.78, 14.08 and 22.57 µs to 9.74, 9.74 and
+15.62 µs with GCC 11.4. On `bill`, Zig 0.17.1 measured 16.45,
+15.25 and 22.69 µs before, and 9.74, 9.88 and 15.41 µs after.
+AVX2 gathers took 20.96, 20.94 and 29.06 µs on `george2` and
+8.90, 8.75 and 14.28 µs on `bill`. Gather performance varied enough
+between the two hosts to prefer ordinary loads in a shared kernel.
+Both trials matched 6,044,114 inputs per operation against the
+common backend on each host, including grid boundaries and wide
+arguments.
+
+The final path uses ordinary 32-byte loads and transposes four
+adjacent coefficient rows into lane vectors. The full-width loads
+read the first double of the next row, so a block containing the last
+row uses the scalar fallback. First-quadrant sine and cosine simplify
+the index and sign computation. The original fused sine/cosine
+error bound, 0.365 × 2^-63, permits a 2^-64 margin. Replacing the tangent
+division with the existing ARM64 quartic table was slower on both
+x86-64 hosts for the 48 × 64 fixture.
+
+For tangent, let `R = abs(r)` and `u = 2^-53`. The split-step residual
+and cubic tangent approximation contribute less than
+`5*u*R + 2^-89` in correction units divided by the squared secant.
+This includes the sensitivity of tangent addition for
+`abs(tan(anchor)) <= 8 + 2^-50`. Rounding the stored squared secant,
+products, denominator, division and final endpoint adjustments
+contributes less than `6.1*u*R + 2^-90` in the same units.
+The interval uses the smaller of the existing 2^-63 margin and
+`12*u*R + 2^-85`, scaled by the squared secant. This reduced the
+48 × 64 tangent loop from 14.82 to 12.79 µs on `george2` and
+from 16.21 to 13.26 µs on `bill` in the standalone trials.
+
+For larger arguments the native path builds the pinned CORE-MATH
+tangent with the same strict rounding flags and AVX2/FMA enabled.
+For 262,144 reused-output values over ±1e100 this cut the standalone
+timing from 19.69 to 9.25 ms on `george2` and from 16.17 to 8.45 ms
+on `bill`. The CPU guard checks AVX2, FMA, OSXSAVE and XCR0 before
+entering the native path. The final GCC trial matched 105,876
+before-and-after calls for result bits, floating-point flags and
+`errno` across four rounding modes.
+
+Converting the scaled angle directly to an integer under nearest-even
+rounding lets the table lookup start before the index is converted
+back for range reduction. This reduced the standalone 48 × 64
+tangent time from 12.86 to 11.97 µs on `george2` and from 13.41 to
+12.59 µs on `bill` in paired trials. A four-term reciprocal series
+slowed tangent on both hosts.
+
+| Environment | Native targets met | Common targets met | Native trig targets met | Common trig targets met |
+| --- | ---: | ---: | ---: | ---: |
+| Linux x86-64 | 1,815 → 1,809 | 1,765 → 1,778 | 23 → 26 | 23 → 23 |
+| Windows x86-64 | 1,863 → 1,871 | 1,785 → 1,782 | 10 → 23 | 10 → 10 |
+| Linux ARM64 WSL | 1,979 → 1,982 | 1,929 → 1,931 | 26 → 26 | 24 → 25 |
+
+The full benchmarks used 1,997 cases per mode, including 26 direct
+trig cases, with NumPy 2.5.5. The prior counts use the portable pass's
+reports. The final native and common functional and reference suites
+passed on all three environments. The final index conversion is
+compiled out of the common and ARM64 builds. The final standalone
+GCC and Zig builds each matched 105,876 calls for result bits, exception
+flags and `errno`. The public reference tests matched 12,508,812
+ordinary trig results per build, and counted the same 150 platform
+fallback differences among 384 exceptional results. The source
+distribution includes both CORE-MATH tangent translation units.
+
+| Native 48 × 64 contiguous case | Linux x86-64 before → after | Windows x86-64 before → after |
+| --- | ---: | ---: |
+| `sin` | 14.11 → 7.20 µs | 15.42 → 7.50 µs |
+| `cos` | 13.58 → 7.31 µs | 17.26 → 7.55 µs |
+| `tan` | 21.49 → 11.38 µs | 24.14 → 11.57 µs |
+
+The timings are medians from alternating before/after public calls.
+On Windows, the full chart missed the 1.25× target for the contiguous
+cosine case and both large tangent layouts. The unchanged native
+build reached 1.26× and 1.28× NumPy for contiguous and reversed
+cosine in the focused repeats. Tangent stayed below target at 1.08×
+and 1.11× for those layouts. Windows ARM64 native logarithms remain
+an open qualification item.
+
+### Windows ARM64 logarithm throughput
+
+The `main` native ARM64 logarithms use a 128-row vector approximation.
+The shared implementation checks an error interval before accepting
+each result. On Windows ARM64 with Zig 0.17.1, the existing
+Windows-specific `log2` pair loop took 7.51 µs on the contiguous
+48 × 64 fixture and 0.606 ms on 262,144 dense inputs. The common
+scalar loop took 7.41 µs and 0.535 ms, respectively.
+
+A scalar trial using a centered mantissa and separate pre-scaled
+anchors cut the 262,144-element wide `log`, `log10`, and `log2`
+timings from 1.023, 1.102, and 1.029 ms to 0.533, 0.564, and
+0.511 ms. Dense `log10` increased from 0.558 to 0.695 ms.
+The two-lane ARM64 trial with those tables was slower than the
+centered scalar trial on the dense and wide fixtures. Packing the
+reciprocal into the anchor's unused low bits also increased times.
+These trials each matched 1,806,974 normal-input results per
+function, including mantissa boundaries, powers of two and exact
+decimal powers.
+
+A call-local cache of exact result bits reduced the repeated
+48 × 64 inputs from roughly 7.5–8.1 µs to 4.0–4.3 µs. The cache
+checks the ARM64 floating-point control register. For `log`,
+`log2` and `log10`, it retains results for positive normal inputs.
+Other inputs still call the shared backend so domain/range errors
+and floating-point flags follow the existing policy.
+
+The retained ARM64 cache uses the existing libm hash and a 512-slot
+table. Sampling both ends detects reuse in signed inputs for
+`log1p`, where opposite signs can otherwise collide with a simple
+bit-folding hash. `log1p` caches finite arguments above −1 with
+absolute value at least 1/128. Positive zero can use the exact
+seeded result. Both logs and `log1p` keep exceptional inputs on
+their usual path. The two-, four-, and eight-input cache lookup
+trials all slowed the repeated Windows fixtures. The final probe
+initializes only the key portion of the table and samples 64
+elements at each end below 2,048 elements, or 128 at each end for
+larger arrays. The shorter probe brought the macOS ARM64 dense
+`log` output-reuse case at 512 × 3 from 3.81 to 3.71 µs in the
+focused check and recovered the 1.2× target. Its timing before
+adding the cache was 3.50 µs.
+
+For wide arrays, dispatching once to the existing mantissa reducer
+avoids the per-value narrow-grid check and the old Windows ARM64
+`log2` pair rejection. This uses the existing tables. The final
+Windows standalone timings on 262,144 wide inputs were 1.032 →
+0.558 ms for `log`, 1.102 → 0.693 ms for `log10`, and 1.042 →
+0.653 ms for `log2`. On Linux x86-64, the equivalent array-level
+trial reduced 1.363, 1.596, and 1.535 ms to 1.305, 1.553, and
+1.485 ms. The wide loop handles exact ones explicitly, including
+when they occur in the middle of an otherwise wide array.
+
+The final Windows ARM64 standalone probe matched 2,016 before/after
+calls across all four rounding modes for result bits, exception
+flags and `errno`. The checks used contiguous, reversed and
+stride-two inputs, in-place buffers, repeated and mixed inputs,
+signed zeros, exact powers, and nonfinite values.
+
+Alternating native Windows ARM64 builds with Zig 0.17.1 and MSVC
+14.51 gave these median timings on the contiguous 48 × 64 fixture.
+
+| Function | Previous shared build | Updated shared build | Updated speed versus NumPy |
+| --- | ---: | ---: | ---: |
+| `log` | 6.88 µs | 3.84 µs | 2.30× |
+| `log2` | 7.05 µs | 3.99 µs | 2.26× |
+| `log10` | 7.45 µs | 3.89 µs | 3.45× |
+| `log1p` | 10.10 µs | 5.14 µs | 2.70× |
+
+The full functional suites passed for both builds below. Each
+benchmark column counts cases meeting their repository targets.
+The macOS ARM64 and Linux x86-64 common runs used the full fixtures
+with an isolated common build.
+
+| Environment | Native, all / 1,997 | Common, all / 1,997 | Native logs / 32 | Common logs / 32 |
+| --- | ---: | ---: | ---: | ---: |
+| Windows ARM64 | 1,976 | 1,807 | 32 | 32 |
+| Linux ARM64 | 1,981 | 1,919 | 32 | 32 |
+| macOS ARM64 | 1,809 | 1,794 | 32 | 32 |
+| Linux x86-64 | 1,814 | 1,764 | 21 | 19 |
+
+The remaining Linux x86-64 logarithm misses include `log` and
+`log1p` on small arrays and both 48 × 64 layouts, plus the
+contiguous 8 × 12 case for `log2`. The Windows ARM64 1,024-element
+`log` case passed in the final native run after measuring 1.189×
+with the earlier probe.
+
+### Common exp and expm1 without fast FMA
+
+The Linux x86-64 common baseline on the i5-8279U used GCC 11.4
+without an FMA instruction-set flag. It met one of eight `exp`
+targets. The narrow grid still called libm `fma` for the final
+correction and the wide reduction called it four times per value.
+
+The shared narrow loop groups the quadratic and higher terms
+with the anchor tail before adding the linear term. This uses
+ordinary arithmetic on targets without fast FMA and allows an
+additional anchor-relative 2⁻⁶⁴ in the rounding interval. A
+separate multiply and add using the existing polynomial was
+also faster than the baseline. Grouping the small terms and
+reusing the scalar array loop gave the best combined result
+on the repeated and dense `exp` fixtures.
+
+For wide inputs, the grid step's high part has at most 29
+significant bits and the integer grid index has at most 22,
+so their product is exact. Separate multiplication and addition
+may select either adjacent index at a midpoint, with the residual
+still below 2⁻¹³. The 2⁻⁶³ extra relative allowance covers rounding
+of the low-step product, the residual sum and the separately rounded
+tail correction. Targets with fast FMA keep the original fused
+expressions. Both paths keep the CORE-MATH fallback.
+
+Paired standalone runs on `george2` gave these medians in
+the common build. The 262,144-element cases reuse the output.
+
+| Operation and inputs | Before | After | NumPy |
+| --- | ---: | ---: | ---: |
+| `exp`, 48 × 64 | 20.53 µs | 14.83 µs | 16.84 µs |
+| `exp`, dense | 1.602 ms | 1.124 ms | 1.387 ms |
+| `exp`, −600 to 600 | 2.212 ms | 1.836 ms | 1.448 ms |
+| `expm1`, 48 × 64 | 19.91 µs | 16.26 µs | 20.97 µs |
+| `expm1`, dense | 1.478 ms | 1.285 ms | 1.807 ms |
+
+The standalone verification matched 41,564,568 result bits
+against CORE-MATH or the previous backend. It covered values
+on and around wide reduction boundaries and random narrow
+inputs. Mixed exceptional-value checks used contiguous, reversed,
+stride-two and exact in-place arrays. Results, flags and
+`errno` matched in all four rounding modes.
+
+The native and common functional and reference suites passed on
+Linux x86-64, Windows x86-64, and Linux ARM64. Both full benchmark
+modes ran on each host. Windows x86-64 uses the same 1.2× math
+target as the other hosts. Its baseline and candidate charts
+were rescored from the saved timings.
+
+| Host | Native targets / 1,997 | Common targets / 1,997 | Native `exp` and `expm1` / 16 | Common `exp` and `expm1` / 16 |
+| --- | ---: | ---: | ---: | ---: |
+| Linux x86-64 | 1,814 → 1,808 | 1,764 → 1,756 | 7 → 14 | 6 → 12 |
+| Windows x86-64 | 1,871 → 1,879 | 1,783 → 1,786 | 6 → 8 | 6 → 10 |
+| Linux ARM64 | 1,981 → 1,975 | 1,919 → 1,922 | 16 → 16 | 16 → 16 |
+
+The pinned Linux x86-64 common repeat measured contiguous
+48 × 64 `exp` at 17.72 → 14.23 µs, reaching 1.189× NumPy.
+The 1,024-element `exp` and contiguous 8 × 12 `expm1` cases
+reached 1.202× and 1.255× in the repeat. Wide `exp` improved
+from 2.228 to 1.842 ms and reached 0.794× NumPy. Wide `expm1`
+increased from 2.247 to 2.425 ms on this host. The Windows x86-64
+common repeat measured wide `expm1` at 2.314 → 2.306 ms.
+Both 48 × 64 layouts of `exp` and `expm1` remain below 1.2×
+on Windows x86-64, as does the 1,024-element `exp` case.
+
+### Clang binary64 detection on Linux x86-64
+
+The Clang 21.1.8 builds on `bill` and `bill-wsl` initially met
+1,921 and 1,698 native targets, and 1,870 and 1,687 common
+targets, respectively. Preprocessing the generated C++ showed
+`NVARRAY_IEEE_BINARY64=0` in both WSL builds. Clang on Linux
+x86-64 omits `__FLOAT_WORD_ORDER__`, and the existing Clang
+fallback only covered AArch64. The Windows build uses its
+separate MSVC ABI check.
+
+This affected both portable bit-based kernels and the SSE2
+dispatch in native mode. On the same machine, the common
+512-element vector norm with `ord=-1` took 1.74 µs on Windows
+and 1.97 ms under WSL. NumPy took 4.65 µs and 5.29 µs,
+respectively. The fix applies the existing Clang layout and
+`is_iec559` checks to x86-64 as well.
+
+The corrected Clang build sets `NVARRAY_IEEE_BINARY64=1` in both
+modes. Native also enables SSE2 and glibc vector-math dispatch.
+The full functional and reference suites passed in both modes.
+Full-run targets on `bill-wsl` moved from 1,698 to 1,869 native
+and from 1,687 to 1,815 common, out of 1,997. The common norm
+case above moved from 1.966 ms to 1.54 µs. The common math subset
+stayed at 73 of 138 targets, which locates the main gains in the
+other array operations. Windows retained its 1,921 native and
+1,870 common targets from the original Clang comparison.
+
+### Shared table correction on targets without a fast FMA
+
+The portable binary64 grids for `asin`, `acos`, `atan`, `sinh`,
+`asinh`, and `atan2` used four fused operations per accepted
+value. Clang 21.1.8 on the baseline x86-64 ISA emits calls to
+libm for those operations. Grouping the quadratic and higher
+terms with the table tail, then adding the linear term, removes
+those calls. The unfused Horner form also improved throughput
+but was slower overall on the measured fixtures.
+
+The direct grids add eight unit roundoffs of the grid half-step
+to the derivative-scaled error interval. The half-step is at
+most 2⁻¹³ and the nonlinear terms together are smaller than
+0.001 times the linear term across these tables. The same
+allowance for `atan2` is 2⁻⁶³ radians. `atan2` also uses a
+binary64 bias with spacing 2⁻¹² to select the nearest grid node.
+It keeps the fused subtraction that recovers the division
+residual. Targets with fast FMA retain the fused polynomial and
+their original error interval.
+
+The paired common-kernel timings below are from Bill-WSL with
+Clang 21.1.8. The dense case uses 262,144 values and reuses the
+output. Times are medians across four alternating runs.
+
+| Operation | 48 × 64 before | 48 × 64 after | Dense before | Dense after |
+| --- | ---: | ---: | ---: | ---: |
+| `arcsin` | 26.90 µs | 22.74 µs | 1.959 ms | 1.407 ms |
+| `arccos` | 27.81 µs | 21.77 µs | 2.066 ms | 1.239 ms |
+| `arctan` | 23.38 µs | 22.74 µs | 1.852 ms | 1.388 ms |
+| `sinh` | 27.33 µs | 17.97 µs | 2.185 ms | 1.473 ms |
+| `arcsinh` | 24.56 µs | 16.95 µs | 2.160 ms | 1.507 ms |
+| `arctan2` | 49.95 µs | 39.00 µs | 3.712 ms | 2.976 ms |
+
+The standalone verification matched 25,526,652 result bits
+against CORE-MATH or the previous implementation. It covered
+values near grid boundaries and random inputs, and checked flags
+and `errno` on mixed exceptional inputs in all four rounding modes.
+
+In the Bill-WSL full runs, the six affected operations met 26
+of 44 common targets, up from 24, and 29 of 44 native targets,
+up from 25. Common `arccos` at 1,024 elements fell from 8.75
+to 5.24 µs and reached 1.28× NumPy. The same-size `arctan2`
+fell from 17.41 to 13.35 µs and reached 1.19× NumPy.
+
+A same-build, alternating Bill-WSL repeat put the common
+1,024-element `arccos` case at 8.34 → 5.13 µs and 1.27× NumPy.
+`arctan2` fell from 16.83 to 13.91 µs and still missed at 1.15×.
+The 48 × 64 contiguous `arctan` moved from 23.78 to 24.37 µs.
+Both builds measured below 1.2× for the reversed 8 × 12
+`arctan` fixture in the repeat. On Linux ARM64 the two borderline
+native 8 × 12 arc cases both passed 1.2× in the paired repeats.
+
+On George2 with GCC 11.4, the common paired repeat measured
+1,024-element `arccos` at 8.68 → 5.03 µs and 1.26× NumPy,
+and `arctan2` at 17.92 → 14.57 µs and 1.14× NumPy. The
+48 × 64 contiguous `arctan` slowed from 24.47 to 26.45 µs.
+The same-size common `log2` control slowed from 17.10 to
+18.11 µs, crossing from 1.24× to 1.16× NumPy. The logarithm
+arithmetic was unchanged, but GCC emitted a different
+instruction layout in the shared unary dispatcher.
+
+Both full build modes passed pytest and the reference suites
+on all three hosts using source archive SHA-256 prefix
+`9f2cc1cf1dfc`. Each x86-64 run passed 10,616 tests with 961
+skips, and each ARM64 run passed 11,540 tests with 37 skips.
+The reference runs reported the established 150 exceptional
+trig differences from the all-CORE-MATH reference.
+
+| Host | Common math / 138 | Native math / 138 | Common all / 1,997 | Native all / 1,997 |
+| --- | ---: | ---: | ---: | ---: |
+| Bill-WSL, Clang 21.1.8 | 73 → 75 | 85 → 89 | 1,815 → 1,818 | 1,869 → 1,869 |
+| George2, GCC 11.4 | 92 → 92 | 96 → 95 | 1,756 → 1,775 | 1,808 → 1,822 |
+| Linux ARM64, GCC 13.3 | 133 → 135 | 137 → 136 | 1,922 → 1,928 | 1,975 → 1,980 |
+
+### Follow-up screening for x86-64 table kernels
+
+Outlining the logarithm loops, the `arctan` loop, or each unary
+loop separately failed to recover the George2 `log2` regression.
+The paired 48 × 64 control was 16.70 µs in the original build
+and 18.12 µs with the shared correction. The outlined variants
+took 18.51–20.11 µs. A single unsigned range comparison also failed
+to recover the `arctan` regression.
+
+Scaling the extra `arctan` correction allowance with the actual
+residual reduced the 48 × 64 contiguous case from 26.41 to
+20.81 µs. The original fused grid took 24.28 µs. This trial also
+added a constant allowance for rounding the table tail when
+the residual is near zero. Using the original fused polynomial
+on ambiguous `arctan` lanes recovered part of the regression
+but performed worse than the residual-scaled trial.
+
+Reusing the separately rounded logarithm and exponential
+corrections in both `power` ranges eliminated eight library calls
+on targets without fast FMA while keeping the fused exponent
+product residuals. On George2 the 1,024-element public case
+went from 25.85 to 17.05 µs. The 262,144-element wide fixture
+went from 6.02 to 4.85 ms. This trial matched 25,165,824
+CORE-MATH results and matched the previous result bits, flags,
+and `errno` on mixed exceptional inputs in all rounding modes.
+
+Removing either remaining fused multiplication from the power
+reduction did little for the public cases and slowed dense power.
+The 1,024-element George2 case was 17.04 µs with both, 16.92 µs
+with a separately rounded outer product, and 16.78 µs with a
+split product. Dense power was 4.71, 4.77, and 4.86 ms,
+respectively. Keep the fused exponent product in this round.
+Returning exact powers of two directly from the narrow `log2`
+path and routing through the smaller wide-range table were also
+slower on the George2 48 × 64 inputs.
+
+The accepted power trial reuses the separated logarithm and
+exponential corrections. The bounded power residual is below
+2⁻¹¹ after including the logarithm tail. The reduced power
+residual is below 2⁻¹³ in natural-log units. With `|y| ≤ 2`,
+the extra rounding in the logarithm and exponential terms
+fits inside the added relative allowances of 2⁻⁵⁹ and 2⁻⁶⁰,
+respectively. The fused exponent product residuals keep the
+compensated reduction in both ranges.
+
+The combined source (kernel SHA-256 prefix `6e298eb27707`)
+passed the native and common functional and reference suites
+on George2, Bill-WSL, and Linux ARM64. The focused George2
+verification matched 50,692,476 results, with matching flags
+and `errno` on the exceptional fixtures. The power check also
+compared flags and `errno` one exceptional input pair at a time.
+
+| Paired common case | George2 before → after | Bill-WSL before → after |
+| --- | ---: | ---: |
+| `arctan` 48 × 64 contiguous | 26.36 → 20.86 µs | 21.91 → 17.64 µs |
+| `arctan` 8 × 12 reversed | 1.166 → 0.936 µs | 0.996 → 0.815 µs |
+| `log2` 48 × 64 contiguous | 18.14 → 19.74 µs | 16.93 → 17.07 µs |
+| `power` 1,024 elements | 25.94 → 17.07 µs | 23.94 → 16.51 µs |
+| `power` output reuse 512 × 3 | 38.42 → 28.55 µs | 36.85 → 27.12 µs |
+| `power` wide, 262,144 elements | 6.02 → 4.86 ms | 5.33 → 4.29 ms |
+
+The 8 × 12 reversed `arctan` repeat reached 1.25× NumPy on
+George2 and 1.34× on Bill-WSL. The 1,024-element `power`
+repeat reached 0.98× and 0.82× respectively. In the George2
+48 × 64 tangent repeat, nvarray took 21.44 → 21.53 µs and NumPy
+took 21.43 → 21.35 µs. Both `tan` layouts that lost passing
+statuses in the full comparison missed 1.2× on both unchanged
+builds in the paired repeat.
+
+| Host | Common math / 138 | Native math / 138 | Common all / 1,997 | Native all / 1,997 |
+| --- | ---: | ---: | ---: | ---: |
+| Bill-WSL, Clang 21.1.8 | 75 → 82 | 89 → 87 | 1,818 → 1,821 | 1,869 → 1,863 |
+| George2, GCC 11.4 | 92 → 92 | 95 → 98 | 1,775 → 1,765 | 1,822 → 1,827 |
+| Linux ARM64, GCC 13.3 | 135 → 134 | 136 → 138 | 1,928 → 1,921 | 1,980 → 1,975 |
+
+### Portable logarithm loops and repeated inputs
+
+On George2 with GCC 11.4, moving the nearest-even logarithm loops
+out of the shared unary dispatcher recovered the 48 × 64 `log2`
+regression. The original, current, and separate-loop builds took
+16.62, 19.05, and 16.54 µs on the contiguous fixture. The same trial
+reduced the mostly distinct 512 × 3 `log2` output fixture from 9.11
+to 8.23 µs and dense 262,144-element `log2` from 1.531 to 1.384 ms.
+Constructing the narrow grid residual in integer mantissa bits
+helped natural `log` but kept the `log2` fixture at 18.35 µs.
+
+Testing the existing call-local cache with x86 floating-point
+environment checks reduced the same repeated `log2` fixture to
+7.50 µs. It reduced the corresponding `log`, `log10`, and `log1p`
+times from 16.47, 19.54, and 22.66 µs to 7.52, 8.37, and 10.74 µs.
+Sampling arrays with mostly distinct values adds a fixed cost.
+The unmodified sampling policy raised the dense 512 × 3 natural
+`log` fixture from 8.46 to 8.99 µs. Results are alternating medians
+on the full public fixtures.
+
+Combining the two changes and shortening the probe for arrays
+below 4,096 elements kept the 48 × 64 `log2` case at 7.55 µs
+and reduced its dense 512 × 3 output fixture from 9.10 to
+8.37 µs. Dense natural `log` at 262,144 elements measured
+1.406 → 1.356 ms. The pre-scaled 2,048- and 4,096-row
+logarithm tables were slower on the main repeated and dense
+fixtures, although they sped up some wide-range cases.
+
+The cache uses the same result-bit comparisons on ARM64 and
+x86. It checks the floating-point control registers before
+sampling, and only caches ordinary values with no domain or
+range errors. Other architectures still use the separate
+nearest-even loops. The George2 focused run matched 67,108,864
+CORE-MATH results and 2,064,192 baseline layout results with
+matching flags and `errno` on mixed inputs. It exercised all four
+rounding modes, contiguous, reversed, and strided inputs, and
+exact in-place output.
+
+The full George2 portable run went from 92 to 102 of 138 math
+targets and from 1,765 to 1,784 of 1,997 total targets. All eight
+portable `log2` cases met 1.2× NumPy. The native math total went
+from 98 to 105.
+
+Bill-WSL's full common math total went from 82 to 84. Paired
+48 × 64 `log2` took 18.48 → 7.78 µs there and 18.22 → 7.31 µs
+on George2. The Linux ARM64 full common snapshot showed three
+slower 1,024-element rows. In the paired repeats, `arctan`
+measured 1.84 → 1.77 µs, `log2` 2.18 → 1.26 µs, and `log1p`
+2.43 → 1.26 µs. All three met their targets in the repeats.
+The standard Windows x86-64 MSVC and Zig builds passed the full
+functional and reference suites. They met 91 common and 103
+native math targets out of 138.
+
+### Wide log1p and scalar-exponent power trials
+
+On George2, the wide positive `log1p` trial cut the public
+262,144-element reused-output case from 3.230 to 1.595 ms,
+reaching 1.37× NumPy. The mixed wide fixture went from 2.509
+to 1.769 ms and reached 1.194×. The trial uses the existing
+mantissa reduction when `1 + x` falls outside the narrow table.
+For `x ≥ 3`, it recovers the low part of `1 + x` by subtracting
+the rounded sum from the addends and adds the first-order
+logarithm correction. For very large `x`, the omitted
+correction is at most 2⁻⁶⁴. Near −1, subtraction makes `1 + x`
+exact. The trial matched the checked logarithm values in all
+four rounding modes and preserved flags and errno on the
+exceptional fixtures.
+
+Moving the scalar exponent range checks outside the power
+loop cut the 512 × 3 George2 reused-output case from 28.55
+to 24.97 µs, reaching NumPy parity. A pair cache had little
+effect on quantized and distinct inputs. Pre-scaling the wide
+power mantissa table helped the wide fixture by about 4% but
+required additional data. Both tested reciprocal formulations
+of `arctan2` passed bit checks and slowed the main fixtures.
+
+Splitting the nearest-even array power loop from the generic
+dispatcher and checking the exponent's magnitude once per
+element reduced the 1,024-element George2 fixture from
+17.08 to 15.50 µs. Dense power went from 4.705 to 4.309 ms.
+The scalar-base loop computes the logarithm split once after
+checking that the first exponent would use it. It runs under
+the same floating-point environment checks as the logarithm
+cache. In the same paired trial, 32,768 powers with scalar base
+0.6 took 584 → 351 µs and reached 1.47× NumPy. The 512 × 3
+reused-output scalar exponent case took 28.60 → 24.86 µs.
+
+The combined wide `log1p` trial with the added rounding
+allowance took 3.226 → 1.642 ms over positive wide inputs and
+2.505 → 1.865 ms on the mixed wide fixture. Positive wide
+inputs reached 1.31× NumPy. The mixed wide case remained below
+the target at 1.13×. The full suites will check the ordinary
+trigonometric and exponential cases alongside these changes.
+
+### Shared cache for trigonometric and unary array calls
+
+The logarithm cache also helps trigonometric and other unary
+arrays with repeated values. Signed magnitudes share a cache
+entry for odd functions, and cosine shares an entry for both
+signs. Domain and range edge cases keep their existing paths.
+Eligibility checks the floating-point control state to preserve
+the behavior of calls with traps enabled or nonstandard modes.
+
+For mostly distinct inputs on GCC without fast FMA, the common
+tangent loop reuses the bounded quartic table and sine and cosine
+use the direct first-quadrant lookup when applicable. Clang's
+strict-rounding build handles two inputs together through range
+reduction, lookup, and reconstruction. The common trig candidate
+matched 25,165,824 CORE-MATH results per focused run, along with
+1,548,144 comparisons of layouts, flags, and `errno`.
+
+| 48 × 64 contiguous case | George2 GCC before → after | Bill-WSL Clang before → after |
+| --- | ---: | ---: |
+| `sin` | 14.21 → 7.20 µs | 15.55 → 8.27 µs |
+| `cos` | 13.67 → 5.83 µs | 15.57 → 6.66 µs |
+| `tan` | 21.44 → 8.68 µs | 22.26 → 8.97 µs |
+| `arcsin` | 19.52 → 7.34 µs | 18.54 → 7.50 µs |
+| `arccos` | 20.93 → 12.31 µs | 21.88 → 12.96 µs |
+| `arctan` | 20.33 → 7.28 µs | 19.37 → 7.69 µs |
+
+These are paired public-API timings from the combined trial.
+With distinct 512 × 3 inputs and reused output, tangent went
+from 7.99 to 6.30 µs on George2 and from 7.96 to 7.37 µs on
+Bill-WSL. The comparable inverse trigonometric cases saw little
+change, and several remain below target.
+
+The December 15 full runs used the preceding wide `log1p` and
+`power` build as the same-host baseline. All five environments
+passed the functional and reference suites in native and common
+builds. Each full chart contains 1,997 cases, including 138 math
+cases with the 1.2× target.
+
+| Environment and compiler | Common math targets | Native math targets |
+| --- | ---: | ---: |
+| George2, GCC 11.4 | 101 → 112 / 138 | 104 → 110 / 138 |
+| Bill-WSL, Clang 21.1.8 | 95 → 102 / 138 | 94 → 99 / 138 |
+| Linux ARM64, GCC 13.3 | 134 → 134 / 138 | 136 → 137 / 138 |
+| Bill Windows x86-64, MSVC and Zig 0.17.1 | 93 → 111 / 138 | 103 → 115 / 138 |
+| Fred Windows ARM64, MSVC and Zig 0.17.1 | 119 → 127 / 138 | 132 / 138 |
+
+Fred's preceding checkout was measured in common mode. Its
+native score is for the current checkout. All 26 common sine,
+cosine, and tangent cases reached target on George2 and
+Bill-WSL. The public 1,024-element `arcsin`, `arctan`, and
+`log1p` full benchmark cases are supplemental fixtures with
+distinct inputs. The small repeating 1D test fixtures exercise a
+different workload. Use the supplemental fixture when repeating
+the full benchmark timing.
+
+### Distinct inputs in the common inverse-trig and logarithm loops
+
+Without fast FMA, evaluating two table entries together improves
+distinct-input `arcsin`, `arccos`, `arctan`, `sinh`, and
+`arcsinh`. Each lane uses the scalar grid's error bound. An
+uncertain lane retains the scalar check and CORE-MATH fallback.
+The George2 trial passed 25,526,652 reference and layout checks
+with the floating-point flags and `errno` checked in all four
+rounding modes.
+
+| Common case | George2 GCC 11.4 before → after | Bill-WSL Clang 21.1.8 before → after |
+| --- | ---: | ---: |
+| `arcsin`, distinct 512 × 3 reused output | 12.341 → 10.176 µs | 12.886 → 10.043 µs |
+| `arctan`, distinct 512 × 3 reused output | 10.800 → 8.901 µs | 10.452 → 8.311 µs |
+| `log1p`, distinct 1,024 elements | 7.497 → 7.466 µs | 9.098 → 7.443 µs |
+| `log1p`, distinct 512 × 3 reused output | 10.702 → 10.656 µs | 13.215 → 10.564 µs |
+| `log1p`, positive wide range, 262,144 elements | 1.582 → 1.587 ms | 1.670 → 1.719 ms |
+
+The table uses the isolated repeat on Bill-WSL. The George2
+inverse-trig cases with reused output remain below 1.2×.
+
+Sampling three input values lets the common `log1p` loop select
+between the narrow table and the wide reduction. A wide value
+inside a narrow array still takes the wider reduction or exact
+fallback. On Bill-WSL this recovered the ordinary slowdown from
+the previous wide-range change. The prior narrow-only build
+took 10.574 µs for the reused-output case and 3.199 ms for the
+positive wide case in this comparison. Outlining only the wide
+case recovered less of the ordinary slowdown. Trying the narrow
+calculation first for every array increased the positive wide
+time to 2.052 ms on Bill-WSL and 1.932 ms on George2.
+
+The unfused `atan2` trials recovered the division residual with
+a split product and also tried a reciprocal. Both passed the
+bit and floating-point checks. The George2 reused-output case
+took 25.663 µs with the existing arithmetic, 26.495 µs with a
+split product, and 25.664 µs with a reciprocal. The dense
+262,144-element case slowed from 3.355 ms to 3.674 and 3.745 ms,
+respectively. Keep the existing `atan2` arithmetic.
+
+George2's clean `main` build (`e832edc`) uses glibc
+`libmvec` for eligible native x86-64 calls. The December 15
+rerun on the same GCC 11.4 and NumPy 2.5.5 setup moved from
+55 to 113 common math targets and from 115 to 113 native math
+targets with the shared candidate. Several distinct-input native
+cases remain faster with the old path. On 262,144 ordinary
+inputs per function, the old and current native results
+differed by one ULP in 421 `arcsin`, 147 `arccos`, 515
+`arctan`, 63,584 `log`, 20,600 `log1p`, 177 `exp`, and
+213 `atan2` cases. The shared candidate keeps the CORE-MATH
+result on the verified domain.
+
+The clean `main` Bill-WSL build passed its mode and import checks.
+Both modes reproduced two preexisting failures in
+`test_python_scalar_operators_match_scalar_array` for float power.
+A Python scalar and its one-element array counterpart emitted
+different domain warnings. Both candidate builds passed those
+tests in the same Clang and NumPy environment.
+
+### Two-lane atan2 and scalar power in common builds
+
+Without fast FMA, evaluate two ordinary `atan2` inputs together
+using the shared table and a split product to recover the
+quotient residual. The scalar check handles uncertain lanes
+and inputs outside the supported interval. A trial without the
+scalar finite-input guard changed the exception flags for NaNs.
+The guarded trial matched 25,526,652 bit and layout comparisons,
+including the flag and `errno` checks in all four rounding modes,
+on George2 GCC 11.4 and Bill-WSL Clang 21.1.8.
+
+| Common `atan2` case | George2 before → after | Bill-WSL before → after |
+| --- | ---: | ---: |
+| 1,024 elements | 14.452 → 10.789 µs | 13.199 → 10.017 µs |
+| Dense 262,144-element reused output | 3.346 → 2.583 ms | 3.048 → 2.256 ms |
+| 512 × 3 reused output | 25.539 → 25.647 µs | 22.833 → 22.608 µs |
+
+The 1,024-element and dense cases exceeded 1.2× NumPy in the
+paired measurements. The scalar-broadcast case retains its
+existing timing in this sample.
+
+The common fast-FMA `power` loop can reuse the existing scalar
+base and exponent paths. On Linux ARM64 with GCC 13.3, reused
+512 × 3 output fell from 9.712 to 6.513 µs, the 32,768-element
+scalar-exponent case from 192.437 to 143.175 µs, and the
+scalar-base case from 202.725 to 119.994 µs. The scalar reuse
+trial matched 25,165,824 CORE-MATH results and the edge, flags,
+and `errno` checks. Native ARM64 continues to use its existing
+pair loop when eligible.
+
+The full Linux ARM64 common run reached all 138 math targets,
+and the same-build repeat medians also reached all 138. The
+512 × 3 reused-output power case measured 6.902 µs and 1.54×
+NumPy in those repeats. On Fred with MSVC and Zig 0.17.1, the
+same common case moved from 10.390 to 6.845 µs in the full
+chart and from 0.976× to 1.480× NumPy.
+
+Replacing the remaining fused exponent-product correction with
+a split product passed the bit checks and slowed ordinary
+`power` on both x86-64 compilers. George2's 1,024-element case
+went from 15.442 to 16.251–16.567 µs and Bill-WSL's from 14.346
+to 16.541–16.884 µs. The two-lane natural-log trial also slowed
+George2's distinct 1,024-element case from 5.884 to 7.319 µs.
+On Bill-WSL the two-lane trial improved that case from 5.782
+to 5.395 µs and the reused-output `log2` from 8.457 to 6.801 µs.
+Both cases remained below 1.2× on Bill-WSL.
+Keep the existing scalar logarithm loop and the fused exponent
+correction on these targets.
+
+The final December 15 checkout used `_probe_transcendental.c`
+SHA-256 prefix `18961406eed7`. All five environments passed the
+functional and reference suites in both build modes. The full
+benchmarks and the same-build math repeats gave the following
+counts out of 138.
+
+| Environment | Clean main common | Candidate common full | Candidate common repeats | Candidate native full |
+| --- | ---: | ---: | ---: | ---: |
+| George2, GCC 11.4 | 55 | 113 | 109 | 122 |
+| Bill-WSL, Clang 21.1.8 | 56 | 103 | 104 | 111 |
+| Linux ARM64, GCC 13.3 | 74 | 138 | 138 | 137 |
+| Bill Windows x86-64, MSVC and Zig 0.17.1 | 68 | 110 | 113 | 119 |
+| Fred Windows ARM64, MSVC and Zig 0.17.1 | 67 | 128 | 128 | 136 |
+
+The main comparisons used fresh December 15 runs on George2,
+Bill-WSL, and Fred, and the saved December 14 runs on Linux
+ARM64 and Bill Windows. George2's native repeat count was 112,
+and Fred's was 135. These are separate measurements from the
+full charts. Bill-WSL's preceding common build met 97 targets
+in its repeat medians. The final build met 104, with the
+1,024-element `arctan2` going from 12.478 to 10.059 µs and from
+1.181× to 1.527× NumPy. Bill-WSL still misses for the 512 × 3
+reused-output logarithms, `power`, and scalar-broadcast
+`arctan2`.
+
+On Fred, paired repetitions measured 8 × 12 contiguous
+`arccos` at 0.365 → 0.362 µs and `tan` at 0.408 → 0.409 µs.
+The 512 × 3 reused-output `power` gain held at 10.306 → 6.821 µs.
+The final macOS checkout remains unverified because SSH to
+`theburrow` returned `No route to host`.
 
 ## CORE-MATH scalar trig probe
 

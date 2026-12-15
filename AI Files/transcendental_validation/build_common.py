@@ -1,4 +1,4 @@
-"""Stage a common transcendental profile beside the native candidate."""
+"""Stage a portable build beside the native candidate."""
 
 import argparse
 import os
@@ -6,7 +6,6 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
-import sysconfig
 
 
 def main():
@@ -30,26 +29,11 @@ def main():
     for name in ("setup.py", "pyproject.toml", "README.md", "LICENSE", "NUMPY_DIFFERENCES.md", "qh_data.csv"):
         shutil.copy2(source / name, destination)
 
-    platform_code = destination / "nvarray" / "_platform.pxi"
-    code = platform_code.read_text(encoding="utf-8")
-    for guard in (
-        "#if defined(__linux__) && defined(__GLIBC__) && NVARRAY_X64_SSE2 &&",
-        "#if TARGET_OS_OSX && (defined(__x86_64__) || defined(__aarch64__)) &&",
-    ):
-        if code.count(guard) != 1:
-            raise ValueError(f"system math guard changed in {platform_code}")
-        code = code.replace(guard, guard.replace("#if ", "#if !defined(NVARRAY_COMMON_KERNELS) && "))
-    platform_code.write_text(code, encoding="utf-8")
-
     env = os.environ.copy()
-    if sys.platform == "win32":
-        env["_CL_"] = env.get("_CL_", "") + " /DNVARRAY_COMMON_KERNELS"
-    else:
-        flags = env.get("CXXFLAGS", sysconfig.get_config_var("CFLAGS") or "")
-        env["CXXFLAGS"] = flags + " -U__ARM_NEON -DNVARRAY_COMMON_KERNELS"
+    env["NVARRAY_COMMON_KERNELS"] = "1"
     subprocess.run([sys.executable, "setup.py", "build_ext", "--inplace"],
                    cwd=destination, env=env, check=True)
-    print(f"Common transcendental profile built in {destination}")
+    print(f"Portable build built in {destination}")
 
 
 if __name__ == "__main__":

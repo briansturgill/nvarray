@@ -1,8 +1,8 @@
 # Transcendental reference data and timings
 
 Follow the [qualification guide](../TRANSCENDENTAL_HANDOFF.md) to build the
-rounding helper and run the reference checker, range benchmark, and common
-transcendental profile from a checkout of this branch.
+rounding helper and run the reference checker, range benchmark, and portable build
+from a checkout of this branch.
 
 | File | Coverage |
 | --- | --- |
