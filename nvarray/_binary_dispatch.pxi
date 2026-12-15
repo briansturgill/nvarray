@@ -296,6 +296,9 @@ cdef object _binary(object left, object right, int op, object out=None):
     cdef double *ap
     cdef double *bp
     cdef double *out_data
+    cdef void (*scalar_float_row)(
+        const double *, const double *, double *, Py_ssize_t, Py_ssize_t, Py_ssize_t
+    ) noexcept
     cdef unsigned char *comparison_out
     cdef int64_t ix, iy, iz, scalar_int = 0
     cdef unsigned char scalar_bool
@@ -1834,32 +1837,19 @@ cdef object _binary(object left, object right, int op, object out=None):
                 _broadcast_rows_init(
                     &broadcast_rows, scalar_array, scalar_array, result, size
                 )
+                # Select the row operation before the loop. Inlined division
+                # can otherwise set exception flags on a power call.
+                if op == 5:
+                    scalar_float_row = _contiguous_power_float
+                else:
+                    scalar_float_row = _contiguous_floor_divide_float
                 for row in range(broadcast_rows.rows):
                     ap = <double*>scalar_array._storage.data + broadcast_rows.ai
                     out_data = (
                         <double*>result._storage.data + row * broadcast_rows.inner
                     )
-                    if op == 5:
-                        if reverse:
-                            _contiguous_power_float(
-                                &scalar,
-                                ap,
-                                out_data,
-                                broadcast_rows.inner,
-                                0,
-                                broadcast_rows.step_a,
-                            )
-                        else:
-                            _contiguous_power_float(
-                                ap,
-                                &scalar,
-                                out_data,
-                                broadcast_rows.inner,
-                                broadcast_rows.step_a,
-                                0,
-                            )
-                    elif reverse:
-                        _contiguous_floor_divide_float(
+                    if reverse:
+                        scalar_float_row(
                             &scalar,
                             ap,
                             out_data,
@@ -1868,7 +1858,7 @@ cdef object _binary(object left, object right, int op, object out=None):
                             broadcast_rows.step_a,
                         )
                     else:
-                        _contiguous_floor_divide_float(
+                        scalar_float_row(
                             ap,
                             &scalar,
                             out_data,

@@ -518,6 +518,10 @@ all three loops with Clang's `maytrap` exception behavior passed the
 warning tests but nearly doubled the 262,144-element square-root time
 on Theburrow, from about 82 to 165 µs. Separate calls retained the
 original large square-root throughput and passed all 25 focused tests.
+On Bill WSL, one remaining warning came from a speculative comparison
+in the floor-division branch of the shared strided row loop. Select
+the existing power or floor-division row kernel before iterating.
+Bill then passed all 25 focused tests, including both scalar orientations.
 
 For portable `argmin` and `argmax`, a screened four-lane reduction
 followed by an index lookup helped some 1,024-element Bill MSVC
