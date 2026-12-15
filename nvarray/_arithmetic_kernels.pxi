@@ -355,7 +355,41 @@ cdef int _scalar_power_mode(double exponent) noexcept:
     return 0
 
 
-@cython.cdivision(True)
+cdef extern from *:
+    """
+    template <int mode, bool contiguous>
+    static void nvarray_scalar_power_loop(const double *source, double *out,
+                                           Py_ssize_t size, Py_ssize_t stride) noexcept {
+        const Py_ssize_t step = contiguous ? 1 : stride;
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            const double value = source[i * step];
+            if (mode == 3) out[i] = value * value;
+            else if (mode == 4) out[i] = 1.0 / value;
+            else out[i] = std::sqrt(value);
+        }
+    }
+
+    // Keep the selected arithmetic out of the branch that chooses the exponent.
+    // Clang can otherwise execute unselected operations and set warning flags.
+    template <int mode>
+    Py_NO_INLINE static void nvarray_scalar_power_mode(const double *source, double *out,
+                                                        Py_ssize_t size, Py_ssize_t step) noexcept {
+        if (step == 1) nvarray_scalar_power_loop<mode, true>(source, out, size, step);
+        else nvarray_scalar_power_loop<mode, false>(source, out, size, step);
+    }
+
+    static void nvarray_scalar_power_arithmetic(const double *source, double *out,
+                                                Py_ssize_t size, Py_ssize_t step,
+                                                int mode) noexcept {
+        if (mode == 3) nvarray_scalar_power_mode<3>(source, out, size, step);
+        else if (mode == 4) nvarray_scalar_power_mode<4>(source, out, size, step);
+        else nvarray_scalar_power_mode<5>(source, out, size, step);
+    }
+    """
+    void nvarray_scalar_power_arithmetic(const double *source, double *out,
+        Py_ssize_t size, Py_ssize_t step, int mode) noexcept
+
+
 cdef void _contiguous_power_float(
     const double *left,
     const double *right,
@@ -372,15 +406,8 @@ cdef void _contiguous_power_float(
     elif mode == 2:
         for i in range(size):
             out[i] = left[i * left_step]
-    elif mode == 3:
-        for i in range(size):
-            out[i] = left[i * left_step] * left[i * left_step]
-    elif mode == 4:
-        for i in range(size):
-            out[i] = 1.0 / left[i * left_step]
-    elif mode == 5:
-        for i in range(size):
-            out[i] = c_sqrt(left[i * left_step])
+    elif mode:
+        nvarray_scalar_power_arithmetic(left, out, size, left_step, mode)
     else:
         if not nvarray_vector_power_float(
             left, right, out, size, left_step, right_step
