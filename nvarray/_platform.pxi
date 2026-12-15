@@ -3164,6 +3164,29 @@ cdef extern from *:
     }
     #endif
 
+    template <bool Maximum>
+    static void nvarray_integer_extreme_pair(const int64_t *left, const int64_t *right,
+                                             int64_t *out, Py_ssize_t size) {
+        constexpr Py_ssize_t width = 8;
+        Py_ssize_t i = 0;
+        for (; i <= size - width; i += width) {
+            for (Py_ssize_t j = 0; j < width; ++j) {
+                const int64_t a = left[i + j], b = right[i + j];
+                out[i + j] = (Maximum ? a > b : a < b) ? a : b;
+            }
+        }
+        for (; i < size; ++i) {
+            const int64_t a = left[i], b = right[i];
+            out[i] = (Maximum ? a > b : a < b) ? a : b;
+        }
+    }
+
+    static void nvarray_contiguous_int_extreme(const int64_t *left, const int64_t *right,
+                                               int64_t *out, Py_ssize_t size, int op) {
+        if (op == 0) nvarray_integer_extreme_pair<true>(left, right, out, size);
+        else nvarray_integer_extreme_pair<false>(left, right, out, size);
+    }
+
     static int64_t nvarray_strided_int_extreme(const int64_t *data, Py_ssize_t size,
                                                Py_ssize_t step, int op) {
     #if defined(__aarch64__) && defined(__ARM_NEON)
@@ -5610,6 +5633,9 @@ cdef extern from *:
     int NVARRAY_HAVE_NEON_COPY_NAN
     int nvarray_copy_check_nan(
         const double *source, double *target, Py_ssize_t size
+    ) noexcept
+    void nvarray_contiguous_int_extreme(
+        const int64_t *left, const int64_t *right, int64_t *out, Py_ssize_t size, int op
     ) noexcept
     int64_t nvarray_strided_int_extreme(
         const int64_t *data, Py_ssize_t size, Py_ssize_t step, int op
