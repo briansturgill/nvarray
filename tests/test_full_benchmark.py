@@ -5,8 +5,19 @@ import numpy as np
 import pytest
 
 import nvarray as qa
-from benchmarks.full_benchmark import SUPPLEMENTAL_CASES, _supplemental_case
+from benchmarks.full_benchmark import SUPPLEMENTAL_CASES, _supplemental_case, run_benchmark
 from lin_math import Geom, Mat3, Vec3
+from nvarray import _core
+
+
+def test_native_benchmark_rejects_common_build(monkeypatch):
+    def unexpected_run(*args, **kwargs):
+        pytest.fail("the benchmark launched with a common-kernel build")
+
+    monkeypatch.setattr(_core, "_common_kernels", True, raising=False)
+    monkeypatch.setattr("benchmarks.full_benchmark.subprocess.run", unexpected_run)
+    with pytest.raises(RuntimeError, match="the native benchmark requires a native-kernel build"):
+        run_benchmark()
 
 
 @pytest.mark.parametrize(
