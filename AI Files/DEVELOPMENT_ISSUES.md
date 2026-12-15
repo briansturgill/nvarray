@@ -474,6 +474,18 @@ Reused 512 × 3 outputs fell from 2.31–2.72 µs to 0.46–0.57 µs and met
 A portable integer-mask loop was slower than the library calls on
 both the tested ARM64 GCC and x86-64 Clang builds.
 
+### Apple Silicon binary64 detection
+
+Apple Clang 21.0.0 omits the floating-word-order and IEC 559
+preprocessor macros. Use the existing C++ binary64 check on ARM64
+macOS to enable the bit-based portable kernels in both builds. On
+Theburrow with NumPy 2.5.5, the common 512-element `linalg.norm` with
+`ord=-1` fell from 906 µs to 1.09 µs, reaching 2.04× NumPy.
+The native and common full-run totals rose from 1,714 to 1,866
+and from 1,733 to 1,854, respectively, out of 1,997. The candidate
+also contained the portable Clang square-root change. The same two
+scalar-power warning tests failed with and without the binary64 change.
+
 ### Windows ARM64 common-path extrema
 
 Separate integer-bit screening from floating-point reduction. For axis 0,

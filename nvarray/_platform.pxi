@@ -672,7 +672,8 @@ cdef extern from *:
         defined(__BYTE_ORDER__) && __FLOAT_WORD_ORDER__ == __BYTE_ORDER__ && \
         FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024
     #define NVARRAY_IEEE_BINARY64 1
-    #elif defined(__clang__) && (defined(__linux__) || defined(__FreeBSD__)) && \
+    #elif defined(__clang__) && (defined(__linux__) || defined(__FreeBSD__) || \
+        (defined(__APPLE__) && defined(__MACH__) && TARGET_OS_OSX && defined(__aarch64__))) && \
         (defined(__aarch64__) || defined(__x86_64__)) && defined(__BYTE_ORDER__) && \
         __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ && __SIZEOF_DOUBLE__ == 8 && \
         FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024
