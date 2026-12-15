@@ -3664,9 +3664,21 @@ cdef extern from *:
     #endif
     }
 
-    #if defined(__clang__)
-    #if NVARRAY_IEEE_BINARY64 && __has_builtin(__builtin_elementwise_sqrt)
+    #if NVARRAY_IEEE_BINARY64 && defined(__clang__)
+    #if __has_builtin(__builtin_elementwise_sqrt)
+    #define NVARRAY_COMPILER_SQRT __builtin_elementwise_sqrt
+    #endif
+    #elif NVARRAY_IEEE_BINARY64 && defined(__GNUC__)
+    // This builtin is called only after rejecting inputs that can set errno.
+    extern "C" double __builtin_sqrt(double) __attribute__((const));
+    #define NVARRAY_COMPILER_SQRT __builtin_sqrt
+    #endif
+
+    #if defined(NVARRAY_COMPILER_SQRT)
     template <int step>
+    #if !defined(__clang__)
+    __attribute__((optimize("no-math-errno")))
+    #endif
     static Py_ssize_t nvarray_sqrt_compiler_vectorized(const double *source, double *target,
                                                        Py_ssize_t size) {
         constexpr Py_ssize_t block = 128;
@@ -3681,11 +3693,10 @@ cdef extern from *:
             }
             if (exceptional) break;
             for (Py_ssize_t j = 0; j < block; ++j)
-                target[i + j] = __builtin_elementwise_sqrt(values[j * step]);
+                target[i + j] = NVARRAY_COMPILER_SQRT(values[j * step]);
         }
         return i;
     }
-    #endif
     #endif
 
     static Py_ssize_t nvarray_sqrt_neon(const double *source, double *target,
@@ -3756,17 +3767,14 @@ cdef extern from *:
                 _mm_storeu_pd(target + i + 2*j, _mm_sqrt_pd(values[j]));
         }
         return i;
-    #elif defined(__clang__) && NVARRAY_IEEE_BINARY64
-    #if __has_builtin(__builtin_elementwise_sqrt)
+    #elif defined(NVARRAY_COMPILER_SQRT)
         return step == 1 ? nvarray_sqrt_compiler_vectorized<1>(source, target, size)
                          : nvarray_sqrt_compiler_vectorized<-1>(source, target, size);
     #else
         return 0;
     #endif
-    #else
-        return 0;
-    #endif
     }
+    #undef NVARRAY_COMPILER_SQRT
 
     static Py_ssize_t nvarray_round_neon(const double *source, double *target, Py_ssize_t size) {
     #if NVARRAY_MSVC_ARM64
