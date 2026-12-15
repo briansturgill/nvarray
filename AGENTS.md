@@ -2,14 +2,14 @@
 
 ## Kernel selection
 
-Use the first level that meets the performance target. Work through these levels in order:
+Use the broadest implementation that preserves correctness and meets the applicable performance target. Start by improving and benchmarking the shared portable kernel, including what the compiler can achieve through auto-vectorization. Evaluate portable improvements separately from specialization work.
 
-1. **Common (portable).** Improve the shared kernels first. Portable code can benefit from compiler auto-vectorization.
-2. **Architecture-specific.** Share the kernel across operating systems on the same architecture, such as ARM64 or x86-64.
-3. **Platform-specific.** Share the kernel across architectures on the same operating system, such as Windows, Linux, or macOS.
-4. **Architecture/platform-specific.** Specialize for a pairing such as Windows ARM64 only when the broader kernels leave a measured gap.
+When the portable kernel leaves a measured gap, choose which scope to try first based on the source of the potential gain.
 
-Benchmark the broader implementation before adding or retaining a narrower one. Remove a specialization when a broader kernel meets the applicable target and preserves correctness. Keep platform or architecture guards as narrow as the underlying dependency requires.
+- **Architecture-specific.** Use an instruction set or another architecture feature and share the kernel across operating systems on that architecture.
+- **Platform-specific.** Use an operating-system library or API and share the kernel across architectures on that platform.
+
+Specialize for an **architecture/platform pairing** only when broader implementations leave a measured gap and the improvement depends on both. Benchmark the broader implementation before adding or retaining a narrower one. Remove a specialization when a broader kernel meets the applicable target and preserves correctness. Keep platform or architecture guards as narrow as the underlying dependency requires.
 
 ## Measurement and verification
 
