@@ -456,7 +456,13 @@ call fell from 2.54 to 1.71 µs. The 48 × 64 allocating and reversed cases
 fell from 4.86 to 3.33 µs and 4.67 to 3.52 µs. All 23 focused tests
 passed. A GCC 13.3 ARM64 probe for a screened loop using
 `no-math-errno` generated scalar square roots and slowed from 0.61 to
-0.97 ns per element.
+0.97 ns per element. Declaring the GCC builtin for the screened domain
+lets GCC 13.3 generate packed square roots with function-local
+`no-math-errno`. On Fluffy the screened loop then took 0.50 ns per
+element. In the common extension the 1,024-element allocating call
+fell from 776 to 558 ns, and 48 × 64 allocation fell from 2.14 to
+1.57 µs. The 23 focused square-root tests passed. The scalar tail and
+invalid-domain path still call libm.
 
 ### x86-64 directed rounding with glibc
 
