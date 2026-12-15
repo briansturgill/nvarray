@@ -472,10 +472,14 @@ flush-to-zero or denormals-are-zero mode. NaNs still fall through to
 libm. A probe checked 63,962,464 input and rounding-mode combinations
 against glibc's `trunc`, `floor`, `ceil`, and `nearbyint`, including
 NaN bits, zeros, subnormals, exception flags and errno. All matched.
-The native GCC 11.4 build on George2 raised `FE_INEXACT` in its compiled
-strided `floor`, `ceil`, and `trunc` paths where the glibc functions
-did not. Keep this extension to Clang on glibc so the vector prefix
-agrees with the compiled scalar fallback.
+GCC 11.4 on George2 compiled some directed-rounding calls with different
+inexact flags from glibc and left a signaling NaN unquieted in one
+`floor` layout. Call the actual glibc entry points from every GCC
+x86-64 scalar layout, including vector tails. With that change, the
+SSE4.1 loop passed all 48 focused tests on George2. Allocating 1,024
+`floor` values fell from 1.67 to 0.42 µs and reached 1.58× NumPy.
+The reused 512 × 3 `trunc` call improved from 2.11 to 0.64 µs and
+measured 1.07× NumPy in the focused run.
 
 Bill WSL with Clang 21.1.8 measured the 1,024-element allocating calls
 at 0.38–0.48 µs versus 1.74–1.81 µs previously, or 1.42–1.79× NumPy.

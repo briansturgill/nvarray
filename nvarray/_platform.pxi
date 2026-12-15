@@ -1599,8 +1599,22 @@ cdef extern from *:
         return -1;
     }
 
+    #if defined(__x86_64__) && defined(__GLIBC__) && defined(__GNUC__) && !defined(__clang__)
+    // GCC can inline floor with different NaN and inexact behavior from glibc.
+    // Use the library entry points for every layout and for vector tails.
+    extern "C" double nvarray_libm_floor(double) noexcept __asm__("floor");
+    extern "C" double nvarray_libm_ceil(double) noexcept __asm__("ceil");
+    extern "C" double nvarray_libm_trunc(double) noexcept __asm__("trunc");
+    extern "C" double nvarray_libm_nearbyint(double) noexcept __asm__("nearbyint");
+    #else
+    #define nvarray_libm_floor floor
+    #define nvarray_libm_ceil ceil
+    #define nvarray_libm_trunc trunc
+    #define nvarray_libm_nearbyint nearbyint
+    #endif
+
     #if NVARRAY_X64_SSE2 && (defined(_MSC_VER) || \
-        (defined(__GLIBC__) && defined(__clang__)))
+        (defined(__GLIBC__) && (defined(__GNUC__) || defined(__clang__))))
     #define NVARRAY_X64_SSE41_ROUND 1
     #include <smmintrin.h>
     #if defined(_MSC_VER)
@@ -5567,6 +5581,10 @@ cdef extern from *:
     int nvarray_nan_extreme_contiguous(
         const double *source, Py_ssize_t size, bint maximum, double *answer
     ) noexcept
+    double nvarray_libm_floor(double value) noexcept
+    double nvarray_libm_ceil(double value) noexcept
+    double nvarray_libm_trunc(double value) noexcept
+    double nvarray_libm_nearbyint(double value) noexcept
     Py_ssize_t nvarray_trunc_neon(
         const double *source, double *target, Py_ssize_t size
     ) noexcept
