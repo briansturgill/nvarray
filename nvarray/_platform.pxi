@@ -673,10 +673,10 @@ cdef extern from *:
         FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024
     #define NVARRAY_IEEE_BINARY64 1
     #elif defined(__clang__) && (defined(__linux__) || defined(__FreeBSD__)) && \
-        defined(__aarch64__) && defined(__BYTE_ORDER__) && \
+        (defined(__aarch64__) || defined(__x86_64__)) && defined(__BYTE_ORDER__) && \
         __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__ && __SIZEOF_DOUBLE__ == 8 && \
         FLT_RADIX == 2 && DBL_MANT_DIG == 53 && DBL_MAX_EXP == 1024
-    // Clang's little-endian AArch64 targets can omit __FLOAT_WORD_ORDER__.
+    // Clang can omit __FLOAT_WORD_ORDER__ on these little-endian targets.
     static_assert(std::numeric_limits<double>::is_iec559, "expected IEEE binary64");
     #define NVARRAY_IEEE_BINARY64 1
     #elif defined(_MSC_VER) && (defined(_M_X64) || defined(_M_ARM64)) && \

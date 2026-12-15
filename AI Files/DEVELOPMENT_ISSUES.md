@@ -429,6 +429,20 @@ ARM64 benchmarks met 1,976 native and 1,859 common targets. The full
 x86-64 benchmarks met 1,855 native and 1,732 common targets. Each report
 contained 1,997 NumPy comparisons.
 
+### Binary64 detection with Clang on Linux x86-64
+
+Clang 21.1.8 on Bill WSL omits `__FLOAT_WORD_ORDER__`. Extend the
+existing Clang ABI fallback to little-endian x86-64, with the same
+double-width, precision, exponent and IEC 559 checks. The preprocessed
+guard now sets `NVARRAY_IEEE_BINARY64=1`, which enables the portable
+bit-based kernels and makes the native x86-64 kernels eligible.
+
+In the earlier shared-transcendental qualification on Bill WSL with
+Clang 21.1.8, correcting this guard reduced the common 512-element
+`linalg.norm(ord=-1, axis=0)` case from 1.966 ms to 1.54 µs. That
+comparison used the experimental backend. The guard itself applies
+independently of which transcendental backend is compiled.
+
 ### Windows ARM64 common-path extrema
 
 Separate integer-bit screening from floating-point reduction. For axis 0,
