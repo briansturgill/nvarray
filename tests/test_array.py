@@ -5154,11 +5154,19 @@ def test_sqrt_reversed_exceptional_bits_flags_and_rounding(
 ):
     import platform
 
-    if sys.platform != "linux" or platform.machine() != "aarch64":
-        pytest.skip("floating-point rounding modes are specific to Linux aarch64")
+    if sys.platform != "linux" or platform.machine() not in ("aarch64", "x86_64"):
+        pytest.skip("floating-point constants are specific to Linux ARM64 and x86-64")
+    if platform.machine() == "aarch64":
+        flag_type = ctypes.c_int
+        exceptions = 0x1F
+        modes = (0, 0x400000, 0x800000, 0xC00000)
+    else:
+        flag_type = ctypes.c_ushort
+        exceptions = 0x3D
+        modes = (0, 0x400, 0x800, 0xC00)
     fenv = ctypes.CDLL(None)
-    fenv.fegetexceptflag.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int]
-    fenv.fesetexceptflag.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int]
+    fenv.fegetexceptflag.argtypes = [ctypes.POINTER(flag_type), ctypes.c_int]
+    fenv.fesetexceptflag.argtypes = [ctypes.POINTER(flag_type), ctypes.c_int]
     fenv.feclearexcept.argtypes = [ctypes.c_int]
     fenv.fetestexcept.argtypes = [ctypes.c_int]
     fenv.fesetround.argtypes = [ctypes.c_int]
@@ -5184,18 +5192,18 @@ def test_sqrt_reversed_exceptional_bits_flags_and_rounding(
     values[(position + 2) % len(values)] = 0xFFF8000000004321
     source = _typed_buffer_view(values[::-1].copy().view(np.float64))[::-1]
     fallback = _typed_buffer_view(np.repeat(values, 2).view(np.float64))[::2]
-    saved = ctypes.c_int()
-    assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
+    saved = flag_type()
+    assert fenv.fegetexceptflag(ctypes.byref(saved), exceptions) == 0
     saved_rounding = fenv.fegetround()
 
     output = qa.empty(values.shape) if reuse_output else None
 
     def run(value):
-        assert fenv.feclearexcept(31) == 0
+        assert fenv.feclearexcept(exceptions) == 0
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             result = qa.sqrt(value, out=output)
-            flags = fenv.fetestexcept(31)
+            flags = fenv.fetestexcept(exceptions)
         return (
             result.tobytes(),
             flags,
@@ -5203,12 +5211,12 @@ def test_sqrt_reversed_exceptional_bits_flags_and_rounding(
         )
 
     try:
-        for mode in (0, 0x400000, 0x800000, 0xC00000):
+        for mode in modes:
             assert fenv.fesetround(mode) == 0
             assert run(source) == run(fallback)
     finally:
         assert fenv.fesetround(saved_rounding) == 0
-        assert fenv.fesetexceptflag(ctypes.byref(saved), 31) == 0
+        assert fenv.fesetexceptflag(ctypes.byref(saved), exceptions) == 0
 
 
 @pytest.mark.parametrize("name", ["floor", "ceil", "trunc"])

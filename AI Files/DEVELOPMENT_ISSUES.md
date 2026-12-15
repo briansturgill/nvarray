@@ -443,6 +443,21 @@ Clang 21.1.8, correcting this guard reduced the common 512-element
 comparison used the experimental backend. The guard itself applies
 independently of which transcendental backend is compiled.
 
+### Portable square root with Clang
+
+Share the existing compiler-vectorized binary64 square root with common
+builds. Screen 128 values using their bits before calling Clang's
+elementwise square root. Negative inputs other than negative zero and
+NaNs still use the scalar libm path, which preserves errno and exceptions.
+
+On Bill WSL with Clang 21.1.8 and NumPy 2.5.5, the common 1,024-element
+allocating call fell from 1.88 to 1.33 µs, and the 512 × 3 reused-output
+call fell from 2.54 to 1.71 µs. The 48 × 64 allocating and reversed cases
+fell from 4.86 to 3.33 µs and 4.67 to 3.52 µs. All 23 focused tests
+passed. A GCC 13.3 ARM64 probe for a screened loop using
+`no-math-errno` generated scalar square roots and slowed from 0.61 to
+0.97 ns per element.
+
 ### Windows ARM64 common-path extrema
 
 Separate integer-bit screening from floating-point reduction. For axis 0,

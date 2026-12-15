@@ -3651,8 +3651,7 @@ cdef extern from *:
     }
 
     #if defined(__clang__)
-    #if !NVARRAY_COMMON_KERNELS && defined(__aarch64__) && NVARRAY_IEEE_BINARY64 && !NVARRAY_ARM_NEON && \
-        __has_builtin(__builtin_elementwise_sqrt)
+    #if NVARRAY_IEEE_BINARY64 && __has_builtin(__builtin_elementwise_sqrt)
     template <int step>
     static Py_ssize_t nvarray_sqrt_compiler_vectorized(const double *source, double *target,
                                                        Py_ssize_t size) {
@@ -3743,7 +3742,7 @@ cdef extern from *:
                 _mm_storeu_pd(target + i + 2*j, _mm_sqrt_pd(values[j]));
         }
         return i;
-    #elif !NVARRAY_COMMON_KERNELS && defined(__clang__) && defined(__aarch64__) && NVARRAY_IEEE_BINARY64
+    #elif defined(__clang__) && NVARRAY_IEEE_BINARY64
     #if __has_builtin(__builtin_elementwise_sqrt)
         return step == 1 ? nvarray_sqrt_compiler_vectorized<1>(source, target, size)
                          : nvarray_sqrt_compiler_vectorized<-1>(source, target, size);
