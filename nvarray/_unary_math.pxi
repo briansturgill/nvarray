@@ -28,7 +28,7 @@ cdef inline double _libm_unary_value(double x, int op) noexcept:
         return c_atan(x)
     if op == 9:
         return c_sinh(x)
-    return c_trunc(x)
+    return nvarray_libm_trunc(x)
 
 
 cdef void _strided_libm_unary(
@@ -70,7 +70,7 @@ cdef void _strided_libm_unary(
             target[i] = c_sinh(<double>_numeric_value(source[i * step]))
     else:
         for i in range(i, size):
-            target[i] = c_trunc(<double>_numeric_value(source[i * step]))
+            target[i] = nvarray_libm_trunc(<double>_numeric_value(source[i * step]))
 
 
 cdef object _libm_unary(object value, int op, object out=None):
@@ -131,7 +131,7 @@ cdef object _libm_unary(object value, int op, object out=None):
         target = <double*>result._storage.data + result._offset
         start = nvarray_trunc_neon(source, target, length)
         for i in range(start, length):
-            target[i] = c_trunc(source[i])
+            target[i] = nvarray_libm_trunc(source[i])
     elif contiguous:
         if (
             not start
@@ -552,10 +552,10 @@ cdef void _floor_ceil(
         i = nvarray_directed_round_neon(source, target, size, 1, op)
     if op == 6:
         for i in range(i, size):
-            target[i] = c_floor(<double>_numeric_value(source[i]))
+            target[i] = nvarray_libm_floor(<double>_numeric_value(source[i]))
     else:
         for i in range(i, size):
-            target[i] = c_ceil(<double>_numeric_value(source[i]))
+            target[i] = nvarray_libm_ceil(<double>_numeric_value(source[i]))
 
 
 cdef void _contiguous_sqrt(
@@ -601,15 +601,15 @@ cdef void _strided_math_unary(
         if _round_input_type is double:
             i = nvarray_directed_round_neon(source, target, size, step, op)
         for i in range(i, size):
-            target[i] = c_floor(<double>_numeric_value(source[i * step]))
+            target[i] = nvarray_libm_floor(<double>_numeric_value(source[i * step]))
     elif op == 7:
         if _round_input_type is double:
             i = nvarray_directed_round_neon(source, target, size, step, op)
         for i in range(i, size):
-            target[i] = c_ceil(<double>_numeric_value(source[i * step]))
+            target[i] = nvarray_libm_ceil(<double>_numeric_value(source[i * step]))
     elif op == 9:
         for i in range(size):
-            target[i] = nearbyint(<double>_numeric_value(source[i * step]))
+            target[i] = nvarray_libm_nearbyint(<double>_numeric_value(source[i * step]))
     else:
         for i in range(size):
             x = <double>_numeric_value(source[i * step])
@@ -801,7 +801,7 @@ cdef object _math_unary(object value, int op):
                 target = <double*>result._storage.data
                 i = nvarray_round_neon(source, target, size)
                 for i in range(i, size):
-                    target[i] = nearbyint(source[i])
+                    target[i] = nvarray_libm_nearbyint(source[i])
             else:
                 memcpy(
                     result._storage.data,
@@ -1034,11 +1034,11 @@ cdef object _math_unary(object value, int op):
         elif op == 5:
             z = c_sqrt(x)
         elif op == 6:
-            z = c_floor(x)
+            z = nvarray_libm_floor(x)
         elif op == 7:
-            z = c_ceil(x)
+            z = nvarray_libm_ceil(x)
         elif op == 9:
-            z = nearbyint(x)
+            z = nvarray_libm_nearbyint(x)
         elif op == 10:
             z = x if c_isnan(x) else (1 if x > 0 else (-1 if x < 0 else 0))
         else:
@@ -1144,7 +1144,7 @@ cdef object _direct_math_unary(object value, object out, int op):
     elif op == 9:
         i = nvarray_round_neon(source, target, size)
         for i in range(i, size):
-            target[i] = nearbyint(source[i])
+            target[i] = nvarray_libm_nearbyint(source[i])
     elif op == 10 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
         _contiguous_sign_float(source, target, size)
     elif op == 2:
