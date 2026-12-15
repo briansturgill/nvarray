@@ -5145,24 +5145,21 @@ def test_sqrt_reversed_inner_rows_and_other_strides():
         np.testing.assert_array_equal(actual.tolist(), expected.tolist())
 
 
-@pytest.mark.parametrize("reuse_output", [False, True])
-@pytest.mark.parametrize(
-    ("size", "position"), [(35, 0), (35, 15), (35, 16), (35, 31), (35, 32), (133, 128)]
-)
-def test_sqrt_reversed_exceptional_bits_flags_and_rounding(
-    size, position, reuse_output
-):
+def _linux_binary64_fenv():
     import platform
 
-    if sys.platform != "linux" or platform.machine() not in ("aarch64", "x86_64"):
+    architecture = platform.machine()
+    if sys.platform != "linux" or architecture not in ("aarch64", "x86_64"):
         pytest.skip("floating-point constants are specific to Linux ARM64 and x86-64")
-    if platform.machine() == "aarch64":
+    if architecture == "aarch64":
         flag_type = ctypes.c_int
         exceptions = 0x1F
+        divide_by_zero = 0x02
         modes = (0, 0x400000, 0x800000, 0xC00000)
     else:
         flag_type = ctypes.c_ushort
         exceptions = 0x3D
+        divide_by_zero = 0x04
         modes = (0, 0x400, 0x800, 0xC00)
     fenv = ctypes.CDLL(None)
     fenv.fegetexceptflag.argtypes = [ctypes.POINTER(flag_type), ctypes.c_int]
@@ -5170,6 +5167,16 @@ def test_sqrt_reversed_exceptional_bits_flags_and_rounding(
     fenv.feclearexcept.argtypes = [ctypes.c_int]
     fenv.fetestexcept.argtypes = [ctypes.c_int]
     fenv.fesetround.argtypes = [ctypes.c_int]
+    fenv.feraiseexcept.argtypes = [ctypes.c_int]
+    return fenv, flag_type, exceptions, modes, divide_by_zero
+
+
+@pytest.mark.parametrize("reuse_output", [False, True])
+@pytest.mark.parametrize(
+    ("size", "position"), [(35, 0), (35, 15), (35, 16), (35, 31), (35, 32), (133, 128)]
+)
+def test_sqrt_reversed_exceptional_bits_flags_and_rounding(size, position, reuse_output):
+    fenv, flag_type, exceptions, modes, _ = _linux_binary64_fenv()
     values = np.resize(
         np.array(
             [
@@ -5224,25 +5231,17 @@ def test_sqrt_reversed_exceptional_bits_flags_and_rounding(
 @pytest.mark.parametrize("layout", ["contiguous", "reversed"])
 def test_directed_round_matches_strided_bits_flags_and_warnings(name, size, layout):
     import gc
-    import platform
 
-    if sys.platform != "linux" or platform.machine() != "aarch64":
-        pytest.skip("floating-point rounding modes are specific to Linux aarch64")
-    fenv = ctypes.CDLL(None)
-    fenv.fegetexceptflag.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int]
-    fenv.fesetexceptflag.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int]
-    fenv.feclearexcept.argtypes = [ctypes.c_int]
-    fenv.fetestexcept.argtypes = [ctypes.c_int]
-    fenv.fesetround.argtypes = [ctypes.c_int]
+    fenv, flag_type, exceptions, modes, _ = _linux_binary64_fenv()
     values = np.resize(
         np.array(
             [
-                0x7FF0000000001234,
-                0xFFF8000000004321,
                 0x8000000000000000,
                 0x0000000000000001,
                 0xBFF8000000000000,
                 0x3FF8000000000000,
+                0x7FF0000000001234,
+                0xFFF8000000004321,
                 0x7FF0000000000000,
                 0xFFF0000000000000,
             ],
@@ -5255,8 +5254,8 @@ def test_directed_round_matches_strided_bits_flags_and_warnings(name, size, layo
     else:
         source = _typed_buffer_view(values.view(np.float64))
     fallback = _typed_buffer_view(np.repeat(values, 2).view(np.float64))[::2]
-    saved = ctypes.c_int()
-    assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
+    saved = flag_type()
+    assert fenv.fegetexceptflag(ctypes.byref(saved), exceptions) == 0
     saved_rounding = fenv.fegetround()
     operation = getattr(qa, name)
     gc_enabled = gc.isenabled()
@@ -5265,9 +5264,9 @@ def test_directed_round_matches_strided_bits_flags_and_warnings(name, size, layo
     def run(value):
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            assert fenv.feclearexcept(31) == 0
+            assert fenv.feclearexcept(exceptions) == 0
             result = operation(value)
-            flags = fenv.fetestexcept(31)
+            flags = fenv.fetestexcept(exceptions)
         return (
             result.tobytes(),
             flags,
@@ -5275,12 +5274,12 @@ def test_directed_round_matches_strided_bits_flags_and_warnings(name, size, layo
         )
 
     try:
-        for mode in (0, 0x400000, 0x800000, 0xC00000):
+        for mode in modes:
             assert fenv.fesetround(mode) == 0
             assert run(source) == run(fallback)
     finally:
         assert fenv.fesetround(saved_rounding) == 0
-        assert fenv.fesetexceptflag(ctypes.byref(saved), 31) == 0
+        assert fenv.fesetexceptflag(ctypes.byref(saved), exceptions) == 0
         if gc_enabled:
             gc.enable()
 
@@ -5823,17 +5822,7 @@ def test_contiguous_float_unary_nan_bits_and_flags_match_strided(operation):
 
 
 def test_contiguous_round_preserves_rounding_modes_and_flags():
-    import platform
-
-    if sys.platform != "linux" or platform.machine() != "aarch64":
-        pytest.skip("floating-point rounding modes are specific to Linux aarch64")
-    fenv = ctypes.CDLL(None)
-    fenv.fegetexceptflag.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int]
-    fenv.fesetexceptflag.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int]
-    fenv.feclearexcept.argtypes = [ctypes.c_int]
-    fenv.fetestexcept.argtypes = [ctypes.c_int]
-    fenv.feraiseexcept.argtypes = [ctypes.c_int]
-    fenv.fesetround.argtypes = [ctypes.c_int]
+    fenv, flag_type, exceptions, modes, divide_by_zero = _linux_binary64_fenv()
     bits = np.array(
         [
             0x3FE0000000000000,
@@ -5849,24 +5838,24 @@ def test_contiguous_round_preserves_rounding_modes_and_flags():
     )
     contiguous = _typed_buffer_view(bits.view(np.float64))
     strided = _typed_buffer_view(np.repeat(bits, 2).view(np.float64))[::2]
-    saved = ctypes.c_int()
-    assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
+    saved = flag_type()
+    assert fenv.fegetexceptflag(ctypes.byref(saved), exceptions) == 0
     saved_rounding = fenv.fegetround()
 
     def run(value):
-        assert fenv.feclearexcept(31) == 0
-        assert fenv.feraiseexcept(2) == 0
+        assert fenv.feclearexcept(exceptions) == 0
+        assert fenv.feraiseexcept(divide_by_zero) == 0
         result = qa.round(value)
-        flags = fenv.fetestexcept(31)
+        flags = fenv.fetestexcept(exceptions)
         return result.tobytes(), flags
 
     try:
-        for mode in (0, 0x400000, 0x800000, 0xC00000):
+        for mode in modes:
             assert fenv.fesetround(mode) == 0
             assert run(contiguous) == run(strided)
     finally:
         assert fenv.fesetround(saved_rounding) == 0
-        assert fenv.fesetexceptflag(ctypes.byref(saved), 31) == 0
+        assert fenv.fesetexceptflag(ctypes.byref(saved), exceptions) == 0
 
 
 @pytest.mark.parametrize("operation", [qa.floor, qa.ceil])

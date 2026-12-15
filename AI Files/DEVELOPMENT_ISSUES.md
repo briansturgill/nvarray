@@ -458,6 +458,22 @@ passed. A GCC 13.3 ARM64 probe for a screened loop using
 `no-math-errno` generated scalar square roots and slowed from 0.61 to
 0.97 ns per element.
 
+### x86-64 directed rounding with glibc
+
+Reuse the existing SSE4.1 rounding loop on Linux x86-64 when glibc is
+available, the CPU supports SSE4.1, and MXCSR has masked traps and no
+flush-to-zero or denormals-are-zero mode. NaNs still fall through to
+libm. A probe checked 63,962,464 input and rounding-mode combinations
+against glibc's `trunc`, `floor`, `ceil`, and `nearbyint`, including
+NaN bits, zeros, subnormals, exception flags and errno. All matched.
+
+Bill WSL with Clang 21.1.8 measured the 1,024-element allocating calls
+at 0.38–0.48 µs versus 1.74–1.81 µs previously, or 1.42–1.79× NumPy.
+Reused 512 × 3 outputs fell from 2.31–2.72 µs to 0.46–0.57 µs and met
+1.2× in all four cases. Reversed `rint` still uses the scalar path.
+A portable integer-mask loop was slower than the library calls on
+both the tested ARM64 GCC and x86-64 Clang builds.
+
 ### Windows ARM64 common-path extrema
 
 Separate integer-bit screening from floating-point reduction. For axis 0,
