@@ -447,8 +447,8 @@ independently of which transcendental backend is compiled.
 
 Share the existing compiler-vectorized binary64 square root with common
 builds. Screen 128 values using their bits before calling Clang's
-elementwise square root. Negative inputs other than negative zero and
-NaNs still use the scalar libm path, which preserves errno and exceptions.
+elementwise square root. Negative values, negative zero, and NaNs
+use the scalar libm path, which preserves errno and exceptions.
 
 On Bill WSL with Clang 21.1.8 and NumPy 2.5.5, the common 1,024-element
 allocating call fell from 1.88 to 1.33 µs, and the 512 × 3 reused-output
