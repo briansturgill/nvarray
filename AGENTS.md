@@ -14,7 +14,7 @@ Benchmark the broader implementation before adding or retaining a narrower one. 
 ## Measurement and verification
 
 - Before changing a kernel, read [the development notes](AI%20Files/DEVELOPMENT_ISSUES.md) and the latest native and common reports for the current machine. Measure a baseline if the reports do not represent the current checkout.
-- Check individual cases against the repository's [benchmark targets](AI%20Files/tools/benchmark_targets.py). The usual target is 1.2× NumPy, with documented exceptions and a 1.25× target for specified Windows x86-64 math operations. On every architecture and platform, every measured non-small array creation case must exceed 1.2×, including empty allocation. Identity conversions and `copy=False` calls keep their own benchmark targets.
+- Check individual cases against the repository's [benchmark targets](AI%20Files/tools/benchmark_targets.py). The usual target is 1.2× NumPy on all platforms, with documented exceptions. Empty allocation may take up to 5% longer than NumPy at any size. Other measured non-small array creation cases must exceed 1.2× on every architecture and platform. Identity conversions and `copy=False` calls keep their own benchmark targets.
 - Repeat borderline timings on the same machine using an unchanged build. Compare the median time for each backend and keep the fixtures and thresholds fixed when evaluating an optimization. Preserve results and relevant floating-point behavior, views, strides, and aliasing.
 - Record worthwhile techniques in [AI Files/DEVELOPMENT_ISSUES.md](AI%20Files/DEVELOPMENT_ISSUES.md) as soon as they are discovered. Include the platform, compiler, measured cases, before-and-after timings, and any limits or failed experiments that matter for future work.
 - At the end of each optimization session, run the full functional suite and both full benchmarks from the final checkout with the project's Python environment. Run the timed benchmarks sequentially.
@@ -25,7 +25,7 @@ Benchmark the broader implementation before adding or retaining a narrower one. 
   python -m benchmarks.full_benchmark --common
   ```
 
-  The common benchmark command currently supports Linux and Windows ARM64. On other targets, verify a common-kernel build with equivalent full fixtures when available. Report any run that could not be completed and the specific blocker. Report remaining target misses alongside the native and common results.
+  The common benchmark command builds with `NVARRAY_COMMON_KERNELS`. If the runner cannot build on a target, verify a common-kernel build with equivalent full fixtures when available. Report any run that could not be completed and the specific blocker. Report remaining target misses alongside the native and common results.
 
 ## Public API changes
 

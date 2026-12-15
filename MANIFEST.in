@@ -13,6 +13,7 @@ include nvarray/_probe_trig.c
 include nvarray/_probe_core_sin.c
 include nvarray/_probe_core_cos.c
 include nvarray/_probe_core_tan.c
+include nvarray/_probe_core_tan_fma.c
 
 include nvarray/_probe_transcendental.c
 include nvarray/_probe_transcendental.h
@@ -20,4 +21,5 @@ recursive-include nvarray/_coremath *.c *.h
 
 include nvarray/_bounded_transcendental.inc
 include nvarray/_bounded_transcendental_data.h
+include nvarray/_bounded_transcendental_log_data.h
 include nvarray/_exp_reduction_data.h
