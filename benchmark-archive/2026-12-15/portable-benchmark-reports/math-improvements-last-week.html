@@ -1,0 +1,46 @@
+<section id="portable-math-week" data-viz-composition>
+  <div data-viz-container></div>
+  <script type="application/json" data-viz-chart>
+    {
+      "id": "portable-math-week",
+      "title": "Portable common math · Dec 8–14",
+      "description": "First and latest archived runs. Each run has the same 138 math cases and a 1.2× NumPy target.",
+      "summary": "Linux ARM64 rose from 70 to 133 cases meeting target, Windows ARM64 from 67 to 127, Linux x86-64 on george2 from 52 to 92, Windows x86-64 on bill from 68 to 73, and macOS ARM64 from 121 to 122.",
+      "height": 340,
+      "spec": {
+        "type": "horizontalBar",
+        "y": "Machine",
+        "x": "Cases meeting target",
+        "series": "Checkpoint",
+        "xDomain": [0, 138],
+        "xLabel": "Cases meeting target",
+        "showLegend": true,
+        "showValues": true,
+        "valueDecimals": 0,
+        "tooltipFields": [
+          {"field": "Run", "label": "Benchmark time"},
+          {"field": "Cases tested", "label": "Cases tested"}
+        ]
+      },
+      "columns": ["Machine", "Checkpoint", "Cases meeting target", "Run", "Cases tested"],
+      "rows": [
+        ["Linux ARM64 · fluffy", "First archived run", 70, "Dec 11, 08:39 MST", 138],
+        ["Linux ARM64 · fluffy", "Latest run", 133, "Dec 14, 18:45 MST", 138],
+        ["Windows ARM64 · fluffy", "First archived run", 67, "Dec 11, 12:19 MST", 138],
+        ["Windows ARM64 · fluffy", "Latest run", 127, "Dec 14, 18:09 MST", 138],
+        ["Linux x86-64 · george2", "First archived run", 52, "Dec 14, 14:44 MST", 138],
+        ["Linux x86-64 · george2", "Latest run", 92, "Dec 14, 18:40 MST", 138],
+        ["Windows x86-64 · bill", "First archived run", 68, "Dec 14, 16:47 MST", 138],
+        ["Windows x86-64 · bill", "Latest run", 73, "Dec 14, 18:52 MST", 138],
+        ["macOS ARM64 · theburrow", "First archived run", 121, "Dec 14, 14:47 MST", 138],
+        ["macOS ARM64 · theburrow", "Latest run", 122, "Dec 14, 18:09 MST", 138]
+      ]
+    }
+  </script>
+</section>
+<script type="module">
+  import { mountChart } from "https://persistent.oaistatic.com/plugins/visualize/charts/1.10.3/element.js";
+  const root = document.getElementById("portable-math-week");
+  const config = JSON.parse(root.querySelector("[data-viz-chart]").textContent);
+  mountChart(root.querySelector("[data-viz-container]"), config);
+</script>
