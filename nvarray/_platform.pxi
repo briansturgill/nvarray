@@ -1600,7 +1600,7 @@ cdef extern from *:
     }
 
     #if NVARRAY_X64_SSE2 && (defined(_MSC_VER) || \
-        (defined(__GLIBC__) && (defined(__GNUC__) || defined(__clang__))))
+        (defined(__GLIBC__) && defined(__clang__)))
     #define NVARRAY_X64_SSE41_ROUND 1
     #include <smmintrin.h>
     #if defined(_MSC_VER)

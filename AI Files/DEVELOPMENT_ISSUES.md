@@ -466,6 +466,10 @@ flush-to-zero or denormals-are-zero mode. NaNs still fall through to
 libm. A probe checked 63,962,464 input and rounding-mode combinations
 against glibc's `trunc`, `floor`, `ceil`, and `nearbyint`, including
 NaN bits, zeros, subnormals, exception flags and errno. All matched.
+The native GCC 11.4 build on George2 raised `FE_INEXACT` in its compiled
+strided `floor`, `ceil`, and `trunc` paths where the glibc functions
+did not. Keep this extension to Clang on glibc so the vector prefix
+agrees with the compiled scalar fallback.
 
 Bill WSL with Clang 21.1.8 measured the 1,024-element allocating calls
 at 0.38–0.48 µs versus 1.74–1.81 µs previously, or 1.42–1.79× NumPy.
@@ -485,6 +489,13 @@ The native and common full-run totals rose from 1,714 to 1,866
 and from 1,733 to 1,854, respectively, out of 1,997. The candidate
 also contained the portable Clang square-root change. The same two
 scalar-power warning tests failed with and without the binary64 change.
+
+For common `fmin` and `fmax`, a binary64 block screen for NaNs and
+subnormals with explicit signed-zero selection reduced Apple Clang
+21.0.0's isolated 1,024-element loops from about 1.13 µs to 0.75–0.79 µs.
+On Fluffy with GCC 13.3, the same loop increased from 0.57–0.60 µs to
+0.73–0.77 µs. A sparse NaN also slowed both compilers. These variants
+did not justify replacing the common loop.
 
 ### Windows ARM64 common-path extrema
 
