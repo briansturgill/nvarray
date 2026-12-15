@@ -1598,22 +1598,33 @@ cdef extern from *:
         return -1;
     }
 
-    #if NVARRAY_X64_SSE2 && defined(_MSC_VER)
+    #if NVARRAY_X64_SSE2 && (defined(_MSC_VER) || \
+        (defined(__GLIBC__) && (defined(__GNUC__) || defined(__clang__))))
+    #define NVARRAY_X64_SSE41_ROUND 1
     #include <smmintrin.h>
+    #if defined(_MSC_VER)
     #include <intrin.h>
-    static int nvarray_sse41_available(void) {
-        static int available = -1;
-        if (available < 0) {
+    #endif
+    static bool nvarray_sse41_round_supported() {
+    #if defined(_MSC_VER)
+        static const bool available = [] {
             int info[4];
             __cpuid(info, 1);
-            available = (info[2] & (1 << 19)) != 0;
-        }
+            return (info[2] & (1 << 19)) != 0;
+        }();
         return available;
+    #else
+        return __builtin_cpu_supports("sse4.1") &&
+               (_mm_getcsr() & (_MM_MASK_MASK | UINT32_C(0x8040))) == _MM_MASK_MASK;
+    #endif
     }
 
     /* Rounds NaN-free chunks; stops at the first chunk containing a NaN so
        the scalar fallback preserves libm's exception-flag behavior. */
     template <int rounding>
+    #if defined(__GNUC__) || defined(__clang__)
+    __attribute__((target("sse4.1")))
+    #endif
     static Py_ssize_t nvarray_round_loop_sse41(const double *source, double *target,
                                                Py_ssize_t size, Py_ssize_t step) {
         Py_ssize_t i = 0;
@@ -1636,6 +1647,8 @@ cdef extern from *:
         }
         return i;
     }
+    #else
+    #define NVARRAY_X64_SSE41_ROUND 0
     #endif
 
     static Py_ssize_t nvarray_trunc_neon(const double *source, double *target,
@@ -1652,8 +1665,8 @@ cdef extern from *:
             vst1q_f64(target + i + 2, vrndq_f64(vld1q_f64(source + i + 2)));
         }
         return i;
-    #elif NVARRAY_X64_SSE2 && defined(_MSC_VER)
-        if (!nvarray_sse41_available()) return 0;
+    #elif NVARRAY_X64_SSE41_ROUND
+        if (!nvarray_sse41_round_supported()) return 0;
         return nvarray_round_loop_sse41<_MM_FROUND_TO_ZERO>(source, target, size, 1);
     #else
         return 0;
@@ -1701,8 +1714,8 @@ cdef extern from *:
             vst1q_f64(target + i + 2, b);
         }
         return i;
-    #elif NVARRAY_X64_SSE2 && defined(_MSC_VER)
-        if ((step != 1 && step != -1) || !nvarray_sse41_available()) return 0;
+    #elif NVARRAY_X64_SSE41_ROUND
+        if ((step != 1 && step != -1) || !nvarray_sse41_round_supported()) return 0;
         if (op == 6)
             return nvarray_round_loop_sse41<_MM_FROUND_TO_NEG_INF>(source, target, size, step);
         if (op == 7)
@@ -3767,8 +3780,8 @@ cdef extern from *:
             vst1q_f64(target + i + 6, vrndiq_f64(vld1q_f64(source + i + 6)));
         }
         return i;
-    #elif NVARRAY_X64_SSE2 && defined(_MSC_VER)
-        if (!nvarray_sse41_available()) return 0;
+    #elif NVARRAY_X64_SSE41_ROUND
+        if (!nvarray_sse41_round_supported()) return 0;
         return nvarray_round_loop_sse41<_MM_FROUND_CUR_DIRECTION>(source, target, size, 1);
     #else
         return 0;
