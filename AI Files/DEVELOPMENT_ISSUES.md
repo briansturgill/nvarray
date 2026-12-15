@@ -305,9 +305,25 @@ GCC, with median speedups of 2.18× and 2.17×. All four builds passed
 11,483 tests with 37 skipped. The seeded random streams matched the
 prior builds across four rounding modes and the tested int64 ranges.
 
-Run `python -m benchmarks.full_benchmark --common` on Linux or Windows ARM64
-to build the common kernels in a temporary checkout and run the complete
-benchmark. It writes `benchmarks/COMMMON_FULL_BENCHMARK_<arch>_<platform>.md`.
+Run `python -m benchmarks.full_benchmark --common` to build the common
+kernels in a temporary checkout and run the complete benchmark. It writes
+`benchmarks/COMMMON_FULL_BENCHMARK_<arch>_<platform>.md`.
+
+Use `NVARRAY_COMMON_KERNELS` to select the portable implementation while
+preserving compiler auto-vectorization and feature detection for portable
+code. On x86-64, undefining ARM NEON leaves the SSE2 and system vector math
+paths enabled. The benchmark checks both the extension's checkout and its
+build mode before timing. On ARM64, the flag also excludes architecture or
+toolchain-specific paths that the previous NEON-only switch could leave
+enabled, so those older reports can measure different kernels.
+
+The first paired runs with this switch used CPython 3.15.2, NumPy 2.5.5,
+and Cython 3.3.2. Linux x86-64 on the Core i5-8279U with GCC 11.4 met
+1,845 of 1,997 targets natively and 1,729 with common kernels. The median
+speedups were 2.56× and 2.48×, respectively. Linux ARM64 with GCC 13.3
+met 1,980 targets natively and 1,862 with common kernels, with median
+speedups of 2.28× and 2.14×. Both builds passed the functional suite on
+each host.
 
 Elementwise float64 `minimum` and `maximum` at 1,024 elements leave a
 gap on both hosts. On x86-64, `minimum` took 594 ns natively and

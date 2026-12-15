@@ -25,7 +25,7 @@ Benchmark the broader implementation before adding or retaining a narrower one. 
   python -m benchmarks.full_benchmark --common
   ```
 
-  The common benchmark command currently supports Linux and Windows ARM64. On other targets, verify a common-kernel build with equivalent full fixtures when available. Report any run that could not be completed and the specific blocker. Report remaining target misses alongside the native and common results.
+  The common benchmark command builds with `NVARRAY_COMMON_KERNELS`. If the runner cannot build on a target, verify a common-kernel build with equivalent full fixtures when available. Report any run that could not be completed and the specific blocker. Report remaining target misses alongside the native and common results.
 
 ## Public API changes
 
