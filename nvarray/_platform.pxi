@@ -1045,6 +1045,11 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_X64_SSE2
+    static Py_ssize_t nvarray_signbit_avx2_prefix(const double *source, unsigned char *target,
+                                                  Py_ssize_t size) noexcept;
+    #endif
+
     #if NVARRAY_COMMON_KERNELS && defined(_MSC_VER)
     __declspec(noinline)
     #endif
@@ -1063,6 +1068,10 @@ cdef extern from *:
     #elif NVARRAY_X64_SSE2
         if (op == 1) return nvarray_float_finite_inf_sse2<false>(source, target, size);
         if (op == 2) return nvarray_float_finite_inf_sse2<true>(source, target, size);
+        if (op == 3 && size >= 128) {
+            const Py_ssize_t prefix = nvarray_signbit_avx2_prefix(source, target, size);
+            if (prefix) return prefix;
+        }
         const __m128d magnitude = _mm_castsi128_pd(_mm_set1_epi64x(INT64_C(0x7fffffffffffffff)));
         const __m128d infinity = _mm_castsi128_pd(_mm_set1_epi64x(INT64_C(0x7ff0000000000000)));
         const __m128i select = _mm_setr_epi8(1, 2, 4, 8, 16, 32, 64, (char)128,
@@ -4016,6 +4025,43 @@ cdef extern from *:
     }
     #else
     #define NVARRAY_X64_VARIABLE_SHIFT 0
+    #endif
+
+    #if NVARRAY_X64_VARIABLE_SHIFT
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static Py_ssize_t nvarray_signbit_avx2(const double *source, unsigned char *target,
+                                           Py_ssize_t size) noexcept {
+        const auto select = _mm_setr_epi8(1, 2, 4, 8, 16, 32, 64, (char)128,
+                                          0, 0, 0, 0, 0, 0, 0, 0);
+        const auto one = _mm_set1_epi8(1);
+        Py_ssize_t i = 0;
+        for (; size - i >= 8; i += 8) {
+            const int low = _mm256_movemask_pd(_mm256_loadu_pd(source + i));
+            const int high = _mm256_movemask_pd(_mm256_loadu_pd(source + i + 4));
+            const auto spread = _mm_set1_epi8(static_cast<char>(low | (high << 4)));
+            const auto bytes = _mm_and_si128(
+                _mm_cmpeq_epi8(_mm_and_si128(spread, select), select), one);
+            _mm_storel_epi64(reinterpret_cast<__m128i *>(target + i), bytes);
+        }
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+        return i;
+    }
+    #endif
+
+    #if NVARRAY_X64_SSE2
+    static Py_ssize_t nvarray_signbit_avx2_prefix(const double *source, unsigned char *target,
+                                                  Py_ssize_t size) noexcept {
+    #if NVARRAY_X64_VARIABLE_SHIFT
+        if (nvarray_avx2_supported()) return nvarray_signbit_avx2(source, target, size);
+    #endif
+        return 0;
+    }
     #endif
 
     static Py_ssize_t nvarray_int64_compare(const int64_t *left, const int64_t *right,
