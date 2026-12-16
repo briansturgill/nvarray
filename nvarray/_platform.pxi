@@ -4691,21 +4691,24 @@ cdef extern from *:
     #endif
     static Py_ssize_t nvarray_isnan_avx2(const double *source, unsigned char *target,
                                          Py_ssize_t size) noexcept {
-        const auto select = _mm_setr_epi8(1, 2, 4, 8, 16, 32, 64, (char)128,
-                                          1, 2, 4, 8, 16, 32, 64, (char)128);
-        const auto shuffle = _mm_set_epi64x(INT64_C(0x0101010101010101), 0);
+        // The two halves carry alternating pairs of lane masks.
+        const auto shuffle = _mm256_setr_epi8(
+            0, 2, -1, -1, 4, 6, -1, -1, 8, 10, -1, -1, 12, 14, -1, -1,
+            -1, -1, 0, 2, -1, -1, 4, 6, -1, -1, 8, 10, -1, -1, 12, 14);
         const auto one = _mm_set1_epi8(1);
         for (Py_ssize_t i = 0; i < size; i += 16) {
-            int mask = 0;
-            for (int lane = 0; lane < 16; lane += 4) {
-                const auto x = _mm256_loadu_pd(source + i + lane);
+            __m256i mask[4];
+            for (int lane = 0; lane < 4; ++lane) {
+                const auto x = _mm256_loadu_pd(source + i + 4 * lane);
                 // Match the SSE2 unordered comparison, including signaling NaNs.
-                mask |= _mm256_movemask_pd(_mm256_cmp_pd(x, x, _CMP_UNORD_Q)) << lane;
+                mask[lane] = _mm256_castpd_si256(_mm256_cmp_pd(x, x, _CMP_UNORD_Q));
             }
-            const auto spread = _mm_shuffle_epi8(_mm_cvtsi32_si128(mask), shuffle);
-            const auto bytes = _mm_and_si128(
-                _mm_cmpeq_epi8(_mm_and_si128(spread, select), select), one);
-            _mm_storeu_si128(reinterpret_cast<__m128i *>(target + i), bytes);
+            const auto first = _mm256_packs_epi32(mask[0], mask[1]);
+            const auto second = _mm256_packs_epi32(mask[2], mask[3]);
+            const auto packed = _mm256_shuffle_epi8(_mm256_packs_epi16(first, second), shuffle);
+            const auto bytes = _mm_or_si128(_mm256_castsi256_si128(packed),
+                                            _mm256_extracti128_si256(packed, 1));
+            _mm_storeu_si128(reinterpret_cast<__m128i *>(target + i), _mm_and_si128(bytes, one));
         }
     #if defined(_MSC_VER)
         _mm256_zeroupper();
