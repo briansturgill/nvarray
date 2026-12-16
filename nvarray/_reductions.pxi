@@ -120,39 +120,114 @@ cdef extern from *:
     }
 
     // Match the addition order of _contiguous_sum_float after replacing NaNs.
-    static double nvarray_nansum_float(const double *data, Py_ssize_t size) noexcept {
+    template<bool strided>
+    static double nvarray_nansum_ordered(
+        const double *data, Py_ssize_t size, Py_ssize_t step
+    ) noexcept {
+        if (!strided) step = 1;
         double total = 0.0;
         if (size < 32) {
             for (Py_ssize_t i = 0; i < size; ++i)
-                total += nvarray_nan_as_zero(data[i]);
+                total += nvarray_nan_as_zero(data[i * step]);
             return total;
         }
         if (size > 128) {
             const Py_ssize_t middle = (size / 2) & ~Py_ssize_t(7);
-            const double left = nvarray_nansum_float(data, middle);
-            const double right = nvarray_nansum_float(data + middle, size - middle);
+            const double left = nvarray_nansum_ordered<strided>(data, middle, step);
+            const double right = nvarray_nansum_ordered<strided>(
+                data + middle * step, size - middle, step
+            );
             return left + right;
         }
         double a = 0, b = 0, c = 0, d = 0;
         double e = 0, f = 0, g = 0, h = 0;
         Py_ssize_t i = 0;
         for (; i <= size - 8; i += 8) {
-            a += nvarray_nan_as_zero(data[i]);
-            b += nvarray_nan_as_zero(data[i + 1]);
-            c += nvarray_nan_as_zero(data[i + 2]);
-            d += nvarray_nan_as_zero(data[i + 3]);
-            e += nvarray_nan_as_zero(data[i + 4]);
-            f += nvarray_nan_as_zero(data[i + 5]);
-            g += nvarray_nan_as_zero(data[i + 6]);
-            h += nvarray_nan_as_zero(data[i + 7]);
+            a += nvarray_nan_as_zero(data[i * step]);
+            b += nvarray_nan_as_zero(data[(i + 1) * step]);
+            c += nvarray_nan_as_zero(data[(i + 2) * step]);
+            d += nvarray_nan_as_zero(data[(i + 3) * step]);
+            e += nvarray_nan_as_zero(data[(i + 4) * step]);
+            f += nvarray_nan_as_zero(data[(i + 5) * step]);
+            g += nvarray_nan_as_zero(data[(i + 6) * step]);
+            h += nvarray_nan_as_zero(data[(i + 7) * step]);
         }
         total = ((a + b) + (c + d)) + ((e + f) + (g + h));
-        for (; i < size; ++i) total += nvarray_nan_as_zero(data[i]);
+        for (; i < size; ++i) total += nvarray_nan_as_zero(data[i * step]);
         return total;
+    }
+
+    static double nvarray_nansum_float(const double *data, Py_ssize_t size) noexcept {
+        return nvarray_nansum_ordered<false>(data, size, 1);
+    }
+
+    static double nvarray_nansum_float_strided(
+        const double *data, Py_ssize_t size, Py_ssize_t step
+    ) noexcept {
+        return step == 1 ? nvarray_nansum_float(data, size)
+                         : nvarray_nansum_ordered<true>(data, size, step);
+    }
+
+    template<int op>
+    static bool nvarray_nan_columns_ordered(
+        const double *source, double *__restrict target,
+        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step
+    ) noexcept {
+        constexpr Py_ssize_t tile = 32;
+        const double identity = op == 6 ? 0.0 : op == 5 ? -INFINITY : INFINITY;
+        bool missing = false;
+        for (Py_ssize_t start = 0; start < columns; start += tile) {
+            const Py_ssize_t width = std::min(tile, columns - start);
+            double best[tile];
+            std::fill_n(best, width, identity);
+            for (Py_ssize_t row = 0; row < rows; ++row) {
+                const double *values = source + row * row_step + start;
+                for (Py_ssize_t col = 0; col < width; ++col) {
+                    const double value = std::isnan(values[col]) ? identity : values[col];
+                    if (op == 6) best[col] += value;
+                    else if (op == 5 ? value > best[col] : value < best[col]) best[col] = value;
+                }
+            }
+            for (Py_ssize_t col = 0; col < width; ++col) {
+                if (op != 6 && best[col] == identity) {
+                    // The identity can also be a valid infinity. Check only these slices.
+                    bool found = false;
+                    for (Py_ssize_t row = 0; row < rows && !found; ++row)
+                        found = !std::isnan(source[row * row_step + start + col]);
+                    if (!found) {
+                        best[col] = NAN;
+                        missing = true;
+                    }
+                }
+                target[start + col] = best[col];
+            }
+        }
+        return missing;
+    }
+
+    static bool nvarray_nan_columns(const double *source, double *target,
+        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step,
+        Py_ssize_t column_step, int op
+    ) noexcept {
+        if (column_step == -1) source -= columns - 1;
+        const bool missing = op == 6
+            ? nvarray_nan_columns_ordered<6>(source, target, rows, columns, row_step)
+            : op == 5
+                ? nvarray_nan_columns_ordered<5>(source, target, rows, columns, row_step)
+                : nvarray_nan_columns_ordered<4>(source, target, rows, columns, row_step);
+        if (column_step == -1) std::reverse(target, target + columns);
+        return missing;
     }
 
     """
     double nvarray_nansum_float(const double *data, Py_ssize_t size) noexcept
+    double nvarray_nansum_float_strided(
+        const double *data, Py_ssize_t size, Py_ssize_t step,
+    ) noexcept
+    bint nvarray_nan_columns(
+        const double *source, double *target, Py_ssize_t rows, Py_ssize_t columns,
+        Py_ssize_t row_step, Py_ssize_t column_step, int op,
+    ) noexcept
 
 cdef double _contiguous_squared_sum(double *data, Py_ssize_t n) noexcept:
     cdef double squares[128]
@@ -1097,7 +1172,7 @@ cdef object _short_row_reduce(
     n = a._dims[a._ndim - 1]
     if (
         n == 0
-        or (n > 16 and op not in (4, 5))
+        or (n > 16 and op not in (4, 5, 6))
         or (op in (7, 8) and correction >= n)
         or (op == _ROW_PTP and n != 3)
     ):
@@ -1179,8 +1254,12 @@ cdef object _short_row_reduce(
             truth[i] = found
         return result
     target = <double*>result._storage.data + result._offset
+    if n > 16 and op == 6:
+        for i in range(rows):
+            target[i] = nvarray_nansum_float(source + i * n, n)
+        return result
     if NVARRAY_ARM64_KERNELS and op in (4, 5):
-        status = nvarray_nan_extreme_rows(source, target, rows, n, op == 5)
+        status = nvarray_nan_extreme_matrix(source, target, rows, n, n, 0, op == 5)
         if status >= 0:
             if status:
                 warnings.warn("All-NaN slice encountered", RuntimeWarning, stacklevel=2)
@@ -1890,97 +1969,195 @@ def nansum(value, axis=None, keepdims=False, out=None, *, dtype=None):
 
     cdef nvarray a = _as_array(value)
     cdef nvarray cleaned
-    cdef Py_ssize_t i, j, length, step, width
+    cdef Py_ssize_t i, j, length, step, width, ax, offset, rows
+    cdef Py_ssize_t positions[4]
     cdef double x
     cdef double *source
     cdef double *target
     if a._storage.kind != FLOAT:
         return sum(a, axis, keepdims, dtype=dtype)
-    if (
-        dtype is None
-        and axis is None
-        and not keepdims
-        and _is_contiguous(a)
-        and NVARRAY_IEEE_BINARY64
-        and sizeof(double) == sizeof(uint64_t)
-    ):
-        length = _array_size(a)
-        if not length:
-            return 0.0
-        source = <double*>a._storage.data + a._offset
-        if not _contains_nan(source, length):
-            return _contiguous_sum_float(source, length)
-        return nvarray_nansum_float(source, length)
-    cleaned = _new_array(a._shape, FLOAT, False)
     length = _array_size(a)
-    if _is_contiguous(a) or a._ndim == 1:
-        step = 1 if _is_contiguous(a) else a._steps[0]
-        source = <double*>a._storage.data + a._offset
+    if dtype is None and NVARRAY_IEEE_BINARY64:
+        if axis is None and not keepdims:
+            if not length:
+                return 0.0
+            source = <double*>a._storage.data + a._offset
+            if _is_contiguous(a):
+                if not _contains_nan(source, length):
+                    return _contiguous_sum_float(source, length)
+                return nvarray_nansum_float(source, length)
+            if a._ndim == 1:
+                return nvarray_nansum_float_strided(source, length, a._steps[0])
+            if _is_reversed_contiguous_unary(a):
+                return nvarray_nansum_float_strided(source, length, -1)
+        elif type(axis) is int and axis in (-1, a._ndim - 1):
+            ax = a._ndim - 1
+            return _nan_reduce_axis(a, ax, keepdims, 6)
+        elif (
+            not NVARRAY_MSVC_X64
+            and a._ndim == 2 and type(axis) is int and axis in (-2, 0)
+            and a._dims[1] >= 8 and a._steps[1] in (-1, 1)
+        ):
+            # MSVC x64 is faster with the existing clean-then-sum column path.
+            return _nan_reduce_axis(a, 0, keepdims, 6)
+    cleaned = _new_array(a._shape, FLOAT, False)
+    if length:
+        source = <double*>a._storage.data
         target = <double*>cleaned._storage.data
-        for i in range(length):
-            x = source[i * step]
-            target[i] = 0.0 if c_isnan(x) else x
-    elif a._ndim == 2:
-        width = a._dims[1]
-        source = <double*>a._storage.data + a._offset
-        target = <double*>cleaned._storage.data
-        for i in range(a._dims[0]):
+        offset = a._offset
+        if _is_contiguous(a):
+            width, step = length, 1
+        else:
+            width = a._dims[a._ndim - 1]
+            step = a._steps[a._ndim - 1]
+        rows = length // width
+        for i in range(a._ndim - 1):
+            positions[i] = 0
+        for i in range(rows):
             for j in range(width):
-                x = source[i * a._steps[0] + j * a._steps[1]]
+                x = source[offset + j * step]
                 target[i * width + j] = 0.0 if c_isnan(x) else x
-    else:
-        for i in range(length):
-            x = _read_double(a._storage, a._linear_offset(i))
-            _write_double(cleaned._storage, i, 0.0 if c_isnan(x) else x)
+            if i + 1 < rows:
+                offset = _next_strided_row(a, offset, positions, a._ndim - 1)
     return sum(cleaned, axis, keepdims, dtype=dtype)
 
 
+cdef inline bint _accumulate_nan_extreme(
+    const double *source, Py_ssize_t count, Py_ssize_t step,
+    bint find_max, double *best,
+) noexcept:
+    cdef Py_ssize_t i
+    cdef double x, current = best[0]
+    cdef bint found = False
+    if find_max:
+        for i in range(count):
+            x = source[i * step]
+            if not c_isnan(x):
+                found = True
+                if x > current:
+                    current = x
+    else:
+        for i in range(count):
+            x = source[i * step]
+            if not c_isnan(x):
+                found = True
+                if x < current:
+                    current = x
+    best[0] = current
+    return found
+
+
+@cython.cdivision(True)
+cdef inline Py_ssize_t _reduction_axis_offset(
+    nvarray a, Py_ssize_t axis, Py_ssize_t linear,
+) noexcept:
+    cdef Py_ssize_t i, offset = a._offset
+    for i in range(a._ndim - 1, -1, -1):
+        if i != axis:
+            offset += (linear % a._dims[i]) * a._steps[i]
+            linear //= a._dims[i]
+    return offset
+
+
+cdef object _nan_reduce_axis(nvarray a, Py_ssize_t axis, bint keepdims, int op):
+    cdef Py_ssize_t n = a._dims[axis], i, rows, offset, step = a._steps[axis]
+    cdef tuple shape = a._shape[:axis] + ((1,) if keepdims else ()) + a._shape[axis + 1:]
+    cdef nvarray result
+    cdef double *source = <double*>a._storage.data
+    cdef double *target
+    cdef double total = 0.0, identity = -INFINITY if op == 5 else INFINITY
+    cdef bint missing = False
+    cdef bint packed_rows = axis == a._ndim - 1 and _is_contiguous(a)
+    cdef int status
+    if not n and op != 6:
+        raise ValueError("zero-size array has no identity for min/max")
+    rows = _shape_size(shape) if shape else 1
+    if shape:
+        result = _new_array(shape, FLOAT, False)
+        target = <double*>result._storage.data
+    else:
+        target = &total
+    if (
+        a._ndim == 2 and rows >= 8 and n > 0 and (op != 6 or axis == 0)
+        and a._steps[1 - axis] in (-1, 1)
+    ):
+        status = -1
+        if (NVARRAY_ARM64_KERNELS or (NVARRAY_X64_SSE2 and not NVARRAY_MSVC_X64)) and op != 6:
+            status = nvarray_nan_extreme_matrix(
+                source + a._offset, target, n, rows, step, a._steps[1 - axis], op == 5,
+            )
+        if status < 0:
+            status = nvarray_nan_columns(
+                source + a._offset, target, n, rows, step, a._steps[1 - axis], op,
+            )
+        if status:
+            warnings.warn("All-NaN slice encountered", RuntimeWarning, stacklevel=2)
+        return result
+    if (
+        NVARRAY_ARM64_KERNELS and op != 6 and a._ndim == 2 and n >= 32
+        and rows >= 8 and step == 1 and a._steps[1 - axis] == n
+    ):
+        status = nvarray_nan_extreme_matrix(source + a._offset, target, rows, n, n, 0, op == 5)
+        if status >= 0:
+            if status:
+                warnings.warn("All-NaN slice encountered", RuntimeWarning, stacklevel=2)
+            return result
+    for i in range(rows):
+        if not n:
+            target[i] = 0.0
+            continue
+        offset = a._offset + i * n if packed_rows else _reduction_axis_offset(a, axis, i)
+        if op == 6:
+            target[i] = nvarray_nansum_float_strided(source + offset, n, step)
+        else:
+            target[i] = identity
+            if not _accumulate_nan_extreme(source + offset, n, step, op == 5, target + i):
+                target[i] = NAN
+                missing = True
+    if missing:
+        warnings.warn("All-NaN slice encountered", RuntimeWarning, stacklevel=2)
+    return result if shape else total
+
+
 cdef object _nan_extreme(object value, object axis, bint keepdims, bint find_max):
-    cdef nvarray a = _as_array(value), cleaned
-    cdef Py_ssize_t i, length
-    cdef double x
-    cdef double best
-    cdef double *source
+    cdef nvarray a = _as_array(value), result
+    cdef Py_ssize_t length, n, row, offset, step
+    cdef Py_ssize_t positions[4]
+    cdef double best = -INFINITY if find_max else INFINITY
+    cdef double *source = <double*>a._storage.data
     cdef bint found = False
     cdef int status
-    cdef object missing, result
     if a._storage.kind != FLOAT:
         return _reduce(a, axis, keepdims, 2 if find_max else 1)
-    if axis is None and not keepdims and _is_contiguous(a):
-        length = _array_size(a)
-        if length == 0:
-            return _reduce(a, axis, keepdims, 2 if find_max else 1)
-        source = <double*>a._storage.data + a._offset
-        status = nvarray_nan_extreme_contiguous(source, length, find_max, &best)
-        if status == 1:
-            return best
-        if status < 0:
-            best = 0
-            for i in range(length):
-                x = source[i]
-                if not c_isnan(x):
-                    if not found or (x > best if find_max else x < best):
-                        best = x
-                        found = True
-        if not found:
-            warnings.warn("All-NaN slice encountered", RuntimeWarning, stacklevel=2)
-            return float("nan")
-        return best
-    cleaned = _new_array(a._shape, FLOAT, False)
+    if axis is not None:
+        return _nan_reduce_axis(a, _axis_index(axis, a._ndim), keepdims, 5 if find_max else 4)
     length = _array_size(a)
-    for i in range(length):
-        x = _read_double(a._storage, a._linear_offset(i))
-        _write_double(
-            cleaned._storage,
-            i,
-            (-INFINITY if find_max else INFINITY) if c_isnan(x) else x,
-        )
-    result = _reduce(cleaned, axis, keepdims, 2 if find_max else 1)
-    missing = all(isnan(a), axis=axis, keepdims=keepdims)
-    if any(missing):
+    if length == 0:
+        raise ValueError("zero-size array has no identity for min/max")
+    if _is_contiguous(a):
+        status = nvarray_nan_extreme_contiguous(source + a._offset, length, find_max, &best)
+        if status < 0:
+            found = _accumulate_nan_extreme(source + a._offset, length, 1, find_max, &best)
+        else:
+            found = status == 1
+    else:
+        n = a._dims[a._ndim - 1]
+        step = a._steps[a._ndim - 1]
+        offset = a._offset
+        for row in range(a._ndim - 1):
+            positions[row] = 0
+        for row in range(length // n):
+            found |= _accumulate_nan_extreme(source + offset, n, step, find_max, &best)
+            if row + 1 < length // n:
+                offset = _next_strided_row(a, offset, positions, a._ndim - 1)
+    if not found:
         warnings.warn("All-NaN slice encountered", RuntimeWarning, stacklevel=2)
-        return where(missing, NAN, result)
-    return result
+        best = NAN
+    if keepdims:
+        result = _new_array((1,) * a._ndim, FLOAT, False)
+        (<double*>result._storage.data)[0] = best
+        return result
+    return best
 
 
 def nanmin(value, axis=None, keepdims=False, out=None):

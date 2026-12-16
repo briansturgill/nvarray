@@ -291,6 +291,10 @@ def chart(data, *, common=False):
             elif name in ("nanmin.rows_out", "nanmax.rows_out"):
                 name = f"Output reuse: {name.split('.')[0]} across rows"
                 inputs = "8 × 33, float64" if size == 3 else "512 × 64, float64"
+            elif name in NAN_LAYOUT_CASES:
+                operation, axis = NAN_LAYOUT_CASES[name]
+                name = f"Output reuse: {operation} along axis {axis}"
+                inputs = "8 × 33, float64, finite/NaN" if size == 3 else "512 × 64, float64, finite/NaN"
             elif name == "tile.2d":
                 name = "2D tile"
                 inputs = "2 × 3, reps (2, 2)" if size == 3 else "48 × 64, reps (2, 3)"
@@ -482,6 +486,12 @@ def chart(data, *, common=False):
     return "\n".join(lines)
 
 
+NAN_LAYOUT_CASES = {
+    "nanmin.columns_out": ("nanmin", 0),
+    "nanmax.columns_out": ("nanmax", 0),
+    "nansum.rows_out": ("nansum", 1),
+}
+
 SUPPLEMENTAL_CASES = (
     "asarray", "ascontiguousarray", "empty_like", "ones_like", "full",
     "full_like", "eye", "identity", "atleast_1d", "atleast_2d",
@@ -505,6 +515,7 @@ SUPPLEMENTAL_CASES = (
     "fmax", "fmin", "fmin.different", "copysign",
     "isscalar",
     "nanmin", "nanmax", "nanmin.rows_out", "nanmax.rows_out",
+    *NAN_LAYOUT_CASES,
     "var", "std",
     "take",
     "rint", "inner",
@@ -673,6 +684,15 @@ def _supplemental_case(name, size, module):
         output = module.empty(rows)
         operation = getattr(module, name.split(".")[0])
         return lambda: operation(value, axis=1, out=output)
+    if name in NAN_LAYOUT_CASES:
+        operation_name, axis = NAN_LAYOUT_CASES[name]
+        rows, columns = (8, 33) if size == 3 else (512, 64)
+        source = np.linspace(-2.0, 3.0, rows * columns).reshape(rows, columns)
+        source[::3, ::11] = np.nan
+        value = qa.array(source) if module is qa else source
+        output = module.empty(columns if axis == 0 else rows)
+        operation = getattr(module, operation_name)
+        return lambda: operation(value, axis=axis, out=output)
     if name == "tile.2d":
         rows, columns = (2, 3) if size == 3 else (48, 64)
         source = np.arange(rows * columns, dtype=np.int64).reshape(rows, columns)
