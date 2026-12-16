@@ -940,6 +940,33 @@ cdef object _stack_native_arrays(
     return result
 
 
+cdef object _stack_last_three_direct(object arrays, object axis):
+    cdef nvarray a, b, result
+    if (
+        type(axis) is not int or axis not in (-1, 2)
+        or type(arrays) not in (tuple, list) or len(arrays) != 2
+        or type(arrays[0]) is not nvarray or type(arrays[1]) is not nvarray
+    ):
+        return None
+    a, b = arrays[0], arrays[1]
+    if (
+        a._ndim != 2 or b._ndim != 2
+        or a._dims[1] != 3 or b._dims[1] != 3
+        or a._dims[0] < 16 or a._dims[0] != b._dims[0]
+        or a._storage.kind == BOOL or a._storage.kind != b._storage.kind
+        or a._steps[1] != 1 or b._steps[1] != 1
+        or a._steps[0] not in (-3, 3) or b._steps[0] not in (-3, 3)
+    ):
+        return None
+    result = _new_array((a._dims[0], 3, 2), a._storage.kind, False)
+    nvarray_stack_last_three_native(
+        <const uint64_t*>a._storage.data + a._offset,
+        <const uint64_t*>b._storage.data + b._offset,
+        <uint64_t*>result._storage.data, a._dims[0], a._steps[0], b._steps[0],
+    )
+    return result
+
+
 def stack(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
     """Join matching-shape arrays along a new axis.
 
@@ -951,6 +978,10 @@ def stack(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
     if dtype is not None and out is not None:
         raise TypeError("dtype and out cannot both be supplied")
     if dtype is None and out is None and casting == "same_kind":
+        if NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64:
+            packed_stack = _stack_last_three_direct(arrays, axis)
+            if packed_stack is not None:
+                return packed_stack
         vector_stack = _stack_vector_columns(arrays, axis)
         if vector_stack is not None:
             return vector_stack
