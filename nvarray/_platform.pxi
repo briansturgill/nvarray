@@ -1024,6 +1024,15 @@ cdef extern from *:
         return i;
     }
 
+    #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    static inline uint8x8_t nvarray_load_sign_bytes(const double *source, uint8x8_t positions) {
+        uint8x16x4_t bytes;
+        for (int j = 0; j < 4; ++j)
+            bytes.val[j] = vreinterpretq_u8_f64(vld1q_f64(source + 2*j));
+        return vqtbl4_u8(bytes, positions);
+    }
+    #endif
+
     template<int op>
     static Py_ssize_t nvarray_float_predicate_neon(const double *source, unsigned char *target,
                                                      Py_ssize_t size) noexcept {
@@ -1032,6 +1041,18 @@ cdef extern from *:
             i = nvarray_finite_prefix_neon(source, size);
             if (i) memset(target, op == 2, i);
         }
+    #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+        if (op == 3 && size >= 128) {
+            // The sign of each binary64 value is in its final byte.
+            constexpr uint8_t offsets[] = {7, 15, 23, 31, 39, 47, 55, 63};
+            const auto positions = vld1_u8(offsets);
+            for (; i <= size - 16; i += 16) {
+                const auto bytes = vcombine_u8(nvarray_load_sign_bytes(source + i, positions),
+                                                nvarray_load_sign_bytes(source + i + 8, positions));
+                vst1q_u8(target + i, vshrq_n_u8(bytes, 7));
+            }
+        }
+    #endif
         if (op == 2 || op == 3) {
             // Finiteness and sign depend only on the high word of each double.
             const uint32x4_t exponent = vdupq_n_u32(0x7ff00000);
