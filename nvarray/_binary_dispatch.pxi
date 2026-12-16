@@ -41,11 +41,53 @@ cdef inline nvarray _contiguous_array_comparison(nvarray a, nvarray b, int op):
     return result
 
 
+cdef void _mirrored_bool_ordered_rows(
+    const unsigned char *source, unsigned char *target,
+    Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step,
+    Py_ssize_t column_step, bint greater,
+) noexcept:
+    cdef Py_ssize_t row, column, opposite, offset
+    cdef const unsigned char *left
+    cdef const unsigned char *right
+    cdef unsigned char *less_output
+    cdef unsigned char *greater_output
+    cdef bint first, second
+    for row in range(rows // 2):
+        opposite = rows - row - 1
+        left = source + row * row_step
+        right = source + opposite * row_step
+        if greater:
+            less_output = target + opposite * columns
+            greater_output = target + row * columns
+        else:
+            less_output = target + row * columns
+            greater_output = target + opposite * columns
+        for column in range(columns):
+            offset = column * column_step
+            first = left[offset] != 0
+            second = right[offset] != 0
+            less_output[column] = not first and second
+            greater_output[column] = first and not second
+    if rows & 1:
+        memset(target + (rows // 2) * columns, 0, <size_t>columns)
+
+
 cdef nvarray _strided_2d_comparison(nvarray a, nvarray b, int op):
     cdef nvarray result = _new_array(a._shape, BOOL, False)
-    cdef Py_ssize_t row
+    cdef Py_ssize_t row, rows = a._dims[0], columns = a._dims[1]
     cdef unsigned char *output
-    if not a._dims[1]:
+    if not columns:
+        return result
+    if (
+        not NVARRAY_COMMON_KERNELS and a._storage.kind == BOOL
+        and op in (8, 12) and a._steps[1] not in (-1, 1)
+        and rows * columns >= 256 and _paired_reversed_rows(a, b, rows)
+    ):
+        _mirrored_bool_ordered_rows(
+            <const unsigned char*>a._storage.data + a._offset,
+            <unsigned char*>result._storage.data,
+            rows, columns, a._steps[0], a._steps[1], op == 12,
+        )
         return result
     for row in range(a._dims[0]):
         output = <unsigned char*>result._storage.data + row * a._dims[1]
