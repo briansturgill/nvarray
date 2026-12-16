@@ -1481,6 +1481,41 @@ cdef nvarray _all_boolean_columns(nvarray source, bint keepdims):
     return result
 
 
+cdef inline bint _is_boolean_row_truth(object value, object axis, object keepdims):
+    return (
+        not NVARRAY_COMMON_KERNELS and type(value) is nvarray
+        and (<nvarray>value)._storage.kind == BOOL and (<nvarray>value)._ndim == 2
+        and type(axis) is int and axis in (-1, 1) and type(keepdims) is bool
+    )
+
+
+cdef nvarray _reduce_boolean_rows(nvarray source, bint keepdims, bint require_all):
+    cdef Py_ssize_t row, rows = source._dims[0], columns = source._dims[1]
+    cdef Py_ssize_t row_step = source._steps[0], column_step = source._steps[1]
+    cdef tuple shape = (rows,)
+    cdef nvarray result
+    cdef unsigned char *values, *target
+    if keepdims:
+        shape = (rows, 1)
+    result = _new_array(shape, BOOL, False)
+    if not rows:
+        return result
+    target = <unsigned char*>result._storage.data
+    if not columns:
+        memset(target, require_all, rows)
+        return result
+    values = <unsigned char*>source._storage.data + source._offset
+    if require_all:
+        for row in range(rows):
+            target[row] = _all_integer(values + row * row_step, columns, column_step)
+    else:
+        for row in range(rows):
+            target[row] = _small_integer_extreme(
+                values + row * row_step, columns, column_step, 2,
+            )
+    return result
+
+
 def all(value, axis=None, keepdims=False, out=None):
     """Test whether all elements are true.
 
@@ -1502,6 +1537,8 @@ def all(value, axis=None, keepdims=False, out=None):
         return _store_result(
             all(value, axis=axis, keepdims=keepdims), out, "unsafe", False
         )
+    if _is_boolean_row_truth(value, axis, keepdims):
+        return _reduce_boolean_rows(<nvarray>value, keepdims, True)
 
     return _reduce(value, axis, keepdims, 3)
 
@@ -1546,6 +1583,8 @@ def any(value, axis=None, keepdims=False, out=None):
         return _store_result(
             any(value, axis=axis, keepdims=keepdims), out, "unsafe", False
         )
+    if _is_boolean_row_truth(value, axis, keepdims):
+        return _reduce_boolean_rows(<nvarray>value, keepdims, False)
 
     return _reduce(value, axis, keepdims, 4)
 
