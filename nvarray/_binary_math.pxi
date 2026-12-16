@@ -1133,10 +1133,52 @@ cdef void _contiguous_float_hypot(
             nvarray_repeat_double_period(target, size, period)
 
 
+cdef inline int _int_extreme_compact_direction(nvarray a) noexcept:
+    if a._ndim == 1:
+        if a._steps[0] == 1 or a._steps[0] == -1:
+            return <int>a._steps[0]
+        return 0
+    if _is_contiguous(a):
+        return 1
+    if _is_reversed_contiguous_unary(a):
+        return -1
+    return 0
+
+
+cdef inline void _compact_int_extreme_pair(
+    nvarray a, nvarray b, nvarray output, Py_ssize_t size, int left_direction, int right_direction,
+    int output_direction, int op,
+) noexcept:
+    cdef const int64_t *left, *right
+    cdef int64_t *target
+    if not size:
+        return
+    left = <int64_t*>a._storage.data + a._offset
+    right = <int64_t*>b._storage.data + b._offset
+    target = <int64_t*>output._storage.data + output._offset
+    if left_direction == -1:
+        left -= size - 1
+    if right_direction == -1:
+        right -= size - 1
+    if output_direction == -1:
+        target -= size - 1
+    if left_direction != right_direction:
+        if left_direction == output_direction:
+            nvarray_opposite_int_extreme(left, right, target, size, op)
+        else:
+            nvarray_opposite_int_extreme(right, left, target, size, op)
+    elif left_direction != output_direction:
+        nvarray_disjoint_int_extreme_reversed(left, right, target, size, op)
+    elif target == left or target == right:
+        nvarray_contiguous_int_extreme(left, right, target, size, op)
+    else:
+        nvarray_disjoint_int_extreme(left, right, target, size, op)
+
+
 cdef object _math_binary(object left, object right, int op):
     cdef nvarray a, b, scalar_array = None
     cdef tuple shape
-    cdef int kind
+    cdef int kind, left_direction, right_direction
     cdef nvarray result
     cdef Py_ssize_t i, ai, bi, size, scalar_step, inner_pos = 0
     cdef Py_ssize_t axis, inner, row, rows, offset, astep, bstep
@@ -1151,29 +1193,14 @@ cdef object _math_binary(object left, object right, int op):
     cdef volatile double unit = 1.0
     if op < 2 and type(left) is nvarray and type(right) is nvarray:
         a, b = left, right
-        if (
-            a._storage.kind == b._storage.kind == INT
-            and a._shape == b._shape
-            and (
-                a._steps[0] == b._steps[0] == 1
-                if a._ndim == 1
-                else _is_contiguous(a) and _is_contiguous(b)
-            )
-        ):
-            size = a._dims[0] if a._ndim == 1 else _array_size(a)
-            result = _new_array(a._shape, INT, False)
-            if size:
-                nvarray_disjoint_int_extreme(
-                    <int64_t*
-                    >a._storage.data + a._offset,
-                    <int64_t*
-                    >b._storage.data + b._offset,
-                    <int64_t*
-                    >result._storage.data,
-                    size,
-                    op,
-                )
-            return result
+        if a._storage.kind == b._storage.kind == INT and a._shape == b._shape:
+            left_direction = _int_extreme_compact_direction(a)
+            right_direction = _int_extreme_compact_direction(b)
+            if left_direction and right_direction:
+                size = a._dims[0] if a._ndim == 1 else _array_size(a)
+                result = _new_array(a._shape, INT, False)
+                _compact_int_extreme_pair(a, b, result, size, left_direction, right_direction, 1, op)
+                return result
     if (
         op < 2
         and left is not right
@@ -1553,8 +1580,7 @@ cdef Py_ssize_t _vector_atan2_scalar_blocks(
 
 cdef object _direct_int_extreme_output(nvarray a, nvarray b, object out, int op):
     cdef nvarray output
-    cdef const int64_t *left, *right
-    cdef int64_t *target
+    cdef int left_direction, right_direction, output_direction
     cdef Py_ssize_t size
     out = _normalize_out(out)
     if type(out) is not nvarray:
@@ -1564,23 +1590,18 @@ cdef object _direct_int_extreme_output(nvarray a, nvarray b, object out, int op)
         output._storage.kind != INT
         or a._shape != b._shape
         or a._shape != output._shape
-        or not _is_contiguous(a)
-        or not _is_contiguous(b)
-        or not _is_contiguous(output)
     ):
+        return None
+    left_direction = _int_extreme_compact_direction(a)
+    right_direction = _int_extreme_compact_direction(b)
+    output_direction = _int_extreme_compact_direction(output)
+    if not left_direction or not right_direction or not output_direction:
         return None
     size = _array_size(a)
     if not _strided_output_safe(a, output, size) or not _strided_output_safe(b, output, size):
         return None
     output._require_writable()
-    if size:
-        left = <int64_t*>a._storage.data + a._offset
-        right = <int64_t*>b._storage.data + b._offset
-        target = <int64_t*>output._storage.data + output._offset
-        if target == left or target == right:
-            nvarray_contiguous_int_extreme(left, right, target, size, op)
-        else:
-            nvarray_disjoint_int_extreme(left, right, target, size, op)
+    _compact_int_extreme_pair(a, b, output, size, left_direction, right_direction, output_direction, op)
     return output
 
 

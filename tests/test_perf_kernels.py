@@ -2503,3 +2503,18 @@ def test_paired_integer_extrema_preserve_shifted_external_output_aliases(name, s
     output = nv.frombuffer(memoryview(data[1:]), dtype=int)
     assert getattr(nv, name)(source, output, out=output) is output
     np.testing.assert_array_equal(np.asarray(output), expected)
+
+
+@pytest.mark.parametrize("name", ["minimum", "maximum"])
+def test_paired_integer_extrema_follow_opposite_compact_directions(name):
+    data = np.arange(3 * 5 * 7, dtype=np.int64).reshape(3, 5, 7)
+    values = nv.array(data)
+    reverse = np.s_[::-1, ::-1, ::-1]
+    reversed_values = values[reverse]
+    expected = getattr(np, name)(data, data[reverse])
+    output = nv.zeros(data.shape, dtype=int)[reverse]
+    operation = getattr(nv, name)
+    assert operation(values, reversed_values, out=output) is output
+    np.testing.assert_array_equal(np.asarray(output), expected)
+    assert operation(values, reversed_values, out=reversed_values) is reversed_values
+    np.testing.assert_array_equal(np.asarray(reversed_values), expected)
