@@ -1520,6 +1520,30 @@ cdef object _math_binary(object left, object right, int op):
     return _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
 
 
+cdef inline nvarray _direct_float_vector_extreme(object left, object right, int op):
+    cdef nvarray a, b, result
+    cdef Py_ssize_t size
+    if left is right or type(left) is not nvarray or type(right) is not nvarray:
+        return None
+    a, b = left, right
+    if (
+        a._ndim != 1 or b._ndim != 1
+        or a._dims[0] < 128 or a._dims[0] != b._dims[0]
+        or a._storage.kind != FLOAT or b._storage.kind != FLOAT
+        or a._steps[0] != 1 or b._steps[0] != 1
+    ):
+        return None
+    size = a._dims[0]
+    result = _new_vector(a._shape, size, FLOAT, False)
+    _float_extreme_row(
+        <double*>a._storage.data + a._offset,
+        <double*>b._storage.data + b._offset,
+        <double*>result._storage.data,
+        size, 1, 1, op,
+    )
+    return result
+
+
 def maximum(left, right, out=None, *, casting="same_kind"):
     """Return elementwise maxima, propagating NaNs.
 
@@ -1527,6 +1551,13 @@ def maximum(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    if (
+        NVARRAY_ARM64_KERNELS and out is None
+        and type(casting) is str and casting == "same_kind"
+    ):
+        direct_vector = _direct_float_vector_extreme(left, right, 0)
+        if direct_vector is not None:
+            return direct_vector
     if casting != "same_kind":
         _check_input_casting(casting, left, right, floating=False)
 
@@ -1548,6 +1579,13 @@ def minimum(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    if (
+        NVARRAY_ARM64_KERNELS and out is None
+        and type(casting) is str and casting == "same_kind"
+    ):
+        direct_vector = _direct_float_vector_extreme(left, right, 1)
+        if direct_vector is not None:
+            return direct_vector
     if casting != "same_kind":
         _check_input_casting(casting, left, right, floating=False)
 
