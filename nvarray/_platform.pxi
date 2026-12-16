@@ -2674,13 +2674,7 @@ cdef extern from *:
     #endif
     }
 
-    #if !NVARRAY_COMMON_KERNELS && (NVARRAY_DARWIN_ARM64 || (NVARRAY_IEEE_BINARY64 && \
-        (NVARRAY_MSVC_ARM64 || (defined(__linux__) && defined(__aarch64__)))))
-    #define NVARRAY_ARM64_FLOAT_BUCKETS 1
-    #else
-    #define NVARRAY_ARM64_FLOAT_BUCKETS 0
-    #endif
-    #if NVARRAY_ARM64_FLOAT_BUCKETS
+    #if NVARRAY_IEEE_BINARY64
     static inline int nvarray_bounded_float_bucket(const double *source, bool merge_signed_zero = false,
                                                   bool bucket_quiet_nan = false) {
         uint64_t bits;
@@ -2711,7 +2705,7 @@ cdef extern from *:
 
     static bool nvarray_sort_float_values(const double *source, double *target,
                                           Py_ssize_t count) {
-    #if NVARRAY_ARM64_FLOAT_BUCKETS
+    #if NVARRAY_IEEE_BINARY64
         // Equal values have identical representations in this bounded domain.
         Py_ssize_t counts[255] = {};
         if (!nvarray_count_float_buckets(source, count, counts)) return false;
@@ -2728,7 +2722,9 @@ cdef extern from *:
 
     static bool nvarray_argsort_float_values(const double *source, int64_t *target,
                                              Py_ssize_t count, bool descending) {
-    #if NVARRAY_ARM64_FLOAT_BUCKETS
+    #if NVARRAY_IEEE_BINARY64
+        if (nvarray_bounded_float_bucket(source) < 0 ||
+            nvarray_bounded_float_bucket(source + count - 1) < 0) return false;
         Py_ssize_t offsets[255] = {};
         std::vector<unsigned char> buckets(count);
         if (!nvarray_count_float_buckets(source, count, offsets, buckets.data())) return false;
@@ -2747,7 +2743,13 @@ cdef extern from *:
     #endif
     }
 
-    #if NVARRAY_ARM64_FLOAT_BUCKETS
+    #if !NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64 && (NVARRAY_DARWIN_ARM64 || \
+        NVARRAY_MSVC_ARM64 || (defined(__linux__) && defined(__aarch64__)))
+    #define NVARRAY_ARM64_PAIR_BUCKETS 1
+    #else
+    #define NVARRAY_ARM64_PAIR_BUCKETS 0
+    #endif
+    #if NVARRAY_ARM64_PAIR_BUCKETS
     static inline int nvarray_pair_bucket(const double *source) {
         return nvarray_bounded_float_bucket(source, true, true);
     }
@@ -2793,7 +2795,7 @@ cdef extern from *:
     static bool nvarray_bucket_sort_pairs(const void *source, Py_ssize_t row_stride,
                                           Py_ssize_t col_stride, Py_ssize_t rows, int kind,
                                           bool has_nan, int64_t *out) {
-    #if NVARRAY_ARM64_FLOAT_BUCKETS
+    #if NVARRAY_ARM64_PAIR_BUCKETS
         if (kind == 0) {
     #if NVARRAY_ARM64_KERNELS
             if (has_nan && !nvarray_arm64_libm::default_mode()) return false;
@@ -2809,7 +2811,7 @@ cdef extern from *:
     #endif
         return false;
     }
-    #undef NVARRAY_ARM64_FLOAT_BUCKETS
+    #undef NVARRAY_ARM64_PAIR_BUCKETS
 
     #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
     template <bool speculative>
