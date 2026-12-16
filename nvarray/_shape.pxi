@@ -100,8 +100,8 @@ def meshgrid(*values, indexing="xy", sparse=False, copy=True):
     With `sparse=True` each grid has singleton dimensions where possible.
     Non-sparse `copy=False` results are read-only broadcast views.
     """
-    cdef list arrays, dimensions, result = [], view_shape, order
-    cdef nvarray a, independent
+    cdef list arrays, dimensions, result, view_shape, order
+    cdef nvarray a, b, independent
     cdef object view
     cdef Py_ssize_t i, axis, width, n = len(values)
     if indexing not in ("xy", "ij"):
@@ -110,6 +110,27 @@ def meshgrid(*values, indexing="xy", sparse=False, copy=True):
         raise ValueError("arrays support at most four dimensions")
     if not n:
         return []
+    if (
+        n == 2
+        and sparse is True
+        and copy is False
+        and type(indexing) is str
+        and type(values[0]) is nvarray
+        and type(values[1]) is nvarray
+    ):
+        a = values[0]
+        b = values[1]
+        if a._ndim == b._ndim == 1 and _is_contiguous(a) and _is_contiguous(b):
+            if indexing == "xy":
+                return [
+                    _view(a, (1, a._shape[0]), (a._shape[0], 1), a._offset),
+                    _view(b, (b._shape[0], 1), (1, 1), b._offset),
+                ]
+            return [
+                _view(a, (a._shape[0], 1), (1, 1), a._offset),
+                _view(b, (1, b._shape[0]), (b._shape[0], 1), b._offset),
+            ]
+    result = []
     arrays = []
     for value in values:
         a = _as_array(value)

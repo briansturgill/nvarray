@@ -1706,6 +1706,27 @@ def test_sparse_meshgrid_storage_and_strides(indexing, copy, strided):
             assert a.strides == reference.strides
 
 
+@pytest.mark.parametrize("indexing", ["xy", "ij"])
+@pytest.mark.parametrize("width", [0, 2])
+def test_sparse_meshgrid_two_contiguous_views(indexing, width):
+    backing = nv.arange(8, dtype=float)
+    first = backing[2:5]
+    exported = np.arange(width, dtype=np.int64)
+    exported.flags.writeable = False
+    second = nv.asarray(exported, copy=False)
+    a, b = nv.meshgrid(first, second, indexing=indexing, sparse=True, copy=False)
+
+    expected = np.meshgrid(np.arange(2.0, 5.0), exported, indexing=indexing, sparse=True)
+    np.testing.assert_array_equal(np.asarray(a), expected[0])
+    np.testing.assert_array_equal(np.asarray(b), expected[1])
+    assert a.strides == ((24, 8) if indexing == "xy" else (8, 8))
+    assert b.strides == ((8, 8) if indexing == "xy" else (width * 8, 8))
+    a[0, 0] = -1
+    assert backing[:4].tolist() == [0, 1, -1, 3]
+    if width:
+        assert not np.asarray(b).flags.writeable
+
+
 @pytest.mark.parametrize("strided", [False, True])
 @pytest.mark.parametrize("name", ["divide", "true_divide"])
 def test_integer_true_divide_output_boundaries(name, strided):
