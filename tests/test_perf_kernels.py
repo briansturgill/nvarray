@@ -1803,6 +1803,38 @@ def test_contiguous_arg_extrema_keep_first_zero_and_nan(name, other):
     assert operation(nv.asarray(values)) == 63
 
 
+def test_interp_identity_values_preserve_flags_after_query_jump():
+    import ctypes
+    import gc
+    import platform
+
+    if platform.system() != "Linux" or platform.machine() != "aarch64":
+        pytest.skip("uses the Linux ARM64 floating-point exception mask")
+    env = ctypes.CDLL(None)
+    previous_flags = ctypes.c_uint()
+    assert env.fegetexceptflag(ctypes.byref(previous_flags), 31) == 0
+    samples = nv.asarray(np.arange(128, dtype=float))
+    separate_values = samples.copy()
+    query = nv.asarray(np.arange(128, dtype=float) + 0.25)
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        for position in (None, 64):
+            if position is not None:
+                query[position] = 0.0
+            results = []
+            for values in (samples, separate_values):
+                assert env.feclearexcept(31) == 0
+                result = nv.interp(query, samples, values)
+                flags = env.fetestexcept(31)
+                results.append((result.tobytes(), flags))
+            assert results[0] == results[1]
+    finally:
+        assert env.fesetexceptflag(ctypes.byref(previous_flags), 31) == 0
+        if was_enabled:
+            gc.enable()
+
+
 @pytest.mark.parametrize("name", ["floor_divide", "remainder", "power"])
 @pytest.mark.parametrize("reverse", [False, True])
 def test_repeated_integer_output_retains_specialized_kernels(name, reverse):
