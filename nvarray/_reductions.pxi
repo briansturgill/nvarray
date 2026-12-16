@@ -427,6 +427,15 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
         return result
     if op == 5:
         if (
+            a._storage.kind == INT and ndim == 2 and ax == 1 and n >= 8 and size
+            and nvarray_axis1_int64_product(
+                <int64_t*>a._storage.data + a._offset,
+                <int64_t*>result._storage.data,
+                size, n, a._steps[0], a._steps[1],
+            )
+        ):
+            return result
+        if (
             a._storage.kind == INT and ndim == 2 and ax == 0 and n and size >= 4
             and nvarray_axis0_int64_reduce(
                 <int64_t*>a._storage.data + a._offset,
