@@ -979,6 +979,25 @@ was faster on mixed input.
 The final public George2 repeats took 1.05 µs, compared with 1.39 µs
 before the slowdown and 2.52 µs before adding the dense block path.
 
+### Portable truncation on screened blocks
+
+For truncation, reduce the exponent bits across 64 binary64 values.
+A common nonzero exponent bit rules out subnormals and a missing bit
+rules out special exponents. Normal values with magnitude below one
+truncate to signed zero. If all signs are positive, zero the destination
+block directly. With one shared exponent, clear the fractional bits
+using a mask calculated once per block. Use scalar libm as soon as the
+proof fails, and for tails.
+
+On George2 (GCC 11.4), repeated common 512 × 3 output-reuse truncation
+fell from 3.04 to 1.13 µs, reaching 0.76× NumPy. The 1,024-element
+allocating case fell from 2.09 to 1.71 µs, and the 1,536-element
+same-exponent case from 2.90 to 0.95 µs. All 5,240 differential
+observations matched the previous results, flags, warnings and errno in
+four rounding modes. The first trial on AArch64 GCC and Apple Clang
+slowed the 512 × 3 case from 0.40 to 0.71 µs and 0.30 to 0.69 µs.
+Keep the compiler's rounding loop for those AArch64 builds.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the

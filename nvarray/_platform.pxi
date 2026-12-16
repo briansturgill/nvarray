@@ -1772,6 +1772,62 @@ cdef extern from *:
     #define NVARRAY_X64_SSE41_ROUND 0
     #endif
 
+    // GCC and Clang already compile the AArch64 scalar truncation loop to
+    // hardware rounding, which beats screening followed by integer stores.
+    #if NVARRAY_IEEE_BINARY64 && !(defined(__aarch64__) && \
+        (defined(__GNUC__) || defined(__clang__)))
+    #define NVARRAY_COMMON_TRUNC 1
+    template<int Step>
+    static Py_ssize_t nvarray_trunc_common(const double *source, double *target,
+                                          Py_ssize_t size) noexcept {
+        constexpr int block = 64;
+        constexpr uint64_t sign = UINT64_C(0x8000000000000000);
+        constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
+        constexpr unsigned bias = 1023;
+        Py_ssize_t i = 0;
+        for (; size - i >= block; i += block) {
+            const double *values = source + i * Step;
+            uint64_t first, last;
+            memcpy(&first, values, sizeof(first));
+            memcpy(&last, values + (block - 1) * Step, sizeof(last));
+            unsigned low = static_cast<unsigned>((first & exponent) >> 52);
+            unsigned high = static_cast<unsigned>((last & exponent) >> 52);
+            if (low != high && (low >= bias || high >= bias)) break;
+
+            uint64_t any = 0, all = exponent;
+            for (int j = 0; j < block; ++j) {
+                uint64_t bits;
+                memcpy(&bits, values + j * Step, sizeof(bits));
+                any |= bits;
+                all &= bits;
+            }
+            low = static_cast<unsigned>((all & exponent) >> 52);
+            high = static_cast<unsigned>((any & exponent) >> 52);
+            // Leave subnormals, infinities and NaNs to the scalar library.
+            if (low == 0 || high == 2047) break;
+            if (high < bias && !(any & sign)) {
+                memset(target + i, 0, block * sizeof(double));
+                continue;
+            }
+            uint64_t mask = sign;
+            if (high >= bias) {
+                if (low != high) break;
+                if (high >= bias + 52) mask = UINT64_MAX;
+                else mask = UINT64_MAX << (bias + 52 - high);
+            }
+            for (int j = 0; j < block; ++j) {
+                uint64_t bits;
+                memcpy(&bits, values + j * Step, sizeof(bits));
+                bits &= mask;
+                memcpy(target + i + j, &bits, sizeof(bits));
+            }
+        }
+        return i;
+    }
+    #else
+    #define NVARRAY_COMMON_TRUNC 0
+    #endif
+
     static Py_ssize_t nvarray_trunc_neon(const double *source, double *target,
                                          Py_ssize_t size) {
     #if NVARRAY_MSVC_ARM64
@@ -1789,6 +1845,8 @@ cdef extern from *:
     #elif NVARRAY_X64_SSE41_ROUND
         if (!nvarray_sse41_round_supported()) return 0;
         return nvarray_round_loop_sse41<_MM_FROUND_TO_ZERO>(source, target, size, 1);
+    #elif NVARRAY_COMMON_TRUNC
+        return nvarray_trunc_common<1>(source, target, size);
     #else
         return 0;
     #endif
@@ -1842,6 +1900,9 @@ cdef extern from *:
         if (op == 7)
             return nvarray_round_loop_sse41<_MM_FROUND_TO_POS_INF>(source, target, size, step);
         return nvarray_round_loop_sse41<_MM_FROUND_TO_ZERO>(source, target, size, step);
+    #elif NVARRAY_COMMON_TRUNC
+        if (op == 10 && step == -1) return nvarray_trunc_common<-1>(source, target, size);
+        return 0;
     #else
         return 0;
     #endif
