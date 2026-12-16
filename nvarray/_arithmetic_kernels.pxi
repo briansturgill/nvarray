@@ -181,8 +181,12 @@ cdef extern from *:
     #else
     #define NVARRAY_GLIBC_SCALE_COLUMNS 0
     #endif
-    #if NVARRAY_DARWIN_ARM64 || (!NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64 && \
-        defined(__GLIBC__) && defined(__x86_64__))
+    #if NVARRAY_ARM_NEON && NVARRAY_IEEE_BINARY64 && defined(__linux__) && defined(__GLIBC__)
+    #define NVARRAY_GLIBC_ARM64_SCALE_COLUMNS 1
+    #else
+    #define NVARRAY_GLIBC_ARM64_SCALE_COLUMNS 0
+    #endif
+    #if NVARRAY_DARWIN_ARM64 || NVARRAY_GLIBC_SCALE_COLUMNS || NVARRAY_GLIBC_ARM64_SCALE_COLUMNS
     template<class Source, class Divisor, bool Remainder = false>
     static bool nvarray_binary_scale_columns_impl(
         const Source *source, const Divisor *divisors, double *target,
@@ -255,6 +259,12 @@ cdef extern from *:
         Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t source_row,
         Py_ssize_t source_col, Py_ssize_t divisor_col, Py_ssize_t target_row,
         Py_ssize_t target_col, bool float_source, bool remainder) noexcept {
+    #if NVARRAY_GLIBC_ARM64_SCALE_COLUMNS
+        if (float_source || remainder || !nvarray_arm64_libm::default_mode()) return false;
+        return nvarray_binary_scale_columns_impl(
+            static_cast<const int64_t *>(source), static_cast<const double *>(divisors),
+            target, rows, columns, source_row, source_col, divisor_col, target_row, target_col);
+    #else
     #if NVARRAY_GLIBC_SCALE_COLUMNS
         if (!float_source) {
             const uint32_t mask = _MM_MASK_MASK | _MM_ROUND_MASK | UINT32_C(0x8040);
@@ -292,6 +302,7 @@ cdef extern from *:
     #else
         return false;
     #endif
+    #endif
     }
 
     static bool nvarray_darwin_remainder_columns(
@@ -314,6 +325,7 @@ cdef extern from *:
     }
     """
     int NVARRAY_GLIBC_SCALE_COLUMNS
+    int NVARRAY_GLIBC_ARM64_SCALE_COLUMNS
     bint nvarray_binary_scale_columns(
         const void *source, const void *divisors, double *target,
         Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t source_row,

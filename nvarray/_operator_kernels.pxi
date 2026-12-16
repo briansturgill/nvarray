@@ -2192,7 +2192,8 @@ cdef bint _broadcast_binary_native(
             if (op == 14 or (NVARRAY_GLIBC_SCALE_COLUMNS and op == 4)) and (
                 (kind == FLOAT and b._storage.kind == INT)
                 or (
-                    (NVARRAY_DARWIN_ARM64 or NVARRAY_GLIBC_SCALE_COLUMNS)
+                    (NVARRAY_DARWIN_ARM64 or NVARRAY_GLIBC_SCALE_COLUMNS
+                     or (NVARRAY_GLIBC_ARM64_SCALE_COLUMNS and op == 14))
                     and kind == INT and b._storage.kind == FLOAT
                 )
             ):
