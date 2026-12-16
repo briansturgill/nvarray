@@ -5979,3 +5979,28 @@ contiguous case went from 5.03 to 1.43 µs, and the full contiguous
 and reversed cases reached 4.49× and 3.89×. All 26,928 exact checks
 and 572 targeted tests passed. The separate short exp allocation
 reached 1.29× in official focus and 1.12× in full.
+
+On Bill (Intel Windows, MSVC 14.51), include transposed-strided
+48 × 64 mask selection in the packed snapshot loop, preserving
+row order and retaining the existing loop for rows shorter than
+a complete mask block. Full reached 5.00× float64, 5.06× int64,
+and 5.43× Boolean. All 34,700 checks matched. Also skip zeros
+before the first set bit on wider masks. The 8,192-value all-false
+focus took 752–792 to 370–376 ns and the ordinary wide controls
+stayed within 2.4%. All 48,560 observations matched.
+
+On Fred Windows (ARM64, MSVC), load signed columns in physical
+order when both column strides are minus one, and reverse the
+packed Boolean result bytes. Focused 48 × 64 reversed int64 less-than
+went from 2,454 to 830 ns by function, and 2,403 to 797 ns by operator.
+Full reached 3.89× and 4.11×. Nonreversed controls stayed within
+1.2%, all 92,160 exact observations and 337 targeted tests passed.
+
+On Fluffy (ARM64 Linux, GCC 13.3), reuse both parts of the existing
+packed power logarithm when the base array has a verified period.
+Calculate the logarithm on first use in the existing vector path,
+keeping scalar pairs, scalar tails, and their FP flags. In alternating
+1,024-value focus the charted operands took about 4.2 to 3.0 µs.
+All 15,360 exact checks and 244 targeted tests passed. Checking
+the proved period and leaving scalar-heavy blocks on the existing
+path restored the exact-power control timing.
