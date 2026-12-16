@@ -1659,6 +1659,11 @@ cdef class nvarray:
 
     def __rmatmul__(self, other):
         """Compute a product with a left operand."""
+        if (
+            type(self) is nvarray and type(other) is nvarray
+            and self._ndim == 2 and (<nvarray>other)._ndim == 2
+        ):
+            return dot(other, self)
         if _is_scalar_input(other):
             raise ValueError("matrix multiplication requires at least one dimension")
         other = _as_array(other)
