@@ -9194,7 +9194,7 @@ cdef extern from *:
     }
 
     #if NVARRAY_MSVC_ARM64 || NVARRAY_DARWIN_ARM64
-    template<bool scalar_right, bool bounded = false>
+    template<bool scalar_right, bool bounded = false, bool compute_quotient = true>
     static Py_ssize_t nvarray_divmod_same_sign_impl(const double *left, const double *right,
                                                     double *quotient, double *remainder,
                                                     Py_ssize_t size) noexcept {
@@ -9249,7 +9249,7 @@ cdef extern from *:
         const auto one = vdupq_n_f64(1.0);
         const auto half = vdupq_n_f64(0.5);
         const auto sign = vdupq_n_u64(UINT64_C(0x8000000000000000));
-        const bool inexact = bounded && !scalar_right && fetestexcept(FE_INEXACT);
+        const bool inexact = compute_quotient && bounded && !scalar_right && fetestexcept(FE_INEXACT);
         for (Py_ssize_t i = 0; i < end; i += 2) {
             const auto x = vld1q_f64(left + i);
             const auto y = scalar_right ? vld1q_dup_f64(right) : vld1q_f64(right + i);
@@ -9274,6 +9274,10 @@ cdef extern from *:
                 const double first = std::fmod(vgetq_lane_f64(x, 0), vgetq_lane_f64(y, 0));
                 const double second = std::fmod(vgetq_lane_f64(x, 1), vgetq_lane_f64(y, 1));
                 rest = vsetq_lane_f64(second, vdupq_n_f64(first), 1);
+            }
+            if (!compute_quotient) {
+                vst1q_f64(remainder + i, rest);
+                continue;
             }
             const auto div = vdivq_f64(vsubq_f64(x, rest), y);
             float64x2_t whole;
@@ -9303,6 +9307,15 @@ cdef extern from *:
         return end;
     }
     #endif
+
+    static Py_ssize_t nvarray_bounded_array_remainder(const double *left, const double *right,
+                                                          double *target, Py_ssize_t size) noexcept {
+    #if NVARRAY_DARWIN_ARM64
+        if (size >= 64 && nvarray_arm64_libm::default_mode())
+            return nvarray_divmod_same_sign_impl<false, true, false>(left, right, nullptr, target, size);
+    #endif
+        return 0;
+    }
 
     #if NVARRAY_MSVC_X64 && NVARRAY_X64_SSE2
     template<bool WithRemainder>
@@ -9712,6 +9725,9 @@ cdef extern from *:
         double *remainder,
         Py_ssize_t size,
         bint scalar_right,
+    ) noexcept
+    Py_ssize_t nvarray_bounded_array_remainder(
+        const double *left, const double *right, double *target, Py_ssize_t size
     ) noexcept
     bint nvarray_vecdot_three_bounded(
         const double *left, const double *right, Py_ssize_t rows
