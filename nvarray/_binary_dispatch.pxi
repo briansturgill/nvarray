@@ -289,28 +289,29 @@ cdef nvarray _strided_float_2d_arithmetic(nvarray a, nvarray b, int op):
     cdef double *bp
     cdef double *out
     cdef fexcept_t saved
-    cdef bint reflected = False
+    cdef Py_ssize_t reflected_rows = 0
     if not rows or not columns:
         return result
     _begin_float_errors(&saved)
     if (
-        NVARRAY_ARM64_KERNELS
+        (NVARRAY_ARM64_KERNELS or NVARRAY_X64_SSE2)
         and op == 0
         and _mirrored_2d_add_rows(a, b, rows, columns)
-        and nvarray_can_defer_contiguous_divide()
+        and nvarray_can_mirror_float_add()
     ):
         # Two input NaNs can select different payloads when operands are reversed.
-        reflected = True
         for row in range(rows // 2 + rows % 2):
             if not nvarray_mirrored_add_row(
                 left + row * a._steps[0], right + row * b._steps[0],
                 target + row * columns, target + (rows - 1 - row) * columns,
                 columns, a._steps[1],
             ):
-                reflected = False
+                if NVARRAY_ARM64_KERNELS:
+                    reflected_rows = 0
                 break
-    if op == 0 and not reflected:
-        for row in range(rows):
+            reflected_rows += 1
+    if op == 0:
+        for row in range(reflected_rows, rows - reflected_rows):
             ap = left + row * a._steps[0]
             bp = right + row * b._steps[0]
             out = target + row * columns

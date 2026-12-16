@@ -8258,12 +8258,104 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_X64_SSE2
+    template<int Step>
+    static bool nvarray_mirrored_add_row_sse2(
+        const double *left, const double *right, double *out, double *mirror,
+        Py_ssize_t size) noexcept {
+        constexpr uint64_t exponent_bits = UINT64_C(0x7ff0000000000000);
+        const auto exponent = _mm_set1_epi64x(exponent_bits);
+        Py_ssize_t i = 0;
+        for (; size - i >= 2; i += 2) {
+            const auto a = nvarray_load_pair_sse2(left + i * Step, Step);
+            const auto b = nvarray_load_pair_sse2(right + i * Step, Step);
+            const auto common = _mm_and_si128(_mm_castpd_si128(a), _mm_castpd_si128(b));
+            const auto both_nonfinite = _mm_cmpeq_epi32(_mm_and_si128(common, exponent), exponent);
+            if (_mm_movemask_pd(_mm_castsi128_pd(both_nonfinite))) return false;
+            const auto sum = _mm_add_pd(a, b);
+            _mm_storeu_pd(out + i, sum);
+            _mm_storeu_pd(mirror + i, sum);
+        }
+        if (i < size) {
+            uint64_t a, b;
+            memcpy(&a, left + i * Step, sizeof(a));
+            memcpy(&b, right + i * Step, sizeof(b));
+            if ((a & b & exponent_bits) == exponent_bits) return false;
+            const double sum = left[i * Step] + right[i * Step];
+            out[i] = sum;
+            mirror[i] = sum;
+        }
+        return true;
+    }
+    #endif
+
+    #if NVARRAY_X64_VARIABLE_SHIFT
+    template<int Step>
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static bool nvarray_mirrored_add_row_avx2(
+        const double *left, const double *right, double *out, double *mirror,
+        Py_ssize_t size) noexcept {
+        const auto exponent = _mm256_set1_epi64x(UINT64_C(0x7ff0000000000000));
+        Py_ssize_t i = 0;
+        for (; size - i >= 4; i += 4) {
+            constexpr int displacement = Step == -1 ? -3 : 0;
+            auto a = _mm256_loadu_pd(left + i * Step + displacement);
+            auto b = _mm256_loadu_pd(right + i * Step + displacement);
+            if (Step == -1) {
+                a = _mm256_permute4x64_pd(a, _MM_SHUFFLE(0, 1, 2, 3));
+                b = _mm256_permute4x64_pd(b, _MM_SHUFFLE(0, 1, 2, 3));
+            }
+            const auto common = _mm256_and_si256(_mm256_castpd_si256(a), _mm256_castpd_si256(b));
+            const auto both_nonfinite = _mm256_cmpeq_epi64(
+                _mm256_and_si256(common, exponent), exponent);
+            if (_mm256_movemask_pd(_mm256_castsi256_pd(both_nonfinite))) {
+    #if defined(_MSC_VER)
+                _mm256_zeroupper();
+    #endif
+                return false;
+            }
+            const auto sum = _mm256_add_pd(a, b);
+            _mm256_storeu_pd(out + i, sum);
+            _mm256_storeu_pd(mirror + i, sum);
+        }
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+        return i == size || nvarray_mirrored_add_row_sse2<Step>(
+            left + i * Step, right + i * Step, out + i, mirror + i, size - i);
+    }
+    #endif
+
+    static bool nvarray_can_mirror_float_add() noexcept {
+    #if NVARRAY_ARM64_KERNELS
+        return nvarray_can_defer_contiguous_divide();
+    #elif NVARRAY_X64_SSE2
+        const unsigned controls = _MM_MASK_MASK | _MM_ROUND_MASK | UINT32_C(0x8040);
+        return (_mm_getcsr() & controls) == _MM_MASK_MASK;
+    #else
+        return false;
+    #endif
+    }
+
     static bool nvarray_mirrored_add_row(const double *left, const double *right,
                                          double *out, double *mirror, Py_ssize_t size,
                                          Py_ssize_t step) {
     #if NVARRAY_ARM64_KERNELS
         return step == 1 ? nvarray_mirrored_add_row_impl<1>(left, right, out, mirror, size)
                          : nvarray_mirrored_add_row_impl<-1>(left, right, out, mirror, size);
+    #elif NVARRAY_X64_SSE2
+    #if NVARRAY_X64_VARIABLE_SHIFT
+        if (size >= 16 && nvarray_avx2_supported()) {
+            return step == 1 ? nvarray_mirrored_add_row_avx2<1>(left, right, out, mirror, size)
+                             : nvarray_mirrored_add_row_avx2<-1>(left, right, out, mirror, size);
+        }
+    #endif
+        return step == 1 ? nvarray_mirrored_add_row_sse2<1>(left, right, out, mirror, size)
+                         : nvarray_mirrored_add_row_sse2<-1>(left, right, out, mirror, size);
     #else
         return false;
     #endif
@@ -10139,6 +10231,7 @@ cdef extern from *:
     Py_ssize_t nvarray_nonzero_strided_neon(
         const double *data, Py_ssize_t size, Py_ssize_t step
     ) noexcept
+    bint nvarray_can_mirror_float_add() noexcept
     bint nvarray_mirrored_add_row(
         const double *left, const double *right, double *out, double *mirror,
         Py_ssize_t size, Py_ssize_t step
