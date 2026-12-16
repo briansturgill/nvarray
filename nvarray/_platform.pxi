@@ -4297,6 +4297,35 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_X64_SSE2
+    template<int Op>
+    static Py_ssize_t nvarray_reversed_int_bitwise_sse2(
+        const int64_t *source, int64_t *target, Py_ssize_t size, int64_t scalar) {
+        const __m128i bound = _mm_set1_epi64x(scalar);
+        Py_ssize_t i = 0;
+        for (; size - i >= 2; i += 2) {
+            const __m128i pair = _mm_loadu_si128(reinterpret_cast<const __m128i *>(source - i - 1));
+            const __m128i values = _mm_shuffle_epi32(pair, _MM_SHUFFLE(1, 0, 3, 2));
+            const __m128i output = Op == 6 ? _mm_and_si128(values, bound)
+                                  : Op == 7 ? _mm_or_si128(values, bound)
+                                            : _mm_xor_si128(values, bound);
+            _mm_storeu_si128(reinterpret_cast<__m128i *>(target + i), output);
+        }
+        return i;
+    }
+    #endif
+
+    static Py_ssize_t nvarray_reversed_int_bitwise(
+        const int64_t *source, int64_t *target, Py_ssize_t size, int64_t scalar, int op) {
+    #if NVARRAY_X64_SSE2
+        if (op == 6) return nvarray_reversed_int_bitwise_sse2<6>(source, target, size, scalar);
+        if (op == 7) return nvarray_reversed_int_bitwise_sse2<7>(source, target, size, scalar);
+        return nvarray_reversed_int_bitwise_sse2<15>(source, target, size, scalar);
+    #else
+        return 0;
+    #endif
+    }
+
     static Py_ssize_t nvarray_integer_bitwise(const int64_t *left, const int64_t *right,
                                              int64_t *target, Py_ssize_t size,
                                              int op, bool scalar_right) {
@@ -6651,6 +6680,9 @@ cdef extern from *:
         unsigned char *out,
         Py_ssize_t size,
         Py_ssize_t step,
+    ) noexcept
+    Py_ssize_t nvarray_reversed_int_bitwise(
+        const int64_t *source, int64_t *target, Py_ssize_t size, int64_t scalar, int op
     ) noexcept
     Py_ssize_t nvarray_integer_bitwise(
         const int64_t *left,
