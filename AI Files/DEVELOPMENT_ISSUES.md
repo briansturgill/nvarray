@@ -1432,6 +1432,17 @@ wide-range fallback took about 2–3% longer. All 10,080 result, flag,
 errno and warning observations matched across four rounding modes and
 output aliasing in the differential probe.
 
+On George2, the native SSE2 quotient loop reused this screening for
+`divmod` and `floor_divide`. Match the original division, rounding and
+signed-zero steps, and select signed-zero results only in the lanes that
+use them. The first attempt failed negative-divisor parity because it
+also copied the zero sign into neighboring nonzero quotient lanes. The
+corrected loop and scalar odd tail matched 57,600 bit, flag, errno, and
+warning observations. Reused 512 × 3 `divmod` by 0.3 fell from 18.83 to
+5.04 µs (2.94× NumPy) and `floor_divide` from 16.35 to 4.51 µs (3.03×).
+Both 32,769-element controls exceeded 3.1×. Wide-range controls remained
+on the original scalar algorithm.
+
 ### Native ARM64 column extrema
 
 Use the packed ARM64 minimum and maximum instructions in row order for
