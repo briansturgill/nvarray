@@ -13841,27 +13841,39 @@ cdef extern from *:
 
 cdef extern from *:
     """
+    #if NVARRAY_ARM_NEON
+    template<bool negate>
+    static Py_ssize_t nvarray_float_sign_neon(const double *source, double *target,
+                                              Py_ssize_t size) noexcept {
+        const auto mask = vdupq_n_u64(negate ? UINT64_C(0x8000000000000000)
+                                             : UINT64_C(0x7fffffffffffffff));
+        const auto transform = [mask](float64x2_t values) {
+            const auto bits = vreinterpretq_u64_f64(values);
+            return vreinterpretq_f64_u64(negate ? veorq_u64(bits, mask) : vandq_u64(bits, mask));
+        };
+        Py_ssize_t i = 0;
+        for (; i <= size - 16; i += 16) {
+            float64x2_t values[8];
+            for (int j = 0; j < 8; ++j) values[j] = vld1q_f64(source + i + 2*j);
+            for (auto &pair : values) pair = transform(pair);
+            for (int j = 0; j < 8; ++j) vst1q_f64(target + i + 2*j, values[j]);
+        }
+        if (i <= size - 8) {
+            for (int j = 0; j < 8; j += 2)
+                vst1q_f64(target + i + j, transform(vld1q_f64(source + i + j)));
+            i += 8;
+        }
+        return i;
+    }
+    #endif
+
     static Py_ssize_t nvarray_float_sign_unary(const double *source, double *target,
                                                Py_ssize_t size, int op) noexcept {
     #if NVARRAY_ARM_NEON
-        Py_ssize_t i = 0;
-        if (op == 0) {
-            const uint64x2_t sign = vdupq_n_u64(UINT64_C(0x8000000000000000));
-            for (; i <= size - 8; i += 8)
-                for (int j = 0; j < 8; j += 2)
-                    vst1q_f64(target + i + j, vreinterpretq_f64_u64(veorq_u64(
-                        vreinterpretq_u64_f64(vld1q_f64(source + i + j)), sign)));
-        } else if (op == 1) {
-            const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
-            for (; i <= size - 8; i += 8)
-                for (int j = 0; j < 8; j += 2)
-                    vst1q_f64(target + i + j, vreinterpretq_f64_u64(vandq_u64(
-                        vreinterpretq_u64_f64(vld1q_f64(source + i + j)), magnitude)));
-        }
-        return i;
-    #else
-        return 0;
+        if (op == 0) return nvarray_float_sign_neon<true>(source, target, size);
+        if (op == 1) return nvarray_float_sign_neon<false>(source, target, size);
     #endif
+        return 0;
     }
     """
     Py_ssize_t nvarray_float_sign_unary(
