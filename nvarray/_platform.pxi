@@ -2777,19 +2777,31 @@ cdef extern from *:
 
     static bool nvarray_trunc_quiet_prefix(const double *source, double *target,
                                          Py_ssize_t size) noexcept {
-    #if NVARRAY_ARM64_KERNELS && NVARRAY_ARM_NEON
+    #if NVARRAY_ARM64_KERNELS
         if (size < 16 || size % 4 || source == target ||
             !nvarray_arm64_libm::default_mode()) return false;
         constexpr uint64_t invalid = 1;
         uint64_t before, after;
+    #if NVARRAY_MSVC_ARM64
+        before = static_cast<uint64_t>(_ReadStatusReg(ARM64_FPSR));
+    #else
         __asm__ volatile ("mrs %0, fpsr" : "=r"(before) :: "memory");
+    #endif
         if (before & invalid) return false;
         nvarray_trunc_neon(source, target, size);
+    #if NVARRAY_MSVC_ARM64
+        after = static_cast<uint64_t>(_ReadStatusReg(ARM64_FPSR));
+    #else
         __asm__ volatile ("mrs %0, fpsr" : "=r"(after) :: "memory");
+    #endif
         if (!(after & invalid)) return true;
         // The original call emits the invalid warning for a signaling NaN.
         // Restore the state and let it rewrite the disjoint destination.
+    #if NVARRAY_MSVC_ARM64
+        _WriteStatusReg(ARM64_FPSR, before);
+    #else
         __asm__ volatile ("msr fpsr, %0" :: "r"(before) : "memory");
+    #endif
     #elif NVARRAY_X64_SSE41_ROUND && !defined(_MSC_VER)
         if (128 <= size && size % 16 == 0 && source != target &&
             __builtin_cpu_supports("avx2"))
