@@ -7847,6 +7847,30 @@ def test_unique_vector_options_first_signed_zero_and_nan():
     assert counts.tolist() == [1, 2]
 
 
+@pytest.mark.parametrize("selection", [slice(None), slice(None, None, -2)])
+@pytest.mark.parametrize("distinct", [5, 65])
+def test_unique_float_inverse_repeated_values(selection, distinct):
+    values = np.resize(np.arange(distinct, dtype=float) / 10 - 0.2, 259)
+    values[np.flatnonzero(values == 0)[::2]] = -0.0
+    values[1] = -np.inf
+    values[-1] = np.inf
+    view = values[selection]
+    result, inverse = qa.unique(qa.array(values)[selection], return_inverse=True)
+    expected, expected_inverse = np.unique(view, return_inverse=True)
+    np.testing.assert_array_equal(result, expected)
+    np.testing.assert_array_equal(inverse, expected_inverse)
+    first_zero = view[np.flatnonzero(view == 0)[0]]
+    assert np.signbit(np.asarray(result)[expected == 0][0]) == np.signbit(first_zero)
+
+
+def test_unique_float_inverse_with_subnormals():
+    small = np.finfo(float).smallest_subnormal
+    values = np.resize([1.0, small, -small, 0.0], 129)
+    actual = qa.unique(qa.array(values), return_inverse=True)
+    for result, expected in zip(actual, np.unique(values, return_inverse=True)):
+        np.testing.assert_array_equal(result, expected)
+
+
 @pytest.mark.parametrize("dtype", [float, int, bool])
 @pytest.mark.parametrize(
     "selection",
