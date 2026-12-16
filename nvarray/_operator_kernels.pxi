@@ -802,11 +802,11 @@ cdef void _strided_bitwise_scalar(
     cdef Py_ssize_t inner, row, rows, offset, step
     if size == 0:
         return
-    inner = a._dims[a._ndim - 1]
-    rows = size // inner
     step = a._steps[a._ndim - 1]
+    inner = size if step == -1 and _is_reversed_contiguous_unary(a) else a._dims[a._ndim - 1]
+    rows = size // inner
     for row in range(rows):
-        offset = a._offset if a._ndim == 1 else a._linear_offset(row * inner)
+        offset = a._offset if row == 0 else a._linear_offset(row * inner)
         if a._storage.kind == INT:
             _strided_scalar_bitwise(
                 <int64_t*
