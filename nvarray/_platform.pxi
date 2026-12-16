@@ -2090,6 +2090,25 @@ cdef extern from *:
     #endif
     }
 
+    static bool nvarray_trunc_quiet_neon(const double *source, double *target,
+                                         Py_ssize_t size) noexcept {
+    #if NVARRAY_ARM64_LIBM && NVARRAY_ARM_NEON
+        if (size < 16 || size % 4 || source == target ||
+            !nvarray_arm64_libm::default_mode()) return false;
+        constexpr uint64_t invalid = 1;
+        uint64_t before, after;
+        __asm__ volatile ("mrs %0, fpsr" : "=r"(before) :: "memory");
+        if (before & invalid) return false;
+        nvarray_trunc_neon(source, target, size);
+        __asm__ volatile ("mrs %0, fpsr" : "=r"(after) :: "memory");
+        if (!(after & invalid)) return true;
+        // The original call emits the invalid warning for a signaling NaN.
+        // Restore the state and let it rewrite the disjoint destination.
+        __asm__ volatile ("msr fpsr, %0" :: "r"(before) : "memory");
+    #endif
+        return false;
+    }
+
     #if NVARRAY_COMMON_ROUND_BITS
     constexpr int nvarray_directed_round_block = 64;
 
@@ -6740,6 +6759,9 @@ cdef extern from *:
     double nvarray_libm_trunc(double value) noexcept
     double nvarray_libm_nearbyint(double value) noexcept
     Py_ssize_t nvarray_trunc_neon(
+        const double *source, double *target, Py_ssize_t size
+    ) noexcept
+    bint nvarray_trunc_quiet_neon(
         const double *source, double *target, Py_ssize_t size
     ) noexcept
     Py_ssize_t nvarray_directed_round_neon(

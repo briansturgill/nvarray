@@ -124,8 +124,13 @@ cdef object _libm_unary(object value, int op, object out=None):
             for i in range(length):
                 target[i] = _libm_unary_value(source[i], op)
             return result
-    start = 0
     contiguous = a._storage.kind == FLOAT and _is_contiguous(a)
+    if NVARRAY_ARM64_LIBM and op == 10 and contiguous and type(value) is nvarray:
+        source = <double*>a._storage.data + a._offset
+        target = <double*>result._storage.data + result._offset
+        if nvarray_trunc_quiet_neon(source, target, length):
+            return result
+    start = 0
     if op != 10 and contiguous:
         source = <double*>a._storage.data + a._offset
         target = <double*>result._storage.data + result._offset
