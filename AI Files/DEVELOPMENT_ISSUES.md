@@ -6416,6 +6416,8 @@ the input period so the same values share provider lanes. Focused allocating
 from 2.68–2.85 µs to 420–421 ns. All 9,100 exact checks passed, with 62
 focused tests passing and three skipped. The parity suite covers signed
 zero, invalid domains, subnormals, odd sizes, aliases and rounding modes.
+The 1,024-value full benchmark uses a nonrepeating linspace. It measured
+1.43× and does not exercise the saved repeated-input path.
 
 On Fred WSL (ARM64 Linux, GCC 13.3), reuse the checked binary-scale
 floor-divide kernel for mixed int64/float64 inputs. The 512 × 3 focus with
@@ -6440,3 +6442,13 @@ All 15,360 exact checks matched, including NaNs and signed zero. Widening
 the typed dispatcher slowed scalar and integer controls. A final allocator
 trial reached 2.07× for float but slowed allocating integer minimum from
 360 to 537 ns and scalar minimum by 9–15%. Retain the shared AVX2 entry.
+
+On George2 (Intel Linux, GCC 11.4), pack the bounded non-FMA glibc 2.35
+hypot correction with AVX2. The runtime guard checks the loaded symbol,
+the rounding environment and both correction cases. Preserve scalar
+evaluation for mixed correction groups, unsupported inputs, and other
+providers. The focused reused 512 × 3 call moved from 8.99–9.02 to
+2.07 µs and the full comparison rose from 1.03× to 5.38×. Allocating
+1,024 pairs went from 6.52 to 3.14 µs in full, reaching 2.90×. All 9,660
+exact calls, 898,880 stress values and 19 focused tests matched.
+[glibc 2.35 hypot implementation](https://raw.githubusercontent.com/bminor/glibc/release/2.35/master/sysdeps/ieee754/dbl-64/e_hypot.c)
