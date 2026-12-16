@@ -1356,6 +1356,23 @@ fell from 42.07 to 16.12 µs. Row-only reversal and stepped columns
 kept their existing paths. Focused checks matched NumPy for integer
 and Boolean arrays across ranks and scalar types.
 
+### Identity calls and Python list export on Fluffy
+
+Three native identity-conversion trials covered out-of-line conversion,
+a direct builtin call, and a fixed one-dimensional contiguity check.
+Calls stayed near parity. The 1,024-element asarray fixture measured
+about 64 ns for NumPy. A minimal builtin identity control in the same
+harness took 58–63 ns, against about 32 ns for a 2× target. The explicit
+copy=False cases also stayed near parity. The trials did not justify
+changing the existing API entry points.
+
+For 1,024 rows of three float64 values, batching row allocations reduced
+a focused contiguous export from 85.43 to 83.23 µs but slowed the
+32,768-row reversed case. An explicit contiguous addressing loop took
+84.35 µs. Boxing the same 3,072 unique float values into one flat tuple
+alone took 46.69 µs, exceeding the roughly 44 µs target for the full
+nested export. Keep the existing list conversion.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the
