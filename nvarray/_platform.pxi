@@ -5940,6 +5940,51 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_X64_VARIABLE_SHIFT
+    template<bool Maximum>
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static void nvarray_disjoint_int_extreme_avx2(const int64_t *left, const int64_t *right,
+                                                 int64_t *__restrict out, Py_ssize_t size) {
+        Py_ssize_t i = 0;
+        for (; i <= size - 16; i += 16) {
+            for (int lane = 0; lane < 16; lane += 4) {
+                const auto a = _mm256_loadu_si256(
+                    reinterpret_cast<const __m256i *>(left + i + lane));
+                const auto b = _mm256_loadu_si256(
+                    reinterpret_cast<const __m256i *>(right + i + lane));
+                const auto choose_left = Maximum ? _mm256_cmpgt_epi64(a, b)
+                                                 : _mm256_cmpgt_epi64(b, a);
+                _mm256_storeu_si256(reinterpret_cast<__m256i *>(out + i + lane),
+                                    _mm256_blendv_epi8(b, a, choose_left));
+            }
+        }
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+        for (; i < size; ++i) {
+            const auto a = left[i], b = right[i];
+            out[i] = (Maximum ? a > b : a < b) ? a : b;
+        }
+    }
+    #endif
+
+    static bool nvarray_disjoint_int_extreme_x64(
+        const int64_t *left, const int64_t *right, int64_t *__restrict out,
+        Py_ssize_t size, int op) noexcept {
+    #if NVARRAY_X64_VARIABLE_SHIFT
+        if (left != right && nvarray_avx2_supported()) {
+            if (op == 0) nvarray_disjoint_int_extreme_avx2<true>(left, right, out, size);
+            else nvarray_disjoint_int_extreme_avx2<false>(left, right, out, size);
+            return true;
+        }
+    #endif
+        return false;
+    }
+
     static void nvarray_disjoint_int_extreme(const int64_t *left, const int64_t *right,
                                              int64_t *__restrict out, Py_ssize_t size, int op) {
         if (left == right) {
@@ -11238,6 +11283,9 @@ cdef extern from *:
         const double *source, double *target, Py_ssize_t size
     ) noexcept
     void nvarray_contiguous_int_extreme(
+        const int64_t *left, const int64_t *right, int64_t *out, Py_ssize_t size, int op
+    ) noexcept
+    bint nvarray_disjoint_int_extreme_x64(
         const int64_t *left, const int64_t *right, int64_t *out, Py_ssize_t size, int op
     ) noexcept
     void nvarray_disjoint_int_extreme(

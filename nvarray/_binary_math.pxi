@@ -1199,7 +1199,19 @@ cdef object _math_binary(object left, object right, int op):
             right_direction = _int_extreme_compact_direction(b)
             if left_direction and right_direction:
                 size = a._dims[0] if a._ndim == 1 else _array_size(a)
-                result = _new_array(a._shape, INT, False)
+                if (
+                    NVARRAY_X64_SSE2 and a._ndim == 1 and size >= 64
+                    and left_direction == right_direction == 1
+                ):
+                    result = _new_vector(a._shape, size, INT, False)
+                    if nvarray_disjoint_int_extreme_x64(
+                        <const int64_t*>a._storage.data + a._offset,
+                        <const int64_t*>b._storage.data + b._offset,
+                        <int64_t*>result._storage.data, size, op,
+                    ):
+                        return result
+                else:
+                    result = _new_array(a._shape, INT, False)
                 _compact_int_extreme_pair(a, b, result, size, left_direction, right_direction, 1, op)
                 return result
     if (
