@@ -684,7 +684,7 @@ cdef nvarray _gather_bool_mask_neon(
         mask = _copy_array(mask)
         mask_data = <unsigned char*>mask._storage.data
     nvarray_axis1_integer_sum(mask_data, &selected, 1, size, 0, 1, True)
-    result = _new_array((selected,), kind, False)
+    result = _new_vector((selected,), selected, kind, False)
     if selected:
         if source_contiguous:
             nvarray_gather_bool_mask(
@@ -727,7 +727,10 @@ cdef object _gather_bool_mask(nvarray source, object key):
     source_contiguous = _is_contiguous(source)
     if (
         (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64)
-        and n >= 96 and (source_contiguous or source._ndim == 2)
+        and (
+            (n >= 96 and source_contiguous)
+            or (n >= 32 and source._ndim == 2)
+        )
     ):
         return _gather_bool_mask_neon(source, mask, n, source_contiguous)
     if not source_contiguous and source._ndim >= 3 and mask._storage.has_buffer:
