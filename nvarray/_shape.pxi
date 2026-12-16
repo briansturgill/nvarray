@@ -1480,6 +1480,23 @@ cdef nvarray _take_short_columns(
     return output
 
 
+cdef Py_ssize_t _take_consecutive_prefix(
+    const int64_t *indices, Py_ssize_t size, int64_t first
+) noexcept:
+    cdef Py_ssize_t i, lane, end = size & ~15
+    cdef uint64_t mismatch
+    for i in range(0, end, 16):
+        mismatch = 0
+        for lane in range(16):
+            mismatch |= <uint64_t>(indices[i + lane] ^ (first + i + lane))
+        if mismatch:
+            return i
+    for i in range(end, size):
+        if indices[i] != first + i:
+            return i
+    return size
+
+
 def take(value, indices, axis=None, mode="raise", *, out=None):
     """Gather elements along an axis.
 
@@ -1496,7 +1513,7 @@ def take(value, indices, axis=None, mode="raise", *, out=None):
             take(value, indices, axis=axis, mode=mode), out, "unsafe", False
         )
     cdef nvarray a = _as_array(value), idx, normalized
-    cdef Py_ssize_t ax, i, count, n, index, width
+    cdef Py_ssize_t ax, i, count, n, index, width, prefix
     cdef int64_t raw
     cdef int mode_code
     cdef int64_t *index_data
@@ -1559,7 +1576,18 @@ def take(value, indices, axis=None, mode="raise", *, out=None):
         if mode_code == 0 and a._storage.kind != BOOL:
             integer_source = <int64_t*>source_data
             integer_target = <int64_t*>target_data
-            for i in range(count):
+            prefix = 0
+            if not NVARRAY_COMMON_KERNELS and count >= 64 and a._steps[0] == 1 and count <= n:
+                raw = index_data[0]
+                if (
+                    (0 <= raw <= n - count or -n <= raw <= -count)
+                    and index_data[count - 1] == raw + count - 1
+                ):
+                    prefix = _take_consecutive_prefix(index_data, count, raw)
+                    if prefix:
+                        index = raw + n if raw < 0 else raw
+                        memcpy(integer_target, integer_source + index, prefix * sizeof(int64_t))
+            for i in range(prefix, count):
                 raw = index_data[i]
                 if raw < -n or raw >= n:
                     raise IndexError("index out of bounds")
