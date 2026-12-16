@@ -6452,3 +6452,41 @@ providers. The focused reused 512 × 3 call moved from 8.99–9.02 to
 1,024 pairs went from 6.52 to 3.14 µs in full, reaching 2.90×. All 9,660
 exact calls, 898,880 stress values and 19 focused tests matched.
 [glibc 2.35 hypot implementation](https://raw.githubusercontent.com/bminor/glibc/release/2.35/master/sysdeps/ieee754/dbl-64/e_hypot.c)
+
+On Fluffy (ARM64 Linux, GCC 13.3), screen nonzero arcsin input in packed
+groups and unroll the same glibc provider calls. Positive and negative
+finite inputs retain their existing lane order. Zeros use the existing
+scalar-pair choices and inputs outside the range retain the fallback.
+The official nonrepeating 1,024-value fixture moved from 2.80 to
+1.82–1.85 µs in focus. Its full comparison rose from 1.43× to 2.25×.
+All 9,800 exact checks and 62 focused tests passed, with three skipped.
+
+On Bill (Intel Windows, MSVC 14.51), count raw Boolean truth bytes in
+validated unit-stride rows through the public sum entry. Two placements
+inside the shared reduction path slowed axis-zero and transposed controls.
+The typed public entry kept those controls within 2% in focus. All 37,572
+exact checks matched. The full 48 × 64 reversed and contiguous sum rows
+reached 3.59× and 3.71×. The same count supports default Boolean means
+without changing division or explicit accumulator and output handling.
+The mean focus measured 4.09–4.54× NumPy, with 159,584 exact observations.
+
+On Theburrow (Apple Clang), group independent ARM64 loads and stores for
+float sign-bit operations. Focused 512 × 3 reused abs moved from 267 to
+250 ns and negative from 263 to 238 ns. The full medium cases reached
+1.84× and 1.81×, and the short cases reached 2.43× and 2.39×. All 107,072
+exact checks and 226 focused tests passed. A four-register structure load
+was slower in raw timing. The short inline output variant had no consistent
+gain after rechecking the adjacent square control.
+
+On Fred Windows (ARM64, MSVC 14.51), reuse the compensated positive-term
+loop for cubic vector norms with the same UCRT scalar power calls. Repeated
+512-value focus moved from 4.144 to 3.933–3.942 µs. All 16,128 exact checks
+and 95 focused tests passed. The isolated UCRT calls took 3.203 µs against
+a 2.88 µs target for the entire call.
+
+On George2 (Intel Linux, GCC 11.4), call the same scalar glibc truncation
+directly for a fresh one-dimensional output of up to three finite values.
+Nonfinite inputs retain the existing warning path. The official focused
+three-value fixture moved from 313–324 to 157–160 ns. All 3,360 exact
+checks passed across rounding modes, sticky flags, signed zero and special
+values. The full three-value row reached 2.42×.
