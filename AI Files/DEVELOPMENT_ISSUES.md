@@ -1144,6 +1144,21 @@ The isolated unconditional branchless candidate lost on the width
 1,024-element comparison at 1.24× NumPy. The updated masked-draw loop
 matched 11,735,865 output values against the previous build.
 
+### Early replay of Apple vector exp
+
+Accelerate's vvexp can report underflow even for inputs within the approved
+moderate range. With Apple Clang 21.0.0 on Theburrow, 1,965 of 4,001
+constant-input vvexp probes set only inexact and 518 of those differed
+bitwise from scalar exp. All probes preserved preset underflow. Keep
+the vector path when eligible. For a multi-block call, underflow in the
+first block already requires scalar replay, so return to the existing
+saved-environment fallback immediately. The 48 × 64 native exp fixture
+fell from 19.73 to 8.29 µs for contiguous input and from 19.99 to 8.48 µs
+for reversed input, at about 0.99× NumPy. The 96-element cases still
+take one vForce block. All 11,856 differential cases matched bits,
+warnings, errno, and flags, including previously vectorized inputs and
+underflow in a later block.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the
