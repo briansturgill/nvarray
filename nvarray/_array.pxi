@@ -1844,6 +1844,9 @@ cdef nvarray _basic_index_view(nvarray source, _BasicIndex *layout):
 cdef inline bint _simple_2d_slices(object key):
     cdef object step
     cdef slice part
+    cdef tuple keys
+    cdef int overflow
+    cdef int64_t stride
     if (
         type(key) is not tuple
         or len(key) != 2
@@ -1851,11 +1854,54 @@ cdef inline bint _simple_2d_slices(object key):
         or type(key[1]) is not slice
     ):
         return False
-    for part in key:
+    keys = <tuple>key
+    for part in keys:
         step = part.step
-        if step is not None and (type(step) is not int or step < -4 or step > 4):
+        if step is None:
+            continue
+        if type(step) is not int:
+            return False
+        stride = PyLong_AsLongLongAndOverflow(step, &overflow)
+        if overflow or stride < -4 or stride > 4:
             return False
     return True
+
+
+cdef extern from *:
+    """
+    template<int Width, int ColumnStep>
+    static void nvarray_copy_sparse_columns(
+            char *target, const char *source, Py_ssize_t rows, Py_ssize_t columns,
+            Py_ssize_t target_step, Py_ssize_t source_step) noexcept {
+        for (Py_ssize_t row = 0; row < rows; ++row) {
+            char *dst = target + row * target_step * Width;
+            const char *src = source + row * source_step * Width;
+            Py_ssize_t col = 0;
+            for (; columns - col >= 4; col += 4) {
+                for (int j = 0; j < 4; ++j)
+                    memcpy(dst + (col + j) * ColumnStep * Width, src + (col + j) * Width, Width);
+            }
+            for (; col < columns; ++col)
+                memcpy(dst + col * ColumnStep * Width, src + col * Width, Width);
+        }
+    }
+
+    static void nvarray_copy_sparse_two(
+            char *target, const char *source, Py_ssize_t rows, Py_ssize_t columns,
+            Py_ssize_t target_step, Py_ssize_t source_step, int width, bool reverse) noexcept {
+        if (width == 1) {
+            if (reverse) nvarray_copy_sparse_columns<1, -2>(target, source, rows, columns, target_step, source_step);
+            else nvarray_copy_sparse_columns<1, 2>(target, source, rows, columns, target_step, source_step);
+        } else {
+            if (reverse) nvarray_copy_sparse_columns<8, -2>(target, source, rows, columns, target_step, source_step);
+            else nvarray_copy_sparse_columns<8, 2>(target, source, rows, columns, target_step, source_step);
+        }
+    }
+    """
+    void nvarray_copy_sparse_two(
+        char *target, const char *source, Py_ssize_t rows, Py_ssize_t columns,
+        Py_ssize_t target_step, Py_ssize_t source_step, int width, bint reverse
+    ) noexcept
 
 
 cdef void _copy_disjoint_2d(
@@ -1880,6 +1926,13 @@ cdef void _copy_disjoint_2d(
             <char*
             >other._storage.data + other._offset * width,
             rows * columns * width,
+        )
+        return
+    if other._steps[1] == 1 and (column_step == 2 or column_step == -2):
+        nvarray_copy_sparse_two(
+            <char*>data + offset * width,
+            <char*>other._storage.data + other._offset * width,
+            rows, columns, row_step, other._steps[0], <int>width, column_step == -2,
         )
         return
     for x in range(rows):
