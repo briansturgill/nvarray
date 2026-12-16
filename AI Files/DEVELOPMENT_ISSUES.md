@@ -5511,3 +5511,70 @@ or late exceptions, and restore FPSR before replay if the packed path
 encounters an exceptional result. The full 1,024-value row reached 3.38×.
 The 16,384-value distinct control reached 1.06× in focus. All 46,080 exact
 observations and 162 focused tests passed.
+
+### Repeated native operands and validation controls
+
+On George2, the actual 1,024-value `unique` full fixture is made of
+repeated values. A bitwise proof of the float64 period permits the
+existing sort and deduplication to process just the first period. Validate
+that it contains finite normal values or zeros so NaNs, subnormals and
+infinities still receive their established treatment. The signed zero
+result still uses its first occurrence. The full row measured 17.51×
+NumPy after matching all 26,400 observations. Reversed float64 `log`,
+`log2` and `log10` reached 7.28×, 7.93× and 9.41× on 48 × 64, using the
+unchanged scalar glibc function for each value of a proven period.
+
+The 512-value weighted `bincount` ranked case improved from 731 to 346 ns
+with register-accumulated sums for unique repeated bins and matched all
+23,760 exact observations. Reversed-order, unchanged-build repeats showed
+21–41% regressions for nonperiodic controls. The first two trials had used
+a Windows-only floating-state helper, so they did not exercise the packed
+path on Intel Linux. The third enabled it under the actual glibc guard.
+The optimization was dropped due to the nonperiodic regressions.
+
+On Fluffy, exact nonnegative integer `arange(stop)` can allocate a typed
+vector and copy a read-only prepared range for lengths from 32 to 1,024.
+The 1,024-value full ratio reached 3.00×, down from 478 to 208 ns in focus.
+All 972 checks matched. Larger ranges and explicit start and step continue
+through their ordinary loops. Reversed glibc sine and cosine can use one
+even block of a proven period, keeping each value in its original vector
+lane and paired with the same operand, including zeros. The 48 × 64 full
+cases reached 6.61× for sine and 6.32× for cosine, with 26,400 exact checks.
+Direct ARM64 scalar integer in-place modulo uses the existing exact loop.
+Focused 1,024-element modulo by two fell 1,312 → 261 ns across the fixed
+fixture and reached 7.56× on a wide-integer control. All 1,296 results and
+exception records matched.
+
+On Theburrow, the same prevalidated product tree can serve default
+contiguous float64 `norm`. A suffix check avoids the extra full scan on
+late nonfinite inputs. Full 1,024-value norm measured 2.62× on Theburrow,
+3.80× on Fluffy, and 3.77× on Fred WSL. The Mac focused implementation
+matched all 28,616 exact records and 314 tests. MSVC required the vecdot
+lambda to capture the vectorized exponent mask explicitly. The repaired
+Windows checkout passed both full native stages. Reusing typed rank-two
+views in `squeeze` reduced the Mac 1 × 3 row from 193 to 67 ns in the full
+benchmark (2.90×). All 4,590 view, dtype, mutation and error records
+matched. Packed portable axis-0 integer extrema reached 4.38–5.20× across
+the eight 48 × 64 Mac rows and retained AVX2 dispatch where available.
+The 192 × 512 forward control reached 1.87×.
+
+On Bill, the native AVX2 `vecdot` forward change was 3.41× in the full
+benchmark. The isolated first implementation slowed reversed controls
+12–16%. Reusing the same sum tree with reversed loads cut the 1,024-value
+focused call from 2,009 to 342 ns (5.32×), with 9,720 exact comparisons.
+Native float64 floor division on bounded repeated operands reached
+2.39× in the full 1,024-value case. The mixed strided XOR path and the
+integer-only subsequent path use the existing truth masks. Full 512 × 3
+integer broadcast XOR reached 3.10× contiguous and 2.93× reversed with
+strided output. The reused UCRT log1p eight-call unrolling trial matched
+12,960 exact records and left the 512 × 3 timing near 1.05×, so the
+previous loop was kept.
+
+On Fred WSL, record selected offsets for short Boolean mask assignments
+into compact arrays before validating count and writing the destination.
+Focused 8 × 12 float64 and int64 assignments improved 20–24%, with all
+2,236 parity observations matching. The full assignments remain below
+2.0×. For integer-output Boolean axis-0 product, stop at the first false
+value in a column. The four full 48 × 64 cases reached 3.18–4.18×. The
+all-true focused control stayed near its original cost, 1.46–1.48 µs.
+All 10,944 observations and 318 targeted tests matched.
