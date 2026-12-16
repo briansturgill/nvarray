@@ -1446,6 +1446,8 @@ cdef class nvarray:
 
     def __ifloordiv__(self, value):
         self._require_writable()
+        if NVARRAY_ARM64_KERNELS and _inplace_integer_scalar(self, value, 14):
+            return self
         self._inplace(_binary(self, value, 14))
         return self
 
@@ -1458,6 +1460,13 @@ cdef class nvarray:
 
     def __ipow__(self, value):
         self._require_writable()
+        if (
+            NVARRAY_ARM64_KERNELS and self._storage.kind == INT
+            and self._ndim == 1 and self._steps[0] == 1
+            and type(value) is int and value == 2
+        ):
+            _square_inplace_integer(self, self._dims[0])
+            return self
         if _inplace_integer_scalar(self, value, 5):
             return self
         self._inplace(_binary(self, value, 5))
