@@ -1,5 +1,10 @@
 # Native `asarray` across five platforms
 
+This report records the earlier five-platform run. The subsequent Fluffy WSL
+audit removed the remaining internal Python list-export calls. See the
+[fault report](../AI%20Files/DEVELOPMENT_ISSUES.md#fault-report-for-internal-python-list-export-calls)
+and [later native report](CURRENT_BENCHMARK_aarch64_linux.md).
+
 These timings use exact NumPy inputs with 4,096 contiguous values. Each cell
 shows the original and current `nvarray` times in microseconds, followed by the
 current NumPy speed ratio. The focused run covered 170 input and operation pairs

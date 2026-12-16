@@ -1800,8 +1800,17 @@ cdef class nvarray:
 
     def __reduce__(self):
         """Serialize an array for pickle reconstruction."""
+        cdef Py_ssize_t size, i
+        cdef tuple values
+        cdef object value
         if self._storage.kind == FLOAT and not NVARRAY_IEEE_BINARY64:
-            return _restore_pickled_array, (self._shape, self.dtype, self.tolist())
+            size = _array_size(self)
+            values = PyTuple_New(size)
+            for i in range(size):
+                value = self._get(self._linear_offset(i))
+                Py_INCREF(value)
+                _PyTuple_SET_ITEM(<PyObject*>values, i, <PyObject*>value)
+            return _restore_pickled_array, (self._shape, float, values)
         return _restore_pickled_buffer, (
             self._shape,
             self.dtype,
@@ -1817,7 +1826,21 @@ cdef class nvarray:
                 self._dims[0],
                 self._steps[0],
             )
-        return f"nvarray({self.tolist()!r}, dtype={self.dtype.__name__})"
+        return f"nvarray({_repr_array_values(self, 0, self._offset)}, dtype={self.dtype.__name__})"
+
+
+cdef str _repr_array_values(nvarray value, Py_ssize_t axis, Py_ssize_t offset):
+    cdef Py_ssize_t size = value._dims[axis], step = value._steps[axis], i
+    cdef list pieces = PyList_New(size)
+    cdef object piece
+    for i in range(size):
+        if axis + 1 == value._ndim:
+            piece = repr(value._get(offset + i * step))
+        else:
+            piece = _repr_array_values(value, axis + 1, offset + i * step)
+        Py_INCREF(piece)
+        _PyList_SET_ITEM(<PyObject*>pieces, i, <PyObject*>piece)
+    return "[" + ", ".join(pieces) + "]"
 
 
 def _restore_pickled_array(shape, dtype, values):
@@ -2755,29 +2778,6 @@ cdef object _to_list(nvarray value, Py_ssize_t offset, Py_ssize_t axis, bint tup
         Py_INCREF(child)
         _PyList_SET_ITEM(<PyObject*>result, i, <PyObject*>child)
     return result
-
-
-cdef tuple _nested_shape(object value):
-    cdef tuple child_shape
-    cdef object child
-    if not isinstance(value, (tuple, list)):
-        return ()
-    if not value:
-        return (0,)
-    child_shape = _nested_shape(value[0])
-    for child in value[1:]:
-        if _nested_shape(child) != child_shape:
-            raise ValueError("array input must be rectangular")
-    return (len(value),) + child_shape
-
-
-cdef void _flatten(object value, list out) except *:
-    cdef object child
-    if isinstance(value, (tuple, list)):
-        for child in value:
-            _flatten(child, out)
-    else:
-        out.append(value)
 
 
 cdef inline Py_ssize_t _array_size(nvarray value) noexcept:

@@ -1816,13 +1816,9 @@ def test_native_single_axis_index_objects_and_invalid_axes():
         nv.diff(a, axis=1.0)
 
 
-def test_native_repr_preserves_subclass_tolist_override():
-    class Custom(nv.nvarray):
-        def tolist(self):
-            return ["custom"]
-
-    a = Custom(3, dtype=int)
-    assert repr(a) == "nvarray(['custom'], dtype=int)"
+def test_native_repr_formats_strided_float_values():
+    a = nv.array([[1.0, -0.0], [2.5, 3.0]])[:, ::-1]
+    assert repr(a) == "nvarray([[-0.0, 1.0], [3.0, 2.5]], dtype=float)"
 
 
 @pytest.mark.parametrize("name", ["argmin", "argmax"])

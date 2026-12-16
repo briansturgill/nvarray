@@ -1,3 +1,5 @@
+from cpython.buffer cimport PyObject_CheckBuffer
+
 cdef extern from *:
     """
     static PyObject *nvarray_fill_long_iterator(PyObject *iterator, int64_t *target,
@@ -475,11 +477,42 @@ cdef extern from *:
         return nvarray_convert_numpy_endian<Source, unsigned char>(buffer, target, swapped);
     }
 
+    template<bool Swapped>
+    static bool nvarray_copy_numpy_half(const Py_buffer *buffer, void *target, int kind) noexcept {
+        return nvarray_visit_numpy_rows<uint16_t, true>(buffer,
+            [target, kind](const char *source, Py_ssize_t offset, Py_ssize_t size, Py_ssize_t stride) {
+                for (Py_ssize_t i = 0; i < size; ++i) {
+                    const auto bits = nvarray_load_numpy_word<uint16_t, Swapped>(source + i * stride);
+                    const unsigned int exponent = (bits >> 10) & 31;
+                    if (exponent == 31) return false;
+                    if (kind == 2) {
+                        static_cast<unsigned char *>(target)[offset + i] = (bits & 0x7fff) != 0;
+                        continue;
+                    }
+                    const unsigned int fraction = bits & 0x3ff;
+                    double value;
+                    if (exponent) {
+                        const uint64_t widened = (static_cast<uint64_t>(exponent + 1008) << 52) |
+                                                 (static_cast<uint64_t>(fraction) << 42);
+                        memcpy(&value, &widened, sizeof(value));
+                    } else {
+                        value = fraction * (1.0 / 16777216.0);
+                    }
+                    if (bits & 0x8000) value = -value;
+                    if (kind == 0) static_cast<double *>(target)[offset + i] = value;
+                    else static_cast<int64_t *>(target)[offset + i] = static_cast<int64_t>(value);
+                }
+                return true;
+            });
+    }
+
     static bool nvarray_copy_numpy_numbers(const Py_buffer *buffer, void *target,
                                             int format, int kind, bool swapped) noexcept {
         switch (format) {
             case 'd': return nvarray_convert_numpy_type<double>(buffer, target, kind, swapped);
             case 'f': return nvarray_convert_numpy_type<float>(buffer, target, kind, swapped);
+            case 'e': return swapped ? nvarray_copy_numpy_half<true>(buffer, target, kind)
+                                     : nvarray_copy_numpy_half<false>(buffer, target, kind);
             case 'Q': return nvarray_convert_numpy_type<uint64_t>(buffer, target, kind, swapped);
             case 'q': return nvarray_convert_numpy_type<int64_t>(buffer, target, kind, swapped);
             case 'I': return nvarray_convert_numpy_type<uint32_t>(buffer, target, kind, swapped);
@@ -513,7 +546,8 @@ cdef object _copy_numpy_numbers(Py_buffer *buffer, object dtype):
         return None
     code = format[0]
     if ((code == b"d" and buffer.itemsize == 8) or
-            (code == b"f" and buffer.itemsize == 4)):
+            (code == b"f" and buffer.itemsize == 4) or
+            (code == b"e" and buffer.itemsize == 2 and NVARRAY_IEEE_BINARY64)):
         inferred = FLOAT
     elif code in (b"b", b"h", b"i", b"l", b"q", b"n",
                   b"B", b"H", b"I", b"L", b"Q", b"N"):
@@ -643,7 +677,7 @@ cdef object _copy_numpy_data(object value, Py_buffer *buffer, object dtype):
     cdef nvarray result, source
     cdef object converted
     cdef unsigned char *booleans
-    if buffer.ndim < 1 or buffer.ndim > 4:
+    if buffer.ndim < 1 or buffer.ndim > 4 or buffer.suboffsets != NULL:
         return None
     kind = _native_buffer_kind(buffer)
     if kind < 0:
@@ -817,6 +851,115 @@ def frombuffer(buffer, dtype=float, count=-1, offset=0):
     return _frombuffer_vector(result, items)
 
 
+cdef inline int _array_scalar_kind(object value) except -1:
+    if isinstance(value, bool):
+        return BOOL
+    return INT if isinstance(value, int) else FLOAT
+
+
+cdef tuple _array_sequence_shape(object value):
+    cdef list dimensions = []
+    while isinstance(value, (tuple, list)):
+        if len(dimensions) == 4:
+            raise ValueError("arrays must have one to four dimensions")
+        dimensions.append(len(value))
+        if not value:
+            break
+        value = value[0]
+    return tuple(dimensions)
+
+
+cdef int _scan_array_sequence(object value, tuple shape, Py_ssize_t axis, bint infer) except -1:
+    cdef int kind = BOOL, child_kind
+    cdef object item
+    if not isinstance(value, (tuple, list)) or len(value) != shape[axis]:
+        raise ValueError("array input must be rectangular")
+    if axis + 1 == len(shape):
+        for item in value:
+            if isinstance(item, (tuple, list)):
+                raise ValueError("array input must be rectangular")
+            if infer and kind != FLOAT:
+                child_kind = _array_scalar_kind(item)
+                if child_kind < kind:
+                    kind = child_kind
+    else:
+        for item in value:
+            child_kind = _scan_array_sequence(item, shape, axis + 1, infer and kind != FLOAT)
+            if child_kind < kind:
+                kind = child_kind
+    return kind
+
+
+cdef void _fill_array_sequence(nvarray result, object value, Py_ssize_t axis,
+                               Py_ssize_t offset) except *:
+    cdef Py_ssize_t i, count = result._dims[axis], step = result._steps[axis]
+    cdef object item
+    cdef int64_t *integers = <int64_t*>result._storage.data
+    if axis + 1 == result._ndim:
+        for i in range(count):
+            item = value[i]
+            if result._storage.kind == INT and type(item) is int:
+                integers[offset + i] = PyLong_AsLongLong(item)
+            else:
+                result._set_scalar(offset + i, item)
+    else:
+        for i in range(count):
+            _fill_array_sequence(result, value[i], axis + 1, offset + i * step)
+
+
+@cython.cdivision(True)
+cdef inline object _array_indexed_value(object value, tuple shape, Py_ssize_t position):
+    cdef Py_ssize_t indices[4], axis, width, rank = len(shape)
+    if rank == 0:
+        return value[()]
+    if rank == 1:
+        return value[position]
+    for axis in range(rank - 1, -1, -1):
+        width = shape[axis]
+        indices[axis] = position % width
+        position //= width
+    return value[_layout_tuple(indices, rank)]
+
+
+cdef object _copy_indexed_array(object value, tuple shape, object dtype):
+    cdef Py_ssize_t i, size = _shape_size(shape)
+    cdef object source_dtype = getattr(value, "dtype", None)
+    cdef object dtype_kind = getattr(source_dtype, "kind", None)
+    cdef int kind, item_kind
+    cdef nvarray result
+    if dtype is not None:
+        kind = _dtype_code(dtype)
+    elif not size:
+        kind = _dtype_code(str(source_dtype)) if str(source_dtype) in ("float64", "int64", "bool") else FLOAT
+    elif dtype_kind == "b":
+        kind = BOOL
+    elif dtype_kind in ("i", "u"):
+        kind = INT
+    elif dtype_kind == "f":
+        kind = FLOAT
+    else:
+        kind = BOOL
+        for i in range(size):
+            item_kind = _array_scalar_kind(_array_indexed_value(value, shape, i))
+            if item_kind < kind:
+                kind = item_kind
+            if kind == FLOAT:
+                break
+    if dtype_kind == "c" and kind != BOOL and size:
+        raise TypeError("complex values cannot be converted to a real array")
+    if not shape:
+        value = value[()]
+        if kind == INT:
+            return int(value)
+        if kind == BOOL:
+            return bool(value)
+        return float(value)
+    result = _new_array(shape, kind, False)
+    for i in range(size):
+        result._set(i, _array_indexed_value(value, shape, i))
+    return result
+
+
 @cython.binding(False)
 @cython.embedsignature(True)
 @cython.embedsignature.format("clinic")
@@ -830,14 +973,14 @@ def array(value, dtype=None, *, copy=True):
 
     A scalar input returns a Python scalar. Arrays support one to four
     dimensions and `float`, `int`, or `bool` dtypes.
+    Shaped input is read through its buffer or indexed elements.
     """
     cdef nvarray result
-    cdef list flat
     cdef tuple shape
     cdef Py_ssize_t i
     cdef int kind
-    cdef object item, original_shape = None, original_dtype = None
-    cdef object numpy_copy
+    cdef object item, original_shape, converted
+    cdef bint buffer_input
     cdef double *floats
     cdef int64_t *integers
     if dtype is None and type(value) is nvarray:
@@ -877,41 +1020,31 @@ def array(value, dtype=None, *, copy=True):
         if dtype is not None and _dtype_code(dtype) != (<nvarray>value)._storage.kind:
             return (<nvarray>value).astype(dtype)
         return (<nvarray>value).copy()
-    if _is_exact_numpy_ndarray(value):
-        numpy_copy = _copy_numpy_buffer(value, dtype)
-        if numpy_copy is not None:
-            return numpy_copy
-    flat = []
-    if not isinstance(value, (tuple, list)) and hasattr(value, "tolist"):
+    if not isinstance(value, (tuple, list)):
+        buffer_input = not isinstance(value, (bytes, bytearray)) and PyObject_CheckBuffer(value)
+        if buffer_input:
+            converted = _copy_numpy_buffer(value, dtype)
+            if converted is not None:
+                return converted
         original_shape = getattr(value, "shape", None)
-        original_dtype = getattr(value, "dtype", None)
-        value = value.tolist()
-    if original_shape is None:
-        original_shape = _nested_shape(value)
-    shape = _shape_tuple(original_shape) if original_shape else ()
-    _flatten(value, flat)
-    if len(flat) != _shape_size(shape):
-        raise ValueError("input shape does not match its values")
-    if dtype is None:
-        if not flat and str(original_dtype) in ("float64", "int64", "bool"):
-            kind = _dtype_code(str(original_dtype))
-        elif builtins.all(isinstance(item, bool) for item in flat) and flat:
-            kind = BOOL
-        elif builtins.all(isinstance(item, int) for item in flat) and flat:
-            kind = INT
-        else:
-            kind = FLOAT
-    else:
+        if original_shape is not None:
+            return _copy_indexed_array(value, _shape_tuple(original_shape) if original_shape else (), dtype)
+        if buffer_input:
+            return _copy_indexed_array(value, (len(value),), dtype)
+    shape = _array_sequence_shape(value)
+    kind = _scan_array_sequence(value, shape, 0, dtype is None) if shape else _array_scalar_kind(value)
+    if dtype is not None:
         kind = _dtype_code(dtype)
+    elif not _shape_size(shape):
+        kind = FLOAT
     if not shape:
         if kind == FLOAT:
-            return float(flat[0])
+            return float(value)
         if kind == INT:
-            return int(flat[0])
-        return bool(flat[0])
-    result = _new_array(shape, kind)
-    for i in range(len(flat)):
-        result._set(i, flat[i])
+            return int(value)
+        return bool(value)
+    result = _new_array(shape, kind, False)
+    _fill_array_sequence(result, value, 0, 0)
     return result
 
 
@@ -998,6 +1131,9 @@ def asarray(value, dtype=None, *, copy=None):
     if kind < 0 or (dtype is not None and _dtype_code(dtype) != kind):
         if copy is False and not _is_scalar_input(value):
             raise ValueError("a copy is required for this input")
+        converted = _copy_numpy_data(view, buffer, dtype)
+        if converted is not None:
+            return converted
         return array(value, dtype=dtype)
     writable = not buffer.readonly
     try:
@@ -1012,13 +1148,10 @@ def asarray(value, dtype=None, *, copy=None):
     except (TypeError, ValueError, BufferError):
         if copy is False:
             raise ValueError("this buffer requires a copy") from None
-        # Typed exporters can use formats such as '=q' which memoryview's
-        # tolist() cannot decode. Copy logical bytes in the known native kind.
-        return (
-            frombuffer(view.tobytes(), dtype=_dtype_object(kind))
-            .copy()
-            .reshape(view.shape)
-        )
+        converted = _copy_numpy_data(view, buffer, dtype)
+        if converted is not None:
+            return converted
+        return _copy_indexed_array(view, _shape_tuple(view.shape), _dtype_object(kind))
 
 
 @cython.binding(False)
