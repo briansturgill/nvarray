@@ -1058,6 +1058,26 @@ Zero-divisor timings were within 2% of the previous loop. All 4,480
 differential observations matched result bits, flags, warnings and errno
 across four rounding modes and overlapping outputs.
 
+George2's full common 1,024-element divide improved from 1,576 to 1,081 ns.
+On Bill MSVC the unchanged-build repeats moved from 957 to 1,467 ns,
+and the Theburrow common full fixture moved from 478 to 638 ns on
+Apple Clang. Keep the grouped loop on GCC and use the existing loop
+on MSVC and Clang.
+
+### Common nearest rounding below one
+
+Reuse the binary64 normal-subunit block proof in round-to-nearest mode.
+Return signed one above magnitude 0.5 and signed zero otherwise,
+including exact half-way values. Keep the library for other rounding
+modes, wide blocks, exceptional values, and tails. This block rounding
+path runs with the glibc x86-64 and UCRT library paths.
+
+On George2 (GCC 11.4), the reused 512 × 3 `rint` case fell from 2.91
+to 1.31 µs, reaching 0.63× NumPy. The allocating 1,024-element fixture
+stayed near 1.71 µs. All 5,240 differential observations matched across
+four rounding modes, including signed zeros, subnormals, NaNs, result
+bits, warnings, flags, errno, and output aliasing.
+
 ### Staged paired extrema on Apple Clang
 
 Apple Clang 21.0.0 reduced an isolated 1,024-element loop from 396 to
