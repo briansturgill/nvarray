@@ -2837,7 +2837,7 @@ cdef object _direct_float_scalar_arithmetic(
 cdef object _direct_native_array_output(object left, object right, object out, int op):
     cdef nvarray a, b, output
     cdef tuple shape
-    cdef int kind
+    cdef int kind, a_kind, b_kind
     cdef Py_ssize_t size, row, i, output_offset
     cdef _BroadcastRows it
     cdef int64_t *ap
@@ -2852,8 +2852,20 @@ cdef object _direct_native_array_output(object left, object right, object out, i
     if type(out) is not nvarray:
         return None
     a, b, output = left, right, out
-    shape = a._shape if a._shape == b._shape else _broadcast_shape(a._shape, b._shape)
-    kind = BOOL if 8 <= op <= 13 else _promoted_kind(left, right)
+    if a._shape == b._shape or (a._shape == output._shape and _broadcasts_to(b, output)):
+        shape = a._shape
+    elif b._shape == output._shape and _broadcasts_to(a, output):
+        shape = b._shape
+    else:
+        shape = _broadcast_shape(a._shape, b._shape)
+    a_kind = a._storage.kind
+    b_kind = b._storage.kind
+    kind = BOOL
+    if not 8 <= op <= 13:
+        if a_kind == FLOAT or b_kind == FLOAT:
+            kind = FLOAT
+        elif a_kind == INT or b_kind == INT:
+            kind = INT
     if op == 3:
         kind = FLOAT
     if output._shape != shape or output._storage.kind != kind:
