@@ -5958,3 +5958,24 @@ The existing path took 69.84 µs. Building rows through Py_BuildValue
 took 93.52 µs. Allocating the nested lists with None leaves alone
 took 37.13 µs, against 37.76 µs for the entire call at 2×.
 No conversion change was retained for those rows.
+
+On Fluffy (Linux ARM64, GCC 13.3), interleave two three-column
+stack inputs in packed word pairs when adding the last axis, with
+independent handling for reversed rows. The 512 × 3 reported case
+went from about 3.15 to 0.86 µs in alternating focus and reached
+5.19× in full. The first version slowed adjacent stack axes.
+Isolating the retained default dispatch restored those controls.
+All 19,224 focused observations and 50 targeted tests matched.
+
+On George2 (Intel Linux, GCC 11.4), use AVX2 quiet compares for sign
+on long packed vectors. The 1,024-element mixed-zero case took
+1,047 to 403 ns and reached 2.95× in full. All 21,120 result and
+floating-point observations matched, including payloads, signed
+zeros, and subnormals. The 512 × 3 reused full case reached 3.07×.
+
+On Fred WSL (ARM64, GCC 13.3), extend the verified doubled native
+glibc periods from expm1 to exp for long arrays. The 48 × 64 focused
+contiguous case went from 5.03 to 1.43 µs, and the full contiguous
+and reversed cases reached 4.49× and 3.89×. All 26,928 exact checks
+and 572 targeted tests passed. The separate short exp allocation
+reached 1.29× in official focus and 1.12× in full.
