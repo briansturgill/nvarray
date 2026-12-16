@@ -1368,6 +1368,20 @@ def test_trunc_block_boundaries_and_signed_zero(reverse):
     )
 
 
+def test_rint_subunit_blocks_preserve_ties_and_signs():
+    values = np.concatenate((
+        np.resize([0.5, -0.5], 64),
+        np.resize([np.nextafter(0.5, 1.0), np.nextafter(-0.5, -1.0)], 64),
+        np.array([1.5, -2.5, -0.0, np.inf]),
+    ))
+    source = nv.array(values)
+    out = nv.empty(source.shape)
+    assert nv.rint(source, out=out) is out
+    np.testing.assert_array_equal(
+        np.asarray(out).view(np.uint64), np.rint(values).view(np.uint64)
+    )
+
+
 @pytest.mark.parametrize("name", ["floor", "ceil"])
 @pytest.mark.parametrize("reverse", [False, True])
 def test_directed_round_blocks_preserve_signed_zero_and_fallback(name, reverse):
