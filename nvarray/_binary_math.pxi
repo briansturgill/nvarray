@@ -2183,6 +2183,30 @@ cdef uint64_t _mixed_float_logical_row(
     return signaling
 
 
+cdef uint64_t _mixed_float_xor_three_columns(
+    const _bitwise_type *integers,
+    const double *floats,
+    unsigned char *out,
+    Py_ssize_t size,
+    Py_ssize_t fstep,
+) noexcept:
+    cdef Py_ssize_t i
+    cdef uint64_t bits, magnitude, signaling = 0
+    cdef bint truth[3]
+    for i in range(3):
+        memcpy(&bits, floats + i * fstep, sizeof(bits))
+        magnitude = bits & <uint64_t>0x7FFFFFFFFFFFFFFF
+        truth[i] = magnitude != 0
+        signaling |= (magnitude > <uint64_t>0x7FF0000000000000) & (
+            (magnitude & <uint64_t>0x0008000000000000) == 0
+        )
+    for i in range(0, size, 3):
+        out[i] = (integers[i] != 0) != truth[0]
+        out[i + 1] = (integers[i + 1] != 0) != truth[1]
+        out[i + 2] = (integers[i + 2] != 0) != truth[2]
+    return signaling
+
+
 cdef bint _broadcast_logical_native(
     nvarray a,
     nvarray b,
@@ -2211,6 +2235,28 @@ cdef bint _broadcast_logical_native(
             return True
         floats = a if a._storage.kind == FLOAT else b
         integers = b if floats is a else a
+        if (
+            op == 2 and size >= 96 and contiguous
+            and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+            and floats._ndim and floats._dims[floats._ndim - 1] == 3
+            and _array_size(floats) == 3 and integers._shape == result._shape
+            and integers._dims[integers._ndim - 1] == 3 and _is_contiguous(integers)
+        ):
+            # A single float row repeats across the integer rows.
+            ap = <double*>floats._storage.data + floats._offset
+            fs = floats._steps[floats._ndim - 1]
+            out = <unsigned char*>result._storage.data + result._offset
+            if integers._storage.kind == INT:
+                signaling = _mixed_float_xor_three_columns(
+                    <int64_t*>integers._storage.data + integers._offset, ap, out, size, fs
+                )
+            else:
+                signaling = _mixed_float_xor_three_columns(
+                    <unsigned char*>integers._storage.data + integers._offset, ap, out, size, fs
+                )
+            if signaling and feraiseexcept(FE_INVALID) != 0:
+                raise RuntimeError("could not raise floating-point invalid exception")
+            return True
         reverse = floats is b
         _broadcast_rows_init(&it, a, b, result, size)
         columns = output_supplied and _broadcast_columns(&it)
