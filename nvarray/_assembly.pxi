@@ -623,6 +623,7 @@ cdef object _stack_native_arrays(
 ):
     cdef nvarray a, item, result, output = None
     cdef Py_ssize_t ax, i, j, row, inner = 1, outer = 1, count, width, source_offset, dest_offset
+    cdef Py_ssize_t first_row, first_column, second_row, second_column, second_offset
     cdef int kind, invalid
     cdef fexcept_t saved
     cdef bint converting_float = False
@@ -698,23 +699,40 @@ cdef object _stack_native_arrays(
         and count == 2
         and kind != BOOL
         and a._storage.kind == kind
-        and _is_contiguous(a)
     ):
         item = arrays[1]
-        if item._storage.kind == kind and _is_contiguous(item):
+        if item._storage.kind == kind:
             source = <char*>a._storage.data + a._offset * width
             second = <char*>item._storage.data + item._offset * width
-            for row in range(outer):
-                memcpy(
-                    target + 6 * row * sizeof(uint64_t),
-                    source + 3 * row * sizeof(uint64_t),
-                    3 * sizeof(uint64_t),
-                )
-                memcpy(
-                    target + (6 * row + 3) * sizeof(uint64_t),
-                    second + 3 * row * sizeof(uint64_t),
-                    3 * sizeof(uint64_t),
-                )
+            if _is_contiguous(a) and _is_contiguous(item):
+                for row in range(outer):
+                    memcpy(
+                        target + 6 * row * sizeof(uint64_t),
+                        source + 3 * row * sizeof(uint64_t),
+                        3 * sizeof(uint64_t),
+                    )
+                    memcpy(
+                        target + (6 * row + 3) * sizeof(uint64_t),
+                        second + 3 * row * sizeof(uint64_t),
+                        3 * sizeof(uint64_t),
+                    )
+            else:
+                first_row, first_column = a._steps[0] * width, a._steps[1] * width
+                second_row, second_column = item._steps[0] * width, item._steps[1] * width
+                for row in range(outer):
+                    source_offset, second_offset = row * first_row, row * second_row
+                    dest_offset = 6 * row * width
+                    for j in range(3):
+                        memcpy(
+                            target + dest_offset + j * width,
+                            source + source_offset + j * first_column,
+                            sizeof(uint64_t),
+                        )
+                        memcpy(
+                            target + dest_offset + (3 + j) * width,
+                            second + second_offset + j * second_column,
+                            sizeof(uint64_t),
+                        )
             return result
     if converting_float:
         if fegetexceptflag(&saved, FE_INVALID) != 0 or feclearexcept(FE_INVALID) != 0:
