@@ -2956,6 +2956,45 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_MSVC_X64
+    static inline bool nvarray_default_mxcsr(void);
+
+    template<bool ScalarRight>
+    static Py_ssize_t nvarray_windows_hypot_x64(const double *left, const double *right,
+                                                 double *target, Py_ssize_t size) {
+        constexpr int minimum_exponent = 996 << 20;
+        constexpr int maximum_exponent = 1050 << 20;
+        const auto exponent = _mm_set1_epi64x(INT64_C(0x7ff0000000000000));
+        const auto minimum = _mm_set1_epi32(minimum_exponent);
+        const auto maximum = _mm_set1_epi32(maximum_exponent);
+        const auto outside = [exponent, minimum, maximum](__m128d values) {
+            const auto field = _mm_and_si128(_mm_castpd_si128(values), exponent);
+            return _mm_or_si128(_mm_cmpgt_epi32(minimum, field), _mm_cmpgt_epi32(field, maximum));
+        };
+        const auto scalar = ScalarRight ? _mm_set1_pd(*right) : _mm_setzero_pd();
+        if (ScalarRight && _mm_movemask_pd(_mm_castsi128_pd(outside(scalar)))) return 0;
+
+        Py_ssize_t i = 0;
+        for (; size - i >= 8; i += 8) {
+            __m128d a[4], b[4];
+            auto invalid = _mm_setzero_si128();
+            for (int j = 0; j < 4; ++j) {
+                a[j] = _mm_loadu_pd(left + i + 2*j);
+                b[j] = ScalarRight ? scalar : _mm_loadu_pd(right + i + 2*j);
+                invalid = _mm_or_si128(invalid, outside(a[j]));
+                if (!ScalarRight) invalid = _mm_or_si128(invalid, outside(b[j]));
+            }
+            if (_mm_movemask_pd(_mm_castsi128_pd(invalid))) break;
+            for (int j = 0; j < 4; ++j) {
+                // UCRT on x64 rounds both squares before adding them.
+                const auto squares = _mm_add_pd(_mm_mul_pd(a[j], a[j]), _mm_mul_pd(b[j], b[j]));
+                _mm_storeu_pd(target + i + 2*j, _mm_sqrt_pd(squares));
+            }
+        }
+        return i;
+    }
+    #endif
+
     static Py_ssize_t nvarray_windows_hypot(const double *left, const double *right,
                                            double *target, Py_ssize_t size,
                                            bool scalar_right) {
@@ -2964,6 +3003,12 @@ cdef extern from *:
             return scalar_right
                 ? nvarray_windows_hypot_loop<true>(left, right, target, size)
                 : nvarray_windows_hypot_loop<false>(left, right, target, size);
+        }
+    #elif NVARRAY_MSVC_X64
+        if (size >= 16 && nvarray_default_mxcsr()) {
+            return scalar_right
+                ? nvarray_windows_hypot_x64<true>(left, right, target, size)
+                : nvarray_windows_hypot_x64<false>(left, right, target, size);
         }
     #endif
         return 0;
@@ -3096,10 +3141,6 @@ cdef extern from *:
         }
         return 0;
     }
-    #endif
-
-    #if NVARRAY_MSVC_X64
-    static inline bool nvarray_default_mxcsr(void);
     #endif
 
     static Py_ssize_t nvarray_periodic_bounded_pair(const double *left, const double *right,
