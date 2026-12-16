@@ -682,6 +682,20 @@ Fred Windows, versus 1.36 µs for direct library calls. Some operations
 improved in the Fluffy probe. Neither approach gave a consistent
 improvement across the tested compilers.
 
+### Float unique with inverse indices
+
+Group repeated binary64 keys in a fixed-size table before sorting their
+representatives. Keep the first signed zero and map both zero signs to the
+same group. The stable sort still handles inputs with more than 64 unique
+values and inputs with subnormals. The NaN path runs before this optimization.
+
+For the contiguous 512-value repeated-fraction fixture, Apple Clang on
+Theburrow went from 15.32 to 1.33 µs (8.4× NumPy). Fluffy with GCC 13.3
+went from 6.18 to 1.34 µs (8.3×). The reversed case fell from 15.41 to
+1.53 µs on Theburrow and 5.99 to 1.38 µs on Fluffy. At the same size,
+distinct random values stayed near 16.5 µs on Theburrow and 6.1 µs
+on Fluffy, using the previous sort after the bounded attempt.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the

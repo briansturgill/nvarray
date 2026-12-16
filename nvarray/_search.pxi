@@ -1256,12 +1256,24 @@ cdef nvarray _unique_flat(nvarray a):
 cdef tuple _unique_vector_inverse(nvarray a):
     cdef Py_ssize_t n = a._dims[0], i, position, offset, count = 0
     cdef int kind = a._storage.kind
-    cdef nvarray indices = _sort_axis(a, -1, None, True)
-    cdef nvarray result, inverse
-    cdef int64_t *order = <int64_t*>indices._storage.data
+    cdef nvarray indices, result, inverse = None
+    cdef int64_t *order
     cdef int64_t *inverse_data
     cdef int64_t integer, previous_integer = 0
     cdef double value, previous_value = 0
+    cdef double bounded[64]
+    if kind == FLOAT and n >= 128:
+        inverse = _new_array((n,), INT, False)
+        count = nvarray_unique_float_inverse(
+            <double*>a._storage.data + a._offset, a._steps[0], n, bounded,
+            <int64_t*>inverse._storage.data
+        )
+        if count:
+            result = _new_array((count,), FLOAT, False)
+            memcpy(result._storage.data, bounded, count * sizeof(double))
+            return result, inverse
+    indices = _sort_axis(a, -1, None, True)
+    order = <int64_t*>indices._storage.data
     for i in range(n):
         offset = a._offset + <Py_ssize_t>order[i] * a._steps[0]
         if kind == FLOAT:
@@ -1277,7 +1289,8 @@ cdef tuple _unique_vector_inverse(nvarray a):
                 count += 1
                 previous_integer = integer
     result = _new_array((count,), kind, False)
-    inverse = _new_array((n,), INT, False)
+    if inverse is None:
+        inverse = _new_array((n,), INT, False)
     inverse_data = <int64_t*>inverse._storage.data
     count = 0
     for i in range(n):

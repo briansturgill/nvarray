@@ -2304,6 +2304,51 @@ cdef extern from *:
         return (hash ^ (hash >> 33)) & 511;
     }
 
+    static Py_ssize_t nvarray_unique_float_inverse(const double *source, Py_ssize_t step,
+                                                   Py_ssize_t size, double *values,
+                                                   int64_t *inverse) {
+    #if NVARRAY_IEEE_BINARY64
+        static constexpr uint64_t sign = UINT64_C(0x8000000000000000);
+        constexpr uint64_t min_normal = UINT64_C(0x0010000000000000);
+        constexpr uint64_t infinity = UINT64_C(0x7ff0000000000000);
+        constexpr int limit = 64;
+        unsigned char slots[2 * limit] = {};
+        uint64_t keys[limit], representatives[limit];
+        int order[limit], rank[limit];
+        int count = 0;
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            uint64_t bits;
+            memcpy(&bits, source + i * step, sizeof(bits));
+            const uint64_t magnitude = bits & (sign - 1);
+            if (magnitude > infinity || (magnitude != 0 && magnitude < min_normal)) return 0;
+            const uint64_t key = magnitude == 0 ? 0 : bits;
+            size_t slot = nvarray_libm_cache_index(key) & (2 * limit - 1);
+            while (slots[slot] && keys[slots[slot] - 1] != key)
+                slot = (slot + 1) & (2 * limit - 1);
+            if (!slots[slot]) {
+                if (count == limit) return 0;
+                keys[count] = key;
+                representatives[count] = bits;
+                order[count] = count;
+                slots[slot] = ++count;
+            }
+            inverse[i] = slots[slot] - 1;
+        }
+        std::sort(order, order + count, [&keys](int left, int right) {
+            const uint64_t a = keys[left], b = keys[right];
+            return ((a & sign) ? ~a : a ^ sign) < ((b & sign) ? ~b : b ^ sign);
+        });
+        for (int i = 0; i < count; ++i) {
+            rank[order[i]] = i;
+            memcpy(values + i, representatives + order[i], sizeof(double));
+        }
+        for (Py_ssize_t i = 0; i < size; ++i) inverse[i] = rank[inverse[i]];
+        return count;
+    #else
+        return 0;
+    #endif
+    }
+
     static inline bool nvarray_default_mxcsr(void) {
     #if NVARRAY_MSVC_X64
         return (_mm_getcsr() & (_MM_MASK_MASK | _MM_ROUND_MASK | UINT32_C(0x8040))) == _MM_MASK_MASK;
@@ -5614,6 +5659,13 @@ cdef extern from *:
         Py_ssize_t rows,
         int64_t *out,
     ) except +
+    Py_ssize_t nvarray_unique_float_inverse(
+        const double *source,
+        Py_ssize_t step,
+        Py_ssize_t size,
+        double *values,
+        int64_t *inverse,
+    ) noexcept
     int nvarray_norm_extreme(
         const double *source, Py_ssize_t size, bint maximum, double *answer
     ) noexcept
