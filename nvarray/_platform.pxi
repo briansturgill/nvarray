@@ -3108,6 +3108,28 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_MSVC_X64
+    static int nvarray_ucrt_periodic_pow(const double *left, const double *right,
+                                         double *target, Py_ssize_t size) {
+        const Py_ssize_t period = nvarray_periodic_bounded_pair(left, right, size);
+        if (!period) return 0;
+        const auto partially_overlaps = [target, size](const double *input) {
+            const uintptr_t a = reinterpret_cast<uintptr_t>(input);
+            const uintptr_t b = reinterpret_cast<uintptr_t>(target);
+            const uintptr_t distance = a < b ? b - a : a - b;
+            return distance && distance < static_cast<size_t>(size) * sizeof(double);
+        };
+        if (partially_overlaps(left) || partially_overlaps(right)) return 0;
+        for (Py_ssize_t i = 0; i < period; ++i) {
+            if (left[i] < 0.0 || std::fabs(right[i]) > 8.0) return 0;
+        }
+        for (Py_ssize_t i = 0; i < period; ++i)
+            target[i] = std::pow(left[i], right[i]);
+        nvarray_repeat_double_period(target, size, period);
+        return 1;
+    }
+    #endif
+
     static int nvarray_vector_power_float(const double *left, const double *right, double *target,
                                           Py_ssize_t size, Py_ssize_t left_step, Py_ssize_t right_step) {
     #if NVARRAY_ARM64_LIBM
@@ -3115,6 +3137,9 @@ cdef extern from *:
     #elif NVARRAY_DARWIN_ARM64
         return size >= 512 && left_step == 1 && right_step == 1 &&
                nvarray_periodic_pow(left, right, target, size);
+    #elif NVARRAY_MSVC_X64
+        return size >= 512 && left_step == 1 && right_step == 1 &&
+               nvarray_ucrt_periodic_pow(left, right, target, size);
     #else
         return 0;
     #endif
@@ -7887,6 +7912,7 @@ cdef extern from "fenv.h":
     int FE_INVALID
     int FE_DIVBYZERO
     int FE_OVERFLOW
+    int FE_INEXACT
     int FE_TONEAREST
     int fegetround()
     int fegetexceptflag(fexcept_t *flagp, int excepts)
