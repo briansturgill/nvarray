@@ -2882,8 +2882,10 @@ cdef extern from *:
             "_ZGVnN2v_asin", "_ZGVnN2v_log1p", "_ZGVnN2v_atan",
             "_ZGVnN2v_expm1"
         };
-        if (size < 16 || op < 0 || op > 9 || fegetround() != FE_TONEAREST)
-            return 0;
+        if (size < 16 || op < 0 || op > 9) return 0;
+        if (quiet_small && op == 5) {
+            if (size > 96 || size % 2 || !nvarray_arm64_libm::default_mode()) return 0;
+        } else if (fegetround() != FE_TONEAREST) return 0;
         if (!initialized) {
             int saved_errno = errno;
             void *handle = dlopen("libmvec.so.1", RTLD_LAZY | RTLD_LOCAL);
@@ -2917,6 +2919,50 @@ cdef extern from *:
             return nvarray_vector_trig_zeros(
                 source, target, size, functions[op], static_cast<double (*)(double)>(asin),
                 high) ? size : 0;
+        }
+        if (quiet_small && op == 5) {
+            constexpr uint64_t low = UINT64_C(0x3f50000000000000);
+            constexpr uint64_t high = UINT64_C(0x4040000000000000);
+            const auto zero = vdupq_n_u64(0);
+            const auto smallest = vdupq_n_u64(low);
+            const auto span = vdupq_n_u64(high - low);
+            const auto invalid = [=](uint64x2_t values, uint64x2_t zeros) {
+                return vbicq_u64(vcgtq_u64(vsubq_u64(values, smallest), span), zeros);
+            };
+            const auto first = nvarray_arm64_libm::magnitude(vld1q_f64(source));
+            const auto last = nvarray_arm64_libm::magnitude(vld1q_f64(source + size - 2));
+            if (nvarray_arm64_libm::any(vorrq_u64(invalid(first, vceqq_u64(first, zero)),
+                                                  invalid(last, vceqq_u64(last, zero))))) return 0;
+            uint64_t scalar_pairs = 0;
+            auto outside = zero;
+            for (Py_ssize_t i = 0; i < size; i += 2) {
+                const auto values = nvarray_arm64_libm::magnitude(vld1q_f64(source + i));
+                const auto zeros = vceqq_u64(values, zero);
+                outside = vorrq_u64(outside, invalid(values, zeros));
+                scalar_pairs |= uint64_t(nvarray_arm64_libm::any(zeros)) << (i / 2);
+            }
+            if (nvarray_arm64_libm::any(outside)) return 0;
+            const vector_fn kernel = functions[op];
+            for (Py_ssize_t i = 0; i < size;) {
+                if (size - i >= 8 && !(scalar_pairs & 15)) {
+                    vst1q_f64(target + i, kernel(vld1q_f64(source + i)));
+                    vst1q_f64(target + i + 2, kernel(vld1q_f64(source + i + 2)));
+                    vst1q_f64(target + i + 4, kernel(vld1q_f64(source + i + 4)));
+                    vst1q_f64(target + i + 6, kernel(vld1q_f64(source + i + 6)));
+                    i += 8;
+                    scalar_pairs >>= 4;
+                } else {
+                    if (scalar_pairs & 1) {
+                        target[i] = expm1(source[i]);
+                        target[i + 1] = expm1(source[i + 1]);
+                    } else {
+                        vst1q_f64(target + i, kernel(vld1q_f64(source + i)));
+                    }
+                    i += 2;
+                    scalar_pairs >>= 1;
+                }
+            }
+            return size;
         }
         if (quiet_small && op == 3) {
             // This bounded domain keeps the original scalar-pair choice
