@@ -2722,10 +2722,63 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_DARWIN_ARM64
+    static Py_ssize_t nvarray_pow_candidate_period(const double *values, Py_ssize_t size) {
+        for (Py_ssize_t period = 1; period <= 64; ++period) {
+            if (memcmp(values, values + period, 2 * sizeof(double)) == 0)
+                return memcmp(values + size - 2, values + size - period - 2,
+                              2 * sizeof(double)) == 0 ? period : 0;
+        }
+        return 0;
+    }
+
+    static int nvarray_periodic_pow(const double *left, const double *right,
+                                    double *target, Py_ssize_t size) {
+        const Py_ssize_t lp = nvarray_pow_candidate_period(left, size);
+        if (!lp) return 0;
+        const Py_ssize_t rp = nvarray_pow_candidate_period(right, size);
+        if (!rp) return 0;
+        Py_ssize_t period = lp;
+        while (period <= size / 2 && period % rp) period += lp;
+        if (period > size / 2 ||
+            memcmp(left, left + lp, (size - lp) * sizeof(double)) ||
+            memcmp(right, right + rp, (size - rp) * sizeof(double))) return 0;
+        if (!nvarray_arm64_libm::default_mode() ||
+            nvarray_system_math::overlaps(left, target, size) ||
+            nvarray_system_math::overlaps(right, target, size)) return 0;
+
+        // Positive bases between 2^-8 and 2^8 and bounded exponents
+        // keep pow finite and normal. Repeated evaluations can only
+        // raise an inexact flag already raised by the first evaluation.
+        constexpr uint64_t base_min = UINT64_C(0x3f70000000000000);
+        constexpr uint64_t base_max = UINT64_C(0x4070000000000000);
+        constexpr uint64_t exponent_min = UINT64_C(0x2ff0000000000000);
+        constexpr uint64_t exponent_max = UINT64_C(0x4020000000000000);
+        for (Py_ssize_t i = 0; i < lp; ++i) {
+            uint64_t bits;
+            memcpy(&bits, left + i, sizeof(bits));
+            if (bits - base_min > base_max - base_min) return 0;
+        }
+        for (Py_ssize_t i = 0; i < rp; ++i) {
+            uint64_t bits;
+            memcpy(&bits, right + i, sizeof(bits));
+            bits &= UINT64_C(0x7fffffffffffffff);
+            if (bits && bits - exponent_min > exponent_max - exponent_min) return 0;
+        }
+        for (Py_ssize_t i = 0; i < period; ++i) target[i] = std::pow(left[i], right[i]);
+        for (Py_ssize_t i = period; i < size; i += period)
+            memcpy(target + i, target, std::min(period, size - i) * sizeof(double));
+        return 1;
+    }
+    #endif
+
     static int nvarray_vector_power_float(const double *left, const double *right, double *target,
                                           Py_ssize_t size, Py_ssize_t left_step, Py_ssize_t right_step) {
     #if NVARRAY_ARM64_LIBM
         return nvarray_arm64_libm::power(left, right, target, size, left_step, right_step);
+    #elif NVARRAY_DARWIN_ARM64
+        return size >= 512 && left_step == 1 && right_step == 1 &&
+               nvarray_periodic_pow(left, right, target, size);
     #else
         return 0;
     #endif
