@@ -6664,6 +6664,89 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_X64_VARIABLE_SHIFT && NVARRAY_IEEE_BINARY64
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static bool nvarray_decimal_round_range_avx2(const double *source, Py_ssize_t size) noexcept {
+        constexpr uint64_t low = UINT64_C(823) << 52;
+        constexpr uint64_t high = UINT64_C(1223) << 52;
+        const auto min_value = _mm256_set1_epi64x(low);
+        const auto max_value = _mm256_set1_epi64x(high);
+        const auto magnitude = _mm256_set1_epi64x(INT64_MAX);
+        const auto zero = _mm256_setzero_si256();
+        auto outside = zero;
+        Py_ssize_t i = 0;
+        for (; size - i >= 4; i += 4) {
+            const auto bits = _mm256_and_si256(
+                _mm256_castpd_si256(_mm256_loadu_pd(source + i)), magnitude);
+            const auto small = _mm256_andnot_si256(
+                _mm256_cmpeq_epi64(bits, zero), _mm256_cmpgt_epi64(min_value, bits));
+            outside = _mm256_or_si256(outside,
+                _mm256_or_si256(small, _mm256_cmpgt_epi64(bits, max_value)));
+        }
+        const bool within = _mm256_movemask_epi8(outside) == 0;
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+        if (!within) return false;
+        for (; i < size; ++i) {
+            uint64_t bits;
+            memcpy(&bits, source + i, sizeof(bits));
+            bits &= UINT64_C(0x7fffffffffffffff);
+            if (bits > high || (bits && bits < low)) return false;
+        }
+        return true;
+    }
+
+    template<bool Positive>
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static void nvarray_decimal_round_avx2(
+        const double *source, double *target, Py_ssize_t size, double scale) noexcept {
+        const auto factor = _mm256_set1_pd(scale);
+        Py_ssize_t i = 0;
+        for (; size - i >= 4; i += 4) {
+            const auto input = _mm256_loadu_pd(source + i);
+            const auto scaled = Positive ? _mm256_mul_pd(input, factor) : _mm256_div_pd(input, factor);
+            const auto rounded = _mm256_round_pd(scaled, _MM_FROUND_TO_NEAREST_INT | _MM_FROUND_NO_EXC);
+            _mm256_storeu_pd(target + i,
+                Positive ? _mm256_div_pd(rounded, factor) : _mm256_mul_pd(rounded, factor));
+        }
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+        for (; i < size; ++i)
+            target[i] = Positive ? nearbyint(source[i] * scale) / scale
+                                 : nearbyint(source[i] / scale) * scale;
+    }
+    #endif
+
+    static bool nvarray_decimal_round_supported(
+        const double *source, Py_ssize_t size, double scale) noexcept {
+    #if NVARRAY_X64_VARIABLE_SHIFT && NVARRAY_IEEE_BINARY64
+        constexpr unsigned controls = _MM_MASK_MASK | _MM_ROUND_MASK | UINT32_C(0x8040);
+        // This range keeps both scale operations within the finite normal range.
+        if (size >= 128 && scale >= 1.0 && scale <= 0x1p300 &&
+            (_mm_getcsr() & controls) == _MM_MASK_MASK && nvarray_avx2_supported())
+            return nvarray_decimal_round_range_avx2(source, size);
+    #endif
+        return false;
+    }
+
+    static void nvarray_decimal_round(const double *source, double *target,
+                                      Py_ssize_t size, double scale, bool positive) noexcept {
+    #if NVARRAY_X64_VARIABLE_SHIFT && NVARRAY_IEEE_BINARY64
+        if (positive) nvarray_decimal_round_avx2<true>(source, target, size, scale);
+        else nvarray_decimal_round_avx2<false>(source, target, size, scale);
+    #endif
+    }
+
     static Py_ssize_t nvarray_round_neon(const double *source, double *target,
                                         Py_ssize_t size, int step) {
     #if NVARRAY_MSVC_ARM64
@@ -9907,6 +9990,12 @@ cdef extern from *:
     ) noexcept
     Py_ssize_t nvarray_integer_add_neon(
         const uint64_t *left, const uint64_t *right, uint64_t *target, Py_ssize_t size
+    ) noexcept
+    bint nvarray_decimal_round_supported(
+        const double *source, Py_ssize_t size, double scale
+    ) noexcept
+    void nvarray_decimal_round(
+        const double *source, double *target, Py_ssize_t size, double scale, bint positive
     ) noexcept
     Py_ssize_t nvarray_round_neon(
         const double *source, double *target, Py_ssize_t size, int step
