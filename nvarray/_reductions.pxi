@@ -1409,6 +1409,16 @@ def sum(value, axis=None, keepdims=False, *, dtype=None, out=None):
     return _sum_mean_options(value, axis, keepdims, dtype, out, False)
 
 
+cdef inline bint _has_nonempty_boolean_columns(object value, object axis, object keepdims):
+    # A single row retains the raw Boolean bytes in the extrema identity copy.
+    return (
+        not NVARRAY_COMMON_KERNELS and type(value) is nvarray
+        and (<nvarray>value)._storage.kind == BOOL and (<nvarray>value)._ndim == 2
+        and (<nvarray>value)._dims[0] > 1 and type(axis) is int and axis in (-2, 0)
+        and type(keepdims) is bool
+    )
+
+
 def amin(value, axis=None, keepdims=False, out=None):
     """Find minimum values along an axis.
 
@@ -1417,6 +1427,8 @@ def amin(value, axis=None, keepdims=False, out=None):
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
     """
+    if out is None and _has_nonempty_boolean_columns(value, axis, keepdims):
+        return _all_boolean_columns(<nvarray>value, keepdims)
     direct_rows = _short_row_reduce(value, axis, keepdims, None, out, _ROW_MIN)
     if direct_rows is not _ARG_MISSING:
         return direct_rows
@@ -1436,6 +1448,8 @@ def amax(value, axis=None, keepdims=False, out=None):
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
     """
+    if out is None and _has_nonempty_boolean_columns(value, axis, keepdims):
+        return _any_boolean_columns(<nvarray>value, keepdims)
     direct_rows = _short_row_reduce(value, axis, keepdims, None, out, _ROW_MAX)
     if direct_rows is not _ARG_MISSING:
         return direct_rows

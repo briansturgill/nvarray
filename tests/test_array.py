@@ -5465,6 +5465,14 @@ def test_contiguous_integer_and_bool_extreme_reductions(name, dtype):
 
 
 @pytest.mark.parametrize("operation", [qa.amin, qa.amax])
+def test_single_row_boolean_column_extrema_copy_raw_bytes(operation):
+    raw = bytes((2, 255, 0, 1))
+    source = qa.frombuffer(bytearray(raw), dtype=bool).reshape((1, 4))
+    assert operation(source, axis=0).tobytes() == raw
+    assert operation(source[:, ::-1], axis=-2, keepdims=True).tobytes() == raw[::-1]
+
+
+@pytest.mark.parametrize("operation", [qa.amin, qa.amax])
 @pytest.mark.parametrize(
     "bits",
     [
