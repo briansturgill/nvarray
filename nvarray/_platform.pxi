@@ -2512,6 +2512,11 @@ cdef extern from *:
     #endif
 
     #if NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64
+    static Py_ssize_t nvarray_candidate_period(const void *values, Py_ssize_t size,
+                                              Py_ssize_t limit);
+    static void nvarray_repeat_double_period(double *target, Py_ssize_t size,
+                                             Py_ssize_t period) noexcept;
+
     static bool nvarray_libm_log_range(const double *source, Py_ssize_t size) noexcept {
         constexpr uint64_t low = UINT64_C(0x3f50000000000000);
         constexpr uint64_t high = UINT64_C(0x4090000000000000);
@@ -2607,6 +2612,19 @@ cdef extern from *:
             errno = saved_errno;
         }
         if (!functions[op]) return 0;
+        if (op == 8 && size >= 1024 && nvarray_arm64_libm::default_mode()) {
+            const Py_ssize_t period = nvarray_candidate_period(source, size, 256);
+            if (period && !memcmp(source, source + period, (size - period) * sizeof(double))) {
+                // An even multiple preserves the vector lane and its partner,
+                // including pairs evaluated by scalar atan around a signed zero.
+                Py_ssize_t block = period * (1 + (period & 1));
+                if (block < 16) block *= (16 + block - 1) / block;
+                if (!nvarray_vector_libm(source, target, block, op)) return 0;
+                const Py_ssize_t vector_size = size - (size & 1);
+                nvarray_repeat_double_period(target, vector_size, block);
+                return vector_size;
+            }
+        }
         if (quiet_log1p) {
             // This bounded domain keeps the original scalar-pair choice
             // and raises no exceptions that require a Python warning.
