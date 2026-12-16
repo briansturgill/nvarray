@@ -7739,7 +7739,23 @@ cdef extern from *:
             const uint64_t *b = source + opposite * row_step;
             uint64_t *out = target + row * columns;
             uint64_t *mirror = target + opposite * columns;
-            for (Py_ssize_t column = 0; column < columns; ++column) {
+            Py_ssize_t column = 0;
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+            if (Step) {
+                constexpr Py_ssize_t width = 16;
+                for (; columns - column >= width; column += width) {
+                    for (Py_ssize_t j = 0; j < width; j += 2) {
+                        const Py_ssize_t index = column + j;
+                        const Py_ssize_t physical = Step == 1 ? index : -index - 1;
+                        auto sum = vaddq_u64(vld1q_u64(a + physical), vld1q_u64(b + physical));
+                        if (Step == -1) sum = vextq_u64(sum, sum, 1);
+                        vst1q_u64(out + index, sum);
+                        vst1q_u64(mirror + index, sum);
+                    }
+                }
+            }
+    #endif
+            for (; column < columns; ++column) {
                 const uint64_t sum = a[column * step] + b[column * step];
                 out[column] = sum;
                 mirror[column] = sum;
