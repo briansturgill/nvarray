@@ -6894,3 +6894,37 @@ ordinary 1,024-value sum control moved from 241 to 259 ns despite
 identical accumulator instructions apart from relocation. Fluffy and
 Bill ordinary-sum controls were within 5 ns of baseline. The final
 functional and native benchmark suites passed on all three systems.
+
+### Typed repeat slabs and wide NaN extrema
+
+After validating the repeat counts, copy each numeric source slab into its
+final position and replicate the written bytes for that count. The typed
+path handles all supported ranks and strided views. Keep the established
+multidimensional Boolean assignment because it can preserve noncanonical
+bytes on some layouts. Single-dimensional repeats retain their existing
+loops.
+
+Extend the direct last-axis `nanmin` and `nanmax` reduction to wider
+contiguous rows. This removes the sanitized input, NaN mask, and final
+selection pass. For a reused output with NaNs in the input, stage only
+the reduced result so an all-NaN warning raised as an exception leaves
+the destination intact.
+
+Bill's first paired trials moved 48 × 64 numeric repeats along axis zero
+from 444 to 1.54 µs and along axis one from 454 to 18.76 µs. For the
+512 × 64 mixed-NaN reused-output fixture, `nanmin` moved from 791 to
+50.5 µs and `nanmax` from 787 to 42.8 µs. The full runner now measures
+matrix repeats and the wider reused-output extrema.
+
+On Fluffy WSL, the 48 × 64 axis-zero repeat moved from 167 to 1.19 µs.
+The wider NaN extrema moved from 82.7 to 23.0 µs for minimum and from
+79.9 to 36.8 µs for maximum. The first two-dimensional reports exposed
+remaining gaps to NumPy for the 48 × 64 axis-one repeat and the wider
+ARM64 extrema. Fluffy matched 480 repeat cases against NumPy values
+and matched the baseline Boolean bytes, extrema bits, and warnings.
+
+George2's 48 × 64 axis-zero repeat moved from 384 to 1.52 µs and its
+512 × 64 reused `nanmin` from about 600 to 30.1 µs. Bill's final
+reused `nanmin` measured 58.2 µs in the focused run. The wider
+reduction and repeat results are recorded separately from the original
+short-row and vector cases.
