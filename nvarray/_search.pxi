@@ -127,6 +127,66 @@ cdef void _write_nonzero_indices(
         position += data[i * step] != 0
 
 
+cdef tuple _nonzero_small_vector(_nonzero_type *data, Py_ssize_t n, Py_ssize_t step):
+    cdef int64_t indices[32]
+    cdef Py_ssize_t i, count = 0
+    cdef nvarray result
+    for i in range(n):
+        indices[count] = i
+        count += data[i * step] != 0
+    result = _new_vector((count,), count, INT, False)
+    if count:
+        memcpy(result._storage.data, indices, count * sizeof(int64_t))
+    return (result,)
+
+
+cdef tuple _nonzero_small_matrix(
+    _nonzero_type *data, Py_ssize_t rows, Py_ssize_t cols,
+    Py_ssize_t row_step, Py_ssize_t col_step,
+):
+    cdef int64_t row_snapshot[32], column_snapshot[32]
+    cdef Py_ssize_t row, col, count = 0
+    cdef nvarray row_indices, col_indices
+    for row in range(rows):
+        for col in range(cols):
+            row_snapshot[count] = row
+            column_snapshot[count] = col
+            count += data[row * row_step + col * col_step] != 0
+    row_indices = _new_vector((count,), count, INT, False)
+    col_indices = _new_vector((count,), count, INT, False)
+    if count:
+        memcpy(row_indices._storage.data, row_snapshot, count * sizeof(int64_t))
+        memcpy(col_indices._storage.data, column_snapshot, count * sizeof(int64_t))
+    return row_indices, col_indices
+
+
+cdef tuple _small_where_nonzero(nvarray a):
+    cdef Py_ssize_t n = a._dims[0]
+    cdef Py_ssize_t m
+    cdef int kind = a._storage.kind
+    if a._ndim == 1:
+        if kind == FLOAT:
+            return _nonzero_small_vector(<double*>a._storage.data + a._offset, n, a._steps[0])
+        if kind == INT:
+            return _nonzero_small_vector(<int64_t*>a._storage.data + a._offset, n, a._steps[0])
+        return _nonzero_small_vector(<unsigned char*>a._storage.data + a._offset, n, a._steps[0])
+    if a._ndim == 2:
+        m = a._dims[1]
+        if m < 32 and n * m < 32:
+            if kind == FLOAT:
+                return _nonzero_small_matrix(
+                    <double*>a._storage.data + a._offset, n, m, a._steps[0], a._steps[1],
+                )
+            if kind == INT:
+                return _nonzero_small_matrix(
+                    <int64_t*>a._storage.data + a._offset, n, m, a._steps[0], a._steps[1],
+                )
+            return _nonzero_small_matrix(
+                <unsigned char*>a._storage.data + a._offset, n, m, a._steps[0], a._steps[1],
+            )
+    return None
+
+
 cdef tuple _nonzero_matrix(
     _nonzero_type *data,
     Py_ssize_t rows,
