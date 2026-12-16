@@ -1559,6 +1559,39 @@ loop and stop screening after repeated ambiguity. On Theburrow, the
 325 ns, with 51,840 matching bit, status, and warning observations. The
 wide exponent controls remained about 4–5% slower.
 
+Reversed Apple `log`, `log2`, and `log10` keep the scalar provider's bits.
+Use an exact bit comparison to prove a repeated period before replaying
+it, then use the existing scalar repeat cache when no period matches.
+The new native 48 × 64 report measured 4.55×, 4.63×, and 4.98× NumPy.
+The 7,200 differential observations matched, and distinct-input controls
+were within 3%. The existing bounded mixed-power cache also applies on
+Apple ARM64. The two 512 × 3 float64/int64 layouts reached 2.93× in the
+full report. The opposite dtype order reached 3.31–3.79×.
+
+### Native ARM64 bounded integer matrix multiplication
+
+For a three-row left operand, pack both inputs to int16 after proving
+each magnitude is at most 4,095. At a contraction length of up to 128,
+every partial sum fits int32, so the native widening multiply-add can
+produce the exact int64 output. Fall back to the existing modular path
+at any unsupported shape, stride or value. The reflected 48 × 64
+contiguous and reversed rows measured 3.36× NumPy on Fred WSL, 3.63× on
+Fred Windows, and 4.38–4.56× on Theburrow in the full native reports.
+Fred WSL matched 1,299 differential products, including negative strides
+and out-of-bound values.
+
+### Native x86-64 floating column sums and products
+
+Use the compiler to vectorize across columns while preserving the row
+order of each sum or product. With masked traps and independent output,
+detect a NaN result and rerun the scalar fold to preserve NaN payload
+selection. An initial unchecked packed trial changed results for columns
+with several NaN payloads, and a full input scan reduced those gains.
+The result-only scan matched all 6,528 expanded differential observations
+on Bill (MSVC 14.51). The native 48 × 64 sum fell from 3.91 to 0.98 µs
+(3.73× NumPy), and product reached 3.72×. Both-axis-reversed controls
+remained essentially unchanged.
+
 ### Native reused-output math on Bill
 
 For bounded same-sign divmod on Windows x64, confirm UCRT's scalar
