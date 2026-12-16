@@ -3247,10 +3247,10 @@ cdef extern from *:
     __declspec(noinline)
     static int nvarray_repeated_scalar_trig(const double *source, double *target,
                                              Py_ssize_t size, Py_ssize_t step, int op) {
-        if (size < 2048 || op < 1 || op > 4 || !nvarray_default_mxcsr()) return 0;
+        if (size < 512 || op < 1 || op > 4 || !nvarray_default_mxcsr()) return 0;
         // Check the full input before reusing any result from its period.
         const double *first = step == 1 ? source : source - (size - 1);
-        const Py_ssize_t period = nvarray_candidate_period(first, size, 256);
+        const Py_ssize_t period = nvarray_candidate_period(first, size, size < 2048 ? 64 : 256);
         if (!period ||
             memcmp(first, first + period, static_cast<size_t>(size - period) * sizeof(double)))
             return 0;
@@ -3289,9 +3289,10 @@ cdef extern from *:
             if (step != -1 && (step != 1 || op != 4)) return 0;
             if (op > 2 && op != 4) return 0;
         }
-        const bool short_exp = NVARRAY_DARWIN_ARM64 && op == 4 && size < 2048;
+        const bool short_period = size < 2048 &&
+            (NVARRAY_MSVC_X64 || (NVARRAY_DARWIN_ARM64 && op == 4));
         const Py_ssize_t sample = NVARRAY_MSVC_ARM64 && size < 2048 ? 64 : 192;
-        if (size < (NVARRAY_MSVC_ARM64 || short_exp ? 512 : 2048)) return 0;
+        if (size < (NVARRAY_MSVC_ARM64 || short_period ? 512 : 2048)) return 0;
     #if NVARRAY_MSVC_X64
         // Sticky flags from a repeated call are redundant in default MXCSR mode.
         if (!nvarray_default_mxcsr()) return 0;
@@ -3307,12 +3308,12 @@ cdef extern from *:
     #endif
 
         Py_ssize_t period = size;
-    #if NVARRAY_DARWIN_ARM64
+    #if NVARRAY_DARWIN_ARM64 || NVARRAY_MSVC_X64
         const double *first = step == 1 ? source : source - (size - 1);
-        const Py_ssize_t candidate = nvarray_candidate_period(first, size, short_exp ? 64 : 256);
+        const Py_ssize_t candidate = nvarray_candidate_period(first, size, short_period ? 64 : 256);
         if (candidate && !memcmp(first, first + candidate,
                                  (size - candidate) * sizeof(double))) period = candidate;
-        if (short_exp && period == size) return 0;
+        if (short_period && period == size) return 0;
     #endif
         uint64_t keys[512];
         double values[512];
