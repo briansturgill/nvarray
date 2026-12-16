@@ -6596,6 +6596,20 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_X64_SSE2
+    Py_NO_INLINE static __m128d nvarray_wide_axis0_mean_totals(const int64_t *source,
+                                                               Py_ssize_t rows,
+                                                               Py_ssize_t row_step) noexcept {
+        auto totals = _mm_setzero_pd();
+        for (Py_ssize_t row = 0; row < rows; ++row) {
+            const auto *values = source + row * row_step;
+            totals = _mm_add_pd(totals, _mm_set_pd(
+                static_cast<double>(values[1]), static_cast<double>(values[0])));
+        }
+        return totals;
+    }
+    #endif
+
     static int nvarray_axis0_int64_mean(const int64_t *source, double *target,
                                        Py_ssize_t rows, Py_ssize_t columns,
                                        Py_ssize_t row_step, Py_ssize_t column_step) {
@@ -6644,23 +6658,31 @@ cdef extern from *:
             }
             // Signed 32-bit inputs with this row bound give exact float
             // conversion and exact summation, including all partial sums.
-            if (_mm_movemask_epi8(_mm_cmpeq_epi32(_mm_srli_epi64(bounds, 32), zero)) != 0xffff)
-                return 0;
-            const auto totals = _mm_set_pd(
-                static_cast<double>(_mm_cvtsi128_si64(_mm_srli_si128(sum, 8))),
-                static_cast<double>(_mm_cvtsi128_si64(sum)));
+            __m128d totals;
+            if (_mm_movemask_epi8(_mm_cmpeq_epi32(_mm_srli_epi64(bounds, 32), zero)) == 0xffff) {
+                totals = _mm_set_pd(
+                    static_cast<double>(_mm_cvtsi128_si64(_mm_srli_si128(sum, 8))),
+                    static_cast<double>(_mm_cvtsi128_si64(sum)));
+            } else {
+                // Convert wide values and add each column in its original order.
+                totals = nvarray_wide_axis0_mean_totals(source + column, rows, row_step);
+            }
             const auto mean = _mm_div_pd(totals, denominator);
             if (column_step == 1) _mm_storeu_pd(target + column, mean);
             else _mm_storeu_pd(target + columns - column - 2, _mm_shuffle_pd(mean, mean, 1));
         }
         if (column < columns) {
-            int64_t sum = 0;
-            for (Py_ssize_t row = 0; row < rows; ++row) {
+            int64_t narrow = 0;
+            Py_ssize_t row = 0;
+            for (; row < rows; ++row) {
                 const int64_t value = source[row * row_step + column];
-                if (value < INT32_MIN || value > INT32_MAX) return 0;
-                sum += value;
+                if (value < INT32_MIN || value > INT32_MAX) break;
+                narrow += value;
             }
-            target[column_step == 1 ? column : 0] = static_cast<double>(sum) / count;
+            double sum = static_cast<double>(narrow);
+            for (; row < rows; ++row)
+                sum += static_cast<double>(source[row * row_step + column]);
+            target[column_step == 1 ? column : 0] = sum / count;
         }
         return 1;
     #else
