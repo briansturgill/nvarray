@@ -4898,6 +4898,53 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_X64_VARIABLE_SHIFT
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static Py_ssize_t nvarray_logical_and_avx2(const double *left, const double *right,
+                                              unsigned char *out, Py_ssize_t size,
+                                              int *signaling) noexcept {
+        const auto magnitude = _mm256_set1_epi64x(INT64_MAX);
+        const auto quiet = _mm256_set1_epi64x(INT64_C(0x0008000000000000));
+        const auto zero = _mm256_setzero_si256();
+        const auto select = _mm_setr_epi8(1, 2, 4, 8, 16, 32, 64, (char)128,
+                                          0, 0, 0, 0, 0, 0, 0, 0);
+        const auto one = _mm_set1_epi8(1);
+        auto invalid = zero;
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            int mask = 0;
+            for (int j = 0; j < 8; j += 4) {
+                const auto a = _mm256_loadu_pd(left + i + j);
+                const auto b = _mm256_loadu_pd(right + i + j);
+                const auto ai = _mm256_castpd_si256(a);
+                const auto bi = _mm256_castpd_si256(b);
+                const auto az = _mm256_cmpeq_epi64(_mm256_and_si256(ai, magnitude), zero);
+                const auto bz = _mm256_cmpeq_epi64(_mm256_and_si256(bi, magnitude), zero);
+                const auto an = _mm256_castpd_si256(_mm256_cmp_pd(a, a, _CMP_UNORD_Q));
+                const auto bn = _mm256_castpd_si256(_mm256_cmp_pd(b, b, _CMP_UNORD_Q));
+                const auto aq = _mm256_cmpeq_epi64(_mm256_and_si256(ai, quiet), zero);
+                const auto bq = _mm256_cmpeq_epi64(_mm256_and_si256(bi, quiet), zero);
+                invalid = _mm256_or_si256(invalid, _mm256_or_si256(
+                    _mm256_and_si256(an, aq), _mm256_andnot_si256(az, _mm256_and_si256(bn, bq))));
+                mask |= (~_mm256_movemask_pd(_mm256_castsi256_pd(_mm256_or_si256(az, bz))) & 15) << j;
+            }
+            const auto spread = _mm_set1_epi8(static_cast<char>(mask));
+            const auto bytes = _mm_and_si128(
+                _mm_cmpeq_epi8(_mm_and_si128(spread, select), select), one);
+            _mm_storel_epi64(reinterpret_cast<__m128i *>(out + i), bytes);
+        }
+        *signaling = _mm256_movemask_epi8(invalid) != 0;
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+        return i;
+    }
+    #endif
+
     static Py_ssize_t nvarray_logical_and_neon(const double *left, const double *right,
                                                unsigned char *out, Py_ssize_t size,
                                                int *signaling) {
@@ -4963,6 +5010,10 @@ cdef extern from *:
         *signaling = (vgetq_lane_u64(invalid, 0) | vgetq_lane_u64(invalid, 1)) != 0;
         return i;
     #elif NVARRAY_X64_SSE2
+    #if NVARRAY_X64_VARIABLE_SHIFT
+        if (size >= 128 && (_mm_getcsr() & _MM_MASK_MASK) == _MM_MASK_MASK && nvarray_avx2_supported())
+            return nvarray_logical_and_avx2(left, right, out, size, signaling);
+    #endif
         const __m128i magnitude = _mm_set1_epi64x(INT64_C(0x7fffffffffffffff));
         const __m128i quiet = _mm_set1_epi64x(INT64_C(0x0008000000000000));
         const __m128i select = _mm_setr_epi8(1, 2, 4, 8, 16, 32, 64, (char)128,
