@@ -5,6 +5,8 @@ cdef void _float_predicate_bits(
     cdef uint64_t bits, magnitude
     if step == 1:
         start = nvarray_float_predicate(source, target, length, op)
+    elif step == -1 and op == 0:
+        start = nvarray_reversed_isnan_zero_prefix(source, target, length)
     if op == 3:
         for i in range(start, length):
             memcpy(&bits, source + i * step, sizeof(bits))
