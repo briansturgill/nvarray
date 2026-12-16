@@ -2784,6 +2784,16 @@ cdef extern from *:
                 return vector_size;
             }
         }
+        if (quiet_small && op == 6) {
+            // Preserve scalar evaluation for both values in a pair with a zero.
+            if (size % 2) return 0;
+            constexpr uint64_t high = UINT64_C(0x3fefae147ae147ae);
+            const auto last = nvarray_arm64_libm::magnitude(vld1q_f64(source + size - 2));
+            if (nvarray_arm64_libm::any(vcgtq_u64(last, vdupq_n_u64(high)))) return 0;
+            return nvarray_vector_trig_zeros(
+                source, target, size, functions[op], static_cast<double (*)(double)>(asin),
+                high) ? size : 0;
+        }
         if (quiet_small && op == 3) {
             // This bounded domain keeps the original scalar-pair choice
             // and raises no exceptions that require a Python warning.
