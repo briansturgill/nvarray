@@ -357,7 +357,7 @@ cdef bint _ordinary_matrix_singular_norm(
     object order,
     double *answer,
 ) except -1:
-    cdef double data[256]
+    cdef double data[256], norms[16]
     cdef double *source
     cdef double x, y, scale = 0, left_norm, right_norm, correlation, correction
     cdef double left_inverse, right_inverse
@@ -365,7 +365,8 @@ cdef bint _ordinary_matrix_singular_norm(
     cdef double tangent, cosine, sine, smallest = INFINITY, largest = 0, total = 0
     cdef Py_ssize_t i, j, p, q, m, n, sweep, limit, tmp
     cdef uint64_t magnitude
-    cdef bint changed
+    cdef bint changed, have_left, have_right
+    cdef unsigned int valid_norms = 0, left_bit, right_bit
     if (
         a._storage.kind != FLOAT
         or rows <= 0
@@ -407,22 +408,34 @@ cdef bint _ordinary_matrix_singular_norm(
     for sweep in range(limit):
         changed = False
         for p in range(n):
+            left_bit = 1 << p
             for q in range(p + 1, n):
-                left_norm = 0
-                right_norm = 0
-                for i in range(m):
-                    x = data[p * m + i]
-                    y = data[q * m + i]
-                    magnitude = _float_magnitude_bits(x)
-                    if magnitude != 0 and magnitude < _float_magnitude_bits(1e-100):
-                        return False
-                    magnitude = _float_magnitude_bits(y)
-                    if magnitude != 0 and magnitude < _float_magnitude_bits(1e-100):
-                        return False
-                    left_norm += x * x
-                    right_norm += y * y
-                left_norm = c_sqrt(left_norm)
-                right_norm = c_sqrt(right_norm)
+                right_bit = 1 << q
+                have_left = valid_norms & left_bit
+                have_right = valid_norms & right_bit
+                left_norm = norms[p] if have_left else 0.0
+                right_norm = norms[q] if have_right else 0.0
+                if not have_left or not have_right:
+                    for i in range(m):
+                        x = data[p * m + i]
+                        y = data[q * m + i]
+                        magnitude = _float_magnitude_bits(x)
+                        if magnitude != 0 and magnitude < _float_magnitude_bits(1e-100):
+                            return False
+                        magnitude = _float_magnitude_bits(y)
+                        if magnitude != 0 and magnitude < _float_magnitude_bits(1e-100):
+                            return False
+                        if not have_left:
+                            left_norm += x * x
+                        if not have_right:
+                            right_norm += y * y
+                    if not have_left:
+                        left_norm = c_sqrt(left_norm)
+                        norms[p] = left_norm
+                    if not have_right:
+                        right_norm = c_sqrt(right_norm)
+                        norms[q] = right_norm
+                    valid_norms |= left_bit | right_bit
                 if left_norm == 0 or right_norm == 0:
                     continue
                 correlation = 0
@@ -469,6 +482,7 @@ cdef bint _ordinary_matrix_singular_norm(
                     y = data[q * m + i]
                     data[p * m + i] = cosine * x - sine * y
                     data[q * m + i] = sine * x + cosine * y
+                valid_norms &= ~(left_bit | right_bit)
                 changed = True
         if not changed:
             break
