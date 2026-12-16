@@ -6115,3 +6115,48 @@ running magnitude bound to reject actual NaNs. The allocating
 1.96×. Positive, signed, and late-NaN controls improved with
 the final bound. All 74,464 observations and 198 focused
 tests matched, including the persistent late NaN regression.
+
+### Ordered variance and native packed arithmetic checks
+
+On Theburrow (Apple Clang), compute default float64 variance and
+standard deviation from ordered leaf sums held on the stack. Keep
+the previous arithmetic order and use the existing wide path when
+the stack capacity would be exceeded. The first heap-scratch trial
+slowed the 65,536-value control by 70%. The retained stack variant
+matched 146,880 exact observations and passed 438 targeted checks
+plus three persistent summation-order cases. Full variance reached
+46.72× at three values and 8.17× at 1,024. Standard deviation
+reached 37.45× and 8.18× at those sizes.
+
+On Fluffy (ARM64 Linux, GCC 13.3), share the checked packed float64
+minimum and maximum loop and process 512 values per FP status
+check. Across three attempts, 1,024-value focus moved from about
+280–300 to 197–203 ns. Full minimum reached 2.04× and maximum
+1.99×. All 26,880 exact observations and 149 targeted cases matched
+in each trial, including two NaNs with different payloads, signed
+zero, and mixed signs.
+
+On George2 (Intel Linux, GCC 11.4), a one-source packed square
+keeps the existing status guard and reads the input only once.
+Combining it with direct allocating dispatch reached 200–229 ns
+from 311 ns in the last focused comparison, and 256.7 ns (2.55×
+NumPy) in the full 1,024-value row. Reused 512 × 3 reached 2.29×
+in full. The three-value and reused 8 × 3 rows remain below 2×.
+All 26,400 exact observations and 23 targeted checks matched.
+
+On Bill (Intel Windows, MSVC 14.51), route typed rank-one float64
+division through the checked vector entry and preserve the existing
+SSE2 loop. Focus at three values moved from 212 to 130 ns and the
+full row reached 2.89×. The full 1,024-value row reached 1.79×
+after three attempts. The AVX2 experiment was slower. Wide and
+reused controls stayed within 1.1% and all 9,456 exact observations
+matched the retained variant.
+
+On Fred WSL (ARM64 Linux, GCC 13.3), reuse proven doubled periods
+for forward sine and cosine while preserving native lane alignment
+and zero handling. Focused 48 × 64 cosine took 4.88 to 1.24 µs
+and sine took 4.59 to 1.22 µs. Reversed controls stayed near
+baseline and all 26,928 exact and 643 targeted checks matched.
+Full NumPy timings for both forward rows more than doubled between
+builds, so the alternating focus measurements are the better
+estimate of the changes' effect.
