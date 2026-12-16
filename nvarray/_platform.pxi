@@ -2992,12 +2992,35 @@ cdef extern from *:
     #endif
     }
 
-    #if NVARRAY_X64_SSE2 && (defined(__GNUC__) || defined(__clang__))
+    #if NVARRAY_X64_SSE2 && (defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__))
     #define NVARRAY_X64_VARIABLE_SHIFT 1
     #include <immintrin.h>
 
+    static inline bool nvarray_variable_shift_avx2_supported() noexcept {
+    #if defined(_MSC_VER)
+        static const bool supported = [] {
+            int features[4];
+            __cpuid(features, 0);
+            if (features[0] < 7) return false;
+            __cpuid(features, 1);
+            constexpr int osxsave_and_avx = (1 << 27) | (1 << 28);
+            if ((features[2] & osxsave_and_avx) != osxsave_and_avx || (_xgetbv(0) & 6) != 6)
+                return false;
+            __cpuidex(features, 7, 0);
+            return (features[1] & (1 << 5)) != 0;
+        }();
+        return supported;
+    #else
+        return __builtin_cpu_supports("avx2");
+    #endif
+    }
+
     template<int Step, bool Reflected, bool Right>
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
     __attribute__((target("avx2")))
+    #endif
     static Py_ssize_t nvarray_variable_shift_avx2(const int64_t *values, const int64_t *counts,
                                                    int64_t *out, Py_ssize_t size, int64_t scalar) {
         const __m256i repeated = _mm256_set1_epi64x(scalar);
@@ -3020,6 +3043,9 @@ cdef extern from *:
             }
             _mm256_storeu_si256(reinterpret_cast<__m256i *>(out + i), result);
         }
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
         return i;
     }
     #else
@@ -3049,7 +3075,7 @@ cdef extern from *:
         }
         return i;
     #elif NVARRAY_X64_VARIABLE_SHIFT
-        if (size < 32 || !__builtin_cpu_supports("avx2")) return 0;
+        if (size < 32 || !nvarray_variable_shift_avx2_supported()) return 0;
         return op == 16 ? nvarray_variable_shift_avx2<1, false, false>(left, right, out, size, 0)
                         : nvarray_variable_shift_avx2<1, false, true>(left, right, out, size, 0);
     #else
@@ -3094,7 +3120,7 @@ cdef extern from *:
                             : nvarray_reflected_shift_loop<-1, false>(counts, out, size, scalar);
         return 0;
     #elif NVARRAY_X64_VARIABLE_SHIFT
-        if (size < 32 || !__builtin_cpu_supports("avx2")) return 0;
+        if (size < 32 || !nvarray_variable_shift_avx2_supported()) return 0;
         if (step == 1)
             return op == 16
                 ? nvarray_variable_shift_avx2<1, true, false>(nullptr, counts, out, size, scalar)
