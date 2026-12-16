@@ -2117,6 +2117,29 @@ cdef object _copy_identical_float_without_nan(object left, object right):
     return None
 
 
+cdef inline nvarray _direct_rank_one_fextreme(object left, object right, int op):
+    cdef nvarray a, b, result
+    cdef Py_ssize_t size
+    if left is right or type(left) is not nvarray or type(right) is not nvarray:
+        return None
+    a, b = <nvarray>left, <nvarray>right
+    size = a._dims[0]
+    if (
+        a._ndim != 1 or b._ndim != 1
+        or a._storage.kind != FLOAT or b._storage.kind != FLOAT
+        or a._steps[0] != 1 or b._steps[0] != 1
+        or not 128 <= size <= 4096 or size != b._dims[0] or size % 2
+    ):
+        return None
+    result = _new_vector(a._shape, size, FLOAT, False)
+    if nvarray_fextreme_pair_neon(
+        <double*>a._storage.data + a._offset, <double*>b._storage.data + b._offset,
+        <double*>result._storage.data, size, op, True,
+    ) != size:
+        return None
+    return result
+
+
 def fmax(left, right, out=None, *, casting="same_kind"):
     """Compute maxima while ignoring single NaNs.
 
@@ -2137,7 +2160,12 @@ def fmax(left, right, out=None, *, casting="same_kind"):
             return fast_output
         return _binary_special(left, right, 0, out, casting)
 
-    cdef object result = _copy_identical_float_without_nan(left, right)
+    cdef object result
+    if NVARRAY_X64_SSE2:
+        result = _direct_rank_one_fextreme(left, right, 0)
+        if result is not None:
+            return result
+    result = _copy_identical_float_without_nan(left, right)
     if result is not None:
         return result
     return _binary_special(left, right, 0)
@@ -2168,7 +2196,12 @@ def fmin(left, right, out=None, *, casting="same_kind"):
             return fast_output
         return _binary_special(left, right, 1, out, casting)
 
-    cdef object result = _copy_identical_float_without_nan(left, right)
+    cdef object result
+    if NVARRAY_X64_SSE2:
+        result = _direct_rank_one_fextreme(left, right, 1)
+        if result is not None:
+            return result
+    result = _copy_identical_float_without_nan(left, right)
     if result is not None:
         return result
     return _binary_special(left, right, 1)
