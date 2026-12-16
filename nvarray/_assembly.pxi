@@ -563,6 +563,21 @@ def concatenate(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
                     and 0 < a._dims[1] <= 4 and 0 < item._dims[1] <= 4
                 ):
                     return _concatenate_two_column_blocks(a, item, kind)
+                if (
+                    (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64)
+                    and item._ndim == 2 and item._storage.kind == kind
+                    and item._dims[0] == a._dims[0] and a._dims[0]
+                    and a._dims[1] == 3 and item._dims[1] == 2
+                    and a._steps[1] == item._steps[1] == -1
+                ):
+                    result = _new_array((a._dims[0], 5), kind, False)
+                    nvarray_concatenate_reversed_3_2(
+                        <const char*>a._storage.data + a._offset * 8,
+                        <const char*>item._storage.data + item._offset * 8,
+                        <char*>result._storage.data,
+                        a._dims[0], a._steps[0], item._steps[0],
+                    )
+                    return result
             total = 0
             for value in arrays:
                 if type(value) is not nvarray:
