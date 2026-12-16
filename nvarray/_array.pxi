@@ -1915,7 +1915,9 @@ cdef nvarray _copy_array(nvarray value):
         and value._steps[1] == 1
         and value._steps[0] == value._dims[1]
     )
-    if packed_matrix:
+    if value._ndim == 1:
+        result = _new_vector(value._shape, size, value._storage.kind, False)
+    elif packed_matrix:
         result = _new_packed_matrix_like(value, size)
     else:
         result = _new_array(value._shape, value._storage.kind, False)
