@@ -391,7 +391,7 @@ def linspace(start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis
 
     Return evenly spaced samples between broadcastable endpoints."""
     cdef Py_ssize_t n = operator.index(num)
-    cdef Py_ssize_t i, k, ax, inner, base_size, position, divisor
+    cdef Py_ssize_t i, k, ax, inner, base_size, position, divisor, row_count
     cdef double first, last, step, delta
     cdef double *target
     cdef nvarray result, starts, stops, steps
@@ -399,6 +399,7 @@ def linspace(start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis
     cdef list dims
     cdef bint start_scalar = _is_scalar_input(start)
     cdef bint stop_scalar = _is_scalar_input(stop)
+    cdef bint exact_endpoint = endpoint is True or endpoint is False
     cdef object step_result
     if n < 0:
         raise ValueError("number of samples must be non-negative")
@@ -472,6 +473,8 @@ def linspace(start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis
     base_size = _shape_size(base_shape) if base_shape else 1
     inner = _shape_size(base_shape[ax:]) if ax < len(base_shape) else 1
     divisor = n - 1 if endpoint else n
+    row_count = n - 1 if endpoint is True and n > 1 else n
+    target = <double*>result._storage.data
     for i in range(base_size):
         first = _read_double(
             starts._storage,
@@ -488,6 +491,20 @@ def linspace(start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis
         delta = last - first
         step = delta / divisor if divisor > 0 else NAN
         _write_double(steps._storage, i, step)
+        if exact_endpoint:
+            position = (i // inner * n) * inner + i % inner
+            if divisor <= 0:
+                for k in range(row_count):
+                    target[position + k * inner] = first + k * delta
+            elif step == 0:
+                for k in range(row_count):
+                    target[position + k * inner] = first + (<double>k / divisor) * delta
+            else:
+                for k in range(row_count):
+                    target[position + k * inner] = first + k * step
+            if row_count < n:
+                target[position + row_count * inner] = last
+            continue
         for k in range(n):
             position = (i // inner * n + k) * inner + i % inner
             if endpoint and n > 1 and k == n - 1:
