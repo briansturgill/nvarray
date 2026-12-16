@@ -6143,7 +6143,7 @@ cdef extern from *:
 
     static int nvarray_axis0_reduce(const double *source, double *target,
                                    Py_ssize_t rows, Py_ssize_t columns,
-                                   Py_ssize_t row_step, int multiply) {
+                                   Py_ssize_t row_step, Py_ssize_t column_step, int multiply) {
     #if NVARRAY_IEEE_BINARY64 && (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64)
     #if NVARRAY_MSVC_ARM64
         if (!nvarray_arm64_extreme_fpcr_supported()) return 0;
@@ -6152,6 +6152,8 @@ cdef extern from *:
         __asm__ volatile ("mrs %0, fpcr" : "=r"(fpcr));
         if (fpcr & (UINT64_C(0x1f) << 8 | UINT64_C(1) << 15)) return 0;
     #endif
+        // Fold adjacent physical columns, then store in logical column order.
+        if (column_step == -1) source -= columns - 1;
         Py_ssize_t column = 0;
         for (; column + 1 < columns; column += 2) {
             float64x2_t acc = vdupq_n_f64(multiply ? 1.0 : 0.0);
@@ -6162,7 +6164,8 @@ cdef extern from *:
                 for (Py_ssize_t row = 0; row < rows; ++row)
                     acc = vaddq_f64(acc, vld1q_f64(source + row * row_step + column));
             }
-            vst1q_f64(target + column, acc);
+            if (column_step == 1) vst1q_f64(target + column, acc);
+            else vst1q_f64(target + columns - column - 2, vextq_f64(acc, acc, 1));
         }
         if (column < columns) {
             double acc = multiply ? 1.0 : 0.0;
@@ -6173,7 +6176,7 @@ cdef extern from *:
                 for (Py_ssize_t row = 0; row < rows; ++row)
                     acc += source[row * row_step + column];
             }
-            target[column] = acc;
+            target[column_step == 1 ? column : 0] = acc;
         }
         return 1;
     #elif NVARRAY_X64_SSE2
@@ -8232,6 +8235,7 @@ cdef extern from *:
         Py_ssize_t rows,
         Py_ssize_t columns,
         Py_ssize_t row_step,
+        Py_ssize_t column_step,
         int multiply,
     ) noexcept
     int nvarray_axis0_int64_mean(
