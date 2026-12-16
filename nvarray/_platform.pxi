@@ -6295,7 +6295,7 @@ cdef extern from *:
     #endif
     }
 
-    #if NVARRAY_MSVC_ARM64
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
     template <int width>
     static void nvarray_gather_mask_rows(const char *source, const unsigned char *mask,
                                          char *target, Py_ssize_t rows, Py_ssize_t columns,
@@ -6310,8 +6310,12 @@ cdef extern from *:
                 uint64_t bits = vget_lane_u64(vreinterpret_u64_u8(truth), 0) &
                     UINT64_C(0x0101010101010101);
                 while (bits) {
+    #if NVARRAY_MSVC_ARM64
                     unsigned long bit;
                     _BitScanForward64(&bit, bits);
+    #else
+                    const unsigned bit = __builtin_ctzll(bits);
+    #endif
                     memcpy(target, values + (column + (bit >> 3)) * column_step * width, width);
                     target += width;
                     bits &= bits - 1;
