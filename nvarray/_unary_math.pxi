@@ -161,7 +161,7 @@ cdef object _libm_unary(object value, int op, object out=None):
         target = <double*>result._storage.data + result._offset
         if (
             NVARRAY_AARCH64_GLIBC_239
-            and op in (3, 4, 5, 6, 8, 9) and type(value) is nvarray
+            and (op <= 6 or op in (8, 9)) and type(value) is nvarray
             and 16 <= length <= 96 and length % 2 == 0
             and nvarray_glibc_libm_small(source, target, length, op)
         ):
