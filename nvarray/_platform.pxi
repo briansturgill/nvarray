@@ -2897,11 +2897,26 @@ cdef extern from *:
             errno = saved_errno;
         }
         if (!functions[op]) return 0;
-        if (op == 8 && size >= 1024 && nvarray_arm64_libm::default_mode()) {
-            const Py_ssize_t period = nvarray_candidate_period(source, size, 256);
-            if (period && !memcmp(source, source + period, (size - period) * sizeof(double))) {
-                // An even multiple preserves the vector lane and its partner,
-                // including pairs evaluated by scalar atan around a signed zero.
+        if ((op == 5 || op == 8) && size >= 1024 && nvarray_arm64_libm::default_mode()) {
+            const Py_ssize_t period = nvarray_candidate_period(source, size, 256, op == 5 ? 32 : 2);
+            bool replay = period && !memcmp(source, source + period, (size - period) * sizeof(double));
+            if (replay && op == 5) {
+                constexpr uint64_t low = UINT64_C(0x3f50000000000000);
+                constexpr uint64_t high = UINT64_C(0x4040000000000000);
+                constexpr uint64_t magnitude = UINT64_C(0x7fffffffffffffff);
+                for (Py_ssize_t i = 0; i < period; ++i) {
+                    uint64_t bits;
+                    memcpy(&bits, source + i, sizeof(bits));
+                    bits &= magnitude;
+                    if (bits && bits - low > high - low) {
+                        replay = false;
+                        break;
+                    }
+                }
+            }
+            if (replay) {
+                // An even multiple preserves vector pairs and the scalar
+                // evaluation of pairs containing a signed zero.
                 Py_ssize_t block = period * (1 + (period & 1));
                 if (block < 16) block *= (16 + block - 1) / block;
                 if (!nvarray_vector_libm(source, target, block, op)) return 0;
