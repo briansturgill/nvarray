@@ -2107,6 +2107,12 @@ cdef class _QArrayIterator:
         if source is None or self.index < 0 or self.index >= source._dims[0]:
             self.source = None
             raise StopIteration
+        if source._ndim == 1 and source._storage.kind == INT:
+            result = (<int64_t*>source._storage.data)[
+                source._offset + self.index * source._steps[0]
+            ]
+            self.index += self.step
+            return result
         if (
             source._shape is not self.parent_shape
             or source._strides is not self.parent_strides

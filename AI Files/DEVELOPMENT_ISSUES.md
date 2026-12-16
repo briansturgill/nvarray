@@ -1416,6 +1416,15 @@ a focused contiguous export from 85.43 to 83.23 µs but slowed the
 alone took 46.69 µs, exceeding the roughly 44 µs target for the full
 nested export. Keep the existing list conversion.
 
+The length slot was already one field read. In a direct timing loop,
+Fluffy measured about 14 ns for nvarray, NumPy, list, tuple, and range.
+The contiguous 1,024-value `tobytes` copy primitive alone took 169 ns
+against a 96 ns target. None of the three export variants helped enough
+to retain. A direct int64 iterator path on the third reversed-iteration
+trial reduced 1,024 values from 7.46 to 5.12 µs (4.30× NumPy). Three
+values stayed near 0.2 µs and below 2×. The iterator still reads current
+source dimensions and offsets when the array is reinitialized.
+
 ### Native glibc scalar remainder on bounded ratios
 
 With finite, same-sign normal inputs and a magnitude ratio below four,
