@@ -100,6 +100,8 @@ cdef extern from *:
     #endif
     #if NVARRAY_MSVC_ARM64
     #include <arm_neon.h>
+    #elif NVARRAY_MSVC_X64
+    #include <emmintrin.h>
     #endif
     #if NVARRAY_MSVC_ARM64 || NVARRAY_MSVC_X64 || (defined(__GNUC__) && !defined(__clang__) && \
         defined(__x86_64__) && defined(_GLIBCXX_RELEASE) && _GLIBCXX_RELEASE == 11) || \
@@ -122,6 +124,14 @@ cdef extern from *:
                             vandq_u32(odd, vdupq_n_u32(0x9908b0df)));
         }
 
+    #elif NVARRAY_MSVC_X64
+        static __m128i twist(__m128i a, __m128i b, __m128i c) {
+            const __m128i top = _mm_set1_epi32(INT32_MIN);
+            const __m128i joined = _mm_or_si128(_mm_and_si128(top, a), _mm_andnot_si128(top, b));
+            const __m128i odd = _mm_sub_epi32(_mm_setzero_si128(), _mm_and_si128(joined, _mm_set1_epi32(1)));
+            return _mm_xor_si128(_mm_xor_si128(c, _mm_srli_epi32(joined, 1)),
+                _mm_and_si128(odd, _mm_set1_epi32(static_cast<int32_t>(UINT32_C(0x9908b0df)))));
+        }
     #endif
 
         static uint32_t twist_one(uint32_t a, uint32_t b, uint32_t c) {
@@ -153,6 +163,33 @@ cdef extern from *:
                 value = veorq_u32(value, vandq_u32(vshlq_n_u32(value, 7), vdupq_n_u32(0x9d2c5680)));
                 value = veorq_u32(value, vandq_u32(vshlq_n_u32(value, 15), vdupq_n_u32(0xefc60000)));
                 vst1q_u32(tempered + i, veorq_u32(value, vshrq_n_u32(value, 18)));
+            }
+    #elif NVARRAY_MSVC_X64
+            unsigned i = 0;
+            for (; i + 4 <= wrap; i += 4) {
+                _mm_storeu_si128(reinterpret_cast<__m128i *>(state + i), twist(
+                    _mm_loadu_si128(reinterpret_cast<const __m128i *>(state + i)),
+                    _mm_loadu_si128(reinterpret_cast<const __m128i *>(state + i + 1)),
+                    _mm_loadu_si128(reinterpret_cast<const __m128i *>(state + i + middle))));
+            }
+            for (; i < wrap; ++i)
+                state[i] = twist_one(state[i], state[i + 1], state[i + middle]);
+            for (; i + 4 < state_size; i += 4) {
+                _mm_storeu_si128(reinterpret_cast<__m128i *>(state + i), twist(
+                    _mm_loadu_si128(reinterpret_cast<const __m128i *>(state + i)),
+                    _mm_loadu_si128(reinterpret_cast<const __m128i *>(state + i + 1)),
+                    _mm_loadu_si128(reinterpret_cast<const __m128i *>(state + i - wrap))));
+            }
+            state[state_size - 1] = twist_one(state[state_size - 1], state[0], state[middle - 1]);
+            const __m128i first_mask = _mm_set1_epi32(static_cast<int32_t>(UINT32_C(0x9d2c5680)));
+            const __m128i second_mask = _mm_set1_epi32(static_cast<int32_t>(UINT32_C(0xefc60000)));
+            for (i = 0; i < state_size; i += 4) {
+                __m128i value = _mm_loadu_si128(reinterpret_cast<const __m128i *>(state + i));
+                value = _mm_xor_si128(value, _mm_srli_epi32(value, 11));
+                value = _mm_xor_si128(value, _mm_and_si128(_mm_slli_epi32(value, 7), first_mask));
+                value = _mm_xor_si128(value, _mm_and_si128(_mm_slli_epi32(value, 15), second_mask));
+                _mm_storeu_si128(reinterpret_cast<__m128i *>(tempered + i),
+                    _mm_xor_si128(value, _mm_srli_epi32(value, 18)));
             }
     #else
             for (unsigned i = 0; i < wrap; ++i)
@@ -228,7 +265,7 @@ cdef extern from *:
                 for (; j < batch; ++j) {
                     const unsigned k = index + 2*j;
                     const uint64_t draws = (static_cast<uint64_t>(tempered[k + 1]) << 32) | tempered[k];
-                    out[j] = static_cast<double>(draws >> 11) * 0x1p-53;
+                    out[j] = static_cast<double>(static_cast<int64_t>(draws >> 11)) * 0x1p-53;
                 }
                 index += 2 * batch;
                 out += batch;

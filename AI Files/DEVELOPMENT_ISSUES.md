@@ -1301,6 +1301,14 @@ processes put `rand(1024)` at 8,011 → 5,155 ns (1.47× NumPy),
 3,498 ns (5.92×). All 6,553,280 seeded values and recorded floating-point
 status matched across four rounding modes.
 
+Packing the x64 twist and tempering steps with SSE2 moved `rand(1024)`
+from 5,154 to 2,466 ns in the next six alternating repeats, reaching
+3.10× NumPy. Use a signed conversion for the final 53-bit integer,
+which always fits and converts exactly. The 32,768-element rand case
+reached 2.91×, and the 1,024-element uniform and randint cases reached
+3.56× and 9.20×. All 6,553,280 seeded values and recorded status
+matched again.
+
 ### Native Apple vForce unary screening
 
 For the native cos row, attempt 1 extended the staged exp bit screen
