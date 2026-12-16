@@ -1444,6 +1444,10 @@ def sin(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    cdef nvarray a, result
+    cdef Py_ssize_t size
+    cdef double *source
+    cdef double *target
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=True)
 
@@ -1462,6 +1466,20 @@ def sin(value, out=None, *, casting="same_kind"):
             return _store_result(sin(value), out, casting)
 
     if out is None:
+        if NVARRAY_AARCH64_GLIBC_239 and type(value) is nvarray:
+            a = value
+            if (
+                a._storage.kind == FLOAT and a._ndim == 2
+                and a._steps[1] == 1 and a._steps[0] == a._dims[1]
+            ):
+                size = a._dims[0] * a._dims[1]
+                if 64 <= size <= 96:
+                    result = _new_packed_matrix_like(a, size)
+                    source = <double*>a._storage.data + a._offset
+                    target = <double*>result._storage.data
+                    if not nvarray_vector_trig(source, NULL, target, size, 1):
+                        _strided_math_unary(source, target, size, 1, 1)
+                    return result
         return _math_unary(value, 1)
     return _transcendental_output(value, 1, out)
 
