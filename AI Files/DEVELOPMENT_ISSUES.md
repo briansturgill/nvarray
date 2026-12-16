@@ -6643,3 +6643,14 @@ Boolean take together and retain the existing general index path. The
 full 8 × 12 reversed row reached 2.29× and the 48 × 64 transposed-strided
 row reached 3.33×. The 48 × 64 contiguous row ended at 1.63× after three
 attempts. Full medium transposed-strided Boolean where reached 2.40×.
+
+On Theburrow (ARM64 macOS, Apple Clang), group independent native rint
+loads with the existing FRINTI instruction, retaining the prior loop
+when traps are enabled. Focused reused 512 × 3 moved from 245.9 to
+235.5 ns, with 67,552 exact value, status, errno, rounding, flush and
+alias checks. The full reused row reached 1.82×. Allocate compact fresh
+rint outputs directly using the cached shape and steps. Focused 1,024
+values moved from 205.0 to 196.3 ns and three values from 105.0 to
+94.8 ns. The full allocating rows reached 2.15× and 2.53×. All 68,160
+fresh-output checks matched, including singleton strides. Both changes
+passed 324 targeted tests each and the full native suite.
