@@ -2797,6 +2797,72 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_MSVC_ARM64
+    static inline uint64x2_t nvarray_hypot_outside(float64x2_t values, uint64x2_t lower,
+                                                  uint64x2_t limit) {
+        const uint64x2_t magnitude = vshlq_n_u64(vreinterpretq_u64_f64(values), 1);
+        return vcgtq_u64(vsubq_u64(magnitude, lower), limit);
+    }
+
+    static inline float64x2_t nvarray_hypot_pair(float64x2_t left, float64x2_t right) {
+        // UCRT rounds the left square before fusing the right square.
+        return vsqrtq_f64(vfmaq_f64(vmulq_f64(left, left), right, right));
+    }
+
+    template<bool ScalarRight>
+    static Py_ssize_t nvarray_windows_hypot_loop(const double *left, const double *right,
+                                                double *target, Py_ssize_t size) {
+        // Exponents -27 through 27 need no scaling and differ by at most 54.
+        constexpr uint64_t minimum = UINT64_C(996) << 53;
+        constexpr uint64_t span = (UINT64_C(55) << 53) - 1;
+        const uint64x2_t lower = vdupq_n_u64(minimum);
+        const uint64x2_t limit = vdupq_n_u64(span);
+        float64x2_t scalar = vdupq_n_f64(0.0);
+        if (ScalarRight) {
+            uint64_t bits;
+            memcpy(&bits, right, sizeof(bits));
+            if ((bits << 1) - minimum > span) return 0;
+            scalar = vdupq_n_f64(*right);
+        }
+        Py_ssize_t i = 0;
+        for (; size - i >= 8; i += 8) {
+            const float64x2_t a0 = vld1q_f64(left + i);
+            const float64x2_t a1 = vld1q_f64(left + i + 2);
+            const float64x2_t a2 = vld1q_f64(left + i + 4);
+            const float64x2_t a3 = vld1q_f64(left + i + 6);
+            const float64x2_t b0 = ScalarRight ? scalar : vld1q_f64(right + i);
+            const float64x2_t b1 = ScalarRight ? scalar : vld1q_f64(right + i + 2);
+            const float64x2_t b2 = ScalarRight ? scalar : vld1q_f64(right + i + 4);
+            const float64x2_t b3 = ScalarRight ? scalar : vld1q_f64(right + i + 6);
+            uint64x2_t outside = vorrq_u64(
+                vorrq_u64(nvarray_hypot_outside(a0, lower, limit), nvarray_hypot_outside(a1, lower, limit)),
+                vorrq_u64(nvarray_hypot_outside(a2, lower, limit), nvarray_hypot_outside(a3, lower, limit)));
+            if (!ScalarRight) outside = vorrq_u64(outside, vorrq_u64(
+                vorrq_u64(nvarray_hypot_outside(b0, lower, limit), nvarray_hypot_outside(b1, lower, limit)),
+                vorrq_u64(nvarray_hypot_outside(b2, lower, limit), nvarray_hypot_outside(b3, lower, limit))));
+            if (vgetq_lane_u64(outside, 0) | vgetq_lane_u64(outside, 1)) break;
+            vst1q_f64(target + i, nvarray_hypot_pair(a0, b0));
+            vst1q_f64(target + i + 2, nvarray_hypot_pair(a1, b1));
+            vst1q_f64(target + i + 4, nvarray_hypot_pair(a2, b2));
+            vst1q_f64(target + i + 6, nvarray_hypot_pair(a3, b3));
+        }
+        return i;
+    }
+    #endif
+
+    static Py_ssize_t nvarray_windows_hypot(const double *left, const double *right,
+                                           double *target, Py_ssize_t size,
+                                           bool scalar_right) {
+    #if NVARRAY_MSVC_ARM64
+        if (size >= 16 && nvarray_arm64_libm::default_mode()) {
+            return scalar_right
+                ? nvarray_windows_hypot_loop<true>(left, right, target, size)
+                : nvarray_windows_hypot_loop<false>(left, right, target, size);
+        }
+    #endif
+        return 0;
+    }
+
     static int nvarray_vector_tan(const double *source, double *target, Py_ssize_t size) {
     #if NVARRAY_SYSTEM_VECTOR_MATH || NVARRAY_MSVC_ARM64
         return nvarray_vector_trig(source, nullptr, target, size, 3);
@@ -7231,6 +7297,10 @@ cdef extern from *:
         double *target,
         Py_ssize_t size,
         bint scalar_y,
+    ) noexcept
+    Py_ssize_t nvarray_windows_hypot(
+        const double *left, const double *right, double *target, Py_ssize_t size,
+        bint scalar_right,
     ) noexcept
     int nvarray_vector_tan(
         const double *source, double *target, Py_ssize_t size
