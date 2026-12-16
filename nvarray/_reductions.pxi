@@ -1361,12 +1361,42 @@ cdef object _sum_mean_options(
     return result if shape else result._get(0)
 
 
+cdef nvarray _sum_boolean_rows(nvarray source, bint keepdims):
+    cdef Py_ssize_t row, rows = source._dims[0], columns = source._dims[1]
+    cdef Py_ssize_t row_step = source._steps[0]
+    cdef unsigned char *values = <unsigned char*>source._storage.data + source._offset
+    cdef tuple shape = (rows,)
+    cdef nvarray result
+    cdef int64_t *target
+    if keepdims:
+        shape = (rows, 1)
+    result = _new_array(shape, INT, False)
+    target = <int64_t*>result._storage.data
+    if source._steps[1] == -1:
+        values -= columns - 1
+    for row in range(rows):
+        target[row] = _contiguous_sum_integer(values + row * row_step, columns)
+    return result
+
+
 def sum(value, axis=None, keepdims=False, *, dtype=None, out=None):
     """Sum over axes, with optional dtype and output.
 
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
     """
+    cdef nvarray matrix
+    if (
+        not NVARRAY_COMMON_KERNELS and dtype is None and out is None
+        and type(value) is nvarray and type(axis) is int and axis in (-1, 1)
+        and type(keepdims) is bool
+    ):
+        matrix = value
+        if (
+            matrix._ndim == 2 and matrix._storage.kind == BOOL
+            and matrix._dims[0] and matrix._dims[1] >= 16 and matrix._steps[1] in (-1, 1)
+        ):
+            return _sum_boolean_rows(matrix, keepdims)
     direct_rows = _short_row_reduce(value, axis, keepdims, dtype, out, 0)
     if direct_rows is not _ARG_MISSING:
         return direct_rows
