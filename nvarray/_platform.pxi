@@ -1041,16 +1041,17 @@ cdef extern from *:
     /* Writes 0/1 bytes for double comparisons (ops 8 <, 9 <=, 10 ==, 11 !=,
        12 >, 13 >=). CMPPD signaling behavior matches the scalar operators. */
     #if NVARRAY_X64_SSE2
-    template <int op>
+    template <int op, bool Scalar = false>
     static Py_ssize_t nvarray_double_compare_loop_sse2(const double *left, const double *right,
                                                        unsigned char *out, Py_ssize_t size) {
+        const __m128d scalar = Scalar ? _mm_set1_pd(*right) : _mm_setzero_pd();
         const __m128i one = _mm_set1_epi8(1);
         Py_ssize_t i = 0;
         for (; i <= size - 8; i += 8) {
             __m128 masks[4];
             for (int j = 0; j < 4; ++j) {
                 __m128d a = _mm_loadu_pd(left + i + 2*j);
-                __m128d b = _mm_loadu_pd(right + i + 2*j);
+                __m128d b = Scalar ? scalar : _mm_loadu_pd(right + i + 2*j);
                 __m128d m;
                 if (op == 8) m = _mm_cmplt_pd(a, b);
                 else if (op == 9) m = _mm_cmple_pd(a, b);
@@ -1127,6 +1128,23 @@ cdef extern from *:
             case 11: return nvarray_int64_compare_loop<11>(left, right, out, size);
             case 12: return nvarray_int64_compare_loop<12>(left, right, out, size);
             default: return nvarray_int64_compare_loop<13>(left, right, out, size);
+        }
+    #else
+        return 0;
+    #endif
+    }
+
+    static Py_ssize_t nvarray_scalar_double_compare(
+        const double *left, double right, unsigned char *out, Py_ssize_t size, int op) {
+    #if NVARRAY_X64_SSE2
+        if (size < 32 || (_mm_getcsr() & _MM_MASK_MASK) != _MM_MASK_MASK) return 0;
+        switch (op) {
+            case 8: return nvarray_double_compare_loop_sse2<8, true>(left, &right, out, size);
+            case 9: return nvarray_double_compare_loop_sse2<9, true>(left, &right, out, size);
+            case 10: return nvarray_double_compare_loop_sse2<10, true>(left, &right, out, size);
+            case 11: return nvarray_double_compare_loop_sse2<11, true>(left, &right, out, size);
+            case 12: return nvarray_double_compare_loop_sse2<12, true>(left, &right, out, size);
+            default: return nvarray_double_compare_loop_sse2<13, true>(left, &right, out, size);
         }
     #else
         return 0;
@@ -1218,6 +1236,9 @@ cdef extern from *:
     ) noexcept
     bint nvarray_contiguous_float_extreme(
         const double *source, Py_ssize_t size, int op, double *result
+    ) noexcept
+    Py_ssize_t nvarray_scalar_double_compare(
+        const double *left, double right, unsigned char *out, Py_ssize_t size, int op
     ) noexcept
     Py_ssize_t nvarray_double_compare(
         const double *left,

@@ -1301,6 +1301,51 @@ so 2× requires under 3.69 µs including validation and allocation.
 Larger blocks cannot clear the target with this vector provider.
 No code change was retained from the second attempt.
 
+### Native interpolation for consecutive identity intervals
+
+Start with identical float64 sample points and values, default endpoints,
+and a query in each successive sample interval. When adjacent positive
+samples have a ratio of at most two, their difference and the query offset
+are exact by Sterbenz's lemma. Exclude subnormal differences and handle a
+leading positive zero separately. Return the query inside an interval and
+the upper endpoint for a clamped final query. This leaves the existing
+search, interpolation and floating-point side effects in all other cases.
+
+On Fred WSL ARM64 with GCC, the 1,024-element native fixture fell from
+2,458.7 to 633.0 ns in focused repeats, from 1.159× to 4.681× NumPy.
+Ordinary nonidentity, shuffled and periodic controls use the earlier loop.
+The differential matched 18,432 value-bit, errno and FP exception flag
+observations across four rounding modes, including signed zero,
+subnormals, both NaN classes, and boundaries.
+
+An earlier clamp for arbitrary exact identity interpolation reached 2.57×
+NumPy but skipped the inexact exception that the existing index conversion
+raises for an irregular query order. Require consecutive intervals for the
+accepted shortcut so that the skipped conversion would never be reached.
+
+### Native transposed-strided where on Theburrow
+
+Attempt 1 selects the input address before loading a value when both
+64-bit input rows have the same nonunit stride and the condition row
+is contiguous. In the 48 × 64 int64 fixture, elapsed time fell from
+2.606 to 0.808 µs, reaching 2.94× NumPy. The float counterpart went
+from 2.603 to 0.825 µs at 2.87×. The larger 512 × 64 int64 view
+reached 2.59×. Existing packed unit-stride dispatch remains in use.
+All 840 bit-exact view checks passed, and targeted tests passed 109
+cases with one skip. Both transposed-strided rows met 2× on the first attempt.
+
+### Native scalar comparisons with a reused output
+
+Broadcast the scalar once in the packed x86-64 comparison kernel and
+keep the existing store format. When MXCSR unmasks an exception, use
+the existing sequential loop. On George2 (GCC 11.4), reused 512 × 3
+`not_equal` fell from 1,243 to 309 ns, reaching 2.36× NumPy. `equal`
+fell from 1,093 to 307 ns (2.35×). All six comparison operations
+reached 2.04–2.36×. Short inputs stayed near their earlier times.
+All 8,064 differential result and status observations matched across
+four rounding modes, including both NaN classes, subnormals, signed
+zeros, reversed views, and both operand orders.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the
