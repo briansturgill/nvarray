@@ -511,6 +511,27 @@ cdef object _gather_rows(nvarray source, object key):
     return result
 
 
+cdef void _copy_wide_columns(
+    const char *src, char *dst, Py_ssize_t rows, Py_ssize_t columns,
+    Py_ssize_t row_offset, Py_ssize_t row_step, const int64_t *column_indices,
+) noexcept:
+    cdef Py_ssize_t i, j
+    if columns == 2:
+        for i in range(rows):
+            memcpy(dst + (2 * i) * 8, src + (row_offset + column_indices[0]) * 8, 8)
+            memcpy(dst + (2 * i + 1) * 8, src + (row_offset + column_indices[1]) * 8, 8)
+            row_offset += row_step
+        return
+    for i in range(rows):
+        for j in range(columns):
+            memcpy(
+                dst + (i * columns + j) * 8,
+                src + (row_offset + column_indices[j]) * 8,
+                8,
+            )
+        row_offset += row_step
+
+
 cdef object _gather_columns(nvarray source, object key):
     cdef nvarray indices, normalized, result
     cdef Py_ssize_t start, stop, step, rows, columns, i, j, index
@@ -549,20 +570,8 @@ cdef object _gather_columns(nvarray source, object key):
     row_step = source._steps[0] * step if rows > 1 else 0
     src = <char*>source._storage.data
     dst = <char*>result._storage.data
-    if width == 8 and columns == 2:
-        for i in range(rows):
-            memcpy(dst + (2 * i) * 8, src + (row_offset + column_indices[0]) * 8, 8)
-            memcpy(dst + (2 * i + 1) * 8, src + (row_offset + column_indices[1]) * 8, 8)
-            row_offset += row_step
-    elif width == 8:
-        for i in range(rows):
-            for j in range(columns):
-                memcpy(
-                    dst + (i * columns + j) * 8,
-                    src + (row_offset + column_indices[j]) * 8,
-                    8,
-                )
-            row_offset += row_step
+    if width == 8:
+        _copy_wide_columns(src, dst, rows, columns, row_offset, row_step, column_indices)
     else:
         for i in range(rows):
             for j in range(columns):
