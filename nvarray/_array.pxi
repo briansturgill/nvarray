@@ -1303,16 +1303,7 @@ cdef class nvarray:
 
         Elements follow logical C order, including strided and reversed views.
         """
-        cdef nvarray result = _copy_array(self)
-        cdef Py_ssize_t size
-        if result._ndim != 1:
-            size = _array_size(result)
-            result._shape = (size,)
-            result._strides = (1,)
-            result._ndim = 1
-            result._dims[0] = size
-            result._steps[0] = 1
-        return result
+        return _copy_array(self, True)
 
     def sum(self, axis=None, keepdims=False, *, dtype=None, out=None):
         """Sum elements along specified axes.
@@ -1906,7 +1897,7 @@ cdef inline nvarray _new_packed_matrix_like(nvarray value, Py_ssize_t size):
     return result
 
 
-cdef nvarray _copy_array(nvarray value):
+cdef nvarray _copy_array(nvarray value, bint flatten=False):
     cdef nvarray result
     cdef Py_ssize_t size = value._dims[0] if value._ndim == 1 else _array_size(value)
     cdef Py_ssize_t width = _itemsize(value._storage.kind)
@@ -1917,6 +1908,8 @@ cdef nvarray _copy_array(nvarray value):
     )
     if value._ndim == 1:
         result = _new_vector(value._shape, size, value._storage.kind, False)
+    elif flatten:
+        result = _new_vector((size,), size, value._storage.kind, False)
     elif packed_matrix:
         result = _new_packed_matrix_like(value, size)
     else:
