@@ -2914,6 +2914,28 @@ def test_reflected_divmod_with_repeated_divisors_in_output():
     np.testing.assert_array_equal(remainder, expected_remainder)
 
 
+@pytest.mark.parametrize("changed_tail", [False, True])
+def test_integer_divmod_repeated_operands_with_aliased_outputs(changed_tail):
+    values = np.resize([np.iinfo(np.int64).min, 17, -19, 5, 3, 1, -9], 1024)
+    divisors = np.resize(np.array([-1, 0, 3], dtype=np.int64), 1024)
+    if changed_tail:
+        divisors[-1] = 5
+    left = qa.array(values.tolist(), dtype=int)
+    right = qa.array(divisors.tolist(), dtype=int)
+
+    with pytest.warns(RuntimeWarning) as expected_warnings:
+        expected = np.divmod(values, divisors)
+    with pytest.warns(RuntimeWarning) as actual_warnings:
+        result = qa.divmod(left, right, out=(right, left))
+
+    assert result[0] is right and result[1] is left
+    np.testing.assert_array_equal(right, expected[0])
+    np.testing.assert_array_equal(left, expected[1])
+    assert [str(item.message) for item in actual_warnings] == [
+        str(item.message) for item in expected_warnings
+    ]
+
+
 @pytest.mark.parametrize(
     ("operation", "numpy_operation", "values", "scalar", "dtype"),
     [
