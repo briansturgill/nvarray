@@ -774,6 +774,56 @@ def searchsorted(value, values, side="left"):
     return _scalar_result(result, _is_scalar_input(values))
 
 
+cdef extern from *:
+    """
+    static bool nvarray_interp_identity(const double *samples, const double *queries,
+                                        Py_ssize_t size,
+                                        double *output) noexcept {
+        constexpr uint64_t exponent_step = UINT64_C(0x0010000000000000);
+        constexpr uint64_t finite_limit = UINT64_C(0x7fefffffffffffff);
+        // At this magnitude even a one-ulp gap between samples is normal.
+        constexpr uint64_t min_sample = UINT64_C(0x03f0000000000000);
+        uint64_t first, last, last_query;
+        memcpy(&first, samples, sizeof(first));
+        memcpy(&last, samples + size - 1, sizeof(last));
+        memcpy(&last_query, queries + size - 1, sizeof(last_query));
+        if ((first != 0 && first < min_sample) ||
+            last > finite_limit || last <= first ||
+            last_query < last || last_query > finite_limit) return false;
+
+        Py_ssize_t i = 0;
+        if (!first) {
+            uint64_t second, query;
+            memcpy(&second, samples + 1, sizeof(second));
+            memcpy(&query, queries, sizeof(query));
+            if (second < min_sample || second > last || query >= second ||
+                (query != 0 && query < exponent_step)) return false;
+            memcpy(output, &query, sizeof(query));
+            ++i;
+        }
+        unsigned invalid = 0;
+        for (; i < size - 1; ++i) {
+            uint64_t current, next, query;
+            memcpy(&current, samples + i, sizeof(current));
+            memcpy(&next, samples + i + 1, sizeof(next));
+            memcpy(&query, queries + i, sizeof(query));
+            // A query in each successive interval avoids the index
+            // conversion in the general search, which can raise inexact.
+            // Ordered positive samples with adjacent ratio at most two.
+            // Sterbenz's lemma makes the two differences exact, and the
+            // resulting unit slope reconstructs the original query exactly.
+            invalid |= (query < current) | (query >= next) | (next - current > exponent_step);
+            memcpy(output + i, &query, sizeof(query));
+        }
+        memcpy(output + i, &last, sizeof(last));
+        return !invalid;
+    }
+    """
+    bint nvarray_interp_identity(
+        const double *samples, const double *queries, Py_ssize_t size, double *output
+    ) noexcept
+
+
 @cython.cdivision(True)
 def interp(x, xp, fp, left=None, right=None, period=None):
     """Interpolate values from one-dimensional samples.
@@ -880,6 +930,14 @@ def interp(x, xp, fp, left=None, right=None, period=None):
     if queries._ndim == 1 and queries._storage.kind == FLOAT:
         query_data = <double*>queries._storage.data + queries._offset
     output = <double*>result._storage.data
+    if (
+        NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+        and period is None and left is None and right is None
+        and n >= 64 and count == n and p == f and pstep == 1 and fstep == 1
+        and query_data != NULL and queries._steps[0] == 1
+        and nvarray_interp_identity(p, query_data, n, output)
+    ):
+        return result
     _begin_float_errors(&saved_errors)
     for i in range(count):
         if query_data != NULL:
