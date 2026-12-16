@@ -1235,7 +1235,7 @@ cdef object _divmod(object left, object right, object out):
             rp = <double*>remainder._storage.data + remainder._offset
             if (
                 (NVARRAY_ARM64_LIBM or NVARRAY_DARWIN_ARM64 or NVARRAY_MSVC_X64)
-                and size >= 32
+                and size >= (16 if NVARRAY_DARWIN_ARM64 and right_step == 0 else 32)
                 and left_step == 1
                 and (right_step == 0 or NVARRAY_MSVC_ARM64)
             ):
