@@ -2367,6 +2367,22 @@ def test_integer_matrix_column_direction_modular_overflow(reverse, columns):
     np.testing.assert_array_equal(np.asarray(a @ b), left @ right)
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("outside_bound", [False, True])
+def test_integer_matrix_bounded_rows_and_interior_overflow(reverse, outside_bound):
+    left = np.full((3, 128), 4095, dtype=np.int64)
+    left[1] *= -1
+    left[2, 1::2] *= -1
+    right = np.full((128, 64), 4095, dtype=np.int64)
+    right[:, ::2] *= -1
+    if outside_bound:
+        right[63, 32] = -(2**63)
+    a, b = nv.array(left), nv.array(right)
+    if reverse:
+        right, b = right[::-1, ::-1], b[::-1, ::-1]
+    np.testing.assert_array_equal(np.asarray(a @ b), left @ right)
+
+
 @pytest.mark.parametrize("length", [15, 16, 17, 31, 32, 129])
 @pytest.mark.parametrize("name", ["negative", "absolute", "fabs"])
 def test_float_sign_unary_neon_preserves_payloads_and_tails(name, length):

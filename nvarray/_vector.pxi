@@ -285,6 +285,106 @@ cdef Py_ssize_t _matrix_integer_row_tiles(
     return i
 
 
+cdef extern from *:
+    """
+    #include <memory>
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+    constexpr uint64_t nvarray_matrix_lane_bound = 4095;
+
+    static inline int16x8_t nvarray_pack_bounded_matrix_lanes(const int64_t *values,
+                                                             uint64x2_t &outside) noexcept {
+        const uint64x2_t bound = vdupq_n_u64(nvarray_matrix_lane_bound);
+        const int64x2_t a = vld1q_s64(values);
+        const int64x2_t b = vld1q_s64(values + 2);
+        const int64x2_t c = vld1q_s64(values + 4);
+        const int64x2_t d = vld1q_s64(values + 6);
+        const uint64x2_t ab = vorrq_u64(vreinterpretq_u64_s64(vabsq_s64(a)),
+                                        vreinterpretq_u64_s64(vabsq_s64(b)));
+        const uint64x2_t cd = vorrq_u64(vreinterpretq_u64_s64(vabsq_s64(c)),
+                                        vreinterpretq_u64_s64(vabsq_s64(d)));
+        outside = vorrq_u64(outside, vcgtq_u64(vorrq_u64(ab, cd), bound));
+        const int32x4_t low = vcombine_s32(vmovn_s64(a), vmovn_s64(b));
+        const int32x4_t high = vcombine_s32(vmovn_s64(c), vmovn_s64(d));
+        return vcombine_s16(vmovn_s32(low), vmovn_s32(high));
+    }
+
+    static inline void nvarray_store_matrix_four(int64_t *out, int32x4_t totals) noexcept {
+        vst1q_s64(out, vmovl_s32(vget_low_s32(totals)));
+        vst1q_s64(out + 2, vmovl_s32(vget_high_s32(totals)));
+    }
+    #endif
+
+    static bool nvarray_matrix_integer_three_arm64(
+            const uint64_t *left, const uint64_t *right, uint64_t *output,
+            Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t size,
+            Py_ssize_t ar, Py_ssize_t ac, Py_ssize_t br, Py_ssize_t bc) noexcept {
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+        constexpr int64_t bound = nvarray_matrix_lane_bound;
+        constexpr int max_contract = 128;
+        if (rows != 3 || columns < 16 || columns > 128 || columns % 8 ||
+            size < 16 || size > max_contract || (bc != 1 && bc != -1)) return false;
+        if (right[0] + nvarray_matrix_lane_bound > 2 * nvarray_matrix_lane_bound ||
+            right[(size - 1) * br + (columns - 1) * bc] + nvarray_matrix_lane_bound >
+                2 * nvarray_matrix_lane_bound) return false;
+        int16_t lhs[3][max_contract];
+        for (int i = 0; i < 3; ++i) {
+            for (Py_ssize_t k = 0; k < size; ++k) {
+                int64_t value;
+                memcpy(&value, left + i * ar + k * ac, sizeof(value));
+                if (value < -bound || value > bound) return false;
+                lhs[i][k] = static_cast<int16_t>(value);
+            }
+        }
+        std::unique_ptr<int16_t[]> packed(new (std::nothrow) int16_t[size * columns]);
+        if (!packed) return false;
+        auto data = reinterpret_cast<const int64_t *>(right);
+        if (bc == -1) data -= columns - 1;
+        uint64x2_t outside = vdupq_n_u64(0);
+        for (Py_ssize_t k = 0; k < size; ++k) {
+            for (Py_ssize_t j = 0; j < columns; j += 8) {
+                const int16x8_t values = nvarray_pack_bounded_matrix_lanes(data + k * br + j, outside);
+                vst1q_s16(packed.get() + k * columns + j, values);
+            }
+            if (vgetq_lane_u64(outside, 0) | vgetq_lane_u64(outside, 1)) return false;
+        }
+
+        auto out = reinterpret_cast<int64_t *>(output);
+        const int32x4_t zero = vdupq_n_s32(0);
+        // At most 128 products of operands bounded by 4095 fit into int32.
+        for (Py_ssize_t j = 0; j < columns; j += 8) {
+            int32x4_t a0 = zero, a1 = zero, b0 = zero, b1 = zero, c0 = zero, c1 = zero;
+            for (Py_ssize_t k = 0; k < size; ++k) {
+                const int16x8_t values = vld1q_s16(packed.get() + k * columns + j);
+                const int16x4_t lo = vget_low_s16(values), hi = vget_high_s16(values);
+                a0 = vmlal_n_s16(a0, lo, lhs[0][k]);
+                a1 = vmlal_n_s16(a1, hi, lhs[0][k]);
+                b0 = vmlal_n_s16(b0, lo, lhs[1][k]);
+                b1 = vmlal_n_s16(b1, hi, lhs[1][k]);
+                c0 = vmlal_n_s16(c0, lo, lhs[2][k]);
+                c1 = vmlal_n_s16(c1, hi, lhs[2][k]);
+            }
+            nvarray_store_matrix_four(out + j, a0);
+            nvarray_store_matrix_four(out + j + 4, a1);
+            nvarray_store_matrix_four(out + columns + j, b0);
+            nvarray_store_matrix_four(out + columns + j + 4, b1);
+            nvarray_store_matrix_four(out + 2 * columns + j, c0);
+            nvarray_store_matrix_four(out + 2 * columns + j + 4, c1);
+        }
+        if (bc == -1)
+            for (int i = 0; i < 3; ++i) std::reverse(out + i * columns, out + (i + 1) * columns);
+        return true;
+    #else
+        return false;
+    #endif
+    }
+    """
+    bint nvarray_matrix_integer_three_arm64(
+        const uint64_t *left, const uint64_t *right, uint64_t *out,
+        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t size,
+        Py_ssize_t ar, Py_ssize_t ac, Py_ssize_t br, Py_ssize_t bc
+    ) noexcept
+
+
 cdef void _matrix_integer_columns(
     uint64_t *left,
     uint64_t *right,
@@ -301,6 +401,10 @@ cdef void _matrix_integer_columns(
     cdef uint64_t x
     cdef uint64_t *target_row
     cdef uint64_t *right_row
+    if rows == 3 and columns >= 16 and n >= 16 and nvarray_matrix_integer_three_arm64(
+        left, right, out, rows, columns, n, ar, ac, br, bc
+    ):
+        return
     if (NVARRAY_MSVC_X64 or NVARRAY_MSVC_ARM64) and rows >= 3:
         start = _matrix_integer_row_tiles(
             left, right, out, rows, columns, n, ar, ac, br, bc
