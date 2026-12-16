@@ -7598,6 +7598,26 @@ cdef extern from *:
         const __m128d zero = _mm_setzero_pd();
         __m128i invalid = _mm_setzero_si128();
         Py_ssize_t i = 0;
+        if (size >= 128 && source != target &&
+            (_mm_getcsr() & _MM_MASK_MASK) == _MM_MASK_MASK) {
+            constexpr int block = 128;
+            const auto exponent = _mm_set1_epi64x(INT64_C(0x7ff0000000000000));
+            const auto zero_bits = _mm_setzero_si128();
+            for (; i <= size - block; i += block) {
+                auto all = exponent, any = zero_bits;
+                for (int j = 0; j < block; j += 2) {
+                    const auto value = _mm_loadu_pd(source + i + j);
+                    const auto bits = _mm_castpd_si128(value);
+                    _mm_storeu_pd(target + i + j, _mm_or_pd(one, _mm_and_pd(value, sign)));
+                    all = _mm_and_si128(all, bits);
+                    any = _mm_or_si128(any, bits);
+                }
+                // Revisit the current block if it can contain a nonnormal value.
+                const auto possible = _mm_or_si128(_mm_cmpeq_epi32(all, zero_bits),
+                    _mm_cmpeq_epi32(_mm_and_si128(any, exponent), exponent));
+                if (_mm_movemask_pd(_mm_castsi128_pd(possible))) break;
+            }
+        }
         for (; i <= size - 2; i += 2) {
             __m128d v = _mm_loadu_pd(source + i);
             __m128d nan = _mm_cmpunord_pd(v, v);
