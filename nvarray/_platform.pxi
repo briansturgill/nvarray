@@ -2756,9 +2756,12 @@ cdef extern from *:
                                             double *target, Py_ssize_t size);
     #endif
 
-    #if NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64
+    #if !NVARRAY_COMMON_KERNELS
     static Py_ssize_t nvarray_candidate_period(const void *values, Py_ssize_t size,
-                                              Py_ssize_t limit);
+                                               Py_ssize_t limit, Py_ssize_t suffix = 2);
+    #endif
+
+    #if NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64
     static void nvarray_repeat_double_period(double *target, Py_ssize_t size,
                                              Py_ssize_t period) noexcept;
 
@@ -3592,7 +3595,7 @@ cdef extern from *:
 
     #if !NVARRAY_COMMON_KERNELS
     static Py_ssize_t nvarray_candidate_period(const void *values, Py_ssize_t size,
-                                                Py_ssize_t limit, Py_ssize_t suffix = 2) {
+                                                Py_ssize_t limit, Py_ssize_t suffix) {
         const char *bytes = static_cast<const char *>(values);
         constexpr Py_ssize_t width = sizeof(uint64_t);
     #if NVARRAY_MSVC_X64
