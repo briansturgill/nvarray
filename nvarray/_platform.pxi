@@ -1015,6 +1015,29 @@ cdef extern from *:
         }
         const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
         const uint64x2_t infinity = vdupq_n_u64(UINT64_C(0x7ff0000000000000));
+        if ((op == 0 || op == 1) && size >= 128) {
+            const uint8x16_t one = vdupq_n_u8(1);
+            for (; i <= size - 16; i += 16) {
+                uint64x2_t masks[8];
+                for (int j = 0; j < 8; ++j) {
+                    const auto bits = vreinterpretq_u64_f64(vld1q_f64(source + i + 2*j));
+                    const auto mag = vandq_u64(bits, magnitude);
+                    masks[j] = op == 0 ? vcgtq_u64(mag, infinity) : vceqq_u64(mag, infinity);
+                }
+                uint32x4_t words[4];
+                for (int j = 0; j < 4; ++j) {
+                    words[j] = vuzp1q_u32(vreinterpretq_u32_u64(masks[2*j]),
+                                           vreinterpretq_u32_u64(masks[2*j + 1]));
+                }
+                const auto low = vuzp1q_u16(vreinterpretq_u16_u32(words[0]),
+                                            vreinterpretq_u16_u32(words[1]));
+                const auto high = vuzp1q_u16(vreinterpretq_u16_u32(words[2]),
+                                             vreinterpretq_u16_u32(words[3]));
+                const auto bytes = vuzp1q_u8(vreinterpretq_u8_u16(low),
+                                             vreinterpretq_u8_u16(high));
+                vst1q_u8(target + i, vandq_u8(bytes, one));
+            }
+        }
         for (; i <= size - 8; i += 8) {
             uint64x2_t result[4];
             for (int j = 0; j < 4; ++j) {
