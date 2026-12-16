@@ -1304,28 +1304,51 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+    template<int Op, bool Reversed = false>
+    static Py_ssize_t nvarray_bool_binary_neon(const uint8_t *left, const uint8_t *right,
+                                               uint8_t *out, Py_ssize_t size) {
+        const uint8x16_t zero = vdupq_n_u8(0);
+        const uint8x16_t one = vdupq_n_u8(1);
+        Py_ssize_t i = 0;
+        for (; i <= size - 16; i += 16) {
+            const Py_ssize_t offset = Reversed ? -i - 15 : i;
+            const uint8x16_t a = vld1q_u8(left + offset);
+            const uint8x16_t b = vld1q_u8(right + offset);
+            uint8x16_t mask;
+            if (Op == 0) mask = vcgtq_u8(vorrq_u8(a, b), zero);
+            else if (Op == 2) mask = vandq_u8(vcgtq_u8(a, zero), vcgtq_u8(b, zero));
+            else mask = vandq_u8(vceqq_u8(a, zero), vcgtq_u8(b, zero));
+            if (Reversed) {
+                mask = vrev64q_u8(mask);
+                mask = vextq_u8(mask, mask, 8);
+            }
+            vst1q_u8(out + i, vandq_u8(mask, one));
+        }
+        return i;
+    }
+    #endif
+
     static Py_ssize_t nvarray_bool_binary(const unsigned char *left, const unsigned char *right,
                                          unsigned char *out, Py_ssize_t size, int op) {
     #if NVARRAY_X64_SSE2
         if (op == 0) return nvarray_bool_binary_sse2<0>(left, right, out, size);
         if (op == 2) return nvarray_bool_binary_sse2<2>(left, right, out, size);
         return nvarray_bool_binary_sse2<8>(left, right, out, size);
-    #elif NVARRAY_MSVC_ARM64
-        const uint8x16_t zero = vdupq_n_u8(0);
-        const uint8x16_t one = vdupq_n_u8(1);
-        Py_ssize_t i = 0;
-        for (; i <= size - 16; i += 16) {
-            const uint8x16_t a = vld1q_u8(left + i);
-            const uint8x16_t b = vld1q_u8(right + i);
-            uint8x16_t mask;
-            if (op == 0) mask = vcgtq_u8(vorrq_u8(a, b), zero);
-            else if (op == 2) mask = vandq_u8(vcgtq_u8(a, zero), vcgtq_u8(b, zero));
-            else mask = vandq_u8(vceqq_u8(a, zero), vcgtq_u8(b, zero));
-            vst1q_u8(out + i, vandq_u8(mask, one));
-        }
-        return i;
+    #elif NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+        if (op == 0) return nvarray_bool_binary_neon<0>(left, right, out, size);
+        if (op == 2) return nvarray_bool_binary_neon<2>(left, right, out, size);
+        return nvarray_bool_binary_neon<8>(left, right, out, size);
     #else
         return 0;
+    #endif
+    }
+
+    static void nvarray_reversed_bool_less(const uint8_t *left, const uint8_t *right,
+                                          uint8_t *out, Py_ssize_t size) {
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+        Py_ssize_t i = nvarray_bool_binary_neon<8, true>(left, right, out, size);
+        for (; i < size; ++i) out[i] = left[-i] == 0 && right[-i] != 0;
     #endif
     }
     """
@@ -1364,6 +1387,10 @@ cdef extern from *:
         unsigned char *out,
         Py_ssize_t size,
         int op,
+    ) noexcept
+    void nvarray_reversed_bool_less(
+        const unsigned char *left, const unsigned char *right,
+        unsigned char *out, Py_ssize_t size,
     ) noexcept
 
 
