@@ -41,15 +41,22 @@ def atleast_2d(*values):
 
     Convert inputs to arrays of at least two dimensions."""
     cdef nvarray a
-    cdef list result = []
+    cdef list result = None
     if not values:
         raise TypeError("at least one argument is required")
+    if len(values) > 1:
+        result = []
     for value in values:
-        a = _as_array(value) if _is_scalar_input(value) else asarray(value)
+        if type(value) is nvarray:
+            a = value
+        else:
+            a = _as_array(value) if _is_scalar_input(value) else asarray(value)
         if a._ndim == 1:
             a = _view(a, (1, a._dims[0]), (0, a._steps[0]), a._offset)
+        if result is None:
+            return a
         result.append(a)
-    return result[0] if len(result) == 1 else result
+    return result
 
 
 cdef nvarray _concatenate_2d(
