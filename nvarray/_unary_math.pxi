@@ -107,7 +107,7 @@ cdef void _strided_libm_unary(
 cdef object _libm_unary(object value, int op, object out=None):
     # A supplied output has already validated the exact input type and both layouts.
     cdef nvarray a = _as_array(value) if out is None else <nvarray>value
-    cdef nvarray result = _new_array(a._shape, FLOAT, False) if out is None else out
+    cdef nvarray result
     cdef Py_ssize_t i, start, row, inner, offset
     cdef Py_ssize_t length = _array_size(a)
     cdef double x
@@ -119,6 +119,16 @@ cdef object _libm_unary(object value, int op, object out=None):
     cdef int flags
     cdef fexcept_t saved
     cdef object name
+    cdef bint packed_arcsinh = (
+        NVARRAY_AARCH64_GLIBC_239 and op == 7 and out is None
+        and type(value) is nvarray and a._storage.kind == FLOAT
+        and 16 <= length <= 96 and a._ndim == 2
+        and a._steps[1] == 1 and a._steps[0] == a._dims[1]
+    )
+    if packed_arcsinh:
+        result = _new_packed_matrix_like(a, length)
+    else:
+        result = _new_array(a._shape, FLOAT, False) if out is None else out
     if (
         type(value) is nvarray
         and a._ndim == 1
@@ -161,7 +171,8 @@ cdef object _libm_unary(object value, int op, object out=None):
         target = <double*>result._storage.data + result._offset
         if (
             NVARRAY_AARCH64_GLIBC_239
-            and (op <= 6 or op in (8, 9)) and type(value) is nvarray
+            and (op <= 6 or op in (8, 9) or packed_arcsinh)
+            and type(value) is nvarray
             and 16 <= length <= 96 and length % 2 == 0
             and nvarray_glibc_libm_small(source, target, length, op)
         ):
