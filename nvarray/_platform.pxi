@@ -1,4 +1,4 @@
-from libc.stdint cimport int64_t, uint64_t, uint32_t, uintptr_t, INT64_MIN
+from libc.stdint cimport int64_t, uint16_t, uint64_t, uint32_t, uintptr_t, INT64_MIN
 from libc.stdlib cimport calloc, free, malloc
 from libc.string cimport memcpy, memmove, memset, strcmp
 from libcpp.algorithm cimport sort as cpp_sort, unique as cpp_unique
@@ -9026,6 +9026,72 @@ cdef extern from *:
     #endif
     }
 
+    static Py_ssize_t nvarray_pack_bool_mask_x64(
+        const unsigned char *mask, Py_ssize_t size, uint16_t *packed) noexcept {
+    #if NVARRAY_X64_SSE2
+        const auto zero = _mm_setzero_si128();
+        const auto one = _mm_set1_epi8(1);
+        auto counts = zero;
+        Py_ssize_t i = 0;
+        for (; size - i >= 16; i += 16) {
+            const auto bytes = _mm_loadu_si128(reinterpret_cast<const __m128i *>(mask + i));
+            const auto empty = _mm_cmpeq_epi8(bytes, zero);
+            *packed++ = static_cast<uint16_t>(~_mm_movemask_epi8(empty));
+            counts = _mm_add_epi64(counts, _mm_sad_epu8(_mm_andnot_si128(empty, one), zero));
+        }
+        Py_ssize_t count = _mm_cvtsi128_si64(counts) + _mm_cvtsi128_si64(_mm_srli_si128(counts, 8));
+        if (i < size) {
+            uint16_t bits = 0;
+            for (unsigned lane = 0; i < size; ++i, ++lane) {
+                const bool selected = mask[i] != 0;
+                bits |= static_cast<uint16_t>(selected) << lane;
+                count += selected;
+            }
+            *packed = bits;
+        }
+        return count;
+    #else
+        return 0;
+    #endif
+    }
+
+    #if NVARRAY_X64_SSE2
+    template<int Width, int Step>
+    static void nvarray_gather_flat_mask_bits(
+        const char *source, const uint16_t *packed, char *target, Py_ssize_t size) noexcept {
+        const Py_ssize_t groups = size / 16 + (size % 16 != 0);
+        for (Py_ssize_t group = 0; group < groups; ++group) {
+            const Py_ssize_t first = group * 16;
+            unsigned bits = packed[group];
+            while (bits) {
+    #if defined(_MSC_VER)
+                unsigned long lane;
+                _BitScanForward(&lane, bits);
+    #else
+                const unsigned lane = __builtin_ctz(bits);
+    #endif
+                memcpy(target, source + (first + lane) * Step * Width, Width);
+                target += Width;
+                bits &= bits - 1;
+            }
+        }
+    }
+    #endif
+
+    static void nvarray_gather_flat_bool_mask_x64(
+        const char *source, const uint16_t *packed, char *target,
+        Py_ssize_t size, Py_ssize_t width, int step) noexcept {
+    #if NVARRAY_X64_SSE2
+        if (width == 1) {
+            if (step == 1) nvarray_gather_flat_mask_bits<1, 1>(source, packed, target, size);
+            else nvarray_gather_flat_mask_bits<1, -1>(source, packed, target, size);
+        } else {
+            if (step == 1) nvarray_gather_flat_mask_bits<8, 1>(source, packed, target, size);
+            else nvarray_gather_flat_mask_bits<8, -1>(source, packed, target, size);
+        }
+    #endif
+    }
+
     #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
     template <int width>
     static void nvarray_gather_mask_rows(const char *source, const unsigned char *mask,
@@ -10744,6 +10810,13 @@ cdef extern from *:
         Py_ssize_t right_row_step, Py_ssize_t condition_row_step, Py_ssize_t column_step,
     ) noexcept
     Py_ssize_t nvarray_count_nonzero_float(const double *data, Py_ssize_t size) noexcept
+    Py_ssize_t nvarray_pack_bool_mask_x64(
+        const unsigned char *mask, Py_ssize_t size, uint16_t *packed,
+    ) noexcept
+    void nvarray_gather_flat_bool_mask_x64(
+        const char *source, const uint16_t *packed, char *target,
+        Py_ssize_t size, Py_ssize_t width, int step,
+    ) noexcept
     void nvarray_gather_bool_mask(
         const void *source,
         const unsigned char *mask,
