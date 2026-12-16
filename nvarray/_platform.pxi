@@ -3891,25 +3891,41 @@ cdef extern from *:
     }
 
     #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
-    template <int step, bool shift_left>
+    template <int Step>
+    static inline int64x2_t nvarray_load_shift_counts(const int64_t *counts, Py_ssize_t index) {
+        if (Step == 1) return vld1q_s64(counts + index);
+        const auto pair = vld1q_s64(counts - index - 1);
+        return vextq_s64(pair, pair, 1);
+    }
+
+    template <bool ShiftLeft>
+    static inline int64x2_t nvarray_reflected_shift_pair(int64x2_t values, int64x2_t counts,
+                                                        int64x2_t invalid, uint64x2_t limit) {
+        const uint64x2_t valid = vcltq_u64(vreinterpretq_u64_s64(counts), limit);
+        const auto shifted = vshlq_s64(values, ShiftLeft ? counts : vnegq_s64(counts));
+        return vbslq_s64(valid, shifted, invalid);
+    }
+
+    template <int Step, bool ShiftLeft>
     static Py_ssize_t nvarray_reflected_shift_loop(const int64_t *counts, int64_t *out,
                                                    Py_ssize_t size, int64_t scalar) {
         const uint64x2_t limit = vdupq_n_u64(64);
-        const int64x2_t max_shift = vdupq_n_s64(63);
         const int64x2_t values = vdupq_n_s64(scalar);
+        const int64x2_t invalid = vdupq_n_s64(ShiftLeft || scalar >= 0 ? 0 : -1);
         Py_ssize_t i = 0;
-        for (; i + 2 <= size; i += 2) {
-            int64x2_t shifts = step == 1 ? vld1q_s64(counts + i)
-                                        : vld1q_s64(counts - i - 1);
-            if (step == -1) shifts = vextq_s64(shifts, shifts, 1);
-            uint64x2_t valid = vcltq_u64(vreinterpretq_u64_s64(shifts), limit);
-            if (shift_left) {
-                uint64x2_t shifted = vshlq_u64(vreinterpretq_u64_s64(values), shifts);
-                vst1q_s64(out + i, vreinterpretq_s64_u64(vandq_u64(shifted, valid)));
-            } else {
-                shifts = vbslq_s64(valid, shifts, max_shift);
-                vst1q_s64(out + i, vshlq_s64(values, vnegq_s64(shifts)));
-            }
+        for (; size - i >= 8; i += 8) {
+            const auto s0 = nvarray_load_shift_counts<Step>(counts, i);
+            const auto s1 = nvarray_load_shift_counts<Step>(counts, i + 2);
+            const auto s2 = nvarray_load_shift_counts<Step>(counts, i + 4);
+            const auto s3 = nvarray_load_shift_counts<Step>(counts, i + 6);
+            vst1q_s64(out + i, nvarray_reflected_shift_pair<ShiftLeft>(values, s0, invalid, limit));
+            vst1q_s64(out + i + 2, nvarray_reflected_shift_pair<ShiftLeft>(values, s1, invalid, limit));
+            vst1q_s64(out + i + 4, nvarray_reflected_shift_pair<ShiftLeft>(values, s2, invalid, limit));
+            vst1q_s64(out + i + 6, nvarray_reflected_shift_pair<ShiftLeft>(values, s3, invalid, limit));
+        }
+        for (; size - i >= 2; i += 2) {
+            const auto shifts = nvarray_load_shift_counts<Step>(counts, i);
+            vst1q_s64(out + i, nvarray_reflected_shift_pair<ShiftLeft>(values, shifts, invalid, limit));
         }
         return i;
     }
