@@ -2286,6 +2286,10 @@ cdef extern from *:
 
     static int nvarray_cached_scalar_libm(const double *source, double *target,
                                           Py_ssize_t size, Py_ssize_t step, int op);
+    #if NVARRAY_MSVC_X64
+    static int nvarray_repeated_reversed_trig(const double *source, double *target,
+                                               Py_ssize_t size, int op);
+    #endif
 
     #if NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64
     template<bool PositiveNormal>
@@ -2860,6 +2864,8 @@ cdef extern from *:
     #elif NVARRAY_MSVC_ARM64
         return nvarray_windows_trig::apply<true>(source, target, size, op) ||
                (op >= 1 && op <= 4 && nvarray_cached_scalar_libm(source, target, size, -1, op + 9));
+    #elif NVARRAY_MSVC_X64
+        return nvarray_repeated_reversed_trig(source, target, size, op);
     #else
         if (!nvarray_copy_reversed_for_vector(source, target, size)) return 0;
         return op == 3 ? nvarray_vector_tan(target, target, size)
@@ -2867,7 +2873,7 @@ cdef extern from *:
     #endif
     }
 
-    #if NVARRAY_DARWIN_ARM64
+    #if NVARRAY_DARWIN_ARM64 || NVARRAY_MSVC_X64
     static Py_ssize_t nvarray_candidate_period(const double *values, Py_ssize_t size,
                                                 Py_ssize_t limit) {
         for (Py_ssize_t period = 1; period <= limit; ++period) {
@@ -2877,7 +2883,9 @@ cdef extern from *:
         }
         return 0;
     }
+    #endif
 
+    #if NVARRAY_DARWIN_ARM64
     static int nvarray_periodic_pow(const double *left, const double *right,
                                     double *target, Py_ssize_t size) {
         const Py_ssize_t lp = nvarray_candidate_period(left, size, 64);
@@ -3013,6 +3021,42 @@ cdef extern from *:
         return false;
     #endif
     }
+
+    #if NVARRAY_MSVC_X64
+    __declspec(noinline)
+    static int nvarray_repeated_reversed_trig(const double *source, double *target,
+                                               Py_ssize_t size, int op) {
+        if (size < 2048 || op < 1 || op > 4 || !nvarray_default_mxcsr()) return 0;
+        // Check the full input before reusing any result from its period.
+        const double *first = source - (size - 1);
+        const Py_ssize_t period = nvarray_candidate_period(first, size, 256);
+        if (!period ||
+            memcmp(first, first + period, static_cast<size_t>(size - period) * sizeof(double)))
+            return 0;
+
+        // With traps masked and no domain or range errors, repeating the
+        // same native calls would only set flags that are already sticky.
+        for (Py_ssize_t i = 0; i < period; ++i) {
+            uint64_t bits;
+            memcpy(&bits, source - i, sizeof(bits));
+            const uint64_t magnitude = bits & UINT64_C(0x7fffffffffffffff);
+            if ((magnitude && magnitude < UINT64_C(0x3f1a36e2eb1c432d)) ||
+                magnitude > UINT64_C(0x3ff0000000000000)) return 0;
+        }
+        double (*evaluate)(double) = op == 1 ? static_cast<double (*)(double)>(sin)
+                                   : op == 2 ? static_cast<double (*)(double)>(cos)
+                                   : op == 3 ? static_cast<double (*)(double)>(tan)
+                                             : static_cast<double (*)(double)>(acos);
+        for (Py_ssize_t i = 0; i < period; ++i)
+            target[i] = evaluate(source[-i]);
+        for (Py_ssize_t copied = period; copied < size;) {
+            const Py_ssize_t count = std::min(copied, size - copied);
+            memcpy(target + copied, target, static_cast<size_t>(count) * sizeof(double));
+            copied += count;
+        }
+        return 1;
+    }
+    #endif
 
     static int nvarray_cached_scalar_libm(const double *source, double *target,
                                           Py_ssize_t size, Py_ssize_t step, int op) {
