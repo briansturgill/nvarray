@@ -1648,6 +1648,11 @@ cdef object _binary(object left, object right, int op, object out=None):
             if size > 1 and (op != 3 or _nonzero_divisors(bp, size)):
                 result = _new_array(a._shape, FLOAT, False)
                 out_data = <double*>result._storage.data
+                if (
+                    NVARRAY_X64_LIBMVEC and op == 4 and size >= 64 and size % 4 == 0
+                    and nvarray_bounded_array_remainder(ap, bp, out_data, size) == size
+                ):
+                    return result
                 _begin_float_errors(&saved_errors)
                 if op == 0:
                     for i in range(size):

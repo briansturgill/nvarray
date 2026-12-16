@@ -10922,11 +10922,73 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_X64_LIBMVEC
+    __attribute__((target("avx2")))
+    static Py_ssize_t nvarray_bounded_array_remainder_avx2(
+        const double *left, const double *right, double *target, Py_ssize_t size
+    ) noexcept {
+        const auto sign = _mm256_set1_epi64x(INT64_MIN);
+        const auto zero = _mm256_setzero_si256();
+        const auto below = _mm256_set1_epi64x(INT64_C(0x2fefffffffffffff));
+        const auto above = _mm256_set1_epi64x(INT64_C(0x4ff0000000000000));
+        const auto triple_exponent = _mm256_set1_epi64x(INT64_C(0x0030000000000000));
+        const Py_ssize_t end = size & ~static_cast<Py_ssize_t>(3);
+        const auto screen = [&](__m256i x, __m256i y) __attribute__((target("avx2"))) {
+            const auto a = _mm256_andnot_si256(sign, x);
+            const auto b = _mm256_andnot_si256(sign, y);
+            const auto low_a = _mm256_andnot_si256(_mm256_cmpeq_epi64(a, zero),
+                _mm256_cmpgt_epi64(below, a));
+            const auto low_b = _mm256_cmpgt_epi64(below, b);
+            const auto high_b = _mm256_cmpgt_epi64(b, above);
+            const auto bounded = _mm256_cmpgt_epi64(_mm256_add_epi64(b, triple_exponent), a);
+            return _mm256_or_si256(_mm256_xor_si256(x, y),
+                _mm256_or_si256(_mm256_or_si256(low_a, low_b),
+                    _mm256_or_si256(high_b, _mm256_xor_si256(bounded, _mm256_set1_epi64x(-1)))));
+        };
+        // Check the final block first so late exceptional lanes still take the scalar path.
+        const Py_ssize_t last = end - 64;
+        auto outside = zero;
+        for (Py_ssize_t i = last; i < end; i += 4)
+            outside = _mm256_or_si256(outside, screen(
+                _mm256_castpd_si256(_mm256_loadu_pd(left + i)),
+                _mm256_castpd_si256(_mm256_loadu_pd(right + i))));
+        if (_mm256_movemask_pd(_mm256_castsi256_pd(outside))) return 0;
+        for (Py_ssize_t i = 0; i < last; i += 4) {
+            outside = _mm256_or_si256(outside, screen(
+                _mm256_castpd_si256(_mm256_loadu_pd(left + i)),
+                _mm256_castpd_si256(_mm256_loadu_pd(right + i))));
+            if ((i & 63) == 60 && _mm256_movemask_pd(_mm256_castsi256_pd(outside))) return 0;
+        }
+        if (_mm256_movemask_pd(_mm256_castsi256_pd(outside))) return 0;
+
+        for (Py_ssize_t i = 0; i < end; i += 4) {
+            auto value = _mm256_andnot_pd(_mm256_castsi256_pd(sign), _mm256_loadu_pd(left + i));
+            const auto rhs = _mm256_loadu_pd(right + i);
+            const auto divisor = _mm256_andnot_pd(_mm256_castsi256_pd(sign), rhs);
+            const auto twice = _mm256_add_pd(divisor, divisor);
+            const auto quadruple = _mm256_add_pd(twice, twice);
+            // The range proof makes every selected subtraction exact.
+            value = _mm256_sub_pd(value,
+                _mm256_and_pd(_mm256_cmp_pd(value, quadruple, _CMP_GE_OQ), quadruple));
+            value = _mm256_sub_pd(value,
+                _mm256_and_pd(_mm256_cmp_pd(value, twice, _CMP_GE_OQ), twice));
+            value = _mm256_sub_pd(value,
+                _mm256_and_pd(_mm256_cmp_pd(value, divisor, _CMP_GE_OQ), divisor));
+            _mm256_storeu_pd(target + i, _mm256_or_pd(value, _mm256_and_pd(rhs, _mm256_castsi256_pd(sign))));
+        }
+        return end;
+    }
+    #endif
+
     static Py_ssize_t nvarray_bounded_array_remainder(const double *left, const double *right,
                                                           double *target, Py_ssize_t size) noexcept {
     #if NVARRAY_DARWIN_ARM64 || NVARRAY_AARCH64_GLIBC_239
         if (size >= 64 && nvarray_arm64_libm::default_mode())
             return nvarray_divmod_same_sign_impl<false, true, false>(left, right, nullptr, target, size);
+    #elif NVARRAY_X64_LIBMVEC
+        constexpr unsigned control = _MM_MASK_MASK | _MM_ROUND_MASK | 0x8040;
+        if (size >= 64 && (_mm_getcsr() & control) == _MM_MASK_MASK && nvarray_avx2_supported())
+            return nvarray_bounded_array_remainder_avx2(left, right, target, size);
     #endif
         return 0;
     }
