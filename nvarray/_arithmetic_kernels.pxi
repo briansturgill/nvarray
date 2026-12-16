@@ -169,6 +169,64 @@ cdef inline double _floor_divide_float(double x, double y) noexcept:
     return rounded
 
 
+cdef extern from *:
+    """
+    #if defined(__GNUC__) || defined(__clang__)
+    __attribute__((noinline))
+    #endif
+    static bool nvarray_floor_divide_power_columns(
+        const double *source, const int64_t *divisors, double *target,
+        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t source_row,
+        Py_ssize_t source_col, Py_ssize_t divisor_col, Py_ssize_t target_row,
+        Py_ssize_t target_col) noexcept {
+    #if !NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64 && defined(__GLIBC__) && defined(__x86_64__)
+        double scale[16];
+        if (columns > 16) return false;
+        for (Py_ssize_t j = 0; j < columns; ++j) {
+            const int64_t divisor = divisors[j * divisor_col];
+            if (divisor <= 0 || (divisor & (divisor - 1))) return false;
+            scale[j] = 1.0 / static_cast<double>(divisor);
+        }
+
+        constexpr uint64_t min_normal_input = UINT64_C(0x20b0000000000000);
+        constexpr uint64_t max_normal_input = UINT64_C(0x7fefffffffffffff);
+        const auto valid_row = [&](const double *row) {
+            unsigned outside = 0;
+            for (Py_ssize_t j = 0; j < columns; ++j) {
+                uint64_t bits;
+                memcpy(&bits, row + j * source_col, sizeof(bits));
+                const uint64_t magnitude = bits & UINT64_C(0x7fffffffffffffff);
+                outside |= magnitude != 0 &&
+                    magnitude - min_normal_input > max_normal_input - min_normal_input;
+            }
+            return !outside;
+        };
+        if (!valid_row(source + (rows - 1) * source_row)) return false;
+        for (Py_ssize_t i = 0; i < rows - 1; ++i)
+            if (!valid_row(source + i * source_row)) return false;
+
+        // Scaling by powers of two is exact throughout the screened range.
+        // Use glibc's floor entry point, which leaves inexact untouched.
+        for (Py_ssize_t i = 0; i < rows; ++i) {
+            for (Py_ssize_t j = 0; j < columns; ++j) {
+                target[i * target_row + j * target_col] =
+                    nvarray_libm_floor(source[i * source_row + j * source_col] * scale[j]);
+            }
+        }
+        return true;
+    #else
+        return false;
+    #endif
+    }
+    """
+    bint nvarray_floor_divide_power_columns(
+        const double *source, const int64_t *divisors, double *target,
+        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t source_row,
+        Py_ssize_t source_col, Py_ssize_t divisor_col, Py_ssize_t target_row,
+        Py_ssize_t target_col
+    ) noexcept
+
+
 cdef void _contiguous_floor_divide_float(
     const double *left,
     const double *right,

@@ -1795,6 +1795,27 @@ cdef void _broadcast_mixed_float_arrays(
     cdef double (*cached_operation)(double, double) noexcept
     cached_operation = NULL
     _broadcast_rows_init(&it, a, b, result, size)
+    if (
+        op == 14
+        and it.ndim == 2
+        and it.rows >= 32
+        and it.b_steps[0] == 0
+        and a._storage.kind == FLOAT
+        and b._storage.kind == INT
+        and nvarray_floor_divide_power_columns(
+            <double*>a._storage.data + it.ai,
+            <int64_t*>b._storage.data + it.bi,
+            <double*>result._storage.data + result._offset,
+            it.rows,
+            it.inner,
+            it.a_steps[0],
+            it.step_a,
+            it.step_b,
+            result._steps[0],
+            result._steps[1],
+        )
+    ):
+        return
     if op == 4:
         cached_operation = _remainder_float
     elif op == 14:
