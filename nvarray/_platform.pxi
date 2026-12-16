@@ -1458,6 +1458,26 @@ cdef extern from *:
             return !(bits & INT64_MAX);
         }
 
+        template<int Step>
+        static bool apple_stage_exp(const double *source, double *packed, bool *scalar,
+                                    int count, int *scalar_count) {
+            unsigned bad = 0;
+            int zeros = 0;
+            for (int j = 0; j < count; ++j) {
+                uint64_t bits;
+                memcpy(&bits, source + j * Step, sizeof(bits));
+                const uint64_t magnitude = bits & INT64_MAX;
+                const bool zero = magnitude == 0;
+                bad |= (magnitude - lower > two - lower) & !zero;
+                zeros += zero;
+                scalar[j] = zero;
+                if (zero) bits = UINT64_C(0x3fe0000000000000); // 0.5 for the vector call
+                memcpy(packed + j, &bits, sizeof(bits));
+            }
+            *scalar_count = zeros;
+            return bad == 0;
+        }
+
         static bool apple_blocks(const double *left, const double *right, double *target,
                                  Py_ssize_t size, Py_ssize_t step, int index, void *entry,
                                  bool *used_vector) {
@@ -1467,14 +1487,21 @@ cdef extern from *:
             for (Py_ssize_t i = 0; i < size;) {
                 const int count = static_cast<int>(std::min<Py_ssize_t>(block, size - i));
                 int scalar_count = 0;
-                for (int j = 0; j < count; ++j) {
-                    const double *x = left + (i + j) * step;
-                    const double *y = right ? right + i + j : nullptr;
-                    if (!eligible_tail(x, index) || (y && !eligible_tail(y, index))) return false;
-                    scalar[j] = scalar_lane(x, index) || (y && scalar_lane(y, index));
-                    scalar_count += scalar[j];
-                    a[j] = scalar[j] ? 0.5 : *x;
-                    if (y) b[j] = scalar[j] ? 0.5 : *y;
+                if (index == 4) {
+                    const bool eligible = step == 1
+                        ? apple_stage_exp<1>(left + i, a, scalar, count, &scalar_count)
+                        : apple_stage_exp<-1>(left - i, a, scalar, count, &scalar_count);
+                    if (!eligible) return false;
+                } else {
+                    for (int j = 0; j < count; ++j) {
+                        const double *x = left + (i + j) * step;
+                        const double *y = right ? right + i + j : nullptr;
+                        if (!eligible_tail(x, index) || (y && !eligible_tail(y, index))) return false;
+                        scalar[j] = scalar_lane(x, index) || (y && scalar_lane(y, index));
+                        scalar_count += scalar[j];
+                        a[j] = scalar[j] ? 0.5 : *x;
+                        if (y) b[j] = scalar[j] ? 0.5 : *y;
+                    }
                 }
                 if (scalar_count != count) {
                     const double *first = step == 1 && !scalar_count ? left + i : a;
