@@ -4179,6 +4179,26 @@ cdef extern from *:
     #endif
     }
 
+    static bool nvarray_small_float_floor_domain(const double *left, const double *right,
+                                                  Py_ssize_t size) noexcept {
+    #if NVARRAY_X64_LIBMVEC
+        if (!nvarray_system_math::default_fp_mode()) return false;
+        constexpr uint64_t low = UINT64_C(0x3f70000000000000);
+        constexpr uint64_t high = UINT64_C(0x4070000000000000);
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            uint64_t a, b;
+            memcpy(&a, left + i, sizeof(a));
+            memcpy(&b, right + i, sizeof(b));
+            a &= INT64_MAX;
+            b &= INT64_MAX;
+            if ((a && a - low > high - low) || b - low > high - low) return false;
+        }
+        return true;
+    #else
+        return false;
+    #endif
+    }
+
     static bool nvarray_small_float_power_domain(const double *left, const double *right,
                                                   Py_ssize_t size) noexcept {
     #if (NVARRAY_ARM64_KERNELS || NVARRAY_X64_LIBMVEC) && NVARRAY_IEEE_BINARY64
@@ -11252,6 +11272,9 @@ cdef extern from *:
     ) noexcept
     bint nvarray_small_float_arithmetic_domain(
         const double *left, const double *right, Py_ssize_t size,
+    ) noexcept
+    bint nvarray_small_float_floor_domain(
+        const double *left, const double *right, Py_ssize_t size
     ) noexcept
     bint nvarray_small_float_power_domain(
         const double *left, const double *right, Py_ssize_t size,

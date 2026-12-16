@@ -3581,6 +3581,26 @@ def multiply(left, right, out=None, *, casting="same_kind"):
     return _binary(left, right, 2, out)
 
 
+cdef inline nvarray _direct_short_float_floor_divide(object left, object right):
+    cdef nvarray a, b, result
+    cdef const double *ap
+    cdef const double *bp
+    cdef Py_ssize_t size
+    if type(left) is not nvarray or type(right) is not nvarray:
+        return None
+    a, b = <nvarray>left, <nvarray>right
+    if not _matching_short_float_vectors(a, b):
+        return None
+    size = a._dims[0]
+    ap = <const double*>a._storage.data + a._offset
+    bp = <const double*>b._storage.data + b._offset
+    if not nvarray_small_float_floor_domain(ap, bp, size):
+        return None
+    result = _new_vector(a._shape, size, FLOAT, False)
+    _contiguous_floor_divide_float(ap, bp, <double*>result._storage.data, size, 1, 1)
+    return result
+
+
 def floor_divide(left, right, out=None, *, casting="same_kind"):
     """Divide elements and round quotients downward.
 
@@ -3590,6 +3610,13 @@ def floor_divide(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    if (
+        NVARRAY_X64_LIBMVEC and out is None
+        and type(casting) is str and casting == "same_kind"
+    ):
+        direct = _direct_short_float_floor_divide(left, right)
+        if direct is not None:
+            return direct
     if casting != "same_kind":
         _check_input_casting(casting, left, right, floating=False)
 
