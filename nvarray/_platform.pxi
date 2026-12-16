@@ -5491,6 +5491,24 @@ cdef extern from *:
         const uint64x2_t zero = vdupq_n_u64(0);
         uint64x2_t invalid = zero;
         Py_ssize_t i = 0;
+        constexpr Py_ssize_t block_size = 64;
+        const uint64x2_t exponent = vdupq_n_u64(UINT64_C(0x7ff0000000000000));
+        for (; i <= size - block_size; i += block_size) {
+            uint64x2_t all = exponent, any = zero;
+            for (Py_ssize_t j = 0; j < block_size; j += 8) {
+                const auto a = vreinterpretq_u64_f64(vld1q_f64(source + i + j));
+                const auto b = vreinterpretq_u64_f64(vld1q_f64(source + i + j + 2));
+                const auto c = vreinterpretq_u64_f64(vld1q_f64(source + i + j + 4));
+                const auto d = vreinterpretq_u64_f64(vld1q_f64(source + i + j + 6));
+                all = vandq_u64(all, vandq_u64(vandq_u64(a, b), vandq_u64(c, d)));
+                any = vorrq_u64(any, vorrq_u64(vorrq_u64(a, b), vorrq_u64(c, d)));
+            }
+            // A shared exponent bit excludes zeros. An absent exponent bit excludes NaNs.
+            const auto possible = vorrq_u64(vceqq_u64(all, zero),
+                vceqq_u64(vandq_u64(any, exponent), exponent));
+            if (vgetq_lane_u64(possible, 0) | vgetq_lane_u64(possible, 1)) break;
+        }
+        if (i) memset(out, 0, i);
         for (; i <= size - 8; i += 8) {
             uint32x2_t values[4];
             for (int j = 0; j < 4; ++j) {
