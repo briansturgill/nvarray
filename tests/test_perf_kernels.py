@@ -1350,6 +1350,24 @@ def test_libm_inplace_exceptional_replay(name):
     np.testing.assert_allclose(np.asarray(a), expected, equal_nan=True)
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_trunc_block_boundaries_and_signed_zero(reverse):
+    values = np.concatenate((
+        np.linspace(-0.49, -0.26, 64),
+        np.linspace(4.01, 7.99, 64),
+        np.array([-0.0, np.nextafter(0.0, 1.0), -np.inf, 1.75]),
+    ))
+    source = nv.array(values)
+    if reverse:
+        source = source[::-1]
+        values = values[::-1]
+    out = nv.empty(source.shape)
+    assert nv.trunc(source, out=out) is out
+    np.testing.assert_array_equal(
+        np.asarray(out).view(np.uint64), np.trunc(values).view(np.uint64)
+    )
+
+
 @pytest.mark.parametrize("name", ["sum", "mean", "cumsum", "cumprod", "nansum"])
 @pytest.mark.parametrize("dtype", [bool, int, float])
 @pytest.mark.parametrize("shape", [(0, 3), (4, 0), (4, 3), (2, 4, 3)])
