@@ -2376,3 +2376,33 @@ def test_matching_concatenate_native_output_offset(dtype, axis, reverse):
         np.asarray(nv.concatenate((a, a), axis=axis, dtype=dtype)), expected
     )
     assert backing[0] == backing[-1] == dtype(0)
+
+
+def test_darwin_periodic_power_preserves_inexact_for_unit_exponents():
+    import ctypes
+    import platform
+
+    if sys.platform != "darwin" or platform.machine() != "arm64":
+        pytest.skip("uses the Apple Silicon floating-point environment")
+
+    math = ctypes.CDLL(None)
+    saved = (ctypes.c_uint64 * 8)()
+    inexact = 0x10
+    assert math.fegetenv(ctypes.byref(saved)) == 0
+    values = np.resize(np.arange(1, 20, dtype=np.float64) / 20, 1024)
+    source = nv.array(values)
+    strided = nv.array(np.repeat(values, 2))[::2]
+    exponents = nv.ones(values.shape)
+    try:
+        assert math.fesetround(0) == 0
+        for preset in (False, True):
+            observed = []
+            for base in (strided, source):
+                assert math.feclearexcept(inexact) == 0
+                if preset:
+                    assert math.feraiseexcept(inexact) == 0
+                result = nv.power(base, exponents)
+                observed.append((result.tobytes(), math.fetestexcept(inexact)))
+            assert observed[0] == observed[1]
+    finally:
+        assert math.fesetenv(ctypes.byref(saved)) == 0

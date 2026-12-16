@@ -2765,7 +2765,17 @@ cdef extern from *:
             bits &= UINT64_C(0x7fffffffffffffff);
             if (bits && bits - exponent_min > exponent_max - exponent_min) return 0;
         }
-        for (Py_ssize_t i = 0; i < period; ++i) target[i] = std::pow(left[i], right[i]);
+        const bool inexact = fetestexcept(FE_INEXACT) != 0;
+        for (Py_ssize_t column = 0; column < rp; ++column) {
+            const double exponent = right[column];
+            // The Apple library can set inexact for a unit exponent.
+            if (inexact && exponent == 1.0) {
+                for (Py_ssize_t i = column; i < period; i += rp) target[i] = left[i];
+            } else {
+                for (Py_ssize_t i = column; i < period; i += rp)
+                    target[i] = std::pow(left[i], exponent);
+            }
+        }
         for (Py_ssize_t i = period; i < size; i += period)
             memcpy(target + i, target, std::min(period, size - i) * sizeof(double));
         return 1;
