@@ -443,13 +443,27 @@ def flip(value, axis=None):
     """Reverse elements along specified axes.
 
     Reverse the specified axes, or all axes, as a shared view."""
-    cdef nvarray a = _as_array(value)
-    cdef tuple axes = (
-        tuple(range(a._ndim)) if axis is None else _axes_tuple(axis, a._ndim)
-    )
-    cdef list strides = list(a._strides)
+    cdef nvarray a = <nvarray>value if type(value) is nvarray else _as_array(value)
+    cdef tuple axes
+    cdef list strides
     cdef Py_ssize_t offset = a._offset
     cdef Py_ssize_t ax
+    if axis is None:
+        for ax in range(a._ndim):
+            if a._dims[ax]:
+                offset += (a._dims[ax] - 1) * a._steps[ax]
+        if a._ndim == 1:
+            return _view(a, a._shape, (-a._strides[0],), offset)
+        if a._ndim == 2:
+            return _view(a, a._shape, (-a._strides[0], -a._strides[1]), offset)
+        if a._ndim == 3:
+            return _view(a, a._shape, (-a._strides[0], -a._strides[1], -a._strides[2]), offset)
+        return _view(
+            a, a._shape,
+            (-a._strides[0], -a._strides[1], -a._strides[2], -a._strides[3]), offset,
+        )
+    axes = _axes_tuple(axis, a._ndim)
+    strides = list(a._strides)
     for ax in axes:
         if a._dims[ax]:
             offset += (a._dims[ax] - 1) * a._steps[ax]
