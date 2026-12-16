@@ -3934,6 +3934,19 @@ def test_vector_dot_matches_batched_path(left_dtype, right_dtype, size):
     assert actual == expected
 
 
+@pytest.mark.parametrize("size", [32, 33, 1024])
+def test_contiguous_integer_vector_dot_wraps(size):
+    limits = np.iinfo(np.int64)
+    left = np.resize([limits.min, limits.max, -3, 2**32, -7], size)
+    right = np.resize([-1, 2, limits.max, limits.min, -2**48, 6], size)
+    a = qa.array([0, *left, 0], dtype=int)[1:-1]
+    b = qa.array([0, *right, 0], dtype=int)[1:-1]
+
+    expected = np.dot(left, right)
+    assert qa.dot(a, b) == expected
+    assert a @ b == expected
+
+
 def test_vector_dot_matches_batched_float_rounding_and_nan():
     import struct
 
