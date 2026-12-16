@@ -6609,3 +6609,37 @@ checks passed. A variant that checked FPSR on every call was slower.
 Sharing the transposed-strided same-storage Boolean where traversal moved
 the 48 × 64 focus from 1,555 to 664 ns. The full row reached 3.38×.
 All 1,890 exact checks and 117 focused tests passed, with one skipped.
+
+On George2 (Intel Linux, GCC 11.4), scale short disjoint reused degree
+arrays directly after validating both input and multiplier magnitude.
+The scoped exception path handles values that could overflow. Focused
+8 × 3 moved from 254–269 to 138–146 ns, with 23,520 exact status,
+result, warning and alias records. The full row moved from 1.26× to
+1.98×. Three unchanged official repeats remained at 1.92–1.99×.
+
+On Bill (Intel Windows, MSVC 14.51), validate reused two-dimensional
+dot and matmul output with cached dimensions. Focused 512 × 3 dot
+moved from 734 to 604 ns, with 32,400 exact observations. The full
+row reached 1.85×. Interleaving up to four independent float row sums
+reduces strided traversal overhead while adding terms in each row in
+the original order. Focused 48 × 64 transposed-strided sum moved from
+2,282 to 713 ns, all 17,640 raw observations matched, and the full
+row reached 4.50×. The exact Bill suite passed 10,824 tests.
+
+On Fred Windows (ARM64, MSVC 14.51), reuse the existing mirrored
+transposed-strided where traversal for same-dtype int64 and float64
+operands. Focused 48 × 64 cases moved from 1,569–1,615 to 663–669 ns,
+with 1,970 exact records and 117 targeted tests. The full cases both
+reached 3.69×. Reuse the packed Boolean row after validating a fixed
+mixed numeric broadcast operand. The official 512 × 3 int64/float64
+AND moved from 1,199 to 548 ns in focus and reached 3.42× in the full
+report. Full reversed-input, strided-output mixed AND and OR reached
+5.50× and 3.50×. All 12,960 raw result, FP state, warning and output
+storage observations matched. The exact Fred Windows suite passed
+10,973 tests.
+
+On Fred WSL (ARM64 Linux, GCC), validate the indices for a three-column
+Boolean take together and retain the existing general index path. The
+full 8 × 12 reversed row reached 2.29× and the 48 × 64 transposed-strided
+row reached 3.33×. The 48 × 64 contiguous row ended at 1.63× after three
+attempts. Full medium transposed-strided Boolean where reached 2.40×.
