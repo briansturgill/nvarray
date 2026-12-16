@@ -5388,3 +5388,58 @@ through the uniform truth-row proof can also use strided destinations after
 validating the source and destination relationship. On Bill, 512 × 3
 reversed integer rows reached 3.33× for OR and 2.32× for AND in the report.
 All 3,600 comparisons matched including partial alias and repeated rows.
+
+### Native paired extrema, ordered uniqueness, shifts, and byte export
+
+On George2 (Intel Linux, GCC 11.4), four-lane `minimum` and `maximum`
+use the native right-operand selection on a tie or right NaN. A block
+with a left NaN goes through the original handling. Guard the fast path
+on the same MXCSR mode and leave the scalar tail unchanged. A first
+trial screened both operands' magnitudes and reached 1.94× and 1.76× on
+ordinary 1,024-value inputs. The saved trial took 722 → 296 ns for
+`minimum` and 582 → 295 ns for `maximum`. Full native ratios were 2.53× and
+2.57×, and all 11,080 value, payload, alias, warning and status
+observations matched. The vectorized integer magnitude path measured
+2.39–2.64× across the same-length absolute-value calls.
+
+A contiguous vector of strictly increasing finite float64 values can
+produce the default `unique` result with one scan and a copy. Use raw
+binary64 order keys and collapse both zeros to an equal key. This leaves
+duplicates, subnormals and exceptional values to the existing implementation.
+Checking both ends prevented the first candidate's 37% penalty on a vector
+with its two last values swapped. The repository's focused 1,024-value
+fixture took 3,906 → 2,710 ns and reached 4.38× NumPy. The two measured
+late-inversion controls in the retained candidate still took about 2–6%
+longer. All 15,840 result, shape, option and floating-state records matched.
+
+On Bill (Intel Windows, MSVC), native float axis-0 folds can process
+adjacent physical columns when the logical columns are reversed. Ordered
+sum and product reached 4.25–4.57× in the full report. Minimum and maximum
+reached 2.84–3.93×. Per-column order and the exact-state fallback preserve
+NaN selection and aliased outputs, with two independent 6,528-record
+parity checks. Bounded int64 axis-1 mean fuses the ordered row arithmetic
+and retains wide-input double conversion. The full 48 × 64 results were
+5.11–5.28× across both layouts. One 8 × 12 control increased 3.2%.
+
+On Fred WSL (Linux ARM64, GCC and glibc), replaying a proven bitwise
+`atan` period must preserve each vector lane's partner and the scalar tail.
+The full 48 × 64 ratios reached 3.27× reversed and 4.28× contiguous.
+The distinct reversed timing control was 1.9% slower. All 50,760 bit,
+status, warning and output-alias observations matched. On Fred Windows,
+allocating int64 shifts can reuse native variable-count lanes directly.
+The focused left/right module ratios were 2.02×/1.95× and operator ratios
+2.27×/2.18×. The third inlining attempt did not help. The right module case
+remains below the session target. All 480 exact comparisons and 488
+focused tests passed.
+
+On Theburrow (Apple ARM64, Clang), Fortran-order byte export can copy
+physically dense views directly and use the existing tiled copier when
+transposing dense C-order bytes. The 512 × 3 dense Fortran case took
+1.186 → 0.220 µs and the 48 × 64 C-to-Fortran case took 2.148 → 0.479 µs
+(2.94×). Preserve the short three-column copier ahead of the new tests.
+All 8,741 checks passed, including nonpacked and reversed views. The Apple
+scalar-right `atan2` output fixture still takes roughly 10 µs in the native
+provider alone. Calculating `atan` of the quotient changed 261 of the
+1,536 result values, so the scalar path was retained. The lazy reverse
+iterator trial saved about 3 ns of setup and left the scored short
+`list(reversed(array))` within timing variance.
