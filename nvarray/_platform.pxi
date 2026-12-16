@@ -4411,6 +4411,40 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64
+    static Py_ssize_t nvarray_sqrt_deferred_checks(const double *source, double *target,
+                                                  Py_ssize_t size) noexcept {
+        constexpr uint64_t infinity = UINT64_C(0x7ff0000000000000);
+        constexpr Py_ssize_t chunk = 1024;
+        const Py_ssize_t packed = size - size % 16;
+        Py_ssize_t i = 0;
+        for (; packed - i >= 128;) {
+            const Py_ssize_t end = i + std::min(chunk, packed - i);
+            uint64_t first;
+            memcpy(&first, source + i, sizeof(first));
+            if (first > infinity) break;
+
+            uint64_t flags;
+            __asm__ volatile ("mrs %0, fpsr" : "=r"(flags) :: "memory");
+            constexpr uint64_t invalid = 1;
+            if (flags & invalid) break;
+            for (Py_ssize_t j = i; j < end; j += 8)
+                for (int lane = 0; lane < 8; lane += 2)
+                    vst1q_f64(target + j + lane, vsqrtq_f64(vld1q_f64(source + j + lane)));
+            uint64_t after;
+            __asm__ volatile ("mrs %0, fpsr" : "=r"(after) :: "memory");
+            if (after & invalid) {
+                // glibc and FSQRT agree on quiet NaNs in the default mode.
+                // Replay a negative input or signaling NaN for libc's handling.
+                __asm__ volatile ("msr fpsr, %0" :: "r"(flags) : "memory");
+                break;
+            }
+            i = end;
+        }
+        return i;
+    }
+    #endif
+
     static Py_ssize_t nvarray_sqrt_neon(const double *source, double *target,
                                        Py_ssize_t size, Py_ssize_t step) {
     #if NVARRAY_MSVC_ARM64
@@ -4448,6 +4482,10 @@ cdef extern from *:
     #elif NVARRAY_ARM_NEON && NVARRAY_IEEE_BINARY64
         const uint64x2_t zero = vdupq_n_u64(0);
         Py_ssize_t i = 0;
+    #if NVARRAY_AARCH64_GLIBC_239
+        if (step == 1 && size >= 128 && source != target && nvarray_arm64_libm::default_mode())
+            i = nvarray_sqrt_deferred_checks(source, target, size);
+    #endif
         for (; i <= size - 16; i += 16) {
             float64x2_t values[8];
             uint64x2_t bad = zero;
