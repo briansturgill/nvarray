@@ -293,12 +293,25 @@ cdef extern from *:
         mask |= mask >> 4;
         mask |= mask >> 8;
         mask |= mask >> 16;
-        for (Py_ssize_t i = 0; i < count; ++i) {
-            uint32_t value;
-            do {
-                value = static_cast<uint32_t>(engine()) & mask;
-            } while (value >= width);
-            out[i] = static_cast<T>(low + value);
+        if (mask - (width - 1) <= (mask >> 4)) {
+            // Rejection rarely occurs near the top of the masked range.
+            for (Py_ssize_t i = 0; i < count; ++i) {
+                uint32_t value;
+                do {
+                    value = static_cast<uint32_t>(engine()) & mask;
+                } while (value >= width);
+                out[i] = static_cast<T>(low + value);
+            }
+            return;
+        }
+        T *const end = out + count;
+        while (out != end) {
+            const uint32_t value = static_cast<uint32_t>(engine()) & mask;
+            const bool accepted = value < width;
+            // A rejected draw leaves this slot for the next draw. Mask
+            // rejected values so low + value cannot overflow int64_t.
+            *out = static_cast<T>(low + (value & (0u - static_cast<uint32_t>(accepted))));
+            out += accepted;
         }
     }
     #endif
