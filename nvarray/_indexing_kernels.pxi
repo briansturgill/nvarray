@@ -716,7 +716,10 @@ cdef object _gather_bool_mask(nvarray source, object key):
     mask_data = <unsigned char*>mask._storage.data + mask._offset
     n = _array_size(source)
     source_contiguous = _is_contiguous(source)
-    if NVARRAY_MSVC_ARM64 and n >= 96 and (source_contiguous or source._ndim == 2):
+    if (
+        (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64)
+        and n >= 96 and (source_contiguous or source._ndim == 2)
+    ):
         return _gather_bool_mask_neon(source, mask, n, source_contiguous)
     if not source_contiguous and source._ndim >= 3 and mask._storage.has_buffer:
         # Count and gather from the same snapshot of an imported mask.
