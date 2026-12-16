@@ -10192,8 +10192,7 @@ cdef extern from *:
         if (size < 128 || !nvarray_arm64_libm::default_mode()) return false;
         constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
         // Check for NaNs and infinities at both ends before calculating the tree.
-        const auto finite_ends = [size](const double *values) {
-            const auto limit = vdupq_n_u64(exponent);
+        const auto finite_ends = [size, limit = vdupq_n_u64(exponent)](const double *values) {
             auto outside = vdupq_n_u64(0);
             for (int i = 0; i < 8; i += 2) {
                 const auto head = nvarray_arm64_libm::magnitude(vld1q_f64(values + i));
