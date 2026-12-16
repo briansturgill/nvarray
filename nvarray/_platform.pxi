@@ -1101,6 +1101,8 @@ cdef extern from *:
     #if NVARRAY_X64_SSE2
     static Py_ssize_t nvarray_signbit_avx2_prefix(const double *source, unsigned char *target,
                                                   Py_ssize_t size) noexcept;
+    static Py_ssize_t nvarray_isnan_avx2_prefix(const double *source, unsigned char *target,
+                                                Py_ssize_t size) noexcept;
     #endif
 
     #if NVARRAY_COMMON_KERNELS && defined(_MSC_VER)
@@ -1121,6 +1123,10 @@ cdef extern from *:
     #elif NVARRAY_X64_SSE2
         if (op == 1) return nvarray_float_finite_inf_sse2<false>(source, target, size);
         if (op == 2) return nvarray_float_finite_inf_sse2<true>(source, target, size);
+        if (op == 0 && size >= 128 && size <= 4096 && size % 16 == 0) {
+            const Py_ssize_t prefix = nvarray_isnan_avx2_prefix(source, target, size);
+            if (prefix) return prefix;
+        }
         if (op == 3 && size >= 128) {
             const Py_ssize_t prefix = nvarray_signbit_avx2_prefix(source, target, size);
             if (prefix) return prefix;
@@ -4663,6 +4669,47 @@ cdef extern from *:
                                                   Py_ssize_t size) noexcept {
     #if NVARRAY_X64_VARIABLE_SHIFT
         if (nvarray_avx2_supported()) return nvarray_signbit_avx2(source, target, size);
+    #endif
+        return 0;
+    }
+    #endif
+
+    #if NVARRAY_X64_VARIABLE_SHIFT
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static Py_ssize_t nvarray_isnan_avx2(const double *source, unsigned char *target,
+                                         Py_ssize_t size) noexcept {
+        const auto select = _mm_setr_epi8(1, 2, 4, 8, 16, 32, 64, (char)128,
+                                          1, 2, 4, 8, 16, 32, 64, (char)128);
+        const auto shuffle = _mm_set_epi64x(INT64_C(0x0101010101010101), 0);
+        const auto one = _mm_set1_epi8(1);
+        for (Py_ssize_t i = 0; i < size; i += 16) {
+            int mask = 0;
+            for (int lane = 0; lane < 16; lane += 4) {
+                const auto x = _mm256_loadu_pd(source + i + lane);
+                // Match the SSE2 unordered comparison, including signaling NaNs.
+                mask |= _mm256_movemask_pd(_mm256_cmp_pd(x, x, _CMP_UNORD_Q)) << lane;
+            }
+            const auto spread = _mm_shuffle_epi8(_mm_cvtsi32_si128(mask), shuffle);
+            const auto bytes = _mm_and_si128(
+                _mm_cmpeq_epi8(_mm_and_si128(spread, select), select), one);
+            _mm_storeu_si128(reinterpret_cast<__m128i *>(target + i), bytes);
+        }
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+        return size;
+    }
+    #endif
+
+    #if NVARRAY_X64_SSE2
+    static Py_ssize_t nvarray_isnan_avx2_prefix(const double *source, unsigned char *target,
+                                                Py_ssize_t size) noexcept {
+    #if NVARRAY_X64_VARIABLE_SHIFT
+        if (nvarray_avx2_supported()) return nvarray_isnan_avx2(source, target, size);
     #endif
         return 0;
     }
