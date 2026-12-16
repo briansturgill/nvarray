@@ -902,6 +902,10 @@ cdef object _stack_native_arrays(
                 )
             i += 1
             continue
+        if ax == 0 and kind != BOOL and not contiguous:
+            _copy_strided_to_contiguous(item, target + i * inner * width, inner, width)
+            i += 1
+            continue
         if item._ndim == 2 and ax == 2:
             for row in range(item._dims[0]):
                 source_offset = item._offset + row * item._steps[0]
@@ -932,6 +936,11 @@ cdef object _stack_native_arrays(
                     target + dest_offset * width,
                     source + source_offset * width,
                     inner * width,
+                )
+            elif ax == item._ndim - 1:
+                _copy_normalized_span(
+                    source + source_offset * width, target + dest_offset * width,
+                    inner, item._steps[ax], width,
                 )
             elif kind == BOOL:
                 for j in range(inner):

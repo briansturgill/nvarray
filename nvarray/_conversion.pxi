@@ -593,9 +593,17 @@ cdef void _copy_numpy_strided(Py_buffer *buffer, char *target) noexcept:
     cdef Py_ssize_t step = buffer.strides[last]
     cdef Py_ssize_t row_size = inner * width
     cdef Py_ssize_t rows = buffer.len // row_size
-    cdef Py_ssize_t i, row, axis
+    cdef Py_ssize_t i, row, axis, reverse_step = -width
     cdef Py_ssize_t positions[4]
     cdef char *source = <char*>buffer.buf
+    if buffer.len >= 16 * width and (step == -width or inner == 1):
+        for axis in range(last, -1, -1):
+            if buffer.shape[axis] > 1 and buffer.strides[axis] != reverse_step:
+                break
+            reverse_step *= buffer.shape[axis]
+        else:
+            _copy_reversed_bytes(source, target, buffer.len // width, width)
+            return
     for axis in range(last):
         positions[axis] = 0
     for row in range(rows):

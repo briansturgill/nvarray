@@ -199,6 +199,7 @@ def test_copy_contiguous_and_strided_four_dimensional_views(dtype):
             slice(None, None, 2),
         ),
         (slice(None), slice(None, None, -1), slice(None), slice(None, None, -1)),
+        (slice(None, None, -1),) * 4,
         (slice(None), slice(None, None, 2), slice(None), slice(None, None, 3)),
         (slice(0, 0), slice(None), slice(None), slice(None)),
     ):
@@ -207,6 +208,8 @@ def test_copy_contiguous_and_strided_four_dimensional_views(dtype):
         assert result.shape == source[selection].shape
         assert result.dtype is dtype
         assert result.tobytes() == source[selection].tobytes()
+        assert view.tobytes() == result.tobytes()
+        assert qa.array(source[selection], dtype=dtype).tobytes() == result.tobytes()
         if result.size:
             snapshot = view.tobytes()
             first = result[0, 0, 0, 0]
@@ -215,13 +218,15 @@ def test_copy_contiguous_and_strided_four_dimensional_views(dtype):
 
 
 def test_copy_readonly_buffer_preserves_bits_and_is_independent():
-    bits = np.array(
-        [0x8000000000000000, 0x7FF8000000001234, 0x7FF0000000001234], dtype=np.uint64
+    bits = np.resize(
+        np.array([0x8000000000000000, 0x7FF8000000001234, 0x7FF0000000001234], dtype=np.uint64),
+        35,
     )
     view = _typed_buffer_view(bits.view(np.float64))[::-1]
     copy = view.copy()
     assert not copy.readonly
     assert copy.tobytes() == bits[::-1].tobytes()
+    assert view.astype(float).tobytes() == copy.tobytes()
     bits[:] = 0
     assert copy.tobytes() != bits[::-1].tobytes()
 
@@ -7529,10 +7534,14 @@ def test_dot_cross_and_stacking():
 
 @pytest.mark.parametrize("dtype", [float, int, bool])
 @pytest.mark.parametrize("shape", [(3,), (2, 3), (2, 2, 3), (2, 0, 3)])
-def test_stack_matching_contiguous_arrays(dtype, shape):
+@pytest.mark.parametrize("step", [-1, 1])
+def test_stack_matching_arrays(dtype, shape, step):
     values = np.arange(2 * np.prod(shape), dtype=np.int64).reshape((2,) + shape)
     data = values % 2 == 0 if dtype is bool else values.astype(dtype)
     source = qa.array(data, dtype=dtype)
+    selection = (slice(None),) + (slice(None, None, step),) * len(shape)
+    data = data[selection]
+    source = source[selection]
     for axis in range(-len(shape) - 1, len(shape) + 1):
         result = qa.stack((source[0], source[1]), axis=axis)
         expected = np.stack((data[0], data[1]), axis=axis)
@@ -7809,7 +7818,7 @@ def test_tile_normalizes_noncanonical_boolean_blocks():
 
 @pytest.mark.parametrize("axis", [0, 1, 2])
 @pytest.mark.parametrize("strided", [False, True])
-@pytest.mark.parametrize("uniform", [False, True])
+@pytest.mark.parametrize("uniform", [None, 1, 2, 3, 4, 9])
 def test_repeat_multidimensional_spans_preserve_payloads(axis, strided, uniform):
     bits = np.resize(
         np.array([0x8000000000000000, 0x7ff8000000000021, 0x7ff0000000000032, 1],
@@ -7818,7 +7827,7 @@ def test_repeat_multidimensional_spans_preserve_payloads(axis, strided, uniform)
     )
     if strided:
         bits = bits[::-1, :, ::-2]
-    counts = 2 if uniform else np.arange(bits.shape[axis]) % 3
+    counts = uniform if uniform is not None else np.arange(bits.shape[axis]) % 3
     expected = np.repeat(bits, counts, axis=axis)
     result = qa.repeat(qa.asarray(bits.view(np.float64)), counts, axis=axis)
     assert result.shape == expected.shape
@@ -8189,12 +8198,13 @@ def test_vstack_and_column_stack_nonuniform_views():
 
 
 @pytest.mark.parametrize("shift, axis", [(7, None), ((2, -1, 3), (0, 2, 0)), (-4, -1)])
-def test_roll_copies_typed_spans_without_changing_payloads(shift, axis):
+@pytest.mark.parametrize("step", [-2, -1])
+def test_roll_copies_typed_spans_without_changing_payloads(shift, axis, step):
     bits = np.resize(
         np.array([0, 0x8000000000000000, 0x7FF8000000001234, 0x7FF0000000004321, 1],
                  dtype=np.uint64),
-        (2, 3, 7),
-    )[::-1, :, ::-2]
+        (2, 3, 19),
+    )[::-1, ::-1, ::step]
     result = qa.roll(qa.asarray(bits.view(np.float64)), shift, axis)
     assert result.shape == bits.shape
     assert result.tobytes() == np.roll(bits, shift, axis).tobytes()
