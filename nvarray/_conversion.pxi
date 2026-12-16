@@ -1,3 +1,41 @@
+cdef extern from *:
+    """
+    static PyObject *nvarray_fill_long_iterator(PyObject *iterator, int64_t *target,
+                                                Py_ssize_t count, Py_ssize_t *position) {
+        Py_ssize_t i = *position;
+        for (; i < count; ++i) {
+            PyObject *item = PyIter_Next(iterator);
+            // Pass the first non-exact value to the usual Python conversion.
+            if (!item || !PyLong_CheckExact(item)) {
+                *position = i;
+                return item;
+            }
+            int64_t value;
+    #if PY_VERSION_HEX >= 0x030c0000 && !defined(PYPY_VERSION) && !defined(Py_LIMITED_API)
+            const auto *integer = reinterpret_cast<const PyLongObject *>(item);
+            if (PyUnstable_Long_IsCompact(integer)) {
+                value = PyUnstable_Long_CompactValue(integer);
+            } else
+    #endif
+            {
+                value = PyLong_AsLongLong(item);
+                if (value == -1 && PyErr_Occurred()) {
+                    Py_DECREF(item);
+                    return nullptr;
+                }
+            }
+            Py_DECREF(item);
+            target[i] = value;
+        }
+        *position = i;
+        return nullptr;
+    }
+    """
+    PyObject *nvarray_fill_long_iterator(
+        object iterator, int64_t *target, Py_ssize_t count, Py_ssize_t *position
+    ) except? NULL
+
+
 def fromiter(iterable, dtype, count=-1):
     """Create a vector from an iterable.
 
@@ -20,7 +58,14 @@ def fromiter(iterable, dtype, count=-1):
     if requested >= 0:
         result = _new_array((requested,), kind, False)
         while size < requested:
-            next_item = _PyIter_Next(iterator)
+            if kind == INT:
+                next_item = nvarray_fill_long_iterator(
+                    iterator, <int64_t*>result._storage.data, requested, &size,
+                )
+                if size == requested:
+                    break
+            else:
+                next_item = _PyIter_Next(iterator)
             if next_item == NULL:
                 raise ValueError(
                     f"iterator too short: Expected {requested} but iterator had only {size} items."
