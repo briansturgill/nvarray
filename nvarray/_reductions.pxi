@@ -422,6 +422,16 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
         if (
             kind == FLOAT
             and ndim == 2
+            and ax == 1
+            and nvarray_axis1_float_product(
+                <double*>a._storage.data + a._offset, <double*>result._storage.data,
+                size, n, a._steps[0], a._steps[1],
+            )
+        ):
+            return result
+        if (
+            kind == FLOAT
+            and ndim == 2
             and ax == 0
             and n
             and size >= 2

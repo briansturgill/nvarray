@@ -4471,6 +4471,16 @@ value, and inversion blocks, keeping modular INT64_MIN behavior, safe alias
 handling, scalar tails, and the portable kernel. Recheck whole-suite timings
 after recompilation; compiler layout can change auto-vectorized performance.
 
+For native x86-64 float axis-1 `prod`, interleave four independent rows
+with a literal +1 or -1 stride in the C++ loop. Each row keeps its exact
+multiplication order. Leave exception traps and other strides to the
+original traversal. Six alternating Bill processes with MSVC 14.51 put
+the reversed 48 × 64 fixture at 3,687 → 1,074 ns (4.62× NumPy). All four
+forward/reversed and keepdims combinations reached 4.5–4.8×. The stride
+-2 control stayed near 3.6 µs. All 3,264 differential observations matched
+the previous build across four rounding modes, including underflow,
+overflow, signed zeros, NaN payloads and overlapping output.
+
 Float absolute-value and negation outputs were still just below target.
 Use explicit NEON integer AND/XOR on IEEE sign bits for contiguous blocks;
 this preserves signed zeros and NaN payloads without performing floating
