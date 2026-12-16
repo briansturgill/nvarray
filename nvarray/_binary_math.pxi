@@ -656,7 +656,7 @@ cdef void _where_matching(
             left, right, condition, out, size, astep, bstep, cstep
         )
     elif astep == bstep and (astep == 1 or astep == -1) and cstep == 1:
-        start = nvarray_where_bool_neon(left, right, condition, out, size, astep)
+        start = nvarray_where_bool_prefix(left, right, condition, out, size, astep)
     if astep == 1 and bstep == 1 and cstep == 1:
         for i in range(start, size):
             out[i] = left[i] if condition[i] else right[i]
@@ -4032,7 +4032,7 @@ def where(condition, x=_WHERE_MISSING, y=_WHERE_MISSING):
         ):
             result = _new_array(a._shape, a._storage.kind, False)
             if (
-                (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64)
+                (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64 or NVARRAY_X64_SSE2)
                 and a._dims[0] and a._dims[1] >= 8
                 and (
                     a._storage.kind == INT

@@ -5751,7 +5751,37 @@ cdef extern from *:
     #endif
     }
 
-    static Py_ssize_t nvarray_where_bool_neon(const unsigned char *left,
+    #if NVARRAY_X64_VARIABLE_SHIFT
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static Py_ssize_t nvarray_where_bool_x64(
+            const unsigned char *left, const unsigned char *right,
+            const unsigned char *condition, unsigned char *out, Py_ssize_t size,
+            Py_ssize_t step) noexcept {
+        const auto zero = _mm_setzero_si128();
+        const auto reverse = _mm_setr_epi8(15, 14, 13, 12, 11, 10, 9, 8,
+                                           7, 6, 5, 4, 3, 2, 1, 0);
+        Py_ssize_t i = 0;
+        for (; size - i >= 16; i += 16) {
+            const auto select_right = _mm_cmpeq_epi8(
+                _mm_loadu_si128(reinterpret_cast<const __m128i *>(condition + i)), zero);
+            const Py_ssize_t offset = step == 1 ? i : -i - 15;
+            auto a = _mm_loadu_si128(reinterpret_cast<const __m128i *>(left + offset));
+            auto b = _mm_loadu_si128(reinterpret_cast<const __m128i *>(right + offset));
+            if (step == -1) {
+                a = _mm_shuffle_epi8(a, reverse);
+                b = _mm_shuffle_epi8(b, reverse);
+            }
+            _mm_storeu_si128(reinterpret_cast<__m128i *>(out + i), _mm_blendv_epi8(a, b, select_right));
+        }
+        return i;
+    }
+    #endif
+
+    static Py_ssize_t nvarray_where_bool_prefix(const unsigned char *left,
                                               const unsigned char *right,
                                               const unsigned char *condition,
                                               unsigned char *out, Py_ssize_t size,
@@ -5774,6 +5804,10 @@ cdef extern from *:
             vst1q_u8(out + i, vbslq_u8(mask, a, b));
         }
         return i;
+    #elif NVARRAY_X64_VARIABLE_SHIFT
+        if (size >= 16 && nvarray_avx2_supported())
+            return nvarray_where_bool_x64(left, right, condition, out, size, step);
+        return 0;
     #else
         return 0;
     #endif
@@ -7752,6 +7786,51 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_X64_VARIABLE_SHIFT
+    template<int ColumnStep>
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static void nvarray_where_packed_rows_x64(
+            const void *left, const void *right, const uint8_t *condition, void *output,
+            Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t left_row_step,
+            Py_ssize_t right_row_step, Py_ssize_t condition_row_step) noexcept {
+        const auto zero = _mm256_setzero_si256();
+        for (Py_ssize_t row = 0; row < rows; ++row) {
+            const auto *a = static_cast<const uint8_t *>(left) + row * left_row_step * 8;
+            const auto *b = static_cast<const uint8_t *>(right) + row * right_row_step * 8;
+            const auto *mask = condition + row * condition_row_step;
+            auto *out = static_cast<uint8_t *>(output) + row * columns * 8;
+            Py_ssize_t j = 0;
+            for (; columns - j >= 4; j += 4) {
+                int packed;
+                memcpy(&packed, mask + j, sizeof(packed));
+                const auto select_right = _mm256_cmpeq_epi64(
+                    _mm256_cvtepu8_epi64(_mm_cvtsi32_si128(packed)), zero);
+                const Py_ssize_t offset = ColumnStep == 1 ? j : -j - 3;
+                auto first = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(a + offset * 8));
+                auto second = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(b + offset * 8));
+                if (ColumnStep == -1) {
+                    first = _mm256_permute4x64_epi64(first, _MM_SHUFFLE(0, 1, 2, 3));
+                    second = _mm256_permute4x64_epi64(second, _MM_SHUFFLE(0, 1, 2, 3));
+                }
+                const auto selected = _mm256_blendv_pd(
+                    _mm256_castsi256_pd(first), _mm256_castsi256_pd(second),
+                    _mm256_castsi256_pd(select_right));
+                _mm256_storeu_si256(reinterpret_cast<__m256i *>(out + j * 8),
+                                    _mm256_castpd_si256(selected));
+            }
+            for (; j < columns; ++j)
+                memcpy(out + j * 8, (mask[j] ? a : b) + j * ColumnStep * 8, 8);
+        }
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+    }
+    #endif
+
     static bool nvarray_where_packed_rows_64(
             const void *left, const void *right, const uint8_t *condition, void *output,
             Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t left_row_step,
@@ -7764,6 +7843,16 @@ cdef extern from *:
         } else {
             nvarray_where_packed_rows<-1>(left, right, condition, output, rows, columns,
                                          left_row_step, right_row_step, condition_row_step);
+        }
+        return true;
+    #elif NVARRAY_X64_VARIABLE_SHIFT
+        if (!nvarray_avx2_supported()) return false;
+        if (column_step == 1) {
+            nvarray_where_packed_rows_x64<1>(left, right, condition, output, rows, columns,
+                                            left_row_step, right_row_step, condition_row_step);
+        } else {
+            nvarray_where_packed_rows_x64<-1>(left, right, condition, output, rows, columns,
+                                             left_row_step, right_row_step, condition_row_step);
         }
         return true;
     #else
@@ -9124,7 +9213,7 @@ cdef extern from *:
         Py_ssize_t size,
         Py_ssize_t step,
     ) noexcept
-    Py_ssize_t nvarray_where_bool_neon(
+    Py_ssize_t nvarray_where_bool_prefix(
         const unsigned char *left,
         const unsigned char *right,
         const unsigned char *condition,
