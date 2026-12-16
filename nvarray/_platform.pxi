@@ -2970,7 +2970,7 @@ cdef extern from *:
     #endif
     }
 
-    #if NVARRAY_DARWIN_ARM64 || NVARRAY_MSVC_X64
+    #if NVARRAY_ARM64_KERNELS || NVARRAY_MSVC_X64
     static Py_ssize_t nvarray_candidate_period(const double *values, Py_ssize_t size,
                                                 Py_ssize_t limit) {
         for (Py_ssize_t period = 1; period <= limit; ++period) {
@@ -2981,6 +2981,59 @@ cdef extern from *:
         return 0;
     }
     #endif
+
+    static Py_ssize_t nvarray_periodic_bounded_pair(const double *left, const double *right,
+                                                     Py_ssize_t size) noexcept {
+    #if NVARRAY_ARM64_KERNELS
+        if (size < 512 || !nvarray_arm64_libm::default_mode()) return 0;
+        const Py_ssize_t left_period = nvarray_candidate_period(left, size, 64);
+        if (!left_period) return 0;
+        const Py_ssize_t right_period = nvarray_candidate_period(right, size, 64);
+        if (!right_period) return 0;
+        Py_ssize_t period = left_period;
+        while (period <= size / 2 && period % right_period) period += left_period;
+        if (period > size / 2) return 0;
+        const auto matches = [](const double *input, Py_ssize_t period, Py_ssize_t count) {
+            const double *repeated = input + period;
+            const Py_ssize_t length = count - period;
+            Py_ssize_t i = 0;
+            for (; i <= length - 16; i += 16) {
+                uint64x2_t mismatch = vdupq_n_u64(0);
+                for (int lane = 0; lane < 16; lane += 2) {
+                    const auto a = vreinterpretq_u64_f64(vld1q_f64(input + i + lane));
+                    const auto b = vreinterpretq_u64_f64(vld1q_f64(repeated + i + lane));
+                    mismatch = vorrq_u64(mismatch, veorq_u64(a, b));
+                }
+                if (nvarray_arm64_libm::any(mismatch)) return false;
+            }
+            return !memcmp(input + i, repeated + i, (length - i) * sizeof(double));
+        };
+        if (!matches(left, left_period, size) || !matches(right, right_period, size)) return 0;
+
+        // Keep both magnitudes between 2^-8 and 2^8. Hypot and divmod
+        // stay finite and can only repeat an already raised inexact flag.
+        const auto bounded = [](const double *input, Py_ssize_t count) {
+            constexpr uint64_t low = UINT64_C(0x3f70000000000000);
+            constexpr uint64_t high = UINT64_C(0x4070000000000000);
+            for (Py_ssize_t i = 0; i < count; ++i) {
+                uint64_t bits;
+                memcpy(&bits, input + i, sizeof(bits));
+                if ((bits & UINT64_C(0x7fffffffffffffff)) - low > high - low) return false;
+            }
+            return true;
+        };
+        return bounded(left, left_period) && bounded(right, right_period) ? period : 0;
+    #else
+        return 0;
+    #endif
+    }
+
+    static void nvarray_repeat_double_period(double *target, Py_ssize_t size,
+                                              Py_ssize_t period) noexcept {
+        for (Py_ssize_t i = period; i < size; i += period)
+            memcpy(target + i, target, std::min(period, size - i) * sizeof(double));
+    }
+
 
     #if NVARRAY_DARWIN_ARM64
     static int nvarray_periodic_pow(const double *left, const double *right,
@@ -7343,6 +7396,12 @@ cdef extern from *:
     ) noexcept
     Py_ssize_t nvarray_reversed_vector_libm(
         const double *source, double *target, Py_ssize_t size, int op
+    ) noexcept
+    Py_ssize_t nvarray_periodic_bounded_pair(
+        const double *left, const double *right, Py_ssize_t size
+    ) noexcept
+    void nvarray_repeat_double_period(
+        double *target, Py_ssize_t size, Py_ssize_t period
     ) noexcept
     int nvarray_vector_power_float(
         const double *left,

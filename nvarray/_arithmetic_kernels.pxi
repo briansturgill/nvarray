@@ -878,6 +878,20 @@ cdef inline void _divmod_float(
         quotient[0] = rounded
 
 
+cdef bint _periodic_divmod_float(
+    const double *left, const double *right, double *quotient, double *remainder,
+    Py_ssize_t size
+) noexcept:
+    cdef Py_ssize_t i, period = nvarray_periodic_bounded_pair(left, right, size)
+    if not period:
+        return False
+    for i in range(period):
+        _divmod_float(left[i], right[i], quotient + i, remainder + i)
+    nvarray_repeat_double_period(quotient, size, period)
+    nvarray_repeat_double_period(remainder, size, period)
+    return True
+
+
 cdef object _divmod(object left, object right, object out):
     cdef nvarray a = None, b = None, scalar_array = None
     cdef nvarray quotient, remainder, quotient_out = None, remainder_out = None
@@ -1077,6 +1091,15 @@ cdef object _divmod(object left, object right, object out):
                 nvarray_bounded_scalar_divmod(xp, yp[0], rp, qp, size & ~1)
             ):
                 start = size & ~1
+            if (
+                NVARRAY_ARM64_KERNELS
+                and not start
+                and not options
+                and size >= 512
+                and left_step == right_step == 1
+                and _periodic_divmod_float(xp, yp, qp, rp, size)
+            ):
+                start = size
             for i in range(start, size):
                 _divmod_float(xp[i * left_step], yp[i * right_step], qp + i, rp + i)
     elif (
