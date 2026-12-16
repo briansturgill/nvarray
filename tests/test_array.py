@@ -3135,6 +3135,21 @@ def test_divmod_output_views_and_input_overlap():
     assert r_target.tolist() == [0, 1, 1, 1, 0]
 
 
+@pytest.mark.parametrize("missing", [0, 1])
+def test_partial_float_divmod_shares_requested_shifted_output(missing):
+    data = np.linspace(0.2, 0.8, 25)
+    source = qa.frombuffer(data[:-1]).reshape(8, 3)
+    destination = qa.frombuffer(data[1:]).reshape(8, 3)
+    expected = qa.divmod(source.copy(), 0.3)
+    out = (None, destination) if missing == 0 else (destination, None)
+
+    result = qa.divmod(source, 0.3, out=out)
+
+    assert result[1 - missing] is destination
+    assert result[missing] is not source and result[missing] is not destination
+    assert tuple(value.tobytes() for value in result) == tuple(value.tobytes() for value in expected)
+
+
 @pytest.mark.parametrize("dtype, decimals", [(int, -1), (bool, 0), (float, 1)])
 def test_round_output_matches_result_dtype(dtype, decimals):
     source = qa.array([4, 18, 29], dtype=dtype)

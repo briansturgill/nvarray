@@ -1036,7 +1036,8 @@ cdef bint _periodic_divmod_float(
 
 cdef object _divmod(object left, object right, object out):
     cdef nvarray a = None, b = None, scalar_array = None
-    cdef nvarray quotient, remainder, quotient_out = None, remainder_out = None
+    cdef nvarray quotient, remainder, partial_output
+    cdef nvarray quotient_out = None, remainder_out = None
     cdef object scalar_value = None
     cdef tuple shape
     cdef int kind, scalar_kind, scalar_overflow
@@ -1061,10 +1062,12 @@ cdef object _divmod(object left, object right, object out):
     if out is not None:
         if not isinstance(out, tuple) or len(out) != 2:
             raise ValueError("out must contain exactly two arrays")
-        quotient_out = _require_output(
-            out[0], _is_scalar_input(left) and _is_scalar_input(right)
-        )
-        remainder_out = _require_output(out[1], False)
+        if out[0] is not None:
+            quotient_out = _require_output(
+                out[0], _is_scalar_input(left) and _is_scalar_input(right)
+            )
+        if out[1] is not None:
+            remainder_out = _require_output(out[1], False)
 
     if not options and isinstance(left, nvarray) and isinstance(right, nvarray):
         a, b = left, right
@@ -1130,7 +1133,7 @@ cdef object _divmod(object left, object right, object out):
         kind = FLOAT if a._storage.kind == FLOAT or b._storage.kind == FLOAT else INT
 
     size = _shape_size(shape)
-    if options:
+    if quotient_out is not None and remainder_out is not None:
         _check_output_result(quotient_out, shape, kind)
         _check_output_result(remainder_out, shape, kind)
         if _output_arrays_overlap(quotient_out, remainder_out, size):
@@ -1153,8 +1156,18 @@ cdef object _divmod(object left, object right, object out):
                 )
             )
         )
+    elif options:
+        partial_output = remainder_out if quotient_out is None else quotient_out
+        if partial_output is not None:
+            _check_output_result(partial_output, shape, kind)
+            direct = (
+                _is_contiguous(partial_output)
+                and (a is None or _strided_output_safe(a, partial_output, size))
+                and (b is None or _strided_output_safe(b, partial_output, size))
+            )
     if direct:
-        quotient, remainder = quotient_out, remainder_out
+        quotient = _new_array(shape, kind, False) if quotient_out is None else quotient_out
+        remainder = _new_array(shape, kind, False) if remainder_out is None else remainder_out
     else:
         quotient = _new_array(shape, kind, False)
         remainder = _new_array(shape, kind, False)
@@ -1406,8 +1419,8 @@ cdef object _divmod(object left, object right, object out):
 
     if options:
         return (
-            _copy_output(quotient, quotient_out),
-            _copy_output(remainder, remainder_out),
+            quotient if quotient_out is None else _copy_output(quotient, quotient_out),
+            remainder if remainder_out is None else _copy_output(remainder, remainder_out),
         )
     if _is_scalar_input(left) and _is_scalar_input(right):
         return _scalar_result(quotient, True), _scalar_result(remainder, True)
