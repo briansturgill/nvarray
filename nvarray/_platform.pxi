@@ -5475,7 +5475,7 @@ cdef extern from *:
 
     static Py_ssize_t nvarray_sign_neon(const double *source, double *target,
                                        Py_ssize_t size, int *signaling) {
-    #if NVARRAY_IEEE_BINARY64 && (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64)
+    #if NVARRAY_IEEE_BINARY64 && ((NVARRAY_ARM_NEON && !NVARRAY_DARWIN_ARM64) || NVARRAY_MSVC_ARM64)
         const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
         const uint64x2_t infinity = vdupq_n_u64(UINT64_C(0x7ff0000000000000));
         const uint64x2_t quiet = vdupq_n_u64(UINT64_C(0x0008000000000000));

@@ -682,25 +682,32 @@ cdef void _strided_scale_rows(
 cdef void _contiguous_sign_float(
     double *source, double *target, Py_ssize_t size
 ) except *:
-    cdef Py_ssize_t i
-    cdef uint64_t bits, magnitude, nan_mask, nonzero_mask, result, signaling = 0
+    cdef Py_ssize_t i, block_start, block_end
+    cdef uint64_t bits, magnitude, result, signaling = 0
+    cdef uint64_t sign_bit = 0x8000000000000000
+    cdef uint64_t infinity = 0x7FF0000000000000
+    cdef uint64_t quiet_bit = 0x0008000000000000
+    cdef uint64_t one = 0x3FF0000000000000
+    cdef bint is_nan, has_nan
     cdef int vector_signaling = 0
     cdef Py_ssize_t start = nvarray_sign_neon(source, target, size, &vector_signaling)
     signaling = vector_signaling
-    for i in range(start, size):
-        memcpy(&bits, source + i, sizeof(bits))
-        magnitude = bits & <uint64_t>0x7FFFFFFFFFFFFFFF
-        nan_mask = <uint64_t>0 - <uint64_t>(magnitude > <uint64_t>0x7FF0000000000000)
-        nonzero_mask = <uint64_t>0 - <uint64_t>(magnitude != 0)
-        signaling |= (
-            nan_mask & <uint64_t>((magnitude & <uint64_t>0x0008000000000000) == 0)
-        )
-        result = (bits & nan_mask) | (
-            (<uint64_t>0x3FF0000000000000 | (bits & <uint64_t>0x8000000000000000))
-            & ~nan_mask
-            & nonzero_mask
-        )
-        memcpy(target + i, &result, sizeof(result))
+    for block_start in range(start, size, 128):
+        block_end = block_start + min(size - block_start, 128)
+        has_nan = False
+        for i in range(block_start, block_end):
+            memcpy(&bits, source + i, sizeof(bits))
+            magnitude = bits & ~sign_bit
+            is_nan = magnitude > infinity
+            has_nan |= is_nan
+            result = bits if is_nan else ((one | (bits & sign_bit)) if magnitude else 0)
+            memcpy(target + i, &result, sizeof(result))
+        if has_nan:
+            # NaN payloads in the output remain available even for in-place writes.
+            for i in range(block_start, block_end):
+                memcpy(&bits, target + i, sizeof(bits))
+                magnitude = bits & ~sign_bit
+                signaling |= magnitude - infinity - 1 < quiet_bit - 1
     if signaling and feraiseexcept(FE_INVALID) != 0:
         raise RuntimeError("could not raise floating-point invalid exception")
 

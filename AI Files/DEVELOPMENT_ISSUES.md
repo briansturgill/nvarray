@@ -464,6 +464,13 @@ fell from 776 to 558 ns, and 48 × 64 allocation fell from 2.14 to
 1.57 µs. The 23 focused square-root tests passed. The scalar tail and
 invalid-domain path still call libm.
 
+With MSVC, the same block screen passed focused square-root tests on
+both Windows hosts but slowed the public common calls. The 512 × 3
+reused-output case moved from 1.03 to 1.21 µs on Fred and from 2.37 to
+2.62 µs on Bill. The isolated C++ loop improved against direct scalar
+UCRT calls. The unscreened version disagreed with UCRT for negative
+inputs and signaling NaNs. Keep the existing Windows common loop.
+
 ### x86-64 directed rounding with glibc
 
 Reuse the existing SSE4.1 rounding loop on Linux x86-64 when glibc is
@@ -530,6 +537,21 @@ It slowed the same fixture on Fred ARM64 MSVC from 0.61 to 1.42 µs.
 Combining the screen and reduction with an integer ordering key also
 slowed Fred, at 0.82 µs for that minimum. Neither loop replaced the
 current common path.
+
+### Portable floating-point sign
+
+Preserve NaN payloads in the result and check for signaling NaNs only
+in the 128-element blocks that produced NaNs. The second scan reads
+the result so exact in-place output follows the same rules. In focused
+common runs, deferring the signaling check reduced the 512 × 3 reused
+output from 0.99 to 0.70 µs on Fluffy with GCC 13.3 and from 0.98 to
+0.65 µs on Theburrow with Apple Clang 21.0.0. Both cleared 1.2× NumPy.
+Deferring the check across the entire array slowed a sparse-NaN
+262,144-element Fluffy case from 140 to 169 µs. Bounding the second
+scan to one block reduced the isolated 1,536-element sparse-NaN loop
+from about 0.80 to 0.60 µs on GCC and from 0.85 to 0.64 µs on
+Apple Clang. macOS ARM64 uses the shared loop in its native build
+as well.
 
 ### Windows ARM64 common-path extrema
 
