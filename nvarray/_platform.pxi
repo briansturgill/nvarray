@@ -5695,6 +5695,7 @@ cdef extern from *:
     #undef NVARRAY_COMPILER_SQRT
 
     #if NVARRAY_X64_SSE41_ROUND && NVARRAY_X64_VARIABLE_SHIFT
+    template<int Step>
     #if defined(_MSC_VER)
     __declspec(noinline)
     #else
@@ -5704,10 +5705,11 @@ cdef extern from *:
                                        Py_ssize_t size) noexcept {
         Py_ssize_t i = 0;
         for (; i <= size - 4; i += 4) {
-            const auto values = _mm256_loadu_pd(source + i);
+            const auto values = _mm256_loadu_pd(Step == 1 ? source + i : source - i - 3);
             if (_mm256_movemask_pd(_mm256_cmp_pd(values, values, _CMP_UNORD_Q))) break;
-            _mm256_storeu_pd(target + i,
-                _mm256_round_pd(values, _MM_FROUND_CUR_DIRECTION | _MM_FROUND_NO_EXC));
+            auto result = _mm256_round_pd(values, _MM_FROUND_CUR_DIRECTION | _MM_FROUND_NO_EXC);
+            if (Step == -1) result = _mm256_permute4x64_pd(result, _MM_SHUFFLE(0, 1, 2, 3));
+            _mm256_storeu_pd(target + i, result);
         }
     #if defined(_MSC_VER)
         _mm256_zeroupper();
@@ -5716,7 +5718,8 @@ cdef extern from *:
     }
     #endif
 
-    static Py_ssize_t nvarray_round_neon(const double *source, double *target, Py_ssize_t size) {
+    static Py_ssize_t nvarray_round_neon(const double *source, double *target,
+                                        Py_ssize_t size, int step) {
     #if NVARRAY_MSVC_ARM64
         if (!nvarray_arm64_extreme_fpcr_supported()) return 0;
     #endif
@@ -5731,9 +5734,29 @@ cdef extern from *:
         return i;
     #elif NVARRAY_X64_SSE41_ROUND
         if (!nvarray_sse41_round_supported()) return 0;
+    #if NVARRAY_MSVC_X64
+        if (step == -1) {
+            const unsigned saved = _mm_getcsr();
+            if ((saved & (_MM_MASK_MASK | UINT32_C(0x8040))) != _MM_MASK_MASK) return 0;
+            Py_ssize_t done;
+    #if NVARRAY_X64_VARIABLE_SHIFT
+            if (size >= 128 && nvarray_avx2_supported())
+                done = nvarray_rint_avx2<-1>(source, target, size);
+            else
+    #endif
+                done = nvarray_round_loop_sse41<_MM_FROUND_CUR_DIRECTION>(source, target, size, -1);
+            // The screening comparison can set denormal operand status.
+            // The UCRT scalar routine retains the incoming denormal flag.
+            constexpr unsigned denormal = _MM_EXCEPT_DENORM;
+            const unsigned after = _mm_getcsr();
+            if ((after ^ saved) & denormal)
+                _mm_setcsr((after & ~denormal) | (saved & denormal));
+            return done;
+        }
+    #endif
     #if NVARRAY_X64_VARIABLE_SHIFT
         if (size >= 128 && (_mm_getcsr() & _MM_MASK_MASK) == _MM_MASK_MASK && nvarray_avx2_supported())
-            return nvarray_rint_avx2(source, target, size);
+            return nvarray_rint_avx2<1>(source, target, size);
     #endif
         return nvarray_round_loop_sse41<_MM_FROUND_CUR_DIRECTION>(source, target, size, 1);
     #elif NVARRAY_COMMON_ROUND_BITS
@@ -8590,7 +8613,7 @@ cdef extern from *:
         const uint64_t *left, const uint64_t *right, uint64_t *target, Py_ssize_t size
     ) noexcept
     Py_ssize_t nvarray_round_neon(
-        const double *source, double *target, Py_ssize_t size
+        const double *source, double *target, Py_ssize_t size, int step
     ) noexcept
     Py_ssize_t nvarray_divide_neon(
         const double *left, const double *right, double *out, Py_ssize_t size
