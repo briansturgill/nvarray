@@ -7569,6 +7569,21 @@ def test_repeat_nonuniform_strided_views(axis, repeats):
     np.testing.assert_array_equal(actual.tolist(), expected)
 
 
+@pytest.mark.parametrize("step", [1, -1, 2, -2])
+def test_repeat_twice_preserves_float_payloads_and_boolean_truth(step):
+    bits = np.array(
+        [0x8000000000000000, 0x7FF8000000000055, 0x7FF0000000000066, 1],
+        dtype=np.uint64,
+    )
+    source = qa.frombuffer(bits.tobytes())[::step]
+    assert qa.repeat(source, 2).tobytes() == np.repeat(bits[::step], 2).tobytes()
+
+    raw = bytes([255, 0, 32, 1])
+    source = qa.frombuffer(raw, dtype=bool)[::step]
+    expected = bytes(bool(byte) for byte in raw[::step] for _ in range(2))
+    assert qa.repeat(source, 2).tobytes() == expected
+
+
 @pytest.mark.parametrize("axis", [0, 1, None])
 def test_concatenate_nonuniform_strided_views(axis):
     left_data = np.array([[2, -3, 5], [7, 11, -13]])

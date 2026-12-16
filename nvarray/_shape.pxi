@@ -1178,6 +1178,40 @@ def tile(value, reps):
     return result
 
 
+cdef extern from *:
+    """
+    #include <cstring>
+
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #elif defined(__GNUC__) || defined(__clang__)
+    __attribute__((noinline))
+    #endif
+    static void nvarray_repeat_twice(const char *source, char *target, Py_ssize_t size,
+                                     Py_ssize_t offset, Py_ssize_t step, bool boolean) noexcept {
+        if (boolean) {
+            for (Py_ssize_t i = 0; i < size; ++i) {
+                const char value = source[offset + i * step] != 0;
+                target[2 * i] = value;
+                target[2 * i + 1] = value;
+            }
+        } else {
+            for (Py_ssize_t i = 0; i < size; ++i) {
+                uint64_t word;
+                std::memcpy(&word, source + 8 * (offset + i * step), sizeof(word));
+                std::memcpy(target, &word, sizeof(word));
+                std::memcpy(target + sizeof(word), &word, sizeof(word));
+                target += 2 * sizeof(word);
+            }
+        }
+    }
+    """
+    void nvarray_repeat_twice(
+        const char *source, char *target, Py_ssize_t size,
+        Py_ssize_t offset, Py_ssize_t step, bint boolean,
+    ) noexcept
+
+
 def repeat(value, repeats, axis=None):
     """Repeat array elements.
 
@@ -1212,6 +1246,12 @@ def repeat(value, repeats, axis=None):
         if count == 0:
             return result
         offset = a._offset
+        if count == 2:
+            nvarray_repeat_twice(
+                <const char*>a._storage.data, <char*>result._storage.data,
+                length, offset, a._steps[0], a._storage.kind == BOOL,
+            )
+            return result
         if a._storage.kind == FLOAT:
             float_source = <double*>a._storage.data
             float_target = <double*>result._storage.data
