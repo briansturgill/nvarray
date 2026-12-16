@@ -6081,3 +6081,37 @@ with signaling-NaN replay. Reused 8 × 3 trunc reached 2.52×
 in full, and reused 512 × 3 reached 1.77×. All 46,624
 observations and 180 focused tests matched. Two new tests
 cover the signaling-NaN replay.
+
+On George2 (Intel Linux, GCC 11.4), use packed binary scaling
+for contiguous scalar-right divmod when the divisor is an exact
+power of two and the input range proves representable scaling.
+The 512 × 3 partial-output case went from about 15.2 to 1.5 µs
+and reached 12.13× in full. The 8 × 3 row reached 2.44×.
+All 42,240 exact result, alias, warning, and FP observations
+matched. Late out-of-range and non-power-of-two inputs retained
+the ordinary evaluation. The separate reversed control remained
+near 44 µs.
+
+On Bill (Intel Windows, MSVC 14.51), reuse the four-accumulator
+int64 extrema kernel across unit-stride physical rows, including
+reversed traversal. The eight full axis-one 48 × 64 cases reached
+2.24–3.08× and 13,552 exact observations matched. For mirrored
+int64 ordering, isolate the allocating entry from the prior
+Boolean kernel. Full reversed less-than was 3.12× and the
+transposed-strided function/operator values were 2.88× and 3.22×.
+The first two placements slowed Boolean controls. The retained
+placement stayed within 3.9% and matched all 18,978 exact checks.
+
+On Fluffy (ARM64 Linux, GCC 13.3), use the existing ARM64
+packed equality-to-zero count after checking the FP control mode.
+The 1,024-value case took 350–357 to 125 ns in alternating focus
+and reached 3.17× in full. All 18,720 exact result and flag
+observations matched, including signaling NaNs and directed
+rounding. The reversed control stayed on the existing loop.
+
+On Theburrow (Apple Clang), screen packed sign blocks with a
+running magnitude bound to reject actual NaNs. The allocating
+1,024-value full row reached 2.62×, and reused 512 × 3 reached
+1.96×. Positive, signed, and late-NaN controls improved with
+the final bound. All 74,464 observations and 198 focused
+tests matched, including the persistent late NaN regression.
