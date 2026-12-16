@@ -849,10 +849,40 @@ cdef extern from *:
         vst1_u8(target, vand_u8(vmovn_u16(halves), vdup_n_u8(1)));
     }
 
+    static Py_ssize_t nvarray_finite_prefix_neon(const double *source, Py_ssize_t size) noexcept {
+        constexpr Py_ssize_t block = 128;
+        constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
+        if (size < block) return 0;
+        uint64_t first, second;
+        memcpy(&first, source, sizeof(first));
+        memcpy(&second, source + 1, sizeof(second));
+        if (((first | second) & exponent) == exponent) return 0;
+        const uint64x2_t zero = vdupq_n_u64(0);
+        Py_ssize_t i = 0;
+        for (; size - i >= block; i += block) {
+            uint64x2_t a = zero, b = zero, c = zero, d = zero;
+            const double *values = source + i;
+            for (int j = 0; j < block; j += 8) {
+                a = vorrq_u64(a, vreinterpretq_u64_f64(vld1q_f64(values + j)));
+                b = vorrq_u64(b, vreinterpretq_u64_f64(vld1q_f64(values + j + 2)));
+                c = vorrq_u64(c, vreinterpretq_u64_f64(vld1q_f64(values + j + 4)));
+                d = vorrq_u64(d, vreinterpretq_u64_f64(vld1q_f64(values + j + 6)));
+            }
+            const uint64x2_t combined = vorrq_u64(vorrq_u64(a, b), vorrq_u64(c, d));
+            if (((vgetq_lane_u64(combined, 0) | vgetq_lane_u64(combined, 1)) & exponent)
+                == exponent) break;
+        }
+        return i;
+    }
+
     template<int op>
     static Py_ssize_t nvarray_float_predicate_neon(const double *source, unsigned char *target,
                                                      Py_ssize_t size) noexcept {
         Py_ssize_t i = 0;
+        if (op != 3) {
+            i = nvarray_finite_prefix_neon(source, size);
+            if (i) memset(target, op == 2, i);
+        }
         if (op == 2 || op == 3) {
             // Finiteness and sign depend only on the high word of each double.
             const uint32x4_t exponent = vdupq_n_u32(0x7ff00000);
