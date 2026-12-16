@@ -5499,10 +5499,14 @@ cdef extern from *:
     static int nvarray_axis0_int64_mean(const int64_t *source, double *target,
                                        Py_ssize_t rows, Py_ssize_t columns,
                                        Py_ssize_t row_step, Py_ssize_t column_step) {
+    #if NVARRAY_ARM64_KERNELS
     #if NVARRAY_MSVC_ARM64
         const uint64_t fpcr = static_cast<uint64_t>(_ReadStatusReg(ARM64_FPCR));
         if (!nvarray_arm64_extreme_fpcr_supported() ||
             (fpcr & (UINT64_C(3) << 22))) return 0;
+    #else
+        if (!nvarray_arm64_libm::default_mode()) return 0;
+    #endif
         if (column_step == -1) source -= columns - 1;
         const double count = static_cast<double>(rows);
         Py_ssize_t column = 0;

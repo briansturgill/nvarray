@@ -1458,6 +1458,15 @@ contiguous controls fell from about 20 to 6.3 µs and remained below 2×.
 All 1,728 bit, flag, and warning observations matched, including signed
 zero, subnormal, NaN, odd widths, and strided output.
 
+The existing ARM64 integer axis-0 mean loop can also serve Linux and
+macOS under the default FPCR. It converts int64 values and adds each
+column in the original row order, avoiding a full float64 array copy.
+On Fluffy (GCC 13.3), the 48 × 64 contiguous fixture fell from 3.36 to
+0.82 µs (5.47× NumPy) and its reversed counterpart reached 5.51×. The
+512 × 64 controls improved about 2.1× in nvarray runtime, with ratios of
+1.20× contiguous and 1.52× reversed. The 1,024 differential observations
+matched across mixed signs, extreme integers, rounding modes, and strides.
+
 ### Native integer power-of-two column divisors
 
 For glibc x86-64 mixed float64/int64 floor division, resolve reused
