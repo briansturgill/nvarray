@@ -9677,6 +9677,27 @@ cdef extern from *:
         vst1q_f64(out, vbslq_f64(vornq_u64(select, ordered), a, b));
     }
 
+    #endif
+
+    #if NVARRAY_MSVC_ARM64 || NVARRAY_AARCH64_GLIBC_239
+    static inline uint64_t nvarray_extreme_read_status() {
+    #if NVARRAY_MSVC_ARM64
+        return static_cast<uint64_t>(_ReadStatusReg(ARM64_FPSR));
+    #else
+        uint64_t status;
+        __asm__ volatile ("mrs %0, fpsr" : "=r"(status) :: "memory");
+        return status;
+    #endif
+    }
+
+    static inline void nvarray_extreme_restore_status(uint64_t status) {
+    #if NVARRAY_MSVC_ARM64
+        _WriteStatusReg(ARM64_FPSR, status);
+    #else
+        __asm__ volatile ("msr fpsr, %0" :: "r"(status) : "memory");
+    #endif
+    }
+
     template <int op>
     static inline uint64x2_t nvarray_extreme_value_bits(
             const double *left, const double *right, double *out) {
@@ -9708,7 +9729,7 @@ cdef extern from *:
             (second & magnitude) - low > high - low) return 0;
 
         constexpr uint64_t invalid = 1;
-        uint64_t previous = static_cast<uint64_t>(_ReadStatusReg(ARM64_FPSR));
+        uint64_t previous = nvarray_extreme_read_status();
         if (previous & invalid) return 0;
         const auto all = vdupq_n_u64(UINT64_MAX);
         const auto mask = vdupq_n_u64(magnitude);
@@ -9724,10 +9745,10 @@ cdef extern from *:
                 d = vandq_u64(d, nvarray_extreme_value_bits<op>(left + i + 6, right + i + 6, out + i + 6));
             }
             const auto bits = vandq_u64(vandq_u64(vandq_u64(a, b), vandq_u64(c, d)), mask);
-            const uint64_t status = static_cast<uint64_t>(_ReadStatusReg(ARM64_FPSR));
+            const uint64_t status = nvarray_extreme_read_status();
             // Replay blocks whose zeros or signaling NaNs may need different bits.
             if ((status & invalid) || !vgetq_lane_u64(bits, 0) || !vgetq_lane_u64(bits, 1)) {
-                _WriteStatusReg(ARM64_FPSR, previous);
+                nvarray_extreme_restore_status(previous);
                 break;
             }
             start = stop;
@@ -9837,6 +9858,10 @@ cdef extern from *:
         }
         signals = vorrq_u64(vorrq_u64(signals, signals1), vorrq_u64(signals2, signals3));
     #else
+    #if NVARRAY_AARCH64_GLIBC_239
+        if (512 <= size && size <= 2048 && nvarray_arm64_libm::default_mode())
+            i = nvarray_extreme_value_prefix<op>(left, right, out, size);
+    #endif
         const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
         const uint64x2_t infinity = vdupq_n_u64(UINT64_C(0x7ff0000000000000));
         for (; i <= size - 8; i += 8) {
