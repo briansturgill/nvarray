@@ -1686,6 +1686,27 @@ Apple FPCR. Theburrow's reused 512 × 3 row by 0.3 reached 6.30× NumPy
 in the full report, with 23,040 exact focused observations. The mixed-sign
 control stayed within 0.1% and wide controls within 1.6% of baseline.
 
+### Validate broadcast output without a temporary shape
+
+When a supplied output matches one operand, validate the other operand
+against the cached dimensions. Keep the existing checked element count
+and the full shape computation for other broadcasts. Read the dtype
+from the two already-validated nvarrays. On Fluffy (GCC 13.3), reused
+8 × 3 reversed int64 subtract fell from 309 to 154 ns (3.17× NumPy) in
+focused repeats and reached 2.00× in the full native report. The
+1,440 differential observations matched, including incompatible shapes,
+wrapped outputs, and mixed dtypes. The oversized read-only broadcast
+still raises the original overflow error.
+
+### Native glibc mixed remainder by binary columns
+
+Reuse the exact binary-scale check for positive power-of-two integer
+divisors. Reconstruct the remainder from the exact scaled integer
+quotient and recover positive zero. The native George2 full report
+measured 2.50× for the 512 × 3 contiguous float64/int64 row and 2.35×
+with reversed input and strided output. Odd-divisor controls retained
+the scalar kernel. All 13,440 exact result and status observations matched.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the
