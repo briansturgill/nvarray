@@ -804,6 +804,26 @@ cdef inline nvarray _gather_short_reversed_mask_neon(nvarray source, nvarray mas
     return result
 
 
+cdef nvarray _gather_short_strided_word_mask(nvarray source, const unsigned char *mask):
+    cdef uint64_t selected[128]
+    cdef Py_ssize_t row, column, count = 0, rows = source._dims[0], columns = source._dims[1]
+    cdef Py_ssize_t width = sizeof(uint64_t)
+    cdef Py_ssize_t row_step = source._steps[0] * width, column_step = source._steps[1] * width
+    cdef const char *values = <const char*>source._storage.data + source._offset * width
+    cdef const char *current
+    cdef nvarray result
+    for row in range(rows):
+        current = values + row * row_step
+        for column in range(columns):
+            if mask[row * columns + column]:
+                memcpy(selected + count, current + column * column_step, width)
+                count += 1
+    result = _new_vector((count,), count, source._storage.kind, False)
+    if count:
+        memcpy(result._storage.data, selected, count * width)
+    return result
+
+
 cdef object _gather_bool_mask(nvarray source, object key):
     cdef nvarray mask, result
     cdef Py_ssize_t i, j, n, offset, row_offset, count = 0, position = 0
@@ -840,6 +860,11 @@ cdef object _gather_bool_mask(nvarray source, object key):
         )
     ):
         return _gather_bool_mask_neon(source, mask, n, source_contiguous)
+    if (
+        not NVARRAY_COMMON_KERNELS and not source_contiguous and source._ndim == 2
+        and 16 <= n <= 128 and source._storage.kind != BOOL
+    ):
+        return _gather_short_strided_word_mask(source, mask_data)
     if not source_contiguous and source._ndim >= 3 and mask._storage.has_buffer:
         # Count and gather from the same snapshot of an imported mask.
         mask = _copy_array(mask)
