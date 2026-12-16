@@ -852,6 +852,16 @@ cdef extern from *:
     #endif
 
     #if NVARRAY_X64_SSE2
+    static inline __m128i nvarray_pack_double_masks_sse2(const __m128 *masks) noexcept {
+        // Each double's two 32-bit words contain the same mask.
+        const __m128i lo = _mm_castps_si128(
+            _mm_shuffle_ps(masks[0], masks[1], _MM_SHUFFLE(2, 0, 2, 0)));
+        const __m128i hi = _mm_castps_si128(
+            _mm_shuffle_ps(masks[2], masks[3], _MM_SHUFFLE(2, 0, 2, 0)));
+        const __m128i packed = _mm_packs_epi32(lo, hi);
+        return _mm_packs_epi16(packed, packed);
+    }
+
     #if defined(_MSC_VER)
     __declspec(noinline)
     #endif
@@ -870,6 +880,39 @@ cdef extern from *:
                 _mm_or_si128(_mm_cmpeq_epi32(ab, zero), _mm_cmpeq_epi32(cd, zero)),
                 _mm_or_si128(_mm_cmpeq_epi32(ab, exponent), _mm_cmpeq_epi32(cd, exponent)));
             if (_mm_movemask_epi8(exceptional)) break;
+        }
+        return i;
+    }
+
+    template<bool Finite>
+    static Py_ssize_t nvarray_float_finite_inf_sse2(const double *source, unsigned char *target,
+                                                   Py_ssize_t size) noexcept {
+        const __m128d magnitude = _mm_castsi128_pd(_mm_set1_epi64x(INT64_C(0x7fffffffffffffff)));
+        const __m128d infinity = _mm_castsi128_pd(_mm_set1_epi64x(INT64_C(0x7ff0000000000000)));
+        const __m128i one = _mm_set1_epi8(1);
+        Py_ssize_t i = 0;
+        if (size >= 64) {
+            // Normal inputs cannot raise the denormal or invalid flags.
+            // Keep the floating comparisons from the first exceptional block.
+            uint64_t bits;
+            memcpy(&bits, source, sizeof(bits));
+            const uint64_t exponent = (bits >> 52) & UINT64_C(0x7ff);
+            if (exponent - 1 < UINT64_C(2046)) {
+                i = nvarray_finite_normal_prefix(source, size);
+                if (i) memset(target, Finite, static_cast<size_t>(i));
+            }
+        }
+        for (; i <= size - 8; i += 8) {
+            __m128 masks[4];
+            for (int j = 0; j < 4; ++j) {
+                const __m128d v = _mm_loadu_pd(source + i + 2*j);
+                __m128d mask = _mm_cmpeq_pd(_mm_and_pd(v, magnitude), infinity);
+                if (Finite) mask = _mm_or_pd(mask, _mm_cmpunord_pd(v, v));
+                masks[j] = _mm_castpd_ps(mask);
+            }
+            const __m128i packed = nvarray_pack_double_masks_sse2(masks);
+            const __m128i bytes = Finite ? _mm_andnot_si128(packed, one) : _mm_and_si128(packed, one);
+            _mm_storel_epi64(reinterpret_cast<__m128i *>(target + i), bytes);
         }
         return i;
     }
@@ -905,23 +948,14 @@ cdef extern from *:
             default: return nvarray_float_predicate_neon<5>(source, target, size);
         }
     #elif NVARRAY_X64_SSE2
+        if (op == 1) return nvarray_float_finite_inf_sse2<false>(source, target, size);
+        if (op == 2) return nvarray_float_finite_inf_sse2<true>(source, target, size);
         const __m128d magnitude = _mm_castsi128_pd(_mm_set1_epi64x(INT64_C(0x7fffffffffffffff)));
         const __m128d infinity = _mm_castsi128_pd(_mm_set1_epi64x(INT64_C(0x7ff0000000000000)));
         const __m128i select = _mm_setr_epi8(1, 2, 4, 8, 16, 32, 64, (char)128,
                                              0, 0, 0, 0, 0, 0, 0, 0);
         const __m128i one = _mm_set1_epi8(1);
         Py_ssize_t i = 0;
-        if (op == 2 && size >= 64) {
-            // Normal inputs cannot raise the denormal or invalid flags.
-            // Keep the existing comparisons from the first exceptional block.
-            uint64_t bits;
-            memcpy(&bits, source, sizeof(bits));
-            const uint64_t exponent_bits = (bits >> 52) & UINT64_C(0x7ff);
-            if (exponent_bits - 1 < UINT64_C(2046)) {
-                i = nvarray_finite_normal_prefix(source, size);
-                if (i) memset(target, 1, static_cast<size_t>(i));
-            }
-        }
         for (; i <= size - 8; i += 8) {
             int mask = 0;
             for (int j = 0; j < 4; ++j) {
@@ -934,11 +968,7 @@ cdef extern from *:
                 } else {
                     int inf = _mm_movemask_pd(
                         _mm_cmpeq_pd(_mm_and_pd(v, magnitude), infinity));
-                    if (op == 1)
-                        part = inf;
-                    else if (op == 2)
-                        part = ~(inf | _mm_movemask_pd(_mm_cmpunord_pd(v, v))) & 3;
-                    else if (op == 4)
+                    if (op == 4)
                         part = inf & _mm_movemask_pd(v);
                     else
                         part = inf & ~_mm_movemask_pd(v) & 3;
@@ -1061,13 +1091,7 @@ cdef extern from *:
                 else m = _mm_cmpge_pd(a, b);
                 masks[j] = _mm_castpd_ps(m);
             }
-            // Each double's two 32-bit words contain the same mask.
-            const __m128i lo = _mm_castps_si128(
-                _mm_shuffle_ps(masks[0], masks[1], _MM_SHUFFLE(2, 0, 2, 0)));
-            const __m128i hi = _mm_castps_si128(
-                _mm_shuffle_ps(masks[2], masks[3], _MM_SHUFFLE(2, 0, 2, 0)));
-            const __m128i packed = _mm_packs_epi32(lo, hi);
-            const __m128i bytes = _mm_and_si128(_mm_packs_epi16(packed, packed), one);
+            const __m128i bytes = _mm_and_si128(nvarray_pack_double_masks_sse2(masks), one);
             _mm_storel_epi64(reinterpret_cast<__m128i *>(out + i), bytes);
         }
         return i;

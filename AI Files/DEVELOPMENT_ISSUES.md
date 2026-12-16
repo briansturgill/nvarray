@@ -2660,6 +2660,15 @@ put allocating 1,024-element `not_equal` at 981 → 376 ns (2.055× NumPy).
 across the six comparisons, four rounding modes, signed zeros, subnormal
 values, NaNs, reversed input and strided output.
 
+Native x86-64 `isinf` and `isfinite` can use the same vector-register
+packing with their existing comparison predicates. Skip floating
+comparisons for a screened normal prefix. On Bill with MSVC 14.51,
+six alternating processes put 512 × 3 reused `isinf` at 802 → 421 ns
+(1.70× NumPy), allocated 1,024 `isinf` at 535 → 285 ns (2.51×),
+and allocated 1,024 `isfinite` at 685 → 380 ns (1.77×). All 17,280
+parity observations matched, including subnormal inputs, NaNs, flags,
+directed rounding, and strided outputs.
+
 Classify an initial run of normal float64 values from their exponent bits
 and fill its isfinite output bytes in one write. Use the established
 comparisons from the first block with zeros, subnormals, infinities, or
