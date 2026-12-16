@@ -9813,7 +9813,8 @@ cdef extern from *:
         const auto mask = vdupq_n_u64(magnitude);
         const Py_ssize_t end = size - size % 8;
         Py_ssize_t start = 0;
-        constexpr Py_ssize_t block = NVARRAY_AARCH64_GLIBC_239 ? 256 : 128;
+        const Py_ssize_t block = NVARRAY_AARCH64_GLIBC_239 && size >= 1024 ? 512
+            : NVARRAY_AARCH64_GLIBC_239 ? 256 : 128;
         for (; start < end;) {
             const Py_ssize_t stop = std::min(start + block, end);
             auto a = all, b = all, c = all, d = all;
