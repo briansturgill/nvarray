@@ -1398,8 +1398,8 @@ cdef nvarray _take_short_columns(
     object value, object indices, object axis, object mode, object out
 ):
     cdef nvarray source, output, index_array = None
-    cdef Py_ssize_t rows, count, j, n
-    cdef int64_t raw, offsets[64]
+    cdef Py_ssize_t rows, count, j, n, index_step = 0
+    cdef int64_t raw, first, second, third, offsets[64]
     cdef const int64_t *index_values = NULL
     cdef int overflow, mode_code
     cdef object index
@@ -1410,19 +1410,20 @@ cdef nvarray _take_short_columns(
         or type(mode) is not str
     ):
         return None
-    if type(indices) in (list, tuple):
-        count = len(indices)
-    elif type(indices) is nvarray:
+    if type(indices) is nvarray:
         index_array = indices
         if index_array._ndim != 1 or index_array._storage.kind != INT:
             return None
         count = index_array._dims[0]
+    elif type(indices) in (list, tuple):
+        count = len(indices)
     else:
         return None
     if not 1 <= count <= 64:
         return None
     if index_array is not None:
         index_values = <const int64_t*>index_array._storage.data + index_array._offset
+        index_step = index_array._steps[0]
     if mode == "raise":
         mode_code = 0
     elif mode == "wrap":
@@ -1451,26 +1452,47 @@ cdef nvarray _take_short_columns(
             or _strided_storage_overlaps_output(source, output, rows * count)
         ):
             return None
-    for j in range(count):
-        if index_values != NULL:
-            raw = index_values[j * index_array._steps[0]]
-        else:
-            index = indices[j]
-            if type(index) is not int:
+    if (
+        index_values != NULL and count == 3 and mode_code == 0
+        and source._storage.kind == BOOL
+    ):
+        first = index_values[0]
+        second = index_values[index_step]
+        third = index_values[2 * index_step]
+        if first < 0:
+            first += n
+        if second < 0:
+            second += n
+        if third < 0:
+            third += n
+        if (
+            <uint64_t>first >= <uint64_t>n or <uint64_t>second >= <uint64_t>n
+            or <uint64_t>third >= <uint64_t>n
+        ):
+            return None
+        offsets[0] = first * source._steps[1]
+        offsets[1] = second * source._steps[1]
+        offsets[2] = third * source._steps[1]
+    else:
+        for j in range(count):
+            if index_values != NULL:
+                raw = index_values[j * index_step]
+            else:
+                index = indices[j]
+                if type(index) is not int:
+                    return None
+                raw = PyLong_AsLongLongAndOverflow(index, &overflow)
+                if overflow:
+                    return None
+            if mode_code == 1:
+                raw %= n
+            elif mode_code == 2:
+                raw = 0 if raw < 0 else n - 1 if raw >= n else raw
+            elif raw < -n or raw >= n:
                 return None
-            raw = PyLong_AsLongLongAndOverflow(index, &overflow)
-            if overflow:
-                return None
-        if mode_code == 1:
-            raw %= n
-        elif mode_code == 2:
-            raw = 0 if raw < 0 else n - 1 if raw >= n else raw
-        else:
-            if raw < -n or raw >= n:
-                return None
-            if raw < 0:
+            elif raw < 0:
                 raw += n
-        offsets[j] = raw * source._steps[1]
+            offsets[j] = raw * source._steps[1]
     if out is None:
         if source._storage.kind == BOOL and count == 3 and rows <= PY_SSIZE_T_MAX // 3:
             output = nvarray.__new__(nvarray)
