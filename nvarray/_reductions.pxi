@@ -811,6 +811,7 @@ cdef void _sum_mean_3d(nvarray a, nvarray result, bint *reduced, int kind) noexc
     cdef const double *row
     cdef Py_ssize_t column_step = a._steps[2]
     cdef double first, second, third
+    cdef unsigned char first_truth, second_truth, third_truth
     cdef int64_t *ints = <int64_t*>a._storage.data
     cdef int64_t *int_result = <int64_t*>result._storage.data + result._offset
     cdef unsigned char *bools = <unsigned char*>a._storage.data
@@ -839,6 +840,18 @@ cdef void _sum_mean_3d(nvarray a, nvarray result, bint *reduced, int kind) noexc
             float_result[3 * i] = first
             float_result[3 * i + 1] = second
             float_result[3 * i + 2] = third
+    elif kind == BOOL and a._storage.kind == FLOAT:
+        for i in range(a._dims[0]):
+            offset = a._offset + i * a._steps[0]
+            first_truth = second_truth = third_truth = 0
+            for j in range(a._dims[1]):
+                row = floats + offset + j * a._steps[1]
+                first_truth |= <unsigned char>(row[0] != 0)
+                second_truth |= <unsigned char>(row[1] != 0)
+                third_truth |= <unsigned char>(row[2] != 0)
+            bool_result[3 * i] = first_truth
+            bool_result[3 * i + 1] = second_truth
+            bool_result[3 * i + 2] = third_truth
     elif kind == FLOAT and not reduced[2] and a._steps[2] == 1:
         for i in range(a._dims[0]):
             for j in range(a._dims[1]):
@@ -1098,11 +1111,26 @@ cdef object _sum_mean_options(
     cdef int64_t *int_source
     cdef int64_t *int_target
     cdef unsigned char *bool_source
+    cdef bint fuse_float_truth
     if dtype is None:
         kind = FLOAT if is_mean or a._storage.kind == FLOAT else INT
     else:
         kind = _dtype_code(dtype)
-    if a._storage.kind != kind:
+    # Fuse the cast and OR reduction when the comparisons can run with a
+    # new output, three contiguous columns, and floating-point traps masked.
+    fuse_float_truth = (
+        kind == BOOL
+        and not is_mean
+        and out is None
+        and type(a) is nvarray
+        and a._storage.kind == FLOAT
+        and a._ndim == 3
+        and a._dims[2] == 3
+        and axes == (1,)
+        and _is_contiguous(a)
+        and nvarray_can_reorder_float_columns(True, 3, 1, 3)
+    )
+    if a._storage.kind != kind and not fuse_float_truth:
         a = a.astype(_dtype_object(kind))
     for j in range(a._ndim):
         reduced[j] = j in axes
