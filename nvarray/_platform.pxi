@@ -12534,10 +12534,12 @@ cdef extern from *:
         };
         Py_ssize_t prefix_end = end;
         uint64x2_t outside = vdupq_n_u64(0);
-        if (bounded && !scalar_right) {
+        if (bounded && (!scalar_right || NVARRAY_AARCH64_GLIBC_239)) {
             prefix_end = end - std::min<Py_ssize_t>(end, 64);
-            for (Py_ssize_t i = prefix_end; i < end; i += 2)
-                outside = vorrq_u64(outside, screen(vld1q_f64(left + i), vld1q_f64(right + i)));
+            for (Py_ssize_t i = prefix_end; i < end; i += 2) {
+                const auto y = scalar_right ? vld1q_dup_f64(right) : vld1q_f64(right + i);
+                outside = vorrq_u64(outside, screen(vld1q_f64(left + i), y));
+            }
             if (nvarray_arm64_libm::any(outside)) return 0;
         }
         for (Py_ssize_t i = 0; i < prefix_end; i += 2) {
