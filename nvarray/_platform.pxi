@@ -1779,6 +1779,7 @@ cdef extern from *:
     #include <dlfcn.h>
     #include <errno.h>
     #include <fenv.h>
+    #include <gnu/libc-version.h>
     #define NVARRAY_AARCH64_GLIBC_239 1
     #endif
     #endif
@@ -3784,7 +3785,44 @@ cdef extern from *:
     #endif
     }
 
-    #if NVARRAY_MSVC_ARM64 || NVARRAY_DARWIN_ARM64
+    #if NVARRAY_X64_LIBMVEC || NVARRAY_AARCH64_GLIBC_239
+    static bool nvarray_glibc_hypot_provider() {
+    #if NVARRAY_AARCH64_GLIBC_239
+        constexpr const char *version = "2.39";
+        constexpr double separate = 0x1.0c8f21378c49bp+0;
+        constexpr double close = 0x1.df9b3ab882d29p-1;
+    #else
+        constexpr const char *version = "2.35";
+        constexpr double separate = 0x1.0c8f21378c49cp+0;
+        constexpr double close = 0x1.df9b3ab882d2ap-1;
+    #endif
+        if (strcmp(gnu_get_libc_version(), version) != 0) return false;
+        const int saved_errno = errno;
+        void *libm = dlopen("libm.so.6", RTLD_LAZY | RTLD_LOCAL);
+        void *entry = libm ? dlvsym(libm, "hypot", "GLIBC_2.35") : nullptr;
+        bool matches = entry && entry == reinterpret_cast<void *>(
+            static_cast<double (*)(double, double)>(hypot));
+        fenv_t environment;
+        if (matches && fegetenv(&environment) == 0) {
+            // Confirm which glibc implementation is active in both ranges.
+            // Keep the compiler from replacing the provider call with a
+            // folded result from its own builtin implementation.
+            double (*volatile provider)(double, double) =
+                reinterpret_cast<double (*)(double, double)>(entry);
+            matches = provider(0x1.e6f02d4adb387p-1, 0x1.c55fedea73b74p-2) == separate
+                && provider(0x1.6324d37257c43p-1, 0x1.4253e075ae8f7p-1) == close;
+            if (fesetenv(&environment) != 0) matches = false;
+        } else {
+            matches = false;
+        }
+        if (libm) dlclose(libm);
+        errno = saved_errno;
+        return matches;
+    }
+
+    #endif
+
+    #if NVARRAY_MSVC_ARM64 || NVARRAY_DARWIN_ARM64 || NVARRAY_AARCH64_GLIBC_239
     static inline uint64x2_t nvarray_hypot_outside(float64x2_t values, uint64x2_t lower,
                                                   uint64x2_t limit) {
         const uint64x2_t magnitude = vshlq_n_u64(vreinterpretq_u64_f64(values), 1);
@@ -3799,6 +3837,19 @@ cdef extern from *:
         const auto larger = vmaxq_f64(a, b);
         const auto smaller = vminq_f64(a, b);
         return vsqrtq_f64(vfmaq_f64(vmulq_f64(larger, larger), smaller, smaller));
+    #elif NVARRAY_AARCH64_GLIBC_239
+        const auto a = vabsq_f64(left);
+        const auto b = vabsq_f64(right);
+        const auto larger = vmaxq_f64(a, b);
+        const auto smaller = vminq_f64(a, b);
+        const auto twice_smaller = vaddq_f64(smaller, smaller);
+        const auto close = vcgeq_f64(twice_smaller, larger);
+        // For similar magnitudes square the difference. Otherwise square
+        // the smaller value directly and avoid evaluating an unused difference.
+        const auto difference = vsubq_f64(vbslq_f64(close, larger, smaller), smaller);
+        const auto squared = vbslq_f64(close, difference, smaller);
+        const auto factor = vbslq_f64(close, twice_smaller, larger);
+        return vsqrtq_f64(vfmaq_f64(vmulq_f64(squared, squared), larger, factor));
     #else
         // UCRT rounds the left square before fusing the right square.
         return vsqrtq_f64(vfmaq_f64(vmulq_f64(left, left), right, right));
@@ -3808,8 +3859,8 @@ cdef extern from *:
     template<bool ScalarRight>
     static Py_ssize_t nvarray_arm64_hypot_loop(const double *left, const double *right,
                                                 double *target, Py_ssize_t size) {
-    #if NVARRAY_DARWIN_ARM64
-        // Keep the exponent difference below libSystem's cutoff of 27.
+    #if NVARRAY_DARWIN_ARM64 || NVARRAY_AARCH64_GLIBC_239
+        // Bound both squares and stay below either provider's exponent cutoff.
         constexpr uint64_t minimum = UINT64_C(1010) << 53;
         constexpr uint64_t span = (UINT64_C(27) << 53) - 1;
     #else
@@ -3892,31 +3943,6 @@ cdef extern from *:
     #endif
 
     #if NVARRAY_X64_LIBMVEC && NVARRAY_IEEE_BINARY64
-    static bool nvarray_glibc_hypot_provider() {
-        if (strcmp(gnu_get_libc_version(), "2.35") != 0) return false;
-        const int saved_errno = errno;
-        void *libm = dlopen("libm.so.6", RTLD_LAZY | RTLD_LOCAL);
-        void *entry = libm ? dlvsym(libm, "hypot", "GLIBC_2.35") : nullptr;
-        bool matches = entry && entry == reinterpret_cast<void *>(
-            static_cast<double (*)(double, double)>(hypot));
-        fenv_t environment;
-        if (matches && fegetenv(&environment) == 0) {
-            // The glibc kernel also has a separately rounded FMA variant.
-            // Distinguish those builds in both correction regimes.
-            // Call the loaded provider instead of folding a builtin result.
-            double (*volatile provider)(double, double) =
-                reinterpret_cast<double (*)(double, double)>(entry);
-            matches = provider(0x1.e6f02d4adb387p-1, 0x1.c55fedea73b74p-2) == 0x1.0c8f21378c49cp+0
-                && provider(0x1.6324d37257c43p-1, 0x1.4253e075ae8f7p-1) == 0x1.df9b3ab882d2ap-1;
-            if (fesetenv(&environment) != 0) matches = false;
-        } else {
-            matches = false;
-        }
-        if (libm) dlclose(libm);
-        errno = saved_errno;
-        return matches;
-    }
-
     template<bool ScalarRight>
     __attribute__((target("avx2,no-fma")))
     static Py_ssize_t nvarray_glibc_hypot_x64(const double *left, const double *right,
@@ -3980,6 +4006,15 @@ cdef extern from *:
             return scalar_right
                 ? nvarray_arm64_hypot_loop<true>(left, right, target, size)
                 : nvarray_arm64_hypot_loop<false>(left, right, target, size);
+        }
+    #elif NVARRAY_AARCH64_GLIBC_239
+        if (size >= 64 && nvarray_arm64_libm::default_mode()) {
+            static const bool provider = nvarray_glibc_hypot_provider();
+            if (provider) {
+                return scalar_right
+                    ? nvarray_arm64_hypot_loop<true>(left, right, target, size)
+                    : nvarray_arm64_hypot_loop<false>(left, right, target, size);
+            }
         }
     #elif NVARRAY_MSVC_X64
         if (size >= 16 && nvarray_default_mxcsr()) {
