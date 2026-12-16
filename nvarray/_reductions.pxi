@@ -1211,7 +1211,7 @@ cdef object _sum_mean_options(
     cdef int64_t *int_source
     cdef int64_t *int_target
     cdef unsigned char *bool_source
-    cdef bint fuse_float_truth, sum_boolean_columns
+    cdef bint fuse_float_truth, sum_boolean_matrix
     if dtype is None:
         kind = FLOAT if is_mean or a._storage.kind == FLOAT else INT
     else:
@@ -1229,12 +1229,12 @@ cdef object _sum_mean_options(
         and _is_contiguous(a)
         and nvarray_can_reorder_float_columns(True, 3, 1, 3)
     )
-    sum_boolean_columns = (
+    sum_boolean_matrix = (
         not is_mean and kind == INT and type(a) is nvarray
-        and a._storage.kind == BOOL and a._ndim == 2 and axes == (0,)
+        and a._storage.kind == BOOL and a._ndim == 2 and axes in ((0,), (1,))
         and a._dims[0] and a._dims[1] >= 16 and a._steps[1] in (-1, 1)
     )
-    if a._storage.kind != kind and not fuse_float_truth and not sum_boolean_columns:
+    if a._storage.kind != kind and not fuse_float_truth and not sum_boolean_matrix:
         a = a.astype(_dtype_object(kind))
     for j in range(a._ndim):
         reduced[j] = j in axes
@@ -1265,20 +1265,23 @@ cdef object _sum_mean_options(
     ):
         result = output
         output_size = _shape_size(shape)
-        if output_size:
+        if output_size and not sum_boolean_matrix:
             memset(
                 <char*>result._storage.data + result._offset * _itemsize(kind),
                 0,
                 output_size * _itemsize(kind),
             )
     else:
-        result = _new_array(shape if shape else (1,), kind)
-    if sum_boolean_columns:
-        nvarray_sum_boolean_columns(
-            <unsigned char*>a._storage.data + a._offset,
-            <int64_t*>result._storage.data + result._offset,
-            a._dims[0], a._dims[1], a._steps[0], a._steps[1],
-        )
+        result = _new_array(shape if shape else (1,), kind, not sum_boolean_matrix)
+    if sum_boolean_matrix:
+        int_target = <int64_t*>result._storage.data + result._offset
+        if axes == (1,):
+            _sum_boolean_rows_into(a, int_target)
+        else:
+            nvarray_sum_boolean_columns(
+                <unsigned char*>a._storage.data + a._offset, int_target,
+                a._dims[0], a._dims[1], a._steps[0], a._steps[1],
+            )
         return _copy_output(result, output) if output is not None else result
     if (
         size and not is_mean and kind == INT and a._ndim == 2 and axes == (1,)
@@ -1383,21 +1386,24 @@ cdef object _sum_mean_options(
     return result if shape else result._get(0)
 
 
-cdef nvarray _sum_boolean_rows(nvarray source, bint keepdims):
+cdef inline void _sum_boolean_rows_into(nvarray source, int64_t *target) noexcept:
     cdef Py_ssize_t row, rows = source._dims[0], columns = source._dims[1]
     cdef Py_ssize_t row_step = source._steps[0]
     cdef unsigned char *values = <unsigned char*>source._storage.data + source._offset
-    cdef tuple shape = (rows,)
-    cdef nvarray result
-    cdef int64_t *target
-    if keepdims:
-        shape = (rows, 1)
-    result = _new_array(shape, INT, False)
-    target = <int64_t*>result._storage.data
     if source._steps[1] == -1:
         values -= columns - 1
     for row in range(rows):
         target[row] = _contiguous_sum_integer(values + row * row_step, columns)
+
+
+cdef nvarray _sum_boolean_rows(nvarray source, bint keepdims):
+    cdef Py_ssize_t rows = source._dims[0]
+    cdef tuple shape = (rows,)
+    cdef nvarray result
+    if keepdims:
+        shape = (rows, 1)
+    result = _new_array(shape, INT, False)
+    _sum_boolean_rows_into(source, <int64_t*>result._storage.data)
     return result
 
 

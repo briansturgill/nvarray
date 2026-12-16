@@ -6831,3 +6831,30 @@ with a fresh output and from 1.78 to 0.50 µs with a reused output. The
 32 × 32 coordinate grid moved from 2.02 to 0.71 µs. Regression tests
 cover overlapping output, noncanonical Boolean bytes, more than 255 rows,
 reversed and stepped views, subclass casts, and three-dimensional grids.
+
+### Typed tiling and direct Boolean row counts
+
+Tile one typed source span at a time, then fill the repeated portion of
+each axis by copying the prefix already written. This removes per-element
+coordinate division and Python scalar boxing. The same span copier
+handles the existing one-dimensional path. Numeric spans preserve their
+stored bits, and Boolean spans normalize nonzero bytes. Tests and a
+9,000-case differential check cover empty and padded axes, four dimensions,
+broadcast and reversed views, and Boolean, integer, and float results.
+
+The paired 48 × 64 matrix `tile` with repetitions (2, 3) moved from 399 to
+3.79 µs on Fluffy WSL and from 1,234 to 4.59 µs on Bill. The reversed
+matrix took 3.92 and 5.73 µs respectively. The one-dimensional controls
+remained near their baseline times.
+
+Reuse the typed Boolean row sum when a two-dimensional sum requests
+an int64 dtype or a reusable output. This avoids widening the source to
+int64. The existing output validation still detects shared storage and
+stages a result when necessary. Paired 512 × 64 reused output moved from
+7.39 to 3.04 µs on Fluffy and from 33.37 to 14.87 µs on Bill.
+The full runner now includes both matrix tiling and reused Boolean row
+sums.
+
+George2's paired matrix tile moved from 1,099 to 4.43 µs, and its
+reused Boolean row sum moved from 18.38 to 7.60 µs. The full functional
+suites passed on Fluffy WSL, George2, and Bill.

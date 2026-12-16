@@ -282,6 +282,12 @@ def chart(data, *, common=False):
                 inputs = "two 3-element vectors" if size == 3 else "two 32-element vectors"
             elif name == "indices":
                 inputs = "2 × 2" if size == 3 else "32 × 32"
+            elif name == "tile.2d":
+                name = "2D tile"
+                inputs = "2 × 3, reps (2, 2)" if size == 3 else "48 × 64, reps (2, 3)"
+            elif name == "sum.bool_rows_out":
+                name = "Output reuse: sum Boolean rows"
+                inputs = "8 × 64, bool" if size == 3 else "512 × 64, bool"
             elif name in ("diagonal", "trace"):
                 inputs = "1 × 3" if size == 3 else "32 × 32"
             elif name == "coplanar":
@@ -479,7 +485,7 @@ SUPPLEMENTAL_CASES = (
     "transpose", "moveaxis", "rollaxis", "expand_dims", "squeeze", "flip",
     "fliplr", "shape", "ndim", "size", "iterable", "reshape", "copy",
     "broadcast_to", "broadcast_arrays", "broadcast_shapes",
-    "tile", "repeat", "split", "array_split",
+    "tile", "tile.2d", "sum.bool_rows_out", "repeat", "split", "array_split",
     "diff", "diag", "diagflat", "diagonal", "trace", "nonzero",
     "flatnonzero", "count_nonzero",
     "isclose", "allclose", "argmin", "argmax",
@@ -638,6 +644,18 @@ def _supplemental_case(name, size, module):
         return lambda: module.broadcast_arrays(value, value)
     if name == "broadcast_shapes":
         return lambda: module.broadcast_shapes((size, 1), (1, size))
+    if name == "tile.2d":
+        rows, columns = (2, 3) if size == 3 else (48, 64)
+        source = np.arange(rows * columns, dtype=np.int64).reshape(rows, columns)
+        value = qa.array(source) if module is qa else source
+        reps = (2, 2) if size == 3 else (2, 3)
+        return lambda: module.tile(value, reps)
+    if name == "sum.bool_rows_out":
+        rows = 8 if size == 3 else 512
+        source = (np.arange(rows * 64) % 7 < 3).reshape(rows, 64)
+        value = qa.array(source) if module is qa else source
+        output = module.empty(rows, dtype=int)
+        return lambda: module.sum(value, axis=(1,), dtype=int, out=output)
     if name in ("tile", "repeat"):
         return lambda: getattr(module, name)(value, 2)
     if name in ("split", "array_split"):
