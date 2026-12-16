@@ -2318,8 +2318,8 @@ cdef extern from *:
     static int nvarray_cached_scalar_libm(const double *source, double *target,
                                           Py_ssize_t size, Py_ssize_t step, int op);
     #if NVARRAY_MSVC_X64
-    static int nvarray_repeated_reversed_trig(const double *source, double *target,
-                                               Py_ssize_t size, int op);
+    static int nvarray_repeated_scalar_trig(const double *source, double *target,
+                                             Py_ssize_t size, Py_ssize_t step, int op);
     #endif
 
     #if NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64
@@ -2703,6 +2703,8 @@ cdef extern from *:
         if (op == 5) return nvarray_windows_trig::apply_atan2(left, right, target, size);
         return nvarray_windows_trig::apply<false>(left, target, size, op) ||
                (op >= 1 && op <= 4 && nvarray_cached_scalar_libm(left, target, size, 1, op + 9));
+    #elif NVARRAY_MSVC_X64
+        return nvarray_repeated_scalar_trig(left, target, size, 1, op);
     #elif NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64 && \
         (defined(__GNUC__) || defined(__clang__))
         typedef __typeof__(&_ZGVnN2v_tan) unary_fn;
@@ -2864,7 +2866,7 @@ cdef extern from *:
     }
 
     static int nvarray_vector_tan(const double *source, double *target, Py_ssize_t size) {
-    #if NVARRAY_SYSTEM_VECTOR_MATH || NVARRAY_MSVC_ARM64
+    #if NVARRAY_SYSTEM_VECTOR_MATH || NVARRAY_MSVC_ARM64 || NVARRAY_MSVC_X64
         return nvarray_vector_trig(source, nullptr, target, size, 3);
     #elif NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64
         typedef __typeof__(&_ZGVnN2v_tan) vector_tan_fn;
@@ -2962,7 +2964,7 @@ cdef extern from *:
         return nvarray_windows_trig::apply<true>(source, target, size, op) ||
                (op >= 1 && op <= 4 && nvarray_cached_scalar_libm(source, target, size, -1, op + 9));
     #elif NVARRAY_MSVC_X64
-        return nvarray_repeated_reversed_trig(source, target, size, op);
+        return nvarray_repeated_scalar_trig(source, target, size, -1, op);
     #else
         if (!nvarray_copy_reversed_for_vector(source, target, size)) return 0;
         return op == 3 ? nvarray_vector_tan(target, target, size)
@@ -2975,10 +2977,18 @@ cdef extern from *:
                                                 Py_ssize_t limit) {
         const char *bytes = static_cast<const char *>(values);
         constexpr Py_ssize_t width = sizeof(uint64_t);
+    #if NVARRAY_MSVC_X64
+        const auto prefix = _mm_loadu_si128(reinterpret_cast<const __m128i *>(bytes));
+    #endif
         for (Py_ssize_t period = 1; period <= limit; ++period) {
-            if (memcmp(bytes, bytes + period * width, 2 * width) == 0)
-                return memcmp(bytes + (size - 2) * width, bytes + (size - period - 2) * width,
-                              2 * width) == 0 ? period : 0;
+        #if NVARRAY_MSVC_X64
+            const auto pair = _mm_loadu_si128(reinterpret_cast<const __m128i *>(bytes + period * width));
+            if (_mm_movemask_epi8(_mm_cmpeq_epi32(prefix, pair)) != 0xffff) continue;
+        #else
+            if (memcmp(bytes, bytes + period * width, 2 * width)) continue;
+        #endif
+            return memcmp(bytes + (size - 2) * width, bytes + (size - period - 2) * width,
+                          2 * width) == 0 ? period : 0;
         }
         return 0;
     }
@@ -3176,11 +3186,11 @@ cdef extern from *:
 
     #if NVARRAY_MSVC_X64
     __declspec(noinline)
-    static int nvarray_repeated_reversed_trig(const double *source, double *target,
-                                               Py_ssize_t size, int op) {
+    static int nvarray_repeated_scalar_trig(const double *source, double *target,
+                                             Py_ssize_t size, Py_ssize_t step, int op) {
         if (size < 2048 || op < 1 || op > 4 || !nvarray_default_mxcsr()) return 0;
         // Check the full input before reusing any result from its period.
-        const double *first = source - (size - 1);
+        const double *first = step == 1 ? source : source - (size - 1);
         const Py_ssize_t period = nvarray_candidate_period(first, size, 256);
         if (!period ||
             memcmp(first, first + period, static_cast<size_t>(size - period) * sizeof(double)))
@@ -3190,7 +3200,7 @@ cdef extern from *:
         // same native calls would only set flags that are already sticky.
         for (Py_ssize_t i = 0; i < period; ++i) {
             uint64_t bits;
-            memcpy(&bits, source - i, sizeof(bits));
+            memcpy(&bits, source + i * step, sizeof(bits));
             const uint64_t magnitude = bits & UINT64_C(0x7fffffffffffffff);
             if ((magnitude && magnitude < UINT64_C(0x3f1a36e2eb1c432d)) ||
                 magnitude > UINT64_C(0x3ff0000000000000)) return 0;
@@ -3200,7 +3210,7 @@ cdef extern from *:
                                    : op == 3 ? static_cast<double (*)(double)>(tan)
                                              : static_cast<double (*)(double)>(acos);
         for (Py_ssize_t i = 0; i < period; ++i)
-            target[i] = evaluate(source[-i]);
+            target[i] = evaluate(source[i * step]);
         for (Py_ssize_t copied = period; copied < size;) {
             const Py_ssize_t count = std::min(copied, size - copied);
             memcpy(target + copied, target, static_cast<size_t>(count) * sizeof(double));
