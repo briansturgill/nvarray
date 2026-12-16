@@ -2131,15 +2131,32 @@ def copysign(left, right, out=None, *, casting="same_kind"):
             return fast_output
         return _binary_special(left, right, 2, out, casting)
 
-    cdef nvarray a
-    if left is right and type(left) is nvarray:
-        a = left
+    cdef nvarray a, b, result
+    cdef double *first
+    cdef double *second
+    cdef double *target
+    cdef Py_ssize_t i, size
+    if type(left) is nvarray and type(right) is nvarray:
+        a, b = left, right
         if (
-            a._storage.kind == FLOAT
-            and NVARRAY_IEEE_BINARY64
-            and sizeof(double) == sizeof(uint64_t)
+            a is b and a._storage.kind == FLOAT
+            and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
         ):
             return _copy_array(a)
+        if (
+            a._ndim == 1 and b._ndim == 1
+            and a._storage.kind == FLOAT and b._storage.kind == FLOAT
+            and a._dims[0] == b._dims[0] and a._dims[0] <= 3
+        ):
+            size = a._dims[0]
+            result = _new_vector(a._shape, size, FLOAT, False)
+            if size:
+                first = <double*>a._storage.data + a._offset
+                second = <double*>b._storage.data + b._offset
+                target = <double*>result._storage.data
+                for i in range(size):
+                    target[i] = c_copysign(first[i * a._steps[0]], second[i * b._steps[0]])
+            return result
     return _binary_special(left, right, 2)
 
 
