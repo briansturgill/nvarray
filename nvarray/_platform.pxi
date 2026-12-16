@@ -6345,6 +6345,46 @@ cdef extern from *:
         return signaling != 0;
     }
 
+    #if NVARRAY_X64_VARIABLE_SHIFT
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static Py_ssize_t nvarray_zero_product_prefix_avx2(const double *source,
+                                                       Py_ssize_t size,
+                                                       uint64_t &signs) noexcept {
+        constexpr Py_ssize_t block = 64;
+        const auto magnitude = _mm256_set1_epi64x(INT64_MAX);
+        const auto minimum = _mm256_set1_epi64x(INT64_C(0x0010000000000000));
+        const auto maximum = _mm256_set1_epi64x(INT64_C(0x7fefffffffffffff));
+        const auto zero = _mm256_setzero_si256();
+        Py_ssize_t start = 1;
+        for (; size - start >= block; start += block) {
+            auto outside = zero;
+            auto block_signs = zero;
+            for (Py_ssize_t j = 0; j < block; j += 4) {
+                const auto bits = _mm256_loadu_si256(
+                    reinterpret_cast<const __m256i *>(source + start + j));
+                const auto absolute = _mm256_and_si256(bits, magnitude);
+                const auto subnormal = _mm256_andnot_si256(_mm256_cmpeq_epi64(absolute, zero),
+                                                          _mm256_cmpgt_epi64(minimum, absolute));
+                outside = _mm256_or_si256(outside,
+                    _mm256_or_si256(subnormal, _mm256_cmpgt_epi64(absolute, maximum)));
+                block_signs = _mm256_xor_si256(block_signs, bits);
+            }
+            if (!_mm256_testz_si256(outside, outside)) break;
+            const unsigned mask = _mm256_movemask_pd(_mm256_castsi256_pd(block_signs));
+            const unsigned halves = mask ^ (mask >> 2);
+            signs ^= static_cast<uint64_t>((halves ^ (halves >> 1)) & 1) << 63;
+        }
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+        return start;
+    }
+    #endif
+
     static Py_ssize_t nvarray_leading_zero_product_prefix(const double *source, Py_ssize_t size,
                                                             double *result) noexcept {
     #if NVARRAY_IEEE_BINARY64
@@ -6357,6 +6397,10 @@ cdef extern from *:
 
         // Multiplying zero by a finite normal or zero only changes its sign.
         Py_ssize_t start = 1;
+    #if NVARRAY_X64_VARIABLE_SHIFT
+        if (size >= 129 && nvarray_avx2_supported())
+            start = nvarray_zero_product_prefix_avx2(source, size, signs);
+    #endif
         while (start < size) {
             const Py_ssize_t end = start + std::min<Py_ssize_t>(64, size - start);
             uint64_t outside = 0, block_signs = 0;
