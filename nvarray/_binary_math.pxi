@@ -484,6 +484,7 @@ cdef bint _logical_float_scalar(
 ) noexcept:
     cdef Py_ssize_t i, start = 0
     cdef uint64_t bits, magnitude, signaling = 0
+    cdef int vector_signaling = 0
     cdef bint truth
     cdef bint check_array = op == 2 or (op == 0 and (not reverse or scalar))
     cdef bint check_scalar = scalar_signaling and (op == 2 or (op == 0 and reverse))
@@ -501,6 +502,12 @@ cdef bint _logical_float_scalar(
         return signaling != 0
     if NVARRAY_MSVC_ARM64 and op == 2:
         start = nvarray_logical_xor_scalar_neon(source, out, size, scalar)
+    elif op == 2:
+        start = nvarray_logical_not_neon(source, out, size, &vector_signaling)
+        signaling |= vector_signaling
+        if not scalar:
+            for i in range(start):
+                out[i] ^= 1
     for i in range(start, size):
         memcpy(&bits, source + i, sizeof(bits))
         magnitude = bits & <uint64_t>0x7FFFFFFFFFFFFFFF
