@@ -706,6 +706,19 @@ went from 6.18 to 1.34 µs (8.3×). The reversed case fell from 15.41 to
 distinct random values stayed near 16.5 µs on Theburrow and 6.1 µs
 on Fluffy, using the previous sort after the bounded attempt.
 
+### Portable bounded float sorting
+
+The one-dimensional float counting sort and stable argsort use binary64
+bits and integer counts. Their finite integral domain needs no ARM64
+instructions or operating-system calls. Try the shared path on every
+binary64 build. Check the first and last values before allocating the
+argsort buckets. Fractional values, negative zero, NaNs, and out-of-range
+values still use the existing stable comparison sort.
+
+On Fluffy with GCC 13.3, the isolated 1,024-element repeated-value
+fixture took 1.64 µs for the bucket argsort and 1.65 µs for the bucket
+sort, compared with 9.10 µs for stable index sorting.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the
