@@ -502,10 +502,12 @@ cdef bint _logical_float_scalar(
         return signaling != 0
     if NVARRAY_MSVC_ARM64 and op == 2:
         start = nvarray_logical_xor_scalar_neon(source, out, size, scalar)
-    elif op == 2:
+    elif op == 2 or (op == 0 and not check_scalar_if_true):
         start = nvarray_logical_not_neon(source, out, size, &vector_signaling)
         signaling |= vector_signaling
-        if not scalar:
+        if op == 0 and not scalar:
+            memset(out, 0, start)
+        elif op == 0 or not scalar:
             for i in range(start):
                 out[i] ^= 1
     for i in range(start, size):
