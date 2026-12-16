@@ -4960,6 +4960,20 @@ cdef extern from *:
             if (q) return nvarray_int_divmod_loop<true, false, true>(left, right, q, r, size, right_step);
             return nvarray_int_divmod_loop<false, true, true>(left, right, q, r, size, right_step);
         }
+    #elif NVARRAY_X64_SSE2
+        if (size >= 32 && q && r && left_step == 1 && right_step == 1) {
+            Py_ssize_t i = 0;
+            for (; i < size; ++i) {
+                const uint64_t a = static_cast<uint64_t>(left[i]);
+                const uint64_t b = static_cast<uint64_t>(right[i]);
+                if ((a | b) > UINT32_MAX || b == 0) break;
+                const uint32_t x = static_cast<uint32_t>(a);
+                const uint32_t y = static_cast<uint32_t>(b);
+                q[i] = x / y;
+                r[i] = x % y;
+            }
+            return i;
+        }
     #endif
         return 0;
     }
