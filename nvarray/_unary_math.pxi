@@ -105,7 +105,8 @@ cdef void _strided_libm_unary(
 
 
 cdef object _libm_unary(object value, int op, object out=None):
-    cdef nvarray a = _as_array(value)
+    # A supplied output has already validated the exact input type and both layouts.
+    cdef nvarray a = _as_array(value) if out is None else <nvarray>value
     cdef nvarray result = _new_array(a._shape, FLOAT, False) if out is None else out
     cdef Py_ssize_t i, start, row, inner, offset
     cdef Py_ssize_t length = _array_size(a)
@@ -145,7 +146,7 @@ cdef object _libm_unary(object value, int op, object out=None):
             for i in range(length):
                 target[i] = _libm_unary_value(source[i], op)
             return result
-    contiguous = a._storage.kind == FLOAT and _is_contiguous(a)
+    contiguous = a._storage.kind == FLOAT and (out is not None or _is_contiguous(a))
     if NVARRAY_ARM64_LIBM and op == 10 and out is None and contiguous and type(value) is nvarray:
         source = <double*>a._storage.data + a._offset
         target = <double*>result._storage.data + result._offset

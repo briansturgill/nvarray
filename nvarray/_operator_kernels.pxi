@@ -2636,7 +2636,8 @@ cdef nvarray _direct_unary_destination(object value, object out, int kind):
     cdef nvarray a, output
     if type(value) is not nvarray:
         return None
-    out = _normalize_out(out)
+    if type(out) is not nvarray:
+        out = _normalize_out(out)
     if type(out) is not nvarray:
         return None
     a, output = value, out
@@ -2648,7 +2649,10 @@ cdef nvarray _direct_unary_destination(object value, object out, int kind):
     ):
         return None
     output._require_writable()
-    if _strided_storage_overlaps_output(a, output, _array_size(a)):
+    if (
+        (a._storage == output._storage or a._storage.has_buffer or output._storage.has_buffer)
+        and _strided_storage_overlaps_output(a, output, _array_size(a))
+    ):
         return None
     return output
 
