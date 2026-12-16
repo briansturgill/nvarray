@@ -553,6 +553,14 @@ from about 0.80 to 0.60 µs on GCC and from 0.85 to 0.64 µs on
 Apple Clang. macOS ARM64 uses the shared loop in its native build
 as well.
 
+With the block checks in the public common build on Fluffy, a single
+NaN in 262,144 elements took 138.4 → 93.9 µs. With a quiet NaN in
+every other lane, the same call took 138.7 → 145.0 µs. On Theburrow
+the corresponding sparse case took 144.2 → 90.1 µs and the dense case
+took 144.2 → 142.7 µs. The 512 × 3 reused-output benchmark reached
+1.52× NumPy with common kernels and 1.53× with native kernels on
+Theburrow.
+
 ### Windows ARM64 common-path extrema
 
 Separate integer-bit screening from floating-point reduction. For axis 0,
