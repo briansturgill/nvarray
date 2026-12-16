@@ -1350,6 +1350,25 @@ def test_two_dimensional_strided_comparisons(operation, dtype):
     assert getattr(qa, operation)(left[:, :0], right[:, :0]).shape == (4, 0)
 
 
+@pytest.mark.parametrize(
+    "operation",
+    ["less", "less_equal", "equal", "not_equal", "greater", "greater_equal"],
+)
+def test_two_dimensional_reversed_int64_comparison_vector_tail(operation):
+    values = np.resize(
+        np.array([-(2**63), 2**63 - 1, -3, 0, 5], dtype=np.int64), (3, 17)
+    )
+    actual = qa.array(values.tolist(), dtype=int)
+    left, right = actual[::-1, ::-1], actual[:, ::-1]
+    expected = getattr(np, operation)(values[::-1, ::-1], values[:, ::-1])
+    compare = getattr(qa, operation)
+
+    assert compare(left, right).tobytes() == expected.tobytes()
+    output = qa.empty(values.shape, dtype=bool)
+    assert compare(left, right, out=output) is output
+    assert output.tobytes() == expected.tobytes()
+
+
 @pytest.mark.parametrize("operation", ["add", "subtract", "multiply"])
 def test_two_dimensional_strided_integer_arithmetic_wraps(operation):
     values = np.resize(

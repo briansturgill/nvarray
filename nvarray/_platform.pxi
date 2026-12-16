@@ -925,15 +925,19 @@ cdef extern from *:
     #if NVARRAY_MSVC_ARM64
     #include <arm_neon.h>
     #endif
-    #if NVARRAY_DARWIN_ARM64 || (NVARRAY_IEEE_BINARY64 && \
-        (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64))
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+    template<bool Reversed = false>
     static inline void nvarray_store_bool_masks(unsigned char *target, const uint64x2_t *masks) {
         const uint32x4_t low = vcombine_u32(vmovn_u64(masks[0]), vmovn_u64(masks[1]));
         const uint32x4_t high = vcombine_u32(vmovn_u64(masks[2]), vmovn_u64(masks[3]));
         const uint16x8_t halves = vcombine_u16(vmovn_u32(low), vmovn_u32(high));
-        vst1_u8(target, vand_u8(vmovn_u16(halves), vdup_n_u8(1)));
+        const uint8x8_t bytes = vand_u8(vmovn_u16(halves), vdup_n_u8(1));
+        vst1_u8(target, Reversed ? vrev64_u8(bytes) : bytes);
     }
+    #endif
 
+    #if NVARRAY_DARWIN_ARM64 || (NVARRAY_IEEE_BINARY64 && \
+        (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64))
     static Py_ssize_t nvarray_finite_prefix_neon(const double *source, Py_ssize_t size) noexcept {
         constexpr int block = 128;
         constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
@@ -1278,16 +1282,17 @@ cdef extern from *:
     }
     #endif
 
-    #if NVARRAY_MSVC_ARM64
-    template <int op>
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+    template <int op, bool Reversed>
     static Py_ssize_t nvarray_int64_compare_loop(const int64_t *left, const int64_t *right,
                                                 unsigned char *out, Py_ssize_t size) {
         Py_ssize_t i = 0;
         for (; i <= size - 8; i += 8) {
             uint64x2_t masks[4];
+            const Py_ssize_t offset = Reversed ? -i - 7 : i;
             for (int j = 0; j < 4; ++j) {
-                const int64x2_t a = vld1q_s64(left + i + 2*j);
-                const int64x2_t b = vld1q_s64(right + i + 2*j);
+                const int64x2_t a = vld1q_s64(left + offset + 2*j);
+                const int64x2_t b = vld1q_s64(right + offset + 2*j);
                 if (op == 8) masks[j] = vcltq_s64(a, b);
                 else if (op == 9) masks[j] = vcleq_s64(a, b);
                 else if (op == 10) masks[j] = vceqq_s64(a, b);
@@ -1295,11 +1300,26 @@ cdef extern from *:
                 else if (op == 12) masks[j] = vcgtq_s64(a, b);
                 else masks[j] = vcgeq_s64(a, b);
             }
-            nvarray_store_bool_masks(out + i, masks);
+            nvarray_store_bool_masks<Reversed>(out + i, masks);
         }
         return i;
     }
 
+    template<bool Reversed>
+    static Py_ssize_t nvarray_int64_compare_neon(const int64_t *left, const int64_t *right,
+                                                 unsigned char *out, Py_ssize_t size, int op) {
+        switch (op) {
+            case 8: return nvarray_int64_compare_loop<8, Reversed>(left, right, out, size);
+            case 9: return nvarray_int64_compare_loop<9, Reversed>(left, right, out, size);
+            case 10: return nvarray_int64_compare_loop<10, Reversed>(left, right, out, size);
+            case 11: return nvarray_int64_compare_loop<11, Reversed>(left, right, out, size);
+            case 12: return nvarray_int64_compare_loop<12, Reversed>(left, right, out, size);
+            default: return nvarray_int64_compare_loop<13, Reversed>(left, right, out, size);
+        }
+    }
+    #endif
+
+    #if NVARRAY_MSVC_ARM64
     template <int op>
     static Py_ssize_t nvarray_double_compare_loop_neon(const double *left, const double *right,
                                                        unsigned char *out, Py_ssize_t size) {
@@ -1495,6 +1515,10 @@ cdef extern from *:
         unsigned char *out,
         Py_ssize_t size,
         int op,
+    ) noexcept
+    Py_ssize_t nvarray_int64_compare_reversed(
+        const int64_t *left, const int64_t *right, unsigned char *out,
+        Py_ssize_t size, int op,
     ) noexcept
     Py_ssize_t nvarray_bool_binary(
         const unsigned char *left,
@@ -4667,14 +4691,7 @@ cdef extern from *:
     static Py_ssize_t nvarray_int64_compare(const int64_t *left, const int64_t *right,
                                             unsigned char *out, Py_ssize_t size, int op) {
     #if NVARRAY_MSVC_ARM64
-        switch (op) {
-            case 8: return nvarray_int64_compare_loop<8>(left, right, out, size);
-            case 9: return nvarray_int64_compare_loop<9>(left, right, out, size);
-            case 10: return nvarray_int64_compare_loop<10>(left, right, out, size);
-            case 11: return nvarray_int64_compare_loop<11>(left, right, out, size);
-            case 12: return nvarray_int64_compare_loop<12>(left, right, out, size);
-            default: return nvarray_int64_compare_loop<13>(left, right, out, size);
-        }
+        return nvarray_int64_compare_neon<false>(left, right, out, size, op);
     #elif NVARRAY_X64_SSE2
     #if defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__)
         if (size >= 64 && nvarray_avx2_supported()) {
@@ -4710,6 +4727,16 @@ cdef extern from *:
     #endif
     }
 
+
+    static Py_ssize_t nvarray_int64_compare_reversed(
+        const int64_t *left, const int64_t *right, unsigned char *out,
+        Py_ssize_t size, int op) {
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+        return nvarray_int64_compare_neon<true>(left, right, out, size, op);
+    #else
+        return 0;
+    #endif
+    }
 
     #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
     template<bool Left>
