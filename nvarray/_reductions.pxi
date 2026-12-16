@@ -536,10 +536,10 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
         and kind == FLOAT
         and ndim == 2
         and ax == 1
-        and a._steps[1] == -1
+        and a._steps[1] != 1
         and nvarray_axis1_float_reduce(
             <double*>a._storage.data + a._offset, <double*>result._storage.data,
-            size, n, a._steps[0], -1, False,
+            size, n, a._steps[0], a._steps[1], False,
         )
     ):
         return result

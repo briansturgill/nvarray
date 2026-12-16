@@ -8868,8 +8868,9 @@ cdef extern from *:
     template<int Step, bool Product>
     static void nvarray_axis1_float_rows(const double *source, double *target,
                                         Py_ssize_t rows, Py_ssize_t columns,
-                                        Py_ssize_t row_step) noexcept {
+                                        Py_ssize_t row_step, Py_ssize_t column_step = Step) noexcept {
         constexpr double identity = Product ? 1.0 : 0.0;
+        const Py_ssize_t step = Step ? Step : column_step;
         Py_ssize_t i = 0;
         for (; i <= rows - 4; i += 4) {
             const double *a = source + i * row_step;
@@ -8879,10 +8880,10 @@ cdef extern from *:
             // Interleave independent rows without changing any row's fold.
             double first = identity, second = identity, third = identity, fourth = identity;
             for (Py_ssize_t j = 0; j < columns; ++j) {
-                first = Product ? first * a[j * Step] : first + a[j * Step];
-                second = Product ? second * b[j * Step] : second + b[j * Step];
-                third = Product ? third * c[j * Step] : third + c[j * Step];
-                fourth = Product ? fourth * d[j * Step] : fourth + d[j * Step];
+                first = Product ? first * a[j * step] : first + a[j * step];
+                second = Product ? second * b[j * step] : second + b[j * step];
+                third = Product ? third * c[j * step] : third + c[j * step];
+                fourth = Product ? fourth * d[j * step] : fourth + d[j * step];
             }
             target[i] = first;
             target[i + 1] = second;
@@ -8893,7 +8894,7 @@ cdef extern from *:
             const double *values = source + i * row_step;
             double result = identity;
             for (Py_ssize_t j = 0; j < columns; ++j)
-                result = Product ? result * values[j * Step] : result + values[j * Step];
+                result = Product ? result * values[j * step] : result + values[j * step];
             target[i] = result;
         }
     }
@@ -8904,7 +8905,10 @@ cdef extern from *:
                                           Py_ssize_t row_step, Py_ssize_t column_step,
                                           bool product) noexcept {
     #if NVARRAY_X64_SSE2 || NVARRAY_ARM64_KERNELS
-        if (rows < 4 || columns < 8 || (column_step != 1 && column_step != -1)) return 0;
+        if (rows < 4 || columns < 8) return 0;
+        if (product && column_step != 1 && column_step != -1) return 0;
+        // Forward contiguous sums use a different summation tree.
+        if (!product && column_step == 1) return 0;
     #if NVARRAY_X64_SSE2
         if ((_mm_getcsr() & _MM_MASK_MASK) != _MM_MASK_MASK) return 0;
     #elif NVARRAY_MSVC_ARM64
@@ -8917,10 +8921,10 @@ cdef extern from *:
                 nvarray_axis1_float_rows<1, true>(source, target, rows, columns, row_step);
             else
                 nvarray_axis1_float_rows<-1, true>(source, target, rows, columns, row_step);
-        } else {
-            // Forward sums use a different summation tree.
-            if (column_step != -1) return 0;
+        } else if (column_step == -1) {
             nvarray_axis1_float_rows<-1, false>(source, target, rows, columns, row_step);
+        } else {
+            nvarray_axis1_float_rows<0, false>(source, target, rows, columns, row_step, column_step);
         }
         return 1;
     #else
