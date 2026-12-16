@@ -1732,6 +1732,29 @@ cdef extern from *:
             const Py_ssize_t end = size;
         #endif
             const int saved_errno = errno;
+        #if NVARRAY_DARWIN_ARM64
+            uint64_t control, saved_status;
+            __asm__ volatile ("mrs %0, fpcr" : "=r"(control) :: "memory");
+            __asm__ volatile ("mrs %0, fpsr" : "=r"(saved_status) :: "memory");
+            constexpr uint64_t exceptions = FE_ALL_EXCEPT;
+            const uint64_t cleared = saved_status & ~exceptions;
+            __asm__ volatile ("msr fpsr, %0" :: "r"(cleared) : "memory");
+
+            bool used_vector = false;
+            const bool done = apple_blocks(left, right, target, end, step, index, entry, &used_vector);
+            uint64_t status, actual_control;
+            __asm__ volatile ("mrs %0, fpsr" : "=r"(status) :: "memory");
+            const uint64_t raised = status & exceptions;
+            const bool accepted = done && (!used_vector || (raised & FE_INEXACT)) &&
+                !(raised & ~uint64_t(FE_INEXACT)) && errno == saved_errno;
+            __asm__ volatile ("mrs %0, fpcr" : "=r"(actual_control) :: "memory");
+            if (actual_control != control)
+                __asm__ volatile ("msr fpcr, %0" :: "r"(control) : "memory");
+            const uint64_t final_status = saved_status | (accepted ? raised : 0);
+            __asm__ volatile ("msr fpsr, %0" :: "r"(final_status) : "memory");
+            if (!accepted) errno = saved_errno;
+            return accepted;
+        #else
             fenv_t saved;
             if (feholdexcept(&saved)) return false;
         #if NVARRAY_X64_LIBMVEC
@@ -1752,6 +1775,7 @@ cdef extern from *:
             for (Py_ssize_t i = end; i < size; ++i)
                 target[i] = right ? atan2(left[i], right[i]) : ops[index].scalar(left[i * step]);
             return true;
+        #endif
         }
     }
     #endif
