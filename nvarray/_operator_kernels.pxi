@@ -159,6 +159,37 @@ cdef bint _inplace_integer_binary(nvarray a, object value, int op) except -1:
 
 cdef extern from *:
     """
+    #if NVARRAY_X64_VARIABLE_SHIFT
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static Py_ssize_t nvarray_inplace_square_small_uint64(
+        uint64_t *data, Py_ssize_t size) noexcept {
+        const auto upper = _mm256_set1_epi64x(INT64_C(-4294967296));
+        Py_ssize_t start = 0;
+        for (; start <= size - 16; start += 16) {
+            __m256i values[4];
+            auto combined = _mm256_setzero_si256();
+            for (int lane = 0; lane < 4; ++lane) {
+                values[lane] = _mm256_loadu_si256(
+                    reinterpret_cast<const __m256i *>(data + start + 4 * lane));
+                combined = _mm256_or_si256(combined, values[lane]);
+            }
+            if (!_mm256_testz_si256(combined, upper)) break;
+            for (int lane = 0; lane < 4; ++lane) {
+                _mm256_storeu_si256(reinterpret_cast<__m256i *>(data + start + 4 * lane),
+                    _mm256_mul_epu32(values[lane], values[lane]));
+            }
+        }
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+        return start;
+    }
+    #endif
+
     static Py_ssize_t nvarray_inplace_square_uint64(uint64_t *data, Py_ssize_t size) noexcept {
     #if NVARRAY_ARM64_KERNELS
         Py_ssize_t start = 0;
@@ -181,6 +212,9 @@ cdef extern from *:
             }
         }
         return start;
+    #elif NVARRAY_X64_VARIABLE_SHIFT
+        if (nvarray_avx2_supported()) return nvarray_inplace_square_small_uint64(data, size);
+        return 0;
     #else
         return 0;
     #endif
