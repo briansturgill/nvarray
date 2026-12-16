@@ -3066,6 +3066,33 @@ cdef extern from *:
         return true;
     }
 
+    static int nvarray_libm_asin_range(const double *source, Py_ssize_t size) noexcept {
+        constexpr uint64_t magnitude = UINT64_C(0x7fffffffffffffff);
+        constexpr uint64_t high = UINT64_C(0x3fefae147ae147ae);
+        const auto mask = vdupq_n_u64(magnitude);
+        const auto upper = vdupq_n_u64(high);
+        const auto zero = vdupq_n_u64(0);
+        Py_ssize_t i = 0;
+        for (; size - i >= 8; i += 8) {
+            auto above = zero, zeros = zero;
+            for (int j = 0; j < 8; j += 2) {
+                const auto values = vandq_u64(mask, vreinterpretq_u64_f64(vld1q_f64(source + i + j)));
+                above = vorrq_u64(above, vcgtq_u64(values, upper));
+                zeros = vorrq_u64(zeros, vceqq_u64(values, zero));
+            }
+            if (nvarray_arm64_libm::any(above)) return -1;
+            if (nvarray_arm64_libm::any(zeros)) return 0;
+        }
+        for (; i < size; ++i) {
+            uint64_t bits;
+            memcpy(&bits, source + i, sizeof(bits));
+            const uint64_t value = bits & magnitude;
+            if (value > high) return -1;
+            if (!value) return 0;
+        }
+        return 1;
+    }
+
     template<bool PositiveNormal>
     static bool nvarray_libm_nonzero_range(const double *source, Py_ssize_t size) noexcept {
         constexpr uint64_t magnitude = UINT64_C(0x7fffffffffffffff);
@@ -3378,6 +3405,11 @@ cdef extern from *:
                 vector_screened = true;
             }
         }
+        if (op == 6 && size >= 128 && nvarray_arm64_libm::default_mode()) {
+            const int range = nvarray_libm_asin_range(source, size);
+            if (range < 0) return 0;
+            vector_screened = range > 0;
+        }
         if (op == 8 && size >= 128 && nvarray_arm64_libm::default_mode())
             vector_screened = nvarray_libm_nonzero_range<false>(source, size);
         if (op == 8 && !vector_screened) {
@@ -3454,7 +3486,7 @@ cdef extern from *:
             }
         }
         Py_ssize_t i = 0;
-        if ((op <= 3 || op == 8) && !scalar_special_pairs) {
+        if ((op <= 3 || op == 8 || (op == 6 && vector_screened)) && !scalar_special_pairs) {
             const vector_fn unrolled = functions[op];
             for (; i <= size - 8; i += 8) {
                 vst1q_f64(target + i, unrolled(vld1q_f64(source + i)));
