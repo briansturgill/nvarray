@@ -93,10 +93,15 @@ cdef extern from *:
     #else
     #define NVARRAY_MSVC_ARM64 0
     #endif
+    #if !NVARRAY_COMMON_KERNELS && defined(_MSC_VER) && defined(_M_X64)
+    #define NVARRAY_MSVC_X64 1
+    #else
+    #define NVARRAY_MSVC_X64 0
+    #endif
     #if NVARRAY_MSVC_ARM64
     #include <arm_neon.h>
     #endif
-    #if NVARRAY_MSVC_ARM64 || (defined(__GNUC__) && !defined(__clang__) && \
+    #if NVARRAY_MSVC_ARM64 || NVARRAY_MSVC_X64 || (defined(__GNUC__) && !defined(__clang__) && \
         defined(__x86_64__) && defined(_GLIBCXX_RELEASE) && _GLIBCXX_RELEASE == 11) || \
         (defined(_LIBCPP_VERSION) && _LIBCPP_VERSION == 220106)
     // MT19937 with a whole-block refill. Distributions still use the STL.
@@ -124,7 +129,7 @@ cdef extern from *:
             return c ^ (joined >> 1) ^ ((0u - (joined & 1u)) & 0x9908b0dfu);
         }
 
-    #if NVARRAY_MSVC_ARM64
+    #if defined(_MSC_VER)
         __declspec(noinline)
     #else
         __attribute__((noinline))
@@ -191,7 +196,7 @@ cdef extern from *:
             index = state_size;
         }
 
-    #if NVARRAY_MSVC_ARM64
+    #if defined(_MSC_VER)
         __forceinline
     #endif
         result_type operator()() {
@@ -213,12 +218,14 @@ cdef extern from *:
                 const unsigned batch = static_cast<unsigned>(
                     (std::min)(count, static_cast<Py_ssize_t>((state_size - index) / 2)));
                 unsigned j = 0;
+    #if NVARRAY_MSVC_ARM64
                 for (; j + 2 <= batch; j += 2) {
                     const uint64x2_t draws = vreinterpretq_u64_u32(
                         vld1q_u32(tempered + index + 2*j));
                     vst1q_f64(out + j, vmulq_n_f64(vcvtq_f64_u64(vshrq_n_u64(draws, 11)), 0x1p-53));
                 }
-                if (j != batch) {
+    #endif
+                for (; j < batch; ++j) {
                     const unsigned k = index + 2*j;
                     const uint64_t draws = (static_cast<uint64_t>(tempered[k + 1]) << 32) | tempered[k];
                     out[j] = static_cast<double>(draws >> 11) * 0x1p-53;
@@ -275,7 +282,7 @@ cdef extern from *:
 
     static void nvarray_random_real(nvarray_random_engine& engine, double *out,
                                     Py_ssize_t count, double low, double high) {
-    #if NVARRAY_MSVC_ARM64 && _MSVC_STL_UPDATE == 202604L
+    #if (NVARRAY_MSVC_ARM64 || NVARRAY_MSVC_X64) && _MSVC_STL_UPDATE == 202604L
         if (count >= 32) {
             engine.fill_unit(out, count);
             if (low != 0.0 || std::signbit(low) || high != 1.0) {
@@ -350,7 +357,7 @@ cdef extern from *:
     #endif
     static void nvarray_random_int(nvarray_random_engine& engine, int64_t *out,
                                    Py_ssize_t count, int64_t low, int64_t high) {
-    #if NVARRAY_MSVC_ARM64 && _MSVC_STL_UPDATE == 202604L
+    #if (NVARRAY_MSVC_ARM64 || NVARRAY_MSVC_X64) && _MSVC_STL_UPDATE == 202604L
         const uint64_t width = static_cast<uint64_t>(high) - static_cast<uint64_t>(low) + 1;
         if (count >= 32 && width && width <= UINT32_MAX) {
             engine.fill_bounded(out, count, low, static_cast<uint32_t>(width));
@@ -368,7 +375,7 @@ cdef extern from *:
     }
     static void nvarray_random_bool(nvarray_random_engine& engine, unsigned char *out,
                                     Py_ssize_t count, int64_t low, int64_t high) {
-    #if NVARRAY_MSVC_ARM64 && _MSVC_STL_UPDATE == 202604L
+    #if (NVARRAY_MSVC_ARM64 || NVARRAY_MSVC_X64) && _MSVC_STL_UPDATE == 202604L
         if (count >= 32) {
             engine.fill_bounded(out, count, low, static_cast<uint32_t>(high - low + 1));
             return;
@@ -773,11 +780,6 @@ cdef extern from *:
     #define NVARRAY_IEEE_BINARY64 1
     #else
     #define NVARRAY_IEEE_BINARY64 0
-    #endif
-    #if !NVARRAY_COMMON_KERNELS && defined(_MSC_VER) && defined(_M_X64)
-    #define NVARRAY_MSVC_X64 1
-    #else
-    #define NVARRAY_MSVC_X64 0
     #endif
     #define NVARRAY_MSVC_SCALAR_LIBM (NVARRAY_MSVC_X64 || NVARRAY_MSVC_ARM64)
     #if !NVARRAY_COMMON_KERNELS && (defined(_M_X64) || defined(__x86_64__)) && NVARRAY_IEEE_BINARY64
