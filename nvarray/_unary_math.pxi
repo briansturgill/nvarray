@@ -147,10 +147,13 @@ cdef object _libm_unary(object value, int op, object out=None):
                 target[i] = _libm_unary_value(source[i], op)
             return result
     contiguous = a._storage.kind == FLOAT and (out is not None or _is_contiguous(a))
-    if NVARRAY_ARM64_LIBM and op == 10 and out is None and contiguous and type(value) is nvarray:
+    if (
+        (NVARRAY_ARM64_LIBM or NVARRAY_X64_SSE2) and op == 10
+        and out is None and contiguous and type(value) is nvarray
+    ):
         source = <double*>a._storage.data + a._offset
         target = <double*>result._storage.data + result._offset
-        if nvarray_trunc_quiet_neon(source, target, length):
+        if nvarray_trunc_quiet_prefix(source, target, length):
             return result
     start = 0
     if op != 10 and contiguous:
@@ -551,7 +554,7 @@ def trunc(value, out=None, *, casting="same_kind"):
         destination = _direct_unary_destination(value, out, FLOAT)
         if destination is not None:
             source = value
-            if NVARRAY_ARM64_LIBM and source._storage.kind == FLOAT and nvarray_trunc_quiet_neon(
+            if (NVARRAY_ARM64_LIBM or NVARRAY_X64_SSE2) and source._storage.kind == FLOAT and nvarray_trunc_quiet_prefix(
                 <double*>source._storage.data + source._offset,
                 <double*>destination._storage.data + destination._offset,
                 _array_size(source),

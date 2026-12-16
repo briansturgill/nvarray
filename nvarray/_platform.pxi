@@ -2443,7 +2443,34 @@ cdef extern from *:
     #endif
     }
 
-    static bool nvarray_trunc_quiet_neon(const double *source, double *target,
+    #if NVARRAY_X64_SSE41_ROUND && !defined(_MSC_VER)
+    #include <immintrin.h>
+    __attribute__((target("avx2")))
+    static bool nvarray_trunc_positive_fractions(const double *source, double *target,
+                                                 Py_ssize_t size) noexcept {
+        const auto low = _mm256_set1_epi32(INT32_C(0x00100000));
+        const auto high = _mm256_set1_epi32(INT32_C(0x3fefffff));
+        const auto tail = _mm256_castpd_si256(_mm256_loadu_pd(source + size - 4));
+        const auto outside_tail = _mm256_or_si256(_mm256_cmpgt_epi32(low, tail),
+                                                  _mm256_cmpgt_epi32(tail, high));
+        // Only the high 32-bit word of each binary64 lane contains the exponent.
+        constexpr int upper_words = 0xaa;
+        if (_mm256_movemask_ps(_mm256_castsi256_ps(outside_tail)) & upper_words) return false;
+        for (Py_ssize_t i = 0; i < size; i += 16) {
+            auto outside = _mm256_setzero_si256();
+            for (int j = 0; j < 16; j += 4) {
+                const auto words = _mm256_castpd_si256(_mm256_loadu_pd(source + i + j));
+                outside = _mm256_or_si256(outside, _mm256_or_si256(
+                    _mm256_cmpgt_epi32(low, words), _mm256_cmpgt_epi32(words, high)));
+            }
+            if (_mm256_movemask_ps(_mm256_castsi256_ps(outside)) & upper_words) return false;
+        }
+        memset(target, 0, size * sizeof(double));
+        return true;
+    }
+    #endif
+
+    static bool nvarray_trunc_quiet_prefix(const double *source, double *target,
                                          Py_ssize_t size) noexcept {
     #if NVARRAY_ARM64_LIBM && NVARRAY_ARM_NEON
         if (size < 16 || size % 4 || source == target ||
@@ -2458,6 +2485,10 @@ cdef extern from *:
         // The original call emits the invalid warning for a signaling NaN.
         // Restore the state and let it rewrite the disjoint destination.
         __asm__ volatile ("msr fpsr, %0" :: "r"(before) : "memory");
+    #elif NVARRAY_X64_SSE41_ROUND && !defined(_MSC_VER)
+        if (128 <= size && size % 16 == 0 && source != target &&
+            __builtin_cpu_supports("avx2"))
+            return nvarray_trunc_positive_fractions(source, target, size);
     #endif
         return false;
     }
@@ -9302,7 +9333,7 @@ cdef extern from *:
     Py_ssize_t nvarray_trunc_neon(
         const double *source, double *target, Py_ssize_t size
     ) noexcept
-    bint nvarray_trunc_quiet_neon(
+    bint nvarray_trunc_quiet_prefix(
         const double *source, double *target, Py_ssize_t size
     ) noexcept
     Py_ssize_t nvarray_directed_round_neon(
