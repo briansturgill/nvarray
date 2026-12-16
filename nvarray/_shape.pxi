@@ -1255,49 +1255,60 @@ def repeat(value, repeats, axis=None):
     return result
 
 
-cdef bint _take_short_columns_output(
+cdef nvarray _take_short_columns(
     object value, object indices, object axis, object mode, object out
-) except -1:
+):
     cdef nvarray source, output, index_array = None
     cdef Py_ssize_t rows, count, j, n
     cdef int64_t raw, offsets[64]
-    cdef int overflow
+    cdef int overflow, mode_code
     cdef object index
+    if (
+        type(value) is not nvarray
+        or type(axis) is not int
+        or axis not in (1, -1)
+        or type(mode) is not str
+    ):
+        return None
     if type(indices) in (list, tuple):
         count = len(indices)
     elif type(indices) is nvarray:
         index_array = indices
         if index_array._ndim != 1 or index_array._storage.kind != INT:
-            return False
+            return None
         count = index_array._dims[0]
     else:
-        return False
-    if (
-        not 1 <= count <= 64
-        or type(value) is not nvarray
-        or type(out) is not nvarray
-        or type(axis) is not int
-        or axis not in (1, -1)
-        or type(mode) is not str
-        or mode != "raise"
-    ):
-        return False
-    source, output = value, out
-    if source._ndim != 2 or output._ndim != 2:
-        return False
-    rows = source._dims[0]
-    if (
-        not rows
-        or output._dims[0] != rows
-        or output._dims[1] != count
-        or source._storage.kind not in (INT, FLOAT)
-        or output._storage.kind != source._storage.kind
-        or output._storage.readonly
-        or not _is_contiguous(output)
-        or _strided_storage_overlaps_output(source, output, rows * count)
-    ):
-        return False
-    n = source._dims[1]
+        return None
+    if not 1 <= count <= 64:
+        return None
+    if mode == "raise":
+        mode_code = 0
+    elif mode == "wrap":
+        mode_code = 1
+    elif mode == "clip":
+        mode_code = 2
+    else:
+        return None
+    source = value
+    if source._ndim != 2 or source._storage.kind not in (INT, FLOAT):
+        return None
+    rows, n = source._dims[0], source._dims[1]
+    if not rows or not n:
+        return None
+    if out is not None:
+        if type(out) is not nvarray:
+            return None
+        output = out
+        if (
+            output._ndim != 2
+            or output._dims[0] != rows
+            or output._dims[1] != count
+            or output._storage.kind != source._storage.kind
+            or output._storage.readonly
+            or not _is_contiguous(output)
+            or _strided_storage_overlaps_output(source, output, rows * count)
+        ):
+            return None
     for j in range(count):
         if index_array is not None:
             raw = _read_int(
@@ -1306,19 +1317,28 @@ cdef bint _take_short_columns_output(
         else:
             index = indices[j]
             if type(index) is not int:
-                return False
+                return None
             raw = PyLong_AsLongLongAndOverflow(index, &overflow)
             if overflow:
-                return False
-        if raw < -n or raw >= n:
-            return False
-        offsets[j] = (raw + n if raw < 0 else raw) * source._steps[1]
+                return None
+        if mode_code == 1:
+            raw %= n
+        elif mode_code == 2:
+            raw = 0 if raw < 0 else n - 1 if raw >= n else raw
+        else:
+            if raw < -n or raw >= n:
+                return None
+            if raw < 0:
+                raw += n
+        offsets[j] = raw * source._steps[1]
+    if out is None:
+        output = _new_array((rows, count), source._storage.kind, False)
     _copy_wide_columns(
         <const char*>source._storage.data,
         <char*>output._storage.data + output._offset * sizeof(int64_t),
         rows, count, source._offset, source._steps[0], offsets,
     )
-    return True
+    return output
 
 
 def take(value, indices, axis=None, mode="raise", *, out=None):
@@ -1329,9 +1349,10 @@ def take(value, indices, axis=None, mode="raise", *, out=None):
     `mode` is `raise`, `wrap`, or `clip`. `out` must have the result
     shape; dtype conversion is permitted. Indices are validated before writing.
     """
+    cdef nvarray direct = _take_short_columns(value, indices, axis, mode, out)
+    if direct is not None:
+        return direct
     if out is not None:
-        if _take_short_columns_output(value, indices, axis, mode, out):
-            return out
         return _store_result(
             take(value, indices, axis=axis, mode=mode), out, "unsafe", False
         )
