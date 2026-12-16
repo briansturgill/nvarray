@@ -3990,6 +3990,42 @@ cdef extern from *:
         }
         *signaling = (vgetq_lane_u64(invalid, 0) | vgetq_lane_u64(invalid, 1)) != 0;
         return i;
+    #elif NVARRAY_X64_SSE2
+        const __m128i magnitude = _mm_set1_epi64x(INT64_C(0x7fffffffffffffff));
+        const __m128i exponent = _mm_set1_epi64x(INT64_C(0x7ff0000000000000));
+        const __m128i exponent_and_quiet = _mm_set1_epi64x(INT64_C(0x7ff8000000000000));
+        const __m128i zero = _mm_setzero_si128();
+        const __m128i select = _mm_setr_epi8(1, 2, 4, 8, 16, 32, 64, (char)128,
+                                             0, 0, 0, 0, 0, 0, 0, 0);
+        const __m128i one = _mm_set1_epi8(1);
+        __m128i invalid = zero;
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            int mask = 0;
+            for (int j = 0; j < 4; ++j) {
+                const __m128i bits = _mm_castpd_si128(_mm_loadu_pd(source + i + 2*j));
+                const __m128i mag = _mm_and_si128(bits, magnitude);
+                const __m128i z = _mm_cmpeq_epi32(mag, zero);
+                const __m128i zero_pair = _mm_and_si128(
+                    z, _mm_shuffle_epi32(z, _MM_SHUFFLE(2, 3, 0, 1)));
+                mask |= _mm_movemask_pd(_mm_castsi128_pd(zero_pair)) << (2*j);
+
+                // All exponent bits set, quiet bit clear, and nonzero payload.
+                // Keep the caller's deferred invalid handling even with traps enabled.
+                const __m128i possible = _mm_cmpeq_epi32(
+                    _mm_and_si128(mag, exponent_and_quiet), exponent);
+                const __m128i no_payload = _mm_cmpeq_epi32(_mm_andnot_si128(exponent, mag), zero);
+                const __m128i no_payload_pair = _mm_and_si128(
+                    no_payload, _mm_shuffle_epi32(no_payload, _MM_SHUFFLE(2, 3, 0, 1)));
+                invalid = _mm_or_si128(invalid, _mm_andnot_si128(no_payload_pair, possible));
+            }
+            const __m128i spread = _mm_set1_epi8(static_cast<char>(mask));
+            const __m128i bytes = _mm_and_si128(
+                _mm_cmpeq_epi8(_mm_and_si128(spread, select), select), one);
+            _mm_storel_epi64(reinterpret_cast<__m128i *>(out + i), bytes);
+        }
+        *signaling = _mm_movemask_pd(_mm_castsi128_pd(invalid)) != 0;
+        return i;
     #else
         return 0;
     #endif

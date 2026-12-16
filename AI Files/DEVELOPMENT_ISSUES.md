@@ -262,6 +262,16 @@ comparison replaces the two bit tests per operand. The 1,024-element
 kernel probe saved about 12–24% on ARM64, retaining AND's left-to-right
 signaling rule.
 
+For native x86-64 float `logical_not`, classify signed zeros and signaling
+NaNs with integer SSE2 comparisons and pack eight Boolean results per
+store. Accumulate signaling information for the caller after all writes.
+Six alternating processes on Bill Windows with MSVC 14.51 put the
+512 × 3 reused-output case at 1,720 → 1,288 ns (1.075× NumPy) and the
+1,024-element allocating case at 1,110 → 851 ns (1.444×). The controls
+with signed zeros, subnormal values and quiet or signaling NaNs each
+improved. All 8,640 differential checks matched the earlier result bytes,
+flags, warnings and errno across four rounding modes.
+
 Masking the shift count before the integer left shift also vectorized,
 but took roughly 197 ns versus 177 ns for the existing Clang loop.
 Inspect the built extension as well: Cython's two signed comparisons
