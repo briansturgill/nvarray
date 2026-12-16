@@ -1332,6 +1332,7 @@ cdef extern from *:
     int NVARRAY_IEEE_BINARY64
     int NVARRAY_DARWIN_ARM64
     int NVARRAY_MSVC_X64
+    int NVARRAY_ARM_NEON
     int NVARRAY_MSVC_ARM64
     int NVARRAY_MSVC_SCALAR_LIBM
     Py_ssize_t nvarray_float_predicate(
@@ -6023,6 +6024,69 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+    template<int ColumnStep>
+    static inline void nvarray_where_table_pair(const uint8_t *left, const uint8_t *right,
+                                               uint8_t *out, Py_ssize_t index, uint8x16_t masks,
+                                               uint8x16_t indices) noexcept {
+        const Py_ssize_t offset = (ColumnStep == 1 ? index : -index - 1) * 8;
+        const uint8x16_t selected = vqtbl1q_u8(masks, indices);
+        const uint8x16_t values = vbslq_u8(selected, vld1q_u8(left + offset), vld1q_u8(right + offset));
+        vst1q_u8(out + index * 8, ColumnStep == 1 ? values : vextq_u8(values, values, 8));
+    }
+
+    template<int ColumnStep>
+    static void nvarray_where_packed_rows(
+            const void *left, const void *right, const uint8_t *condition, void *output,
+            Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t left_row_step,
+            Py_ssize_t right_row_step, Py_ssize_t condition_row_step) noexcept {
+        // Match the physical lane order before reversing the selected pair.
+        const int low = ColumnStep == 1 ? 0 : 1;
+        const int high = ColumnStep == 1 ? 1 : 0;
+        const uint8x8_t zero = vdup_n_u8(0);
+        const uint8x16_t i0 = vcombine_u8(vdup_n_u8(low), vdup_n_u8(high));
+        const uint8x16_t i1 = vcombine_u8(vdup_n_u8(low + 2), vdup_n_u8(high + 2));
+        const uint8x16_t i2 = vcombine_u8(vdup_n_u8(low + 4), vdup_n_u8(high + 4));
+        const uint8x16_t i3 = vcombine_u8(vdup_n_u8(low + 6), vdup_n_u8(high + 6));
+        for (Py_ssize_t row = 0; row < rows; ++row) {
+            const auto *a = static_cast<const uint8_t *>(left) + row * left_row_step * 8;
+            const auto *b = static_cast<const uint8_t *>(right) + row * right_row_step * 8;
+            const auto *mask = condition + row * condition_row_step;
+            auto *out = static_cast<uint8_t *>(output) + row * columns * 8;
+            Py_ssize_t j = 0;
+            for (; columns - j >= 8; j += 8) {
+                const uint8x8_t truth = vcgt_u8(vld1_u8(mask + j), zero);
+                const uint8x16_t masks = vcombine_u8(truth, zero);
+                nvarray_where_table_pair<ColumnStep>(a, b, out, j, masks, i0);
+                nvarray_where_table_pair<ColumnStep>(a, b, out, j + 2, masks, i1);
+                nvarray_where_table_pair<ColumnStep>(a, b, out, j + 4, masks, i2);
+                nvarray_where_table_pair<ColumnStep>(a, b, out, j + 6, masks, i3);
+            }
+            for (; j < columns; ++j)
+                memcpy(out + j * 8, (mask[j] ? a : b) + j * ColumnStep * 8, 8);
+        }
+    }
+    #endif
+
+    static bool nvarray_where_packed_rows_64(
+            const void *left, const void *right, const uint8_t *condition, void *output,
+            Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t left_row_step,
+            Py_ssize_t right_row_step, Py_ssize_t condition_row_step,
+            Py_ssize_t column_step) noexcept {
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+        if (column_step == 1) {
+            nvarray_where_packed_rows<1>(left, right, condition, output, rows, columns,
+                                        left_row_step, right_row_step, condition_row_step);
+        } else {
+            nvarray_where_packed_rows<-1>(left, right, condition, output, rows, columns,
+                                         left_row_step, right_row_step, condition_row_step);
+        }
+        return true;
+    #else
+        return false;
+    #endif
+    }
+
     #if NVARRAY_MSVC_ARM64
     template <int width>
     static void nvarray_gather_mask_rows(const char *source, const unsigned char *mask,
@@ -7372,6 +7436,11 @@ cdef extern from *:
         double *out,
         Py_ssize_t size,
         Py_ssize_t right_step,
+    ) noexcept
+    bint nvarray_where_packed_rows_64(
+        const void *left, const void *right, const unsigned char *condition, void *out,
+        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t left_row_step,
+        Py_ssize_t right_row_step, Py_ssize_t condition_row_step, Py_ssize_t column_step,
     ) noexcept
     Py_ssize_t nvarray_count_nonzero_float(const double *data, Py_ssize_t size) noexcept
     void nvarray_gather_bool_mask(
