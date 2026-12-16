@@ -613,6 +613,20 @@ cdef inline void _contiguous_sqrt_float(
         _contiguous_sqrt(source + i, target + i, size - i)
 
 
+cdef inline void _grouped_scalar_trig(
+    const double *source, double *target, Py_ssize_t size,
+    double (*evaluate)(double) noexcept,
+) noexcept:
+    cdef Py_ssize_t i, end = size - size % 4
+    for i in range(0, end, 4):
+        target[i] = evaluate(source[i])
+        target[i + 1] = evaluate(source[i + 1])
+        target[i + 2] = evaluate(source[i + 2])
+        target[i + 3] = evaluate(source[i + 3])
+    for i in range(end, size):
+        target[i] = evaluate(source[i])
+
+
 cdef void _strided_math_unary(
     _round_input_type *source, double *target, Py_ssize_t size, Py_ssize_t step, int op
 ) noexcept:
@@ -624,13 +638,7 @@ cdef void _strided_math_unary(
     elif op == 2:
         if _round_input_type is double:
             if NVARRAY_MSVC_X64 and step == 1:
-                for i in range(0, size - size % 4, 4):
-                    target[i] = c_cos(source[i])
-                    target[i + 1] = c_cos(source[i + 1])
-                    target[i + 2] = c_cos(source[i + 2])
-                    target[i + 3] = c_cos(source[i + 3])
-                for i in range(size - size % 4, size):
-                    target[i] = c_cos(source[i])
+                _grouped_scalar_trig(source, target, size, c_cos)
                 return
         for i in range(size):
             target[i] = c_cos(<double>_numeric_value(source[i * step]))
@@ -638,6 +646,10 @@ cdef void _strided_math_unary(
         for i in range(size):
             target[i] = c_tan(<double>_numeric_value(source[i * step]))
     elif op == 4:
+        if _round_input_type is double:
+            if NVARRAY_MSVC_X64 and step == 1:
+                _grouped_scalar_trig(source, target, size, acos)
+                return
         for i in range(size):
             target[i] = acos(<double>_numeric_value(source[i * step]))
     elif op == 5:
