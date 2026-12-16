@@ -236,12 +236,26 @@ def isposinf(value, out=None):
     return _numeric_predicate(value, 5)
 
 
+cdef void _square_packed(const double *source, double *target, Py_ssize_t length) except *:
+    cdef int flags = nvarray_square_float_status(source, target, length)
+    cdef Py_ssize_t i, start
+    cdef fexcept_t saved
+    if flags >= 0:
+        if flags:
+            _warn_float_errors(flags, 2, False, False)
+        return
+    _begin_float_errors(&saved)
+    start = nvarray_square_neon(source, target, length) if length >= 16 else 0
+    for i in range(start, length):
+        target[i] = source[i] * source[i]
+    _finish_float_errors(&saved, 2, False, False)
+
+
 cdef object _direct_real_output(object value, object out, int op):
     cdef nvarray a, output
     cdef Py_ssize_t i, length, start
     cdef double *source
     cdef double *target
-    cdef fexcept_t saved
     if type(value) is not nvarray:
         return None
     a = value
@@ -254,11 +268,7 @@ cdef object _direct_real_output(object value, object out, int op):
     target = <double*>output._storage.data + output._offset
     length = _array_size(a)
     if op == 0:
-        _begin_float_errors(&saved)
-        start = nvarray_square_neon(source, target, length) if length >= 16 else 0
-        for i in range(start, length):
-            target[i] = source[i] * source[i]
-        _finish_float_errors(&saved, 2, False, False)
+        _square_packed(source, target, length)
     elif op == 1:
         start = (
             nvarray_float_sign_unary(source, target, length, 1) if length >= 16 else 0
@@ -298,20 +308,15 @@ def square(value, out=None, *, casting="same_kind"):
 
     cdef nvarray a = _as_array(value)
     cdef nvarray direct
-    cdef Py_ssize_t i, length, start
+    cdef Py_ssize_t length
     cdef double *source
     cdef double *target
-    cdef fexcept_t saved
     if type(value) is nvarray and a._storage.kind == FLOAT and _is_contiguous(a):
         length = a._dims[0] if a._ndim == 1 else _array_size(a)
         direct = _new_array(a._shape, FLOAT, False)
         source = <double*>a._storage.data + a._offset
         target = <double*>direct._storage.data
-        _begin_float_errors(&saved)
-        start = nvarray_square_neon(source, target, length) if length >= 16 else 0
-        for i in range(start, length):
-            target[i] = source[i] * source[i]
-        _finish_float_errors(&saved, 2, False, False)
+        _square_packed(source, target, length)
         return direct
     if a._storage.kind == BOOL:
         a = a.astype(int)
