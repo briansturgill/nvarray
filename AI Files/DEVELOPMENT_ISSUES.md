@@ -1035,6 +1035,30 @@ Zero-divisor timings were within 2% of the previous loop. All 4,480
 differential observations matched result bits, flags, warnings and errno
 across four rounding modes and overlapping outputs.
 
+### Staged paired extrema on Apple Clang
+
+Apple Clang 21.0.0 reduced an isolated 1,024-element loop from 396 to
+331 ns when 16 pairs stayed in local storage through exponent screening
+and `std::fmin`. The public common calls on Theburrow took 498 → 666 ns for `fmin.different`,
+520 → 689 ns for `fmin`, and 520 → 688 ns for `fmax`.
+A 32,640-case differential also exposed changed results when the
+floating-point environment flushed subnormal inputs. The staged
+candidate was discarded.
+
+### Bounded integers with libc++ 22.1.6
+
+Hoist the low-bit rejection mask out of the per-value loop for widths up
+to 2^32. Keep the same MT19937 draws, including discarded draws. A
+one-value range fills without drawing. On Theburrow, Apple Clang 21.0.0
+with libc++ 220106 reduced common `randint(0, 100, size=1024)` from
+14.66 to 8.11 µs, at 1.04× NumPy. Width 128 improved from 8.10 to
+3.91 µs, at 1.24×. The 32,768-element width-100 case improved from
+465.2 to 251.2 µs but remains below NumPy. A differential fingerprint
+matched 7,653,825 results including signed limits, Boolean output,
+and interleaved real draws after the bounded integers. The implementation
+continues to use the standard distribution for wider ranges and other
+library versions.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the
