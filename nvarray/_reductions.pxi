@@ -593,6 +593,16 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
     ):
         return result
     if (
+        op == 0 and a._storage.kind == BOOL and ndim == 2 and ax == 0
+        and n and size >= 16 and a._steps[1] in (-1, 1)
+    ):
+        nvarray_sum_boolean_columns(
+            <unsigned char*>a._storage.data + a._offset,
+            <int64_t*>result._storage.data,
+            n, size, a._steps[0], a._steps[1],
+        )
+        return result
+    if (
         op == 0 and a._storage.kind == INT and ndim == 2 and ax == 0
         and n and size >= 4
         and nvarray_axis0_int64_reduce(
@@ -1201,7 +1211,7 @@ cdef object _sum_mean_options(
     cdef int64_t *int_source
     cdef int64_t *int_target
     cdef unsigned char *bool_source
-    cdef bint fuse_float_truth
+    cdef bint fuse_float_truth, sum_boolean_columns
     if dtype is None:
         kind = FLOAT if is_mean or a._storage.kind == FLOAT else INT
     else:
@@ -1219,7 +1229,12 @@ cdef object _sum_mean_options(
         and _is_contiguous(a)
         and nvarray_can_reorder_float_columns(True, 3, 1, 3)
     )
-    if a._storage.kind != kind and not fuse_float_truth:
+    sum_boolean_columns = (
+        not is_mean and kind == INT and type(a) is nvarray
+        and a._storage.kind == BOOL and a._ndim == 2 and axes == (0,)
+        and a._dims[0] and a._dims[1] >= 16 and a._steps[1] in (-1, 1)
+    )
+    if a._storage.kind != kind and not fuse_float_truth and not sum_boolean_columns:
         a = a.astype(_dtype_object(kind))
     for j in range(a._ndim):
         reduced[j] = j in axes
@@ -1258,6 +1273,13 @@ cdef object _sum_mean_options(
             )
     else:
         result = _new_array(shape if shape else (1,), kind)
+    if sum_boolean_columns:
+        nvarray_sum_boolean_columns(
+            <unsigned char*>a._storage.data + a._offset,
+            <int64_t*>result._storage.data + result._offset,
+            a._dims[0], a._dims[1], a._steps[0], a._steps[1],
+        )
+        return _copy_output(result, output) if output is not None else result
     if (
         size and not is_mean and kind == INT and a._ndim == 2 and axes == (1,)
         and nvarray_axis1_integer_sum(

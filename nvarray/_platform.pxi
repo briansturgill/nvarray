@@ -8755,6 +8755,33 @@ cdef extern from *:
     }
     #endif
 
+    static void nvarray_sum_boolean_columns(const unsigned char *source, int64_t *target,
+                                             Py_ssize_t rows, Py_ssize_t columns,
+                                             Py_ssize_t row_step, Py_ssize_t column_step) noexcept {
+        constexpr Py_ssize_t tile = 64;
+        constexpr Py_ssize_t batch = 255;
+        if (column_step == -1) source -= columns - 1;
+        for (Py_ssize_t start = 0; start < columns;) {
+            const Py_ssize_t width = std::min(tile, columns - start);
+            auto *output = target + start;
+            std::fill_n(output, width, int64_t{0});
+            for (Py_ssize_t row = 0; row < rows;) {
+                const Py_ssize_t count = std::min(batch, rows - row);
+                unsigned char partial[tile] = {};
+                for (Py_ssize_t i = 0; i < count; ++i) {
+                    const auto *values = source + (row + i) * row_step + start;
+                    for (Py_ssize_t col = 0; col < width; ++col)
+                        partial[col] += values[col] != 0;
+                }
+                for (Py_ssize_t col = 0; col < width; ++col)
+                    output[col] += partial[col];
+                row += count;
+            }
+            start += width;
+        }
+        if (column_step == -1) std::reverse(target, target + columns);
+    }
+
     static bool nvarray_axis0_int64_reduce(const int64_t *source, int64_t *target,
                                             Py_ssize_t rows, Py_ssize_t columns,
                                             Py_ssize_t row_step, Py_ssize_t column_step, bool product) noexcept {
@@ -11927,6 +11954,10 @@ cdef extern from *:
     int nvarray_axis1_float_reduce(
         const double *source, double *target, Py_ssize_t rows, Py_ssize_t columns,
         Py_ssize_t row_step, Py_ssize_t column_step, bint product
+    ) noexcept
+    void nvarray_sum_boolean_columns(
+        const unsigned char *source, int64_t *target, Py_ssize_t rows, Py_ssize_t columns,
+        Py_ssize_t row_step, Py_ssize_t column_step,
     ) noexcept
     bint nvarray_axis0_int64_reduce(
         const int64_t *source, int64_t *target, Py_ssize_t rows, Py_ssize_t columns,

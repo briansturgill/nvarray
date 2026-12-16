@@ -94,6 +94,50 @@ def test_contiguous_row_reductions_match_strided_values(name):
     assert result.tobytes() == reference.tobytes()
 
 
+@pytest.mark.parametrize(
+    "layout",
+    [(slice(None), slice(None)), (slice(None, None, -1), slice(None, None, -1)),
+     (slice(None, None, 2), slice(None))],
+)
+def test_boolean_column_counts_across_batches_and_views(layout):
+    values = (np.arange(521 * 67) % 251).astype(np.uint8).reshape(521, 67)[layout]
+    source = nv.asarray(values.view(np.bool_))
+    expected = np.count_nonzero(values, axis=0)
+    result = nv.sum(source, axis=0)
+    np.testing.assert_array_equal(result, expected)
+    out = nv.empty((1, 67), dtype=int)
+    assert nv.sum(source, axis=(0,), dtype=int, keepdims=True, out=out) is out
+    np.testing.assert_array_equal(out, expected.reshape(1, 67))
+
+
+def test_boolean_column_counts_preserve_overlapping_input():
+    values = np.arange(20 * 16, dtype=np.uint8).reshape(20, 16)
+    expected = np.count_nonzero(values, axis=0)
+    source = nv.asarray(values.view(np.bool_))
+    out = nv.asarray(values.reshape(-1)[:128].view(np.int64))
+
+    assert nv.sum(source, axis=0, out=out) is out
+    np.testing.assert_array_equal(out, expected)
+
+
+def test_boolean_column_counts_respect_subclass_cast():
+    class Custom(nv.nvarray):
+        def astype(self, dtype, *, copy=True):
+            return nv.full(self.shape, 4, dtype=dtype)
+
+    source = Custom(3, 17, dtype=bool)
+    np.testing.assert_array_equal(nv.sum(source, axis=0, dtype=int), np.full(17, 12))
+
+
+@pytest.mark.parametrize("dtype", [int, float, bool])
+def test_dense_indices_repeat_complete_planes(dtype):
+    shape = (7, 5, 9)
+    expected = np.indices(shape).astype(dtype)
+    result = nv.indices(shape, dtype=dtype)
+    assert np.dtype(result.dtype) == expected.dtype
+    np.testing.assert_array_equal(result, expected)
+
+
 @pytest.mark.parametrize("special", [False, True])
 def test_ptp_three_columns_matches_strided_ranges(special):
     values = np.tile([[-0.0, 0.0, -0.0], [3.0, -4.0, 5.0], [-1.0, 2.0, 0.0]], (19, 1))
