@@ -10944,6 +10944,41 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_IEEE_BINARY64 && (NVARRAY_MSVC_ARM64 || \
+        (NVARRAY_ARM_NEON && (defined(__GNUC__) || defined(__clang__))))
+    template<bool Maximum>
+    static Py_ssize_t nvarray_fextreme_numeric_prefix(
+            const double *left, const double *right, double *out, Py_ssize_t size) noexcept {
+        const auto magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
+        const auto infinity = vdupq_n_u64(UINT64_C(0x7ff0000000000000));
+        const auto select = [left, right](Py_ssize_t i) {
+            const auto a = vld1q_f64(left + i);
+            const auto b = vld1q_f64(right + i);
+            return Maximum ? vmaxnmq_f64(a, b) : vminnmq_f64(a, b);
+        };
+        auto first = vdupq_n_f64(0), second = first, third = first, fourth = first;
+        Py_ssize_t i = 0;
+        for (; size - i >= 8; i += 8) {
+            const auto a = select(i);
+            const auto b = select(i + 2);
+            const auto c = select(i + 4);
+            const auto d = select(i + 6);
+            first = vmaxq_f64(first, a);
+            second = vmaxq_f64(second, b);
+            third = vmaxq_f64(third, c);
+            fourth = vmaxq_f64(fourth, d);
+            vst1q_f64(out + i, a);
+            vst1q_f64(out + i + 2, b);
+            vst1q_f64(out + i + 4, c);
+            vst1q_f64(out + i + 6, d);
+        }
+        const auto combined = vmaxq_f64(vmaxq_f64(first, second), vmaxq_f64(third, fourth));
+        const auto bits = vandq_u64(vreinterpretq_u64_f64(combined), magnitude);
+        const auto any_nan = vcgtq_u64(bits, infinity);
+        return (vgetq_lane_u64(any_nan, 0) | vgetq_lane_u64(any_nan, 1)) ? 0 : i;
+    }
+    #endif
+
     static Py_ssize_t nvarray_fextreme_pair_neon(const double *left, const double *right,
                                                  double *out, Py_ssize_t size, int op,
                                                  bool can_replay) {
@@ -10969,22 +11004,9 @@ cdef extern from *:
     #else
             __asm__ volatile ("mrs %0, fpsr" : "=r"(fpsr) :: "memory");
     #endif
-            float64x2_t check[4] = {vdupq_n_f64(0), vdupq_n_f64(0),
-                                     vdupq_n_f64(0), vdupq_n_f64(0)};
-            for (; i <= size - 8; i += 8) {
-                for (int j = 0; j < 4; ++j) {
-                    float64x2_t a = vld1q_f64(left + i + 2*j);
-                    float64x2_t b = vld1q_f64(right + i + 2*j);
-                    float64x2_t result = op == 0 ? vmaxnmq_f64(a, b) : vminnmq_f64(a, b);
-                    check[j] = vmaxq_f64(check[j], result);
-                    vst1q_f64(out + i + 2*j, result);
-                }
-            }
-            uint64x2_t any_nan = vdupq_n_u64(0);
-            for (int j = 0; j < 4; ++j)
-                any_nan = vorrq_u64(any_nan, vcgtq_u64(
-                    vandq_u64(vreinterpretq_u64_f64(check[j]), magnitude), exponent));
-            if (!(vgetq_lane_u64(any_nan, 0) | vgetq_lane_u64(any_nan, 1))) return i;
+            i = op == 0 ? nvarray_fextreme_numeric_prefix<true>(left, right, out, size)
+                        : nvarray_fextreme_numeric_prefix<false>(left, right, out, size);
+            if (i) return i;
             // Retry with existing NaN semantics and the original exception flags.
     #if NVARRAY_MSVC_ARM64
             _WriteStatusReg(ARM64_FPSR, fpsr);
