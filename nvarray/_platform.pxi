@@ -5947,6 +5947,33 @@ cdef extern from *:
                                               Py_ssize_t rows, Py_ssize_t columns,
                                               Py_ssize_t row_step, Py_ssize_t col_step) noexcept {
         if (numerator == INT64_MIN || (col_step != 1 && col_step != -1)) return false;
+    #if !NVARRAY_COMMON_KERNELS
+        const Py_ssize_t size = rows * columns;
+        if (size >= 512 && (rows == 1 || row_step == columns * col_step)) {
+            constexpr Py_ssize_t limit = 16;
+            const auto *begin = col_step == 1 ? divisors : divisors - (size - 1);
+            const Py_ssize_t period = nvarray_candidate_period(begin, size, limit);
+            constexpr Py_ssize_t suffix = 32;
+            // Reject a changed tail before checking the whole compact input.
+            if (period &&
+                !memcmp(begin + size - suffix, begin + size - suffix - period, suffix * sizeof(*begin)) &&
+                !memcmp(begin, begin + period, (size - period) * sizeof(*begin))) {
+                // Finish reading the pattern before writing an aliased output.
+                int64_t quotient_pattern[limit], remainder_pattern[limit];
+                if (!nvarray_reflected_divide_small(numerator, divisors, quotient_pattern,
+                        remainder_out ? remainder_pattern : nullptr, 1, period, 0, col_step)) return false;
+                memcpy(out, quotient_pattern, period * sizeof(*out));
+                if (remainder_out) memcpy(remainder_out, remainder_pattern, period * sizeof(*out));
+                for (Py_ssize_t filled = period; filled < size;) {
+                    const Py_ssize_t count = std::min(filled, size - filled);
+                    memcpy(out + filled, out, count * sizeof(*out));
+                    if (remainder_out) memcpy(remainder_out + filled, remainder_out, count * sizeof(*out));
+                    filled += count;
+                }
+                return true;
+            }
+        }
+    #endif
         for (Py_ssize_t row = 0; row < rows; ++row) {
             const int64_t *source = divisors + row * row_step;
             const int64_t *begin = col_step == 1 ? source : source - (columns - 1);
