@@ -10733,6 +10733,10 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_DARWIN_ARM64
+    // Keep the packed loop away from instruction page boundaries.
+    __attribute__((noinline, aligned(256)))
+    #endif
     static Py_ssize_t nvarray_sign_neon(const double *source, double *target,
                                        Py_ssize_t size, int *signaling) {
     #if NVARRAY_IEEE_BINARY64 && (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64)

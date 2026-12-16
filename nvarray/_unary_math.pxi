@@ -798,7 +798,9 @@ cdef void _contiguous_sign_float(
     cdef uint64_t one = 0x3FF0000000000000
     cdef bint is_nan, has_nan
     cdef int vector_signaling = 0
-    cdef Py_ssize_t start = nvarray_sign_neon(source, target, size, &vector_signaling)
+    cdef Py_ssize_t start = 0
+    if not NVARRAY_DARWIN_ARM64 or (size >= 512 and source != target):
+        start = nvarray_sign_neon(source, target, size, &vector_signaling)
     signaling = vector_signaling
     for block_start in range(start, size, 128):
         block_end = block_start + min(size - block_start, 128)
