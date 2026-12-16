@@ -29,6 +29,7 @@ cdef object _dot_vectors(nvarray a, nvarray b):
     cdef double *right
     cdef int64_t total_int = 0
     cdef uint64_t total_bits = 0
+    cdef uint64_t sum1 = 0, sum2 = 0, sum3 = 0
     cdef uint64_t *left_int
     cdef uint64_t *right_int
     if n != b._dims[0]:
@@ -53,7 +54,17 @@ cdef object _dot_vectors(nvarray a, nvarray b):
         left_int = <uint64_t*>a._storage.data + a._offset
         right_int = <uint64_t*>b._storage.data + b._offset
         if a._steps[0] == 1 and b._steps[0] == 1:
-            for k in range(n):
+            k = 0
+            if not NVARRAY_COMMON_KERNELS and n >= 32:
+                # Independent accumulators shorten the multiply-add chains.
+                while k <= n - 4:
+                    total_bits += left_int[k] * right_int[k]
+                    sum1 += left_int[k + 1] * right_int[k + 1]
+                    sum2 += left_int[k + 2] * right_int[k + 2]
+                    sum3 += left_int[k + 3] * right_int[k + 3]
+                    k += 4
+                total_bits += sum1 + sum2 + sum3
+            for k in range(k, n):
                 total_bits += left_int[k] * right_int[k]
         else:
             for k in range(n):
