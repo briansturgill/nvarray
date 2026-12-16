@@ -179,7 +179,11 @@ cdef extern from *:
         Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t source_row,
         Py_ssize_t source_col, Py_ssize_t divisor_col, Py_ssize_t target_row,
         Py_ssize_t target_col) noexcept {
-    #if !NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64 && defined(__GLIBC__) && defined(__x86_64__)
+    #if NVARRAY_DARWIN_ARM64 || (!NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64 && \
+        defined(__GLIBC__) && defined(__x86_64__))
+    #if NVARRAY_DARWIN_ARM64
+        if (!nvarray_arm64_libm::default_mode()) return false;
+    #endif
         double scale[16];
         if (columns > 16) return false;
         for (Py_ssize_t j = 0; j < columns; ++j) {
@@ -206,7 +210,7 @@ cdef extern from *:
             if (!valid_row(source + i * source_row)) return false;
 
         // Scaling by powers of two is exact throughout the screened range.
-        // Use glibc's floor entry point, which leaves inexact untouched.
+        // The platform floor operations used here leave inexact untouched.
         for (Py_ssize_t i = 0; i < rows; ++i) {
             for (Py_ssize_t j = 0; j < columns; ++j) {
                 target[i * target_row + j * target_col] =
