@@ -6571,3 +6571,41 @@ allocation. Focused rank-three flatten moved from 215 to 182 ns forward,
 reinitialization, and exported buffer lifetime checks were included in
 2,250 exact records. The full rank-one copy and flatten rows were 1.69×
 and 1.71×.
+
+On George2 (Intel Linux, GCC 11.4), use the direct native x87 and SSE
+status scope for complete 96-element inverse trig and complementary
+libmvec groups. Preserve the existing provider, domain screening and
+fallback. Focused 8 × 12 arcsin and arctan moved from about 615 ns to
+413–426 ns and 400–402 ns. The full contiguous and reversed rows reached
+2.10–2.18×. Focused log1p moved from 693–706 to 473–487 ns, and expm1
+from 611–617 to 393–395 ns. Those full rows reached 2.22–2.33×.
+Both focused checks matched 25,200 exact records, including FP state.
+
+On Bill (Intel Windows, MSVC 14.51), share typed Boolean column truth
+reductions with min/max for nonempty columns with more than one row.
+A single row preserves the original selected Boolean storage bytes.
+All 75,844 exact parity cases and two singleton byte regressions passed.
+The eight full 48 × 64 column variants reached 9.00–16.00×. A separate
+typed row entry for all/any kept the column cases steady. Its eight
+48 × 64 cases reached 6.00–7.75× with 75,844 exact comparisons.
+
+On Bill, a short strided mask gather can snapshot the selected words in
+one pass. Focused transposed 8 × 12-source float moved from 267 to 233 ns.
+The full row reached 2.33× with 62,396 exact checks, including noncanonical
+mask truth and raw NaN values.
+
+On Fluffy (ARM64 Linux, GCC 13.3), use overlapping in-bounds eight-byte
+vector stores for a short Boolean where row. The one-pass tail avoids
+duplicating dispatch for wider rows. Focused reversed 8 × 12 moved from
+372–382 to 288–305 ns. All 663,978 result bytes and 145 targeted tests
+matched. The full reversed row reached 1.67× and contiguous 1.57× after
+three attempts. Wider controls held on repeat.
+
+On Fred Windows (ARM64, MSVC 14.51), select fmin or fmax before entering
+the native vector loop and reuse the existing NaN and signed-zero rules.
+The 1,024 focused allocating rows moved from 296 to 207–209 ns.
+The full rows reached 2.05× and 2.06×. All 25,920 exact and 166 focused
+checks passed. A variant that checked FPSR on every call was slower.
+Sharing the transposed-strided same-storage Boolean where traversal moved
+the 48 × 64 focus from 1,555 to 664 ns. The full row reached 3.38×.
+All 1,890 exact checks and 117 focused tests passed, with one skipped.
