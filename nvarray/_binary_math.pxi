@@ -3294,6 +3294,10 @@ def add(left, right, out=None, *, casting="same_kind"):
         direct = _direct_integer_vector_binary(left, right, 0)
         if direct is not None:
             return direct
+        if NVARRAY_ARM64_KERNELS:
+            direct = _direct_short_float_arithmetic(left, right, 0)
+            if direct is not None:
+                return direct
     if casting != "same_kind":
         _check_input_casting(casting, left, right, floating=False)
 
@@ -3333,6 +3337,13 @@ def subtract(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    if (
+        NVARRAY_ARM64_KERNELS and out is None
+        and type(casting) is str and casting == "same_kind"
+    ):
+        direct = _direct_short_float_arithmetic(left, right, 1)
+        if direct is not None:
+            return direct
     if casting != "same_kind":
         _check_input_casting(casting, left, right, floating=False)
 
@@ -3368,6 +3379,13 @@ def multiply(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    if (
+        NVARRAY_ARM64_KERNELS and out is None
+        and type(casting) is str and casting == "same_kind"
+    ):
+        direct = _direct_short_float_arithmetic(left, right, 2)
+        if direct is not None:
+            return direct
     if casting != "same_kind":
         _check_input_casting(casting, left, right, floating=False)
 
@@ -3476,24 +3494,56 @@ def remainder(left, right, out=None, *, casting="same_kind"):
 mod = remainder
 
 
-cdef inline nvarray _direct_short_float_power(object left, object right):
+cdef inline bint _matching_short_float_vectors(nvarray a, nvarray b) noexcept:
+    return (
+        a._ndim == 1 and b._ndim == 1
+        and a._storage.kind == FLOAT and b._storage.kind == FLOAT
+        and a._steps[0] == 1 and b._steps[0] == 1
+        and 0 < a._dims[0] <= 8 and a._dims[0] == b._dims[0]
+    )
+
+
+cdef inline nvarray _direct_short_float_arithmetic(object left, object right, int op):
     cdef nvarray a, b, result
-    cdef const double *bases
-    cdef const double *exponents
+    cdef const double *left_data
+    cdef const double *right_data
     cdef double *target
     cdef Py_ssize_t i, size
     if type(left) is not nvarray or type(right) is not nvarray:
         return None
     a, b = <nvarray>left, <nvarray>right
-    if (
-        a._ndim != 1 or b._ndim != 1
-        or a._storage.kind != FLOAT or b._storage.kind != FLOAT
-        or a._steps[0] != 1 or b._steps[0] != 1
-    ):
+    if not _matching_short_float_vectors(a, b):
         return None
     size = a._dims[0]
-    if not 0 < size <= 8 or b._dims[0] != size:
+    left_data = <const double*>a._storage.data + a._offset
+    right_data = <const double*>b._storage.data + b._offset
+    if not nvarray_small_float_arithmetic_domain(left_data, right_data, size):
         return None
+    result = _new_vector(a._shape, size, FLOAT, False)
+    target = <double*>result._storage.data
+    if op == 0:
+        for i in range(size):
+            target[i] = left_data[i] + right_data[i]
+    elif op == 1:
+        for i in range(size):
+            target[i] = left_data[i] - right_data[i]
+    else:
+        for i in range(size):
+            target[i] = left_data[i] * right_data[i]
+    return result
+
+
+cdef inline nvarray _direct_short_float_power(object left, object right):
+    cdef nvarray a, b, result
+    cdef const double *bases, *exponents
+    cdef double *target
+    cdef Py_ssize_t i, size
+    if type(left) is not nvarray or type(right) is not nvarray:
+        return None
+    a, b = <nvarray>left, <nvarray>right
+    if not _matching_short_float_vectors(a, b):
+        return None
+    size = a._dims[0]
     bases = <const double*>a._storage.data + a._offset
     exponents = <const double*>b._storage.data + b._offset
     if not nvarray_small_float_power_domain(bases, exponents, size):

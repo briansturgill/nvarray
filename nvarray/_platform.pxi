@@ -3685,6 +3685,29 @@ cdef extern from *:
     }
     #endif
 
+    static bool nvarray_small_float_arithmetic_domain(const double *left, const double *right,
+                                                       Py_ssize_t size) noexcept {
+    #if NVARRAY_ARM64_KERNELS && NVARRAY_IEEE_BINARY64
+        if (!nvarray_arm64_libm::default_mode()) return false;
+        constexpr uint64_t magnitude = UINT64_C(0x7fffffffffffffff);
+        constexpr uint64_t low = UINT64_C(0x20b0000000000000);
+        constexpr uint64_t high = UINT64_C(0x5f30000000000000);
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            uint64_t a, b;
+            memcpy(&a, left + i, sizeof(a));
+            memcpy(&b, right + i, sizeof(b));
+            a &= magnitude;
+            b &= magnitude;
+            // Nonzero inputs between 2^-500 and 2^500 cannot overflow
+            // addition, subtraction, or multiplication.
+            if ((a && a - low > high - low) || (b && b - low > high - low)) return false;
+        }
+        return true;
+    #else
+        return false;
+    #endif
+    }
+
     static bool nvarray_small_float_power_domain(const double *left, const double *right,
                                                   Py_ssize_t size) noexcept {
     #if NVARRAY_ARM64_KERNELS && NVARRAY_IEEE_BINARY64
@@ -9468,6 +9491,9 @@ cdef extern from *:
     ) noexcept
     void nvarray_repeat_double_period(
         double *target, Py_ssize_t size, Py_ssize_t period
+    ) noexcept
+    bint nvarray_small_float_arithmetic_domain(
+        const double *left, const double *right, Py_ssize_t size,
     ) noexcept
     bint nvarray_small_float_power_domain(
         const double *left, const double *right, Py_ssize_t size,
