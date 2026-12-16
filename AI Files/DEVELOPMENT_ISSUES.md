@@ -5726,3 +5726,44 @@ rows. The third short-row experiment improved direct 8 × 3 medians to
 Windows, two finite-domain sqrt period methods matched all 77,184 FP
 observations and gave no durable gain. The raw 3,072-value packed sqrt
 loop took about 949 ns against a 718 ns target budget before API work.
+
+On George2 (Intel Linux, GCC 11.4), three-value allocating float
+remainder can copy the left input when both operands are same-sign finite
+normals and each dividend has a smaller magnitude than its divisor. The
+fresh output retains independent storage. The public call went from
+333 to 142 ns in focus and reached 2.68× NumPy in the full run, with
+13,500 exact result, exception and warning observations.
+
+On Fluffy (Linux ARM64, GCC 13.3), dtype-changing NumPy import can
+consume its native contiguous buffer directly. For a 512 × 3 array,
+integer-to-float went from 78.0 to 1.04 µs, integer-to-Boolean from 73.8 to
+0.409 µs, Boolean-to-integer from 50.3 to 0.351 µs, and float-to-integer
+from 78.6 to 1.05 µs. The integer-to-float path checks that conversion is
+exact, and float-to-integer keeps the Python error path for nonfinite or
+out-of-range values. All 9,216 focused records matched, including checks
+under nondefault rounding. NumPy remains ahead for several cast sizes.
+
+On Fred Windows (ARM64, MSVC), the validated joint operand period lets
+integer divmod compute the original scalar results once per period,
+then copy the two separate outputs. Allocating 1,024-value divmod went
+from 1,432 to 740 ns in focus, with 2,520 exact records and 200 targeted
+tests. The full case reached 2.54× on Windows and 3.68× on Fred WSL.
+On Theburrow (Apple Clang), applying the proof to allocating integer
+floor division reached 2.33–2.35× in the official focused rows. A wider
+suffix check reduced a tested late-defect penalty from 23% to 0.6%.
+All 924 focused observations matched.
+
+On Fred WSL (ARM64, GCC 13.3), four independent unsigned accumulators
+remove the carried dependence in the large int64 dot product used by
+operator matmul. The 1,024-value call took 868 to 354 ns (3.27× NumPy).
+The offset and signed varied controls reached 3.26–3.33× and all 1,520
+exact observations matched. Short and strided dot products retain their
+existing accumulation.
+
+On Theburrow (Apple Clang), contiguous float degrees can reuse the native
+ARM FP status handling used by square, tracking overflow alone.
+Computing the runtime factor directly for an exact nonzero Python float
+preserves alternate math.pi handling. The reused 8 × 3 full case went
+from 183 to 150 ns (1.79×). The reused 512 × 3 case went from 325 to 288 ns
+(6.15×). All 41,760 value and status observations and 80 alternate
+factor observations matched.
