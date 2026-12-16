@@ -3378,6 +3378,10 @@ def multiply(left, right, out=None, *, casting="same_kind"):
         ):
             return _store_result(multiply(left, right), out, casting)
 
+    if out is None and NVARRAY_X64_SSE2:
+        direct = _direct_integer_vector_binary(left, right, 2)
+        if direct is not None:
+            return direct
     return _binary(left, right, 2, out)
 
 

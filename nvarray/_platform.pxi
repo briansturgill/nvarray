@@ -4260,6 +4260,48 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_X64_VARIABLE_SHIFT
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static Py_ssize_t nvarray_int64_product_avx2(
+            const uint64_t *left, const uint64_t *right, uint64_t *target,
+            Py_ssize_t size) noexcept {
+        const auto upper = _mm256_set1_epi64x(INT64_C(-4294967296));
+        Py_ssize_t i = 0;
+        for (; i <= size - 4; i += 4) {
+            const auto a = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(left + i));
+            const auto b = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(right + i));
+            auto result = _mm256_mul_epu32(a, b);
+            if (!_mm256_testz_si256(_mm256_or_si256(a, b), upper)) {
+                // Only the two cross terms contribute to the low 64 bits.
+                const auto ah = _mm256_srli_epi64(a, 32);
+                const auto bh = _mm256_srli_epi64(b, 32);
+                const auto cross = _mm256_add_epi64(
+                    _mm256_mul_epu32(a, bh), _mm256_mul_epu32(ah, b));
+                result = _mm256_add_epi64(result, _mm256_slli_epi64(cross, 32));
+            }
+            _mm256_storeu_si256(reinterpret_cast<__m256i *>(target + i), result);
+        }
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+        return i;
+    }
+    #endif
+
+    static Py_ssize_t nvarray_int64_product_prefix(
+            const uint64_t *left, const uint64_t *right, uint64_t *target,
+            Py_ssize_t size) noexcept {
+    #if NVARRAY_X64_VARIABLE_SHIFT
+        if (size >= 64 && nvarray_avx2_supported())
+            return nvarray_int64_product_avx2(left, right, target, size);
+    #endif
+        return 0;
+    }
+
     static Py_ssize_t nvarray_cast_int64_prefix(
         const double *source, int64_t *target, Py_ssize_t count, Py_ssize_t step) noexcept {
     #if NVARRAY_X64_VARIABLE_SHIFT && NVARRAY_IEEE_BINARY64
@@ -9172,6 +9214,9 @@ cdef extern from *:
     ) noexcept
     int nvarray_nan_extreme_contiguous(
         const double *source, Py_ssize_t size, bint maximum, double *answer
+    ) noexcept
+    Py_ssize_t nvarray_int64_product_prefix(
+        const uint64_t *left, const uint64_t *right, uint64_t *target, Py_ssize_t size
     ) noexcept
     Py_ssize_t nvarray_cast_int64_prefix(
         const double *source, int64_t *target, Py_ssize_t count, Py_ssize_t step

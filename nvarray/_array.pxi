@@ -1314,6 +1314,10 @@ cdef class nvarray:
 
     def __mul__(a, b):
         """Multiply elements with broadcasting."""
+        if NVARRAY_X64_SSE2:
+            direct = _direct_integer_vector_binary(a, b, 2)
+            if direct is not None:
+                return direct
         return _binary(a, b, 2)
 
     def __rmul__(self, other):
