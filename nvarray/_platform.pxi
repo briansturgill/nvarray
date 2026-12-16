@@ -6694,10 +6694,67 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_DARWIN_ARM64
+    template<int op>
+    static Py_ssize_t nvarray_scalar_extreme_screened(const double *left, const double *right,
+                                                     double *out, Py_ssize_t size,
+                                                     bool scalar_left, int *signaling) {
+        constexpr Py_ssize_t block = 128;
+        constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
+        const double *source = scalar_left ? right : left;
+        const double *bound = scalar_left ? left : right;
+        uint64_t bits;
+        memcpy(&bits, bound, sizeof(bits));
+        const uint64_t field = bits & exponent;
+        if (size < block || !field || field == exponent || !nvarray_arm64_libm::default_mode()) return 0;
+        const Py_ssize_t end = size - size % block;
+        const auto constant = vld1q_dup_f64(bound);
+        bool previous_ambiguous = false;
+        int signals = 0;
+        for (Py_ssize_t i = 0; i < end; i += block) {
+            const double *values = source + i;
+            // An incomplete combined exponent proves the block has no NaNs.
+            const bool ambiguous = (nvarray_or_binary64_block<1, block>(values) & exponent) == exponent;
+            if (ambiguous) {
+                if (i == 0) return 0;
+                int current_signals;
+                const Py_ssize_t checked = nvarray_scalar_extreme_loop<op>(
+                    scalar_left ? bound : values, scalar_left ? values : bound, out + i,
+                    previous_ambiguous ? size - i : block, !scalar_left, scalar_left, &current_signals);
+                signals |= current_signals;
+                if (previous_ambiguous) {
+                    *signaling = signals;
+                    return i + checked;
+                }
+            } else {
+                for (Py_ssize_t j = 0; j < block; j += 8) {
+                    for (int k = 0; k < 8; k += 2) {
+                        const auto x = vld1q_f64(values + j + k);
+                        // The nonzero normal bound cannot tie with a signed zero.
+                        vst1q_f64(out + i + j + k, op == 0 ? vmaxq_f64(x, constant)
+                                                          : vminq_f64(x, constant));
+                    }
+                }
+            }
+            previous_ambiguous = ambiguous;
+        }
+        *signaling = signals;
+        return end;
+    }
+    #endif
+
     static Py_ssize_t nvarray_scalar_extreme_neon(const double *left, const double *right,
                                                    double *out, Py_ssize_t size,
                                                    Py_ssize_t left_step, Py_ssize_t right_step,
                                                    int op, int *signaling) {
+    #if NVARRAY_DARWIN_ARM64
+        if ((left_step == 1 && right_step == 0) || (left_step == 0 && right_step == 1)) {
+            const Py_ssize_t end = op == 0
+                ? nvarray_scalar_extreme_screened<0>(left, right, out, size, left_step == 0, signaling)
+                : nvarray_scalar_extreme_screened<1>(left, right, out, size, left_step == 0, signaling);
+            if (end) return end;
+        }
+    #endif
     #if NVARRAY_MSVC_ARM64
         if (left_step == 0 && right_step == 1)
             return op == 0 ?
