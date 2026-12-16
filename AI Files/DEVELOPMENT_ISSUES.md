@@ -1262,6 +1262,38 @@ fell from 2.83 to 0.75 µs with contiguous counts and from 3.34 to
 left shifts reached 1.88× and 3.03×. All 664 comparisons matched
 NumPy for boundary counts, aliasing, and supported strides.
 
+### Native random.rand on Theburrow
+
+Attempt 1 enabled the existing portable buffered MT19937 refill with
+Apple Clang 21.0.0 and libc++ 220106. The standard real distributions
+and exact libc++ bounded-integer mapping still consume the same
+engine words. The 1,024-element native rand case fell from 5.80 to
+1.69 µs, reaching 2.21× NumPy. Uniform improved 5.85 → 1.77 µs
+(2.90×) and the optimized randint width-100 case improved
+5.19 → 1.54 µs (5.38×). The 32,768-element rand fixture reached
+2.15×. All 12,435,360 seeded results and recorded status matched across
+four rounding modes with interleaved integer, Boolean, and real draws.
+The 15 random API tests passed. The original row met 2× on the first attempt.
+
+### Native Apple vForce unary screening
+
+For the native cos row, attempt 1 extended the staged exp bit screen
+to the other unary operations. The 48 × 64 contiguous cos fixture
+fell from 11.27 to 7.42 µs at 0.99× NumPy. Reversed cos went from
+11.35 to 7.55 µs at 1.00×. Contiguous sin fell from 11.02 to
+7.19 µs at 1.04× and tan went from 11.27 to 7.40 µs at 1.23×.
+The 48 × 64 exp change was under 1% compared with the previous focused
+build. All 25,200 bit, flag, warning, and errno cases matched across
+14 unary functions. Targeted tests passed 67 cases with 33 skips.
+
+Cos attempt 2 isolated vForce block sizes from 64 through 3,072.
+For the fixture, `vvcos` alone took 3.82 µs with the current
+128-element blocks and 3.74 µs with one 3,072-element block. Output
+bits and flags agreed across these sizes. NumPy took 7.37 µs,
+so 2× requires under 3.69 µs including validation and allocation.
+Larger blocks cannot clear the target with this vector provider.
+No code change was retained from the second attempt.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the
