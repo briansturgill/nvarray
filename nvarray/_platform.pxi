@@ -3604,7 +3604,29 @@ cdef extern from *:
 
     static int nvarray_cached_scalar_libm(const double *source, double *target,
                                           Py_ssize_t size, Py_ssize_t step, int op) {
-    #if NVARRAY_MSVC_SCALAR_LIBM || NVARRAY_DARWIN_ARM64 || (NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64 && \
+    #if NVARRAY_X64_LIBMVEC && NVARRAY_IEEE_BINARY64
+        if (size < 1024 || step != -1 || op < 0 || op > 2 || !nvarray_system_math::default_fp_mode())
+            return 0;
+        const double *first = source - (size - 1);
+        const Py_ssize_t period = nvarray_candidate_period(first, size, 256);
+        if (!period || memcmp(first, first + period, (size - period) * sizeof(double))) return 0;
+        constexpr uint64_t minimum = UINT64_C(0x0010000000000000);
+        constexpr uint64_t infinity = UINT64_C(0x7ff0000000000000);
+        for (Py_ssize_t i = 0; i < period; ++i) {
+            uint64_t bits;
+            memcpy(&bits, source - i, sizeof(bits));
+            if (bits - minimum >= infinity - minimum) return 0;
+        }
+        // Positive normal inputs have no domain or range errors. Their repeated
+        // native calls can only set flags that are already sticky in this mode.
+        double (*evaluate)(double) = op == 0 ? static_cast<double (*)(double)>(log)
+                                   : op == 1 ? static_cast<double (*)(double)>(log10)
+                                             : static_cast<double (*)(double)>(log2);
+        for (Py_ssize_t i = 0; i < period; ++i)
+            target[i] = evaluate(source[-i]);
+        nvarray_repeat_double_period(target, size, period);
+        return 1;
+    #elif NVARRAY_MSVC_SCALAR_LIBM || NVARRAY_DARWIN_ARM64 || (NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64 && \
         (defined(__GNUC__) || defined(__clang__)))
         // Apple uses scalar libm for reversed logarithms and for exp
         // when the guarded vector calculation has declined.
