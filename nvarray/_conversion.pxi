@@ -334,6 +334,27 @@ cdef extern from *:
             if (Step == 1) start = nvarray_truncate_to_int_neon(floats, integers, size);
         #endif
         }
+    #if NVARRAY_X64_SSE2
+        if (!Swapped && Step == 1 && std::is_same<Source, double>::value &&
+            std::is_same<Target, unsigned char>::value && size >= 32 &&
+            reinterpret_cast<uintptr_t>(source) % alignof(double) == 0) {
+            start = nvarray_scalar_double_compare(reinterpret_cast<const double *>(source),
+                0.0, reinterpret_cast<unsigned char *>(target), size, 11);
+        }
+    #elif NVARRAY_MSVC_ARM64
+        if (!Swapped && Step == 1 && std::is_same<Source, float>::value &&
+            std::is_same<Target, double>::value && size >= 32 &&
+            reinterpret_cast<uintptr_t>(source) % alignof(float) == 0 &&
+            nvarray_arm64_extreme_fpcr_supported()) {
+            const auto *floats = reinterpret_cast<const float *>(source);
+            auto *doubles = reinterpret_cast<double *>(target);
+            for (; size - start >= 4; start += 4) {
+                const auto values = vld1q_f32(floats + start);
+                vst1q_f64(doubles + start, vcvt_f64_f32(vget_low_f32(values)));
+                vst1q_f64(doubles + start + 2, vcvt_high_f64_f32(values));
+            }
+        }
+    #endif
         for (Py_ssize_t i = start; i < size; ++i) {
             const auto value = nvarray_load_numpy_word<Source, Swapped>(source + i * step);
             if (Swapped && NVARRAY_IEEE_BINARY64 && std::is_same<Source, double>::value &&
