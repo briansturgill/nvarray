@@ -1272,6 +1272,9 @@ def invert(value, out=None, *, casting="same_kind"):
     Outputs may expand the broadcast shape.
     """
     cdef nvarray source, destination
+    cdef const int64_t *data
+    cdef int64_t *target
+    cdef Py_ssize_t size, start, i
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=False)
 
@@ -1282,15 +1285,12 @@ def invert(value, out=None, *, casting="same_kind"):
             destination = _direct_unary_destination(value, out, INT)
             if destination is not None:
                 source = value
-                _strided_unary(
-                    <int64_t*
-                    >source._storage.data + source._offset,
-                    <int64_t*
-                    >destination._storage.data + destination._offset,
-                    _array_size(source),
-                    1,
-                    2,
-                )
+                size = _array_size(source)
+                data = <const int64_t*>source._storage.data + source._offset
+                target = <int64_t*>destination._storage.data + destination._offset
+                start = nvarray_integer_unary(data, target, size, 2, 1) if size >= 16 else 0
+                for i in range(start, size):
+                    target[i] = ~data[i]
                 return destination
         out = _normalize_out(out)
         if out is not None and (

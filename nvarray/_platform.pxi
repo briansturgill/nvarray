@@ -7824,6 +7824,16 @@ cdef extern from *:
     static Py_ssize_t nvarray_invert_arm64(const int64_t *source, int64_t *target,
                                           Py_ssize_t size) noexcept {
         Py_ssize_t i = 0;
+        for (; size - i >= 16; i += 16) {
+            nvarray_invert_arm64_pair<Step>(source, target, i);
+            nvarray_invert_arm64_pair<Step>(source, target, i + 2);
+            nvarray_invert_arm64_pair<Step>(source, target, i + 4);
+            nvarray_invert_arm64_pair<Step>(source, target, i + 6);
+            nvarray_invert_arm64_pair<Step>(source, target, i + 8);
+            nvarray_invert_arm64_pair<Step>(source, target, i + 10);
+            nvarray_invert_arm64_pair<Step>(source, target, i + 12);
+            nvarray_invert_arm64_pair<Step>(source, target, i + 14);
+        }
         for (; size - i >= 8; i += 8) {
             nvarray_invert_arm64_pair<Step>(source, target, i);
             nvarray_invert_arm64_pair<Step>(source, target, i + 2);
