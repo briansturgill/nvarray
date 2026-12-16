@@ -925,10 +925,10 @@ reversed-vector indices, gathering improved on all five machines and
 remained slower than NumPy on that fixture.
 
 The final 391-case common check on Fluffy moved the 4D Fortran float64
-copy from 1,321 to 433 ns and its byte export from 1,598 to 251 ns.
-The 1,024-index scalar scatter fell from 3,841 to 800 ns. On Bill
-Windows, the same scatter fell from 14,853 to 2,322 ns and remained
-at 0.89× NumPy. An additional 3,276 checks on Linux ARM64 covered
+copy from 1,335 to 421 ns and its byte export from 1,570 to 252 ns.
+The 1,024-index scalar scatter fell from 3,678 to 798 ns. On Bill
+Windows, the same scatter fell from 13,130 to 1,845 ns and reached
+approximately the NumPy time. An additional 3,276 checks on Linux ARM64 covered
 odd tiles, empty and singleton axes, NaN payloads, large index blocks,
 and late out-of-range indices.
 
@@ -949,8 +949,9 @@ In the first full common reruns, 1,024-element square root measured 1.27×
 NumPy on Bill Windows and 1.43× on Fred Windows. For each machine,
 2,160 differential observations matched the old bits, floating-point
 flags, errno, and warnings across four rounding modes and in-place output.
-Alternating the unchanged 1,024-element fixtures measured 1,522 → 980 ns
-on Bill and 716 → 444 ns on Fred, at 1.40× and 1.44× NumPy.
+Alternating the unchanged 1,024-element fixtures on the final builds
+measured 1,516 → 1,106 ns on Bill and 716 → 440 ns on Fred, at 1.28×
+and 1.44× NumPy.
 
 ### Contiguous count and integer negation
 
@@ -975,6 +976,8 @@ In an isolated George2 GCC probe, the exponent scan and stores took
 floating-point comparison before the stores. Fluffy's two isolated
 variants were within about 4% on that fixture, and the exponent scan
 was faster on mixed input.
+The final public George2 repeats took 1.05 µs, compared with 1.39 µs
+before the slowdown and 2.52 µs before adding the dense block path.
 
 ## Owned array storage
 
