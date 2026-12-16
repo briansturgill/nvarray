@@ -2787,8 +2787,6 @@ cdef extern from *:
     #endif
     }
 
-    #if NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64 && \
-        (defined(__GNUC__) || defined(__clang__))
     static bool nvarray_glibc_log1p_small(const double *source, double *target,
                                          Py_ssize_t size) {
     #if NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64
@@ -2798,6 +2796,8 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64 && \
+        (defined(__GNUC__) || defined(__clang__))
     static int nvarray_vector_trig_zeros(
             const double *source, double *target, Py_ssize_t size,
             __typeof__(&_ZGVnN2v_tan) fn, double (*scalar_fn)(double), uint64_t high_bits) {
