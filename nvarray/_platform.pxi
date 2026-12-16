@@ -12342,6 +12342,16 @@ cdef extern from *:
             nvarray_stack_last_three<false, true>(left, right, target, rows);
         else
             nvarray_stack_last_three<true, true>(left, right, target, rows);
+    #else
+        for (Py_ssize_t row = 0; row < rows; ++row) {
+            const uint64_t *a = left + left_step * row;
+            const uint64_t *b = right + right_step * row;
+            uint64_t *destination = target + 6 * row;
+            for (int column = 0; column < 3; ++column) {
+                memcpy(destination + 2 * column, a + column, sizeof(uint64_t));
+                memcpy(destination + 2 * column + 1, b + column, sizeof(uint64_t));
+            }
+        }
     #endif
     }
 

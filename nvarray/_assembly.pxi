@@ -980,7 +980,7 @@ def stack(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
     if dtype is not None and out is not None:
         raise TypeError("dtype and out cannot both be supplied")
     if dtype is None and out is None and casting == "same_kind":
-        if NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64:
+        if not NVARRAY_COMMON_KERNELS:
             packed_stack = _stack_last_three_direct(arrays, axis)
             if packed_stack is not None:
                 return packed_stack
