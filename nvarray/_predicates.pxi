@@ -237,9 +237,15 @@ def isposinf(value, out=None):
 
 
 cdef void _square_packed(const double *source, double *target, Py_ssize_t length) except *:
-    cdef int flags = nvarray_square_float_status(source, target, length)
+    cdef int flags
     cdef Py_ssize_t i, start
     cdef fexcept_t saved
+    if (
+        NVARRAY_X64_SSE2 and source != target and 128 <= length <= 4096 and length % 4 == 0
+        and nvarray_multiply_contiguous_x64(source, source, target, length)
+    ):
+        return
+    flags = nvarray_square_float_status(source, target, length)
     if flags >= 0:
         if flags:
             _warn_float_errors(flags, 2, False, False)
