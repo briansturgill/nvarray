@@ -3080,6 +3080,16 @@ def logical_not(value, out=None, *, casting="same_kind"):
     cdef nvarray a, result, output = None
     cdef Py_ssize_t i, offset, size, inner, row, step
     cdef bint signaling = False
+    if (
+        not NVARRAY_COMMON_KERNELS and out is None and type(value) is nvarray
+        and type(casting) is str and casting == "same_kind"
+        and (<nvarray>value)._ndim == 1 and (<nvarray>value)._steps[0] == 1
+    ):
+        a = <nvarray>value
+        size = a._dims[0]
+        result = _new_vector(a._shape, size, BOOL, False)
+        _logical_packed_not(a, result, size)
+        return result
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=False)
 

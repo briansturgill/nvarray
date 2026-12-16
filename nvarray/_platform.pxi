@@ -6442,6 +6442,49 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_X64_VARIABLE_SHIFT && NVARRAY_IEEE_BINARY64
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static Py_ssize_t nvarray_logical_not_avx2(
+            const double *source, unsigned char *out, Py_ssize_t size,
+            int *signaling) noexcept {
+        const auto magnitude = _mm256_set1_epi64x(INT64_MAX);
+        const auto infinity = _mm256_set1_epi64x(INT64_C(0x7ff0000000000000));
+        const auto quiet_nan = _mm256_set1_epi64x(INT64_C(0x7ff8000000000000));
+        const auto zero = _mm256_setzero_si256();
+        const auto select = _mm_setr_epi8(1, 2, 4, 8, 16, 32, 64, (char)128,
+                                          1, 2, 4, 8, 16, 32, 64, (char)128);
+        const auto shuffle = _mm_set_epi64x(INT64_C(0x0101010101010101), 0);
+        const auto one = _mm_set1_epi8(1);
+        auto invalid = zero;
+        Py_ssize_t i = 0;
+        for (; size - i >= 16; i += 16) {
+            int mask = 0;
+            for (int lane = 0; lane < 16; lane += 4) {
+                const auto bits = _mm256_castpd_si256(_mm256_loadu_pd(source + i + lane));
+                const auto mag = _mm256_and_si256(bits, magnitude);
+                const auto zeros = _mm256_cmpeq_epi64(mag, zero);
+                mask |= _mm256_movemask_pd(_mm256_castsi256_pd(zeros)) << lane;
+                const auto above_infinity = _mm256_cmpgt_epi64(mag, infinity);
+                const auto below_quiet_nan = _mm256_cmpgt_epi64(quiet_nan, mag);
+                invalid = _mm256_or_si256(invalid, _mm256_and_si256(above_infinity, below_quiet_nan));
+            }
+            const auto spread = _mm_shuffle_epi8(_mm_cvtsi32_si128(mask), shuffle);
+            const auto bytes = _mm_and_si128(
+                _mm_cmpeq_epi8(_mm_and_si128(spread, select), select), one);
+            _mm_storeu_si128(reinterpret_cast<__m128i *>(out + i), bytes);
+        }
+        *signaling = _mm256_movemask_epi8(invalid) != 0;
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+        return i;
+    }
+    #endif
+
     static Py_ssize_t nvarray_logical_not_neon(const double *source, unsigned char *out,
                                                Py_ssize_t size, int *signaling) {
     #if NVARRAY_IEEE_BINARY64 && (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64)
@@ -6510,6 +6553,11 @@ cdef extern from *:
             if (_mm_movemask_pd(_mm_castsi128_pd(possible))) break;
         }
         if (i) memset(out, 0, i);
+        int packed_signaling = 0;
+    #if NVARRAY_X64_VARIABLE_SHIFT && NVARRAY_IEEE_BINARY64
+        if (size - i >= 128 && nvarray_avx2_supported())
+            i += nvarray_logical_not_avx2(source + i, out + i, size - i, &packed_signaling);
+    #endif
         for (; i <= size - 8; i += 8) {
             int mask = 0;
             for (int j = 0; j < 4; ++j) {
@@ -6534,7 +6582,7 @@ cdef extern from *:
                 _mm_cmpeq_epi8(_mm_and_si128(spread, select), select), one);
             _mm_storel_epi64(reinterpret_cast<__m128i *>(out + i), bytes);
         }
-        *signaling = _mm_movemask_pd(_mm_castsi128_pd(invalid)) != 0;
+        *signaling = packed_signaling || _mm_movemask_pd(_mm_castsi128_pd(invalid)) != 0;
         return i;
     #else
         return 0;
