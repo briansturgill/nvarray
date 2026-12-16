@@ -287,6 +287,7 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
     cdef unsigned char *bool_data
     cdef int64_t iacc, ix
     cdef uint64_t product
+    cdef Py_ssize_t product_start
     if (
         op in (1, 2)
         and axis is None
@@ -355,7 +356,10 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
         if a._storage.kind == FLOAT:
             float_data = <double*>a._storage.data + a._offset
             acc = 1.0
-            for i in range(n):
+            product_start = 0
+            if step == 1 and n >= 128:
+                product_start = nvarray_leading_zero_product_prefix(float_data, n, &acc)
+            for i in range(product_start, n):
                 acc *= float_data[i * step]
             return acc
         product = 1
