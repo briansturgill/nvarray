@@ -328,11 +328,65 @@ cdef void _copy_numpy_strided(Py_buffer *buffer, char *target) noexcept:
             positions[axis] = 0
 
 
+cdef object _copy_contiguous_numpy_cast(Py_buffer *buffer, int kind, int target_kind):
+    cdef const char *source = <const char*>buffer.buf
+    cdef Py_ssize_t size = buffer.len // buffer.itemsize
+    cdef Py_ssize_t i
+    cdef nvarray result
+    cdef int64_t integer
+    cdef uint64_t bits
+    cdef double floating
+    cdef int64_t *integers
+    cdef double *floats
+    cdef unsigned char *booleans
+
+    if kind == FLOAT:
+        if target_kind != INT or not NVARRAY_IEEE_BINARY64:
+            return None
+        # Leave invalid and out-of-range inputs to the Python int conversion.
+        for i in range(size):
+            memcpy(&bits, source + i * 8, sizeof(bits))
+            if (bits & <uint64_t>0x7FFFFFFFFFFFFFFF) >= <uint64_t>0x43E0000000000000:
+                return None
+    elif kind == INT and target_kind == FLOAT:
+        for i in range(size):
+            memcpy(&integer, source + i * 8, sizeof(integer))
+            if integer < -<int64_t>9007199254740992 or integer > <int64_t>9007199254740992:
+                return None
+
+    result = _new_array(_layout_tuple(buffer.shape, buffer.ndim), target_kind, False)
+    if target_kind == BOOL:
+        booleans = <unsigned char*>result._storage.data
+        for i in range(size):
+            memcpy(&integer, source + i * 8, sizeof(integer))
+            booleans[i] = integer != 0
+    elif target_kind == FLOAT:
+        floats = <double*>result._storage.data
+        if kind == BOOL:
+            for i in range(size):
+                floats[i] = source[i] != 0
+        else:
+            for i in range(size):
+                memcpy(&integer, source + i * 8, sizeof(integer))
+                floats[i] = <double>integer
+    else:
+        integers = <int64_t*>result._storage.data
+        if kind == BOOL:
+            for i in range(size):
+                integers[i] = source[i] != 0
+        else:
+            for i in range(size):
+                memcpy(&floating, source + i * 8, sizeof(floating))
+                integers[i] = <int64_t>floating
+    return result
+
+
 cdef object _copy_numpy_buffer(object value, object dtype):
     cdef Py_buffer buffer
     cdef Py_ssize_t i
-    cdef int kind
-    cdef nvarray result
+    cdef int kind, requested
+    cdef nvarray result, source
+    cdef object converted
     cdef unsigned char *booleans
     try:
         PyObject_GetBuffer(value, &buffer, PyBUF_FULL_RO)
@@ -340,8 +394,23 @@ cdef object _copy_numpy_buffer(object value, object dtype):
         return None
     try:
         kind = _native_buffer_kind(&buffer)
-        if kind < 0 or buffer.ndim > 4 or (dtype is not None and _dtype_code(dtype) != kind):
+        if kind < 0 or buffer.ndim > 4:
             return None
+        requested = kind if dtype is None else _dtype_code(dtype)
+        if requested != kind:
+            if dtype is not float and dtype is not int and dtype is not bool:
+                return None
+            if PyBuffer_IsContiguous(&buffer, "C"):
+                converted = _copy_contiguous_numpy_cast(&buffer, kind, requested)
+                if converted is not None:
+                    return converted
+            if kind == FLOAT:
+                return None
+            try:
+                source = _typed_buffer_view(value, dtype=_dtype_object(kind))
+            except (TypeError, BufferError, ValueError):
+                return None
+            return source.astype(dtype)
         result = _new_array(_layout_tuple(buffer.shape, buffer.ndim), kind, False)
         if buffer.len:
             if PyBuffer_IsContiguous(&buffer, "C"):
