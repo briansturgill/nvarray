@@ -409,6 +409,14 @@ def squeeze(value, axis=None):
             if a._dims[0] == 1:
                 return a._get(a._offset)
             return _view_1d_same(a)
+        if a._ndim == 2:
+            if a._dims[0] == 1:
+                if a._dims[1] == 1:
+                    return a._get(a._offset)
+                return _row_view(a, a._offset)
+            if a._dims[1] == 1:
+                return _view(a, (a._shape[0],), (a._strides[0],), a._offset)
+            return _view(a, a._shape, a._strides, a._offset)
         if a._ndim == 3 and a._dims[0] == 1 and a._dims[1] != 1 and a._dims[2] != 1:
             return _view(a, a._shape[1:], a._strides[1:], a._offset)
         shape_values = []
