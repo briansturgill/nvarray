@@ -325,9 +325,10 @@ cdef nvarray _strided_float_2d_arithmetic(nvarray a, nvarray b, int op):
     return result
 
 
-cdef inline nvarray _direct_integer_vector_add(object left, object right):
+cdef inline nvarray _direct_integer_vector_binary(object left, object right, int op):
     cdef nvarray a, b, result
     cdef Py_ssize_t size
+    cdef int64_t *int_left, *int_right, *int_result
     if type(left) is not nvarray or type(right) is not nvarray:
         return None
     a, b = <nvarray>left, <nvarray>right
@@ -341,12 +342,15 @@ cdef inline nvarray _direct_integer_vector_add(object left, object right):
     if size < 16 or size != b._dims[0]:
         return None
     result = _new_vector(a._shape, size, INT, False)
-    nvarray_int64_add(
-        <uint64_t*>a._storage.data + a._offset,
-        <uint64_t*>b._storage.data + b._offset,
-        <uint64_t*>result._storage.data,
-        size,
-    )
+    int_left = <int64_t*>a._storage.data + a._offset
+    int_right = <int64_t*>b._storage.data + b._offset
+    int_result = <int64_t*>result._storage.data
+    if op == 0:
+        nvarray_int64_add(
+            <uint64_t*>int_left, <uint64_t*>int_right, <uint64_t*>int_result, size
+        )
+    else:
+        _contiguous_shift(int_left, int_right, int_result, size, op)
     return result
 
 
