@@ -1801,6 +1801,19 @@ cdef inline bint _is_2d_scalar_key(object key) noexcept:
     )
 
 
+cdef inline bint _full_scalar_index(nvarray source, tuple key, Py_ssize_t *offset) except -1:
+    cdef PyObject *indices[4]
+    cdef Py_ssize_t axis, position = source._offset
+    for axis in range(source._ndim):
+        indices[axis] = PyTuple_GET_ITEM(key, axis)
+        if type(<object>indices[axis]) is not int:
+            return False
+    for axis in range(source._ndim):
+        position += _checked_scalar_index(<object>indices[axis], source._dims[axis]) * source._steps[axis]
+    offset[0] = position
+    return True
+
+
 cdef struct _BasicIndex:
     Py_ssize_t ndim
     Py_ssize_t offset
@@ -1821,6 +1834,12 @@ cdef bint _basic_index(nvarray source, object key, _BasicIndex *layout) except -
     cdef Py_ssize_t inserted = 0, ellipsis = -1, stop_axis, start, stop, step
     if type(key) is tuple:
         keys = key
+        if (
+            source._ndim > 2 and len(keys) == source._ndim
+            and _full_scalar_index(source, keys, &layout.offset)
+        ):
+            layout.ndim = 0
+            return True
         if len(keys) > 5:
             return False
     elif type(key) is slice or key is None or key is Ellipsis:
