@@ -1275,6 +1275,10 @@ cdef class nvarray:
 
     def __add__(a, b):
         """Add elements with broadcasting."""
+        if not NVARRAY_COMMON_KERNELS:
+            direct = _direct_integer_vector_add(a, b)
+            if direct is not None:
+                return direct
         return _binary(a, b, 0)
 
     def __radd__(self, other):

@@ -6945,6 +6945,14 @@ cdef extern from *:
     }
     #endif
 
+    static void nvarray_int64_add(const uint64_t *left, const uint64_t *right,
+                                  uint64_t *__restrict target, Py_ssize_t size) noexcept {
+    #if !NVARRAY_COMMON_KERNELS
+        for (Py_ssize_t i = 0; i < size; ++i)
+            target[i] = left[i] + right[i];
+    #endif
+    }
+
     static void nvarray_mirrored_int64_add(const uint64_t *source, uint64_t *target,
                                           Py_ssize_t rows, Py_ssize_t columns,
                                           Py_ssize_t column_step) noexcept {
@@ -8586,6 +8594,10 @@ cdef extern from *:
     void nvarray_mirrored_int64_add(
         const uint64_t *source, uint64_t *target,
         Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t column_step,
+    ) noexcept
+    void nvarray_int64_add(
+        const uint64_t *left, const uint64_t *right, uint64_t *target,
+        Py_ssize_t size,
     ) noexcept
     Py_ssize_t nvarray_arithmetic_strided_neon(
         const double *left,
