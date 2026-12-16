@@ -1237,22 +1237,6 @@ cdef extern from *:
     }
     #endif
 
-    static Py_ssize_t nvarray_int64_compare(const int64_t *left, const int64_t *right,
-                                            unsigned char *out, Py_ssize_t size, int op) {
-    #if NVARRAY_MSVC_ARM64
-        switch (op) {
-            case 8: return nvarray_int64_compare_loop<8>(left, right, out, size);
-            case 9: return nvarray_int64_compare_loop<9>(left, right, out, size);
-            case 10: return nvarray_int64_compare_loop<10>(left, right, out, size);
-            case 11: return nvarray_int64_compare_loop<11>(left, right, out, size);
-            case 12: return nvarray_int64_compare_loop<12>(left, right, out, size);
-            default: return nvarray_int64_compare_loop<13>(left, right, out, size);
-        }
-    #else
-        return 0;
-    #endif
-    }
-
     static Py_ssize_t nvarray_scalar_double_compare(
         const double *left, double right, unsigned char *out, Py_ssize_t size, int op) {
     #if NVARRAY_X64_SSE2
@@ -3236,7 +3220,7 @@ cdef extern from *:
     #define NVARRAY_X64_VARIABLE_SHIFT 1
     #include <immintrin.h>
 
-    static inline bool nvarray_variable_shift_avx2_supported() noexcept {
+    static inline bool nvarray_avx2_supported() noexcept {
     #if defined(_MSC_VER)
         static const bool supported = [] {
             int features[4];
@@ -3253,6 +3237,40 @@ cdef extern from *:
     #else
         return __builtin_cpu_supports("avx2");
     #endif
+    }
+
+    template<bool NotEqual>
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static Py_ssize_t nvarray_int64_equality_avx2(const int64_t *left, const int64_t *right,
+                                                  unsigned char *out, Py_ssize_t size) {
+        const __m128i one = _mm_set1_epi8(1);
+        Py_ssize_t i = 0;
+        for (; i <= size - 16; i += 16) {
+            __m256 match[4];
+            for (int j = 0; j < 4; ++j) {
+                const auto a = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(left + i + 4*j));
+                const auto b = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(right + i + 4*j));
+                match[j] = _mm256_castsi256_ps(_mm256_cmpeq_epi64(a, b));
+            }
+            const auto first = _mm256_castps_si256(_mm256_shuffle_ps(match[0], match[1], _MM_SHUFFLE(2, 0, 2, 0)));
+            const auto second = _mm256_castps_si256(_mm256_shuffle_ps(match[2], match[3], _MM_SHUFFLE(2, 0, 2, 0)));
+            const auto words = _mm256_packs_epi32(
+                _mm256_permute4x64_epi64(first, _MM_SHUFFLE(3, 1, 2, 0)),
+                _mm256_permute4x64_epi64(second, _MM_SHUFFLE(3, 1, 2, 0)));
+            const auto bytes = _mm256_packs_epi16(words, words);
+            auto packed = _mm_and_si128(_mm_unpacklo_epi32(
+                _mm256_castsi256_si128(bytes), _mm256_extracti128_si256(bytes, 1)), one);
+            if (NotEqual) packed = _mm_xor_si128(packed, one);
+            _mm_storeu_si128(reinterpret_cast<__m128i *>(out + i), packed);
+        }
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+        return i;
     }
 
     template<int Step, bool Reflected, bool Right>
@@ -3292,6 +3310,46 @@ cdef extern from *:
     #define NVARRAY_X64_VARIABLE_SHIFT 0
     #endif
 
+    static Py_ssize_t nvarray_int64_compare(const int64_t *left, const int64_t *right,
+                                            unsigned char *out, Py_ssize_t size, int op) {
+    #if NVARRAY_MSVC_ARM64
+        switch (op) {
+            case 8: return nvarray_int64_compare_loop<8>(left, right, out, size);
+            case 9: return nvarray_int64_compare_loop<9>(left, right, out, size);
+            case 10: return nvarray_int64_compare_loop<10>(left, right, out, size);
+            case 11: return nvarray_int64_compare_loop<11>(left, right, out, size);
+            case 12: return nvarray_int64_compare_loop<12>(left, right, out, size);
+            default: return nvarray_int64_compare_loop<13>(left, right, out, size);
+        }
+    #elif NVARRAY_X64_SSE2
+        if (op != 10 && op != 11) return 0;
+    #if defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__)
+        if (size >= 64 && nvarray_avx2_supported())
+            return op == 10 ? nvarray_int64_equality_avx2<false>(left, right, out, size)
+                            : nvarray_int64_equality_avx2<true>(left, right, out, size);
+    #endif
+        const __m128i one = _mm_set1_epi8(1);
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            __m128 masks[4];
+            for (int j = 0; j < 4; ++j) {
+                const auto a = _mm_loadu_si128(reinterpret_cast<const __m128i *>(left + i + 2*j));
+                const auto b = _mm_loadu_si128(reinterpret_cast<const __m128i *>(right + i + 2*j));
+                const auto halves = _mm_cmpeq_epi32(a, b);
+                const auto mask = _mm_and_si128(halves, _mm_shuffle_epi32(halves, _MM_SHUFFLE(2, 3, 0, 1)));
+                masks[j] = _mm_castsi128_ps(mask);
+            }
+            auto bytes = _mm_and_si128(nvarray_pack_double_masks_sse2(masks), one);
+            if (op == 11) bytes = _mm_xor_si128(bytes, one);
+            _mm_storel_epi64(reinterpret_cast<__m128i *>(out + i), bytes);
+        }
+        return i;
+    #else
+        return 0;
+    #endif
+    }
+
+
     static Py_ssize_t nvarray_shift_neon(const int64_t *left, const int64_t *right,
                                          int64_t *out, Py_ssize_t size, int op) {
     #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
@@ -3315,7 +3373,7 @@ cdef extern from *:
         }
         return i;
     #elif NVARRAY_X64_VARIABLE_SHIFT
-        if (size < 32 || !nvarray_variable_shift_avx2_supported()) return 0;
+        if (size < 32 || !nvarray_avx2_supported()) return 0;
         return op == 16 ? nvarray_variable_shift_avx2<1, false, false>(left, right, out, size, 0)
                         : nvarray_variable_shift_avx2<1, false, true>(left, right, out, size, 0);
     #else
@@ -3360,7 +3418,7 @@ cdef extern from *:
                             : nvarray_reflected_shift_loop<-1, false>(counts, out, size, scalar);
         return 0;
     #elif NVARRAY_X64_VARIABLE_SHIFT
-        if (size < 32 || !nvarray_variable_shift_avx2_supported()) return 0;
+        if (size < 32 || !nvarray_avx2_supported()) return 0;
         if (step == 1)
             return op == 16
                 ? nvarray_variable_shift_avx2<1, true, false>(nullptr, counts, out, size, scalar)

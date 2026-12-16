@@ -1460,6 +1460,15 @@ from 13.87 to 3.04 µs (3.35× NumPy) and reused output from 13.99 to
 3.22 µs (3.08×). The 3,000 differential observations cover large values,
 mixed signs, integer overflow, zero divisors and output aliases.
 
+Native x86-64 integer equality can pack both halves of an SSE2 word
+comparison. AVX2 compares in full 64-bit lanes, then packs 16 outputs
+with the detected feature and OS state already used for variable shifts.
+On George2 (GCC 11.4), SSE2 first moved 1,024-value equality from about
+666 to 421 ns. AVX2 reduced it to 283–285 ns, reaching 1.97–2.01× NumPy
+for equality and 2.11–2.13× for inequality. The 32,768-element controls
+improved from about 17.5 to 8.8–9.2 µs. Pairwise tests covered mismatches
+in the low and high words, strided and reversed views, and block tails.
+
 ### Native ARM64 column extrema
 
 Use the packed ARM64 minimum and maximum instructions in row order for
