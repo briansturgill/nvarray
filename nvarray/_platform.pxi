@@ -77,6 +77,7 @@ _ARG_MISSING = object()
 
 cdef extern from *:
     """
+    #include <algorithm>
     #include <random>
     #include <cstdint>
     #ifndef NVARRAY_COMMON_KERNELS
@@ -275,12 +276,44 @@ cdef extern from *:
         }
     #endif
     }
+    #if defined(_LIBCPP_VERSION) && _LIBCPP_VERSION == 220106
+    // This libc++ takes the low bits of one MT19937 draw for a range of
+    // at most 2^32 values, then rejects draws outside the range. Compute
+    // the mask once for the entire output and consume the same draws.
+    template <typename T>
+    static void nvarray_random_libcpp_bounded(nvarray_random_engine& engine, T *out,
+                                              Py_ssize_t count, int64_t low, uint64_t width) {
+        uint32_t mask = static_cast<uint32_t>(width - 1);
+        if (!mask) {
+            std::fill_n(out, count, static_cast<T>(low));
+            return;
+        }
+        mask |= mask >> 1;
+        mask |= mask >> 2;
+        mask |= mask >> 4;
+        mask |= mask >> 8;
+        mask |= mask >> 16;
+        for (Py_ssize_t i = 0; i < count; ++i) {
+            uint32_t value;
+            do {
+                value = static_cast<uint32_t>(engine()) & mask;
+            } while (value >= width);
+            out[i] = static_cast<T>(low + value);
+        }
+    }
+    #endif
     static void nvarray_random_int(nvarray_random_engine& engine, int64_t *out,
                                    Py_ssize_t count, int64_t low, int64_t high) {
     #if NVARRAY_MSVC_ARM64 && _MSVC_STL_UPDATE == 202604L
         const uint64_t width = static_cast<uint64_t>(high) - static_cast<uint64_t>(low) + 1;
         if (count >= 32 && width && width <= UINT32_MAX) {
             engine.fill_bounded(out, count, low, static_cast<uint32_t>(width));
+            return;
+        }
+    #elif defined(_LIBCPP_VERSION) && _LIBCPP_VERSION == 220106
+        const uint64_t width = static_cast<uint64_t>(high) - static_cast<uint64_t>(low) + 1;
+        if (count >= 32 && width && width <= (UINT64_C(1) << 32)) {
+            nvarray_random_libcpp_bounded(engine, out, count, low, width);
             return;
         }
     #endif
@@ -292,6 +325,11 @@ cdef extern from *:
     #if NVARRAY_MSVC_ARM64 && _MSVC_STL_UPDATE == 202604L
         if (count >= 32) {
             engine.fill_bounded(out, count, low, static_cast<uint32_t>(high - low + 1));
+            return;
+        }
+    #elif defined(_LIBCPP_VERSION) && _LIBCPP_VERSION == 220106
+        if (count >= 32) {
+            nvarray_random_libcpp_bounded(engine, out, count, low, high - low + 1);
             return;
         }
     #endif
