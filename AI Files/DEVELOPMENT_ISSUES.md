@@ -6023,3 +6023,30 @@ in 12,800 exact checks compared with 940 before, including preservation
 of pre-set flags. Official 512 × 3 partial divmod measured 1.179 µs
 up from 1.138 µs, a 6.66× focused ratio. A broader guard substantially
 slowed ordinary and tiny-divisor cases and was discarded.
+
+On Bill (Intel Windows, MSVC 14.51), collect the short coordinates
+directly in condition-only where, preserving the ordinary nonzero
+entry points. The eight-value and 8 × 2 focus cases took 231 to 181 ns
+and 374 to 302 ns, with 4,476 checks matching. Full reached 2.26× and
+2.42×. The public wide nonzero and flatnonzero controls remained
+within 1.9%. Reuse the two opposing rows for transposed-strided
+Boolean comparisons. Focused 48 × 64 less-than by function took
+2,488 to 1,269 ns and by operator 2,436 to 1,187 ns. All 22,338
+observations matched and existing unit-stride controls were within 2%.
+
+On Fred WSL (ARM64, GCC 13.3), keep the native glibc tan lane pairs
+and scalar zero handling when replaying a verified doubled period.
+The 48 × 64 case took 6.282 to 1.351 µs in focus. Full reached
+5.31× contiguous and 4.81× reversed, with 25,344 exact and 418
+targeted checks passing. The separate 8 × 12 case reached 1.33×
+in full after three attempts, including the retained one-pass range
+screen, whose 63,360 focused observations matched.
+
+On Fluffy (Linux ARM64, GCC 13.3), snapshot short Boolean masks
+before assignment, validate the selected count, and preserve the
+existing alias handling for array values. In alternating direct
+8 × 12 timings native contiguous and reversed calls took roughly
+106–113 to 75–80 ns. All 2,236 focused observations and 263 targeted
+cases matched across ranks and raw Boolean bytes. Full reversed
+rows reached 1.75×, forward integer and Boolean 1.88× and
+forward float64 2.00×.
