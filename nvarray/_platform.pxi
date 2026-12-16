@@ -10217,15 +10217,18 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_X64_LIBMVEC || NVARRAY_ARM64_KERNELS
     #if NVARRAY_X64_LIBMVEC
     __attribute__((target("avx2")))
+    #endif
     static bool nvarray_norm_magnitude_bounded(const double *source, Py_ssize_t size) noexcept {
-        const auto signless = _mm256_set1_epi64x(INT64_C(0x7fffffffffffffff));
         const double limit = 1e150;
         int64_t limit_bits;
         memcpy(&limit_bits, &limit, sizeof(limit_bits));
-        const auto bound = _mm256_set1_epi64x(limit_bits);
         Py_ssize_t i = 0;
+    #if NVARRAY_X64_LIBMVEC
+        const auto signless = _mm256_set1_epi64x(INT64_C(0x7fffffffffffffff));
+        const auto bound = _mm256_set1_epi64x(limit_bits);
         for (; i <= size - 16; i += 16) {
             auto outside = _mm256_setzero_si256();
             for (int j = 0; j < 4; ++j) {
@@ -10236,6 +10239,25 @@ cdef extern from *:
             }
             if (_mm256_movemask_epi8(outside)) return false;
         }
+    #else
+        const auto bound = vdupq_n_u64(static_cast<uint64_t>(limit_bits));
+        if (size >= 8) {
+            auto outside = vdupq_n_u64(0);
+            for (Py_ssize_t j = size - 8; j < size; j += 2) {
+                const auto magnitude = nvarray_arm64_libm::magnitude(vld1q_f64(source + j));
+                outside = vorrq_u64(outside, vcgtq_u64(magnitude, bound));
+            }
+            if (nvarray_arm64_libm::any(outside)) return false;
+        }
+        for (; i <= size - 8; i += 8) {
+            auto outside = vdupq_n_u64(0);
+            for (int j = 0; j < 8; j += 2) {
+                const auto magnitude = nvarray_arm64_libm::magnitude(vld1q_f64(source + i + j));
+                outside = vorrq_u64(outside, vcgtq_u64(magnitude, bound));
+            }
+            if (nvarray_arm64_libm::any(outside)) return false;
+        }
+    #endif
         for (; i < size; ++i) {
             uint64_t bits;
             memcpy(&bits, source + i, sizeof(bits));
@@ -10250,6 +10272,10 @@ cdef extern from *:
                                            double *result) noexcept {
     #if NVARRAY_X64_LIBMVEC
         if (size >= 128 && nvarray_avx2_supported() && nvarray_system_math::default_fp_mode() &&
+            nvarray_norm_magnitude_bounded(source, size))
+            return nvarray_vecdot_product_tree(source, source, size, result);
+    #elif NVARRAY_ARM64_KERNELS
+        if (size >= 128 && nvarray_arm64_libm::default_mode() &&
             nvarray_norm_magnitude_bounded(source, size))
             return nvarray_vecdot_product_tree(source, source, size, result);
     #endif
