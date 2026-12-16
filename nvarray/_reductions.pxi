@@ -618,15 +618,15 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
     ):
         return result
     if (
-        NVARRAY_X64_SSE2
-        and op in (1, 2)
+        op in (1, 2)
         and kind == INT
         and ndim == 2
         and ax == 0
         and n >= 8
         and size >= 16
         and a._steps[1] in (-1, 1)
-        and nvarray_axis0_int_extreme(
+    ):
+        nvarray_axis0_int_extreme(
             <int64_t*>a._storage.data + a._offset,
             <int64_t*>result._storage.data,
             n,
@@ -635,7 +635,6 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
             a._steps[1],
             op,
         )
-    ):
         return result
     if op in (1, 2) and n and _is_contiguous(a) and (ax < 0 or ndim == 1):
         if kind == FLOAT:
