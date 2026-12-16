@@ -1497,6 +1497,12 @@ cdef object _binary(object left, object right, int op, object out=None):
             if size > 1:
                 ap = <double*>a._storage.data + a._offset
                 bp = <double*>b._storage.data + b._offset
+            if op == 3 and size >= 32 and nvarray_can_divide_without_warning():
+                result = _new_array(a._shape, FLOAT, False)
+                out_data = <double*>result._storage.data
+                if nvarray_divide_without_warning(ap, bp, out_data, size):
+                    return result
+                result = None
             if op == 3 and size >= 32 and nvarray_can_defer_contiguous_divide():
                 result = _new_array(a._shape, FLOAT, False)
                 out_data = <double*>result._storage.data

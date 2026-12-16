@@ -698,6 +698,7 @@ cdef extern from *:
     /* SSE2 is part of the x86-64 baseline on every toolchain. */
     #define NVARRAY_X64_SSE2 1
     #include <emmintrin.h>
+    #include <fenv.h>
     #else
     #define NVARRAY_X64_SSE2 0
     #endif
@@ -4039,6 +4040,39 @@ cdef extern from *:
     #endif
     }
 
+    static bool nvarray_can_divide_without_warning() {
+    #if NVARRAY_X64_SSE2
+        return (_mm_getcsr() & (_MM_MASK_MASK | UINT32_C(0x8040))) == _MM_MASK_MASK &&
+               !fetestexcept(FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW);
+    #else
+        return false;
+    #endif
+    }
+
+    #if NVARRAY_X64_SSE2 && defined(_MSC_VER)
+    __declspec(noinline)
+    #elif NVARRAY_X64_SSE2 && (defined(__GNUC__) || defined(__clang__))
+    __attribute__((noinline))
+    #endif
+    static int nvarray_divide_without_warning(const double *left, const double *right,
+                                               double *out, Py_ssize_t size) {
+    #if NVARRAY_X64_SSE2
+        constexpr unsigned exceptions = _MM_EXCEPT_INVALID | _MM_EXCEPT_DIV_ZERO | _MM_EXCEPT_OVERFLOW;
+        const unsigned mxcsr = _mm_getcsr();
+        Py_ssize_t i = nvarray_divide_neon(left, right, out, size);
+        for (; i < size; ++i)
+            out[i] = left[i] / right[i];
+        const unsigned after = _mm_getcsr();
+        if (after & exceptions) {
+            _mm_setcsr(mxcsr);
+            return 0;
+        }
+        return 1;
+    #else
+        return 0;
+    #endif
+    }
+
     static int nvarray_can_reorder_float_columns(int simple_operation, Py_ssize_t row_step,
                                                   Py_ssize_t column_step, Py_ssize_t columns) {
     #if NVARRAY_X64_SSE2 || NVARRAY_MSVC_ARM64
@@ -5875,6 +5909,10 @@ cdef extern from *:
         const int64_t *base, const int64_t *exponent, int64_t *out, Py_ssize_t size
     ) noexcept
     int nvarray_can_defer_contiguous_divide() noexcept
+    bint nvarray_can_divide_without_warning() noexcept
+    int nvarray_divide_without_warning(
+        const double *left, const double *right, double *out, Py_ssize_t size
+    ) noexcept
     int nvarray_can_reorder_float_columns(
         bint simple_operation,
         Py_ssize_t row_step,
