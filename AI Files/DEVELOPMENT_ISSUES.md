@@ -1746,6 +1746,47 @@ reached 3.26× and 2.09×. Reuse the packed truth classification for scalar
 logical XOR and invert its bytes for a true scalar. The focused 512 × 3
 case took 0.42 µs versus 3.20 µs (7.91×), with 21,504 exact observations.
 
+### Native short x86 glibc unary calls
+
+For a complete vector batch with no scalar tail, let libmvec handle its
+own FP state before the outer warning path. Keep the same symbols and
+lane selection. On George2 (GCC, glibc 2.35), reused 8 × 3 exp and log
+fell from 482 and 481 ns to 345 and 355 ns. Direct x87 and MXCSR
+save/restore under default controls reduced those to 258 and 262 ns
+(1.67× and 1.66× NumPy). Reused expm1 and log10 reached 2.02× and
+2.17×. All 114,048 observations matched across the two trials, including
+rounding modes, existing exception flags, exceptional inputs, and aliases.
+
+### Native fixed-width stack and mirrored addition
+
+Validate shape, dtype, and aliases once before copying the two
+three-column inputs to an axis-1 stack result. Fixed-size copies on
+Theburrow (Apple Clang) brought the reused 512 × 3 case from 4.88 to
+1.12 µs in focus and 5.39× NumPy in the native chart. Walking the cached
+physical strides brought the strided control from 8.72 to 0.98 µs
+(5.45×). All 9,000 bitwise checks and 71 targeted tests passed for the
+strided extension.
+
+Fully mirrored float rows can share one sum per opposing pair under
+default FPCR. Check for paired NaNs in the calculation and replay the
+original operand order when their payloads could differ. In focus, the
+48 × 64 case fell from 1.52 to 0.84 µs (1.88×), also with a late NaN.
+The 192 × 512 control regressed before capping the path at 8,192 elements.
+The native chart measured 1.56× for the forward function row and 2.78×
+for the reversed layout; all 3,696 observations matched.
+
+### Native packed reversed Boolean comparisons and logarithm bounds
+
+On Fred WSL (GCC 13.3), reuse the ARM64 Boolean comparisons and reverse
+the result bytes for two backwards unit-stride rows. The 48 × 64 less
+function and operator reached 6.02× and 6.27× after keeping the transposed
+control on the original loop. All 1,241 parity records and 72 targeted
+tests passed. A packed range check preserves the same glibc logarithm
+provider for positive inputs. The fixed 8 × 12 and 48 × 64 log2 cases
+reached 2.17–2.27× and 2.50–2.53× in focused repeats. The large reversed
+log/log10 scalar controls were 7–9% slower, and the 29,376 differential
+records and 731 targeted tests passed.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the
