@@ -9413,8 +9413,12 @@ cdef extern from *:
         if (size >= 64 && nvarray_avx2_supported())
             return nvarray_count_nonzero_float_avx2(data, size);
     #endif
+    #if NVARRAY_ARM64_KERNELS
     #if NVARRAY_MSVC_ARM64
         if (!nvarray_arm64_extreme_fpcr_supported()) return -1;
+    #else
+        if (!nvarray_arm64_libm::default_mode()) return -1;
+    #endif
         const float64x2_t zero = vdupq_n_f64(0.0);
         uint64x2_t counts[4] = {vdupq_n_u64(0), vdupq_n_u64(0),
                                 vdupq_n_u64(0), vdupq_n_u64(0)};
