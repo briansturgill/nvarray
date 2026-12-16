@@ -2916,7 +2916,8 @@ cdef extern from *:
             "_ZGVnN2v_expm1"
         };
         if (size < 16 || op < 0 || op > 9) return 0;
-        if (quiet_small && op == 5) {
+        const bool short_exponential = quiet_small && (op == 4 || op == 5);
+        if (short_exponential) {
             if (size > 96 || size % 2 || !nvarray_arm64_libm::default_mode()) return 0;
         } else if (fegetround() != FE_TONEAREST) return 0;
         if (!initialized) {
@@ -2968,7 +2969,7 @@ cdef extern from *:
                 source, target, size, functions[op], static_cast<double (*)(double)>(asin),
                 high) ? size : 0;
         }
-        if (quiet_small && op == 5) {
+        if (short_exponential) {
             constexpr uint64_t low = UINT64_C(0x3f50000000000000);
             constexpr uint64_t high = UINT64_C(0x4040000000000000);
             const auto zero = vdupq_n_u64(0);
@@ -2991,6 +2992,8 @@ cdef extern from *:
             }
             if (nvarray_arm64_libm::any(outside)) return 0;
             const vector_fn kernel = functions[op];
+            const auto scalar = op == 4 ? static_cast<double (*)(double)>(exp)
+                                        : static_cast<double (*)(double)>(expm1);
             for (Py_ssize_t i = 0; i < size;) {
                 if (size - i >= 8 && !(scalar_pairs & 15)) {
                     vst1q_f64(target + i, kernel(vld1q_f64(source + i)));
@@ -3001,8 +3004,8 @@ cdef extern from *:
                     scalar_pairs >>= 4;
                 } else {
                     if (scalar_pairs & 1) {
-                        target[i] = expm1(source[i]);
-                        target[i + 1] = expm1(source[i + 1]);
+                        target[i] = scalar(source[i]);
+                        target[i + 1] = scalar(source[i + 1]);
                     } else {
                         vst1q_f64(target + i, kernel(vld1q_f64(source + i)));
                     }
