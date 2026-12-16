@@ -916,26 +916,28 @@ cdef class nvarray:
         else:
             result = _new_array(self._shape, kind, False)
         if size and self._storage.kind == FLOAT and result._storage.kind == INT:
-            if (
-                self._ndim == 1
-                and 2 <= size <= 3
-                and NVARRAY_IEEE_BINARY64
-                and sizeof(double) == sizeof(uint64_t)
-            ):
-                source = <double*>self._storage.data + self._offset
-                for i in range(size):
-                    if (
-                        _float_magnitude_bits(source[i * self._steps[0]])
-                        >=
-                        <uint64_t
-                        >0x43E0000000000000
-                    ):
-                        break
+            if 2 <= size <= 64 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
+                if self._ndim == 1:
+                    step = self._steps[0]
+                elif _is_contiguous(self):
+                    step = 1
+                elif _is_reversed_contiguous_unary(self):
+                    step = -1
                 else:
-                    target = <int64_t*>result._storage.data
+                    step = 0
+                if step or self._ndim == 1:
+                    source = <double*>self._storage.data + self._offset
                     for i in range(size):
-                        target[i] = <int64_t>source[i * self._steps[0]]
-                    return result
+                        if (
+                            _float_magnitude_bits(source[i * step])
+                            >= <uint64_t>0x43E0000000000000
+                        ):
+                            break
+                    else:
+                        target = <int64_t*>result._storage.data
+                        for i in range(size):
+                            target[i] = <int64_t>source[i * step]
+                        return result
             if fegetexceptflag(&saved_invalid, FE_INVALID) != 0:
                 raise RuntimeError("could not save floating-point exception state")
             if feclearexcept(FE_INVALID) != 0:

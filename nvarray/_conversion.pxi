@@ -652,6 +652,10 @@ def ascontiguousarray(value, dtype=None):
         if _is_contiguous(a):
             return a
         return _copy_array(a)
+    if dtype is int and type(value) is nvarray:
+        a = value
+        if a._storage.kind == FLOAT:
+            return a.astype(dtype)
     converted = asarray(value, dtype=dtype)
     if not isinstance(converted, nvarray):
         return _as_array(converted)
