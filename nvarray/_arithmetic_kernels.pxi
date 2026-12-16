@@ -491,7 +491,7 @@ cdef void _contiguous_remainder_float(
     Py_ssize_t left_step,
     Py_ssize_t right_step,
 ) noexcept:
-    cdef Py_ssize_t i
+    cdef Py_ssize_t i, start = 0, stop = size, period = 0
     if size >= 64 and left_step == 1 and right_step == 0 and (
         nvarray_bounded_scalar_divmod(left, right[0], out, NULL, size)
     ):
@@ -503,8 +503,16 @@ cdef void _contiguous_remainder_float(
         and nvarray_remainder_same_sign(left, right, out, size)
     ):
         return
-    for i in range(size):
+    if NVARRAY_DARWIN_ARM64 and size >= 64 and left_step == right_step == 1:
+        if size >= 512:
+            period = nvarray_periodic_bounded_pair(left, right, size)
+            if period:
+                stop = period
+        start = nvarray_bounded_array_remainder(left, right, out, stop)
+    for i in range(start, stop):
         out[i] = _remainder_float(left[i * left_step], right[i * right_step])
+    if period:
+        nvarray_repeat_double_period(out, size, period)
 
 
 cdef inline int64_t _power_int(int64_t x, int64_t y) noexcept:
