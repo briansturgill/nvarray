@@ -2157,7 +2157,8 @@ cdef object _copy_identical_float_without_nan(object left, object right):
 
 cdef inline nvarray _direct_rank_one_fextreme(object left, object right, int op):
     cdef nvarray a, b, result
-    cdef Py_ssize_t size
+    cdef Py_ssize_t size, i
+    cdef double *a_data, *b_data, *output
     if left is right or type(left) is not nvarray or type(right) is not nvarray:
         return None
     a, b = <nvarray>left, <nvarray>right
@@ -2166,14 +2167,24 @@ cdef inline nvarray _direct_rank_one_fextreme(object left, object right, int op)
         a._ndim != 1 or b._ndim != 1
         or a._storage.kind != FLOAT or b._storage.kind != FLOAT
         or a._steps[0] != 1 or b._steps[0] != 1
-        or not 128 <= size <= 4096 or size != b._dims[0] or size % 2
+        or not size or size != b._dims[0]
     ):
         return None
+    if size >= 8 and (not 128 <= size <= 4096 or size % 2):
+        return None
     result = _new_vector(a._shape, size, FLOAT, False)
-    if nvarray_fextreme_pair_neon(
-        <double*>a._storage.data + a._offset, <double*>b._storage.data + b._offset,
-        <double*>result._storage.data, size, op, True,
-    ) != size:
+    a_data = <double*>a._storage.data + a._offset
+    b_data = <double*>b._storage.data + b._offset
+    output = <double*>result._storage.data
+    if size < 8:
+        if op == 0:
+            for i in range(size):
+                output[i] = _binary_special_float(a_data[i], b_data[i], 0)
+        else:
+            for i in range(size):
+                output[i] = _binary_special_float(a_data[i], b_data[i], 1)
+        return result
+    if nvarray_fextreme_pair_neon(a_data, b_data, output, size, op, True) != size:
         return None
     return result
 
