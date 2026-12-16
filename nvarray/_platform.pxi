@@ -5683,6 +5683,7 @@ cdef extern from *:
     }
 
     #if NVARRAY_X64_VARIABLE_SHIFT && NVARRAY_IEEE_BINARY64
+    template<bool Deferred>
     #if defined(_MSC_VER)
     __declspec(noinline)
     #else
@@ -5693,6 +5694,8 @@ cdef extern from *:
             int *signaling) noexcept {
         const auto magnitude = _mm256_set1_epi64x(INT64_MAX);
         const auto quiet = _mm256_set1_epi64x(INT64_C(0x0008000000000000));
+        const auto infinity = _mm256_set1_epi64x(INT64_C(0x7ff0000000000000));
+        const auto quiet_nan = _mm256_set1_epi64x(INT64_C(0x7ff8000000000000));
         const auto zero = _mm256_setzero_si256();
         const auto select = _mm_setr_epi8(1, 2, 4, 8, 16, 32, 64, (char)128,
                                           0, 0, 0, 0, 0, 0, 0, 0);
@@ -5706,14 +5709,24 @@ cdef extern from *:
                 const auto y = _mm256_loadu_pd(right + i + j);
                 const auto a = _mm256_castpd_si256(x);
                 const auto b = _mm256_castpd_si256(y);
-                const auto a_nan = _mm256_castpd_si256(_mm256_cmp_pd(x, x, _CMP_UNORD_Q));
-                const auto b_nan = _mm256_castpd_si256(_mm256_cmp_pd(y, y, _CMP_UNORD_Q));
-                const auto a_quiet_clear = _mm256_cmpeq_epi64(_mm256_and_si256(a, quiet), zero);
-                const auto b_quiet_clear = _mm256_cmpeq_epi64(_mm256_and_si256(b, quiet), zero);
-                invalid = _mm256_or_si256(invalid, _mm256_or_si256(
-                    _mm256_and_si256(a_nan, a_quiet_clear), _mm256_and_si256(b_nan, b_quiet_clear)));
-                const auto a_zero = _mm256_cmpeq_epi64(_mm256_and_si256(a, magnitude), zero);
-                const auto b_zero = _mm256_cmpeq_epi64(_mm256_and_si256(b, magnitude), zero);
+                const auto a_abs = _mm256_and_si256(a, magnitude);
+                const auto b_abs = _mm256_and_si256(b, magnitude);
+                if (Deferred) {
+                    const auto a_signaling = _mm256_and_si256(
+                        _mm256_cmpgt_epi64(a_abs, infinity), _mm256_cmpgt_epi64(quiet_nan, a_abs));
+                    const auto b_signaling = _mm256_and_si256(
+                        _mm256_cmpgt_epi64(b_abs, infinity), _mm256_cmpgt_epi64(quiet_nan, b_abs));
+                    invalid = _mm256_or_si256(invalid, _mm256_or_si256(a_signaling, b_signaling));
+                } else {
+                    const auto a_nan = _mm256_castpd_si256(_mm256_cmp_pd(x, x, _CMP_UNORD_Q));
+                    const auto b_nan = _mm256_castpd_si256(_mm256_cmp_pd(y, y, _CMP_UNORD_Q));
+                    const auto a_quiet_clear = _mm256_cmpeq_epi64(_mm256_and_si256(a, quiet), zero);
+                    const auto b_quiet_clear = _mm256_cmpeq_epi64(_mm256_and_si256(b, quiet), zero);
+                    invalid = _mm256_or_si256(invalid, _mm256_or_si256(
+                        _mm256_and_si256(a_nan, a_quiet_clear), _mm256_and_si256(b_nan, b_quiet_clear)));
+                }
+                const auto a_zero = _mm256_cmpeq_epi64(a_abs, zero);
+                const auto b_zero = _mm256_cmpeq_epi64(b_abs, zero);
                 mask |= _mm256_movemask_pd(_mm256_castsi256_pd(_mm256_xor_si256(a_zero, b_zero))) << j;
             }
             const auto spread = _mm_set1_epi8(static_cast<char>(mask));
@@ -5731,7 +5744,14 @@ cdef extern from *:
 
     static Py_ssize_t nvarray_logical_xor_neon(const double *left, const double *right,
                                                unsigned char *out, Py_ssize_t size,
-                                               int *signaling) {
+                                               int *signaling, bool deferred) {
+        if (deferred) {
+    #if NVARRAY_X64_VARIABLE_SHIFT && NVARRAY_IEEE_BINARY64
+            if (size >= 128 && nvarray_avx2_supported())
+                return nvarray_logical_xor_avx2<true>(left, right, out, size, signaling);
+    #endif
+            return 0;
+        }
     #if NVARRAY_IEEE_BINARY64 && (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64)
     #if NVARRAY_MSVC_ARM64
         if (size >= 16 && nvarray_arm64_extreme_fpcr_supported()) {
@@ -5766,7 +5786,7 @@ cdef extern from *:
         constexpr unsigned controls = _MM_MASK_MASK | UINT32_C(0x8040);
         if (size >= 128 && (_mm_getcsr() & controls) == _MM_MASK_MASK &&
             nvarray_avx2_supported())
-            return nvarray_logical_xor_avx2(left, right, out, size, signaling);
+            return nvarray_logical_xor_avx2<false>(left, right, out, size, signaling);
     #endif
         const __m128i magnitude = _mm_set1_epi64x(INT64_C(0x7fffffffffffffff));
         const __m128i quiet = _mm_set1_epi64x(INT64_C(0x0008000000000000));
@@ -9556,6 +9576,7 @@ cdef extern from *:
         unsigned char *out,
         Py_ssize_t size,
         int *signaling,
+        bint deferred,
     ) noexcept
     Py_ssize_t nvarray_logical_xor_scalar_neon(
         const double *source, unsigned char *out, Py_ssize_t size, int scalar
