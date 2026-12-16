@@ -3602,6 +3602,38 @@ def bitwise_xor(left, right, out=None, *, casting="same_kind"):
     return _binary(left, right, 15, out)
 
 
+cdef nvarray _direct_strided_integer_bitwise_output(
+    nvarray source, object out, int64_t scalar, int op,
+):
+    cdef nvarray result
+    cdef int64_t *input_data
+    cdef int64_t *output_data
+    cdef Py_ssize_t size = source._dims[0], step = source._steps[0], start = 0
+    if type(out) is not nvarray:
+        out = _normalize_out(out)
+    if type(out) is not nvarray:
+        return None
+    result = out
+    if (
+        result._storage.kind != INT or result._ndim != 1
+        or result._dims[0] != size or result._steps[0] != 1
+        or not _strided_output_safe(source, result, size)
+    ):
+        return None
+    result._require_writable()
+    if size:
+        input_data = <int64_t*>source._storage.data + source._offset
+        output_data = <int64_t*>result._storage.data + result._offset
+        if step == -1:
+            start = nvarray_reversed_int_bitwise(input_data, output_data, size, scalar, op)
+        if start < size:
+            _strided_array_bitwise(
+                input_data + start * step, &scalar, output_data + start,
+                size - start, step, 0, op,
+            )
+    return result
+
+
 cdef nvarray _direct_integer_scalar_output(object left, object right, object out, int op):
     cdef nvarray source, output
     cdef Py_ssize_t size
@@ -3620,6 +3652,8 @@ cdef nvarray _direct_integer_scalar_output(object left, object right, object out
     value = PyLong_AsLongLongAndOverflow(right, &overflow)
     if overflow:
         return None
+    if not shift_op and source._ndim == 1 and source._steps[0] != 1:
+        return _direct_strided_integer_bitwise_output(source, out, value, op)
     output = _direct_unary_destination(source, out, INT)
     if output is None:
         return None
