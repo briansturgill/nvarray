@@ -8,6 +8,23 @@ cdef extern from *:
     #include <cstring>
     #include <new>
 
+    // Match Python's ties-to-even integer conversion under any rounding mode.
+    static inline double nvarray_uint64_to_double(uint64_t magnitude) noexcept {
+        if (magnitude <= (UINT64_C(1) << 53)) return static_cast<double>(magnitude);
+        unsigned int shift = 0;
+        for (uint64_t high = magnitude >> 53; high; high >>= 1) ++shift;
+        uint64_t rounded = magnitude >> shift;
+        const uint64_t halfway = UINT64_C(1) << (shift - 1);
+        const uint64_t remainder = magnitude & ((halfway << 1) - 1);
+        rounded += remainder > halfway || (remainder == halfway && (rounded & 1));
+        return static_cast<double>(rounded) * static_cast<double>(UINT64_C(1) << shift);
+    }
+
+    static inline double nvarray_int64_to_double(int64_t value) noexcept {
+        if (value >= 0) return nvarray_uint64_to_double(static_cast<uint64_t>(value));
+        return -nvarray_uint64_to_double(UINT64_C(0) - static_cast<uint64_t>(value));
+    }
+
     struct nvarray_storage_data {
         void *data;
         Py_ssize_t refs;
@@ -180,6 +197,7 @@ cdef extern from *:
         ~nvarray_storage_pin() { release(); }
     };
     """
+    double nvarray_int64_to_double(int64_t value) noexcept
     ctypedef struct _StorageData "nvarray_storage_data":
         void *data
         uint8_t kind
@@ -1138,6 +1156,20 @@ cdef class nvarray:
                 if contiguous:
                     for i in range(size):
                         source[i] = <double>target[self._offset + i]
+                return result
+            if NVARRAY_IEEE_BINARY64:
+                if contiguous:
+                    for i in range(size):
+                        source[i] = nvarray_int64_to_double(target[self._offset + i])
+                else:
+                    for row in range(rows):
+                        offset = (
+                            self._offset + row * self._steps[0]
+                            if self._ndim == 2
+                            else self._linear_offset(row * inner)
+                        )
+                        for i in range(inner):
+                            source[row * inner + i] = nvarray_int64_to_double(target[offset + i * step])
                 return result
         for i in range(size):
             result._set(i, self._get(self._linear_offset(i)))
