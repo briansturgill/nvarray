@@ -8515,7 +8515,7 @@ cdef extern from *:
         const auto minimum = vdupq_n_u64(low);
         const auto span = vdupq_n_u64(high - low);
         double divisor = 0.0;
-        if (bounded) {
+        if (bounded && scalar_right) {
             uint64_t magnitude;
             memcpy(&magnitude, right, sizeof(magnitude));
             magnitude &= UINT64_C(0x7fffffffffffffff);
@@ -8526,17 +8526,33 @@ cdef extern from *:
         const auto twice = vdupq_n_f64(2.0 * divisor);
         const auto limit = vreinterpretq_u64_f64(vdupq_n_f64(4.0 * divisor));
         const Py_ssize_t end = size & ~static_cast<Py_ssize_t>(1);
-        uint64x2_t outside = vdupq_n_u64(0);
-        for (Py_ssize_t i = 0; i < end; i += 2) {
-            const auto x = vld1q_f64(left + i);
-            const auto y = scalar_right ? vld1q_dup_f64(right) : vld1q_f64(right + i);
+        const auto screen = [&](float64x2_t x, float64x2_t y) {
             const auto a = nvarray_arm64_libm::magnitude(x);
             const auto b = nvarray_arm64_libm::magnitude(y);
             const auto bad_x = vbicq_u64(vcgtq_u64(vsubq_u64(a, minimum), span), vceqzq_u64(a));
             const auto bad_y = vcgtq_u64(vsubq_u64(b, minimum), span);
             const auto signs = veorq_u64(vreinterpretq_u64_f64(x), vreinterpretq_u64_f64(y));
-            outside = vorrq_u64(outside, vorrq_u64(vorrq_u64(bad_x, bad_y), vshrq_n_u64(signs, 63)));
-            if (bounded) outside = vorrq_u64(outside, vcgeq_u64(a, limit));
+            auto invalid = vorrq_u64(vorrq_u64(bad_x, bad_y), vshrq_n_u64(signs, 63));
+            if (bounded) {
+                // Adding three to a normal exponent multiplies its magnitude by eight.
+                const auto bound = scalar_right ? limit :
+                    vaddq_u64(b, vdupq_n_u64(UINT64_C(0x0030000000000000)));
+                invalid = vorrq_u64(invalid, vcgeq_u64(a, bound));
+            }
+            return invalid;
+        };
+        Py_ssize_t prefix_end = end;
+        uint64x2_t outside = vdupq_n_u64(0);
+        if (bounded && !scalar_right) {
+            prefix_end = end - std::min<Py_ssize_t>(end, 64);
+            for (Py_ssize_t i = prefix_end; i < end; i += 2)
+                outside = vorrq_u64(outside, screen(vld1q_f64(left + i), vld1q_f64(right + i)));
+            if (nvarray_arm64_libm::any(outside)) return 0;
+        }
+        for (Py_ssize_t i = 0; i < prefix_end; i += 2) {
+            const auto x = vld1q_f64(left + i);
+            const auto y = scalar_right ? vld1q_dup_f64(right) : vld1q_f64(right + i);
+            outside = vorrq_u64(outside, screen(x, y));
             if ((i & 63) == 62 && nvarray_arm64_libm::any(outside)) return 0;
         }
         if (nvarray_arm64_libm::any(outside)) return 0;
@@ -8545,18 +8561,25 @@ cdef extern from *:
         const auto one = vdupq_n_f64(1.0);
         const auto half = vdupq_n_f64(0.5);
         const auto sign = vdupq_n_u64(UINT64_C(0x8000000000000000));
+        const bool inexact = bounded && !scalar_right && fetestexcept(FE_INEXACT);
         for (Py_ssize_t i = 0; i < end; i += 2) {
             const auto x = vld1q_f64(left + i);
             const auto y = scalar_right ? vld1q_dup_f64(right) : vld1q_f64(right + i);
             float64x2_t rest;
             if (bounded) {
-                // With |x| < 4|y|, subtract up to two exact multiples in
-                // range. Each subtraction is exact by Sterbenz's lemma.
-                const auto magnitude = vabsq_f64(x);
+                // Each selected subtraction is within a factor of two.
+                auto magnitude = vabsq_f64(x);
+                const auto divisor_abs = scalar_right ? divisor_pair : vabsq_f64(y);
+                const auto double_divisor = scalar_right ? twice : vaddq_f64(divisor_abs, divisor_abs);
+                if (!scalar_right) {
+                    const auto quadruple = vaddq_f64(double_divisor, double_divisor);
+                    magnitude = vsubq_f64(magnitude,
+                        vbslq_f64(vcgeq_f64(magnitude, quadruple), quadruple, zero));
+                }
                 const auto even = vsubq_f64(magnitude,
-                    vbslq_f64(vcgeq_f64(magnitude, twice), twice, zero));
+                    vbslq_f64(vcgeq_f64(magnitude, double_divisor), double_divisor, zero));
                 const auto unsigned_rest = vsubq_f64(even,
-                    vbslq_f64(vcgeq_f64(even, divisor_pair), divisor_pair, zero));
+                    vbslq_f64(vcgeq_f64(even, divisor_abs), divisor_abs, zero));
                 rest = vreinterpretq_f64_u64(vorrq_u64(vreinterpretq_u64_f64(unsigned_rest),
                     vandq_u64(vreinterpretq_u64_f64(y), sign)));
             } else {
@@ -8565,11 +8588,22 @@ cdef extern from *:
                 rest = vsetq_lane_f64(second, vdupq_n_f64(first), 1);
             }
             const auto div = vdivq_f64(vsubq_f64(x, rest), y);
-            const auto rounded = vrndmq_f64(div);
-            const auto increment = vcgtq_f64(vsubq_f64(div, rounded), half);
-            auto whole = vaddq_f64(rounded, vbslq_f64(increment, one, zero));
+            float64x2_t whole;
+            if (bounded && !scalar_right) {
+                // The exact quotient is in [0, 7]. The two rounded operations
+                // above leave it less than half a unit from that integer.
+                whole = vrndnq_f64(div);
+            } else {
+                const auto rounded = vrndmq_f64(div);
+                const auto increment = vcgtq_f64(vsubq_f64(div, rounded), half);
+                whole = vaddq_f64(rounded, vbslq_f64(increment, one, zero));
+            }
             const auto zero_div = vceqzq_f64(div);
-            if (nvarray_arm64_libm::any(zero_div)) {
+            if (inexact) {
+                // Same-sign operands yield positive zero. In this range x/y
+                // can only raise an inexact flag, which is already sticky.
+                whole = vbslq_f64(zero_div, zero, whole);
+            } else if (nvarray_arm64_libm::any(zero_div)) {
                 // The scalar zero-quotient branch performs x/y even when only its sign is used.
                 const auto divided = vdivq_f64(vbslq_f64(zero_div, x, zero), y);
                 const auto signed_zero = vreinterpretq_f64_u64(vandq_u64(vreinterpretq_u64_f64(divided), sign));
@@ -8657,8 +8691,10 @@ cdef extern from *:
         return scalar_right ? nvarray_divmod_same_sign_impl<true>(left, right, quotient, remainder, size)
                             : nvarray_divmod_same_sign_impl<false>(left, right, quotient, remainder, size);
     #elif NVARRAY_DARWIN_ARM64
-        if (!scalar_right || size < 64 || !nvarray_arm64_libm::default_mode()) return 0;
-        return nvarray_divmod_same_sign_impl<true, true>(left, right, quotient, remainder, size);
+        if (size < 64 || !nvarray_arm64_libm::default_mode()) return 0;
+        return scalar_right
+            ? nvarray_divmod_same_sign_impl<true, true>(left, right, quotient, remainder, size)
+            : nvarray_divmod_same_sign_impl<false, true>(left, right, quotient, remainder, size);
     #elif NVARRAY_MSVC_X64 && NVARRAY_X64_SSE2
         if (!scalar_right || !remainder) return 0;
         return nvarray_divmod_small_quotient(left, *right, quotient, remainder, size);

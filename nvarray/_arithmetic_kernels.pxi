@@ -281,7 +281,7 @@ cdef void _contiguous_floor_divide_float(
         (NVARRAY_ARM64_LIBM or NVARRAY_DARWIN_ARM64 or NVARRAY_MSVC_X64)
         and size >= 32
         and left_step == 1
-        and (right_step == 0 or (NVARRAY_MSVC_ARM64 and right_step == 1))
+        and (right_step == 0 or ((NVARRAY_MSVC_ARM64 or NVARRAY_DARWIN_ARM64) and right_step == 1))
     ):
         start = nvarray_float_division(left, right, out, NULL, size, right_step == 0)
     for i in range(start, size):
@@ -1103,6 +1103,8 @@ cdef object _divmod(object left, object right, object out):
                 and _periodic_divmod_float(xp, yp, qp, rp, size)
             ):
                 start = size
+            if NVARRAY_DARWIN_ARM64 and not start and size >= 64 and left_step == right_step == 1:
+                start = nvarray_float_division(xp, yp, qp, rp, size, False)
             for i in range(start, size):
                 _divmod_float(xp[i * left_step], yp[i * right_step], qp + i, rp + i)
     elif (
