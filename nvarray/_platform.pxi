@@ -7513,7 +7513,6 @@ cdef extern from *:
     }
 
     #if NVARRAY_X64_VARIABLE_SHIFT
-    template<bool Square>
     #if defined(_MSC_VER)
     __declspec(noinline)
     #else
@@ -7571,6 +7570,7 @@ cdef extern from *:
     }
 
     #if NVARRAY_X64_VARIABLE_SHIFT
+    template<bool Square>
     #if defined(_MSC_VER)
     __declspec(noinline)
     #else
