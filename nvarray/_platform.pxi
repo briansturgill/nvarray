@@ -11509,7 +11509,8 @@ cdef extern from *:
         return scalar_right ? nvarray_divmod_same_sign_impl<true>(left, right, quotient, remainder, size)
                             : nvarray_divmod_same_sign_impl<false>(left, right, quotient, remainder, size);
     #elif NVARRAY_DARWIN_ARM64
-        if (size < 64 || !nvarray_arm64_libm::default_mode()) return 0;
+        const Py_ssize_t minimum_size = scalar_right && remainder ? 16 : 64;
+        if (size < minimum_size || !nvarray_arm64_libm::default_mode()) return 0;
         return scalar_right
             ? nvarray_divmod_same_sign_impl<true, true>(left, right, quotient, remainder, size)
             : nvarray_divmod_same_sign_impl<false, true>(left, right, quotient, remainder, size);
