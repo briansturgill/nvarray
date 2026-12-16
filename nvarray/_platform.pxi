@@ -11909,6 +11909,21 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_ARM64_KERNELS
+    static void nvarray_add_truncate_neon(const double *source, double scalar,
+                                           int64_t *target, Py_ssize_t size) noexcept {
+        const auto offset = vdupq_n_f64(scalar);
+        Py_ssize_t i = 0;
+        for (; size - i >= 8; i += 8) {
+            for (int j = 0; j < 8; j += 2) {
+                const auto values = vaddq_f64(vld1q_f64(source + i + j), offset);
+                vst1q_s64(target + i + j, vcvtq_s64_f64(values));
+            }
+        }
+        for (; i < size; ++i) target[i] = static_cast<int64_t>(source[i] + scalar);
+    }
+    #endif
+
     static bool nvarray_unsafe_add_truncate(const double *source, double scalar,
                                              int64_t *target, Py_ssize_t size) noexcept {
     #if NVARRAY_X64_LIBMVEC
@@ -11917,6 +11932,13 @@ cdef extern from *:
         if (size >= 64 && std::fabs(scalar) <= bound && nvarray_avx2_supported() &&
             nvarray_system_math::default_fp_mode() && nvarray_float_magnitude_bounded(source, size, bound)) {
             nvarray_add_truncate_avx2(source, scalar, target, size);
+            return true;
+        }
+    #elif NVARRAY_ARM64_KERNELS
+        constexpr double bound = 1e15;
+        if (size >= 64 && std::fabs(scalar) <= bound && nvarray_arm64_libm::default_mode() &&
+            nvarray_float_magnitude_bounded(source, size, bound)) {
+            nvarray_add_truncate_neon(source, scalar, target, size);
             return true;
         }
     #endif
