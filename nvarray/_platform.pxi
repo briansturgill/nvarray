@@ -7057,10 +7057,16 @@ cdef extern from *:
     #if NVARRAY_X64_SSE2
         return (_mm_getcsr() & (_MM_MASK_MASK | UINT32_C(0x8040))) == _MM_MASK_MASK &&
                !fetestexcept(FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW);
+    #elif NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+        return nvarray_can_defer_contiguous_divide();
     #else
         return false;
     #endif
     }
+
+    static int nvarray_divide_deferred_neon(const double *left, const double *right,
+                                            double *out, Py_ssize_t size,
+                                            uint64_t rejected_flags = 3);
 
     #if NVARRAY_X64_SSE2 && defined(_MSC_VER)
     __declspec(noinline)
@@ -7081,6 +7087,9 @@ cdef extern from *:
             return 0;
         }
         return 1;
+    #elif NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+        // Without the C runtime status wrapper, also replay overflow.
+        return nvarray_divide_deferred_neon(left, right, out, size, 7);
     #else
         return 0;
     #endif
@@ -7104,7 +7113,8 @@ cdef extern from *:
     }
 
     static int nvarray_divide_deferred_neon(const double *left, const double *right,
-                                            double *out, Py_ssize_t size) {
+                                            double *out, Py_ssize_t size,
+                                            uint64_t rejected_flags) {
     #if NVARRAY_MSVC_ARM64 || (NVARRAY_ARM_NEON && \
         NVARRAY_IEEE_BINARY64 && (defined(__GNUC__) || defined(__clang__)))
         uint64_t fpsr, result_flags;
@@ -7113,6 +7123,7 @@ cdef extern from *:
     #else
         __asm__ volatile ("mrs %0, fpsr" : "=r"(fpsr) :: "memory");
     #endif
+        if (fpsr & rejected_flags) return 0;
         Py_ssize_t i = nvarray_divide_neon(left, right, out, size);
         for (; i < size; ++i)
             out[i] = left[i] / right[i];
@@ -7121,9 +7132,7 @@ cdef extern from *:
     #else
         __asm__ volatile ("mrs %0, fpsr" : "=r"(result_flags) :: "memory");
     #endif
-        // A zero divisor can be handled directly only when division raised neither
-        // invalid nor divide-by-zero; otherwise retry with the established semantics.
-        if (result_flags & UINT64_C(3)) {
+        if (result_flags & rejected_flags) {
     #if NVARRAY_MSVC_ARM64
             _WriteStatusReg(ARM64_FPSR, fpsr);
     #else

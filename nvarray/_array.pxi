@@ -1338,6 +1338,10 @@ cdef class nvarray:
 
     def __truediv__(a, b):
         """Divide elements with broadcasting."""
+        if NVARRAY_ARM64_KERNELS:
+            direct = _direct_float_vector_divide(a, b)
+            if direct is not None:
+                return direct
         return _binary(a, b, 3)
 
     def __rtruediv__(self, other):
