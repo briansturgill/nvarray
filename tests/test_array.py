@@ -392,6 +392,39 @@ def test_frombuffer_bytes_pins_readonly_storage_across_reinitialization(size):
     assert not numpy_export.flags.writeable
 
 
+@pytest.mark.parametrize("size", [0, 3, 1024])
+def test_frombuffer_bytearray_retains_export_across_reinitialization(size):
+    data = bytearray(np.arange(size, dtype=np.float64).tobytes())
+    source = qa.frombuffer(data)
+    view = source[::-1]
+    export = memoryview(source)
+    numpy_export = np.asarray(view)
+
+    source.__init__(2)
+    del source
+
+    assert not export.readonly
+    if size:
+        view[0] = 47.25
+        assert export[-1] == numpy_export[0] == 47.25
+    with pytest.raises(BufferError):
+        data.extend(b"x")
+    export.release()
+    del view
+    with pytest.raises(BufferError):
+        data.extend(b"x")
+    del numpy_export
+    data.extend(b"x")
+    assert data[-1:] == b"x"
+
+
+def test_frombuffer_bytearray_releases_invalid_export():
+    data = bytearray(9)
+    with pytest.raises(ValueError, match="multiple of element size"):
+        qa.frombuffer(data)
+    data.extend(b"x")
+
+
 @pytest.mark.parametrize("foreign", [False, True])
 @pytest.mark.parametrize("shape", [(4, 5), (4, 2, 3), (4, 1, 2, 3)])
 @pytest.mark.parametrize("step", [1, -1])
