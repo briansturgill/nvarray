@@ -2009,6 +2009,7 @@ def test_float_power_boundaries(length, scalar_side, special):
 )
 def test_arm64_vector_libm_values_and_status(name, values, other, exact):
     import ctypes
+    import gc
     import platform
 
     machine, system = platform.machine().lower(), platform.system()
@@ -2062,6 +2063,9 @@ def test_arm64_vector_libm_values_and_status(name, values, other, exact):
             state = env.fetestexcept(31), errno[0]
         return result.tobytes(), state, [(w.category, str(w.message)) for w in caught]
 
+    # Collecting Python objects can change the floating-point status.
+    gc_enabled = gc.isenabled()
+    gc.disable()
     try:
         for mode in modes:
             assert env.fesetround(mode) == 0
@@ -2079,6 +2083,8 @@ def test_arm64_vector_libm_values_and_status(name, values, other, exact):
                             maxulp=4,
                         )
     finally:
+        if gc_enabled:
+            gc.enable()
         assert env.fesetround(original_round) == 0
         assert env.fesetexceptflag(ctypes.byref(original_flags), 31) == 0
         errno[0] = original_errno
