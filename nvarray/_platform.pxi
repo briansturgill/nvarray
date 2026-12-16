@@ -3553,6 +3553,43 @@ cdef extern from *:
         return i;
     }
 
+    template<bool Maximum, bool PreferBound>
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static Py_ssize_t nvarray_scalar_extreme_avx2(const double *source, double scalar,
+                                                  double *target, Py_ssize_t count) {
+        constexpr Py_ssize_t block = 128;
+        constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
+        const auto bound = _mm256_set1_pd(scalar);
+        Py_ssize_t i = 0;
+        for (; count - i >= block; i += block) {
+            auto a = _mm256_setzero_pd(), b = a;
+            for (Py_ssize_t j = 0; j < block; j += 8) {
+                a = _mm256_or_pd(a, _mm256_loadu_pd(source + i + j));
+                b = _mm256_or_pd(b, _mm256_loadu_pd(source + i + j + 4));
+            }
+            const auto words = _mm256_castpd_si256(_mm256_or_pd(a, b));
+            auto merged = _mm_or_si128(_mm256_castsi256_si128(words), _mm256_extracti128_si256(words, 1));
+            merged = _mm_or_si128(merged, _mm_srli_si128(merged, 8));
+            // An incomplete combined exponent proves every lane is finite.
+            if ((static_cast<uint64_t>(_mm_cvtsi128_si64(merged)) & exponent) == exponent) break;
+            for (Py_ssize_t j = 0; j < block; j += 4) {
+                const auto values = _mm256_loadu_pd(source + i + j);
+                const auto left = PreferBound ? values : bound;
+                const auto right = PreferBound ? bound : values;
+                _mm256_storeu_pd(target + i + j, Maximum ? _mm256_max_pd(left, right)
+                                                        : _mm256_min_pd(left, right));
+            }
+        }
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+        return i;
+    }
+
     template<int Step, bool Reflected, bool Right>
     #if defined(_MSC_VER)
     __declspec(noinline)
@@ -6930,8 +6967,10 @@ cdef extern from *:
                 return i;
             }
         }
-        if (((left_step == 0 && right_step == 1) || (left_step == 1 && right_step == 0))
-                && nvarray_default_mxcsr()) {
+        const bool linear_scalar = (left_step == 0 && right_step == 1) ||
+                                   (left_step == 1 && right_step == 0);
+        const uint32_t mxcsr_mask = _MM_MASK_MASK | _MM_ROUND_MASK | UINT32_C(0x8040);
+        if (linear_scalar && (_mm_getcsr() & mxcsr_mask) == _MM_MASK_MASK) {
             const double *bound = left_step == 0 ? left : right;
             uint64_t bits;
             memcpy(&bits, bound, sizeof(bits));
@@ -8101,6 +8140,10 @@ cdef extern from *:
         const __m128i infinity = _mm_set1_epi64x(INT64_C(0x7ff0000000000000));
         const __m128d bound = _mm_set1_pd(scalar);
         Py_ssize_t i = 0;
+    #if NVARRAY_X64_VARIABLE_SHIFT
+        if (count >= 128 && nvarray_avx2_supported())
+            i = nvarray_scalar_extreme_avx2<find_max, prefer_bound>(source, scalar, target, count);
+    #endif
         for (; count - i >= 8; i += 8) {
             __m128d values[4];
             __m128i nan_signs = _mm_setzero_si128();
