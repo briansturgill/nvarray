@@ -1892,6 +1892,11 @@ def mean(value, axis=None, keepdims=False, *, dtype=None, out=None):
             raise ValueError("axis out of bounds")
         count = a._dims[ax]
         if (
+            not NVARRAY_COMMON_KERNELS and ax == 1 and a._ndim == 2 and count
+            and a._storage.kind == BOOL and type(value) is nvarray and type(axis) is int
+        ):
+            return sum(a, axis, keepdims) / count
+        if (
             (NVARRAY_ARM64_LIBM or NVARRAY_DARWIN_ARM64 or NVARRAY_X64_SSE2)
             and ax == 0
             and a._ndim == 2
