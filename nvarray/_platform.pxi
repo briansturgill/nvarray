@@ -7786,9 +7786,36 @@ cdef extern from *:
 
 cdef extern from *:
     """
-    static Py_ssize_t nvarray_integer_unary(const int64_t *source, int64_t *target,
-                                            Py_ssize_t size, int op) noexcept {
     #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+    template<int Step>
+    static inline void nvarray_invert_arm64_pair(const int64_t *source, int64_t *target,
+                                               Py_ssize_t i) noexcept {
+        int64x2_t pair = vld1q_s64(Step == 1 ? source + i : source - i - 1);
+        if (Step == -1) pair = vextq_s64(pair, pair, 1);
+        const uint32x4_t inverted = vmvnq_u32(vreinterpretq_u32_s64(pair));
+        vst1q_s64(target + i, vreinterpretq_s64_u32(inverted));
+    }
+
+    template<int Step>
+    static Py_ssize_t nvarray_invert_arm64(const int64_t *source, int64_t *target,
+                                          Py_ssize_t size) noexcept {
+        Py_ssize_t i = 0;
+        for (; size - i >= 8; i += 8) {
+            nvarray_invert_arm64_pair<Step>(source, target, i);
+            nvarray_invert_arm64_pair<Step>(source, target, i + 2);
+            nvarray_invert_arm64_pair<Step>(source, target, i + 4);
+            nvarray_invert_arm64_pair<Step>(source, target, i + 6);
+        }
+        return i;
+    }
+    #endif
+
+    static Py_ssize_t nvarray_integer_unary(const int64_t *source, int64_t *target,
+                                            Py_ssize_t size, int op, int step) noexcept {
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+        if (op == 2)
+            return step == 1 ? nvarray_invert_arm64<1>(source, target, size)
+                             : nvarray_invert_arm64<-1>(source, target, size);
         Py_ssize_t i = 0;
         if (op == 0) {
             for (; i <= size - 8; i += 8)
@@ -7798,11 +7825,6 @@ cdef extern from *:
             for (; i <= size - 8; i += 8)
                 for (int j = 0; j < 8; j += 2)
                     vst1q_s64(target + i + j, vabsq_s64(vld1q_s64(source + i + j)));
-        } else if (op == 2) {
-            for (; i <= size - 8; i += 8)
-                for (int j = 0; j < 8; j += 2)
-                    vst1q_s64(target + i + j, vreinterpretq_s64_u32(vmvnq_u32(
-                        vreinterpretq_u32_s64(vld1q_s64(source + i + j)))));
         }
         return i;
     #else
@@ -7816,7 +7838,7 @@ cdef extern from *:
     }
     """
     Py_ssize_t nvarray_integer_unary(
-        const int64_t *source, int64_t *target, Py_ssize_t size, int op
+        const int64_t *source, int64_t *target, Py_ssize_t size, int op, int step
     ) noexcept
 
 

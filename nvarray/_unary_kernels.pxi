@@ -7,8 +7,8 @@ cdef void _strided_unary(
 ) noexcept:
     cdef Py_ssize_t i, start = 0
     if _comparison_type is int64_t:
-        if step == 1 and size >= 16:
-            start = nvarray_integer_unary(source, target, size, op)
+        if size >= 16 and (step == 1 or (op == 2 and step == -1)):
+            start = nvarray_integer_unary(source, target, size, op, step)
     if _comparison_type is double:
         if step == 1 and size >= 16:
             start = nvarray_float_sign_unary(source, target, size, op)
@@ -93,7 +93,13 @@ cdef object _unary(object value, int op, object out=None):
     else:
         result = _new_array(a._shape, a._storage.kind, False)
     cdef bint contiguous_result = result is not output or _is_contiguous(result)
-    if _is_contiguous(a) and contiguous_result:
+    cdef bint contiguous_source = _is_contiguous(a)
+    if contiguous_result and (
+        contiguous_source or (
+            op == 2 and a._storage.kind == INT and _is_reversed_contiguous_unary(a)
+        )
+    ):
+        step = 1 if contiguous_source else -1
         if size:
             if a._storage.kind == FLOAT:
                 _strided_unary(
@@ -112,7 +118,7 @@ cdef object _unary(object value, int op, object out=None):
                     <int64_t*
                     >result._storage.data + result._offset,
                     size,
-                    1,
+                    step,
                     op,
                 )
             else:
