@@ -1843,6 +1843,41 @@ cdef bint _unique_has_nan(nvarray a) noexcept:
     return False
 
 
+cdef inline uint64_t _finite_float_order_key(const double *source) noexcept:
+    cdef uint64_t sign = <uint64_t>0x8000000000000000
+    cdef uint64_t normal = <uint64_t>0x0010000000000000
+    cdef uint64_t infinity = <uint64_t>0x7FF0000000000000
+    cdef uint64_t bits, magnitude
+    memcpy(&bits, source, sizeof(bits))
+    magnitude = bits & ~sign
+    if magnitude == 0:
+        return sign
+    if magnitude - normal >= infinity - normal:
+        # Keep NaNs, infinities and subnormal comparisons on the original path.
+        return 0
+    return ~bits if bits & sign else bits | sign
+
+
+cdef bint _strict_finite_float_order(const double *source, Py_ssize_t size) noexcept:
+    cdef uint64_t previous = _finite_float_order_key(source)
+    cdef uint64_t following = _finite_float_order_key(source + size - 1)
+    cdef uint64_t left, right
+    cdef Py_ssize_t i, midpoint = size // 2
+    if not previous or not following or previous >= following:
+        return False
+    # Check from both ends so late inversions also exit without scanning the vector.
+    for i in range(1, midpoint):
+        left = _finite_float_order_key(source + i)
+        right = _finite_float_order_key(source + size - 1 - i)
+        if left <= previous or right == 0 or right >= following:
+            return False
+        previous, following = left, right
+    if size & 1:
+        left = _finite_float_order_key(source + midpoint)
+        return previous < left < following
+    return previous < following
+
+
 def unique(
     value,
     return_inverse=False,
@@ -1865,7 +1900,21 @@ def unique(
     cdef list rows = [], ordered, shape
     cdef dict positions, first, frequencies
     cdef list outputs
-    cdef Py_ssize_t i, j, width
+    cdef Py_ssize_t i, j, width, length
+    cdef double *source
+    if (
+        NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+        and a._ndim == 1 and a._storage.kind == FLOAT and a._steps[0] == 1
+        and axis is None and return_inverse is False
+        and return_index is False and return_counts is False
+    ):
+        length = a._dims[0]
+        if length >= 64:
+            source = <double*>a._storage.data + a._offset
+            if _strict_finite_float_order(source, length):
+                result = _new_vector(a._shape, length, FLOAT, False)
+                memcpy(result._storage.data, source, length * sizeof(double))
+                return result
     if a._storage.kind == FLOAT and _unique_has_nan(a):
         return _unique_with_nan(
             a, return_index, return_inverse, return_counts, axis, equal_nan
