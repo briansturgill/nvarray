@@ -7174,12 +7174,41 @@ cdef extern from *:
     }
     #endif
 
+    #if !NVARRAY_COMMON_KERNELS
+    template<bool Adjacent>
+    static void nvarray_axis0_int64_sum_rows(
+        const uint64_t *source, uint64_t *__restrict target, Py_ssize_t rows,
+        Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step) noexcept {
+        std::fill_n(target, columns, uint64_t{0});
+        for (Py_ssize_t row = 0; row < rows; ++row) {
+            const uint64_t *values = source + row * row_step;
+            for (Py_ssize_t column = 0; column < columns; ++column)
+                target[column] += values[Adjacent ? column : column * column_step];
+        }
+    }
+    #endif
+
     static bool nvarray_axis0_int64_reduce(const int64_t *source, int64_t *target,
                                             Py_ssize_t rows, Py_ssize_t columns,
                                             Py_ssize_t row_step, Py_ssize_t column_step, bool product) noexcept {
     #if !NVARRAY_COMMON_KERNELS
         const auto *values = reinterpret_cast<const uint64_t *>(source);
         auto *out = reinterpret_cast<uint64_t *>(target);
+        const bool adjacent = column_step == 1 || column_step == -1;
+        if (!product && (!adjacent || (rows >= 32 && columns >= 128))) {
+            if (column_step == 1) {
+                nvarray_axis0_int64_sum_rows<true>(values, out, rows, columns, row_step, 1);
+            } else if (column_step == -1) {
+                // Accumulate ascending physical columns and reverse the result once.
+                nvarray_axis0_int64_sum_rows<true>(values - (columns - 1), out,
+                                                  rows, columns, row_step, 1);
+                std::reverse(out, out + columns);
+            } else {
+                nvarray_axis0_int64_sum_rows<false>(values, out, rows, columns,
+                                                   row_step, column_step);
+            }
+            return true;
+        }
         if (column_step == 1) {
             if (product) nvarray_axis0_int64_reduce_loop<true, 1>(values, out, rows, columns, row_step);
             else nvarray_axis0_int64_reduce_loop<false, 1>(values, out, rows, columns, row_step);
