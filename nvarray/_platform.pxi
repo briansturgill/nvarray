@@ -8979,24 +8979,22 @@ cdef extern from *:
     static Py_ssize_t nvarray_forward_scalar_shift(const int64_t *source, int64_t *target,
                                                       Py_ssize_t size, int64_t count, int op) noexcept {
     #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+        if (op == 16 && (count < 0 || count >= 64)) {
+            memset(target, 0, size * sizeof(*target));
+            return size;
+        }
+        const int64_t shift = op == 16 ? count : (count < 0 || count >= 63 ? -63 : -count);
+        const int64x2_t shifts = vdupq_n_s64(shift);
         Py_ssize_t i = 0;
-        if (op == 16) {
-            if (count < 0 || count >= 64) {
-                const int64x2_t zero = vdupq_n_s64(0);
-                for (; i <= size - 8; i += 8)
-                    for (int j = 0; j < 8; j += 2) vst1q_s64(target + i + j, zero);
-            } else {
-                const int64x2_t shifts = vdupq_n_s64(count);
-                for (; i <= size - 8; i += 8)
-                    for (int j = 0; j < 8; j += 2)
-                        vst1q_s64(target + i + j, vreinterpretq_s64_u64(vshlq_u64(
-                            vreinterpretq_u64_s64(vld1q_s64(source + i + j)), shifts)));
-            }
-        } else {
-            const int64x2_t shifts = vdupq_n_s64(count < 0 || count >= 63 ? -63 : -count);
-            for (; i <= size - 8; i += 8)
-                for (int j = 0; j < 8; j += 2)
-                    vst1q_s64(target + i + j, vshlq_s64(vld1q_s64(source + i + j), shifts));
+        for (; size - i >= 8; i += 8) {
+            const int64x2_t a = vld1q_s64(source + i);
+            const int64x2_t b = vld1q_s64(source + i + 2);
+            const int64x2_t c = vld1q_s64(source + i + 4);
+            const int64x2_t d = vld1q_s64(source + i + 6);
+            vst1q_s64(target + i, vshlq_s64(a, shifts));
+            vst1q_s64(target + i + 2, vshlq_s64(b, shifts));
+            vst1q_s64(target + i + 4, vshlq_s64(c, shifts));
+            vst1q_s64(target + i + 6, vshlq_s64(d, shifts));
         }
         return i;
     #elif NVARRAY_X64_SSE2
