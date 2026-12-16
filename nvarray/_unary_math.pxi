@@ -114,13 +114,19 @@ cdef object _libm_unary(object value, int op, object out=None):
             for i in range(length):
                 target[i] = _libm_unary_value(source[i], op)
             return result
-    _begin_float_errors(&saved)
     start = 0
     contiguous = a._storage.kind == FLOAT and _is_contiguous(a)
     if op != 10 and contiguous:
         source = <double*>a._storage.data + a._offset
         target = <double*>result._storage.data + result._offset
-        if length >= 16:
+        if NVARRAY_DARWIN_ARM64 and type(value) is nvarray and length >= 16:
+            # vForce saves and restores its own environment, and accepts
+            # the result only if it raised no exceptions other than inexact.
+            if nvarray_vector_libm(source, target, length, op):
+                return result
+    _begin_float_errors(&saved)
+    if op != 10 and contiguous:
+        if length >= 16 and not (NVARRAY_DARWIN_ARM64 and type(value) is nvarray):
             start = nvarray_vector_libm(source, target, length, op)
         if start and fetestexcept(mask):
             if feclearexcept(mask) != 0:
