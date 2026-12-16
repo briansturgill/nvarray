@@ -810,6 +810,38 @@ remaining below target. Theburrow's Apple Clang timings stayed near
 1.09 µs. Wide inputs can spend a small amount of time on the initial
 OR check before resuming exact screening.
 
+### Indexing and ndarray interchange across ranks
+
+Basic indexing with exact integers and slices can read cached dimensions and
+strides without building Python lists of selectors. Keep custom index objects
+on the general selector. First-axis integer gathering copies selected trailing
+blocks directly in 3D and 4D. Integer scatter validates and snapshots every
+destination before storing, including when an imported index aliases its target.
+Mixed advanced indexing builds the broadcast and placement metadata once
+and walks the coordinates in native code. Exact-type scalar fill and indexed
+assignment can write directly. The buffer overlap check preserves snapshots
+when distinct nvarray objects refer to the same backing memory.
+
+The first common builds on all five machines made contiguous 3D/4D scalar
+reads roughly 8–13× faster than their old nvarray times. On Fluffy with GCC
+13.3, the 4D contiguous scalar read took 969 → 79 ns, first-axis gather took
+73.9 → 0.235 µs, and transposed first-axis scatter took 154 → 0.525 µs.
+The slower mixed advanced cases still spend time validating the index and
+computing the result layout. The dedicated benchmark covers indexing and
+ndarray interchange across ranks 1–4.
+
+An exact NumPy ndarray with a compatible buffer needs only a retained
+Py_buffer for sharing. For an explicit copy, fill independent C-order
+storage directly from the bytes. Preserve the requested read-only status
+when sharing, canonicalize Boolean bytes when copying, and retain the
+general conversion for dtype-changing copies and unsupported formats.
+Subclasses keep their existing conversion hooks. On Fluffy the first direct
+copy reduced the 4D contiguous float64 fixture from 36.1 µs to 0.333 µs.
+PyBuffer_ToContiguous took 5.30 µs on the corresponding Fortran layout.
+Walking strided rows directly reduced that to about 1.4 µs. The usual
+NumPy zero-copy reference call returns the ndarray it receives. Measure
+buffer-to-ndarray creation separately when comparing export overhead.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the

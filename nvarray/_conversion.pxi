@@ -135,7 +135,8 @@ cdef nvarray _typed_buffer_layout(
     _Storage storage, int kind, Py_ssize_t width, bint writable
 ):
     cdef Py_ssize_t i, dim, stride
-    cdef list shape, strides
+    cdef Py_ssize_t count = 1
+    cdef _BasicIndex layout
     cdef nvarray result
     if storage.buffer.shape == NULL:
         raise ValueError("buffer must provide a shape")
@@ -173,27 +174,142 @@ cdef nvarray _typed_buffer_layout(
         result._steps[0] = stride
         result._offset = 0
         return result
-    shape, strides = [], []
+    if storage.buffer.strides == NULL:
+        return _typed_buffer_layout_without_strides(storage, kind, writable)
+    layout.ndim = storage.buffer.ndim
+    layout.offset = 0
     for i in range(storage.buffer.ndim):
         if (
             storage.buffer.suboffsets != NULL
             and storage.buffer.suboffsets[i] >= 0
         ):
             raise ValueError("indirect buffers are not supported")
-        shape.append(storage.buffer.shape[i])
-        if storage.buffer.strides == NULL:
-            continue
-        if storage.buffer.strides[i] % width != 0:
+        dim = storage.buffer.shape[i]
+        if dim < 0:
+            raise ValueError("negative dimensions are not allowed")
+        if dim and count > PY_SSIZE_T_MAX // dim:
+            raise OverflowError("array is too large")
+        count *= dim
+        stride = storage.buffer.strides[i]
+        if stride % width != 0:
             raise ValueError("buffer strides must be aligned for the requested dtype")
-        strides.append(storage.buffer.strides[i] // width)
-    shape_tuple = _shape_tuple(shape)
-    if storage.buffer.strides == NULL:
-        strides = list(_contiguous_strides(shape_tuple))
-    _shape_size(shape_tuple)
+        layout.dims[i] = dim
+        layout.steps[i] = stride // width
     storage.backing.kind = kind
     storage.backing.readonly = not writable
     storage.backing.data = storage.buffer.buf
-    return _external_view(storage, shape_tuple, tuple(strides), 0)
+    result = nvarray.__new__(nvarray)
+    result._use_external_storage(storage)
+    _set_index_layout(result, &layout)
+    return result
+
+
+cdef nvarray _typed_buffer_layout_without_strides(_Storage storage, int kind, bint writable):
+    cdef Py_ssize_t i
+    for i in range(storage.buffer.ndim):
+        if storage.buffer.suboffsets != NULL and storage.buffer.suboffsets[i] >= 0:
+            raise ValueError("indirect buffers are not supported")
+    cdef tuple shape = _shape_tuple(_layout_tuple(storage.buffer.shape, storage.buffer.ndim))
+    _shape_size(shape)
+    storage.backing.kind = kind
+    storage.backing.readonly = not writable
+    storage.backing.data = storage.buffer.buf
+    return _external_view(storage, shape, _contiguous_strides(shape), 0)
+
+
+cdef object _numpy_ndarray_type = None
+
+
+cdef inline bint _is_exact_numpy_ndarray(object value):
+    global _numpy_ndarray_type
+    if _numpy_ndarray_type is not None:
+        return type(value) is _numpy_ndarray_type
+    if strcmp(Py_TYPE(value).tp_name, "numpy.ndarray") != 0:
+        return False
+    cdef object candidate = getattr(sys.modules.get("numpy"), "ndarray", None)
+    if type(value) is candidate:
+        _numpy_ndarray_type = candidate
+        return True
+    return False
+
+
+cdef inline int _native_buffer_kind(Py_buffer *buffer) noexcept:
+    cdef const char *format = buffer.format
+    cdef bint explicit_size
+    if buffer.ndim < 1 or format == NULL:
+        return -1
+    explicit_size = format[0] == b"="
+    if explicit_size or format[0] == b"@":
+        format += 1
+    if format[0] == 0 or format[1] != 0:
+        return -1
+    if buffer.itemsize == 8:
+        if format[0] == b"d":
+            return FLOAT
+        if format[0] == b"q" or format[0] == b"l" or (format[0] == b"n" and not explicit_size):
+            return INT
+    if buffer.itemsize == 1 and format[0] == b"?":
+        return BOOL
+    return -1
+
+
+cdef void _copy_numpy_strided(Py_buffer *buffer, char *target) noexcept:
+    cdef Py_ssize_t last = buffer.ndim - 1
+    cdef Py_ssize_t inner = buffer.shape[last]
+    cdef Py_ssize_t width = buffer.itemsize
+    cdef Py_ssize_t step = buffer.strides[last]
+    cdef Py_ssize_t row_size = inner * width
+    cdef Py_ssize_t rows = buffer.len // row_size
+    cdef Py_ssize_t i, row, axis
+    cdef Py_ssize_t positions[4]
+    cdef char *source = <char*>buffer.buf
+    for axis in range(last):
+        positions[axis] = 0
+    for row in range(rows):
+        if step % width == 0:
+            _copy_strided_bytes(source, target, inner, step // width, width)
+        else:
+            for i in range(inner):
+                memcpy(target + i * width, source + i * step, width)
+        if row + 1 == rows:
+            break
+        target += row_size
+        for axis in range(last - 1, -1, -1):
+            if positions[axis] + 1 < buffer.shape[axis]:
+                positions[axis] += 1
+                source += buffer.strides[axis]
+                break
+            source -= positions[axis] * buffer.strides[axis]
+            positions[axis] = 0
+
+
+cdef object _copy_numpy_buffer(object value, object dtype):
+    cdef Py_buffer buffer
+    cdef Py_ssize_t i
+    cdef int kind
+    cdef nvarray result
+    cdef unsigned char *booleans
+    try:
+        PyObject_GetBuffer(value, &buffer, PyBUF_FULL_RO)
+    except (TypeError, BufferError, ValueError):
+        return None
+    try:
+        kind = _native_buffer_kind(&buffer)
+        if kind < 0 or buffer.ndim > 4 or (dtype is not None and _dtype_code(dtype) != kind):
+            return None
+        result = _new_array(_layout_tuple(buffer.shape, buffer.ndim), kind, False)
+        if buffer.len:
+            if PyBuffer_IsContiguous(&buffer, "C"):
+                memcpy(result._storage.data, buffer.buf, buffer.len)
+            else:
+                _copy_numpy_strided(&buffer, <char*>result._storage.data)
+            if kind == BOOL:
+                booleans = <unsigned char*>result._storage.data
+                for i in range(buffer.len):
+                    booleans[i] = booleans[i] != 0
+        return result
+    finally:
+        PyBuffer_Release(&buffer)
 
 
 cdef _Storage _readonly_array_storage(nvarray value):
@@ -288,6 +404,7 @@ def array(value, dtype=None, *, copy=True):
     cdef Py_ssize_t i
     cdef int kind
     cdef object item, original_shape = None, original_dtype = None
+    cdef object numpy_copy
     cdef double *floats
     cdef int64_t *integers
     if dtype is None and type(value) is nvarray:
@@ -323,11 +440,15 @@ def array(value, dtype=None, *, copy=True):
             for i in range(len(value)):
                 integers[i] = PyLong_AsLongLong(value[i])
             return result
-    flat = []
     if isinstance(value, nvarray):
         if dtype is not None and _dtype_code(dtype) != (<nvarray>value)._storage.kind:
             return (<nvarray>value).astype(dtype)
         return (<nvarray>value).copy()
+    if _is_exact_numpy_ndarray(value):
+        numpy_copy = _copy_numpy_buffer(value, dtype)
+        if numpy_copy is not None:
+            return numpy_copy
+    flat = []
     if not isinstance(value, (tuple, list)) and hasattr(value, "tolist"):
         original_shape = getattr(value, "shape", None)
         original_dtype = getattr(value, "dtype", None)
@@ -384,8 +505,7 @@ def asarray(value, dtype=None, *, copy=None):
     cdef nvarray a
     cdef object view
     cdef Py_buffer *buffer
-    cdef const char *format
-    cdef bint explicit_size = False, writable
+    cdef bint writable
     cdef int kind = -1
     cdef _Storage storage
     if dtype is None and type(value) is nvarray and (copy is None or copy is False):
@@ -411,6 +531,24 @@ def asarray(value, dtype=None, *, copy=None):
         if copy is False and not _is_scalar_input(value):
             raise ValueError("a copy is required for this input")
         return array(value, dtype=dtype)
+    if _is_exact_numpy_ndarray(value):
+        try:
+            storage = _Storage()
+            PyObject_GetBuffer(value, &storage.buffer, PyBUF_FULL_RO)
+            storage.backing.has_buffer = True
+            kind = _native_buffer_kind(&storage.buffer)
+            if (
+                kind >= 0 and storage.buffer.ndim <= 4
+                and (dtype is None or _dtype_code(dtype) == kind)
+            ):
+                return _typed_buffer_layout(
+                    storage, kind, storage.buffer.itemsize, not storage.buffer.readonly
+                )
+        except (TypeError, ValueError, BufferError):
+            if copy is False:
+                raise ValueError("this buffer requires a copy") from None
+            if kind >= 0 and storage.buffer.ndim <= 4:
+                return array(value, dtype=dtype)
     try:
         view = memoryview(value)
     except TypeError:
@@ -418,23 +556,7 @@ def asarray(value, dtype=None, *, copy=None):
             raise ValueError("a copy is required for this input")
         return array(value, dtype=dtype)
     buffer = PyMemoryView_GET_BUFFER(view)
-    format = buffer.format
-    if buffer.ndim >= 1 and format != NULL:
-        explicit_size = format[0] == b"="
-        if explicit_size or format[0] == b"@":
-            format += 1
-        if format[0] != 0 and format[1] == 0:
-            if buffer.itemsize == 8:
-                if format[0] == b"d":
-                    kind = FLOAT
-                elif (
-                    format[0] == b"q"
-                    or format[0] == b"l"
-                    or (format[0] == b"n" and not explicit_size)
-                ):
-                    kind = INT
-            elif buffer.itemsize == 1 and format[0] == b"?":
-                kind = BOOL
+    kind = _native_buffer_kind(buffer)
     if kind < 0 or (dtype is not None and _dtype_code(dtype) != kind):
         if copy is False and not _is_scalar_input(value):
             raise ValueError("a copy is required for this input")
