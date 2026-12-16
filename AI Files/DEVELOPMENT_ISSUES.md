@@ -1707,6 +1707,45 @@ measured 2.50× for the 512 × 3 contiguous float64/int64 row and 2.35×
 with reversed input and strided output. Odd-divisor controls retained
 the scalar kernel. All 13,440 exact result and status observations matched.
 
+### Native x86 scalar floating extrema
+
+On George2 (Linux, GCC), enable the screened SSE2 scalar path under
+default MXCSR and use AVX2 for larger contiguous arrays. An incomplete
+bitwise OR of the exponent fields proves that a block has no NaNs or
+infinities. When the proof fails, resume at that block with the SSE2 and
+scalar rules for payloads, signaling NaNs, and signed-zero ties. SSE2
+alone and a narrower block screen both missed the 2× target. The third
+trial changed the reused 512 × 3 minimum and maximum from 1,620 and
+1,576 ns to 454 and 418 ns (3.08× and 3.30× NumPy). The focused wide
+controls reached 2.06× and 2.09×. Sparse-NaN rows remained below 2×.
+All 28,224 focused result and status observations matched.
+
+### Native ARM64 float subtraction into fresh storage
+
+Keep the packed subtraction under default FPCR on Linux. Read FPSR after
+the packed loop and restore it before retrying through the ordinary
+warning path when invalid or overflow is raised. The speculative writes
+go into the new result, so replay works even when the operands are views.
+On Fluffy (GCC 13.3), adding the loop alone improved 1,024 finite values
+from 478 to 259 ns. Moving the existing contiguous float arithmetic
+dispatch earlier and allocating 1D results from the known length brought
+that case to 206 ns (2.08× NumPy) in the second trial. The 1,024-element
+quiet-NaN and reversed controls were both 1.92×. Large finite arrays
+remained close to parity. The 3,024 exact observations matched, including
+exceptional inputs and nondefault rounding.
+
+### Bill native periodic unary and packed truth
+
+On Bill (MSVC, UCRT), use the existing native unary provider for one
+exact bitwise period, then copy its results. Repeated 1,024-element
+arcsinh took 1.08 µs on the integrated build. Full-report arcsinh, log,
+and exp use distinct inputs, and the repeated-control gains do not
+apply to those rows. Reversed 48 × 64 trig uses repeated input and
+reached 7–10× in the full report. Bounded UCRT paired divmod and power
+reached 3.26× and 2.09×. Reuse the packed truth classification for scalar
+logical XOR and invert its bytes for a true scalar. The focused 512 × 3
+case took 0.42 µs versus 3.20 µs (7.91×), with 21,504 exact observations.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the
