@@ -6784,6 +6784,23 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_X64_SSE2
+    Py_NO_INLINE static double nvarray_axis1_wide_integer_sum(const int64_t *values,
+                                                               Py_ssize_t columns,
+                                                               Py_ssize_t step) noexcept {
+        // Match the eight accumulators of the contiguous float sum.
+        double partial[8] = {};
+        Py_ssize_t i = 0;
+        for (; columns - i >= 8; i += 8)
+            for (int j = 0; j < 8; ++j)
+                partial[j] += static_cast<double>(values[(i + j) * step]);
+        double sum = ((partial[0] + partial[1]) + (partial[2] + partial[3])) +
+                     ((partial[4] + partial[5]) + (partial[6] + partial[7]));
+        for (; i < columns; ++i) sum += static_cast<double>(values[i * step]);
+        return sum;
+    }
+    #endif
+
     static int nvarray_axis1_int64_mean(const int64_t *source, double *target,
                                        Py_ssize_t rows, Py_ssize_t columns,
                                        Py_ssize_t row_step, Py_ssize_t column_step) {
@@ -6812,6 +6829,33 @@ cdef extern from *:
             for (; column < columns; ++column)
                 sum += static_cast<double>(values[column * column_step]);
             target[row] = sum / count;
+        }
+        return 1;
+    #elif NVARRAY_X64_SSE2
+        if ((_mm_getcsr() & (_MM_MASK_MASK | _MM_ROUND_MASK)) != _MM_MASK_MASK) return 0;
+        const double count = static_cast<double>(columns);
+        const auto zero = _mm_setzero_si128();
+        const auto bias = _mm_set1_epi64x(INT64_C(0x80000000));
+        for (Py_ssize_t row = 0; row < rows; ++row) {
+            const int64_t *logical = source + row * row_step;
+            const int64_t *first = column_step == 1 ? logical : logical - (columns - 1);
+            auto sum = zero, bounds = zero;
+            Py_ssize_t i = 0;
+            for (; columns - i >= 2; i += 2) {
+                const auto pair = _mm_loadu_si128(reinterpret_cast<const __m128i *>(first + i));
+                sum = _mm_add_epi64(sum, pair);
+                bounds = _mm_or_si128(bounds, _mm_add_epi64(pair, bias));
+            }
+            const int64_t tail = i < columns ? first[i] : 0;
+            // With at most 128 signed 32-bit inputs, every partial sum is exact.
+            if (_mm_movemask_epi8(_mm_cmpeq_epi32(_mm_srli_epi64(bounds, 32), zero)) == 0xffff &&
+                tail >= INT32_MIN && tail <= INT32_MAX) {
+                const int64_t total = _mm_cvtsi128_si64(sum) +
+                    _mm_cvtsi128_si64(_mm_srli_si128(sum, 8)) + tail;
+                target[row] = static_cast<double>(total) / count;
+            } else {
+                target[row] = nvarray_axis1_wide_integer_sum(logical, columns, column_step) / count;
+            }
         }
         return 1;
     #else

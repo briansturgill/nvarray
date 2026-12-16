@@ -1799,7 +1799,7 @@ def mean(value, axis=None, keepdims=False, *, dtype=None, out=None):
             ):
                 return accelerated
         if (
-            NVARRAY_MSVC_ARM64
+            (NVARRAY_MSVC_ARM64 or NVARRAY_X64_SSE2)
             and ax == 1
             and a._ndim == 2
             and a._storage.kind == INT
