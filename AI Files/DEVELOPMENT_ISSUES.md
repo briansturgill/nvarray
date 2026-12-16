@@ -2669,6 +2669,12 @@ and allocated 1,024 `isfinite` at 685 → 380 ns (1.77×). All 17,280
 parity observations matched, including subnormal inputs, NaNs, flags,
 directed rounding, and strided outputs.
 
+An AND and OR of 64 binary64 words can establish a shared exponent bit
+and a missing exponent bit before the eight-element normal screen.
+Repeats on Bill moved reused `isinf` from 422 to 376 ns (1.91× NumPy)
+and reused `isfinite` from 402 to 366 ns (1.92×). No differential
+observations changed.
+
 Classify an initial run of normal float64 values from their exponent bits
 and fill its isfinite output bytes in one write. Use the established
 comparisons from the first block with zeros, subnormals, infinities, or

@@ -869,6 +869,23 @@ cdef extern from *:
         const __m128i exponent = _mm_set1_epi32(0x7ff00000);
         const __m128i zero = _mm_setzero_si128();
         Py_ssize_t i = 0;
+        constexpr int block_size = 64;
+        for (; i <= size - block_size; i += block_size) {
+            __m128i all = exponent, any = zero;
+            for (int j = 0; j < block_size; j += 8) {
+                const __m128i a = _mm_castpd_si128(_mm_loadu_pd(source + i + j));
+                const __m128i b = _mm_castpd_si128(_mm_loadu_pd(source + i + j + 2));
+                const __m128i c = _mm_castpd_si128(_mm_loadu_pd(source + i + j + 4));
+                const __m128i d = _mm_castpd_si128(_mm_loadu_pd(source + i + j + 6));
+                all = _mm_and_si128(all, _mm_and_si128(_mm_and_si128(a, b), _mm_and_si128(c, d)));
+                any = _mm_or_si128(any, _mm_or_si128(_mm_or_si128(a, b), _mm_or_si128(c, d)));
+            }
+            // A common exponent bit excludes subnormals and zeros, and an
+            // absent exponent bit excludes infinities and NaNs.
+            const __m128i possible = _mm_or_si128(_mm_cmpeq_epi32(all, zero),
+                _mm_cmpeq_epi32(_mm_and_si128(any, exponent), exponent));
+            if (_mm_movemask_pd(_mm_castsi128_pd(possible))) break;
+        }
         for (; i <= size - 8; i += 8) {
             const __m128 a = _mm_castpd_ps(_mm_loadu_pd(source + i));
             const __m128 b = _mm_castpd_ps(_mm_loadu_pd(source + i + 2));
