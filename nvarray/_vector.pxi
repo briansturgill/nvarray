@@ -314,7 +314,86 @@ cdef extern from *:
     }
     #endif
 
-    static bool nvarray_matrix_integer_three_arm64(
+    #if NVARRAY_X64_VARIABLE_SHIFT
+    #if defined(_MSC_VER)
+    #define NVARRAY_MATRIX_AVX2 __declspec(noinline)
+    #else
+    #define NVARRAY_MATRIX_AVX2 __attribute__((target("avx2")))
+    #endif
+
+    #if !defined(_MSC_VER)
+    __attribute__((target("avx2")))
+    #endif
+    static inline __m128i nvarray_matrix_four_low_words(__m256i value) noexcept {
+        const auto pairs = _mm256_shuffle_epi32(value, _MM_SHUFFLE(2, 0, 2, 0));
+        return _mm_unpacklo_epi64(_mm256_castsi256_si128(pairs), _mm256_extracti128_si256(pairs, 1));
+    }
+
+    NVARRAY_MATRIX_AVX2
+    static bool nvarray_matrix_three_avx2(
+            const uint64_t *left, const uint64_t *right, uint64_t *output,
+            Py_ssize_t columns, Py_ssize_t size,
+            Py_ssize_t ar, Py_ssize_t ac, Py_ssize_t br, Py_ssize_t bc) noexcept {
+        constexpr int64_t bound = 4095;
+        constexpr int max_contract = 128;
+        int16_t lhs[3][max_contract];
+        for (int row = 0; row < 3; ++row)
+            for (Py_ssize_t k = 0; k < size; ++k) {
+                const auto value = left[row * ar + k * ac];
+                if (value + bound > 2 * bound) return false;
+                lhs[row][k] = static_cast<int16_t>(value);
+            }
+        std::unique_ptr<int16_t[]> packed(new (std::nothrow) int16_t[size * columns]);
+        if (!packed) return false;
+        const auto bias = _mm256_set1_epi64x(bound);
+        const auto sign = _mm256_set1_epi64x(INT64_MIN);
+        const auto limit = _mm256_set1_epi64x(INT64_MIN + 2 * bound);
+        if (bc == -1) right -= columns - 1;
+        for (Py_ssize_t k = 0; k < size; ++k) {
+            auto outside = _mm256_setzero_si256();
+            for (Py_ssize_t j = 0; j < columns; j += 8) {
+                const auto x = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(right + k * br + j));
+                const auto y = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(right + k * br + j + 4));
+                const auto a = _mm256_cmpgt_epi64(_mm256_xor_si256(_mm256_add_epi64(x, bias), sign), limit);
+                const auto b = _mm256_cmpgt_epi64(_mm256_xor_si256(_mm256_add_epi64(y, bias), sign), limit);
+                outside = _mm256_or_si256(outside, _mm256_or_si256(a, b));
+                const auto values = _mm_packs_epi32(
+                    nvarray_matrix_four_low_words(x), nvarray_matrix_four_low_words(y));
+                _mm_storeu_si128(reinterpret_cast<__m128i *>(packed.get() + k * columns + j), values);
+            }
+            if (!_mm256_testz_si256(outside, outside)) return false;
+        }
+
+        // Each lane holds one column sum. Two contraction terms fit in one madd.
+        const auto reversal = _mm256_setr_epi32(7, 6, 5, 4, 3, 2, 1, 0);
+        for (Py_ssize_t j = 0; j < columns; j += 8) {
+            __m256i total[3] = {_mm256_setzero_si256(), _mm256_setzero_si256(), _mm256_setzero_si256()};
+            for (Py_ssize_t k = 0; k < size; k += 2) {
+                const auto a = _mm_loadu_si128(reinterpret_cast<const __m128i *>(packed.get() + k * columns + j));
+                const auto b = _mm_loadu_si128(reinterpret_cast<const __m128i *>(packed.get() + (k + 1) * columns + j));
+                const auto pairs = _mm256_set_m128i(_mm_unpackhi_epi16(a, b), _mm_unpacklo_epi16(a, b));
+                for (int row = 0; row < 3; ++row) {
+                    int32_t two;
+                    memcpy(&two, lhs[row] + k, sizeof(two));
+                    total[row] = _mm256_add_epi32(total[row], _mm256_madd_epi16(pairs, _mm256_set1_epi32(two)));
+                }
+            }
+            for (int row = 0; row < 3; ++row) {
+                auto values = total[row];
+                if (bc == -1) values = _mm256_permutevar8x32_epi32(values, reversal);
+                auto *destination = output + row * columns + (bc == 1 ? j : columns - j - 8);
+                _mm256_storeu_si256(reinterpret_cast<__m256i *>(destination),
+                    _mm256_cvtepi32_epi64(_mm256_castsi256_si128(values)));
+                _mm256_storeu_si256(reinterpret_cast<__m256i *>(destination + 4),
+                    _mm256_cvtepi32_epi64(_mm256_extracti128_si256(values, 1)));
+            }
+        }
+        return true;
+    }
+    #undef NVARRAY_MATRIX_AVX2
+    #endif
+
+    static bool nvarray_matrix_integer_three_bounded(
             const uint64_t *left, const uint64_t *right, uint64_t *output,
             Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t size,
             Py_ssize_t ar, Py_ssize_t ac, Py_ssize_t br, Py_ssize_t bc) noexcept {
@@ -373,12 +452,20 @@ cdef extern from *:
         if (bc == -1)
             for (int i = 0; i < 3; ++i) std::reverse(out + i * columns, out + (i + 1) * columns);
         return true;
+    #elif NVARRAY_X64_VARIABLE_SHIFT
+        if (rows != 3 || columns < 16 || columns > 128 || columns % 8 ||
+            size < 16 || size > 128 || size % 2 || (bc != 1 && bc != -1) ||
+            !nvarray_avx2_supported()) return false;
+        if (right[0] + UINT64_C(4095) > UINT64_C(8190) ||
+            right[(size - 1) * br + (columns - 1) * bc] + UINT64_C(4095) > UINT64_C(8190))
+            return false;
+        return nvarray_matrix_three_avx2(left, right, output, columns, size, ar, ac, br, bc);
     #else
         return false;
     #endif
     }
     """
-    bint nvarray_matrix_integer_three_arm64(
+    bint nvarray_matrix_integer_three_bounded(
         const uint64_t *left, const uint64_t *right, uint64_t *out,
         Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t size,
         Py_ssize_t ar, Py_ssize_t ac, Py_ssize_t br, Py_ssize_t bc
@@ -401,7 +488,7 @@ cdef void _matrix_integer_columns(
     cdef uint64_t x
     cdef uint64_t *target_row
     cdef uint64_t *right_row
-    if rows == 3 and columns >= 16 and n >= 16 and nvarray_matrix_integer_three_arm64(
+    if rows == 3 and columns >= 16 and n >= 16 and nvarray_matrix_integer_three_bounded(
         left, right, out, rows, columns, n, ar, ac, br, bc
     ):
         return
