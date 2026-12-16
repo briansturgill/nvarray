@@ -1270,6 +1270,12 @@ cdef object _sort_axis(
                 bool_target[k] = bool_source[positions[k] * a._steps[0]] != 0
         return result
     if a._ndim == 2 and ax == 1 and n <= 16:
+        if not NVARRAY_COMMON_KERNELS and n == 3 and a._storage.kind == FLOAT:
+            nvarray_sort_float_triplets(
+                <double*>a._storage.data + a._offset, result._storage.data, rows,
+                a._steps[0], a._steps[1], descending, return_indices,
+            )
+            return result
         indices = _new_array((n,), INT, False)
         positions = <int64_t*>indices._storage.data
         for row in range(rows):

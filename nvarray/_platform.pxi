@@ -504,6 +504,47 @@ cdef extern from *:
                 out[j] = i;
             }
     }
+    template<bool descending>
+    static void nvarray_sort_float_triplets_ordered(const double *source, void *target,
+            Py_ssize_t rows, Py_ssize_t row_step, Py_ssize_t column_step,
+            bool indices) noexcept {
+        for (Py_ssize_t row = 0; row < rows; ++row) {
+            const double *values = source + row * row_step;
+            const double keys[3] = {values[0], values[column_step], values[2 * column_step]};
+            const auto before = [&keys](Py_ssize_t a, Py_ssize_t b) {
+                return nvarray_sort_less<0>(keys, 1, descending ? b : a, descending ? a : b);
+            };
+            Py_ssize_t first = 0, second = 1, third = 2;
+            if (before(second, first)) std::swap(first, second);
+            if (before(third, second)) {
+                std::swap(second, third);
+                if (before(second, first)) std::swap(first, second);
+            }
+            if (indices) {
+                int64_t *out = static_cast<int64_t *>(target) + row * 3;
+                out[0] = first;
+                out[1] = second;
+                out[2] = third;
+            } else {
+                double *out = static_cast<double *>(target) + row * 3;
+                out[0] = keys[first];
+                out[1] = keys[second];
+                out[2] = keys[third];
+            }
+        }
+    }
+
+    static void nvarray_sort_float_triplets(const double *source, void *target,
+            Py_ssize_t rows, Py_ssize_t row_step, Py_ssize_t column_step,
+            bool descending, bool indices) noexcept {
+        if (descending)
+            nvarray_sort_float_triplets_ordered<true>(source, target, rows, row_step,
+                                                     column_step, indices);
+        else
+            nvarray_sort_float_triplets_ordered<false>(source, target, rows, row_step,
+                                                      column_step, indices);
+    }
+
     template <int kind, bool descending>
     static void nvarray_stable_sort_indices(const void *source, Py_ssize_t stride,
                                             Py_ssize_t count, int64_t *out) {
@@ -612,6 +653,10 @@ cdef extern from *:
         int kind,
         int64_t *out,
         bint descending,
+    ) noexcept
+    void nvarray_sort_float_triplets(
+        const double *source, void *target, Py_ssize_t rows,
+        Py_ssize_t row_step, Py_ssize_t column_step, bint descending, bint indices,
     ) noexcept
     void nvarray_sort_indices(
         const void *source,
