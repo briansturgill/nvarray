@@ -5951,8 +5951,50 @@ cdef extern from *:
     #endif
     }
 
-    /* SSE2-only AND/OR of float truth values; the scalar loop raises nothing
-       for these operations, so no signaling state is tracked. */
+    #if NVARRAY_X64_VARIABLE_SHIFT && NVARRAY_IEEE_BINARY64
+    template<bool And>
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static Py_ssize_t nvarray_logical_float_avx2(
+        const double *left, const double *right, unsigned char *out, Py_ssize_t size) noexcept {
+        const auto magnitude = _mm256_set1_epi64x(INT64_MAX);
+        const auto zero = _mm256_setzero_si256();
+        const auto select = _mm_setr_epi8(1, 2, 4, 8, 16, 32, 64, (char)128,
+                                          0, 0, 0, 0, 0, 0, 0, 0);
+        const auto one = _mm_set1_epi8(1);
+        Py_ssize_t i = 0;
+        for (; size - i >= 8; i += 8) {
+            int mask = 0;
+            for (int j = 0; j < 8; j += 4) {
+                const auto a = _mm256_castpd_si256(_mm256_loadu_pd(left + i + j));
+                const auto b = _mm256_castpd_si256(_mm256_loadu_pd(right + i + j));
+                __m256i false_lanes;
+                if (And) {
+                    const auto za = _mm256_cmpeq_epi64(_mm256_and_si256(a, magnitude), zero);
+                    const auto zb = _mm256_cmpeq_epi64(_mm256_and_si256(b, magnitude), zero);
+                    false_lanes = _mm256_or_si256(za, zb);
+                } else {
+                    false_lanes = _mm256_cmpeq_epi64(
+                        _mm256_and_si256(_mm256_or_si256(a, b), magnitude), zero);
+                }
+                mask |= (~_mm256_movemask_pd(_mm256_castsi256_pd(false_lanes)) & 15) << j;
+            }
+            const auto spread = _mm_set1_epi8(static_cast<char>(mask));
+            const auto bytes = _mm_and_si128(
+                _mm_cmpeq_epi8(_mm_and_si128(spread, select), select), one);
+            _mm_storel_epi64(reinterpret_cast<__m128i *>(out + i), bytes);
+        }
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+        return i;
+    }
+    #endif
+
+    /* Classify float AND/OR with magnitude bits, without floating-point comparisons. */
     static Py_ssize_t nvarray_logical_float_pair(const double *left, const double *right,
                                                  unsigned char *out, Py_ssize_t size,
                                                  int op) {
@@ -5974,6 +6016,11 @@ cdef extern from *:
         }
         return i;
     #elif NVARRAY_X64_SSE2
+    #if NVARRAY_X64_VARIABLE_SHIFT && NVARRAY_IEEE_BINARY64
+        if (size >= 128 && nvarray_avx2_supported())
+            return op == 0 ? nvarray_logical_float_avx2<true>(left, right, out, size)
+                           : nvarray_logical_float_avx2<false>(left, right, out, size);
+    #endif
         const __m128i magnitude = _mm_set1_epi64x(INT64_C(0x7fffffffffffffff));
         const __m128i select = _mm_setr_epi8(1, 2, 4, 8, 16, 32, 64, (char)128,
                                              0, 0, 0, 0, 0, 0, 0, 0);
