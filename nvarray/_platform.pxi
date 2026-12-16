@@ -95,7 +95,9 @@ cdef extern from *:
     #endif
     #if NVARRAY_MSVC_ARM64
     #include <arm_neon.h>
-
+    #endif
+    #if NVARRAY_MSVC_ARM64 || (defined(__GNUC__) && !defined(__clang__) && \
+        defined(__x86_64__) && defined(_GLIBCXX_RELEASE) && _GLIBCXX_RELEASE == 11)
     // MT19937 with a whole-block refill. Distributions still use the STL.
     class nvarray_random_engine {
         static constexpr unsigned state_size = 624;
@@ -106,6 +108,7 @@ cdef extern from *:
         bool has_seed = false;
         unsigned index;
 
+    #if NVARRAY_MSVC_ARM64
         static uint32x4_t twist(uint32x4_t a, uint32x4_t b, uint32x4_t c) {
             const uint32x4_t joined = vbslq_u32(vdupq_n_u32(0x80000000), a, b);
             const uint32x4_t odd = vsubq_u32(vdupq_n_u32(0), vandq_u32(joined, vdupq_n_u32(1)));
@@ -113,12 +116,20 @@ cdef extern from *:
                             vandq_u32(odd, vdupq_n_u32(0x9908b0df)));
         }
 
+    #endif
+
         static uint32_t twist_one(uint32_t a, uint32_t b, uint32_t c) {
             const uint32_t joined = (a & 0x80000000u) | (b & 0x7fffffffu);
             return c ^ (joined >> 1) ^ ((0u - (joined & 1u)) & 0x9908b0dfu);
         }
 
-        __declspec(noinline) void refill() {
+    #if NVARRAY_MSVC_ARM64
+        __declspec(noinline)
+    #else
+        __attribute__((noinline))
+    #endif
+        void refill() {
+    #if NVARRAY_MSVC_ARM64
             unsigned i = 0;
             for (; i + 4 <= wrap; i += 4)
                 vst1q_u32(state + i, twist(vld1q_u32(state + i), vld1q_u32(state + i + 1),
@@ -137,11 +148,29 @@ cdef extern from *:
                 value = veorq_u32(value, vandq_u32(vshlq_n_u32(value, 15), vdupq_n_u32(0xefc60000)));
                 vst1q_u32(tempered + i, veorq_u32(value, vshrq_n_u32(value, 18)));
             }
+    #else
+            for (unsigned i = 0; i < wrap; ++i)
+                state[i] = twist_one(state[i], state[i + 1], state[i + middle]);
+            for (unsigned i = wrap; i < state_size - 1; ++i)
+                state[i] = twist_one(state[i], state[i + 1], state[i - wrap]);
+            state[state_size - 1] = twist_one(state[state_size - 1], state[0], state[middle - 1]);
+            for (unsigned i = 0; i < state_size; ++i) {
+                uint32_t value = state[i];
+                value ^= value >> 11;
+                value ^= (value << 7) & 0x9d2c5680u;
+                value ^= (value << 15) & 0xefc60000u;
+                tempered[i] = value ^ (value >> 18);
+            }
+    #endif
             index = 0;
         }
 
     public:
+    #if NVARRAY_MSVC_ARM64
         using result_type = uint32_t;
+    #else
+        using result_type = std::mt19937::result_type;
+    #endif
         static constexpr result_type min() { return 0; }
         static constexpr result_type max() { return UINT32_MAX; }
 
@@ -161,7 +190,10 @@ cdef extern from *:
             index = state_size;
         }
 
-        __forceinline result_type operator()() {
+    #if NVARRAY_MSVC_ARM64
+        __forceinline
+    #endif
+        result_type operator()() {
             if (index == state_size) refill();
             return tempered[index++];
         }
