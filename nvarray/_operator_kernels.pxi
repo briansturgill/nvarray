@@ -1809,7 +1809,7 @@ cdef void _broadcast_mixed_float_arrays(
     if (
         (
             (NVARRAY_MSVC_SCALAR_LIBM and op in (4, 5, 14))
-            or ((NVARRAY_ARM64_LIBM or NVARRAY_DARWIN_ARM64) and op == 5)
+            or ((NVARRAY_ARM64_LIBM or NVARRAY_DARWIN_ARM64 or NVARRAY_GLIBC_X64_POW) and op == 5)
         )
         and output_supplied
         and it.ndim == 2

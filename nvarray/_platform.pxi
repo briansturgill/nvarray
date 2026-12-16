@@ -3559,7 +3559,13 @@ cdef extern from *:
     #endif
     }
 
-    #if NVARRAY_MSVC_SCALAR_LIBM || NVARRAY_ARM64_LIBM || NVARRAY_DARWIN_ARM64
+    #if NVARRAY_X64_SSE2 && defined(__GLIBC__) && (defined(__GNUC__) || defined(__clang__))
+    #define NVARRAY_GLIBC_X64_POW 1
+    #else
+    #define NVARRAY_GLIBC_X64_POW 0
+    #endif
+
+    #if NVARRAY_MSVC_SCALAR_LIBM || NVARRAY_ARM64_LIBM || NVARRAY_DARWIN_ARM64 || NVARRAY_GLIBC_X64_POW
     template <typename T>
     static inline uint64_t nvarray_pow_base_key(const T *base) {
         uint64_t bits;
@@ -3645,10 +3651,16 @@ cdef extern from *:
                                       Py_ssize_t base_row, Py_ssize_t base_col, Py_ssize_t exponent_col,
                                       Py_ssize_t target_row, Py_ssize_t target_col, int float_base,
                                       double (*operation)(double, double)) {
-    #if NVARRAY_MSVC_SCALAR_LIBM || NVARRAY_ARM64_LIBM || NVARRAY_DARWIN_ARM64
+    #if NVARRAY_MSVC_SCALAR_LIBM || NVARRAY_ARM64_LIBM || NVARRAY_DARWIN_ARM64 || NVARRAY_GLIBC_X64_POW
         if (rows < 128 || cols < 2 || cols > 4) return 0;
     #if NVARRAY_ARM64_LIBM || NVARRAY_DARWIN_ARM64
         if (!nvarray_arm64_libm::default_mode() || (!NVARRAY_MSVC_SCALAR_LIBM && operation)) return 0;
+    #elif NVARRAY_GLIBC_X64_POW
+        constexpr unsigned int controls = _MM_MASK_MASK | _MM_ROUND_MASK | UINT32_C(0x8040);
+        unsigned short x87;
+        __asm__ volatile ("fnstcw %0" : "=m"(x87));
+        if (operation || (_mm_getcsr() & controls) != _MM_MASK_MASK || (x87 & 0xc3f) != 0x3f)
+            return 0;
     #else
         if (!nvarray_default_mxcsr()) return 0;
     #endif
@@ -7890,6 +7902,7 @@ cdef extern from *:
         bint has_nan,
         int64_t *out,
     ) except +
+    int NVARRAY_GLIBC_X64_POW
     int nvarray_cached_mixed_binary(
         const void *base,
         const void *exponents,
