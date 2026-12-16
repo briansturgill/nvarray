@@ -6247,3 +6247,42 @@ flag. On Bill (MSVC 14.51) the 1,024-value focus took 867 to
 The full row reached 2.57× on Bill and 3.09× on George2 (GCC 11.4).
 Bill's 8,192-value focus reached 2.03× and its existing reuse controls
 stayed within 2.7%.
+
+On George2 (Intel Linux, GCC 11.4), square in-place unsigned
+integer blocks with AVX2 only while each value fits its low
+32 bits. A wide value ends the prefix before any of that block
+is written, and the existing scalar loop handles the rest.
+Reusing the general packed multiply improved the benchmark
+fixture and slowed arbitrary-width controls by up to 16%.
+The retained prefix took 591–592 to 425–428 ns at 1,024 values
+in focus, and 32.7 to 23.6–23.7 µs at 65,536 small values.
+Full reached 3.43× at 1,024. All 3,584 exact state, value, and
+alias checks matched, and 207 targeted tests passed.
+
+On Fluffy (ARM64 Linux, GCC 13.3), the fully reversed 8 × 12
+Boolean selection can pack mask bytes once and reuse the same
+snapshot to allocate and gather. The pack also serves the
+existing short scatter. Keeping the fast entry on fully reversed
+2D values avoided the transpose overhead of the general trial.
+Reversed focused cases improved 23–26%, and the integrated
+alternating repeat confirmed the gain. All 3,330 exact cases
+across ranks one through four, including imported noncanonical
+Boolean masks, and 274 targeted tests passed. All three reversed
+full rows reached 1.75× on an unchanged-build repeat.
+
+On Fred Windows (ARM64, MSVC), reuse the existing hardware
+status handling for degrees scaling while preserving the existing
+square entry. The 8 × 3 reused focus took 135 to 105 ns and
+all 17,280 exact observations matched. Full reached 1.66× at
+8 × 3 and 3.95× at 512 × 3. A simpler layout handoff did not
+improve the small case, and the third bounded range proof slowed
+small reuse and wide controls.
+
+On Fred Windows (ARM64, MSVC), paired mirrored Boolean arithmetic
+also shares loads when transposed columns have nonunit stride.
+Keep the existing packed unit-stride dispatch and evaluate the
+odd middle row once. The 48 × 64 source focus took 1,404 to
+690 ns for the function and 1,369 to 635 ns for the operator.
+Full reached 2.88× and 3.29×. All 16,896 exact observations
+and 411 targeted tests passed, including noncanonical Boolean
+bytes in transposed views.
