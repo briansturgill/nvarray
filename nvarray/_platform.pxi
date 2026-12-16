@@ -7502,6 +7502,59 @@ cdef extern from *:
         return false;
     }
 
+    #if NVARRAY_X64_VARIABLE_SHIFT
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static bool nvarray_multiply_contiguous_avx2(const double *left, const double *right,
+                                                  double *out, Py_ssize_t size) noexcept {
+        const auto exponent = _mm256_set1_epi64x(INT64_C(0x7ff0000000000000));
+        auto special = _mm256_setzero_si256();
+        for (Py_ssize_t offset : {Py_ssize_t{0}, Py_ssize_t{4}, size - 8, size - 4}) {
+            const auto a = _mm256_castpd_si256(_mm256_loadu_pd(left + offset));
+            const auto b = _mm256_castpd_si256(_mm256_loadu_pd(right + offset));
+            const auto x = _mm256_cmpeq_epi64(_mm256_and_si256(a, exponent), exponent);
+            const auto y = _mm256_cmpeq_epi64(_mm256_and_si256(b, exponent), exponent);
+            special = _mm256_or_si256(special, _mm256_or_si256(x, y));
+        }
+        if (_mm256_movemask_epi8(special)) {
+        #if defined(_MSC_VER)
+            _mm256_zeroupper();
+        #endif
+            return false;
+        }
+
+        constexpr unsigned exceptions = _MM_EXCEPT_INVALID | _MM_EXCEPT_OVERFLOW;
+        const unsigned before = _mm_getcsr();
+        auto unordered = _mm256_setzero_pd();
+        for (Py_ssize_t i = 0; i < size; i += 4) {
+            const auto value = _mm256_mul_pd(_mm256_loadu_pd(left + i), _mm256_loadu_pd(right + i));
+            unordered = _mm256_or_pd(unordered, _mm256_cmp_pd(value, value, _CMP_UNORD_Q));
+            _mm256_storeu_pd(out + i, value);
+        }
+        const bool has_nan = _mm256_movemask_pd(unordered) != 0;
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+        if (has_nan || (_mm_getcsr() & exceptions)) {
+            _mm_setcsr(before);
+            return false;
+        }
+        return true;
+    }
+    #endif
+
+    static bool nvarray_multiply_contiguous_x64(const double *left, const double *right,
+                                                double *out, Py_ssize_t size) noexcept {
+    #if NVARRAY_X64_VARIABLE_SHIFT
+        if (nvarray_avx2_supported() && nvarray_can_divide_without_warning())
+            return nvarray_multiply_contiguous_avx2(left, right, out, size);
+    #endif
+        return false;
+    }
+
     static int nvarray_can_reorder_float_columns(int simple_operation, Py_ssize_t row_step,
                                                   Py_ssize_t column_step, Py_ssize_t columns) {
     #if NVARRAY_X64_SSE2 || NVARRAY_MSVC_ARM64
@@ -10903,6 +10956,9 @@ cdef extern from *:
         const double *left, const double *right, Py_ssize_t size
     ) noexcept
     bint nvarray_add_contiguous_x64(
+        const double *left, const double *right, double *out, Py_ssize_t size
+    ) noexcept
+    bint nvarray_multiply_contiguous_x64(
         const double *left, const double *right, double *out, Py_ssize_t size
     ) noexcept
     bint nvarray_can_divide_without_warning() noexcept
