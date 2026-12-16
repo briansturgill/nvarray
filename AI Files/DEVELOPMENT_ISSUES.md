@@ -6178,3 +6178,24 @@ the 1,024-value focus from 397 to 245–247 ns, and 512 × 3 reuse
 from 480–481 to 266–268 ns. Reversed and wide controls stayed
 on their existing loops. All 10,240 exact observations and 71
 focused tests passed.
+
+On Bill (Intel Windows, MSVC 14.51), reuse the existing row-order
+float64 recurrence for default axis-zero variance and standard
+deviation when an integer input is exactly convertible. The first
+bound check slowed a late-ineligible standard deviation by 14.9%.
+Checking the packed endpoints first kept late and interior controls
+within 0.7%. The retained variant matched 41,228 exact observations,
+including inputs around ±2^53. Eight full 48 × 64 integer layouts
+reached 4.62–4.85×. The 256 × 128 controls improved 37–42%
+and stayed below 2×.
+
+On Fred Windows (ARM64, MSVC), allocate matching float predicate
+vectors directly and pack their Boolean bytes with the existing ARM64
+unzip pattern. Exact period detection slowed a middle-defect control
+by about 29% and was discarded. The retained packing moved the
+1,024-value `isinf` focus from 306 to 240 ns and `isnan` from 309
+to 239 ns, with 8,640 exact observations and 366 focused tests.
+Full `isfinite` and `signbit` reached 2.02× and 2.11×. Full
+`isnan` and `isinf` finished at 1.75× and 1.78× after three trials.
+Use numeric narrowing for the sign-bit lane on hosts without a
+known little-endian byte order.
