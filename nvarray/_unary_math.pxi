@@ -702,7 +702,10 @@ cdef void _strided_math_unary(
         for i in range(i, size):
             target[i] = nvarray_libm_ceil(<double>_numeric_value(source[i * step]))
     elif op == 9:
-        for i in range(size):
+        if _round_input_type is double:
+            if NVARRAY_MSVC_X64 and step == -1:
+                i = nvarray_round_neon(source, target, size, -1)
+        for i in range(i, size):
             target[i] = nvarray_libm_nearbyint(<double>_numeric_value(source[i * step]))
     else:
         for i in range(size):
@@ -900,7 +903,7 @@ cdef object _math_unary(object value, int op):
             if kind == FLOAT:
                 source = <double*>a._storage.data + a._offset
                 target = <double*>result._storage.data
-                i = nvarray_round_neon(source, target, size)
+                i = nvarray_round_neon(source, target, size, 1)
                 for i in range(i, size):
                     target[i] = nvarray_libm_nearbyint(source[i])
             else:
@@ -910,6 +913,18 @@ cdef object _math_unary(object value, int op):
                     >a._storage.data + a._offset * _itemsize(kind),
                     size * _itemsize(kind),
                 )
+        return _scalar_result(result, _is_scalar_input(value))
+    if NVARRAY_MSVC_X64 and op == 9 and kind == FLOAT and _is_reversed_contiguous_unary(a):
+        result = _new_array(a._shape, FLOAT, False)
+        size = _array_size(a)
+        if size:
+            _strided_math_unary(
+                <double*>a._storage.data + a._offset,
+                <double*>result._storage.data,
+                size,
+                -1,
+                op,
+            )
         return _scalar_result(result, _is_scalar_input(value))
     if (
         op in (5, 10)
@@ -1246,7 +1261,7 @@ cdef object _direct_math_unary(object value, object out, int op):
     elif op in (6, 7):
         _floor_ceil(source, target, size, op)
     elif op == 9:
-        i = nvarray_round_neon(source, target, size)
+        i = nvarray_round_neon(source, target, size, 1)
         for i in range(i, size):
             target[i] = nvarray_libm_nearbyint(source[i])
     elif op == 10 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
