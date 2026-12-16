@@ -111,7 +111,7 @@ cdef object _libm_unary(object value, int op, object out=None):
     cdef Py_ssize_t length = _array_size(a)
     cdef double x
     cdef uint64_t bits, magnitude
-    cdef bint ordinary, contiguous
+    cdef bint ordinary, contiguous, vector_attempted = False
     cdef double *source = NULL
     cdef double *target = NULL
     cdef int mask = FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW
@@ -155,14 +155,19 @@ cdef object _libm_unary(object value, int op, object out=None):
     if op != 10 and contiguous:
         source = <double*>a._storage.data + a._offset
         target = <double*>result._storage.data + result._offset
-        if NVARRAY_DARWIN_ARM64 and type(value) is nvarray and length >= 16:
-            # vForce saves and restores its own environment, and accepts
-            # the result only if it raised no exceptions other than inexact.
+        vector_attempted = (
+            type(value) is nvarray and length >= 16 and (
+                NVARRAY_DARWIN_ARM64
+                or (NVARRAY_X64_LIBMVEC and op <= 5 and length <= 64 and length % 4 == 0)
+            )
+        )
+        if vector_attempted:
+            # A vector call without a scalar tail handles its own environment.
             if nvarray_vector_libm(source, target, length, op):
                 return result
     _begin_float_errors(&saved)
     if op != 10 and contiguous:
-        if length >= 16 and not (NVARRAY_DARWIN_ARM64 and type(value) is nvarray):
+        if length >= 16 and not vector_attempted:
             start = nvarray_vector_libm(source, target, length, op)
         if start and fetestexcept(mask):
             if feclearexcept(mask) != 0:
