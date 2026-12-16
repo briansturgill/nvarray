@@ -880,8 +880,12 @@ cdef object _math_unary(object value, int op):
     a = _as_array(value)
     kind = a._storage.kind if op in (0, 9, 10, 11) else FLOAT
     if op in (1, 2, 3, 4) and a._storage.kind == FLOAT and _is_contiguous(a):
-        result = _new_array(a._shape, FLOAT, False)
-        size = a._dims[0] if a._ndim == 1 else _array_size(a)
+        if a._ndim == 2 and a._steps[1] == 1 and a._steps[0] == a._dims[1]:
+            size = a._dims[0] * a._dims[1]
+            result = _new_packed_matrix_like(a, size)
+        else:
+            size = a._dims[0] if a._ndim == 1 else _array_size(a)
+            result = _new_array(a._shape, FLOAT, False)
         if size:
             source = <double*>a._storage.data + a._offset
             target = <double*>result._storage.data
