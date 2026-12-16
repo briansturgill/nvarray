@@ -10314,16 +10314,27 @@ cdef extern from *:
 
     static Py_ssize_t nvarray_integer_unary(const int64_t *source, int64_t *target,
                                             Py_ssize_t size, int op, int step) noexcept {
+    #if !NVARRAY_ARM_NEON
+        if (op == 0) {
+            for (Py_ssize_t i = 0; i < size; ++i)
+                target[i] = static_cast<int64_t>(-static_cast<uint64_t>(source[i]));
+            return size;
+        }
+    #endif
     #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
         if (op == 2)
             return step == 1 ? nvarray_invert_arm64<1>(source, target, size)
                              : nvarray_invert_arm64<-1>(source, target, size);
         Py_ssize_t i = 0;
+    #if NVARRAY_ARM_NEON
         if (op == 0) {
             for (; i <= size - 8; i += 8)
                 for (int j = 0; j < 8; j += 2)
                     vst1q_s64(target + i + j, vnegq_s64(vld1q_s64(source + i + j)));
-        } else if (op == 1) {
+            return i;
+        }
+    #endif
+        if (op == 1) {
             for (; i <= size - 8; i += 8)
                 for (int j = 0; j < 8; j += 2)
                     vst1q_s64(target + i + j, vabsq_s64(vld1q_s64(source + i + j)));
@@ -10339,11 +10350,6 @@ cdef extern from *:
             return step == 1 ? nvarray_invert_sse2<1>(source, target, size)
                              : nvarray_invert_sse2<-1>(source, target, size);
     #endif
-        if (op == 0) {
-            for (Py_ssize_t i = 0; i < size; ++i)
-                target[i] = static_cast<int64_t>(-static_cast<uint64_t>(source[i]));
-            return size;
-        }
         return 0;
     #endif
     }
