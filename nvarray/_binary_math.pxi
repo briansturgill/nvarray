@@ -1747,11 +1747,11 @@ cdef object _float_scalar_special_output(object left, object right, object out, 
     target = <double*>output._storage.data + output._offset
     if op == 2:
         if reverse:
-            start = nvarray_copysign_neon(&scalar, source, target, size, 0, 1)
+            start = nvarray_copysign_prefix(&scalar, source, target, size, 0, 1)
             for i in range(start, size):
                 target[i] = c_copysign(scalar, source[i])
         else:
-            start = nvarray_copysign_neon(source, &scalar, target, size, 1, 0)
+            start = nvarray_copysign_prefix(source, &scalar, target, size, 1, 0)
             for i in range(start, size):
                 target[i] = c_copysign(source[i], scalar)
         return output
@@ -1844,7 +1844,7 @@ cdef object _binary_special(
                 )
             )
         if op == 2:
-            start = nvarray_copysign_neon(a_data, b_data, out_data, length, 1, 1)
+            start = nvarray_copysign_prefix(a_data, b_data, out_data, length, 1, 1)
             for i in range(start, length):
                 out_data[i] = c_copysign(a_data[i], b_data[i])
             return (
@@ -1897,6 +1897,7 @@ cdef object _binary_special(
                 else 0
             )
             if op == 2:
+                start = nvarray_copysign_prefix(a_data, &y, out_data, length, 1, 0)
                 for i in range(start, length):
                     out_data[i] = c_copysign(a_data[i], y)
             elif op == 0:
@@ -1921,6 +1922,7 @@ cdef object _binary_special(
                 else 0
             )
             if op == 2:
+                start = nvarray_copysign_prefix(&x, b_data, out_data, length, 0, 1)
                 for i in range(start, length):
                     out_data[i] = c_copysign(x, b_data[i])
             elif op == 0:

@@ -8303,12 +8303,29 @@ cdef extern from *:
         }
         return i;
     }
+    #elif NVARRAY_X64_SSE2 && NVARRAY_IEEE_BINARY64
+    template <int left_step, int right_step>
+    static Py_ssize_t nvarray_copysign_loop(const double *left, const double *right,
+                                           double *out, Py_ssize_t size) noexcept {
+        const __m128d sign = _mm_castsi128_pd(_mm_set1_epi64x(INT64_MIN));
+        const __m128d left_scalar = left_step ? _mm_setzero_pd() : _mm_load1_pd(left);
+        const __m128d right_scalar = right_step ? _mm_setzero_pd() : _mm_load1_pd(right);
+        Py_ssize_t i = 0;
+        for (; size - i >= 8; i += 8) {
+            for (int j = 0; j < 8; j += 2) {
+                const __m128d a = left_step ? _mm_loadu_pd(left + i + j) : left_scalar;
+                const __m128d b = right_step ? _mm_loadu_pd(right + i + j) : right_scalar;
+                _mm_storeu_pd(out + i + j, _mm_or_pd(_mm_andnot_pd(sign, a), _mm_and_pd(sign, b)));
+            }
+        }
+        return i;
+    }
     #endif
 
-    static Py_ssize_t nvarray_copysign_neon(const double *left, const double *right,
+    static Py_ssize_t nvarray_copysign_prefix(const double *left, const double *right,
                                            double *out, Py_ssize_t size,
-                                           int left_step, int right_step) {
-    #if NVARRAY_MSVC_ARM64
+                                           int left_step, int right_step) noexcept {
+    #if NVARRAY_MSVC_ARM64 || (NVARRAY_X64_SSE2 && NVARRAY_IEEE_BINARY64)
         if (!left_step) return nvarray_copysign_loop<0, 1>(left, right, out, size);
         if (!right_step) return nvarray_copysign_loop<1, 0>(left, right, out, size);
         return nvarray_copysign_loop<1, 1>(left, right, out, size);
@@ -9250,7 +9267,7 @@ cdef extern from *:
         int op,
         int *signaling,
     ) noexcept
-    Py_ssize_t nvarray_copysign_neon(
+    Py_ssize_t nvarray_copysign_prefix(
         const double *left,
         const double *right,
         double *out,
