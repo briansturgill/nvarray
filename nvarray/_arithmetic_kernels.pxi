@@ -60,7 +60,7 @@ cdef void _contiguous_floor_divide_int(
     bint *divide_by_zero,
     bint *overflow,
 ) noexcept:
-    cdef Py_ssize_t i, slot, repeats, start = 0
+    cdef Py_ssize_t i, slot, repeats, period, compute = size, start = 0
     cdef int64_t x, y
     cdef int64_t keys[32]
     cdef int64_t values[32]
@@ -110,8 +110,12 @@ cdef void _contiguous_floor_divide_int(
         left, right[0], out, size, left_step, 1, overflow
     ):
         return
-    start = nvarray_int_divmod(left, right, out, NULL, size, left_step, right_step)
-    for i in range(start, size):
+    if (NVARRAY_ARM64_KERNELS or NVARRAY_X64_LIBMVEC) and size >= 512 and left_step == right_step == 1:
+        period = nvarray_int64_pair_period_with_suffix(left, right, size, 32)
+        if period:
+            compute = period
+    start = nvarray_int_divmod(left, right, out, NULL, compute, left_step, right_step)
+    for i in range(start, compute):
         x = left[i * left_step]
         y = right[i * right_step]
         if y == 1:
@@ -124,6 +128,7 @@ cdef void _contiguous_floor_divide_int(
             overflow[0] = True
         else:
             out[i] = _floor_divide_int(x, y)
+    _repeat_int64_prefix(out, compute, size)
 
 
 cdef inline bint _divmod_less_than_zero(double value) noexcept:
