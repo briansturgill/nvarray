@@ -940,6 +940,7 @@ cdef extern from *:
         return _mm_packs_epi16(packed, packed);
     }
 
+    template<int block_size = 64>
     #if defined(_MSC_VER)
     __declspec(noinline)
     #endif
@@ -947,7 +948,6 @@ cdef extern from *:
         const __m128i exponent = _mm_set1_epi32(0x7ff00000);
         const __m128i zero = _mm_setzero_si128();
         Py_ssize_t i = 0;
-        constexpr int block_size = 64;
         for (; i <= size - block_size; i += block_size) {
             __m128i all = exponent, any = zero;
             for (int j = 0; j < block_size; j += 8) {
@@ -1027,6 +1027,24 @@ cdef extern from *:
         return combined[0] | combined[1] | combined[2] | combined[3];
     }
 
+    static Py_ssize_t nvarray_reversed_isnan_zero_prefix(const double *source,
+                                                          unsigned char *target,
+                                                          Py_ssize_t size) noexcept {
+    #if NVARRAY_X64_SSE2
+        constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
+        constexpr int block = 64;
+        Py_ssize_t i = 0;
+        for (; i <= size - block; i += block) {
+            const auto bits = nvarray_or_binary64_block<1, block>(source - i - block + 1);
+            if ((bits & exponent) == exponent) break;
+        }
+        if (i) memset(target, 0, static_cast<size_t>(i));
+        return i;
+    #else
+        return 0;
+    #endif
+    }
+
     #if NVARRAY_COMMON_KERNELS && defined(_MSC_VER)
     __declspec(noinline)
     #endif
@@ -1051,6 +1069,15 @@ cdef extern from *:
                                              0, 0, 0, 0, 0, 0, 0, 0);
         const __m128i one = _mm_set1_epi8(1);
         Py_ssize_t i = 0;
+        if (op == 0 && size >= 128) {
+            uint64_t bits;
+            memcpy(&bits, source, sizeof(bits));
+            const uint64_t exponent = (bits >> 52) & UINT64_C(0x7ff);
+            if (exponent - 1 < UINT64_C(2046)) {
+                i = nvarray_finite_normal_prefix<128>(source, size);
+                if (i) memset(target, 0, static_cast<size_t>(i));
+            }
+        }
         for (; i <= size - 8; i += 8) {
             int mask = 0;
             for (int j = 0; j < 4; ++j) {
@@ -1360,6 +1387,9 @@ cdef extern from *:
     int NVARRAY_MSVC_SCALAR_LIBM
     Py_ssize_t nvarray_float_predicate(
         const double *source, unsigned char *target, Py_ssize_t size, int op
+    ) noexcept
+    Py_ssize_t nvarray_reversed_isnan_zero_prefix(
+        const double *source, unsigned char *target, Py_ssize_t size
     ) noexcept
     bint nvarray_contiguous_float_extreme(
         const double *source, Py_ssize_t size, int op, double *result
