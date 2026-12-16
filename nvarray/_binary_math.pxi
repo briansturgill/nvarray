@@ -1114,9 +1114,9 @@ cdef void _contiguous_float_hypot(
 ) noexcept:
     cdef Py_ssize_t i, start = 0, stop = size, period = 0
     cdef double scalar
-    if NVARRAY_MSVC_ARM64:
+    if NVARRAY_MSVC_ARM64 or NVARRAY_MSVC_X64:
         start = nvarray_windows_hypot(left, right, target, size, scalar_right)
-    elif (NVARRAY_ARM64_KERNELS or NVARRAY_MSVC_X64) and not scalar_right and size >= 512:
+    elif NVARRAY_ARM64_KERNELS and not scalar_right and size >= 512:
         period = nvarray_periodic_bounded_pair(left, right, size)
         if period:
             stop = period
