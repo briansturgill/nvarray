@@ -6537,3 +6537,37 @@ Focused reused 512 × 3 with divisor 0.3 moved from 4.72–4.86 to
 2.61–2.81 µs. All 12,460 exact checks and 175 focused tests passed, with
 26 skipped. The full medium row reached 2.64×. The eight-row case
 remained near 2.0× and uses the original short route.
+
+On Fluffy (ARM64 Linux, GCC 13.3), pack the two bounded FMA cases of
+the glibc 2.39 hypot provider. Select the squared difference only when
+the input magnitudes are close and preserve the other lane's arithmetic.
+The initial provider signature test was constant-folded by GCC and left
+the scalar fallback active. An indirect volatile call checks the actual
+loaded function in both ranges on ARM64 and x64. The full reused 512 × 3
+row reached 3.54× and the allocating 1,024-value row reached 4.82×.
+All 9,660 exact calls, 898,880 stress values and 19 focused tests matched.
+[glibc binary64 hypot source](https://codebrowser.dev/glibc/glibc/sysdeps/ieee754/dbl-64/e_hypot.c.html)
+
+On George2 (Intel Linux, GCC 11.4), run the packed x64 invert operation
+for validated forward reused int64 outputs. Extending only the earlier
+SSE2 path helped distinct values but gave inconsistent official results.
+The AVX2 entry moved the official focus from 430–431 to 310–319 ns.
+All 110,496 exact values and 63 focused tests passed. The medium full row
+reached 2.20× on George2 and 3.40× on Bill.
+
+On Bill (Intel Windows, MSVC 14.51), isolate the Boolean axis-zero any
+entry and reuse the typed truth fold. The first shared dispatch slowed
+the float control. The isolated entry held the float and integer any
+and Boolean all controls within 1% on repeat. All 68,356 exact checks
+matched. Full 48 × 64 contiguous and reversed cases reached 8.50–16.25×.
+
+On Theburrow (Apple Clang), gather the 16-bit exponent words to classify
+dense isfinite input. The existing finite-prefix path stays available.
+Focused 1,024 values moved from 208 to 158 ns, all 36,576 exact checks
+and 155 focused tests passed, and the full row reached 2.41×.
+Copy and flatten also reuse the validated vector length and final rank-one
+allocation. Focused rank-three flatten moved from 215 to 182 ns forward,
+300 to 266 ns reversed, and 370 to 334 ns strided. Ownership, read-only,
+reinitialization, and exported buffer lifetime checks were included in
+2,250 exact records. The full rank-one copy and flatten rows were 1.69×
+and 1.71×.
