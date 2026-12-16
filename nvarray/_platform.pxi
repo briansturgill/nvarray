@@ -97,7 +97,8 @@ cdef extern from *:
     #include <arm_neon.h>
     #endif
     #if NVARRAY_MSVC_ARM64 || (defined(__GNUC__) && !defined(__clang__) && \
-        defined(__x86_64__) && defined(_GLIBCXX_RELEASE) && _GLIBCXX_RELEASE == 11)
+        defined(__x86_64__) && defined(_GLIBCXX_RELEASE) && _GLIBCXX_RELEASE == 11) || \
+        (defined(_LIBCPP_VERSION) && _LIBCPP_VERSION == 220106)
     // MT19937 with a whole-block refill. Distributions still use the STL.
     class nvarray_random_engine {
         static constexpr unsigned state_size = 624;
