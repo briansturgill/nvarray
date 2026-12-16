@@ -519,8 +519,11 @@ cdef void _contiguous_remainder_float(
         and nvarray_remainder_same_sign(left, right, out, size)
     ):
         return
-    if NVARRAY_DARWIN_ARM64 and size >= 64 and left_step == right_step == 1:
-        if size >= 512:
+    if (
+        (NVARRAY_DARWIN_ARM64 or NVARRAY_AARCH64_GLIBC_239)
+        and size >= 64 and left_step == right_step == 1
+    ):
+        if NVARRAY_DARWIN_ARM64 and size >= 512:
             period = nvarray_periodic_bounded_pair(left, right, size)
             if period:
                 stop = period
