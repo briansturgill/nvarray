@@ -9354,6 +9354,56 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_X64_LIBMVEC
+    __attribute__((target("avx2,no-fma")))
+    static double nvarray_vecdot_product_tree_avx2(const double *left, const double *right,
+                                                  Py_ssize_t size) noexcept {
+        if (size > 128) {
+            const Py_ssize_t middle = (size / 2) & ~Py_ssize_t(7);
+            return nvarray_vecdot_product_tree_avx2(left, right, middle) +
+                   nvarray_vecdot_product_tree_avx2(left + middle, right + middle, size - middle);
+        }
+        auto first = _mm256_setzero_pd(), second = first;
+        Py_ssize_t i = 0;
+        for (; size - i >= 8; i += 8) {
+            first = _mm256_add_pd(first, _mm256_mul_pd(
+                _mm256_loadu_pd(left + i), _mm256_loadu_pd(right + i)));
+            second = _mm256_add_pd(second, _mm256_mul_pd(
+                _mm256_loadu_pd(left + i + 4), _mm256_loadu_pd(right + i + 4)));
+        }
+        alignas(32) double lane[8];
+        _mm256_store_pd(lane, first);
+        _mm256_store_pd(lane + 4, second);
+        double total = ((lane[0] + lane[1]) + (lane[2] + lane[3])) +
+                       ((lane[4] + lane[5]) + (lane[6] + lane[7]));
+        for (; i < size; ++i) total += left[i] * right[i];
+        return total;
+    }
+    #endif
+
+    static bool nvarray_vecdot_product_tree(const double *left, const double *right,
+                                           Py_ssize_t size, double *result) noexcept {
+    #if NVARRAY_X64_LIBMVEC
+        if (size < 128 || !nvarray_avx2_supported() || !nvarray_system_math::default_fp_mode())
+            return false;
+        const unsigned int csr = _mm_getcsr();
+        const unsigned int exceptions = _MM_EXCEPT_INVALID | _MM_EXCEPT_OVERFLOW;
+        if (csr & exceptions) return false;
+        const double total = nvarray_vecdot_product_tree_avx2(left, right, size);
+        constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
+        uint64_t bits;
+        memcpy(&bits, &total, sizeof(bits));
+        if ((bits & exponent) == exponent || (_mm_getcsr() & exceptions)) {
+            _mm_setcsr(csr);
+            return false;
+        }
+        *result = total;
+        return true;
+    #else
+        return false;
+    #endif
+    }
+
     #if (NVARRAY_ARM64_KERNELS || NVARRAY_X64_SSE2) && defined(__GNUC__) && !defined(__clang__)
     __attribute__((optimize("fp-contract=off")))
     #endif
@@ -9568,6 +9618,9 @@ cdef extern from *:
     ) noexcept
     bint nvarray_vecdot_three_bounded(
         const double *left, const double *right, Py_ssize_t rows
+    ) noexcept
+    bint nvarray_vecdot_product_tree(
+        const double *left, const double *right, Py_ssize_t size, double *result
     ) noexcept
     Py_ssize_t nvarray_vecdot_three_rows(
         const double *left, const double *right, double *target, Py_ssize_t rows
