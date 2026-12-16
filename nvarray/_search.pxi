@@ -535,6 +535,66 @@ def ravel_multi_index(multi_index, dims, mode="raise", order="C"):
     return _scalar_result(result, scalar)
 
 
+cdef extern from *:
+    """
+    static bool nvarray_count_small_bins(const int64_t *source, Py_ssize_t size,
+                                          int64_t *counts, Py_ssize_t *needed) noexcept {
+    #if !NVARRAY_COMMON_KERNELS
+        constexpr uint64_t bins = 64;
+        if (size < 64 || size > UINT32_MAX ||
+            (static_cast<uint64_t>(source[0]) | static_cast<uint64_t>(source[size / 2]) |
+             static_cast<uint64_t>(source[size - 1])) >= bins)
+            return false;
+        if (size >= 128) {
+            const Py_ssize_t period = nvarray_candidate_period(source, size, 64);
+            if (period && memcmp(source, source + period, (size - period) * sizeof(int64_t)) == 0) {
+                std::fill_n(counts, bins, INT64_C(0));
+                const Py_ssize_t repeats = size / period, tail = size % period;
+                uint64_t maximum = 0;
+                for (Py_ssize_t i = 0; i < period; ++i) {
+                    const uint64_t value = static_cast<uint64_t>(source[i]);
+                    if (value >= bins) return false;
+                    counts[value] += repeats + (i < tail);
+                    maximum = (std::max)(maximum, value);
+                }
+                *needed = static_cast<Py_ssize_t>(maximum) + 1;
+                return true;
+            }
+        }
+        uint32_t by_lane[4][bins] = {};
+        Py_ssize_t i = 0;
+        for (; i <= size - 4; i += 4) {
+            const uint64_t a = static_cast<uint64_t>(source[i]);
+            const uint64_t b = static_cast<uint64_t>(source[i + 1]);
+            const uint64_t c = static_cast<uint64_t>(source[i + 2]);
+            const uint64_t d = static_cast<uint64_t>(source[i + 3]);
+            if ((a | b | c | d) >= bins) return false;
+            ++by_lane[0][a];
+            ++by_lane[1][b];
+            ++by_lane[2][c];
+            ++by_lane[3][d];
+        }
+        for (; i < size; ++i) {
+            const uint64_t value = static_cast<uint64_t>(source[i]);
+            if (value >= bins) return false;
+            ++by_lane[0][value];
+        }
+        for (unsigned j = 0; j < bins; ++j)
+            counts[j] = by_lane[0][j] + by_lane[1][j] + by_lane[2][j] + by_lane[3][j];
+        Py_ssize_t end = bins;
+        while (end > 0 && counts[end - 1] == 0) --end;
+        *needed = end;
+        return true;
+    #else
+        return false;
+    #endif
+    }
+    """
+    bint nvarray_count_small_bins(
+        const int64_t *source, Py_ssize_t length, int64_t *counts, Py_ssize_t *needed
+    ) noexcept
+
+
 def bincount(value, weights=None, minlength=0):
     """Count occurrences of nonnegative integers.
 
@@ -547,6 +607,8 @@ def bincount(value, weights=None, minlength=0):
     cdef int64_t *target
     cdef double *weight_data
     cdef double *weighted_target
+    cdef int64_t small_counts[64]
+    cdef Py_ssize_t small_size, copied
     cdef bint direct_weights = False
     if _is_scalar_input(value) or a._ndim != 1:
         raise ValueError("input must be one-dimensional")
@@ -569,6 +631,14 @@ def bincount(value, weights=None, minlength=0):
         and a._steps[0] == 1
     ):
         source = <int64_t*>a._storage.data + a._offset
+        if weights is None and length >= 64 and nvarray_count_small_bins(
+            source, length, small_counts, &small_size
+        ):
+            output_size = max(output_size, small_size)
+            result = _new_vector((output_size,), output_size, INT, output_size > 64)
+            copied = min(output_size, 64)
+            memcpy(result._storage.data, small_counts, copied * sizeof(int64_t))
+            return result
         if length >= 32 and nvarray_int_minmax(source, length, &minimum, &maximum):
             if minimum < 0 or maximum >= PY_SSIZE_T_MAX:
                 for i in range(length):
