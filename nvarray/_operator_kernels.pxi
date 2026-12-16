@@ -1364,6 +1364,13 @@ cdef void _broadcast_compare_row(
     if astep == 1 and bstep == 1 and out_step == 1:
         _array_compare(left, right, out, size, op)
     elif op == 8:
+        if _comparison_type is not double and _comparison_type is not int64_t:
+            if (
+                (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64)
+                and astep == -1 and bstep == -1 and out_step == 1 and size >= 16
+            ):
+                nvarray_reversed_bool_less(left, right, out, size)
+                return
         for i in range(size):
             out[i * out_step] = _numeric_value(left[i * astep]) < _numeric_value(
                 right[i * bstep]
