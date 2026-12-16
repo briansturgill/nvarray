@@ -6354,7 +6354,7 @@ The four full forward and reversed cases reached 8.25–13.00×
 on Bill and 8.17–14.55× on Theburrow. All 37,572 focused checks
 matched across signed strides and Boolean truth bytes. Bill's
 axis-one, any, integer and float controls stayed within 2%.
-Wide all-true still uses the existing fallback.
+Wide all-true kept the existing full scan in the typed entry at 17.6 µs.
 
 On Fluffy (ARM64 Linux, GCC 13.3), read the two input axis items
 directly for an exact list and construct the already known short
@@ -6373,3 +6373,70 @@ check variants produced no further gain. All 25,920 exact checks,
 623 targeted tests and 56 timed fixtures passed. Full contiguous
 8 × 12 cosine reached 1.47× after three attempts. Preserve
 vForce zero staging and the existing math dispatch.
+
+On George2 (Intel Linux, GCC 11.4), the direct three-value glibc
+floor-divide call uses the existing checked bounded arithmetic. Preserve
+the float exception scope for signed zero, warnings and nondefault modes.
+Focused fresh output moved from 317–319 to 147–150 ns, all 7,000 exact
+checks matched, and 174 focused tests passed. The full row reached 2.76×.
+
+On Bill (Intel Windows, MSVC 14.51), a stable three-key float row sort
+preserves ties and NaN order while writing either values or indices.
+Descending sort and argsort focused timings moved from 7.68 to 2.13 µs
+and from 7.72 to 2.08 µs. All 26,232 exact checks matched. The full rows
+reached 6.44× and 6.21× NumPy.
+
+Bill also uses the existing typed stack interleave for validated three-column
+inputs on x64. Return empty outputs before mapping source offsets. An empty
+strided input previously reached a zero-sized divisor. The allocating 512 × 3
+opposed-row, new-last-axis stack moved from 4.36 to 1.39 µs in focus.
+Its full axis row reached 4.36×. All 22,512 exact checks matched, including
+casting, bound output and empty-layout controls.
+
+On Fluffy (ARM64 Linux, GCC 13.3), pack two reversed pairs for equal-row
+numeric column concatenation with widths three and two. Copy the remaining
+value intact and preserve signed row strides. Two shared-loop attempts
+affected adjacent layouts. The isolated ARM64 entry moved reversed eight-row
+float64 from 244–267 to 217–227 ns and int64 from 257–258 to 204–219 ns.
+All 14,700 exact checks and 269 focused tests passed. The full eight-row
+cases reached 1.60× and 1.80×. At 512 rows both reached 4.33× from 2.44×.
+
+On Theburrow (Apple Clang), construct the fresh two-dimensional libm output
+from the validated packed layout. Focused 8 × 12 natural log moved from
+307 to 290 ns. Log2 and log10 saved 18 ns each, with reused and reversed
+controls holding. All 57,120 exact checks and 362 focused tests passed.
+Full log, log2, log10 and expm1 reached 1.62×. The two subsequent provider
+proofs did not improve the official row. The approximate proof slowed the
+near-one control by 13.7%.
+
+On Fluffy (ARM64 Linux, GCC 13.3), extend the existing verified period
+copy to disjoint-output native glibc arcsin. Process an even multiple of
+the input period so the same values share provider lanes. Focused allocating
+1,024-value calls moved from 2.67–2.97 µs to 430–439 ns and reused calls
+from 2.68–2.85 µs to 420–421 ns. All 9,100 exact checks passed, with 62
+focused tests passing and three skipped. The parity suite covers signed
+zero, invalid domains, subnormals, odd sizes, aliases and rounding modes.
+
+On Fred WSL (ARM64 Linux, GCC 13.3), reuse the checked binary-scale
+floor-divide kernel for mixed int64/float64 inputs. The 512 × 3 focus with
+divisors 1, 2 and 4 moved from 5.91–6.36 to 1.45–1.48 µs for contiguous
+output and 5.82–6.39 to 1.22–1.24 µs for the reversed and strided case.
+All 14,900 exact observations and 113 focused tests passed. The full
+medium cases reached 4.34× and 5.00×. The eight-row cases were 1.62× and
+1.50×.
+
+On the same Fred WSL build, copy the verified consecutive prefix of a
+flat `take` gather, then gather the remaining indices. Repeating the work
+on the verified prefix had slowed a near-end defect by 12–15%.
+With the prefix copied once, focused consecutive 1,024-value calls moved
+from 802–813 to 400–422 ns. An irregular near-end index moved from
+798–846 to 393–407 ns. All 23,580 exact checks and 63 tests passed.
+The full 1,024-value call reached 3.01×.
+
+On Bill (Intel Windows, MSVC 14.51), reuse the existing AVX2 float64 extrema
+loop after the same default-MXCSR check. The 1,024-value allocating
+minimum and maximum gained 18–21% in focus and reached 1.76–1.80× NumPy.
+All 15,360 exact checks matched, including NaNs and signed zero. Widening
+the typed dispatcher slowed scalar and integer controls. A final allocator
+trial reached 2.07× for float but slowed allocating integer minimum from
+360 to 537 ns and scalar minimum by 9–15%. Retain the shared AVX2 entry.
