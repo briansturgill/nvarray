@@ -713,7 +713,7 @@ cdef extern from *:
         return total;
     }
 
-    static inline Py_ssize_t nvarray_next_cumulative_slice(
+    static inline Py_ssize_t nvarray_next_axis_slice(
         const Py_ssize_t *dims, const Py_ssize_t *steps, Py_ssize_t *coordinates,
         Py_ssize_t ndim, Py_ssize_t scan_axis, Py_ssize_t offset
     ) noexcept {
@@ -748,7 +748,7 @@ cdef extern from *:
                 for (Py_ssize_t lane = 0; lane < lanes; ++lane) {
                     slices[lane] = source + offset;
                     totals[lane] = identity;
-                    offset = nvarray_next_cumulative_slice(
+                    offset = nvarray_next_axis_slice(
                         dims, steps, coordinates, ndim, axis, offset
                     );
                 }
@@ -858,7 +858,7 @@ cdef extern from *:
                 }
             }
             if (!packed) {
-                source_offset = nvarray_next_cumulative_slice(
+                source_offset = nvarray_next_axis_slice(
                     dims, steps, coordinates, ndim, scan_axis, source_offset
                 );
             }
@@ -912,6 +912,10 @@ cdef extern from *:
             );
     }
     """
+    Py_ssize_t nvarray_next_axis_slice(
+        const Py_ssize_t *dims, const Py_ssize_t *steps, Py_ssize_t *coordinates,
+        Py_ssize_t ndim, Py_ssize_t scan_axis, Py_ssize_t offset,
+    ) noexcept
     void nvarray_cumulative(
         const void *source, void *target, Py_ssize_t size, const Py_ssize_t *dims,
         const Py_ssize_t *steps, Py_ssize_t ndim, Py_ssize_t axis, Py_ssize_t target_step,

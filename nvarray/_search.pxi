@@ -1,61 +1,87 @@
-@cython.cdivision(True)
-def argwhere(value):
-    """Return coordinates of nonzero elements.
-
-    Return coordinates of nonzero elements as an integer array."""
-    cdef nvarray a = _as_array(value)
-    cdef Py_ssize_t i, j, linear, offset, count = 0
-    cdef Py_ssize_t size = _array_size(a), row = 0
-    cdef bint contiguous = _is_contiguous(a)
-    cdef nvarray result
-    cdef int64_t *target
-    cdef double *source
-    if size and a._ndim == 1 and contiguous and a._storage.kind == FLOAT:
-        source = <double*>a._storage.data + a._offset
-        for i in range(size):
-            count += source[i] != 0
-        result = _new_array((count, 1), INT, False)
-        target = <int64_t*>result._storage.data
-        for i in range(size):
-            if row == count:
-                break
-            # Zeros overwrite the slot until the next nonzero fills it.
-            target[row] = i
-            row += source[i] != 0
-        return result
-    for i in range(size):
-        offset = a._offset + i if contiguous else a._linear_offset(i)
-        count += _read_double(a._storage, offset) != 0
-    result = _new_array((count, a._ndim), INT, False)
-    target = <int64_t*>result._storage.data
-    for i in range(size):
-        offset = a._offset + i if contiguous else a._linear_offset(i)
-        if _read_double(a._storage, offset) != 0:
-            linear = i
-            for j in range(a._ndim - 1, -1, -1):
-                target[row * a._ndim + j] = linear % a._dims[j]
-                linear //= a._dims[j]
-            row += 1
-    return result
-
-
 ctypedef fused _nonzero_type:
     double
     int64_t
     unsigned char
 
 
+def argwhere(value):
+    """Return coordinates of nonzero elements.
+
+    Return coordinates of nonzero elements as an integer array."""
+    cdef nvarray a = _as_array(value)
+    cdef Py_ssize_t size = _array_size(a)
+    if not size:
+        return _new_array((0, a._ndim), INT, False)
+    if a._storage.kind == FLOAT:
+        return _nonzero_coordinates(<double*>a._storage.data, a, size)
+    if a._storage.kind == INT:
+        return _nonzero_coordinates(<int64_t*>a._storage.data, a, size)
+    return _nonzero_coordinates(<unsigned char*>a._storage.data, a, size)
+
+
+@cython.cdivision(True)
+cdef nvarray _nonzero_coordinates(_nonzero_type *data, nvarray a, Py_ssize_t size):
+    cdef Py_ssize_t last = a._ndim - 1, width = a._dims[last], step = a._steps[last]
+    cdef Py_ssize_t offset = a._offset, row, column, axis, count = 0, written = 0
+    cdef Py_ssize_t coordinates[4], rows = size // width
+    cdef int64_t *target
+    cdef _nonzero_type *span
+    cdef nvarray result
+    if not last:
+        span = data + offset
+        if _nonzero_type is double and step == 1:
+            for column in range(size):
+                count += span[column] != 0
+        else:
+            count = _count_nonzero_vector(span, size, step)
+        result = _new_array((count, 1), INT, False)
+        _write_nonzero_indices(span, size, step, <int64_t*>result._storage.data, count)
+        return result
+    for axis in range(last):
+        coordinates[axis] = 0
+    for row in range(rows):
+        count += _count_nonzero_vector(data + offset, width, step)
+        if row + 1 < rows:
+            offset = _next_strided_row(a, offset, coordinates, last)
+    result = _new_array((count, a._ndim), INT, False)
+    if not count:
+        return result
+    target = <int64_t*>result._storage.data
+    offset = a._offset
+    for axis in range(last):
+        coordinates[axis] = 0
+    for row in range(rows):
+        span = data + offset
+        for column in range(width):
+            if span[column * step] != 0:
+                for axis in range(last):
+                    target[written + axis] = coordinates[axis]
+                target[written + last] = column
+                written += a._ndim
+        if row + 1 < rows:
+            offset = nvarray_next_axis_slice(
+                a._dims, a._steps, coordinates, a._ndim, last, offset,
+            )
+    return result
+
+
 cdef Py_ssize_t _count_nonzero_vector(
     _nonzero_type *data, Py_ssize_t n, Py_ssize_t step
 ) noexcept:
     cdef Py_ssize_t i, count = 0
-    if _nonzero_type is double and step == 1 and n >= 32:
-        count = nvarray_count_nonzero_float(data, n)
-        if count >= 0:
-            return count
-        count = 0
-    for i in range(n):
-        count += data[i * step] != 0
+    if step == 1:
+        if _nonzero_type is double and n >= 32:
+            count = nvarray_count_nonzero_float(data, n)
+            if count >= 0:
+                return count
+            count = 0
+        if _nonzero_type is int64_t and n >= 64:
+            return nvarray_count_nonzero_int64(data, n)
+        for i in range(n):
+            count += data[i] != 0
+    else:
+        for i in range(n):
+            count += data[i * step] != 0
     return count
 
 
@@ -69,6 +95,41 @@ cdef void _count_nonzero_rows(
 
 cdef extern from *:
     """
+    static Py_ssize_t nvarray_count_nonzero_int64(const int64_t *data, Py_ssize_t size) noexcept {
+        constexpr Py_ssize_t block = 16;
+        Py_ssize_t by_lane[block] = {};
+        Py_ssize_t i = 0, count = 0;
+        for (; i <= size - block; i += block) {
+            for (Py_ssize_t lane = 0; lane < block; ++lane)
+                by_lane[lane] += data[i + lane] != 0;
+        }
+        for (const auto lane_count : by_lane) count += lane_count;
+        for (; i < size; ++i) count += data[i] != 0;
+        return count;
+    }
+
+    template<class Source>
+    static void nvarray_count_adjacent_truth(
+        const Source *source, int64_t *__restrict target,
+        Py_ssize_t batches, Py_ssize_t rows, Py_ssize_t columns
+    ) noexcept {
+        constexpr Py_ssize_t tile = 64;
+        for (Py_ssize_t batch = 0; batch < batches; ++batch) {
+            for (Py_ssize_t start = 0; start < columns; start += tile) {
+                const Py_ssize_t width = std::min(tile, columns - start);
+                uint32_t counts[tile] = {};
+                for (Py_ssize_t row = 0; row < rows; ++row) {
+                    const Source *values = source + row * columns + start;
+                    for (Py_ssize_t col = 0; col < width; ++col)
+                        counts[col] += values[col] != 0;
+                }
+                std::copy_n(counts, width, target + start);
+            }
+            source += rows * columns;
+            target += columns;
+        }
+    }
+
     static void nvarray_write_dense_nonzero_offsets(
             const double *data, Py_ssize_t size, int64_t *target,
             Py_ssize_t count) noexcept {
@@ -103,6 +164,11 @@ cdef extern from *:
         }
     }
     """
+    Py_ssize_t nvarray_count_nonzero_int64(const int64_t *data, Py_ssize_t size) noexcept
+    void nvarray_count_adjacent_truth[Source](
+        const Source *source, int64_t *target,
+        Py_ssize_t batches, Py_ssize_t rows, Py_ssize_t columns,
+    ) noexcept
     void nvarray_write_dense_nonzero_offsets(
         const double *data, Py_ssize_t size, int64_t *target, Py_ssize_t count
     ) noexcept
@@ -218,8 +284,10 @@ def nonzero(value):
     """Return indices of nonzero elements for each axis.
 
     Return a tuple of integer coordinate arrays for nonzero elements."""
-    cdef nvarray a, result
-    cdef Py_ssize_t count, n, step
+    cdef nvarray a, result, indices
+    cdef Py_ssize_t count, n, step, axis
+    cdef tuple shape, strides
+    cdef list columns
     cdef int64_t *target
     cdef double *floats = NULL
     cdef int64_t *integers = NULL
@@ -275,7 +343,12 @@ def nonzero(value):
             _write_nonzero_indices(bools, n, step, target, count)
         return (result,)
     indices = argwhere(a)
-    return tuple(indices[:, i] for i in range(indices.shape[1]))
+    shape = (indices._dims[0],)
+    strides = (indices._steps[0],)
+    columns = [None] * a._ndim
+    for axis in range(a._ndim):
+        columns[axis] = _view(indices, shape, strides, indices._offset + axis)
+    return tuple(columns)
 
 
 def flatnonzero(value):
@@ -283,12 +356,102 @@ def flatnonzero(value):
     return nonzero(_as_array(value).ravel())[0]
 
 
+cdef inline bint _any_nonzero_vector(
+    _nonzero_type *data, Py_ssize_t n, Py_ssize_t step,
+) noexcept:
+    cdef Py_ssize_t i
+    for i in range(n):
+        if data[i * step] != 0:
+            return True
+    return False
+
+
+@cython.cdivision(True)
+cdef Py_ssize_t _reduce_truth_typed(
+    _nonzero_type *data, nvarray a, Py_ssize_t n, Py_ssize_t ax, Py_ssize_t slices,
+    void *target, bint any_value,
+) noexcept:
+    cdef Py_ssize_t sample, step, offset = a._offset, total = 0, width, rows, columns
+    cdef Py_ssize_t coordinates[4]
+    cdef Py_ssize_t dimension = a._ndim - 1
+    if ax < 0:
+        if n:
+            if a._ndim == 1:
+                width, step = n, a._steps[0]
+            elif _is_contiguous(a):
+                width, step = n, 1
+            else:
+                while a._dims[dimension] == 1 and dimension:
+                    dimension -= 1
+                width, step = a._dims[dimension], a._steps[dimension]
+            rows = n // width
+            for sample in range(dimension):
+                coordinates[sample] = 0
+            for sample in range(rows):
+                if any_value:
+                    if _any_nonzero_vector(data + offset, width, step):
+                        total = 1
+                        break
+                else:
+                    total += _count_nonzero_vector(data + offset, width, step)
+                if sample + 1 < rows:
+                    offset = _next_strided_row(a, offset, coordinates, dimension)
+        if target != NULL:
+            if any_value:
+                (<unsigned char*>target)[0] = total
+            else:
+                (<int64_t*>target)[0] = total
+        return total
+    step = a._steps[ax]
+    if target == NULL:
+        if not n:
+            return 0
+        if any_value:
+            return _any_nonzero_vector(data + offset, n, step)
+        return _count_nonzero_vector(data + offset, n, step)
+    if not n:
+        memset(target, 0, slices * (sizeof(unsigned char) if any_value else sizeof(int64_t)))
+        return 0
+    if (
+        not any_value and 8 <= n <= 0xFFFFFFFF and ax < dimension and step >= 8
+        and _is_contiguous(a)
+    ):
+        columns = step
+        nvarray_count_adjacent_truth(
+            data + offset, <int64_t*>target, slices // columns, n, columns,
+        )
+        return 0
+    for sample in range(a._ndim):
+        coordinates[sample] = 0
+    for sample in range(slices):
+        if any_value:
+            (<unsigned char*>target)[sample] = _any_nonzero_vector(data + offset, n, step)
+        else:
+            (<int64_t*>target)[sample] = _count_nonzero_vector(data + offset, n, step)
+        if sample + 1 < slices:
+            offset = nvarray_next_axis_slice(a._dims, a._steps, coordinates, a._ndim, ax, offset)
+    return 0
+
+
+cdef Py_ssize_t _reduce_truth(
+    nvarray a, Py_ssize_t n, Py_ssize_t ax, Py_ssize_t slices, nvarray result, bint any_value,
+) noexcept:
+    cdef void *target = NULL if result is None else result._storage.data
+    if not slices:
+        return 0
+    if a._storage.kind == FLOAT:
+        return _reduce_truth_typed(<double*>a._storage.data, a, n, ax, slices, target, any_value)
+    if a._storage.kind == INT:
+        return _reduce_truth_typed(<int64_t*>a._storage.data, a, n, ax, slices, target, any_value)
+    return _reduce_truth_typed(<unsigned char*>a._storage.data, a, n, ax, slices, target, any_value)
+
+
 def count_nonzero(value, axis=None, keepdims=False):
     """Count nonzero elements.
 
     Count nonzero elements over one axis or the entire array."""
     cdef nvarray a, result
-    cdef Py_ssize_t n, step, rows
+    cdef Py_ssize_t n, step, rows, ax
     cdef int64_t *target
     cdef tuple shape
     if type(value) is nvarray and type(axis) is int and axis in (-1, 1):
@@ -330,6 +493,31 @@ def count_nonzero(value, axis=None, keepdims=False):
             return _count_nonzero_vector(
                 <unsigned char*>a._storage.data + a._offset, n, step
             )
+    if type(value) is nvarray:
+        a = value
+        if a._storage.kind == BOOL:
+            return sum(a, axis=axis, keepdims=keepdims)
+        if axis is None:
+            n = _array_size(a)
+            if not keepdims:
+                return _reduce_truth(a, n, -1, 1, None, False)
+            result = _new_array((1,) * a._ndim, INT, False)
+            _reduce_truth(a, n, -1, 1, result, False)
+            return result
+        if type(axis) is int and -a._ndim <= axis < a._ndim:
+            ax = axis
+            if ax < 0:
+                ax += a._ndim
+            n = a._dims[ax]
+            if keepdims:
+                shape = a._shape[:ax] + (1,) + a._shape[ax + 1:]
+            else:
+                shape = a._shape[:ax] + a._shape[ax + 1:]
+            if not shape:
+                return _reduce_truth(a, n, ax, 1, None, False)
+            result = _new_array(shape, INT, False)
+            _reduce_truth(a, n, ax, _array_size(result), result, False)
+            return result
     return sum(not_equal(value, 0), axis=axis, keepdims=keepdims)
 
 

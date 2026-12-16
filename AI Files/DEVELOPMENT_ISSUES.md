@@ -3939,7 +3939,8 @@ the noted guards.
 9. `searchsorted` and `interp`: recognize sorted or uniform inputs before
    using a faster algorithm; retain general paths for other inputs.
 10. `stack` and `hstack`: use direct copies for compatible types and layouts,
-    while retaining safe general paths for mixed types and overlap.
+    while retaining safe general paths when input arrays have different dtypes
+    or overlap. Each input array has one storage dtype.
 11. Two-dimensional same-type concatenation copies rows directly, using a single
     strided copy for contiguous or fully reversed axis-0 blocks; Boolean copies normalize noncanonical bytes.
 12. Paired integer assignment: validate every index before writing, then scatter
@@ -7121,3 +7122,51 @@ The slowest cumulative comparisons reached 3.32×, 2.03×, and 1.97×
 NumPy respectively. Across all operations, the native reports had 13,
 17, and 40 comparisons below target respectively. The common benchmark
 was omitted by request.
+
+### Read each truth-query input using its storage dtype
+
+Audit the generic scalar readers in search, reductions, indexing,
+predicates, arithmetic, and vector operations before changing kernels.
+One nvarray has one storage dtype. Different operand dtypes can require
+promotion, and an explicit `dtype` or `out` can require conversion. The
+zero tests in `argwhere` and the general `any` reduction were using a
+generic reader and converting integers to float64 even though the
+answer depends only on whether the original value is zero. Higher-rank
+`nonzero` and condition-only `where` inherit the coordinate traversal.
+`all` already uses typed scans. Other remaining callers include the
+strided extrema, order and index searches, and generic binary fallbacks.
+
+Use typed spans for coordinates and truth reductions. Count Boolean
+values with the existing sum kernel, which normalizes noncanonical
+bytes. Elide the Boolean temporary for simple numeric `count_nonzero`
+reductions and count packed columns in groups. Keep scalar float
+short-circuiting in `any` and validate invalid or unusual axis inputs
+through the existing count path. Construct views of the shared coordinate
+buffer directly for higher-rank `nonzero`.
+
+The direct strided `flatnonzero` trial was slower than packing and using
+the vector scan on dense transposed input, up to 67.3 µs versus 8.3 µs
+on Fluffy WSL, so keep the existing path. The direct packed int64 count
+trial also regressed from about 2.7 to 3.7 µs for 12,288 items. GCC 13.3
+vectorized a separate portable 16-accumulator probe, bringing the same
+length from 3.70 to 0.92 µs in the isolated kernel. Use the block loop
+for forward packed int64 spans and retain the scalar tail.
+
+Final Fluffy WSL medians for the 8 × 32 × 32 stepped float fixtures
+went from 42.7 to 6.7 µs for `argwhere`, 42.4 to 6.6 µs for `nonzero`,
+13.8 to 4.4 µs for axis-zero `count_nonzero`, and 30.8 to 3.3 µs for
+all-zero `any`. The packed 128 × 96 int64 count went from 2.73 to 1.00 µs.
+Using 32-bit column accumulators behind a row-count bound brought the
+512 × 64 packed float count from 5.28 µs in the parent and 6.61 µs in the
+first packed-column implementation to 4.21–4.28 µs on two final repeats.
+
+The full functional suite passed. All 64,512 differential observations
+matched values, and floating-point flags matched on float inputs.
+Removing integer conversion to float64 eliminated the inexact flag in
+1,592 observations. The checks include all supported ranks, empty axes,
+noncanonical Boolean bytes, NaNs, signed zeros, and four rounding modes.
+
+All ten new truth-query comparisons met the 1.2× target in the Fluffy
+WSL native full report, ranging from 1.51× to 11.73× NumPy. Across all
+operations, 15 of 2,033 comparisons fell below target. The common
+benchmark was omitted by request.

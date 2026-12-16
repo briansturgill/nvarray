@@ -521,29 +521,11 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
     )
     scalar_output = not output_shape
     if not scalar_output:
-        result = _new_array(output_shape, kind)
+        result = _new_array(output_shape, kind, op != 4)
     size = 1 if scalar_output else _shape_size(output_shape)
     if op == 4:
-        for i in range(size):
-            offset = a._offset
-            if ax >= 0:
-                linear = i
-                for j in range(ndim - 1, -1, -1):
-                    if j == ax:
-                        continue
-                    coord = linear % a._dims[j]
-                    linear //= a._dims[j]
-                    offset += coord * a._steps[j]
-            iacc = 0
-            for k in range(n):
-                j = a._linear_offset(k) if ax < 0 else offset + k * a._steps[ax]
-                if _read_double(a._storage, j) != 0:
-                    iacc = 1
-                    break
-            if scalar_output:
-                return bool(iacc)
-            _write_int(result._storage, i, iacc)
-        return result
+        iacc = _reduce_truth(a, n, ax, size, result, True)
+        return bool(iacc) if scalar_output else result
     if op == 5:
         if (
             a._storage.kind == INT and ndim == 2 and ax == 1 and n >= 8 and size

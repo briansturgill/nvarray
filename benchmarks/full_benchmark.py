@@ -300,6 +300,14 @@ def chart(data, *, common=False):
                 name = f"Output reuse: {operation}"
                 selection = "reversed, flattened" if axis is None else f"{layout}, axis {axis}"
                 inputs = f'{"8 × 12" if size == 3 else "512 × 32"}, float64, {selection}'
+            elif name in TRUTH_LAYOUT_CASES:
+                operation, selection = TRUTH_LAYOUT_CASES[name]
+                if name == "count_nonzero.packed_columns":
+                    dimensions = "8 × 12" if size == 3 else "512 × 64"
+                else:
+                    dimensions = "3 × 6 × 4" if size == 3 else "8 × 32 × 32"
+                name = f"Truth queries: {operation}"
+                inputs = f"{dimensions}, float64, {selection}"
             elif name == "tile.2d":
                 name = "2D tile"
                 inputs = "2 × 3, reps (2, 2)" if size == 3 else "48 × 64, reps (2, 3)"
@@ -503,6 +511,14 @@ CUMULATIVE_LAYOUT_CASES = {
     "cumsum.transposed_out": ("cumsum", 0, "transposed"),
 }
 
+TRUTH_LAYOUT_CASES = {
+    "argwhere.strided": ("argwhere", "reversed batches, stepped last axis"),
+    "nonzero.strided": ("nonzero", "reversed batches, stepped last axis"),
+    "count_nonzero.strided_axis": ("count_nonzero", "stepped last axis, axis 0"),
+    "count_nonzero.packed_columns": ("count_nonzero", "packed, axis 0"),
+    "any.strided_zeros": ("any", "stepped last axis, all zeros"),
+}
+
 SUPPLEMENTAL_CASES = (
     "asarray", "ascontiguousarray", "empty_like", "ones_like", "full",
     "full_like", "eye", "identity", "atleast_1d", "atleast_2d",
@@ -520,6 +536,7 @@ SUPPLEMENTAL_CASES = (
     "split", "array_split",
     "diff", "diag", "diagflat", "diagonal", "trace", "nonzero",
     "flatnonzero", "count_nonzero",
+    *TRUTH_LAYOUT_CASES,
     "isclose", "allclose", "argmin", "argmax",
     "bincount", "searchsorted", "operator.matmul",
     "meshgrid", "indices", "vecdot",
@@ -717,6 +734,23 @@ def _supplemental_case(name, size, module):
         output = module.empty(rows * columns if axis is None else value.shape)
         operation = getattr(module, operation_name)
         return lambda: operation(value, axis=axis, out=output)
+    if name in TRUTH_LAYOUT_CASES:
+        operation_name, _ = TRUTH_LAYOUT_CASES[name]
+        packed = name == "count_nonzero.packed_columns"
+        if packed:
+            shape = (8, 12) if size == 3 else (512, 64)
+        else:
+            shape = (3, 6, 8) if size == 3 else (8, 32, 64)
+        source = np.zeros(shape, dtype=np.float64)
+        if operation_name != "any":
+            source[..., ::3, ::5] = 1
+        value = qa.asarray(source) if module is qa else source
+        if not packed:
+            value = value[::-1, :, ::2]
+        operation = getattr(module, operation_name)
+        if operation_name == "count_nonzero":
+            return lambda: operation(value, axis=0)
+        return lambda: operation(value)
     if name == "tile.2d":
         rows, columns = (2, 3) if size == 3 else (48, 64)
         source = np.arange(rows * columns, dtype=np.int64).reshape(rows, columns)
