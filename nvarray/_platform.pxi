@@ -2994,10 +2994,18 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_MSVC_X64
+    static inline bool nvarray_default_mxcsr(void);
+    #endif
+
     static Py_ssize_t nvarray_periodic_bounded_pair(const double *left, const double *right,
                                                      Py_ssize_t size) noexcept {
-    #if NVARRAY_ARM64_KERNELS
+    #if NVARRAY_ARM64_KERNELS || NVARRAY_MSVC_X64
+    #if NVARRAY_MSVC_X64
+        if (size < 512 || !nvarray_default_mxcsr()) return 0;
+    #else
         if (size < 512 || !nvarray_arm64_libm::default_mode()) return 0;
+    #endif
         const Py_ssize_t left_period = nvarray_candidate_period(left, size, 64);
         if (!left_period) return 0;
         const Py_ssize_t right_period = nvarray_candidate_period(right, size, 64);
@@ -3009,6 +3017,7 @@ cdef extern from *:
             const double *repeated = input + period;
             const Py_ssize_t length = count - period;
             Py_ssize_t i = 0;
+        #if NVARRAY_ARM64_KERNELS
             for (; i <= length - 16; i += 16) {
                 uint64x2_t mismatch = vdupq_n_u64(0);
                 for (int lane = 0; lane < 16; lane += 2) {
@@ -3018,6 +3027,7 @@ cdef extern from *:
                 }
                 if (nvarray_arm64_libm::any(mismatch)) return false;
             }
+        #endif
             return !memcmp(input + i, repeated + i, (length - i) * sizeof(double));
         };
         if (!matches(left, left_period, size) || !matches(right, right_period, size)) return 0;
