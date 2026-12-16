@@ -38,6 +38,16 @@ cdef void _strided_libm_unary(
     if _comparison_type is double:
         if op == 10 and step == -1:
             i = nvarray_directed_round_neon(source, target, size, step, op)
+        elif NVARRAY_MSVC_X64 and step == 1:
+            if op == 2:
+                _grouped_scalar_libm(source, target, size, c_log2)
+                return
+            if op == 3:
+                _grouped_scalar_libm(source, target, size, c_log1p)
+                return
+            if op == 7:
+                _grouped_scalar_libm(source, target, size, c_asinh)
+                return
     if op == 0:
         for i in range(size):
             target[i] = c_log(<double>_numeric_value(source[i * step]))
@@ -613,7 +623,7 @@ cdef inline void _contiguous_sqrt_float(
         _contiguous_sqrt(source + i, target + i, size - i)
 
 
-cdef inline void _grouped_scalar_trig(
+cdef inline void _grouped_scalar_libm(
     const double *source, double *target, Py_ssize_t size,
     double (*evaluate)(double) noexcept,
 ) noexcept:
@@ -638,17 +648,21 @@ cdef void _strided_math_unary(
     elif op == 2:
         if _round_input_type is double:
             if NVARRAY_MSVC_X64 and step == 1:
-                _grouped_scalar_trig(source, target, size, c_cos)
+                _grouped_scalar_libm(source, target, size, c_cos)
                 return
         for i in range(size):
             target[i] = c_cos(<double>_numeric_value(source[i * step]))
     elif op == 3:
+        if _round_input_type is double:
+            if NVARRAY_MSVC_X64 and step == 1:
+                _grouped_scalar_libm(source, target, size, c_tan)
+                return
         for i in range(size):
             target[i] = c_tan(<double>_numeric_value(source[i * step]))
     elif op == 4:
         if _round_input_type is double:
             if NVARRAY_MSVC_X64 and step == 1:
-                _grouped_scalar_trig(source, target, size, acos)
+                _grouped_scalar_libm(source, target, size, acos)
                 return
         for i in range(size):
             target[i] = acos(<double>_numeric_value(source[i * step]))
