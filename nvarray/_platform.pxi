@@ -8812,6 +8812,7 @@ cdef extern from *:
     #endif
 
     #if NVARRAY_MSVC_X64 && NVARRAY_X64_SSE2
+    template<bool WithRemainder>
     __declspec(noinline)
     static Py_ssize_t nvarray_divmod_small_quotient(const double *source, double divisor,
                                                    double *quotient, double *remainder,
@@ -8871,8 +8872,10 @@ cdef extern from *:
             const auto lower = _mm_cmpge_pd(half, divisor_pair);
             _mm_storeu_pd(quotient + i,
                 _mm_add_pd(_mm_and_pd(upper, two), _mm_and_pd(lower, one)));
-            const auto rest = _mm_sub_pd(half, _mm_and_pd(lower, divisor_pair));
-            _mm_storeu_pd(remainder + i, _mm_or_pd(rest, remainder_sign));
+            if (WithRemainder) {
+                const auto rest = _mm_sub_pd(half, _mm_and_pd(lower, divisor_pair));
+                _mm_storeu_pd(remainder + i, _mm_or_pd(rest, remainder_sign));
+            }
         }
         return end;
     }
@@ -8891,8 +8894,10 @@ cdef extern from *:
             ? nvarray_divmod_same_sign_impl<true, true>(left, right, quotient, remainder, size)
             : nvarray_divmod_same_sign_impl<false, true>(left, right, quotient, remainder, size);
     #elif NVARRAY_MSVC_X64 && NVARRAY_X64_SSE2
-        if (!scalar_right || !remainder) return 0;
-        return nvarray_divmod_small_quotient(left, *right, quotient, remainder, size);
+        if (!scalar_right) return 0;
+        if (remainder)
+            return nvarray_divmod_small_quotient<true>(left, *right, quotient, remainder, size);
+        return nvarray_divmod_small_quotient<false>(left, *right, quotient, nullptr, size);
     #else
         return 0;
     #endif
