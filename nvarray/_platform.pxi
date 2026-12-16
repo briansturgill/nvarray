@@ -2371,6 +2371,9 @@ cdef extern from *:
     #if NVARRAY_MSVC_X64
     static int nvarray_repeated_scalar_trig(const double *source, double *target,
                                              Py_ssize_t size, Py_ssize_t step, int op);
+    template<bool Power>
+    static int nvarray_ucrt_periodic_binary(const double *left, const double *right,
+                                            double *target, Py_ssize_t size);
     #endif
 
     #if NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64
@@ -2755,6 +2758,8 @@ cdef extern from *:
         return nvarray_windows_trig::apply<false>(left, target, size, op) ||
                (op >= 1 && op <= 4 && nvarray_cached_scalar_libm(left, target, size, 1, op + 9));
     #elif NVARRAY_MSVC_X64
+        if (op == 5)
+            return right && size >= 512 && nvarray_ucrt_periodic_binary<false>(left, right, target, size);
         return nvarray_repeated_scalar_trig(left, target, size, 1, op);
     #elif NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64 && \
         (defined(__GNUC__) || defined(__clang__))
@@ -3160,8 +3165,9 @@ cdef extern from *:
     #endif
 
     #if NVARRAY_MSVC_X64
-    static int nvarray_ucrt_periodic_pow(const double *left, const double *right,
-                                         double *target, Py_ssize_t size) {
+    template<bool Power>
+    static int nvarray_ucrt_periodic_binary(const double *left, const double *right,
+                                            double *target, Py_ssize_t size) {
         const Py_ssize_t period = nvarray_periodic_bounded_pair(left, right, size);
         if (!period) return 0;
         const auto partially_overlaps = [target, size](const double *input) {
@@ -3171,11 +3177,13 @@ cdef extern from *:
             return distance && distance < static_cast<size_t>(size) * sizeof(double);
         };
         if (partially_overlaps(left) || partially_overlaps(right)) return 0;
-        for (Py_ssize_t i = 0; i < period; ++i) {
-            if (left[i] < 0.0 || std::fabs(right[i]) > 8.0) return 0;
+        if (Power) {
+            for (Py_ssize_t i = 0; i < period; ++i) {
+                if (left[i] < 0.0 || std::fabs(right[i]) > 8.0) return 0;
+            }
         }
         for (Py_ssize_t i = 0; i < period; ++i)
-            target[i] = std::pow(left[i], right[i]);
+            target[i] = Power ? std::pow(left[i], right[i]) : std::atan2(left[i], right[i]);
         nvarray_repeat_double_period(target, size, period);
         return 1;
     }
@@ -3190,7 +3198,7 @@ cdef extern from *:
                nvarray_periodic_pow(left, right, target, size);
     #elif NVARRAY_MSVC_X64
         return size >= 512 && left_step == 1 && right_step == 1 &&
-               nvarray_ucrt_periodic_pow(left, right, target, size);
+               nvarray_ucrt_periodic_binary<true>(left, right, target, size);
     #else
         return 0;
     #endif
