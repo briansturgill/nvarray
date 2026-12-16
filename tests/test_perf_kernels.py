@@ -207,6 +207,28 @@ def test_divmod_same_sign_matches_strided_results(scalar, mixed_sign):
     )
 
 
+@pytest.mark.parametrize("divisor", [0.3, -0.3])
+def test_divmod_small_quotient_boundaries(divisor):
+    unit = abs(divisor)
+    boundaries = np.arange(1, 4) * unit
+    values = np.resize(
+        np.concatenate(
+            ([unit / 3, 0.0], boundaries, np.nextafter(boundaries, 0),
+             np.nextafter(boundaries, np.inf))
+        ),
+        65,
+    )
+    values = np.copysign(values, divisor)
+    source = nv.asarray(values)
+    reference = nv.divmod(nv.asarray(np.repeat(values, 2))[::2], divisor)
+    remainder = nv.empty(source.shape)
+    output = nv.divmod(source, divisor, out=(source, remainder))
+    assert output[0] is source and output[1] is remainder
+    assert tuple(item.tobytes() for item in output) == tuple(
+        item.tobytes() for item in reference
+    )
+
+
 @pytest.mark.parametrize("name", ["divmod", "floor_divide"])
 def test_windows_binary_divisor_preserves_inexact(name):
     import ctypes
