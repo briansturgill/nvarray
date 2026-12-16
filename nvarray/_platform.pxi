@@ -4786,22 +4786,57 @@ cdef extern from *:
     #endif
     }
 
-    static bool nvarray_axis0_int_extreme(const int64_t *source, int64_t *target,
+    template<bool Minimum>
+    static void nvarray_axis0_int_extreme_blocked(const int64_t *source, int64_t *target,
+                                                  Py_ssize_t rows, Py_ssize_t columns,
+                                                  Py_ssize_t row_step) noexcept {
+        // Independent columns let the compiler vectorize signed comparisons.
+        constexpr Py_ssize_t width = 16;
+        Py_ssize_t column = 0;
+        for (; columns - column >= width; column += width) {
+            int64_t extrema[width];
+            memcpy(extrema, source + column, sizeof(extrema));
+            for (Py_ssize_t row = 1; row < rows; ++row) {
+                const int64_t *values = source + column + row * row_step;
+                for (Py_ssize_t lane = 0; lane < width; ++lane) {
+                    const int64_t value = values[lane];
+                    const int64_t prior = extrema[lane];
+                    extrema[lane] = Minimum ? std::min(prior, value) : std::max(prior, value);
+                }
+            }
+            memcpy(target + column, extrema, sizeof(extrema));
+        }
+        for (; column < columns; ++column) {
+            int64_t extreme = source[column];
+            for (Py_ssize_t row = 1; row < rows; ++row) {
+                const int64_t value = source[column + row * row_step];
+                extreme = Minimum ? std::min(extreme, value) : std::max(extreme, value);
+            }
+            target[column] = extreme;
+        }
+    }
+
+    static void nvarray_axis0_int_extreme(const int64_t *source, int64_t *target,
                                           Py_ssize_t rows, Py_ssize_t columns,
                                           Py_ssize_t row_step, Py_ssize_t column_step,
                                           int op) noexcept {
-    #if NVARRAY_X64_VARIABLE_SHIFT
-        if (!nvarray_avx2_supported()) return false;
         if (column_step == -1) source -= columns - 1;
-        if (op == 1)
-            nvarray_axis0_int_extreme_avx2<true>(source, target, rows, columns, row_step);
-        else
-            nvarray_axis0_int_extreme_avx2<false>(source, target, rows, columns, row_step);
-        if (column_step == -1) std::reverse(target, target + columns);
-        return true;
-    #else
-        return false;
+        if (op == 1) {
+    #if NVARRAY_X64_VARIABLE_SHIFT
+            if (nvarray_avx2_supported())
+                nvarray_axis0_int_extreme_avx2<true>(source, target, rows, columns, row_step);
+            else
     #endif
+                nvarray_axis0_int_extreme_blocked<true>(source, target, rows, columns, row_step);
+        } else {
+    #if NVARRAY_X64_VARIABLE_SHIFT
+            if (nvarray_avx2_supported())
+                nvarray_axis0_int_extreme_avx2<false>(source, target, rows, columns, row_step);
+            else
+    #endif
+                nvarray_axis0_int_extreme_blocked<false>(source, target, rows, columns, row_step);
+        }
+        if (column_step == -1) std::reverse(target, target + columns);
     }
 
     static int nvarray_extreme_neon(const double *source, Py_ssize_t size,
@@ -8793,7 +8828,7 @@ cdef extern from *:
         Py_ssize_t column_step,
         int op,
     ) noexcept
-    bint nvarray_axis0_int_extreme(
+    void nvarray_axis0_int_extreme(
         const int64_t *source, int64_t *target, Py_ssize_t rows,
         Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step, int op,
     ) noexcept
