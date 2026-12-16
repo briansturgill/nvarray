@@ -1890,6 +1890,33 @@ cdef object _float_scalar_special_output(object left, object right, object out, 
     return output
 
 
+cdef inline void _fextreme_contiguous(
+    double *lhs, double *rhs, double *out, Py_ssize_t length, int op,
+) noexcept:
+    cdef Py_ssize_t i, start = 0, processed
+    if op in (0, 1):
+        start = nvarray_fextreme_pair_common_prefix(lhs, rhs, out, length, op)
+        while length - start >= 8:
+            processed = nvarray_fextreme_pair_neon(
+                lhs + start, rhs + start, out + start, length - start, op,
+                out != lhs and out != rhs,
+            )
+            if processed < 0:
+                break
+            start += processed
+            if length - start < 8:
+                break
+            for i in range(start, start + 8):
+                out[i] = _binary_special_float(lhs[i], rhs[i], op)
+            start += 8
+    if op == 0:
+        for i in range(start, length):
+            out[i] = _binary_special_float(lhs[i], rhs[i], 0)
+    else:
+        for i in range(start, length):
+            out[i] = _binary_special_float(lhs[i], rhs[i], 1)
+
+
 cdef object _binary_special(
     object left, object right, int op, object out=None, object casting="same_kind"
 ):
@@ -1898,7 +1925,7 @@ cdef object _binary_special(
         a._shape if a._shape == b._shape else _broadcast_shape(a._shape, b._shape)
     )
     cdef int kind
-    cdef Py_ssize_t i, length, ai, bi, start = 0, processed, row
+    cdef Py_ssize_t i, length, ai, bi, start = 0, row
     cdef double x, y, z
     cdef double *a_data
     cdef double *b_data
@@ -1970,31 +1997,7 @@ cdef object _binary_special(
                     result, _is_scalar_input(left) and _is_scalar_input(right)
                 )
             )
-        if op in (0, 1):
-            start = nvarray_fextreme_pair_common_prefix(a_data, b_data, out_data, length, op)
-            while length - start >= 8:
-                processed = nvarray_fextreme_pair_neon(
-                    a_data + start,
-                    b_data + start,
-                    out_data + start,
-                    length - start,
-                    op,
-                    out_data != a_data and out_data != b_data,
-                )
-                if processed < 0:
-                    break
-                start += processed
-                if length - start < 8:
-                    break
-                for i in range(start, start + 8):
-                    out_data[i] = _binary_special_float(a_data[i], b_data[i], op)
-                start += 8
-        if op == 0:
-            for i in range(start, length):
-                out_data[i] = _binary_special_float(a_data[i], b_data[i], 0)
-        else:
-            for i in range(start, length):
-                out_data[i] = _binary_special_float(a_data[i], b_data[i], 1)
+        _fextreme_contiguous(a_data, b_data, out_data, length, op)
         return (
             _copy_output(result, output)
             if output is not None
@@ -2199,7 +2202,9 @@ cdef inline nvarray _direct_rank_one_fextreme(object left, object right, int op)
             for i in range(size):
                 output[i] = _binary_special_float(a_data[i], b_data[i], 1)
         return result
-    if nvarray_fextreme_pair_neon(a_data, b_data, output, size, op, True) != size:
+    if NVARRAY_ARM64_KERNELS:
+        _fextreme_contiguous(a_data, b_data, output, size, op)
+    elif nvarray_fextreme_pair_neon(a_data, b_data, output, size, op, True) != size:
         return None
     return result
 
@@ -2225,7 +2230,7 @@ def fmax(left, right, out=None, *, casting="same_kind"):
         return _binary_special(left, right, 0, out, casting)
 
     cdef object result
-    if NVARRAY_X64_SSE2:
+    if NVARRAY_X64_SSE2 or NVARRAY_ARM64_KERNELS:
         result = _direct_rank_one_fextreme(left, right, 0)
         if result is not None:
             return result
@@ -2261,7 +2266,7 @@ def fmin(left, right, out=None, *, casting="same_kind"):
         return _binary_special(left, right, 1, out, casting)
 
     cdef object result
-    if NVARRAY_X64_SSE2:
+    if NVARRAY_X64_SSE2 or NVARRAY_ARM64_KERNELS:
         result = _direct_rank_one_fextreme(left, right, 1)
         if result is not None:
             return result
