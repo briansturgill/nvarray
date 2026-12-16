@@ -373,13 +373,58 @@ cdef inline nvarray _direct_integer_vector_binary(object left, object right, int
     return result
 
 
+cdef void _deferred_float_divide(
+    double *left, double *right, double *target, Py_ssize_t size
+) except *:
+    cdef fexcept_t saved_errors
+    cdef Py_ssize_t i
+    cdef bint divide_by_zero = False, invalid = False
+    _begin_float_errors(&saved_errors)
+    if not nvarray_divide_deferred_neon(left, right, target, size):
+        if _nonzero_divisors(right, size):
+            _float_array_divide(left, right, target, size)
+        else:
+            for i in range(size):
+                target[i] = _divide_with_zero(
+                    left[i], right[i], &divide_by_zero, &invalid
+                )
+    _finish_float_errors(&saved_errors, 3, divide_by_zero, invalid)
+
+
+cdef inline nvarray _direct_float_vector_divide(object left, object right):
+    cdef nvarray a, b, result
+    cdef Py_ssize_t size
+    cdef double *left_data
+    cdef double *right_data
+    cdef double *target
+    if type(left) is not nvarray or type(right) is not nvarray:
+        return None
+    a, b = left, right
+    # Larger streaming vectors ran faster through the general dispatcher.
+    if (
+        a._ndim != 1 or b._ndim != 1
+        or not 32 <= a._dims[0] <= 2048 or a._dims[0] != b._dims[0]
+        or a._storage.kind != FLOAT or b._storage.kind != FLOAT
+        or a._steps[0] != 1 or b._steps[0] != 1
+        or not nvarray_can_defer_contiguous_divide()
+    ):
+        return None
+    size = a._dims[0]
+    result = _new_vector(a._shape, size, FLOAT, False)
+    left_data = <double*>a._storage.data + a._offset
+    right_data = <double*>b._storage.data + b._offset
+    target = <double*>result._storage.data
+    if not nvarray_divide_without_warning(left_data, right_data, target, size):
+        _deferred_float_divide(left_data, right_data, target, size)
+    return result
+
+
 cdef object _binary(object left, object right, int op, object out=None):
     cdef nvarray a = None, b = None, result, scalar_array = None, output = None
     cdef object scalar_value = None
     cdef tuple shape
     cdef int kind, akind, bkind, scalar_kind
     cdef bint integer, reverse = False, scalar_contiguous = False, valid_divisors
-    cdef bint deferred_divide_ok
     cdef bint options = out is not None, large_compare = False
     cdef bint half_power = op == 5 and type(right) is float and PyFloat_AsDouble(
         right
@@ -1632,19 +1677,7 @@ cdef object _binary(object left, object right, int op, object out=None):
             if op == 3 and size >= 32 and nvarray_can_defer_contiguous_divide():
                 result = _new_array(a._shape, FLOAT, False)
                 out_data = <double*>result._storage.data
-                _begin_float_errors(&saved_errors)
-                deferred_divide_ok = nvarray_divide_deferred_neon(
-                    ap, bp, out_data, size
-                )
-                if not deferred_divide_ok:
-                    if _nonzero_divisors(bp, size):
-                        _float_array_divide(ap, bp, out_data, size)
-                    else:
-                        for i in range(size):
-                            out_data[i] = _divide_with_zero(
-                                ap[i], bp[i], &divide_by_zero, &invalid
-                            )
-                _finish_float_errors(&saved_errors, op, divide_by_zero, invalid)
+                _deferred_float_divide(ap, bp, out_data, size)
                 return result
             if size > 1 and (op != 3 or _nonzero_divisors(bp, size)):
                 result = _new_array(a._shape, FLOAT, False)

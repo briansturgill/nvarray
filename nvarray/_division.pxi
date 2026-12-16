@@ -316,6 +316,13 @@ def divide(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    if (
+        NVARRAY_ARM64_KERNELS and out is None
+        and type(casting) is str and casting == "same_kind"
+    ):
+        direct_vector = _direct_float_vector_divide(left, right)
+        if direct_vector is not None:
+            return direct_vector
     if casting != "same_kind":
         _check_input_casting(casting, left, right, floating=True)
 
