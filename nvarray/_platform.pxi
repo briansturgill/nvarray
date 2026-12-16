@@ -1490,10 +1490,16 @@ cdef extern from *:
                                  Py_ssize_t size, Py_ssize_t step, int index, void *entry,
                                  bool *used_vector) {
             constexpr int block = 128;
+        #if defined(__aarch64__)
+            const bool short_exp = index == 4 && size >= 24 && size <= block;
+        #else
+            const bool short_exp = false;
+        #endif
             double a[block], b[block];
             bool scalar[block];
             for (Py_ssize_t i = 0; i < size;) {
-                const int count = static_cast<int>(std::min<Py_ssize_t>(block, size - i));
+                const int count = short_exp && i == 0
+                    ? 8 : static_cast<int>(std::min<Py_ssize_t>(block, size - i));
                 int scalar_count = 0;
                 if (!right) {
                     const bool eligible = step == 1
@@ -1521,7 +1527,8 @@ cdef extern from *:
                         reinterpret_cast<AppleUnary>(entry)(target + i, first, &count);
                         // exp can raise underflow on ordinary inputs. This
                         // sticky flag already requires replay of the full call.
-                        if (index == 4 && i == 0 && size > block && fetestexcept(FE_UNDERFLOW)) return false;
+                        if (index == 4 && i == 0 && (short_exp || size > block) &&
+                            fetestexcept(FE_UNDERFLOW)) return false;
                     }
                     *used_vector = true;
                 }
