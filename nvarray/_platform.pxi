@@ -1859,7 +1859,8 @@ cdef extern from *:
     }
     #endif
 
-    static int nvarray_norm_guard_neon(const double *source, Py_ssize_t size) {
+    static int nvarray_norm_guard_neon(const double *source, Py_ssize_t size,
+                                       bool allow_zero = true) {
     #if NVARRAY_IEEE_BINARY64 && (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64)
         double low_value = 1e-50, high_value = 1e50;
         uint64_t low_bits, high_bits, bits;
@@ -1868,19 +1869,20 @@ cdef extern from *:
         uint64x2_t magnitude_mask = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
         uint64x2_t low = vdupq_n_u64(low_bits);
         uint64x2_t span = vdupq_n_u64(high_bits - low_bits);
+        uint64x2_t zero_ok = vdupq_n_u64(allow_zero ? UINT64_MAX : 0);
         uint64x2_t bad = vdupq_n_u64(0);
         Py_ssize_t i = 0;
         for (; i <= size - 2; i += 2) {
             uint64x2_t value = vandq_u64(vreinterpretq_u64_f64(vld1q_f64(source + i)),
                                          magnitude_mask);
             const uint64x2_t outside = vcgtq_u64(vsubq_u64(value, low), span);
-            bad = vorrq_u64(bad, vbicq_u64(outside, vceqzq_u64(value)));
+            bad = vorrq_u64(bad, vbicq_u64(outside, vandq_u64(vceqzq_u64(value), zero_ok)));
         }
         if (vgetq_lane_u64(bad, 0) || vgetq_lane_u64(bad, 1)) return 0;
         if (i < size) {
             memcpy(&bits, source + i, sizeof(bits));
             bits &= UINT64_C(0x7fffffffffffffff);
-            if (bits > high_bits || (bits && bits < low_bits)) return 0;
+            if (bits > high_bits || (bits < low_bits && (bits || !allow_zero))) return 0;
         }
         return 1;
     #else
@@ -7935,7 +7937,7 @@ cdef extern from *:
     int NVARRAY_AARCH64_GLIBC_239
     int NVARRAY_ARM64_LIBM
     int NVARRAY_ARM64_KERNELS
-    int nvarray_norm_guard_neon(const double *source, Py_ssize_t size) noexcept
+    int nvarray_norm_guard_neon(const double *source, Py_ssize_t size, bint allow_zero) noexcept
     int nvarray_remainder_same_sign(
         const double *left, const double *right, double *target, Py_ssize_t size
     ) noexcept
