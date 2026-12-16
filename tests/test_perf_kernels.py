@@ -1359,6 +1359,16 @@ def test_native_stack_axes_dtype_and_strided_output(dtype, shape):
         )
 
 
+@pytest.mark.parametrize("dtype", [bool, int, float])
+def test_empty_stack_reversed_columns(dtype):
+    empty = nv.empty((0, 3), dtype=dtype)[:, ::-1]
+    result = nv.stack((empty, empty), axis=0)
+    assert result.shape == (2, 0, 3)
+    assert result.dtype is dtype
+    assert result.tobytes() == b""
+    assert nv.stack((empty, empty), axis=0, out=result) is result
+
+
 @pytest.mark.parametrize("name", ["log", "exp", "log1p", "expm1"])
 def test_libm_inplace_exceptional_replay(name):
     values = np.resize(
