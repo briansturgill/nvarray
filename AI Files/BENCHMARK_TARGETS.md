@@ -8,17 +8,17 @@ This is a per-case snapshot. Submicrosecond timings vary between runs; a NumPy w
 
 | Operation | Inputs | NumPy/native ratio | Target |
 | --- | --- | ---: | --- |
-| ascontiguousarray | 1,024 elements | 0.971× | ≥1.2× faster |
-| asarray | 1,024 elements | 0.978× | ≥1.2× faster |
-| Arguments: asarray copy | 8 × 3, float64 | 1.071× | ≥1.2× faster |
+| asarray | 1,024 elements | 0.949× | ≥1.2× faster |
+| ascontiguousarray | 1,024 elements | 0.978× | ≥1.2× faster |
 | Arguments: array copy | 512 × 3, float64 | 1.077× | ≥1.2× faster |
+| Arguments: array copy | 8 × 3, float64 | 1.077× | ≥1.2× faster |
 | Arguments: asarray copy | 512 × 3, float64 | 1.077× | ≥1.2× faster |
-| Array method: reshape | 1,024 elements | 1.110× | ≥1.2× faster |
-| Arguments: array copy | 8 × 3, float64 | 1.111× | ≥1.2× faster |
-| Array protocol: reversed | 3 int64 elements | 1.114× | ≥1.2× faster |
-| Array method: transpose | 3 elements | 1.137× | ≥1.2× faster |
-| Array method: transpose | 1,024 elements | 1.145× | ≥1.2× faster |
-| 2D sqrt finite-domain | 48 × 64, float64, contiguous | 1.168× | ≥1.2× faster |
-| asarray | 3 elements | 0.949× | small creation: ≤1.05× slower |
-| Array protocol: len | 1,024 int64 elements | 0.998× | parity |
-| Array method: tolist.rows.int | 1,024 × 3 int64 | 1.000× | parity |
+| Arguments: asarray copy | 8 × 3, float64 | 1.077× | ≥1.2× faster |
+| Array protocol: reversed | 3 int64 elements | 1.120× | ≥1.2× faster |
+| Array method: reshape | 1,024 elements | 1.143× | ≥1.2× faster |
+| Array method: transpose | 1,024 elements | 1.143× | ≥1.2× faster |
+| 2D sqrt finite-domain | 48 × 64, float64, contiguous | 1.166× | ≥1.2× faster |
+| Array method: transpose | 3 elements | 1.173× | ≥1.2× faster |
+| Array method: tolist.rows.int | 1,024 × 3 int64 | 0.984× | parity |
+| Array method: ravel | 3 elements | 1.192× | ≥1.2× faster |
+| zeros | 1,024 elements | 1.198× | ≥1.2× faster |

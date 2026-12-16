@@ -6804,3 +6804,30 @@ the paired runs. The full native measurements for that row were 1.88 µs
 on Bill (16.64× NumPy), 2.49 µs on George2 (14.74×), and 0.81 µs on
 Fluffy WSL (20.07×). The full functional suites passed on all three
 systems.
+
+### Direct Boolean column counts and repeated coordinate grids
+
+Count nonzero Boolean bytes in adjacent columns with portable 64-column
+tiles. Accumulate up to 255 rows in byte counters before widening to
+int64. This avoids per-element coordinate calculations and, for reductions
+with a dtype or output argument, avoids widening the entire input array.
+Reverse the output once when the physical column stride is -1. Use the
+existing overlap check before writing to a supplied destination.
+
+Dense `indices` can generate one complete period of a coordinate plane
+and repeat the written prefix with nonoverlapping copies. Share that
+routine with `tile`. Keep the ordinary fill loop for small outputs and
+planes that have no repeated period.
+
+In alternating runs on Fluffy WSL, 48 × 64 Boolean column sums fell from
+1.78 to 0.32 µs with a fresh output and from 1.04 to 0.35 µs with a reused
+output. On Bill, the same cases moved from 3.37 to 0.61 µs and from 4.09
+to 0.64 µs. Dense 32 × 32 `indices` fell from 1.55 to 0.54 µs on Fluffy
+and from 1.57 to 0.70 µs on Bill. The 6 × 9 Boolean and 32-value
+`tile` controls stayed near their baseline times.
+
+On George2, the 48 × 64 Boolean column sum moved from 2.56 to 0.46 µs
+with a fresh output and from 1.78 to 0.50 µs with a reused output. The
+32 × 32 coordinate grid moved from 2.02 to 0.71 µs. Regression tests
+cover overlapping output, noncanonical Boolean bytes, more than 255 rows,
+reversed and stepped views, subclass casts, and three-dimensional grids.

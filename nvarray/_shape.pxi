@@ -182,14 +182,27 @@ ctypedef fused _grid_type:
     unsigned char
 
 
+cdef inline void _repeat_written_prefix(
+    char *target, Py_ssize_t copied, Py_ssize_t length
+) noexcept:
+    cdef Py_ssize_t chunk
+    while copied < length:
+        chunk = min(copied, length - copied)
+        memcpy(target + copied, target, chunk)
+        copied += chunk
+
+
 cdef void _fill_index_grid(
     _grid_type *target, Py_ssize_t length, Py_ssize_t dim, Py_ssize_t stride
 ) noexcept:
-    cdef Py_ssize_t block, coordinate, i
+    cdef Py_ssize_t block, coordinate, i, period, blocks
+    cdef _grid_type *first = target
     cdef _grid_type value
     if not length:
         return
-    for block in range(length // (dim * stride)):
+    period = dim * stride
+    blocks = 1 if length >= 128 and period < length else length // period
+    for block in range(blocks):
         for coordinate in range(dim):
             if _grid_type is double or _grid_type is int64_t:
                 value = <_grid_type>coordinate
@@ -204,6 +217,11 @@ cdef void _fill_index_grid(
             if i < stride:
                 target[0] = value
                 target += 1
+
+    if blocks == 1 and period < length:
+        _repeat_written_prefix(
+            <char*>first, period * sizeof(_grid_type), length * sizeof(_grid_type)
+        )
 
 
 def indices(dimensions, dtype=int, sparse=False):
@@ -1110,7 +1128,7 @@ def tile(value, reps):
     cdef nvarray a = _as_array(value)
     cdef nvarray result
     cdef list repeats, dimensions, strides
-    cdef Py_ssize_t i, j, linear, coord, source, length, count, block, copied, chunk, width
+    cdef Py_ssize_t i, j, linear, coord, source, length, count, block, width
     cdef char *target
     cdef unsigned char *bool_source
     cdef unsigned char *bool_target
@@ -1142,15 +1160,7 @@ def tile(value, reps):
         width = _itemsize(a._storage.kind)
         target = <char*>result._storage.data
         block = length * width
-        copied = block
-        while copied < length * count * width:
-            chunk = (
-                copied
-                if copied < length * count * width - copied
-                else length * count * width - copied
-            )
-            memcpy(target + copied, target, chunk)
-            copied += chunk
+        _repeat_written_prefix(target, block, length * count * width)
         return result
     repeats = list(reps) if isinstance(reps, (tuple, list)) else [reps]
     repeats = [operator.index(repeat) for repeat in repeats]
