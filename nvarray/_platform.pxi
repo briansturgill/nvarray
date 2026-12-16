@@ -7720,8 +7720,8 @@ cdef extern from *:
     static Py_ssize_t nvarray_divmod_binary_scale(const double *source, double divisor,
                                                 double *quotient, double *remainder,
                                                 Py_ssize_t size) noexcept {
-    #if NVARRAY_ARM64_LIBM || (NVARRAY_MSVC_X64 && NVARRAY_X64_SSE41_ROUND)
-    #if NVARRAY_ARM64_LIBM
+    #if NVARRAY_ARM64_KERNELS || (NVARRAY_MSVC_X64 && NVARRAY_X64_SSE41_ROUND)
+    #if NVARRAY_ARM64_KERNELS
         if (size < 32 || !nvarray_arm64_libm::default_mode()) return 0;
     #else
         if (size < 32 || !nvarray_sse41_round_supported() || !nvarray_default_mxcsr()) return 0;
@@ -7736,7 +7736,7 @@ cdef extern from *:
         constexpr uint64_t low = UINT64_C(0x1ff0000000000000);
         constexpr uint64_t high = UINT64_C(0x5ff0000000000000);
         const Py_ssize_t end = size & ~static_cast<Py_ssize_t>(1);
-    #if NVARRAY_ARM64_LIBM
+    #if NVARRAY_ARM64_KERNELS
         const uint64x2_t minimum = vdupq_n_u64(low);
         const uint64x2_t span = vdupq_n_u64(high - low);
         uint64x2_t outside = vdupq_n_u64(0);
