@@ -10829,9 +10829,13 @@ cdef extern from *:
     #endif
     }
 
-    #if NVARRAY_IEEE_BINARY64 && NVARRAY_X64_VARIABLE_SHIFT && !defined(_MSC_VER)
+    #if NVARRAY_IEEE_BINARY64 && NVARRAY_X64_VARIABLE_SHIFT
     template<int Op>
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
     __attribute__((target("avx2")))
+    #endif
     static Py_ssize_t nvarray_pair_extreme_avx2(const double *left, const double *right,
                                                double *out, Py_ssize_t size) {
         Py_ssize_t i = 0;
@@ -10850,6 +10854,9 @@ cdef extern from *:
                 _mm256_storeu_pd(out + i + 4*j, value);
             }
         }
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
         return i;
     }
     #endif
@@ -10862,7 +10869,7 @@ cdef extern from *:
                        : nvarray_pair_extreme_loop<1>(left, right, out, size, signaling);
     #elif NVARRAY_X64_SSE2
         Py_ssize_t start = 0;
-    #if NVARRAY_IEEE_BINARY64 && NVARRAY_X64_VARIABLE_SHIFT && !defined(_MSC_VER)
+    #if NVARRAY_IEEE_BINARY64 && NVARRAY_X64_VARIABLE_SHIFT
         const uint32_t mxcsr_mask = _MM_MASK_MASK | _MM_ROUND_MASK | UINT32_C(0x8040);
         if (size >= 128 && (_mm_getcsr() & mxcsr_mask) == _MM_MASK_MASK && nvarray_avx2_supported())
             start = op == 0 ? nvarray_pair_extreme_avx2<0>(left, right, out, size)
