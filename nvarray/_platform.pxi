@@ -9609,6 +9609,40 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_X64_VARIABLE_SHIFT && NVARRAY_IEEE_BINARY64
+    template<int op>
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static Py_ssize_t nvarray_fextreme_pair_avx2(const double *left, const double *right,
+                                                 double *out, Py_ssize_t size) noexcept {
+        const auto zero = _mm256_setzero_pd();
+        Py_ssize_t i = 0;
+        for (; size - i >= 16; i += 16) {
+            __m256d a[4], b[4];
+            auto bad = zero;
+            for (int j = 0; j < 4; ++j) {
+                a[j] = _mm256_loadu_pd(left + i + 4*j);
+                b[j] = _mm256_loadu_pd(right + i + 4*j);
+                const auto both_zero = _mm256_cmp_pd(_mm256_or_pd(a[j], b[j]), zero, _CMP_EQ_OQ);
+                const auto nan = _mm256_cmp_pd(a[j], b[j], _CMP_UNORD_Q);
+                bad = _mm256_or_pd(bad, _mm256_or_pd(both_zero, nan));
+            }
+            if (_mm256_movemask_pd(bad)) break;
+            for (int j = 0; j < 4; ++j) {
+                const auto selected = op == 0 ? _mm256_max_pd(a[j], b[j]) : _mm256_min_pd(a[j], b[j]);
+                _mm256_storeu_pd(out + i + 4*j, selected);
+            }
+        }
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+        return i;
+    }
+    #endif
+
     static Py_ssize_t nvarray_fextreme_pair_neon(const double *left, const double *right,
                                                  double *out, Py_ssize_t size, int op,
                                                  bool can_replay) {
@@ -9701,9 +9735,18 @@ cdef extern from *:
         return i;
     #elif NVARRAY_X64_SSE2
         /* Flush-to-zero or denormals-are-zero alters both-zero sign handling. */
-        if (_mm_getcsr() & 0x8040) return -1;
-        return op == 0 ? nvarray_fextreme_pair_sse2<0>(left, right, out, size)
-                       : nvarray_fextreme_pair_sse2<1>(left, right, out, size);
+        const unsigned control = _mm_getcsr();
+        if (control & 0x8040) return -1;
+        Py_ssize_t start = 0;
+    #if NVARRAY_X64_VARIABLE_SHIFT && NVARRAY_IEEE_BINARY64
+        if (size >= 128 && (control & _MM_MASK_MASK) == _MM_MASK_MASK && nvarray_avx2_supported())
+            start = op == 0 ? nvarray_fextreme_pair_avx2<0>(left, right, out, size)
+                            : nvarray_fextreme_pair_avx2<1>(left, right, out, size);
+    #endif
+        return start + (op == 0 ? nvarray_fextreme_pair_sse2<0>(left + start, right + start,
+                                                                  out + start, size - start)
+                                : nvarray_fextreme_pair_sse2<1>(left + start, right + start,
+                                                                  out + start, size - start));
     #else
         return -1;
     #endif
