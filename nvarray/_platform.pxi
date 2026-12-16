@@ -13733,11 +13733,15 @@ cdef extern from *:
                 _mm_storeu_si128(reinterpret_cast<__m128i *>(target + i), _mm_sll_epi64(value, shift));
             }
         } else {
-            const __m128i shift = _mm_cvtsi64_si128(count < 0 || count >= 63 ? 63 : count);
+            const int64_t amount = count < 0 || count >= 63 ? 63 : count;
+            const __m128i shift = _mm_cvtsi64_si128(amount);
+            const __m128i extension = _mm_sll_epi64(_mm_set1_epi32(-1),
+                                                   _mm_cvtsi64_si128(64 - amount));
             for (; i <= size - 2; i += 2) {
                 const __m128i value = _mm_loadu_si128(reinterpret_cast<const __m128i *>(source + i));
                 const __m128i sign = _mm_shuffle_epi32(_mm_srai_epi32(value, 31), _MM_SHUFFLE(3, 3, 1, 1));
-                const __m128i shifted = _mm_xor_si128(_mm_srl_epi64(_mm_xor_si128(value, sign), shift), sign);
+                const __m128i shifted = _mm_or_si128(_mm_srl_epi64(value, shift),
+                                                   _mm_and_si128(sign, extension));
                 _mm_storeu_si128(reinterpret_cast<__m128i *>(target + i), shifted);
             }
         }
