@@ -9054,6 +9054,31 @@ cdef extern from *:
     #endif
     }
 
+    static Py_ssize_t nvarray_skip_zero_mask_prefix_x64(
+        const unsigned char *mask, Py_ssize_t size) noexcept {
+    #if NVARRAY_X64_SSE2
+        const auto zero = _mm_setzero_si128();
+        Py_ssize_t i = 0;
+        for (; size - i >= 64; i += 64) {
+            const auto a = _mm_loadu_si128(reinterpret_cast<const __m128i *>(mask + i));
+            const auto b = _mm_loadu_si128(reinterpret_cast<const __m128i *>(mask + i + 16));
+            const auto c = _mm_loadu_si128(reinterpret_cast<const __m128i *>(mask + i + 32));
+            const auto d = _mm_loadu_si128(reinterpret_cast<const __m128i *>(mask + i + 48));
+            const auto combined = _mm_or_si128(_mm_or_si128(a, b), _mm_or_si128(c, d));
+            if (_mm_movemask_epi8(_mm_cmpeq_epi8(combined, zero)) != 0xffff) return i;
+        }
+        for (; size - i >= 16; i += 16) {
+            const auto values = _mm_loadu_si128(reinterpret_cast<const __m128i *>(mask + i));
+            if (_mm_movemask_epi8(_mm_cmpeq_epi8(values, zero)) != 0xffff) return i;
+        }
+        for (Py_ssize_t j = i; j < size; ++j)
+            if (mask[j]) return i;
+        return size;
+    #else
+        return 0;
+    #endif
+    }
+
     static Py_ssize_t nvarray_pack_bool_mask_x64(
         const unsigned char *mask, Py_ssize_t size, uint16_t *packed) noexcept {
     #if NVARRAY_X64_SSE2
@@ -10908,6 +10933,9 @@ cdef extern from *:
         Py_ssize_t right_row_step, Py_ssize_t condition_row_step, Py_ssize_t column_step,
     ) noexcept
     Py_ssize_t nvarray_count_nonzero_float(const double *data, Py_ssize_t size) noexcept
+    Py_ssize_t nvarray_skip_zero_mask_prefix_x64(
+        const unsigned char *mask, Py_ssize_t size,
+    ) noexcept
     Py_ssize_t nvarray_pack_bool_mask_x64(
         const unsigned char *mask, Py_ssize_t size, uint16_t *packed,
     ) noexcept
