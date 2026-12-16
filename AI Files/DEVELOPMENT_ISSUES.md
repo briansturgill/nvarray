@@ -6678,3 +6678,18 @@ The first pass matched 11,025 shape, layout, dtype, alias, error and raw
 value observations on Fluffy. GCC 13.3 emitted 128-bit vectors for the
 portable import loop. Identity calls return the original object before
 the import path and have no element loop to vectorize.
+
+Extend the numeric-buffer cast to safe float32/float64 truncation. Check
+IEEE magnitudes before conversion, use the existing packed truncation
+prefixes on suitable native layouts, and flatten fully reversed numeric
+buffers when that helps the cast. The unspecialized strided loop remains
+for reversed Boolean output, where the packed reverse experiment took
+about 2.00 µs versus 1.20 µs on Fluffy. The retained version restores that
+case to about 1.14 µs. On the same host 64 × 64 float64-to-int64 import
+moved from about 2.78 to 1.46 µs, and reversed int32-to-int64 moved from
+about 89 µs to 0.78 µs. For byte-swapped float64 copies, preserve the
+original invalid flag and raw signaling NaN payload. Wide integer-to-double
+conversion rounds the integer magnitude to even before the exact floating
+scale, preserving Python rounding under all tested modes. On Fluffy the
+11,025 differential records and 872 floating-point mode, status, error
+and bit observations matched the original checkout.

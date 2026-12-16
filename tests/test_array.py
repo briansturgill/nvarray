@@ -640,6 +640,17 @@ def test_numpy_narrow_and_byteswapped_import(source_dtype):
         assert not np.shares_memory(actual, view)
         with pytest.raises(ValueError, match="copy"):
             qa.asarray(view, copy=False)
+        np.testing.assert_array_equal(qa.asarray(view, dtype=int), view.astype(np.int64))
+
+
+def test_numpy_wide_integer_import_rounds_like_python():
+    signed = np.array([2**53 + 1, 2**53 + 3, 2**63 - 1, -(2**63)], dtype=np.int64)
+    unsigned = np.array([2**53 + 1, 2**63 + 1, 2**64 - 1], dtype=np.uint64)
+    for source in (signed, signed[::-1], qa.asarray(signed), unsigned, unsigned[::-1]):
+        result = qa.asarray(source, dtype=float)
+        assert result.tolist() == [float(value) for value in source.tolist()]
+    with pytest.raises(OverflowError):
+        qa.asarray(unsigned, dtype=int)
 
 
 @pytest.mark.parametrize("value,error", [

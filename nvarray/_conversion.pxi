@@ -300,6 +300,8 @@ cdef inline int _native_buffer_kind(Py_buffer *buffer) noexcept:
 
 cdef extern from *:
     """
+    #include <fenv.h>
+    #include <limits>
     #include <type_traits>
 
     template<typename Source, bool Swapped>
@@ -315,34 +317,67 @@ cdef extern from *:
         return value;
     }
 
-    template<typename Source, typename Target, bool Swapped>
+    template<typename Source, typename Target, bool Swapped, int Step>
     static inline void nvarray_convert_numpy_row(
-        const char *source, Target *target, Py_ssize_t size, Py_ssize_t stride) noexcept {
-        for (Py_ssize_t i = 0; i < size; ++i) {
-            const auto value = nvarray_load_numpy_word<Source, Swapped>(source + i * stride);
+        const char *source, Target *__restrict target, Py_ssize_t size, Py_ssize_t stride) noexcept {
+        const Py_ssize_t step = Step ? Step * static_cast<Py_ssize_t>(sizeof(Source)) : stride;
+        unsigned int invalid = 0;
+        Py_ssize_t start = 0;
+        if (!Swapped && Step && std::is_same<Source, double>::value &&
+            std::is_same<Target, int64_t>::value && size >= 64 &&
+            reinterpret_cast<uintptr_t>(source) % alignof(double) == 0) {
+            const auto *floats = reinterpret_cast<const double *>(source);
+            auto *integers = reinterpret_cast<int64_t *>(target);
+        #if NVARRAY_X64_SSE2
+            start = nvarray_cast_int64_prefix(floats, integers, size, Step);
+        #elif NVARRAY_ARM_NEON
+            if (Step == 1) start = nvarray_truncate_to_int_neon(floats, integers, size);
+        #endif
+        }
+        for (Py_ssize_t i = start; i < size; ++i) {
+            const auto value = nvarray_load_numpy_word<Source, Swapped>(source + i * step);
+            if (Swapped && NVARRAY_IEEE_BINARY64 && std::is_same<Source, double>::value &&
+                std::is_same<Target, double>::value) {
+                uint64_t bits;
+                memcpy(&bits, &value, sizeof(bits));
+                const auto magnitude = bits & UINT64_C(0x7fffffffffffffff);
+                invalid |= magnitude - UINT64_C(0x7ff0000000000001) < UINT64_C(0x0007ffffffffffff);
+            }
             if (std::is_same<Target, unsigned char>::value)
                 target[i] = value != 0;
+            else if (std::is_same<Target, double>::value && std::is_same<Source, uint64_t>::value)
+                target[i] = nvarray_uint64_to_double(static_cast<uint64_t>(value));
+            else if (std::is_same<Target, double>::value && std::is_same<Source, int64_t>::value)
+                target[i] = nvarray_int64_to_double(static_cast<int64_t>(value));
             else
                 target[i] = static_cast<Target>(value);
         }
+        // The original Python scalar import raises invalid without quieting an sNaN.
+        if (invalid) feraiseexcept(FE_INVALID);
     }
 
-    template<typename Source, typename Target, bool Swapped>
-    static void nvarray_convert_numpy_buffer(const Py_buffer *buffer, Target *target) noexcept {
+    template<typename Source, bool FlattenReversed, typename Visit>
+    static bool nvarray_visit_numpy_rows(const Py_buffer *buffer, const Visit &visit) noexcept {
         const auto *source = static_cast<const char *>(buffer->buf);
-        if (PyBuffer_IsContiguous(buffer, 'C')) {
-            nvarray_convert_numpy_row<Source, Target, Swapped>(
-                source, target, buffer->len / sizeof(Source), sizeof(Source));
-            return;
+        constexpr Py_ssize_t width = sizeof(Source);
+        if (PyBuffer_IsContiguous(buffer, 'C'))
+            return visit(source, 0, buffer->len / width, width);
+        if (FlattenReversed) {
+            Py_ssize_t packed_stride = width;
+            for (int axis = buffer->ndim - 1; axis >= 0; --axis) {
+                if (buffer->shape[axis] > 1 && buffer->strides[axis] != -packed_stride) break;
+                packed_stride *= buffer->shape[axis];
+            }
+            if (packed_stride == buffer->len)
+                return visit(source, 0, buffer->len / width, -width);
         }
         const int last = buffer->ndim - 1;
         const Py_ssize_t inner = buffer->shape[last];
         const Py_ssize_t stride = buffer->strides[last];
-        const Py_ssize_t rows = buffer->len / (inner * sizeof(Source));
+        const Py_ssize_t rows = buffer->len / (inner * width);
         Py_ssize_t indices[4] = {};
         for (Py_ssize_t row = 0; row < rows; ++row) {
-            nvarray_convert_numpy_row<Source, Target, Swapped>(source, target, inner, stride);
-            target += inner;
+            if (!visit(source, row * inner, inner, stride)) return false;
             if (row + 1 == rows) break;
             for (int axis = last - 1; axis >= 0; --axis) {
                 if (indices[axis] + 1 < buffer->shape[axis]) {
@@ -354,43 +389,88 @@ cdef extern from *:
                 indices[axis] = 0;
             }
         }
+        return true;
+    }
+
+    template<typename Source, bool Swapped, int Step>
+    static inline bool nvarray_numpy_fits_int64(const char *source, Py_ssize_t size,
+                                                Py_ssize_t stride) noexcept {
+        using Word = typename std::conditional<sizeof(Source) == 4, uint32_t, uint64_t>::type;
+        const Word limit = sizeof(Source) == 4 ? UINT32_C(0x5f000000) : UINT64_C(0x43e0000000000000);
+        const Word magnitude = std::numeric_limits<Word>::max() >> 1;
+        const Py_ssize_t step = Step ? Step * static_cast<Py_ssize_t>(sizeof(Source)) : stride;
+        unsigned int outside = 0;
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            const auto bits = nvarray_load_numpy_word<Word, Swapped>(source + i * step);
+            if (std::is_floating_point<Source>::value)
+                outside |= (bits & magnitude) >= limit;
+            else
+                outside |= bits > magnitude;
+        }
+        return outside == 0;
+    }
+
+    template<typename Source, typename Target, bool Swapped>
+    static bool nvarray_convert_numpy_buffer(const Py_buffer *buffer, Target *target) noexcept {
+        constexpr bool flatten_reversed = !std::is_same<Target, unsigned char>::value;
+        if (std::is_same<Target, int64_t>::value &&
+            (std::is_floating_point<Source>::value || std::is_same<Source, uint64_t>::value)) {
+            if (!nvarray_visit_numpy_rows<Source, true>(buffer, [](const char *source, Py_ssize_t,
+                                                          Py_ssize_t size, Py_ssize_t stride) {
+                constexpr Py_ssize_t width = sizeof(Source);
+                if (stride == width) return nvarray_numpy_fits_int64<Source, Swapped, 1>(source, size, stride);
+                if (stride == -width) return nvarray_numpy_fits_int64<Source, Swapped, -1>(source, size, stride);
+                return nvarray_numpy_fits_int64<Source, Swapped, 0>(source, size, stride);
+            })) return false;
+        }
+        return nvarray_visit_numpy_rows<Source, flatten_reversed>(buffer, [target](const char *source, Py_ssize_t offset,
+                                                               Py_ssize_t size, Py_ssize_t stride) {
+            constexpr Py_ssize_t width = sizeof(Source);
+            if (stride == width)
+                nvarray_convert_numpy_row<Source, Target, Swapped, 1>(source, target + offset, size, stride);
+            else if (stride == -width && !std::is_same<Target, unsigned char>::value)
+                nvarray_convert_numpy_row<Source, Target, Swapped, -1>(source, target + offset, size, stride);
+            else
+                nvarray_convert_numpy_row<Source, Target, Swapped, 0>(source, target + offset, size, stride);
+            return true;
+        });
     }
 
     template<typename Source, typename Target>
-    static inline void nvarray_convert_numpy_endian(
+    static inline bool nvarray_convert_numpy_endian(
         const Py_buffer *buffer, void *target, bool swapped) noexcept {
         if (sizeof(Source) > 1 && swapped)
-            nvarray_convert_numpy_buffer<Source, Target, true>(buffer, static_cast<Target *>(target));
-        else
-            nvarray_convert_numpy_buffer<Source, Target, false>(buffer, static_cast<Target *>(target));
+            return nvarray_convert_numpy_buffer<Source, Target, true>(buffer, static_cast<Target *>(target));
+        return nvarray_convert_numpy_buffer<Source, Target, false>(buffer, static_cast<Target *>(target));
     }
 
     template<typename Source>
-    static void nvarray_convert_numpy_type(
+    static bool nvarray_convert_numpy_type(
         const Py_buffer *buffer, void *target, int kind, bool swapped) noexcept {
         if (kind == 0)
-            nvarray_convert_numpy_endian<Source, double>(buffer, target, swapped);
-        else if (kind == 1)
-            nvarray_convert_numpy_endian<Source, int64_t>(buffer, target, swapped);
-        else
-            nvarray_convert_numpy_endian<Source, unsigned char>(buffer, target, swapped);
+            return nvarray_convert_numpy_endian<Source, double>(buffer, target, swapped);
+        if (kind == 1)
+            return nvarray_convert_numpy_endian<Source, int64_t>(buffer, target, swapped);
+        return nvarray_convert_numpy_endian<Source, unsigned char>(buffer, target, swapped);
     }
 
-    static void nvarray_copy_numpy_numbers(const Py_buffer *buffer, void *target,
+    static bool nvarray_copy_numpy_numbers(const Py_buffer *buffer, void *target,
                                             int format, int kind, bool swapped) noexcept {
-        if (format == 'd') nvarray_convert_numpy_type<double>(buffer, target, kind, swapped);
-        else if (format == 'f') nvarray_convert_numpy_type<float>(buffer, target, kind, swapped);
-        else if (format == 'Q') nvarray_convert_numpy_type<uint64_t>(buffer, target, kind, swapped);
-        else if (format == 'q') nvarray_convert_numpy_type<int64_t>(buffer, target, kind, swapped);
-        else if (format == 'I') nvarray_convert_numpy_type<uint32_t>(buffer, target, kind, swapped);
-        else if (format == 'i') nvarray_convert_numpy_type<int32_t>(buffer, target, kind, swapped);
-        else if (format == 'H') nvarray_convert_numpy_type<uint16_t>(buffer, target, kind, swapped);
-        else if (format == 'h') nvarray_convert_numpy_type<int16_t>(buffer, target, kind, swapped);
-        else if (format == 'B') nvarray_convert_numpy_type<uint8_t>(buffer, target, kind, swapped);
-        else nvarray_convert_numpy_type<int8_t>(buffer, target, kind, swapped);
+        switch (format) {
+            case 'd': return nvarray_convert_numpy_type<double>(buffer, target, kind, swapped);
+            case 'f': return nvarray_convert_numpy_type<float>(buffer, target, kind, swapped);
+            case 'Q': return nvarray_convert_numpy_type<uint64_t>(buffer, target, kind, swapped);
+            case 'q': return nvarray_convert_numpy_type<int64_t>(buffer, target, kind, swapped);
+            case 'I': return nvarray_convert_numpy_type<uint32_t>(buffer, target, kind, swapped);
+            case 'i': return nvarray_convert_numpy_type<int32_t>(buffer, target, kind, swapped);
+            case 'H': return nvarray_convert_numpy_type<uint16_t>(buffer, target, kind, swapped);
+            case 'h': return nvarray_convert_numpy_type<int16_t>(buffer, target, kind, swapped);
+            case 'B': return nvarray_convert_numpy_type<uint8_t>(buffer, target, kind, swapped);
+            default: return nvarray_convert_numpy_type<int8_t>(buffer, target, kind, swapped);
+        }
     }
     """
-    void nvarray_copy_numpy_numbers(
+    bint nvarray_copy_numpy_numbers(
         const Py_buffer *buffer, void *target, int format, int kind, bint swapped
     ) noexcept
 
@@ -441,13 +521,13 @@ cdef object _copy_numpy_numbers(Py_buffer *buffer, object dtype):
     else:
         return None
     requested = (inferred if buffer.len else FLOAT) if dtype is None else _dtype_code(dtype)
-    if (inferred == FLOAT and requested == INT) or (code == b"q" and requested == FLOAT):
+    if inferred == FLOAT and requested == INT and not NVARRAY_IEEE_BINARY64:
         return None
-    if code == b"Q" and requested != BOOL:
+    if code in (b"q", b"Q") and requested == FLOAT and not NVARRAY_IEEE_BINARY64:
         return None
     result = _new_array(_layout_tuple(buffer.shape, buffer.ndim), requested, False)
-    if buffer.len:
-        nvarray_copy_numpy_numbers(buffer, result._storage.data, code, requested, swapped)
+    if buffer.len and not nvarray_copy_numpy_numbers(buffer, result._storage.data, code, requested, swapped):
+        return None
     return result
 
 
@@ -488,21 +568,11 @@ cdef object _copy_contiguous_numpy_cast(
     cdef Py_ssize_t i
     cdef nvarray result
     cdef int64_t integer
-    cdef uint64_t bits
-    cdef double floating
     cdef int64_t *integers
     cdef double *floats
     cdef unsigned char *booleans
 
-    if kind == FLOAT:
-        if target_kind != INT or not NVARRAY_IEEE_BINARY64:
-            return None
-        # Leave invalid and out-of-range inputs to the Python int conversion.
-        for i in range(size):
-            memcpy(&bits, source + i * 8, sizeof(bits))
-            if (bits & <uint64_t>0x7FFFFFFFFFFFFFFF) >= <uint64_t>0x43E0000000000000:
-                return None
-    elif kind == INT and target_kind == FLOAT:
+    if kind == INT and target_kind == FLOAT:
         for i in range(size):
             memcpy(&integer, source + i * 8, sizeof(integer))
             if integer < -<int64_t>9007199254740992 or integer > <int64_t>9007199254740992:
@@ -525,13 +595,8 @@ cdef object _copy_contiguous_numpy_cast(
                 floats[i] = <double>integer
     else:
         integers = <int64_t*>result._storage.data
-        if kind == BOOL:
-            for i in range(size):
-                integers[i] = source[i] != 0
-        else:
-            for i in range(size):
-                memcpy(&floating, source + i * 8, sizeof(floating))
-                integers[i] = <int64_t>floating
+        for i in range(size):
+            integers[i] = source[i] != 0
     return result
 
 
@@ -552,7 +617,6 @@ cdef inline void _copy_numpy_payload(Py_buffer *buffer, char *target) noexcept:
 
 
 cdef object _copy_numpy_data(object value, Py_buffer *buffer, object dtype):
-    cdef const char *cast_source
     cdef Py_ssize_t i
     cdef int kind, requested
     cdef nvarray result, source
@@ -565,23 +629,16 @@ cdef object _copy_numpy_data(object value, Py_buffer *buffer, object dtype):
         return _copy_numpy_numbers(buffer, dtype)
     requested = kind if dtype is None else _dtype_code(dtype)
     if requested != kind:
-        if kind == FLOAT and requested == BOOL:
+        if kind == FLOAT:
             return _copy_numpy_numbers(buffer, dtype)
         if dtype is not float and dtype is not int and dtype is not bool:
             return None
-        cast_source = NULL
         if PyBuffer_IsContiguous(buffer, "C"):
-            cast_source = <const char*>buffer.buf
-        elif kind == FLOAT and requested == INT and buffer.len >= 512:
-            source = _new_array(_layout_tuple(buffer.shape, buffer.ndim), kind, False)
-            _copy_numpy_payload(buffer, <char*>source._storage.data)
-            cast_source = <const char*>source._storage.data
-        if cast_source != NULL:
-            converted = _copy_contiguous_numpy_cast(buffer, cast_source, kind, requested)
+            converted = _copy_contiguous_numpy_cast(buffer, <const char*>buffer.buf, kind, requested)
             if converted is not None:
                 return converted
-        if kind == FLOAT:
-            return None
+        if kind == INT and requested == FLOAT and NVARRAY_IEEE_BINARY64:
+            return _copy_numpy_numbers(buffer, dtype)
         try:
             source = _typed_buffer_view(value, dtype=_dtype_object(kind))
         except (TypeError, BufferError, ValueError):
