@@ -711,7 +711,8 @@ cdef extern from *:
         if (before & mask)
             __asm__ volatile ("msr fpsr, %0" :: "r"(before & ~mask) : "memory");
         // The destination is new or disjoint from the source.
-        for (Py_ssize_t i = 0; i < n; ++i) target[i] = source[i] * (Square ? source[i] : factor);
+        Py_ssize_t i = Square && n >= 64 ? nvarray_square_neon(source, target, n) : 0;
+        for (; i < n; ++i) target[i] = source[i] * (Square ? source[i] : factor);
         __asm__ volatile ("mrs %0, fpsr" : "=r"(after) :: "memory");
         if ((before | after) & mask) {
             // Restore warning flags and keep other sticky flags raised by the loop.
