@@ -4523,16 +4523,18 @@ def where(condition, x=_WHERE_MISSING, y=_WHERE_MISSING):
         ):
             result = _new_array(a._shape, a._storage.kind, False)
             if (
-                not NVARRAY_COMMON_KERNELS and a._storage.kind == BOOL and a._dims[1] >= 16
+                not NVARRAY_COMMON_KERNELS and a._dims[1] >= 16
+                and (a._storage.kind != FLOAT or sizeof(double) == 8)
                 and a._steps[1] not in (-1, 1) and 256 <= a._dims[0] * a._dims[1] <= 8192
                 and c._steps[0] == a._dims[1] and c._steps[1] == 1
                 and _paired_reversed_rows(a, b, a._dims[0])
             ):
-                nvarray_where_mirrored_bool_rows(
-                    <unsigned char*>a._storage.data + a._offset,
+                nvarray_where_mirrored_rows(
+                    <unsigned char*>a._storage.data + a._offset * _itemsize(a._storage.kind),
                     <unsigned char*>c._storage.data + c._offset,
                     <unsigned char*>result._storage.data,
                     a._dims[0], a._dims[1], a._steps[0], a._steps[1],
+                    a._storage.kind != BOOL,
                 )
                 return result
             if (
