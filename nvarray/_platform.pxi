@@ -928,9 +928,11 @@ cdef extern from *:
     #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
     template<bool Reversed = false>
     static inline void nvarray_store_bool_masks(unsigned char *target, const uint64x2_t *masks) {
-        const uint32x4_t low = vcombine_u32(vmovn_u64(masks[0]), vmovn_u64(masks[1]));
-        const uint32x4_t high = vcombine_u32(vmovn_u64(masks[2]), vmovn_u64(masks[3]));
-        const uint16x8_t halves = vcombine_u16(vmovn_u32(low), vmovn_u32(high));
+        const uint32x4_t low = vuzp1q_u32(
+            vreinterpretq_u32_u64(masks[0]), vreinterpretq_u32_u64(masks[1]));
+        const uint32x4_t high = vuzp1q_u32(
+            vreinterpretq_u32_u64(masks[2]), vreinterpretq_u32_u64(masks[3]));
+        const uint16x8_t halves = vuzp1q_u16(vreinterpretq_u16_u32(low), vreinterpretq_u16_u32(high));
         const uint8x8_t bytes = vand_u8(vmovn_u16(halves), vdup_n_u8(1));
         vst1_u8(target, Reversed ? vrev64_u8(bytes) : bytes);
     }
@@ -972,7 +974,8 @@ cdef extern from *:
                                                  : vshrq_n_u32(lo, 31);
                 const uint32x4_t second = op == 2 ? vcltq_u32(vandq_u32(hi, exponent), exponent)
                                                   : vshrq_n_u32(hi, 31);
-                const uint8x8_t bytes = vmovn_u16(vcombine_u16(vmovn_u32(first), vmovn_u32(second)));
+                const auto halves = vuzp1q_u16(vreinterpretq_u16_u32(first), vreinterpretq_u16_u32(second));
+                const uint8x8_t bytes = vmovn_u16(halves);
                 vst1_u8(target + i, op == 2 ? vand_u8(bytes, vdup_n_u8(1)) : bytes);
             }
             return i;
