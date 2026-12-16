@@ -2883,8 +2883,9 @@ cdef extern from *:
     }
 
     #if NVARRAY_DARWIN_ARM64
-    static Py_ssize_t nvarray_pow_candidate_period(const double *values, Py_ssize_t size) {
-        for (Py_ssize_t period = 1; period <= 64; ++period) {
+    static Py_ssize_t nvarray_candidate_period(const double *values, Py_ssize_t size,
+                                                Py_ssize_t limit) {
+        for (Py_ssize_t period = 1; period <= limit; ++period) {
             if (memcmp(values, values + period, 2 * sizeof(double)) == 0)
                 return memcmp(values + size - 2, values + size - period - 2,
                               2 * sizeof(double)) == 0 ? period : 0;
@@ -2894,9 +2895,9 @@ cdef extern from *:
 
     static int nvarray_periodic_pow(const double *left, const double *right,
                                     double *target, Py_ssize_t size) {
-        const Py_ssize_t lp = nvarray_pow_candidate_period(left, size);
+        const Py_ssize_t lp = nvarray_candidate_period(left, size, 64);
         if (!lp) return 0;
-        const Py_ssize_t rp = nvarray_pow_candidate_period(right, size);
+        const Py_ssize_t rp = nvarray_candidate_period(right, size, 64);
         if (!rp) return 0;
         Py_ssize_t period = lp;
         while (period <= size / 2 && period % rp) period += lp;
@@ -3071,9 +3072,16 @@ cdef extern from *:
             keys[index] = bits;
         }
         if (repeats < 12) return 0;
+        Py_ssize_t period = size;
+    #if NVARRAY_DARWIN_ARM64
+        const double *first = source - (size - 1);
+        const Py_ssize_t candidate = nvarray_candidate_period(first, size, 256);
+        if (candidate && !memcmp(first, first + candidate,
+                                 (size - candidate) * sizeof(double))) period = candidate;
+    #endif
         /* In this range scalar libm has no domain/range errors; with traps off,
            repeated evaluations can only set flags already set by the first. */
-        for (Py_ssize_t i = 0; i < size; ++i) {
+        for (Py_ssize_t i = 0; i < period; ++i) {
             uint64_t bits;
             memcpy(&bits, source + i * step, sizeof(bits));
             uint64_t magnitude = bits & UINT64_C(0x7fffffffffffffff);
@@ -3096,6 +3104,12 @@ cdef extern from *:
                              : op == 11 ? static_cast<double (*)(double)>(cos)
                              : op == 12 ? static_cast<double (*)(double)>(tan)
                                         : static_cast<double (*)(double)>(acos);
+        if (period < size) {
+            for (Py_ssize_t i = 0; i < period; ++i) target[i] = fn(source[i * step]);
+            for (Py_ssize_t i = period; i < size; i += period)
+                memcpy(target + i, target, std::min(period, size - i) * sizeof(double));
+            return 1;
+        }
         memset(keys, 0xff, sizeof(keys));
         for (Py_ssize_t i = 0; i < size; ++i) {
             uint64_t bits;
