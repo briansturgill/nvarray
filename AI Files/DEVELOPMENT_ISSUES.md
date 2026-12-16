@@ -5767,3 +5767,47 @@ preserves alternate math.pi handling. The reused 8 × 3 full case went
 from 183 to 150 ns (1.79×). The reused 512 × 3 case went from 325 to 288 ns
 (6.15×). All 41,760 value and status observations and 80 alternate
 factor observations matched.
+
+On George2 (Intel Linux, GCC 11.4), normal same-sign array remainder
+with a magnitude ratio below eight can use three bounded, exact packed
+subtractions. Restrict the AVX2 dispatch to fresh contiguous outputs.
+The first placement in the shared scalar helper slowed reversed and
+late-NaN controls by up to 27%. The isolated placement took 7,077 to
+1,183 ns at 1,024 elements with 28,800 exact records. Full remainder
+reached 6.81× and mod 6.07×. Reversed and reused controls stayed within
+2%, and the short late-NaN control within 4%.
+
+On Fluffy (Linux ARM64, GCC 13.3), the same checked ndarray conversion
+can use existing raw copies to compact strided float64 input before
+casting to int64. With one shared conversion call, 512 × 3 Fortran
+went from 74.6 to 1.85 µs and the fully reversed case from 74.2 to
+3.33 µs. The contiguous 65,536-value control took 36.61 and 37.05 µs.
+The full functional suite passed and all 9,216 focused observations
+matched. Several case ratios still favor NumPy.
+
+On Bill (Intel Windows, MSVC 14.51), use the packed reverse copy for
+concatenating 2D inputs with both axes reversed. Bill's full 512 × 3
+plus 256 × 3 cases measured 2.30× for float64 and int64 and 4.40× for
+Boolean. The 4,536 focused result and alias observations matched, while
+broadening the path to exports caused a rank-three Boolean regression.
+
+On Fred WSL (ARM64, GCC 13.3), pack forward short-column concatenate
+with fixed widths while preserving the existing generic path. The
+official 512-row focus improved from 2.00 to 1.40 µs, and full reached
+2.64× on WSL and 3.60× on Windows. The 8-row WSL full remained 1.25×.
+All 5,760 focused results and 109 targeted tests matched.
+
+On Theburrow (Apple Clang), guarded packed float XOR produced
+1,024 allocating values in 301 ns, down from 644 ns in the official
+focus. Full reached 3.21×, and all 24,672 focused FP and result
+observations matched. Single-argument rank promotion can skip the
+temporary result list, including for a rank-preserving identity.
+Theburrow's full atleast_1d rows reached 2.30–2.36× and atleast_2d
+2.58–2.60×, including the length-three and length-1,024 fixtures.
+
+On Fred Windows (ARM64, MSVC), a full-suite log(1.0) status check
+sometimes observed a Python collection's inexact flag. Both exact
+builds passed the isolated case and the 100-case status sweep. Pausing
+collection within the status measurement preserved every assertion,
+and the corrected full suite passed 10,930 tests and all 3,504 timed
+cases.
