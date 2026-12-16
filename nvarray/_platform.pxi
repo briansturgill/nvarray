@@ -8948,6 +8948,31 @@ cdef extern from *:
     #endif
     }
 
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #elif defined(__GNUC__) || defined(__clang__)
+    __attribute__((noinline))
+    #endif
+    static void nvarray_mirrored_int64_ordered_rows(
+            const int64_t *source, unsigned char *target, Py_ssize_t rows,
+            Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step,
+            bool greater) noexcept {
+        for (Py_ssize_t row = 0; row < rows / 2; ++row) {
+            const Py_ssize_t opposite = rows - row - 1;
+            const auto left = source + row * row_step;
+            const auto right = source + opposite * row_step;
+            auto less_output = target + (greater ? opposite : row) * columns;
+            auto greater_output = target + (greater ? row : opposite) * columns;
+            for (Py_ssize_t column = 0; column < columns; ++column) {
+                const auto offset = column * column_step;
+                const auto first = left[offset], second = right[offset];
+                less_output[column] = first < second;
+                greater_output[column] = first > second;
+            }
+        }
+        if (rows & 1) memset(target + (rows / 2) * columns, 0, columns);
+    }
+
     static Py_ssize_t nvarray_arithmetic_strided_neon(
             const double *left, const double *right, double *out, Py_ssize_t size,
             Py_ssize_t left_step, Py_ssize_t right_step, Py_ssize_t out_step, int op) {
@@ -11173,6 +11198,11 @@ cdef extern from *:
     void nvarray_int64_add(
         const uint64_t *left, const uint64_t *right, uint64_t *target,
         Py_ssize_t size,
+    ) noexcept
+    void nvarray_mirrored_int64_ordered_rows(
+        const int64_t *source, unsigned char *target, Py_ssize_t rows,
+        Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step,
+        bint greater,
     ) noexcept
     Py_ssize_t nvarray_arithmetic_strided_neon(
         const double *left,
