@@ -5180,7 +5180,8 @@ def test_sign_in_place_preserves_nan_bits_and_flags_across_blocks(signaling):
     bits[127] = 0xFFF8000000004321
     bits[128] = 0x7FF0000000001234 if signaling else 0x7FF8000000001234
     bits[-1] = 0x8000000000000001
-    source = _typed_buffer_view(values.copy())
+    source = qa.empty(values.shape)
+    np.asarray(source).view(np.uint64)[:] = bits
     bits[1] = 0
     bits[-1] = 0xBFF0000000000000
     saved = flag_type()
