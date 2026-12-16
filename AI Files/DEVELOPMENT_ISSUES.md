@@ -1853,6 +1853,30 @@ from 171 to 117 ns in focus and reached 1.75× in the full report.
 All 1,680 checks matched, including input ranks one through four and
 imported noncanonical Boolean mask bytes.
 
+### Native x64 bounded reflected integer matrix multiplication
+
+For a three-row left operand, the existing signed 16-bit bounds also
+permit AVX2 pairwise multiply-add into signed 32-bit column sums.
+Widen the final columns to int64 and store in the requested order. Keep
+the original modular multiplication for shapes and values outside the
+packed domain. George2's 3 × 48 by 48 × 64 native cases reached 3.40×
+contiguous and 3.39× reversed. All 1,728 parity observations matched,
+including large magnitudes and signed strides.
+
+### Zero-filled allocation trials on Fluffy
+
+Explicit NEON zero stores took 176 ns for 1,024 float64 values versus
+143 ns with the existing allocator and libc clear. A second trial used
+64-byte aligned cache zeroing when the hardware ID reported a permitted
+64-byte granule. Its 1,024 float64 result improved in some repeats,
+but 512 floats took 204 versus 120 ns and the 1,024-element int64 case
+also regressed. The third trial reused the existing storage descriptor
+instead of recomputing it, with 149 versus 144 ns for 1,024 floats.
+All trials passed zero fill of dirty cached storage, exported lifetime,
+and rank-one through rank-four shape checks. The measured empty
+allocation used about 95–100 ns, nearly the whole 2× budget for zeros.
+[Arm cache-zero instruction](https://support.arm.com/documentation/ddi0601/2024-06/AArch64-Instructions/DC-ZVA--Data-Cache-Zero-by-VA?lang=en)
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the
