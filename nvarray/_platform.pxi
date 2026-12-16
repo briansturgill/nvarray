@@ -7661,6 +7661,7 @@ cdef extern from *:
     Py_ssize_t nvarray_directed_round_neon(
         const double *source, double *target, Py_ssize_t size, Py_ssize_t step, int op
     ) noexcept
+    int NVARRAY_X64_LIBMVEC
     Py_ssize_t nvarray_vector_libm(
         const double *source, double *target, Py_ssize_t size, int op
     ) noexcept
