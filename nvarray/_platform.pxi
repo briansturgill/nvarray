@@ -908,7 +908,7 @@ cdef extern from *:
     #endif
     }
 
-    template<bool Minimum>
+    template<bool Minimum, bool PreserveZero = true>
     static double nvarray_float_extreme_lanes(const double *source, Py_ssize_t size) noexcept {
         constexpr int lanes = 16;
         double extrema[lanes];
@@ -926,7 +926,7 @@ cdef extern from *:
         for (; i < size; ++i)
             result = Minimum ? std::min(result, source[i]) : std::max(result, source[i]);
         // Combining lanes can choose a later zero. Return the first sign.
-        if (result == 0.0) {
+        if (PreserveZero && result == 0.0) {
             for (i = 0; i < size; ++i)
                 if (source[i] == 0.0) return source[i];
         }
@@ -3280,6 +3280,44 @@ cdef extern from *:
     #else
         return 0;
     #endif
+    }
+
+    static bool nvarray_arg_extreme_common(const double *source, Py_ssize_t size,
+                                           bool maximum, Py_ssize_t *index) noexcept {
+        constexpr int block = 64;
+        constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
+        Py_ssize_t i = 0;
+        for (; size - i >= block; i += block) {
+            uint64_t any[4] = {}, all[4] = {exponent, exponent, exponent, exponent};
+            for (int j = 0; j < block; j += 4) {
+                for (int lane = 0; lane < 4; ++lane) {
+                    uint64_t bits;
+                    memcpy(&bits, source + i + j + lane, sizeof(bits));
+                    any[lane] |= bits;
+                    all[lane] &= bits;
+                }
+            }
+            if ((all[0] & all[1] & all[2] & all[3]) &&
+                ((any[0] | any[1] | any[2] | any[3]) & exponent) != exponent)
+                continue;
+            if (nvarray_extreme_has_special(source + i, block)) return false;
+        }
+        if (i < size && nvarray_extreme_has_special(source + i, size - i)) return false;
+
+        const double extreme = maximum ? nvarray_float_extreme_lanes<false, false>(source, size)
+                                       : nvarray_float_extreme_lanes<true, false>(source, size);
+        for (i = 0; size - i >= 16; i += 16) {
+            unsigned any_match = 0;
+            for (int j = 0; j < 16; ++j) any_match |= source[i + j] == extreme;
+            if (any_match) break;
+        }
+        for (; i < size; ++i) {
+            if (source[i] == extreme) {
+                *index = i;
+                return true;
+            }
+        }
+        return false;
     }
 
     static int nvarray_arg_extreme_neon(const double *source, Py_ssize_t size,
@@ -6065,6 +6103,9 @@ cdef extern from *:
     ) noexcept
     int nvarray_arg_extreme_neon(
         const double *source, Py_ssize_t size, int find_max, Py_ssize_t *index
+    ) noexcept
+    bint nvarray_arg_extreme_common(
+        const double *source, Py_ssize_t size, bint maximum, Py_ssize_t *index
     ) noexcept
     int NVARRAY_HAVE_NEON_COPY_NAN
     int nvarray_copy_check_nan(

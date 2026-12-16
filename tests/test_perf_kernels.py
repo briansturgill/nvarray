@@ -1756,6 +1756,20 @@ def test_three_component_arg_extrema_vector_and_nan_tail(name, rows, special):
     np.testing.assert_array_equal(np.asarray(out), expected)
 
 
+@pytest.mark.parametrize("name,other", [("argmin", 3.0), ("argmax", -3.0)])
+def test_contiguous_arg_extrema_keep_first_zero_and_nan(name, other):
+    values = np.full(193, other)
+    values[31] = -0.0
+    values[64] = +0.0
+    values[-1] = -0.0
+    operation = getattr(nv, name)
+    assert operation(nv.asarray(values)) == 31
+
+    values[63] = np.nan
+    values[128] = np.nan
+    assert operation(nv.asarray(values)) == 63
+
+
 @pytest.mark.parametrize("name", ["floor_divide", "remainder", "power"])
 @pytest.mark.parametrize("reverse", [False, True])
 def test_repeated_integer_output_retains_specialized_kernels(name, reverse):
