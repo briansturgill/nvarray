@@ -1269,6 +1269,15 @@ reflected 48 × 64 left-shift case fell from 732 to 679 ns and reached
 right-shift trial rose from 740 to 830 ns and remains on its existing
 entry point. Both full differential outputs matched.
 
+On MSVC x64, reuse the AVX2 loops after checking CPUID and the OS-enabled
+YMM state. Keep the instructions in an out-of-line function and clear
+upper lanes before returning. For Bill Windows, six alternating native
+processes put the contiguous reflected 48 × 64 left shift at 3,998 → 820
+ns (4.51× NumPy) and the reversed case at 3,837 → 1,843 ns (2.18×).
+The two reflected right shifts reached 4.32× and 2.59×. All 320
+differential results and warning observations matched, including negative
+and wide counts, tails, and strided output.
+
 ### Native random.rand on Theburrow
 
 Attempt 1 enabled the existing portable buffered MT19937 refill with
