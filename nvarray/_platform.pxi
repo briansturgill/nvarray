@@ -1896,7 +1896,7 @@ cdef extern from *:
             return accepted;
         #else
         #if NVARRAY_X64_LIBMVEC
-            if (!right && index <= 5 && size <= 64 && end == size) {
+            if (!right && index <= 8 && size <= 64 && end == size) {
                 // Default controls and the absence of a scalar tail let this
                 // call save and restore the native x87 and SSE status directly.
                 fenv_t x87;
