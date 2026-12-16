@@ -3903,7 +3903,9 @@ cdef extern from *:
         if (matches && fegetenv(&environment) == 0) {
             // The glibc kernel also has a separately rounded FMA variant.
             // Distinguish those builds in both correction regimes.
-            const auto provider = reinterpret_cast<double (*)(double, double)>(entry);
+            // Call the loaded provider instead of folding a builtin result.
+            double (*volatile provider)(double, double) =
+                reinterpret_cast<double (*)(double, double)>(entry);
             matches = provider(0x1.e6f02d4adb387p-1, 0x1.c55fedea73b74p-2) == 0x1.0c8f21378c49cp+0
                 && provider(0x1.6324d37257c43p-1, 0x1.4253e075ae8f7p-1) == 0x1.df9b3ab882d2ap-1;
             if (fesetenv(&environment) != 0) matches = false;
