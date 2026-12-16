@@ -186,7 +186,7 @@ cdef object _libm_unary(object value, int op, object out=None):
                 NVARRAY_DARWIN_ARM64
                 or (
                     NVARRAY_X64_LIBMVEC and op <= 8 and length % 4 == 0
-                    and (length <= 64 or (length <= 96 and (op <= 2 or op in (4, 6, 8))))
+                    and (length <= 64 or (length <= 96 and (op <= 6 or op == 8)))
                 )
             )
         )
