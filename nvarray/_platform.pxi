@@ -3823,6 +3823,49 @@ cdef extern from *:
         return i;
     }
 
+    template<bool Minimum>
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static void nvarray_axis0_int_extreme_avx2(const int64_t *source, int64_t *target,
+                                               Py_ssize_t rows, Py_ssize_t columns,
+                                               Py_ssize_t row_step) noexcept {
+        Py_ssize_t column = 0;
+        for (; column <= columns - 16; column += 16) {
+            __m256i accumulators[4];
+            for (int lane = 0; lane < 4; ++lane)
+                accumulators[lane] = _mm256_loadu_si256(
+                    reinterpret_cast<const __m256i *>(source + column + 4 * lane));
+            for (Py_ssize_t row = 1; row < rows; ++row) {
+                const int64_t *p = source + row * row_step + column;
+                for (int lane = 0; lane < 4; ++lane) {
+                    const auto value = _mm256_loadu_si256(
+                        reinterpret_cast<const __m256i *>(p + 4 * lane));
+                    const auto previous = accumulators[lane];
+                    const auto select = Minimum ? _mm256_cmpgt_epi64(previous, value)
+                                                : _mm256_cmpgt_epi64(value, previous);
+                    accumulators[lane] = _mm256_blendv_epi8(previous, value, select);
+                }
+            }
+            for (int lane = 0; lane < 4; ++lane)
+                _mm256_storeu_si256(reinterpret_cast<__m256i *>(target + column + 4 * lane),
+                                    accumulators[lane]);
+        }
+        for (; column < columns; ++column) {
+            int64_t extreme = source[column];
+            for (Py_ssize_t row = 1; row < rows; ++row) {
+                const int64_t value = source[row * row_step + column];
+                if (Minimum ? value < extreme : value > extreme) extreme = value;
+            }
+            target[column] = extreme;
+        }
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+    }
+
     template<int Step, bool Reflected, bool Right>
     #if defined(_MSC_VER)
     __declspec(noinline)
@@ -4536,6 +4579,24 @@ cdef extern from *:
         return op == 1
             ? nvarray_axis0_extreme_common<true>(source, target, rows, columns, row_step, column_step)
             : nvarray_axis0_extreme_common<false>(source, target, rows, columns, row_step, column_step);
+    #endif
+    }
+
+    static bool nvarray_axis0_int_extreme(const int64_t *source, int64_t *target,
+                                          Py_ssize_t rows, Py_ssize_t columns,
+                                          Py_ssize_t row_step, Py_ssize_t column_step,
+                                          int op) noexcept {
+    #if NVARRAY_X64_VARIABLE_SHIFT
+        if (!nvarray_avx2_supported()) return false;
+        if (column_step == -1) source -= columns - 1;
+        if (op == 1)
+            nvarray_axis0_int_extreme_avx2<true>(source, target, rows, columns, row_step);
+        else
+            nvarray_axis0_int_extreme_avx2<false>(source, target, rows, columns, row_step);
+        if (column_step == -1) std::reverse(target, target + columns);
+        return true;
+    #else
+        return false;
     #endif
     }
 
@@ -8081,6 +8142,10 @@ cdef extern from *:
         Py_ssize_t row_step,
         Py_ssize_t column_step,
         int op,
+    ) noexcept
+    bint nvarray_axis0_int_extreme(
+        const int64_t *source, int64_t *target, Py_ssize_t rows,
+        Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step, int op,
     ) noexcept
     int nvarray_arg_extreme_neon(
         const double *source, Py_ssize_t size, int find_max, Py_ssize_t *index
