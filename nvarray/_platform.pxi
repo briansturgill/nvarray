@@ -6690,6 +6690,72 @@ from cpython.memoryview cimport PyMemoryView_GET_BUFFER
 
 cdef extern from *:
     """
+    #if defined(__has_builtin)
+    #if __has_builtin(__builtin_shufflevector) && !defined(_MSC_VER)
+    #define NVARRAY_TRANSPOSE_WORD_SHUFFLE 1
+    #endif
+    #endif
+
+    static inline void nvarray_transpose_two_by_two_words(
+            const char *src, char *dst, Py_ssize_t source_stride,
+            Py_ssize_t target_stride) noexcept {
+    #ifdef NVARRAY_TRANSPOSE_WORD_SHUFFLE
+        using WordPair = uint64_t __attribute__((vector_size(16)));
+        WordPair first, second;
+        memcpy(&first, src, sizeof(first));
+        memcpy(&second, src + source_stride, sizeof(second));
+        const WordPair upper = __builtin_shufflevector(first, second, 0, 2);
+        const WordPair lower = __builtin_shufflevector(first, second, 1, 3);
+        memcpy(dst, &upper, sizeof(upper));
+        memcpy(dst + target_stride, &lower, sizeof(lower));
+    #else
+        uint64_t first[2], second[2];
+        memcpy(first, src, sizeof(first));
+        memcpy(second, src + source_stride, sizeof(second));
+        const uint64_t upper[2] = {first[0], second[0]};
+        const uint64_t lower[2] = {first[1], second[1]};
+        memcpy(dst, upper, sizeof(upper));
+        memcpy(dst + target_stride, lower, sizeof(lower));
+    #endif
+    }
+    #undef NVARRAY_TRANSPOSE_WORD_SHUFFLE
+
+    static void nvarray_copy_fortran_words(const char *source, char *target,
+                                           const Py_ssize_t *shape, int ndim) noexcept {
+        const Py_ssize_t rows = shape[0], cols = shape[ndim - 1];
+        const Py_ssize_t middle0 = ndim >= 3 ? shape[1] : 1;
+        const Py_ssize_t middle1 = ndim == 4 ? shape[2] : 1;
+        const Py_ssize_t source_stride = rows * middle0 * middle1 * 8;
+        const Py_ssize_t target_stride = cols * middle0 * middle1 * 8;
+        for (Py_ssize_t a = 0; a < middle0; ++a) {
+            for (Py_ssize_t b = 0; b < middle1; ++b) {
+                const char *src = source + (a + b * middle0) * rows * 8;
+                char *dst = target + (a * middle1 + b) * cols * 8;
+                Py_ssize_t row = 0;
+                for (; row < rows - 1; row += 2) {
+                    Py_ssize_t col = 0;
+                    for (; col < cols - 1; col += 2) {
+                        nvarray_transpose_two_by_two_words(
+                            src + col * source_stride + row * 8,
+                            dst + row * target_stride + col * 8,
+                            source_stride, target_stride);
+                    }
+                    if (col < cols) {
+                        memcpy(dst + row * target_stride + col * 8,
+                               src + col * source_stride + row * 8, 8);
+                        memcpy(dst + (row + 1) * target_stride + col * 8,
+                               src + col * source_stride + (row + 1) * 8, 8);
+                    }
+                }
+                if (row < rows) {
+                    for (Py_ssize_t col = 0; col < cols; ++col)
+                        memcpy(dst + row * target_stride + col * 8,
+                               src + col * source_stride + row * 8, 8);
+                }
+            }
+        }
+    }
+
     static void nvarray_fortran_three_columns(const uint64_t *source, uint64_t *target,
                                                  Py_ssize_t rows) noexcept {
         Py_ssize_t i = 0;
@@ -6708,6 +6774,9 @@ cdef extern from *:
         }
     }
     """
+    void nvarray_copy_fortran_words(
+        const char *source, char *target, const Py_ssize_t *shape, int ndim
+    ) noexcept
     void nvarray_fortran_three_columns(
         const uint64_t *source, uint64_t *target, Py_ssize_t rows
     ) noexcept

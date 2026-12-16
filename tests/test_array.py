@@ -562,6 +562,22 @@ def test_numpy_copy_handles_misalignment_noncanonical_booleans_and_subclasses():
     assert qa.array(np.arange(3).view(OverrideToList)).tolist() == [99, 99, 99]
 
 
+@pytest.mark.parametrize("shape", [(13, 15), (5, 4, 9), (3, 4, 5, 7)])
+def test_fortran_word_copy_preserves_unaligned_bits_and_odd_tails(shape):
+    width = np.dtype(np.uint64).itemsize
+    raw = np.ndarray(
+        shape, dtype=np.uint64, buffer=bytearray(math.prod(shape) * width + 1),
+        offset=1, order="F",
+    )
+    raw.flat[:] = np.arange(raw.size, dtype=np.uint64) ^ np.uint64(0x7FF0000000000123)
+    copied = qa.array(raw.view(np.float64))
+    assert copied.shape == shape
+    assert np.asarray(copied).flags.c_contiguous
+    np.testing.assert_array_equal(np.asarray(copied).view(np.uint64), raw)
+    native = qa.asarray(np.array(raw, order="F").view(np.float64), copy=False)
+    assert native.tobytes() == raw.tobytes(order="C")
+
+
 def test_reused_storage_releases_exporters_and_resets_owned_state():
     for _ in range(24):
         source = np.array([1.0, 2.0, 3.0])
@@ -934,6 +950,31 @@ def test_integer_scatter_validates_before_writing_and_snapshots_aliased_indices(
     with pytest.raises(IndexError):
         target[qa.array([0, 1, 2]), qa.array([0, 1, 6])] = 9
     np.testing.assert_array_equal(reference, before)
+
+
+@pytest.mark.parametrize("stride", [1, -1, 2])
+def test_bulk_integer_index_preserves_order_and_checks_all_destinations(stride):
+    data = np.arange(1024, dtype=np.int64)[::stride]
+    source = qa.asarray(data.copy()[::1], copy=False)
+    if stride != 1:
+        storage = np.zeros(data.size * abs(stride), dtype=np.int64)
+        owned_view = storage[::stride]
+        owned_view[:] = data
+        source = qa.asarray(storage, copy=False)[::stride]
+    indices = np.resize(np.array([-1, 0, -data.size, 17], dtype=np.int64), 259)
+    np.testing.assert_array_equal(np.asarray(source[qa.asarray(indices)]), data[indices])
+    before = source.tobytes()
+    invalid = indices.copy()
+    invalid[-1] = np.iinfo(np.int64).min
+    with pytest.raises(IndexError):
+        _ = source[qa.asarray(invalid)]
+    with pytest.raises(IndexError):
+        source[qa.asarray(invalid)] = -23
+    assert source.tobytes() == before
+    expected = data.copy()
+    expected[indices] = -23
+    source[qa.asarray(indices)] = -23
+    np.testing.assert_array_equal(np.asarray(source), expected)
 
 
 @pytest.mark.parametrize("dtype", [float, int, bool])

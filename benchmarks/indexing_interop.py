@@ -69,6 +69,20 @@ def add_index_cases(add):
             add(prefix + "/mask scatter", lambda a=a, k=mask: a.__setitem__(k, 4.5),
                 lambda b=b, k=refmask: b.__setitem__(k, 4.5), 1200)
 
+    rng = np.random.default_rng(321)
+    for count in (1024, 32768):
+        for step in (1, -1, 2):
+            shape = count * 4
+            a, b = nv.arange(shape, dtype=float)[::step], np.arange(shape, dtype=float)[::step]
+            indices = rng.integers(-len(b), len(b), count, dtype=np.int64)
+            key = nv.asarray(indices)
+            prefix = f"1D/{count} indices/step {step}"
+            calls = 1600 if count < 4096 else 250
+            add(prefix + "/integer gather", lambda a=a, k=key: a[k],
+                lambda b=b, k=indices: b[k], calls)
+            add(prefix + "/integer scatter", lambda a=a, k=key: a.__setitem__(k, 2.5),
+                lambda b=b, k=indices: b.__setitem__(k, 2.5), calls)
+
 
 def add_transfer_cases(add):
     for rank, shape in enumerate([(1024,), (32, 32), (8, 8, 16), (4, 4, 8, 8)], 1):
@@ -91,6 +105,8 @@ def add_transfer_cases(add):
                 add(prefix + "/zero-copy import", lambda b=b: nv.asarray(b, copy=False),
                     lambda b=b: np.asarray(b, copy=False), 1600)
                 add(prefix + "/copy import", lambda b=b: nv.array(b), lambda b=b: np.array(b, order="C"), 1200)
+                if layout == "F":
+                    add(prefix + "/tobytes export", a.tobytes, b.tobytes, 1200)
                 add(prefix + "/zero-copy export", lambda a=a: np.asarray(a, copy=False),
                     lambda b=b: np.asarray(b, copy=False), 1600)
                 add(prefix + "/buffer to ndarray", lambda a=a: np.asarray(memoryview(a), copy=False),

@@ -898,6 +898,32 @@ indexing cases and 3,024 ndarray conversions, including zero-length axes,
 negative strides, invalid indices, nonnative byte order, NaN payloads,
 and dtype-changing copies.
 
+### Vectorized indexing and Fortran-order transfer
+
+On Linux ARM64, the earlier scalar fill already compiled to packed
+stores. The slice selector and zero-copy ndarray views construct layout
+metadata. The bulk integer paths now validate and normalize contiguous
+indices into temporary offsets. GCC 13.3 emitted packed comparisons,
+adds, and stores for unit strides. Gather and scatter still consume
+offsets in index order. Scatter validates the entire key before writing
+and preserves the previous handling of aliased indices and duplicates.
+
+For C-order copies of dense Fortran-order eight-byte elements, transpose
+2 × 2 tiles from adjacent input words to adjacent output words. Fixed
+two-word shuffles compile to `zip1` and `zip2` with GCC on ARM64. Compilers
+without the shuffle builtin use the same tile with scalar words. Both
+ndarray copy imports and nvarray's strided copy and byte export use
+the helper. A 4 × 4 tile slowed the standalone ARM64 fixture.
+
+In the first common public-call tests, the 4D float64 Fortran-order
+copy reached 1.54–2.17× NumPy on the five primary environments. On Bill
+Windows with MSVC, a 1,024-index scalar scatter fell from 13.6 to 1.74 µs
+and 4D Fortran-order `tobytes` fell from 1.11 to 0.59 µs. Walking
+strided mask rows without per-element division reduced the transposed
+4D mask gather from 285 to 27 µs on the same machine. For 32,768
+reversed-vector indices, gathering improved on all five machines and
+remained slower than NumPy on that fixture.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the

@@ -301,6 +301,16 @@ cdef object _copy_numpy_buffer(object value, object dtype):
         if buffer.len:
             if PyBuffer_IsContiguous(&buffer, "C"):
                 memcpy(result._storage.data, buffer.buf, buffer.len)
+            elif (
+                buffer.itemsize == 8 and buffer.ndim >= 2 and buffer.len >= 1024
+                and buffer.strides[0] == 8
+                and buffer.shape[buffer.ndim - 1] >= 2
+                and PyBuffer_IsContiguous(&buffer, "F")
+            ):
+                nvarray_copy_fortran_words(
+                    <const char*>buffer.buf, <char*>result._storage.data,
+                    buffer.shape, buffer.ndim
+                )
             else:
                 _copy_numpy_strided(&buffer, <char*>result._storage.data)
             if kind == BOOL:

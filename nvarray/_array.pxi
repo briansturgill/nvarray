@@ -1630,32 +1630,61 @@ def _restore_pickled_buffer(shape, dtype, data, byteorder):
     return result
 
 
+cdef inline Py_ssize_t _next_strided_row(
+    nvarray value, Py_ssize_t offset, Py_ssize_t *indices, Py_ssize_t last
+) noexcept:
+    cdef Py_ssize_t axis
+    if last == 1:
+        return offset + value._steps[0]
+    for axis in range(last - 1, -1, -1):
+        if indices[axis] + 1 < value._dims[axis]:
+            indices[axis] += 1
+            return offset + value._steps[axis]
+        offset -= indices[axis] * value._steps[axis]
+        indices[axis] = 0
+    return offset
+
+
+cdef inline bint _has_fortran_layout(nvarray value) noexcept:
+    cdef Py_ssize_t axis, step = 1
+    for axis in range(value._ndim):
+        if value._dims[axis] > 1 and value._steps[axis] != step:
+            return False
+        step *= value._dims[axis]
+    return True
+
+
 cdef void _copy_strided_to_contiguous(
     nvarray value, char *target, Py_ssize_t size, Py_ssize_t width
 ) noexcept:
-    cdef Py_ssize_t inner = value._dims[value._ndim - 1]
+    cdef Py_ssize_t last = value._ndim - 1
+    cdef Py_ssize_t inner = value._dims[last]
     cdef Py_ssize_t rows = size // inner
     cdef Py_ssize_t row, axis, offset = value._offset
     cdef Py_ssize_t indices[4]
-    for axis in range(value._ndim):
+    if (
+        width == 8 and size >= 128 and last > 0 and inner >= 2
+        and value._dims[0] >= 2 and value._steps[0] == 1
+        and _has_fortran_layout(value)
+    ):
+        nvarray_copy_fortran_words(
+            <const char*>value._storage.data + offset * 8,
+            target, value._dims, <int>value._ndim
+        )
+        return
+    for axis in range(last):
         indices[axis] = 0
     for row in range(rows):
         _copy_strided_bytes(
             <char*>value._storage.data + offset * width,
             target + row * inner * width,
             inner,
-            value._steps[value._ndim - 1],
+            value._steps[last],
             width,
         )
         if row + 1 == rows:
             break
-        for axis in range(value._ndim - 2, -1, -1):
-            if indices[axis] + 1 < value._dims[axis]:
-                indices[axis] += 1
-                offset += value._steps[axis]
-                break
-            offset -= indices[axis] * value._steps[axis]
-            indices[axis] = 0
+        offset = _next_strided_row(value, offset, indices, last)
 
 
 cdef nvarray _copy_array(nvarray value):
