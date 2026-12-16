@@ -37,12 +37,29 @@ cdef void _float_predicate_bits(
 
 
 cdef object _numeric_predicate(object value, int op, nvarray out=None):
-    cdef nvarray a = value if out is not None else _as_array(value)
-    cdef nvarray result = _new_array(a._shape, BOOL, False) if out is None else out
-    cdef Py_ssize_t i, offset, length = _array_size(a)
+    cdef nvarray a, result
+    cdef Py_ssize_t i, offset, length
     cdef double x
     cdef uint64_t bits, magnitude
     cdef bint negative, nan, infinity, contiguous
+    if (
+        not NVARRAY_COMMON_KERNELS and out is None and type(value) is nvarray
+        and (NVARRAY_IEEE_BINARY64 or NVARRAY_DARWIN_ARM64)
+        and sizeof(double) == sizeof(uint64_t)
+    ):
+        a = value
+        if a._ndim == 1 and a._steps[0] == 1 and a._storage.kind == FLOAT:
+            length = a._dims[0]
+            result = _new_vector(a._shape, length, BOOL, False)
+            if length:
+                _float_predicate_bits(
+                    <double*>a._storage.data + a._offset,
+                    <unsigned char*>result._storage.data, length, 1, op,
+                )
+            return result
+    a = value if out is not None else _as_array(value)
+    result = _new_array(a._shape, BOOL, False) if out is None else out
+    length = _array_size(a)
     if (
         a._storage.kind == FLOAT
         and (NVARRAY_IEEE_BINARY64 or NVARRAY_DARWIN_ARM64)
