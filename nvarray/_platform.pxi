@@ -6159,8 +6159,35 @@ cdef extern from *:
     }
     #endif
 
-    static Py_ssize_t nvarray_special_scalar_neon(const double *source, double scalar,
-                                                   double *target, Py_ssize_t count, int op) noexcept {
+    #if NVARRAY_IEEE_BINARY64 && !NVARRAY_ARM_NEON && !NVARRAY_MSVC_ARM64 && !NVARRAY_X64_SSE2
+    template <bool Maximum, bool Zero, bool PreferBound = true>
+    static Py_ssize_t nvarray_special_scalar_common(const double *source, double bound,
+                                                    double *target, Py_ssize_t count) noexcept {
+        constexpr Py_ssize_t block = 128;
+        Py_ssize_t start = 0;
+        for (; count - start >= block; start += block) {
+            unsigned special = 0;
+            for (Py_ssize_t i = start; i < start + block; ++i) {
+                uint64_t bits;
+                memcpy(&bits, source + i, sizeof(bits));
+                const uint32_t exponent = static_cast<uint32_t>(bits >> 32) & 0x7ff00000;
+                special |= exponent == 0x7ff00000;
+                if (Zero)
+                    special |= (exponent == 0) & ((bits << 1) != 0);
+            }
+            if (special) break;
+            for (Py_ssize_t i = start; i < start + block; ++i) {
+                const double a = PreferBound ? source[i] : bound;
+                const double b = PreferBound ? bound : source[i];
+                target[i] = (Maximum ? a > b : a < b) ? a : b;
+            }
+        }
+        return start;
+    }
+    #endif
+
+    static Py_ssize_t nvarray_special_scalar_prefix(const double *source, double scalar,
+                                                     double *target, Py_ssize_t count, int op) noexcept {
     #if NVARRAY_MSVC_ARM64
         if (!nvarray_arm64_extreme_fpcr_supported()) return 0;
     #endif
@@ -6212,12 +6239,33 @@ cdef extern from *:
         return bits == UINT64_C(0x8000000000000000)
             ? nvarray_special_scalar_sse2<false, true>(source, scalar, target, count)
             : nvarray_special_scalar_sse2<false, false>(source, scalar, target, count);
+    #elif NVARRAY_IEEE_BINARY64
+        uint64_t bits;
+        memcpy(&bits, &scalar, sizeof(bits));
+        const uint64_t magnitude = bits & UINT64_C(0x7fffffffffffffff);
+        if (magnitude == 0) {
+            // The second operand wins ties. Screen subnormals before
+            // comparing to zero in case the active mode flushes them.
+            if (op == 0)
+                return bits == 0
+                    ? nvarray_special_scalar_common<true, true>(source, scalar, target, count)
+                    : nvarray_special_scalar_common<true, true, false>(source, scalar, target, count);
+            return bits == 0
+                ? nvarray_special_scalar_common<false, true, false>(source, scalar, target, count)
+                : nvarray_special_scalar_common<false, true>(source, scalar, target, count);
+        }
+        if (magnitude < UINT64_C(0x0010000000000000) ||
+            magnitude >= UINT64_C(0x7ff0000000000000))
+            return 0;
+        return op == 0
+            ? nvarray_special_scalar_common<true, false>(source, scalar, target, count)
+            : nvarray_special_scalar_common<false, false>(source, scalar, target, count);
     #else
         return 0;
     #endif
     }
     """
-    Py_ssize_t nvarray_special_scalar_neon(
+    Py_ssize_t nvarray_special_scalar_prefix(
         const double *source, double scalar, double *target, Py_ssize_t count, int op
     ) noexcept
 

@@ -637,6 +637,40 @@ for `zeros(1024)`, 1.479× for `empty(1024)`, and 1.429× for the 8 × 3
 identity calls and the `copy=False` fixtures remain separate no-copy timings.
 Across all comparisons, 1,980 of 1,997 cleared their documented targets.
 
+### Follow-up common extrema and rounding probes
+
+An exact 64-bit NaN-only screen helped the public common 1,024-element
+`minimum` call on Fluffy (632 → 551 ns), Theburrow (623 → 485 ns),
+Fred Windows (1.98 → 1.35 µs), and Bill Windows (3.37 → 2.62 µs).
+It slowed George2 GCC 11.4 from 1.08 to 1.48 µs. A 32-bit exponent
+screen, which also sends infinities through the existing scalar selection,
+removed that regression in the next build (1.03 → 0.74 µs on George2).
+
+For scalar-bound `fmin` and `fmax`, apply the same exponent screen
+to the array and select the preferred operand before entering the
+comparison loop. A zero bound also screens subnormals so the fallback
+preserves flush-to-zero behavior. The portable C++ loop reduced the
+512 × 3 reused-output `fmin` call from 1.48 to 0.53 µs on Theburrow
+(1.55× NumPy), 1.06 to 0.57 µs on Fluffy (1.52×), and 1.90 to 0.78 µs
+on George2 (1.80×). Bill Windows improved from 2.87 to 2.00 µs
+and Fred Windows from 1.51 to 1.15 µs. Both Windows cases still miss 1.2×.
+
+Screening one packed matrix before an axis-0 reduction helped isolated
+loops. In the public API it was inconsistent across layouts and extrema,
+including 3.39 → 3.67 µs for one 48 × 64 Fred Windows case. Keep the
+row-by-row screening. An upper-word-first zero-divisor probe also
+lost on Bill Windows, and its second scan added overhead when a zero
+appeared on every tested compiler.
+
+Two portable rounding probes matched the sampled results and exception
+flags in all four rounding modes. Floating-point rounding with a
+large constant and a saved environment took 5.05–15.23 µs for 1,536
+values on Bill Windows, versus 2.10–2.97 µs for direct library calls.
+Clamping shifts for the integer-bit algorithm took 2.63–3.75 µs on
+Fred Windows, versus 1.36 µs for direct library calls. Some operations
+improved in the Fluffy probe. Neither approach gave a consistent
+improvement across the tested compilers.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the

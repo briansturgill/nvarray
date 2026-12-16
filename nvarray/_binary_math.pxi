@@ -47,15 +47,6 @@ cdef inline uint64_t _float_extreme_loop(
     return signaling
 
 
-cdef inline uint32_t _float_extreme_needs_bit_selection(uint64_t bits) noexcept:
-    cdef uint32_t high = <uint32_t>(bits >> 32) & 0x7fffffff
-    # Unsigned wrap includes subnormals. A full bit check keeps signed zeros
-    # eligible for the ordinary comparison while preserving subnormal bits.
-    return ((high - <uint32_t>0x00100000) >= <uint32_t>0x7fe00000) & (
-        (high | <uint32_t>bits) != 0
-    )
-
-
 cdef inline uint64_t _float_extreme_contiguous(
     double *ap, double *bp, double *out, Py_ssize_t size,
     Py_ssize_t astep, Py_ssize_t bstep, int op
@@ -63,18 +54,20 @@ cdef inline uint64_t _float_extreme_contiguous(
     cdef Py_ssize_t block = 128
     cdef Py_ssize_t start = 0, i
     cdef uint64_t abits, bbits
-    cdef uint32_t special
+    cdef uint32_t special, exponent_a, exponent_b
 
     while size - start >= block:
-        # Screen both inputs before any floating-point comparisons.
+        # A 32-bit exponent test lets compilers screen more lanes at once.
+        # Keep infinities with NaNs so only the exponent needs checking.
         special = 0
         for i in range(block):
             memcpy(&abits, ap + (start + i) * astep, sizeof(abits))
             memcpy(&bbits, bp + (start + i) * bstep, sizeof(bbits))
-            special |= _float_extreme_needs_bit_selection(abits)
-            special |= _float_extreme_needs_bit_selection(bbits)
+            exponent_a = <uint32_t>(abits >> 32) & 0x7ff00000
+            exponent_b = <uint32_t>(bbits >> 32) & 0x7ff00000
+            special |= (exponent_a == 0x7ff00000) | (exponent_b == 0x7ff00000)
         if special:
-            # Keep scanning costs bounded when exceptional values are common.
+            # Keep scanning costs bounded when NaNs are common.
             break
         if op == 0:
             for i in range(start, start + block):
@@ -1721,7 +1714,7 @@ cdef object _float_scalar_special_output(object left, object right, object out, 
                 target[i] = c_copysign(source[i], scalar)
         return output
     if size >= 32:
-        start = nvarray_special_scalar_neon(source, scalar, target, size, op)
+        start = nvarray_special_scalar_prefix(source, scalar, target, size, op)
     if op == 0:
         if reverse:
             for i in range(start, size):
@@ -1856,7 +1849,7 @@ cdef object _binary_special(
             a_data = <double*>a._storage.data + a._offset
             y = _read_double(b._storage, b._offset)
             start = (
-                nvarray_special_scalar_neon(a_data, y, out_data, length, op)
+                nvarray_special_scalar_prefix(a_data, y, out_data, length, op)
                 if op != 2 and length >= 32
                 else 0
             )
@@ -1880,7 +1873,7 @@ cdef object _binary_special(
             b_data = <double*>b._storage.data + b._offset
             x = _read_double(a._storage, a._offset)
             start = (
-                nvarray_special_scalar_neon(b_data, x, out_data, length, op)
+                nvarray_special_scalar_prefix(b_data, x, out_data, length, op)
                 if op != 2 and length >= 32
                 else 0
             )
