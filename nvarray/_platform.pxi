@@ -6497,10 +6497,15 @@ cdef extern from *:
                                           Py_ssize_t rows, Py_ssize_t columns,
                                           Py_ssize_t row_step, Py_ssize_t column_step,
                                           bool product) noexcept {
+    #if NVARRAY_X64_SSE2 || NVARRAY_ARM64_KERNELS
+        if (rows < 4 || columns < 8 || (column_step != 1 && column_step != -1)) return 0;
     #if NVARRAY_X64_SSE2
-        if (rows < 4 || columns < 8 ||
-            (column_step != 1 && column_step != -1) ||
-            (_mm_getcsr() & _MM_MASK_MASK) != _MM_MASK_MASK) return 0;
+        if ((_mm_getcsr() & _MM_MASK_MASK) != _MM_MASK_MASK) return 0;
+    #elif NVARRAY_MSVC_ARM64
+        if (!nvarray_arm64_extreme_fpcr_supported()) return 0;
+    #else
+        if (!nvarray_arm64_libm::default_mode()) return 0;
+    #endif
         if (product) {
             if (column_step == 1)
                 nvarray_axis1_float_rows<1, true>(source, target, rows, columns, row_step);
@@ -6511,15 +6516,6 @@ cdef extern from *:
             if (column_step != -1) return 0;
             nvarray_axis1_float_rows<-1, false>(source, target, rows, columns, row_step);
         }
-        return 1;
-    #elif NVARRAY_ARM64_KERNELS
-        if (product || column_step != -1 || rows < 4 || columns < 8) return 0;
-    #if NVARRAY_MSVC_ARM64
-        if (!nvarray_arm64_extreme_fpcr_supported()) return 0;
-    #else
-        if (!nvarray_arm64_libm::default_mode()) return 0;
-    #endif
-        nvarray_axis1_float_rows<-1, false>(source, target, rows, columns, row_step);
         return 1;
     #else
         return 0;
