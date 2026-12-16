@@ -295,6 +295,11 @@ def chart(data, *, common=False):
                 operation, axis = NAN_LAYOUT_CASES[name]
                 name = f"Output reuse: {operation} along axis {axis}"
                 inputs = "8 × 33, float64, finite/NaN" if size == 3 else "512 × 64, float64, finite/NaN"
+            elif name in CUMULATIVE_LAYOUT_CASES:
+                operation, axis, layout = CUMULATIVE_LAYOUT_CASES[name]
+                name = f"Output reuse: {operation}"
+                selection = "reversed, flattened" if axis is None else f"{layout}, axis {axis}"
+                inputs = f'{"8 × 12" if size == 3 else "512 × 32"}, float64, {selection}'
             elif name == "tile.2d":
                 name = "2D tile"
                 inputs = "2 × 3, reps (2, 2)" if size == 3 else "48 × 64, reps (2, 3)"
@@ -492,11 +497,18 @@ NAN_LAYOUT_CASES = {
     "nansum.rows_out": ("nansum", 1),
 }
 
+CUMULATIVE_LAYOUT_CASES = {
+    "cumsum.reversed_out": ("cumsum", None, "reversed"),
+    "cumprod.columns_out": ("cumprod", 0, "packed"),
+    "cumsum.transposed_out": ("cumsum", 0, "transposed"),
+}
+
 SUPPLEMENTAL_CASES = (
     "asarray", "ascontiguousarray", "empty_like", "ones_like", "full",
     "full_like", "eye", "identity", "atleast_1d", "atleast_2d",
     "concatenate", "vstack", "column_stack", "any", "mean", "prod", "ptp",
     "nansum", "roll", "roll.2d", "cumsum",
+    *CUMULATIVE_LAYOUT_CASES,
     "isnan", "isinf", "isfinite", "signbit", "isneginf", "isposinf",
     "square", "fabs", "array_equal", "array_equiv", "outer",
     "log", "log10", "log2", "log1p", "exp", "expm1", "arcsin", "arcsinh",
@@ -691,6 +703,18 @@ def _supplemental_case(name, size, module):
         source[::3, ::11] = np.nan
         value = qa.array(source) if module is qa else source
         output = module.empty(columns if axis == 0 else rows)
+        operation = getattr(module, operation_name)
+        return lambda: operation(value, axis=axis, out=output)
+    if name in CUMULATIVE_LAYOUT_CASES:
+        operation_name, axis, layout = CUMULATIVE_LAYOUT_CASES[name]
+        rows, columns = (8, 12) if size == 3 else (512, 32)
+        source = np.linspace(0.95, 1.05, rows * columns).reshape(rows, columns)
+        value = qa.array(source) if module is qa else source
+        if layout == "reversed":
+            value = value[::-1, ::-1]
+        elif layout == "transposed":
+            value = value.T
+        output = module.empty(rows * columns if axis is None else value.shape)
         operation = getattr(module, operation_name)
         return lambda: operation(value, axis=axis, out=output)
     if name == "tile.2d":

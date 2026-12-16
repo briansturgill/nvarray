@@ -638,164 +638,369 @@ def roll(value, shift, axis=None):
     return result
 
 
-cdef object _cumulative(object value, object axis, object dtype, bint product):
-    cdef nvarray a = _as_array(value)
-    cdef nvarray result
-    cdef Py_ssize_t ax, size = _array_size(a)
-    cdef Py_ssize_t i, j, k, n, slices, linear, coord, source, target
-    cdef uint64_t integer_total
-    cdef double float_total
-    cdef double *float_source
-    cdef double *float_target
-    cdef int64_t *int_source
-    cdef int64_t *int_target
-    cdef unsigned char *bool_source
+cdef extern from *:
+    """
+    #include <cmath>
+    #include <cstring>
+    #include <type_traits>
+
+    template<class Source, class Total, bool product>
+    static inline Total nvarray_cumulative_update(Total prior, Source value) noexcept {
+        constexpr bool boolean_source = std::is_same<Source, unsigned char>::value;
+        const Total next = boolean_source ? static_cast<Total>(value != 0)
+                                          : static_cast<Total>(value);
+        if (product && boolean_source) {
+            return static_cast<Total>(static_cast<uint64_t>(prior) & static_cast<uint64_t>(next));
+        }
+        return product ? prior * next : prior + next;
+    }
+
+    template<bool product>
+    static inline double nvarray_cumulative_flat_float(double prior, double value) noexcept {
+    #if defined(__x86_64__) && defined(__GNUC__) && !defined(__clang__)
+        // GCC's old strided flatten loop gave the incoming NaN payload priority.
+    #if NVARRAY_X64_SSE2
+        if (product) __asm__ volatile ("mulsd %1, %0" : "+x"(value) : "x"(prior));
+        else __asm__ volatile ("addsd %1, %0" : "+x"(value) : "x"(prior));
+        return value;
+    #else
+        if (std::isnan(value)) {
+            volatile double incoming = value;
+            return product ? incoming * incoming : incoming + incoming;
+        }
+    #endif
+    #endif
+        return product ? prior * value : prior + value;
+    }
+
+    template<class Source, class Target, class Total, bool product, bool flattened_strided = false>
+    static inline Total nvarray_cumulative_slice(
+        const Source *source, Target *target, Py_ssize_t size,
+        Py_ssize_t source_step, Py_ssize_t target_step, Total total
+    ) noexcept {
+        if (product && std::is_same<Source, unsigned char>::value) {
+            // A zero fixes the rest of a Boolean product, even with int64 output.
+            Py_ssize_t ones = 0;
+            if (total && source_step == 1 && size > 0) {
+                const auto *bytes = reinterpret_cast<const unsigned char *>(source);
+                const auto *zero = static_cast<const unsigned char *>(std::memchr(bytes, 0, size));
+                ones = zero ? zero - bytes : size;
+            } else if (total) {
+                while (ones < size && source[ones * source_step] != 0) ++ones;
+            }
+            if (target_step == 1) {
+                std::fill_n(target, ones, static_cast<Target>(1));
+                std::fill_n(target + ones, size - ones, static_cast<Target>(0));
+            } else {
+                for (Py_ssize_t i = 0; i < size; ++i)
+                    target[i * target_step] = static_cast<Target>(i < ones);
+            }
+            return ones == size ? total : 0;
+        }
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            if (flattened_strided && std::is_same<Source, double>::value) {
+                total = static_cast<Total>(
+                    nvarray_cumulative_flat_float<product>(total, source[i * source_step])
+                );
+            } else {
+                total = nvarray_cumulative_update<Source, Total, product>(
+                    total, source[i * source_step]
+                );
+            }
+            target[i * target_step] = std::is_same<Target, unsigned char>::value
+                ? static_cast<Target>(total != 0) : static_cast<Target>(total);
+        }
+        return total;
+    }
+
+    static inline Py_ssize_t nvarray_next_cumulative_slice(
+        const Py_ssize_t *dims, const Py_ssize_t *steps, Py_ssize_t *coordinates,
+        Py_ssize_t ndim, Py_ssize_t scan_axis, Py_ssize_t offset
+    ) noexcept {
+        for (Py_ssize_t i = ndim - 1; i >= 0; --i) {
+            if (i == scan_axis) continue;
+            if (coordinates[i] + 1 < dims[i]) {
+                ++coordinates[i];
+                return offset + steps[i];
+            }
+            offset -= coordinates[i] * steps[i];
+            coordinates[i] = 0;
+        }
+        return offset;
+    }
+
+    template<class Source, class Target, class Total, bool product>
+    static void nvarray_cumulative_transposed(
+        const Source *source, Target *__restrict target, Py_ssize_t size,
+        const Py_ssize_t *dims, const Py_ssize_t *steps, Py_ssize_t ndim,
+        Py_ssize_t axis, Py_ssize_t target_step,
+        Total identity
+    ) noexcept {
+        constexpr Py_ssize_t tile = 8;
+        const Py_ssize_t width = dims[axis], block = target_step * width;
+        const Py_ssize_t source_step = steps[axis];
+        Py_ssize_t coordinates[4] = {}, offset = 0;
+        for (Py_ssize_t outer = 0; outer < size; outer += block) {
+            for (Py_ssize_t col = 0; col < target_step; col += tile) {
+                const Py_ssize_t lanes = std::min(tile, target_step - col);
+                const Source *slices[tile];
+                Total totals[tile];
+                for (Py_ssize_t lane = 0; lane < lanes; ++lane) {
+                    slices[lane] = source + offset;
+                    totals[lane] = identity;
+                    offset = nvarray_next_cumulative_slice(
+                        dims, steps, coordinates, ndim, axis, offset
+                    );
+                }
+                for (Py_ssize_t row = 0; row < width; ++row) {
+                    Target *current = target + outer + row * target_step + col;
+                    for (Py_ssize_t lane = 0; lane < lanes; ++lane) {
+                        totals[lane] = nvarray_cumulative_update<Source, Total, product>(
+                            totals[lane], slices[lane][row * source_step]
+                        );
+                        current[lane] = static_cast<Target>(totals[lane]);
+                    }
+                }
+            }
+        }
+    }
+
+    template<class Source, class Target, bool product>
+    static void nvarray_cumulative_layout(
+        const Source *source, Target *target, Py_ssize_t size, const Py_ssize_t *dims,
+        const Py_ssize_t *steps, Py_ssize_t ndim, Py_ssize_t axis,
+        Py_ssize_t target_step, Py_ssize_t flat_step, bool packed, bool group_slices
+    ) noexcept {
+        using Total = typename std::conditional<
+            std::is_same<Source, double>::value, double, uint64_t
+        >::type;
+        constexpr Total identity = product ? 1 : 0;
+        const bool flattened = axis < 0;
+        if (flat_step) {
+            if (flat_step == 1)
+                nvarray_cumulative_slice<Source, Target, Total, product>(
+                    source, target, size, 1, 1, identity
+                );
+            else
+                nvarray_cumulative_slice<Source, Target, Total, product, true>(
+                    source, target, size, flat_step, 1, identity
+                );
+            return;
+        }
+        const Py_ssize_t scan_axis = flattened ? ndim - 1 : axis;
+        const Py_ssize_t width = dims[scan_axis];
+        const Py_ssize_t slices = size / width;
+        const Py_ssize_t source_step = steps[scan_axis];
+        Py_ssize_t coordinates[4] = {};
+        Py_ssize_t source_offset = 0;
+        Py_ssize_t target_offset = 0;
+        Py_ssize_t remaining = target_step;
+        Total total = identity;
+
+        if (group_slices && !packed) {
+            nvarray_cumulative_transposed<Source, Target, Total, product>(
+                source, target, size, dims, steps, ndim, scan_axis, target_step, identity
+            );
+            return;
+        }
+        if (group_slices) {
+            // Fold each column in order while streaming through neighboring columns.
+            const Py_ssize_t block = width * target_step;
+            for (Py_ssize_t start = 0; start < size; start += block) {
+                for (Py_ssize_t i = 0; i < target_step; ++i) {
+                    target[start + i] = static_cast<Target>(
+                        nvarray_cumulative_update<Source, Total, product>(identity, source[start + i])
+                    );
+                }
+                for (Py_ssize_t i = target_step; i < block; i += target_step) {
+                    const Source *values = source + start + i;
+                    Target *current = target + start + i;
+                    const Target *previous = current - target_step;
+                    for (Py_ssize_t column = 0; column < target_step; ++column) {
+                        const Total prior = static_cast<Total>(previous[column]);
+                        current[column] = static_cast<Target>(
+                            nvarray_cumulative_update<Source, Total, product>(prior, values[column])
+                        );
+                    }
+                }
+            }
+            return;
+        }
+
+        if (packed && scan_axis == ndim - 1) {
+            for (Py_ssize_t row = 0; row < slices; ++row)
+                nvarray_cumulative_slice<Source, Target, Total, product>(
+                    source + row * width, target + row * width, width, 1, 1, identity
+                );
+            return;
+        }
+
+        for (Py_ssize_t slice = 0; slice < slices; ++slice) {
+            if (flattened) {
+                total = nvarray_cumulative_slice<Source, Target, Total, product, true>(
+                    source + source_offset, target + target_offset,
+                    width, source_step, 1, total
+                );
+            } else {
+                nvarray_cumulative_slice<Source, Target, Total, product>(
+                    source + (packed ? target_offset : source_offset),
+                    target + target_offset, width, source_step, target_step, identity
+                );
+            }
+            if (slice + 1 == slices) break;
+            if (flattened) {
+                target_offset += width;
+            } else {
+                ++target_offset;
+                if (--remaining == 0) {
+                    target_offset += (width - 1) * target_step;
+                    remaining = target_step;
+                }
+            }
+            if (!packed) {
+                source_offset = nvarray_next_cumulative_slice(
+                    dims, steps, coordinates, ndim, scan_axis, source_offset
+                );
+            }
+        }
+    }
+
+    template<bool product>
+    static void nvarray_cumulative_typed(
+        const void *source, void *target, Py_ssize_t size, const Py_ssize_t *dims,
+        const Py_ssize_t *steps, Py_ssize_t ndim, Py_ssize_t axis, Py_ssize_t target_step,
+        Py_ssize_t flat_step, bool packed, bool group_slices, int kind, bool boolean_input
+    ) noexcept {
+        if (kind == 0) {
+            nvarray_cumulative_layout<double, double, product>(
+                static_cast<const double *>(source), static_cast<double *>(target),
+                size, dims, steps, ndim, axis, target_step, flat_step, packed, group_slices
+            );
+        } else if (kind == 2) {
+            nvarray_cumulative_layout<unsigned char, unsigned char, product>(
+                static_cast<const unsigned char *>(source), static_cast<unsigned char *>(target),
+                size, dims, steps, ndim, axis, target_step, flat_step, packed, group_slices
+            );
+        } else if (boolean_input) {
+            nvarray_cumulative_layout<unsigned char, int64_t, product>(
+                static_cast<const unsigned char *>(source), static_cast<int64_t *>(target),
+                size, dims, steps, ndim, axis, target_step, flat_step, packed, group_slices
+            );
+        } else {
+            nvarray_cumulative_layout<int64_t, int64_t, product>(
+                static_cast<const int64_t *>(source), static_cast<int64_t *>(target),
+                size, dims, steps, ndim, axis, target_step, flat_step, packed, group_slices
+            );
+        }
+    }
+
+    static void nvarray_cumulative(
+        const void *source, void *target, Py_ssize_t size, const Py_ssize_t *dims,
+        const Py_ssize_t *steps, Py_ssize_t ndim, Py_ssize_t axis, Py_ssize_t target_step,
+        Py_ssize_t flat_step, bool packed, bool group_slices, int kind,
+        bool boolean_input, bool product
+    ) noexcept {
+        if (product)
+            nvarray_cumulative_typed<true>(
+                source, target, size, dims, steps, ndim, axis, target_step, flat_step,
+                packed, group_slices, kind, boolean_input
+            );
+        else
+            nvarray_cumulative_typed<false>(
+                source, target, size, dims, steps, ndim, axis, target_step, flat_step,
+                packed, group_slices, kind, boolean_input
+            );
+    }
+    """
+    void nvarray_cumulative(
+        const void *source, void *target, Py_ssize_t size, const Py_ssize_t *dims,
+        const Py_ssize_t *steps, Py_ssize_t ndim, Py_ssize_t axis, Py_ssize_t target_step,
+        Py_ssize_t flat_step, bint packed, bint group_slices, int kind,
+        bint boolean_input, bint product,
+    ) noexcept
+
+
+cdef bint _cumulative_has_nan(nvarray a, Py_ssize_t size) noexcept:
+    cdef Py_ssize_t last = a._ndim - 1, width = a._dims[last], offset = a._offset
+    cdef Py_ssize_t step = a._steps[last], rows = size // width
+    cdef Py_ssize_t positions[4]
+    cdef Py_ssize_t row
+    cdef double *data = <double*>a._storage.data
+    if _has_fortran_layout(a):
+        return _contains_nan(data + offset, size)
+    if _is_reversed_contiguous_unary(a):
+        return _contains_nan(data + offset - (size - 1), size)
+    for row in range(last):
+        positions[row] = 0
+    for row in range(rows):
+        if _contains_nan_strided(data + offset, width, step):
+            return True
+        if row + 1 < rows:
+            offset = _next_strided_row(a, offset, positions, last)
+    return False
+
+
+cdef object _cumulative(object value, object axis, object dtype, object out, bint product):
+    cdef nvarray a = _as_array(value), result = None, output
+    cdef Py_ssize_t ax = -1, size = _array_size(a), flat_step = 0, target_step = 1, dim
     cdef int kind = FLOAT if a._storage.kind == FLOAT else INT
+    cdef bint packed, group_slices = False
+    cdef tuple shape
     if dtype is not None:
         kind = _dtype_code(dtype)
         if a._storage.kind != kind:
             a = a.astype(dtype)
     if axis is None:
-        result = _new_array((size,), kind, False)
-        if size and kind != BOOL and _is_contiguous(a):
-            float_total = 1 if product else 0
-            integer_total = 1 if product else 0
-            if a._storage.kind == FLOAT:
-                float_source = <double*>a._storage.data + a._offset
-                float_target = <double*>result._storage.data
-                for i in range(size):
-                    float_total = (
-                        float_total * float_source[i]
-                        if product
-                        else float_total + float_source[i]
-                    )
-                    float_target[i] = float_total
-            elif a._storage.kind == INT:
-                int_source = <int64_t*>a._storage.data + a._offset
-                int_target = <int64_t*>result._storage.data
-                for i in range(size):
-                    integer_total = (
-                        integer_total * <uint64_t>int_source[i]
-                        if product
-                        else integer_total + <uint64_t>int_source[i]
-                    )
-                    int_target[i] = <int64_t>integer_total
-            else:
-                bool_source = <unsigned char*>a._storage.data + a._offset
-                int_target = <int64_t*>result._storage.data
-                for i in range(size):
-                    integer_total = (
-                        integer_total * (bool_source[i] != 0)
-                        if product
-                        else integer_total + (bool_source[i] != 0)
-                    )
-                    int_target[i] = <int64_t>integer_total
-            return result
-        integer_total = 1 if product else 0
-        float_total = 1 if product else 0
-        for i in range(size):
-            source = a._linear_offset(i)
-            if kind == FLOAT:
-                float_total = (
-                    float_total * _read_double(a._storage, source)
-                    if product
-                    else float_total + _read_double(a._storage, source)
-                )
-                _write_double(result._storage, i, float_total)
-            else:
-                integer_total = (
-                    integer_total * <uint64_t>_read_int(a._storage, source)
-                    if product
-                    else integer_total + <uint64_t>_read_int(a._storage, source)
-                )
-                _write_int(result._storage, i, <int64_t>integer_total)
-        return result
-    ax = operator.index(axis)
-    if ax < 0:
-        ax += a._ndim
-    if ax < 0 or ax >= a._ndim:
-        raise ValueError("axis out of bounds")
-    result = _new_array(a._shape, kind, False)
-    n = a._dims[ax]
-    if not n:
-        return result
-    slices = size // n
-    if ax == a._ndim - 1 and _is_contiguous(a) and kind in (FLOAT, INT):
-        if kind == FLOAT:
-            float_source = <double*>a._storage.data + a._offset
-            float_target = <double*>result._storage.data
-            for i in range(slices):
-                float_total = 1 if product else 0
-                for k in range(n):
-                    float_total = (
-                        float_total * float_source[i * n + k]
-                        if product
-                        else float_total + float_source[i * n + k]
-                    )
-                    float_target[i * n + k] = float_total
-        elif a._storage.kind == INT:
-            int_source = <int64_t*>a._storage.data + a._offset
-            int_target = <int64_t*>result._storage.data
-            for i in range(slices):
-                integer_total = 1 if product else 0
-                for k in range(n):
-                    integer_total = (
-                        integer_total * <uint64_t>int_source[i * n + k]
-                        if product
-                        else integer_total + <uint64_t>int_source[i * n + k]
-                    )
-                    int_target[i * n + k] = <int64_t>integer_total
+        shape = (size,)
+    else:
+        ax = operator.index(axis)
+        if ax < 0:
+            ax += a._ndim
+        if ax < 0 or ax >= a._ndim:
+            raise ValueError("axis out of bounds")
+        shape = a._shape
+    if type(out) is nvarray:
+        output = out
+        if (
+            output._storage.kind == kind
+            and output._shape == shape
+            and not output._storage.readonly
+            and _is_contiguous(output)
+            and not _strided_storage_overlaps_output(a, output, size)
+        ):
+            result = output
+    if result is None:
+        result = _new_array(shape, kind, False)
+    if size:
+        packed = _is_contiguous(a)
+        if ax < 0:
+            if packed:
+                flat_step = 1
+            elif a._ndim == 1:
+                flat_step = a._steps[0]
+            elif _is_reversed_contiguous_unary(a):
+                flat_step = -1
         else:
-            bool_source = <unsigned char*>a._storage.data + a._offset
-            int_target = <int64_t*>result._storage.data
-            for i in range(slices):
-                integer_total = 1 if product else 0
-                for k in range(n):
-                    integer_total = (
-                        integer_total * (bool_source[i * n + k] != 0)
-                        if product
-                        else integer_total + (bool_source[i * n + k] != 0)
-                    )
-                    int_target[i * n + k] = <int64_t>integer_total
-        return result
-    for i in range(slices):
-        source = a._offset
-        target = 0
-        linear = i
-        for j in range(a._ndim - 1, -1, -1):
-            if j == ax:
-                continue
-            coord = linear % a._dims[j]
-            linear //= a._dims[j]
-            source += coord * a._steps[j]
-            target += coord * result._steps[j]
-        integer_total = 1 if product else 0
-        float_total = 1 if product else 0
-        for k in range(n):
-            if kind == FLOAT:
-                float_total = (
-                    float_total * _read_double(a._storage, source + k * a._steps[ax])
-                    if product
-                    else float_total
-                    + _read_double(a._storage, source + k * a._steps[ax])
+            # A contiguous output can have arbitrary strides on singleton axes.
+            for dim in range(ax + 1, a._ndim):
+                target_step *= a._dims[dim]
+            group_slices = (
+                a._dims[ax] >= 8 and (packed or a._steps[ax] in (-1, 1))
+                and target_step >= 8 and size >= 256 and kind != BOOL
+            )
+            if group_slices and kind == FLOAT:
+                group_slices = (
+                    nvarray_can_reorder_float_columns(True, target_step, 1, target_step)
+                    and (packed or not _cumulative_has_nan(a, size))
                 )
-                _write_double(
-                    result._storage, target + k * result._steps[ax], float_total
-                )
-            else:
-                integer_total = (
-                    integer_total *
-                    <uint64_t
-                    >_read_int(a._storage, source + k * a._steps[ax])
-                    if product
-                    else integer_total +
-                    <uint64_t
-                    >_read_int(a._storage, source + k * a._steps[ax])
-                )
-                _write_int(
-                    result._storage,
-                    target + k * result._steps[ax], <int64_t>integer_total,
-                )
+        nvarray_cumulative(
+            <char*>a._storage.data + a._offset * _itemsize(a._storage.kind),
+            <char*>result._storage.data + result._offset * _itemsize(kind),
+            size, a._dims, a._steps, a._ndim, ax, target_step, flat_step,
+            packed, group_slices, kind, a._storage.kind == BOOL, product,
+        )
+    if out is not None and result is not out:
+        return _store_result(result, out, "unsafe", False)
     return result
 
 
@@ -809,12 +1014,7 @@ def cumsum(value, axis=None, out=None, *, dtype=None):
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
     """
-    if out is not None:
-        return _store_result(
-            cumsum(value, axis=axis, dtype=dtype), out, "unsafe", False
-        )
-
-    return _cumulative(value, axis, dtype, False)
+    return _cumulative(value, axis, dtype, out, False)
 
 
 def cumprod(value, axis=None, out=None, *, dtype=None):
@@ -827,12 +1027,7 @@ def cumprod(value, axis=None, out=None, *, dtype=None):
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
     """
-    if out is not None:
-        return _store_result(
-            cumprod(value, axis=axis, dtype=dtype), out, "unsafe", False
-        )
-
-    return _cumulative(value, axis, dtype, True)
+    return _cumulative(value, axis, dtype, out, True)
 
 
 cdef nvarray _diff_last_2d(nvarray a, Py_ssize_t order):
