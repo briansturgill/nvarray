@@ -3230,8 +3230,9 @@ cdef extern from *:
             if (step != -1 && (step != 1 || op != 4)) return 0;
             if (op > 2 && op != 4) return 0;
         }
+        const bool short_exp = NVARRAY_DARWIN_ARM64 && op == 4 && size < 2048;
         const Py_ssize_t sample = NVARRAY_MSVC_ARM64 && size < 2048 ? 64 : 192;
-        if (size < (NVARRAY_MSVC_ARM64 ? 512 : 2048)) return 0;
+        if (size < (NVARRAY_MSVC_ARM64 || short_exp ? 512 : 2048)) return 0;
     #if NVARRAY_MSVC_X64
         // Sticky flags from a repeated call are redundant in default MXCSR mode.
         if (!nvarray_default_mxcsr()) return 0;
@@ -3245,34 +3246,38 @@ cdef extern from *:
         if (fpcr & (UINT64_C(0x1f) << 8 | UINT64_C(1) << 15 |
                     UINT64_C(3) << 22 | UINT64_C(3) << 24 | UINT64_C(3))) return 0;
     #endif
-        uint64_t keys[512];
-        double values[512];
-        memset(keys, 0xff, sizeof(keys));
-        unsigned int repeats = 0;
-        for (Py_ssize_t i = 0; i < sample; ++i) {
-            uint64_t bits;
-            memcpy(&bits, source + i * step, sizeof(bits));
-            size_t index = nvarray_libm_cache_index(bits);
-            repeats += keys[index] == bits;
-            keys[index] = bits;
-        }
-        if (repeats < 12) return 0;
-        repeats = 0;
-        for (Py_ssize_t i = size - sample; i < size; ++i) {
-            uint64_t bits;
-            memcpy(&bits, source + i * step, sizeof(bits));
-            size_t index = nvarray_libm_cache_index(bits);
-            repeats += keys[index] == bits;
-            keys[index] = bits;
-        }
-        if (repeats < 12) return 0;
+
         Py_ssize_t period = size;
     #if NVARRAY_DARWIN_ARM64
         const double *first = step == 1 ? source : source - (size - 1);
-        const Py_ssize_t candidate = nvarray_candidate_period(first, size, 256);
+        const Py_ssize_t candidate = nvarray_candidate_period(first, size, short_exp ? 64 : 256);
         if (candidate && !memcmp(first, first + candidate,
                                  (size - candidate) * sizeof(double))) period = candidate;
+        if (short_exp && period == size) return 0;
     #endif
+        uint64_t keys[512];
+        double values[512];
+        if (period == size) {
+            memset(keys, 0xff, sizeof(keys));
+            unsigned int repeats = 0;
+            for (Py_ssize_t i = 0; i < sample; ++i) {
+                uint64_t bits;
+                memcpy(&bits, source + i * step, sizeof(bits));
+                size_t index = nvarray_libm_cache_index(bits);
+                repeats += keys[index] == bits;
+                keys[index] = bits;
+            }
+            if (repeats < 12) return 0;
+            repeats = 0;
+            for (Py_ssize_t i = size - sample; i < size; ++i) {
+                uint64_t bits;
+                memcpy(&bits, source + i * step, sizeof(bits));
+                size_t index = nvarray_libm_cache_index(bits);
+                repeats += keys[index] == bits;
+                keys[index] = bits;
+            }
+            if (repeats < 12) return 0;
+        }
         /* In this range scalar libm has no domain/range errors; with traps off,
            repeated evaluations can only set flags already set by the first. */
         for (Py_ssize_t i = 0; i < period; ++i) {
