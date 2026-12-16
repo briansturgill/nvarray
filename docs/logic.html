@@ -169,48 +169,63 @@ Outputs may expand the broadcast shape.</p></div>
 <p>Compare elements within scalar relative and absolute tolerances.</p></div>
 </dd>
 <dt id="nvarray.logic.isfinite"><code class="name flex">
-<span>def <span class="ident">isfinite</span></span>(<span>value, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">isfinite</span></span>(<span>value, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Test elementwise for finite values.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p>
+<p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves
+column-major layout for column-major contiguous inputs and allocates
+row-major results otherwise. A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.logic.isinf"><code class="name flex">
-<span>def <span class="ident">isinf</span></span>(<span>value, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">isinf</span></span>(<span>value, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Test elements for infinite values.</p>
 <p>Test elementwise for positive or negative infinity.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p>
+<p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves
+column-major layout for column-major contiguous inputs and allocates
+row-major results otherwise. A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.logic.isnan"><code class="name flex">
-<span>def <span class="ident">isnan</span></span>(<span>value, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">isnan</span></span>(<span>value, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Test elementwise for NaN.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p>
+<p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves
+column-major layout for column-major contiguous inputs and allocates
+row-major results otherwise. A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.logic.isneginf"><code class="name flex">
-<span>def <span class="ident">isneginf</span></span>(<span>value, out=None)</span>
+<span>def <span class="ident">isneginf</span></span>(<span>value, out=None, *, order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Test elementwise for negative infinity.</p>
 <p><code>out</code> reuses a writable destination. Its shape must match the result.
-Reduction outputs permit dtype conversion.</p></div>
+Reduction outputs permit dtype conversion.</p>
+<p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves
+column-major layout for column-major contiguous inputs and allocates
+row-major results otherwise. A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.logic.isposinf"><code class="name flex">
-<span>def <span class="ident">isposinf</span></span>(<span>value, out=None)</span>
+<span>def <span class="ident">isposinf</span></span>(<span>value, out=None, *, order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Test elementwise for positive infinity.</p>
 <p><code>out</code> reuses a writable destination. Its shape must match the result.
-Reduction outputs permit dtype conversion.</p></div>
+Reduction outputs permit dtype conversion.</p>
+<p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves
+column-major layout for column-major contiguous inputs and allocates
+row-major results otherwise. A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.logic.isscalar"><code class="name flex">
 <span>def <span class="ident">isscalar</span></span>(<span>value)</span>
@@ -302,13 +317,16 @@ conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
 Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.logic.signbit"><code class="name flex">
-<span>def <span class="ident">signbit</span></span>(<span>value, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">signbit</span></span>(<span>value, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Test the sign bit of each element.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p>
+<p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves
+column-major layout for column-major contiguous inputs and allocates
+row-major results otherwise. A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 </dl>
 </section>

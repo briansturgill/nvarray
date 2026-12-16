@@ -7264,3 +7264,31 @@ Ten of the 12 new Fluffy WSL native comparisons met the 1.2× target.
 The two misses were the small and large transposed float `isfinite`
 cases. Across all operations, 14 of 2,053 comparisons missed target.
 The common benchmark was omitted by request.
+
+### Preserve column-major storage for predicate allocations on request
+
+NumPy's default predicate allocation keeps column-major layout for a
+transposed packed input. On Fluffy WSL, forcing NumPy to allocate a
+row-major Boolean result increased the 128 × 256 transposed `isfinite`
+timing from about 3.8 to 26 µs. The prototype `isfinite(a.T).T` reused the
+packed predicate and returned a view in about 3.8 µs.
+
+The six numeric predicates now support `order="K"` for column-major
+contiguous inputs. Allocate the Boolean buffer in physical order and
+return a column-major view of it. The default is `order="C"`, which
+also supplies the allocation layout for other inputs when using `K`.
+A supplied output buffer determines the result layout. Compare NumPy
+and nvarray with the same output order in the transposed benchmark rows.
+
+On Fluffy WSL the 128 × 256 `isfinite` full benchmark took 5.12 µs
+with `K` and 13.57 µs with `C`. NumPy took 4.96 and 24.82 µs for the
+matching layouts. On three focused repeats of the full column-major
+fixtures, `isnan` and `isinf` took 6.5–6.8 µs versus about 5.1 µs for
+NumPy, and `signbit` took 4.1 µs versus 5.0 µs. Other finite data reached
+about 3.8 µs for `isfinite` on both libraries.
+
+The full functional suite passed 11,945 tests. Values and ARM64 flags
+matched between `C` and `K` for all six predicates across four rounding
+modes. Eight of the 12 new column-major benchmark cases met target.
+Across all operations, 18 of 2,065 native comparisons missed target.
+The common benchmark was omitted by request.

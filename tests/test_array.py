@@ -8090,6 +8090,46 @@ def test_predicates_tile_transposed_views_with_reversed_rows_and_partial_tiles()
         np.testing.assert_array_equal(getattr(qa, name)(source), getattr(np, name)(reference))
 
 
+@pytest.mark.parametrize("name", ["isfinite", "isnan", "isinf", "signbit", "isneginf", "isposinf"])
+@pytest.mark.parametrize("dtype", [np.float64, np.int64, np.bool_])
+def test_numeric_predicate_order_k_preserves_column_major_layout(name, dtype):
+    raw = (np.arange(3 * 5 * 7).reshape(3, 5, 7) - 50).astype(dtype)
+    if dtype is np.float64:
+        raw[1, 0, :4] = [np.nan, np.inf, -np.inf, -0.0]
+    # Slice the owning array first so the column-major view has a nonzero offset.
+    source = qa.asarray(raw)[1:].T
+    operation, reference = getattr(qa, name), getattr(np, name)
+    expected = reference(raw[1:].T)
+    for ordering, flag in (("C", "c_contiguous"), ("K", "f_contiguous")):
+        result = operation(source, order=ordering)
+        assert getattr(np.asarray(result).flags, flag)
+        np.testing.assert_array_equal(result, expected)
+    assert np.asarray(operation(source)).flags.c_contiguous
+    assert not np.shares_memory(np.asarray(source), np.asarray(operation(source, order="K")))
+
+    row_major = qa.empty(source.shape, dtype=bool)
+    column_major = qa.empty(source.shape[::-1], dtype=bool).T
+    for out in (row_major, column_major):
+        strides = out.strides
+        assert operation(source, out=(out,), order="K") is out
+        assert out.strides == strides
+        np.testing.assert_array_equal(out, expected)
+    assert np.asarray(operation(source, out=(None,), order="K")).flags.f_contiguous
+
+
+def test_numeric_predicate_order_k_uses_row_major_for_general_strides():
+    data = np.arange(60, dtype=np.float64).reshape(5, 12)
+    for source in (data, data.T[::2, ::-1], data[:0].T):
+        actual = qa.isfinite(qa.asarray(source), order="K")
+        assert np.asarray(actual).flags.c_contiguous
+        np.testing.assert_array_equal(actual, np.isfinite(source))
+    assert qa.isfinite(1.0, order="K") is True
+    with pytest.raises(ValueError, match="order"):
+        qa.isfinite(data, order="F")
+    with pytest.raises(TypeError, match="order"):
+        qa.isfinite(data, order=None)
+
+
 @pytest.mark.parametrize("dtype", [float, int])
 def test_square_matches_numpy_for_nonuniform_strided_values(dtype):
     data = np.array([[-3, 2, 4], [5, -7, 11]], dtype=dtype)

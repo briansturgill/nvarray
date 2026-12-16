@@ -24,8 +24,12 @@
   makes a copy when conversion is needed. Array conversion and `reshape` with
   `copy=False` raise an error if they would need a copy. Some strided arrays
   that NumPy can reshape as views require a copy in nvarray.
-- Serialization can traverse values in C, F, or A order. Allocation and
-  reshaping use C order. `flatten` always makes an independent C-order copy.
+- Serialization can traverse values in C, F, or A order. Array constructors
+  and reshaping use C order. `flatten` always makes an independent C-order copy.
+- `isnan`, `isinf`, `isfinite`, `signbit`, `isneginf`, and `isposinf` default to
+  row-major results. Pass `order="K"` to preserve the layout of a
+  column-major contiguous input. Other input layouts produce row-major
+  results. When supplied, `out` determines the result layout.
 
 ## Writing results with `out=`
 
