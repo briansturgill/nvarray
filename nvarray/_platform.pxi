@@ -10077,6 +10077,25 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_X64_SSE2
+    template<int Step>
+    static Py_ssize_t nvarray_invert_sse2(const int64_t *source, int64_t *target,
+                                         Py_ssize_t size) noexcept {
+        const auto ones = _mm_set1_epi32(-1);
+        Py_ssize_t i = 0;
+        for (; size - i >= 8; i += 8) {
+            for (int j = 0; j < 8; j += 2) {
+                const auto *p = source + (Step == 1 ? i + j : -i - j - 1);
+                auto values = _mm_loadu_si128(reinterpret_cast<const __m128i *>(p));
+                if (Step == -1) values = _mm_shuffle_epi32(values, _MM_SHUFFLE(1, 0, 3, 2));
+                _mm_storeu_si128(reinterpret_cast<__m128i *>(target + i + j),
+                                 _mm_xor_si128(values, ones));
+            }
+        }
+        return i;
+    }
+    #endif
+
     static Py_ssize_t nvarray_integer_unary(const int64_t *source, int64_t *target,
                                             Py_ssize_t size, int op, int step) noexcept {
     #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
@@ -10095,6 +10114,11 @@ cdef extern from *:
         }
         return i;
     #else
+    #if NVARRAY_X64_SSE2
+        if (op == 2)
+            return step == 1 ? nvarray_invert_sse2<1>(source, target, size)
+                             : nvarray_invert_sse2<-1>(source, target, size);
+    #endif
         if (op == 0) {
             for (Py_ssize_t i = 0; i < size; ++i)
                 target[i] = static_cast<int64_t>(-static_cast<uint64_t>(source[i]));
