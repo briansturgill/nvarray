@@ -7365,8 +7365,9 @@ cdef extern from *:
     #if !NVARRAY_COMMON_KERNELS
     template<int Step>
     static void nvarray_mirrored_int64_add_loop(const uint64_t *source, uint64_t *__restrict target,
-                                               Py_ssize_t rows, Py_ssize_t columns) noexcept {
-        const Py_ssize_t row_step = columns * Step;
+                                               Py_ssize_t rows, Py_ssize_t columns,
+                                               Py_ssize_t row_step, Py_ssize_t column_step) noexcept {
+        const Py_ssize_t step = Step == 0 ? column_step : Step;
         const Py_ssize_t half = rows / 2;
         for (Py_ssize_t row = 0; row < half; ++row) {
             const Py_ssize_t opposite = rows - 1 - row;
@@ -7375,7 +7376,7 @@ cdef extern from *:
             uint64_t *out = target + row * columns;
             uint64_t *mirror = target + opposite * columns;
             for (Py_ssize_t column = 0; column < columns; ++column) {
-                const uint64_t sum = a[column * Step] + b[column * Step];
+                const uint64_t sum = a[column * step] + b[column * step];
                 out[column] = sum;
                 mirror[column] = sum;
             }
@@ -7384,7 +7385,7 @@ cdef extern from *:
             const uint64_t *middle = source + half * row_step;
             uint64_t *out = target + half * columns;
             for (Py_ssize_t column = 0; column < columns; ++column)
-                out[column] = middle[column * Step] * 2;
+                out[column] = middle[column * step] * 2;
         }
     }
     #endif
@@ -7399,12 +7400,14 @@ cdef extern from *:
 
     static void nvarray_mirrored_int64_add(const uint64_t *source, uint64_t *target,
                                           Py_ssize_t rows, Py_ssize_t columns,
-                                          Py_ssize_t column_step) noexcept {
+                                          Py_ssize_t row_step, Py_ssize_t column_step) noexcept {
     #if !NVARRAY_COMMON_KERNELS
         if (column_step == 1)
-            nvarray_mirrored_int64_add_loop<1>(source, target, rows, columns);
+            nvarray_mirrored_int64_add_loop<1>(source, target, rows, columns, row_step, column_step);
+        else if (column_step == -1)
+            nvarray_mirrored_int64_add_loop<-1>(source, target, rows, columns, row_step, column_step);
         else
-            nvarray_mirrored_int64_add_loop<-1>(source, target, rows, columns);
+            nvarray_mirrored_int64_add_loop<0>(source, target, rows, columns, row_step, column_step);
     #endif
     }
 
@@ -9104,7 +9107,7 @@ cdef extern from *:
     ) noexcept
     void nvarray_mirrored_int64_add(
         const uint64_t *source, uint64_t *target,
-        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t column_step,
+        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step,
     ) noexcept
     void nvarray_int64_add(
         const uint64_t *left, const uint64_t *right, uint64_t *target,
