@@ -2465,3 +2465,31 @@ def test_darwin_periodic_power_preserves_inexact_for_unit_exponents():
             assert observed[0] == observed[1]
     finally:
         assert math.fesetenv(ctypes.byref(saved)) == 0
+
+
+def test_darwin_absolute_norm_of_zeros_preserves_status_when_flushing_denormals():
+    import ctypes
+    import platform
+
+    if sys.platform != "darwin" or platform.machine() != "arm64":
+        pytest.skip("uses the Apple Silicon floating-point environment")
+
+    math = ctypes.CDLL(None)
+    env_type = ctypes.c_uint64 * 8
+    saved = env_type()
+    try:
+        flush = env_type.in_dll(math, "_FE_DFL_DISABLE_DENORMS_ENV")
+    except ValueError:
+        pytest.skip("flush-denormals environment is unavailable")
+    input_denormal = 0x80
+    zeros = nv.zeros(65)
+    assert math.fegetenv(ctypes.byref(saved)) == 0
+    try:
+        assert math.fesetenv(ctypes.byref(flush)) == 0
+        assert math.feclearexcept(input_denormal) == 0
+        result = nv.linalg.norm(zeros, ord=1, axis=0)
+        assert math.fetestexcept(input_denormal) == 0
+        assert result == 0.0
+        assert not np.signbit(result)
+    finally:
+        assert math.fesetenv(ctypes.byref(saved)) == 0

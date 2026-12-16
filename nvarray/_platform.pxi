@@ -1941,9 +1941,10 @@ cdef extern from *:
     }
     #endif
 
-    static int nvarray_norm_guard_neon(const double *source, Py_ssize_t size,
-                                       bool allow_zero = true) {
     #if NVARRAY_IEEE_BINARY64 && (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64)
+    template<bool TrackBound>
+    static int nvarray_norm_guard_loop(const double *source, Py_ssize_t size,
+                                       bool allow_zero, double *upper) {
         double low_value = 1e-50, high_value = 1e50;
         uint64_t low_bits, high_bits, bits;
         memcpy(&low_bits, &low_value, sizeof(low_bits));
@@ -1953,19 +1954,123 @@ cdef extern from *:
         uint64x2_t span = vdupq_n_u64(high_bits - low_bits);
         uint64x2_t zero_ok = vdupq_n_u64(allow_zero ? UINT64_MAX : 0);
         uint64x2_t bad = vdupq_n_u64(0);
+        uint32x2_t highest = vdup_n_u32(0);
         Py_ssize_t i = 0;
         for (; i <= size - 2; i += 2) {
             uint64x2_t value = vandq_u64(vreinterpretq_u64_f64(vld1q_f64(source + i)),
                                          magnitude_mask);
             const uint64x2_t outside = vcgtq_u64(vsubq_u64(value, low), span);
             bad = vorrq_u64(bad, vbicq_u64(outside, vandq_u64(vceqzq_u64(value), zero_ok)));
+            if (TrackBound) highest = vmax_u32(highest, vshrn_n_u64(value, 32));
         }
         if (vgetq_lane_u64(bad, 0) || vgetq_lane_u64(bad, 1)) return 0;
+        uint64_t high_word = std::max(vget_lane_u32(highest, 0), vget_lane_u32(highest, 1));
         if (i < size) {
             memcpy(&bits, source + i, sizeof(bits));
             bits &= UINT64_C(0x7fffffffffffffff);
             if (bits > high_bits || (bits < low_bits && (bits || !allow_zero))) return 0;
+            if (TrackBound) high_word = std::max(high_word, bits >> 32);
         }
+        if (TrackBound) {
+            // When the validated array is all zero, keep the bound normal or zero.
+            const uint64_t upper_bits = high_word ? (high_word << 32) | UINT64_C(0xffffffff) : 0;
+            memcpy(upper, &upper_bits, sizeof(upper_bits));
+        }
+        return 1;
+    }
+    #endif
+
+    static int nvarray_norm_guard_neon(const double *source, Py_ssize_t size,
+                                       bool allow_zero = true) {
+    #if NVARRAY_IEEE_BINARY64 && (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64)
+        return nvarray_norm_guard_loop<false>(source, size, allow_zero, nullptr);
+    #else
+        return -1;
+    #endif
+    }
+
+    #if NVARRAY_ARM_NEON && NVARRAY_IEEE_BINARY64 && \
+        defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    static int nvarray_norm_abs_sum_bound(const double *source, Py_ssize_t size,
+                                          double *upper) {
+        const uint32x4_t magnitude = vdupq_n_u32(UINT32_C(0x7fffffff));
+        uint32x4_t highest = vdupq_n_u32(0), lowest = vdupq_n_u32(UINT32_MAX);
+        uint32x4_t tiny = vdupq_n_u32(0);
+        Py_ssize_t i = 0;
+        for (; size - i >= 4; i += 4) {
+            const auto a = vreinterpretq_u32_f64(vld1q_f64(source + i));
+            const auto b = vreinterpretq_u32_f64(vld1q_f64(source + i + 2));
+            const auto words = vandq_u32(vuzp2q_u32(a, b), magnitude);
+            const auto zero_high = vceqzq_u32(words);
+            // Ignore zero magnitudes in the lower bound, and still reject tiny nonzero values.
+            highest = vmaxq_u32(highest, words);
+            lowest = vminq_u32(lowest, vorrq_u32(words, zero_high));
+            tiny = vorrq_u32(tiny, vandq_u32(vuzp1q_u32(a, b), zero_high));
+        }
+        if (vmaxvq_u32(tiny)) return 0;
+        uint32_t high_word = vmaxvq_u32(highest);
+        uint32_t low_word = vminvq_u32(lowest);
+        for (; i < size; ++i) {
+            uint64_t bits;
+            memcpy(&bits, source + i, sizeof(bits));
+            bits &= UINT64_C(0x7fffffffffffffff);
+            if (!bits) continue;
+            const uint32_t word = static_cast<uint32_t>(bits >> 32);
+            high_word = std::max(high_word, word);
+            low_word = std::min(low_word, word);
+        }
+        const double low = 1e-50, high = 1e50;
+        uint64_t low_bits, high_bits;
+        memcpy(&low_bits, &low, sizeof(low_bits));
+        memcpy(&high_bits, &high, sizeof(high_bits));
+        if (low_word < (low_bits >> 32) || high_word > (high_bits >> 32)) return 0;
+        // A matching high word needs the original full-width boundary check.
+        if (low_word == (low_bits >> 32) || high_word == (high_bits >> 32))
+            return nvarray_norm_guard_loop<true>(source, size, true, upper);
+        const uint64_t upper_bits =
+            high_word ? (uint64_t{high_word} << 32) | UINT64_C(0xffffffff) : 0;
+        memcpy(upper, &upper_bits, sizeof(upper_bits));
+        return 1;
+    }
+    #endif
+
+    static int nvarray_norm_abs_sum_neon(const double *source, Py_ssize_t size,
+                                         double *answer) {
+    #if NVARRAY_IEEE_BINARY64 && (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64)
+        double upper, total = 0.0, correction = 0.0;
+    #if NVARRAY_ARM_NEON && \
+        defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+        if (!nvarray_norm_abs_sum_bound(source, size, &upper)) return 0;
+    #else
+        if (!nvarray_norm_guard_loop<true>(source, size, true, &upper)) return 0;
+    #endif
+        if (upper == 0.0) {
+            *answer = 0.0;
+            return 1;
+        }
+        Py_ssize_t i = 0;
+        const auto ordered = [&](double term) {
+            const double next = total + term;
+            correction += total >= term ? (total - next) + term : (term - next) + total;
+            total = next;
+        };
+        const Py_ssize_t prefix = std::min<Py_ssize_t>(size, 32);
+        for (; i < prefix && total < upper; ++i) ordered(fabs(source[i]));
+        const auto bounded = [&](double term) {
+            const double next = total + term;
+            correction += (total - next) + term;
+            total = next;
+        };
+        if (total >= upper) {
+            // The monotone partial sum is now at least every remaining term.
+            for (; size - i >= 4; i += 4) {
+                for (int j = 0; j < 4; ++j) bounded(fabs(source[i + j]));
+            }
+            for (; i < size; ++i) bounded(fabs(source[i]));
+        } else {
+            for (; i < size; ++i) ordered(fabs(source[i]));
+        }
+        *answer = total + correction;
         return 1;
     #else
         return -1;
@@ -8818,6 +8923,7 @@ cdef extern from *:
     int NVARRAY_ARM64_LIBM
     int NVARRAY_ARM64_KERNELS
     int nvarray_norm_guard_neon(const double *source, Py_ssize_t size, bint allow_zero) noexcept
+    int nvarray_norm_abs_sum_neon(const double *source, Py_ssize_t size, double *answer) noexcept
     int nvarray_remainder_same_sign(
         const double *left, const double *right, double *target, Py_ssize_t size
     ) noexcept

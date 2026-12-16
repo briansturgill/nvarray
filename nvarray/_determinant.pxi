@@ -200,6 +200,10 @@ cdef bint _ordinary_vector_norm(
         guarded = nvarray_norm_extreme(source, n, mode == 4, answer)
         if guarded >= 0:
             return guarded == 1
+    if NVARRAY_ARM64_KERNELS and mode == 1 and step == 1 and n >= 64:
+        guarded = nvarray_norm_abs_sum_neon(source, n, answer)
+        if guarded >= 0:
+            return guarded == 1
     if NVARRAY_ARM64_KERNELS and -2 <= mode <= 3 and step == 1 and n >= 16:
         guarded = nvarray_norm_guard_neon(source, n, mode >= 0)
         if guarded == 0:
