@@ -1534,6 +1534,30 @@ def sqrt(value, out=None, *, casting="same_kind"):
     return _transcendental_output(value, 5, out)
 
 
+cdef nvarray _fresh_directed_rounding(object value, int op):
+    cdef nvarray source, result
+    cdef Py_ssize_t size
+    if type(value) is not nvarray:
+        return None
+    source = value
+    if source._storage.kind != FLOAT or not _is_contiguous(source):
+        return None
+    if source._ndim == 1:
+        size = source._dims[0]
+        result = _new_vector(source._shape, size, FLOAT, False)
+    else:
+        size = _array_size(source)
+        result = _new_array(source._shape, FLOAT, False)
+    if size:
+        _floor_ceil(
+            <double*>source._storage.data + source._offset,
+            <double*>result._storage.data,
+            size,
+            op,
+        )
+    return result
+
+
 def floor(value, out=None, *, casting="same_kind"):
     """Round elements toward negative infinity.
 
@@ -1551,6 +1575,10 @@ def floor(value, out=None, *, casting="same_kind"):
         if direct_output is not None:
             return direct_output
         return _store_result(floor(value), out, casting)
+    if NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64:
+        result = _fresh_directed_rounding(value, 6)
+        if result is not None:
+            return result
     if _operand_kind(value) != FLOAT:
         return array(value)
 
@@ -1574,6 +1602,10 @@ def ceil(value, out=None, *, casting="same_kind"):
         if direct_output is not None:
             return direct_output
         return _store_result(ceil(value), out, casting)
+    if NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64:
+        result = _fresh_directed_rounding(value, 7)
+        if result is not None:
+            return result
     if _operand_kind(value) != FLOAT:
         return array(value)
 
