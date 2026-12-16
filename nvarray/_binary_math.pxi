@@ -1101,6 +1101,23 @@ cdef void _contiguous_logical_and(nvarray a, nvarray b, nvarray result) except *
             )
 
 
+cdef void _contiguous_float_hypot(
+    const double *left, const double *right, double *target,
+    Py_ssize_t size, bint scalar_right,
+) noexcept:
+    cdef Py_ssize_t i, start = 0
+    cdef double scalar
+    if NVARRAY_MSVC_ARM64:
+        start = nvarray_windows_hypot(left, right, target, size, scalar_right)
+    if scalar_right:
+        scalar = right[0]
+        for i in range(start, size):
+            target[i] = c_hypot(left[i], scalar)
+    else:
+        for i in range(start, size):
+            target[i] = c_hypot(left[i], right[i])
+
+
 cdef object _math_binary(object left, object right, int op):
     cdef nvarray a, b, scalar_array = None
     cdef tuple shape
@@ -1348,8 +1365,7 @@ cdef object _math_binary(object left, object right, int op):
                     bp = <double*>b._storage.data + b._offset
                     target = <double*>result._storage.data
                     if op == 2:
-                        for i in range(size):
-                            target[i] = c_hypot(ap[i], bp[i])
+                        _contiguous_float_hypot(ap, bp, target, size, False)
                     else:
                         if not nvarray_vector_trig(ap, bp, target, size, 5):
                             for i in range(size):
@@ -1566,8 +1582,7 @@ cdef object _direct_binary_math_output(object left, object right, object out, in
             _contiguous_floor_divide_float(ap, bp, target, length, 1, 1)
             _finish_float_errors(&saved, 14, False, False)
         elif op == 2:
-            for i in range(length):
-                target[i] = c_hypot(ap[i], bp[i])
+            _contiguous_float_hypot(ap, bp, target, length, False)
         elif not nvarray_vector_trig(ap, bp, target, length, 5):
             for i in range(length):
                 target[i] = atan2(ap[i], bp[i])
@@ -1594,8 +1609,7 @@ cdef object _direct_binary_math_output(object left, object right, object out, in
                 _contiguous_floor_divide_float(ap, &scalar_value, target, length, 1, 0)
             _finish_float_errors(&saved, 14, False, False)
         elif op == 2:
-            for i in range(length):
-                target[i] = c_hypot(ap[i], scalar_value)
+            _contiguous_float_hypot(ap, &scalar_value, target, length, True)
         else:
             i = 0
             if NVARRAY_MSVC_ARM64 and length >= 16:
