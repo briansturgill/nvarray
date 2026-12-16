@@ -8163,6 +8163,25 @@ def test_vstack_and_column_stack_nonuniform_views():
     np.testing.assert_array_equal(mixed.tolist(), np.column_stack((a, b.reshape(3, 1))))
 
 
+@pytest.mark.parametrize("shift, axis", [(7, None), ((2, -1, 3), (0, 2, 0)), (-4, -1)])
+def test_roll_copies_typed_spans_without_changing_payloads(shift, axis):
+    bits = np.resize(
+        np.array([0, 0x8000000000000000, 0x7FF8000000001234, 0x7FF0000000004321, 1],
+                 dtype=np.uint64),
+        (2, 3, 7),
+    )[::-1, :, ::-2]
+    result = qa.roll(qa.asarray(bits.view(np.float64)), shift, axis)
+    assert result.shape == bits.shape
+    assert result.tobytes() == np.roll(bits, shift, axis).tobytes()
+
+
+def test_roll_normalizes_noncanonical_boolean_spans():
+    values = np.array([[255, 0, 32, 1], [2, 0, 0, 13]], dtype=np.uint8)[:, ::-1]
+    source = qa.asarray(values.view(np.bool_))
+    for axis in (None, 0, 1):
+        assert qa.roll(source, 1, axis).tobytes() == np.roll(values != 0, 1, axis).tobytes()
+
+
 def test_public_shape_helpers_values_views_and_broadcast():
     data = np.arange(24).reshape(2, 3, 4) * 2 - 9
     source = qa.array(data)

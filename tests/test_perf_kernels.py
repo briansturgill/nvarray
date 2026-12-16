@@ -110,6 +110,18 @@ def test_boolean_column_counts_across_batches_and_views(layout):
     np.testing.assert_array_equal(out, expected.reshape(1, 67))
 
 
+@pytest.mark.parametrize("length", [3, 31, 32, 127, 128, 129, 257, 1024])
+def test_nansum_preserves_sum_order_at_kernel_boundaries(length):
+    values = np.resize(
+        np.array([1e20, -1.5, np.nan, -1e20, 0.5, -0.0, 3.0, 2.0, -4.0]),
+        length,
+    )
+    sanitized = np.where(np.isnan(values), 0.0, values)
+    actual = np.float64(nv.nansum(nv.asarray(values)))
+    expected = np.float64(nv.sum(nv.asarray(sanitized)))
+    assert actual.tobytes() == expected.tobytes()
+
+
 def test_boolean_column_counts_preserve_overlapping_input():
     values = np.arange(20 * 16, dtype=np.uint8).reshape(20, 16)
     expected = np.count_nonzero(values, axis=0)

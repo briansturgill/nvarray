@@ -282,6 +282,9 @@ def chart(data, *, common=False):
                 inputs = "two 3-element vectors" if size == 3 else "two 32-element vectors"
             elif name == "indices":
                 inputs = "2 × 2" if size == 3 else "32 × 32"
+            elif name == "roll.2d":
+                name = "2D roll"
+                inputs = "8 × 12, shifts (1, -1)" if size == 3 else "48 × 64, shifts (1, -1)"
             elif name == "tile.2d":
                 name = "2D tile"
                 inputs = "2 × 3, reps (2, 2)" if size == 3 else "48 × 64, reps (2, 3)"
@@ -477,7 +480,7 @@ SUPPLEMENTAL_CASES = (
     "asarray", "ascontiguousarray", "empty_like", "ones_like", "full",
     "full_like", "eye", "identity", "atleast_1d", "atleast_2d",
     "concatenate", "vstack", "column_stack", "any", "mean", "prod", "ptp",
-    "nansum", "roll", "cumsum",
+    "nansum", "roll", "roll.2d", "cumsum",
     "isnan", "isinf", "isfinite", "signbit", "isneginf", "isposinf",
     "square", "fabs", "array_equal", "array_equiv", "outer",
     "log", "log10", "log2", "log1p", "exp", "expm1", "arcsin", "arcsinh",
@@ -644,6 +647,11 @@ def _supplemental_case(name, size, module):
         return lambda: module.broadcast_arrays(value, value)
     if name == "broadcast_shapes":
         return lambda: module.broadcast_shapes((size, 1), (1, size))
+    if name == "roll.2d":
+        rows, columns = (8, 12) if size == 3 else (48, 64)
+        source = np.arange(rows * columns, dtype=np.int64).reshape(rows, columns)
+        value = qa.array(source) if module is qa else source
+        return lambda: module.roll(value, (1, -1), axis=(0, 1))
     if name == "tile.2d":
         rows, columns = (2, 3) if size == 3 else (48, 64)
         source = np.arange(rows * columns, dtype=np.int64).reshape(rows, columns)

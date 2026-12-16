@@ -111,6 +111,49 @@ cdef double _contiguous_sum_float(double *data, Py_ssize_t n) noexcept:
     return total
 
 
+cdef extern from *:
+    """
+    #include <cmath>
+
+    static inline double nvarray_nan_as_zero(double value) noexcept {
+        return std::isnan(value) ? 0.0 : value;
+    }
+
+    // Match the addition order of _contiguous_sum_float after replacing NaNs.
+    static double nvarray_nansum_float(const double *data, Py_ssize_t size) noexcept {
+        double total = 0.0;
+        if (size < 32) {
+            for (Py_ssize_t i = 0; i < size; ++i)
+                total += nvarray_nan_as_zero(data[i]);
+            return total;
+        }
+        if (size > 128) {
+            const Py_ssize_t middle = (size / 2) & ~Py_ssize_t(7);
+            const double left = nvarray_nansum_float(data, middle);
+            const double right = nvarray_nansum_float(data + middle, size - middle);
+            return left + right;
+        }
+        double a = 0, b = 0, c = 0, d = 0;
+        double e = 0, f = 0, g = 0, h = 0;
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            a += nvarray_nan_as_zero(data[i]);
+            b += nvarray_nan_as_zero(data[i + 1]);
+            c += nvarray_nan_as_zero(data[i + 2]);
+            d += nvarray_nan_as_zero(data[i + 3]);
+            e += nvarray_nan_as_zero(data[i + 4]);
+            f += nvarray_nan_as_zero(data[i + 5]);
+            g += nvarray_nan_as_zero(data[i + 6]);
+            h += nvarray_nan_as_zero(data[i + 7]);
+        }
+        total = ((a + b) + (c + d)) + ((e + f) + (g + h));
+        for (; i < size; ++i) total += nvarray_nan_as_zero(data[i]);
+        return total;
+    }
+
+    """
+    double nvarray_nansum_float(const double *data, Py_ssize_t size) noexcept
+
 cdef double _contiguous_squared_sum(double *data, Py_ssize_t n) noexcept:
     cdef double squares[128]
     cdef Py_ssize_t i, middle
@@ -1852,8 +1895,10 @@ def nansum(value, axis=None, keepdims=False, out=None, *, dtype=None):
         length = _array_size(a)
         if not length:
             return 0.0
-        if not _contains_nan(<double*>a._storage.data + a._offset, length):
-            return _contiguous_sum_float(<double*>a._storage.data + a._offset, length)
+        source = <double*>a._storage.data + a._offset
+        if not _contains_nan(source, length):
+            return _contiguous_sum_float(source, length)
+        return nvarray_nansum_float(source, length)
     cleaned = _new_array(a._shape, FLOAT, False)
     length = _array_size(a)
     if _is_contiguous(a) or a._ndim == 1:
