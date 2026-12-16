@@ -73,7 +73,7 @@ cdef nvarray _concatenate_2d(
                 if kind == BOOL:
                     source_row = source + item._offset
                     target_row = target + offset * columns
-                    i = nvarray_normalize_bool_neon(
+                    i = nvarray_normalize_bool_prefix(
                         <unsigned char*>source_row, <unsigned char*>target_row,
                         chunk,
                         1 if contiguous else -1,
@@ -84,6 +84,11 @@ cdef nvarray _concatenate_2d(
                     else:
                         for i in range(i, chunk):
                             target_row[i] = source_row[-i] != 0
+                elif not NVARRAY_COMMON_KERNELS and not contiguous and chunk >= 128:
+                    _copy_reversed_bytes(
+                        source + item._offset * width,
+                        target + offset * columns * width, chunk, width,
+                    )
                 else:
                     _copy_strided_bytes(
                         source + item._offset * width,

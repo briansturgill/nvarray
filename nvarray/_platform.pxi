@@ -6179,7 +6179,57 @@ cdef extern from *:
     #endif
     }
 
-    static Py_ssize_t nvarray_normalize_bool_neon(const unsigned char *source,
+    #if NVARRAY_X64_VARIABLE_SHIFT
+    template<int Width, bool Normalize = false>
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static Py_ssize_t nvarray_reverse_copy_avx2(
+        const char *source, char *target, Py_ssize_t size) noexcept {
+        constexpr int count = 32 / Width;
+        const auto reverse_bytes = _mm256_setr_epi8(
+            15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0,
+            15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0);
+        const auto zeros = _mm256_setzero_si256();
+        const auto ones = _mm256_set1_epi8(1);
+        Py_ssize_t i = 0;
+        for (; size - i >= count; i += count) {
+            auto values = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(
+                source - (i + count - 1) * Width));
+            if (Width == 8) {
+                values = _mm256_permute4x64_epi64(values, _MM_SHUFFLE(0, 1, 2, 3));
+            } else {
+                values = _mm256_shuffle_epi8(values, reverse_bytes);
+                values = _mm256_permute2x128_si256(values, values, 1);
+            }
+            if (Normalize) values = _mm256_andnot_si256(_mm256_cmpeq_epi8(values, zeros), ones);
+            _mm256_storeu_si256(reinterpret_cast<__m256i *>(target + i * Width), values);
+        }
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+        return i;
+    }
+    #endif
+
+    static Py_ssize_t nvarray_reverse_copy_prefix(
+        const char *source, char *target, Py_ssize_t size, Py_ssize_t width) noexcept {
+    #if NVARRAY_X64_VARIABLE_SHIFT
+        if (size < 128 || !nvarray_avx2_supported()) return 0;
+        const uintptr_t first = reinterpret_cast<uintptr_t>(source - (size - 1) * width);
+        const uintptr_t output = reinterpret_cast<uintptr_t>(target);
+        const uintptr_t distance = first > output ? first - output : output - first;
+        if (distance < static_cast<uintptr_t>(size) * width) return 0;
+        if (width == 8) return nvarray_reverse_copy_avx2<8>(source, target, size);
+        return nvarray_reverse_copy_avx2<1>(source, target, size);
+    #else
+        return 0;
+    #endif
+    }
+
+    static Py_ssize_t nvarray_normalize_bool_prefix(const unsigned char *source,
                                                   unsigned char *target,
                                                   Py_ssize_t size, Py_ssize_t step) {
     #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
@@ -6198,6 +6248,12 @@ cdef extern from *:
             vst1q_u8(target + i, vandq_u8(vcgtq_u8(values, zero), one));
         }
         return i;
+    #elif NVARRAY_X64_VARIABLE_SHIFT
+        if (step == -1 && size >= 128 && nvarray_avx2_supported()) {
+            return nvarray_reverse_copy_avx2<1, true>(
+                reinterpret_cast<const char *>(source), reinterpret_cast<char *>(target), size);
+        }
+        return 0;
     #else
         return 0;
     #endif
@@ -9818,7 +9874,10 @@ cdef extern from *:
     Py_ssize_t nvarray_logical_not_neon(
         const double *source, unsigned char *out, Py_ssize_t size, int *signaling
     ) noexcept
-    Py_ssize_t nvarray_normalize_bool_neon(
+    Py_ssize_t nvarray_reverse_copy_prefix(
+        const char *source, char *target, Py_ssize_t size, Py_ssize_t width
+    ) noexcept
+    Py_ssize_t nvarray_normalize_bool_prefix(
         const unsigned char *source,
         unsigned char *target,
         Py_ssize_t size,
@@ -10222,6 +10281,16 @@ cdef void _copy_strided_bytes(
     else:
         for i in range(size):
             target[i] = source[i * step]
+
+
+cdef inline void _copy_reversed_bytes(
+    char *source, char *target, Py_ssize_t size, Py_ssize_t width,
+) noexcept:
+    cdef Py_ssize_t copied = nvarray_reverse_copy_prefix(source, target, size, width)
+    if copied < size:
+        _copy_strided_bytes(
+            source - copied * width, target + copied * width, size - copied, -1, width,
+        )
 
 
 cdef tuple _shape_tuple(object dimensions):
