@@ -5625,3 +5625,59 @@ reached 2.55×. All 1,664 exact observations and 852 targeted tests
 passed. A short Boolean slice assignment repeat already reached 2.84×.
 The proposed duplicate step check removal was discarded after changing
 the error order when both row and column steps were invalid.
+
+On George2, the second and third periodic floating divmod candidates
+reduced the repeated 1,024-value focus from about 9.8 to 3.1 µs and
+matched 12,000 exact records. The repeated distinct controls slowed by
+12–22%, so the float patch was discarded after the third attempt. The
+integer remainder change independently reached 12.89–13.16× in the full
+report. For default `frombuffer` of exact immutable bytes, bypass the
+Python buffer storage object and keep the exporter in the existing native
+pin. The first exact bytes getter made no meaningful difference. The
+second took about 147 ns, and the native pin took 112–121 ns versus
+163–165 ns, reaching 2.05–2.29× in focus. All 15,876 value, read-only,
+mutation and error observations matched. The pin continues to retain the
+exporter after deleting or reinitializing the source.
+
+On Fluffy, the last direct rank-one in-place integer square entry slowed
+the 65,536-value arbitrary-width control by 9–11% over interleaved runs.
+Restoring the original square dispatch recovered 14.98 µs and preserved
+the earlier narrow-vector kernel. The focused direct floor divide by a
+positive power of two remained 5.13× and matched all 1,944 observations.
+The final full floor divide ratio was 3.00×. Reusing the short glibc
+arctan bounded proof produced 1.47× at 8 × 12 and 2.10× at 8 × 3 in
+focus. The 8 × 12 full row remains 1.33× at the three-attempt cap.
+The packed proof matched 26,400 arctan and 26,400 log1p checks.
+
+On Theburrow (Apple Clang), the native absolute norm guard can avoid
+compensation comparisons after bounding the input magnitudes. The first
+trial changed the input-denormal flag on all-zero input with flushing
+enabled. The saved packed exponent guard matched 60,768 checks and the
+new flush-mode regression test. Focused 512-element time went from 824 to
+682 ns, and the full ratio was 1.62×. Native compact int64 minimum and
+maximum now allocate and reuse output through the same packed compare.
+Focused 1,024-element allocation fell 327 → 203 ns and reused output
+fell 617 → 209 ns. Full ratios were 2.21× and 2.22×. All 1,084 parity
+observations and 1,894 targeted tests passed, including shifted aliases.
+
+On Bill, packed SSE2 copysign reached 3.60× for 1,024-value allocation
+and 6.13× for 512 × 3 reused output in round40. Direct traversal for tiny
+float vectors reached 2.39× in the next full report. Reusing the scalar
+output loop for allocation reduced the three-value case from about
+1,660 to 134–137 ns and the 1,024-value case from about 2,040 to
+407–418 ns. All 31,680 scalar parity observations matched. Native x64
+packed where masks reached 4.92× for Boolean reversed 48 × 64, 4.00× for
+int64 and 3.82× for float64, with 2,772 exact checks. The third packed
+directed-rounding trial matched 30,912 observations, but the forward
+rint control repeatedly slowed by 10–14%, so it was discarded.
+
+On Fred WSL, a compact two-dimensional destination with both axes
+reversed can copy independent contiguous sources through one flat reverse
+loop. Focused 48 × 64 assignment was 4.27× Boolean, 2.21× int64 and
+2.20× float64. All 7,848 observations and 1,755 targeted tests matched.
+Sparse slicing has a separate fixture and dispatch. Reusing a verified
+joint integer period for 1,024-value modular exponentiation matched
+1,440 observations, including wraparound, negative exponent errors and
+aliases. Full allocating integer power rows reached 2.58–2.71× on Fred
+Windows and 2.78–3.66× on Fred WSL. Reused WSL output remains around 1.40×
+in focus.
