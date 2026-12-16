@@ -345,6 +345,16 @@ cdef inline int64_t _remainder_int(int64_t x, int64_t y) noexcept:
     return result
 
 
+cdef inline void _repeat_int64_prefix(
+    int64_t *out, Py_ssize_t filled, Py_ssize_t size
+) noexcept:
+    cdef Py_ssize_t count
+    while filled < size:
+        count = min(filled, size - filled)
+        memcpy(out + filled, out, count * sizeof(int64_t))
+        filled += count
+
+
 cdef void _contiguous_remainder_int(
     const int64_t *left,
     const int64_t *right,
@@ -354,7 +364,7 @@ cdef void _contiguous_remainder_int(
     Py_ssize_t right_step,
     bint *divide_by_zero,
 ) noexcept:
-    cdef Py_ssize_t i, start, period, compute = size, filled, count
+    cdef Py_ssize_t i, start, period, compute = size
     cdef int64_t x, y
     if (NVARRAY_ARM64_KERNELS or NVARRAY_X64_LIBMVEC) and size >= 512 and left_step == right_step == 1:
         period = nvarray_int64_pair_period(left, right, size)
@@ -371,11 +381,7 @@ cdef void _contiguous_remainder_int(
             out[i] = 0
         else:
             out[i] = _remainder_int(x, y)
-    filled = compute
-    while filled < size:
-        count = min(filled, size - filled)
-        memcpy(out + filled, out, count * sizeof(int64_t))
-        filled += count
+    _repeat_int64_prefix(out, compute, size)
 
 
 cdef inline double _remainder_float(double x, double y) noexcept:
@@ -559,15 +565,20 @@ cdef void _contiguous_power_int(
     Py_ssize_t left_step,
     Py_ssize_t right_step,
 ) except *:
-    cdef Py_ssize_t i, start = 0
+    cdef Py_ssize_t i, start = 0, period, compute = size
     cdef int64_t exponent
     if size >= 32 and left_step == 1 and right_step == 1:
-        start = nvarray_small_integer_power(left, right, out, size)
-    for i in range(start, size):
+        if (NVARRAY_ARM64_KERNELS or NVARRAY_X64_LIBMVEC) and size >= 512:
+            period = nvarray_int64_pair_period(left, right, size)
+            if period:
+                compute = period
+        start = nvarray_small_integer_power(left, right, out, compute)
+    for i in range(start, compute):
         exponent = right[i * right_step]
         if exponent < 0:
             raise ValueError("integers to negative powers are not supported")
         out[i] = _power_int(left[i * left_step], exponent)
+    _repeat_int64_prefix(out, compute, size)
 
 
 @cython.cdivision(True)
