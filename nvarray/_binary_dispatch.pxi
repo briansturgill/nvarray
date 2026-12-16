@@ -520,6 +520,11 @@ cdef object _binary(object left, object right, int op, object out=None):
             out_data = <double*>result._storage.data
             if op == 1 and nvarray_subtract_quiet_neon(ap, bp, out_data, size):
                 return result
+            if (
+                NVARRAY_X64_SSE2 and op == 2 and 128 <= size <= 4096 and size % 4 == 0
+                and nvarray_multiply_contiguous_x64(ap, bp, out_data, size)
+            ):
+                return result
             _begin_float_errors(&saved_errors)
             if op == 0:
                 for i in range(size):
