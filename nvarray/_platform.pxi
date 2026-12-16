@@ -10243,6 +10243,36 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_X64_VARIABLE_SHIFT
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static Py_ssize_t nvarray_sign_avx2(const double *source, double *target,
+                                       Py_ssize_t size, int *signaling) {
+        const auto magnitude = _mm256_castsi256_pd(_mm256_set1_epi64x(INT64_MAX));
+        const auto sign = _mm256_set1_pd(-0.0);
+        const auto one = _mm256_set1_pd(1.0);
+        const auto zero = _mm256_setzero_pd();
+        const auto quiet = _mm256_set1_epi64x(INT64_C(0x0008000000000000));
+        auto invalid = _mm256_setzero_si256();
+        Py_ssize_t i = 0;
+        for (; i <= size - 4; i += 4) {
+            const auto bits = _mm256_loadu_pd(source + i);
+            const auto nan = _mm256_cmp_pd(bits, bits, _CMP_UNORD_Q);
+            const auto nonzero = _mm256_cmp_pd(_mm256_and_pd(bits, magnitude), zero, _CMP_NEQ_UQ);
+            const auto value = _mm256_and_pd(nonzero, _mm256_or_pd(one, _mm256_and_pd(bits, sign)));
+            const auto quiet_zero = _mm256_cmpeq_epi64(
+                _mm256_and_si256(_mm256_castpd_si256(bits), quiet), _mm256_setzero_si256());
+            invalid = _mm256_or_si256(invalid, _mm256_and_si256(_mm256_castpd_si256(nan), quiet_zero));
+            _mm256_storeu_pd(target + i, _mm256_blendv_pd(value, bits, nan));
+        }
+        *signaling = _mm256_movemask_epi8(invalid) != 0;
+        return i;
+    }
+    #endif
+
     static Py_ssize_t nvarray_sign_neon(const double *source, double *target,
                                        Py_ssize_t size, int *signaling) {
     #if NVARRAY_IEEE_BINARY64 && ((NVARRAY_ARM_NEON && !NVARRAY_DARWIN_ARM64) || NVARRAY_MSVC_ARM64)
@@ -10287,6 +10317,11 @@ cdef extern from *:
         *signaling = (vgetq_lane_u64(invalid, 0) | vgetq_lane_u64(invalid, 1)) != 0;
         return i;
     #elif NVARRAY_X64_SSE2
+    #if NVARRAY_X64_VARIABLE_SHIFT
+        if (size >= 128 && size % 4 == 0 && nvarray_avx2_supported() &&
+            (_mm_getcsr() & _MM_MASK_MASK) == _MM_MASK_MASK)
+            return nvarray_sign_avx2(source, target, size, signaling);
+    #endif
         const __m128d magnitude = _mm_castsi128_pd(_mm_set1_epi64x(INT64_C(0x7fffffffffffffff)));
         const __m128d sign = _mm_castsi128_pd(_mm_set1_epi64x((int64_t)UINT64_C(0x8000000000000000)));
         const __m128d one = _mm_castsi128_pd(_mm_set1_epi64x(INT64_C(0x3ff0000000000000)));
