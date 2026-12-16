@@ -288,6 +288,25 @@ cdef extern from *:
         return false;
     #endif
     }
+
+    static bool nvarray_darwin_remainder_columns(
+        const void *source, const void *divisors, double *target,
+        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t source_row,
+        Py_ssize_t source_col, Py_ssize_t divisor_col, Py_ssize_t target_row,
+        Py_ssize_t target_col, bool float_source) noexcept {
+    #if NVARRAY_DARWIN_ARM64
+        if (!nvarray_arm64_libm::default_mode()) return false;
+        if (float_source)
+            return nvarray_binary_scale_columns_impl<double, int64_t, true>(
+                static_cast<const double *>(source), static_cast<const int64_t *>(divisors),
+                target, rows, columns, source_row, source_col, divisor_col, target_row, target_col);
+        return nvarray_binary_scale_columns_impl<int64_t, double, true>(
+            static_cast<const int64_t *>(source), static_cast<const double *>(divisors),
+            target, rows, columns, source_row, source_col, divisor_col, target_row, target_col);
+    #else
+        return false;
+    #endif
+    }
     """
     int NVARRAY_GLIBC_SCALE_COLUMNS
     bint nvarray_binary_scale_columns(
@@ -295,6 +314,12 @@ cdef extern from *:
         Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t source_row,
         Py_ssize_t source_col, Py_ssize_t divisor_col, Py_ssize_t target_row,
         Py_ssize_t target_col, bint float_source, bint remainder
+    ) noexcept
+    bint nvarray_darwin_remainder_columns(
+        const void *source, const void *divisors, double *target,
+        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t source_row,
+        Py_ssize_t source_col, Py_ssize_t divisor_col, Py_ssize_t target_row,
+        Py_ssize_t target_col, bint float_source
     ) noexcept
 
 
