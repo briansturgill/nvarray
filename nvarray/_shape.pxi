@@ -1313,6 +1313,9 @@ cdef void _repeat_axis_blocks(
                 axis + 1, repeated_axis, counts, count_step, width, contiguous,
             )
         return
+    if axis == a._ndim - 1 and count_step == 0 and counts[0] == 2:
+        nvarray_repeat_twice(source, target, a._dims[axis], 0, a._steps[axis], False)
+        return
     for i in range(a._dims[axis]):
         count = counts[i * count_step]
         if count:
@@ -1521,12 +1524,18 @@ def repeat(value, repeats, axis=None):
         return result
     if type(a) is nvarray and a._storage.kind != BOOL:
         if _array_size(result):
-            length = _itemsize(a._storage.kind)
-            _repeat_axis_blocks(
-                a, result, <char*>a._storage.data + a._offset * length,
-                <char*>result._storage.data, 0, ax, counts, count_step, length,
-                _is_contiguous(a),
-            )
+            if ax == a._ndim - 1 and count_step == 0 and counts[0] == 2 and _is_contiguous(a):
+                nvarray_repeat_twice(
+                    <char*>a._storage.data, <char*>result._storage.data,
+                    _array_size(a), a._offset, 1, False,
+                )
+            else:
+                length = _itemsize(a._storage.kind)
+                _repeat_axis_blocks(
+                    a, result, <char*>a._storage.data + a._offset * length,
+                    <char*>result._storage.data, 0, ax, counts, count_step, length,
+                    _is_contiguous(a),
+                )
         return result
     for i in range(width):
         count = counts[i * count_step]

@@ -1070,7 +1070,7 @@ cdef object _short_row_reduce(
     cdef nvarray a, result, output = None
     cdef tuple shape
     cdef Py_ssize_t i, j, n, rows, best, start = 0
-    cdef int kind, result_kind
+    cdef int kind, result_kind, status
     cdef double *source
     cdef double *target
     cdef int64_t *indices
@@ -1179,6 +1179,12 @@ cdef object _short_row_reduce(
             truth[i] = found
         return result
     target = <double*>result._storage.data + result._offset
+    if NVARRAY_ARM64_KERNELS and op in (4, 5):
+        status = nvarray_nan_extreme_rows(source, target, rows, n, op == 5)
+        if status >= 0:
+            if status:
+                warnings.warn("All-NaN slice encountered", RuntimeWarning, stacklevel=2)
+            return _copy_output(result, output) if output is not None and output is not result else result
     if op == _ROW_PTP:
         return result if nvarray_ptp_three_rows(source, target, rows) else _ARG_MISSING
     if op in (_ROW_MIN, _ROW_MAX):

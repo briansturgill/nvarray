@@ -7808,13 +7808,17 @@ def test_tile_normalizes_noncanonical_boolean_blocks():
 
 
 @pytest.mark.parametrize("axis", [0, 1, 2])
-def test_repeat_multidimensional_spans_preserve_payloads(axis):
+@pytest.mark.parametrize("strided", [False, True])
+@pytest.mark.parametrize("uniform", [False, True])
+def test_repeat_multidimensional_spans_preserve_payloads(axis, strided, uniform):
     bits = np.resize(
         np.array([0x8000000000000000, 0x7ff8000000000021, 0x7ff0000000000032, 1],
                  dtype=np.uint64),
         (3, 5, 7),
-    )[::-1, :, ::-2]
-    counts = np.arange(bits.shape[axis]) % 3
+    )
+    if strided:
+        bits = bits[::-1, :, ::-2]
+    counts = 2 if uniform else np.arange(bits.shape[axis]) % 3
     expected = np.repeat(bits, counts, axis=axis)
     result = qa.repeat(qa.asarray(bits.view(np.float64)), counts, axis=axis)
     assert result.shape == expected.shape
