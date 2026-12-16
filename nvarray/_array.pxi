@@ -1004,12 +1004,16 @@ cdef class nvarray:
             target = <int64_t*>result._storage.data
             if _is_contiguous(self):
                 source = <double*>self._storage.data + self._offset
-                start = nvarray_truncate_to_int_neon(source, target, size) if size >= 64 else 0
+                if NVARRAY_X64_SSE2:
+                    start = nvarray_cast_int64_prefix(source, target, size, 1)
+                else:
+                    start = nvarray_truncate_to_int_neon(source, target, size) if size >= 64 else 0
                 for i in range(start, size):
                     target[i] = <int64_t>source[i]
             elif _is_reversed_contiguous_unary(self):
                 source = <double*>self._storage.data + self._offset
-                for i in range(size):
+                start = nvarray_cast_int64_prefix(source, target, size, -1) if NVARRAY_X64_SSE2 else 0
+                for i in range(start, size):
                     target[i] = <int64_t>source[-i]
             else:
                 source = <double*>self._storage.data
