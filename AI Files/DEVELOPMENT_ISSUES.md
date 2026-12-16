@@ -6735,3 +6735,36 @@ patterns matched NumPy in forward, reversed and byte-swapped views. Direct
 integer reads returned the 512-element variable-count repeat fixtures to
 3.5–3.6 µs. The 64 × 64 boxed integer sequence fixture took 136–137 µs,
 compared with 125–129 µs previously, while avoiding the flattened list.
+
+### Deferred square-root checks for fully reversed binary64 input
+
+On Fluffy WSL (ARM64 Linux, GCC 13.3, glibc 2.39), extend the existing
+NEON square-root loop with deferred exception checks to fully reversed
+input. Replay a batch through the existing checked path if it raises
+invalid. The fast path requires a disjoint output and the default
+floating-point mode. The regression cases exercise an invalid value
+inside the first and second batches, with both fresh and reused output.
+
+The reversed 48 × 64 fixture moved from 1.285–1.299 µs to 1.117–1.120 µs
+in two focused trials using the full report fixtures, about 1.30× NumPy.
+Direct tests of unroll widths, grouped loads and stores, and scalar
+hardware square root showed the contiguous packed kernel alone took about
+1.01 µs for 3,072 values. A packed output allocator did not reliably
+improve the contiguous public call. Inlining the rank-one transpose view,
+deferring iterator layout references, and splitting the `asarray`
+conversion body did not give repeatable gains.
+
+A private native call probe for exact-array `copy=False` reduced the
+`array` call from 112 to 108 ns and `asarray` from 114 to 108 ns. The
+equivalent NumPy calls took 126–127 ns, so both probes fell short of
+1.2×. Identity probes also fell short at 28–29 ns versus 29–30 ns for
+NumPy. These controls bypassed general argument parsing and, for
+`ascontiguousarray`, the layout check.
+
+The final full native report measured 1.116 µs for the reversed case
+(1.28× NumPy) and 1.065 µs for the contiguous case (1.18×).
+The functional suite passed 11,774 tests with 61 skipped. The full
+report's additional misses were the 1,024-element constructor,
+8 × 3 `astype(copy=False)`, and 1,024-element method reshape. Alternating
+focused runs on the baseline and final builds did not reproduce a
+consistent slowdown for those cases.
