@@ -428,10 +428,10 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
     if op == 5:
         if (
             a._storage.kind == INT and ndim == 2 and ax == 0 and n and size >= 4
-            and nvarray_axis0_int64_product(
+            and nvarray_axis0_int64_reduce(
                 <int64_t*>a._storage.data + a._offset,
                 <int64_t*>result._storage.data,
-                n, size, a._steps[0], a._steps[1],
+                n, size, a._steps[0], a._steps[1], True,
             )
         ):
             return result
@@ -579,6 +579,16 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
             a._steps[0],
             a._steps[1],
             False,
+        )
+    ):
+        return result
+    if (
+        op == 0 and a._storage.kind == INT and ndim == 2 and ax == 0
+        and n and size >= 4
+        and nvarray_axis0_int64_reduce(
+            <int64_t*>a._storage.data + a._offset,
+            <int64_t*>result._storage.data,
+            n, size, a._steps[0], a._steps[1], False,
         )
     ):
         return result
@@ -1242,6 +1252,15 @@ cdef object _sum_mean_options(
                     int_target[i] = _contiguous_sum_integer(
                         bool_source + i * count, count
                     )
+        size = 0
+    if (
+        size and not is_mean and kind == INT and a._ndim == 2 and axes == (0,)
+        and nvarray_axis0_int64_reduce(
+            <int64_t*>a._storage.data + a._offset,
+            <int64_t*>result._storage.data + result._offset,
+            a._dims[0], a._dims[1], a._steps[0], a._steps[1], False,
+        )
+    ):
         size = 0
     if size and a._ndim == 3:
         _sum_mean_3d(a, result, reduced, kind)

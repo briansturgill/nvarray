@@ -7036,20 +7036,20 @@ cdef extern from *:
     #endif
 
     #if !NVARRAY_COMMON_KERNELS
-    template<int ColumnStep>
-    static void nvarray_axis0_int64_product_loop(const uint64_t *source, uint64_t *target,
+    template<bool Product, int ColumnStep>
+    static void nvarray_axis0_int64_reduce_loop(const uint64_t *source, uint64_t *__restrict target,
                                                 Py_ssize_t rows, Py_ssize_t columns,
                                                 Py_ssize_t row_step) noexcept {
         Py_ssize_t column = 0;
         for (; columns - column >= 4; column += 4) {
-            uint64_t a = 1, b = 1, c = 1, d = 1;
+            uint64_t a = Product, b = Product, c = Product, d = Product;
             const uint64_t *first = source + column * ColumnStep;
             for (Py_ssize_t row = 0; row < rows; ++row) {
                 const uint64_t *values = first + row * row_step;
-                a *= values[0];
-                b *= values[ColumnStep];
-                c *= values[2 * ColumnStep];
-                d *= values[3 * ColumnStep];
+                a = Product ? a * values[0] : a + values[0];
+                b = Product ? b * values[ColumnStep] : b + values[ColumnStep];
+                c = Product ? c * values[2 * ColumnStep] : c + values[2 * ColumnStep];
+                d = Product ? d * values[3 * ColumnStep] : d + values[3 * ColumnStep];
             }
             target[column] = a;
             target[column + 1] = b;
@@ -7058,25 +7058,30 @@ cdef extern from *:
         }
         for (; column < columns; ++column) {
             const uint64_t *first = source + column * ColumnStep;
-            uint64_t product = 1;
-            for (Py_ssize_t row = 0; row < rows; ++row) product *= first[row * row_step];
-            target[column] = product;
+            uint64_t aggregate = Product;
+            for (Py_ssize_t row = 0; row < rows; ++row) {
+                const uint64_t value = first[row * row_step];
+                aggregate = Product ? aggregate * value : aggregate + value;
+            }
+            target[column] = aggregate;
         }
     }
     #endif
 
-    static bool nvarray_axis0_int64_product(const int64_t *source, int64_t *target,
+    static bool nvarray_axis0_int64_reduce(const int64_t *source, int64_t *target,
                                             Py_ssize_t rows, Py_ssize_t columns,
-                                            Py_ssize_t row_step, Py_ssize_t column_step) noexcept {
+                                            Py_ssize_t row_step, Py_ssize_t column_step, bool product) noexcept {
     #if !NVARRAY_COMMON_KERNELS
         const auto *values = reinterpret_cast<const uint64_t *>(source);
         auto *out = reinterpret_cast<uint64_t *>(target);
         if (column_step == 1) {
-            nvarray_axis0_int64_product_loop<1>(values, out, rows, columns, row_step);
+            if (product) nvarray_axis0_int64_reduce_loop<true, 1>(values, out, rows, columns, row_step);
+            else nvarray_axis0_int64_reduce_loop<false, 1>(values, out, rows, columns, row_step);
             return true;
         }
         if (column_step == -1) {
-            nvarray_axis0_int64_product_loop<-1>(values, out, rows, columns, row_step);
+            if (product) nvarray_axis0_int64_reduce_loop<true, -1>(values, out, rows, columns, row_step);
+            else nvarray_axis0_int64_reduce_loop<false, -1>(values, out, rows, columns, row_step);
             return true;
         }
     #endif
@@ -9498,9 +9503,9 @@ cdef extern from *:
         const double *source, double *target, Py_ssize_t rows, Py_ssize_t columns,
         Py_ssize_t row_step, Py_ssize_t column_step, bint product
     ) noexcept
-    bint nvarray_axis0_int64_product(
+    bint nvarray_axis0_int64_reduce(
         const int64_t *source, int64_t *target, Py_ssize_t rows, Py_ssize_t columns,
-        Py_ssize_t row_step, Py_ssize_t column_step,
+        Py_ssize_t row_step, Py_ssize_t column_step, bint product,
     ) noexcept
     Py_ssize_t nvarray_leading_zero_product_prefix(
         const double *source, Py_ssize_t size, double *result
