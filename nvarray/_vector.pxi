@@ -707,16 +707,17 @@ cdef nvarray _matrix_rows(nvarray a, nvarray b, Py_ssize_t n):
 
 cdef object _direct_float_matrix_output(object left, object right, object out):
     cdef nvarray a, b, output
-    cdef Py_ssize_t size, i, k, n, rows
-    cdef double *ap
+    cdef Py_ssize_t size, i, n, rows, row_step, column_step
+    cdef double *ap, *row
     cdef double *bp
     cdef double *target
     cdef double total, x0, x1, x2
     if type(left) is not nvarray or type(right) is not nvarray:
         return None
-    out = _normalize_out(out)
     if type(out) is not nvarray:
-        return None
+        out = _normalize_out(out)
+        if type(out) is not nvarray:
+            return None
     a, b, output = left, right, out
     if (
         a._ndim != 2
@@ -725,27 +726,31 @@ cdef object _direct_float_matrix_output(object left, object right, object out):
         or b._storage.kind != FLOAT
         or output._storage.kind != FLOAT
         or a._dims[1] != b._dims[0]
-        or output._shape != (a._dims[0], b._dims[1])
+        or output._ndim != 2
+        or output._dims[0] != a._dims[0]
+        or output._dims[1] != b._dims[1]
         or not _is_contiguous(output)
     ):
         return None
-    size = _array_size(output)
+    size = output._dims[0] * output._dims[1]
     output._require_writable()
     if _strided_storage_overlaps_output(
         a, output, size
     ) or _strided_storage_overlaps_output(b, output, size):
         return None
     n, rows = a._dims[1], a._dims[0]
+    row_step, column_step = a._steps[0], a._steps[1]
     ap = <double*>a._storage.data + a._offset
     bp = <double*>b._storage.data + b._offset
     target = <double*>output._storage.data + output._offset
     if b._dims[1] == 1 and n == 3:
         x0, x1, x2 = bp[0], bp[b._steps[0]], bp[2 * b._steps[0]]
         for i in range(rows):
+            row = ap + i * row_step
             total = 0.0
-            total += ap[i * a._steps[0]] * x0
-            total += ap[i * a._steps[0] + a._steps[1]] * x1
-            total += ap[i * a._steps[0] + 2 * a._steps[1]] * x2
+            total += row[0] * x0
+            total += row[column_step] * x1
+            total += row[2 * column_step] * x2
             target[i] = total
     else:
         _matrix_float_rows(
@@ -755,8 +760,8 @@ cdef object _direct_float_matrix_output(object left, object right, object out):
             rows,
             b._dims[1],
             n,
-            a._steps[0],
-            a._steps[1],
+            row_step,
+            column_step,
             b._steps[0],
             b._steps[1],
         )
