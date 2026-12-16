@@ -88,8 +88,9 @@ cdef extern from *:
         Py_buffer buffer;
     };
 
-    static nvarray_storage_data *nvarray_new_bytearray_storage(
-            PyObject *owner, Py_ssize_t *items, int kind) noexcept {
+    template<bool Ranged>
+    static nvarray_storage_data *nvarray_new_bytearray_storage_impl(
+            PyObject *owner, Py_ssize_t *items, Py_ssize_t start, int kind) noexcept {
         void *block = PyMem_Malloc(sizeof(nvarray_bytearray_storage));
         if (block == nullptr) {
             PyErr_NoMemory();
@@ -100,22 +101,42 @@ cdef extern from *:
             PyMem_Free(block);
             return nullptr;
         }
-        void *data = storage->buffer.buf;
+        auto *data = static_cast<char *>(storage->buffer.buf);
         const Py_ssize_t bytes = storage->buffer.len;
         const char *error = nullptr;
-        if (bytes & 7)
-            error = "buffer size must be a multiple of element size";
-        else if (bytes && (reinterpret_cast<uintptr_t>(data) & 7))
-            error = "buffer data must be aligned for the requested dtype";
+        if (Ranged && (start < 0 || start > bytes)) {
+            error = "offset must be non-negative and no greater than buffer length";
+        } else {
+            const Py_ssize_t available = Ranged ? bytes - start : bytes;
+            if (!Ranged || *items < 0) {
+                if (available & 7)
+                    error = "buffer size must be a multiple of element size";
+                *items = available >> 3;
+            } else if (*items > available >> 3) {
+                error = "buffer is smaller than requested size";
+            }
+            if (Ranged && data != nullptr) data += start;
+            if (!error && *items && (reinterpret_cast<uintptr_t>(data) & 7))
+                error = "buffer data must be aligned for the requested dtype";
+        }
         if (error) {
             PyBuffer_Release(&storage->buffer);
             PyMem_Free(block);
             PyErr_SetString(PyExc_ValueError, error);
             return nullptr;
         }
-        *items = bytes >> 3;
         storage->backing = {data, 1, 0, static_cast<uint8_t>(kind), true, true, false, true};
         return &storage->backing;
+    }
+
+    static nvarray_storage_data *nvarray_new_bytearray_storage(
+            PyObject *owner, Py_ssize_t *items, int kind) noexcept {
+        return nvarray_new_bytearray_storage_impl<false>(owner, items, 0, kind);
+    }
+
+    static nvarray_storage_data *nvarray_new_bytearray_range_storage(
+            PyObject *owner, Py_ssize_t *items, Py_ssize_t start, int kind) noexcept {
+        return nvarray_new_bytearray_storage_impl<true>(owner, items, start, kind);
     }
 
     static void nvarray_retain_storage_ref(nvarray_storage_data *storage) {
@@ -171,6 +192,9 @@ cdef extern from *:
     _StorageData *nvarray_new_owned_storage(size_t bytes, int kind, bint zero_fill) noexcept
     _StorageData *nvarray_new_immutable_bytes_storage(object owner, char *data, int kind) noexcept
     _StorageData *nvarray_new_bytearray_storage(object owner, Py_ssize_t *items, int kind) except NULL
+    _StorageData *nvarray_new_bytearray_range_storage(
+        object owner, Py_ssize_t *items, Py_ssize_t start, int kind
+    ) except NULL
     void nvarray_retain_storage_ref(_StorageData *storage) noexcept
     void nvarray_release_storage_ref(_StorageData *storage) noexcept
 

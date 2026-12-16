@@ -530,6 +530,15 @@ def frombuffer(buffer, dtype=float, count=-1, offset=0):
         if items and (<uintptr_t>data & 7):
             raise ValueError("buffer data must be aligned for the requested dtype")
         storage.backing.readonly = storage.buffer.readonly
+    elif (
+        dtype is float and type(buffer) is bytearray
+        and type(count) is int and type(offset) is int
+    ):
+        items, start = count, offset
+        result = nvarray.__new__(nvarray)
+        result._storage = nvarray_new_bytearray_range_storage(buffer, &items, start, FLOAT)
+        result._storage_pin.backing = result._storage
+        return _frombuffer_vector(result, items)
     else:
         storage = _Storage()
         kind = _dtype_code(dtype)

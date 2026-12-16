@@ -393,9 +393,12 @@ def test_frombuffer_bytes_pins_readonly_storage_across_reinitialization(size):
 
 
 @pytest.mark.parametrize("size", [0, 3, 1024])
-def test_frombuffer_bytearray_retains_export_across_reinitialization(size):
-    data = bytearray(np.arange(size, dtype=np.float64).tobytes())
-    source = qa.frombuffer(data)
+@pytest.mark.parametrize("offset", [0, 8])
+def test_frombuffer_bytearray_retains_export_across_reinitialization(size, offset):
+    values = np.arange(size + offset // 8, dtype=np.float64)
+    data = bytearray(values.tobytes())
+    source = qa.frombuffer(data, count=size, offset=offset) if offset else qa.frombuffer(data)
+    assert source.tobytes() == values[offset // 8:].tobytes()
     view = source[::-1]
     export = memoryview(source)
     numpy_export = np.asarray(view)
@@ -418,10 +421,16 @@ def test_frombuffer_bytearray_retains_export_across_reinitialization(size):
     assert data[-1:] == b"x"
 
 
-def test_frombuffer_bytearray_releases_invalid_export():
+@pytest.mark.parametrize("options, message", [
+    ({}, "multiple of element size"),
+    ({"offset": 10}, "offset must be non-negative"),
+    ({"count": 2}, "smaller than requested size"),
+    ({"count": 1, "offset": 1}, "must be aligned"),
+])
+def test_frombuffer_bytearray_releases_invalid_export(options, message):
     data = bytearray(9)
-    with pytest.raises(ValueError, match="multiple of element size"):
-        qa.frombuffer(data)
+    with pytest.raises(ValueError, match=message):
+        qa.frombuffer(data, **options)
     data.extend(b"x")
 
 
