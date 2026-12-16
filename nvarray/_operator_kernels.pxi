@@ -1411,10 +1411,23 @@ cdef void _broadcast_compare_row(
     int op,
     Py_ssize_t out_step=1,
 ) noexcept:
-    cdef Py_ssize_t i
+    cdef Py_ssize_t i, processed
     if astep == 1 and bstep == 1 and out_step == 1:
         _array_compare(left, right, out, size, op)
-    elif op == 8:
+        return
+    if _comparison_type is int64_t:
+        if (
+            (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64)
+            and astep == -1 and bstep == -1 and out_step == 1 and size >= 16
+        ):
+            processed = nvarray_int64_compare_reversed(left, right, out, size, op)
+            size -= processed
+            if not size:
+                return
+            left -= processed
+            right -= processed
+            out += processed
+    if op == 8:
         if _comparison_type is not double and _comparison_type is not int64_t:
             if (
                 (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64 or NVARRAY_X64_SSE2)
