@@ -2833,6 +2833,7 @@ cdef extern from *:
 
     #if NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64 && \
         (defined(__GNUC__) || defined(__clang__))
+    template<bool CheckedShort = false>
     static int nvarray_vector_trig_zeros(
         const double *source, double *target, Py_ssize_t size,
         __typeof__(&_ZGVnN2v_tan) fn, double (*scalar_fn)(double), uint64_t high_bits);
@@ -3347,13 +3348,16 @@ cdef extern from *:
 
     #if NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64 && \
         (defined(__GNUC__) || defined(__clang__))
+    template<bool CheckedShort>
     static int nvarray_vector_trig_zeros(
             const double *source, double *target, Py_ssize_t size,
             __typeof__(&_ZGVnN2v_tan) fn, double (*scalar_fn)(double), uint64_t high_bits) {
-        uint64_t fpcr;
-        __asm__ volatile ("mrs %0, fpcr" : "=r"(fpcr));
-        if (fpcr & (UINT64_C(0x1f) << 8 | UINT64_C(1) << 15 |
-                    UINT64_C(3) << 22 | UINT64_C(3) << 24 | UINT64_C(3))) return 0;
+        if (!CheckedShort) {
+            uint64_t fpcr;
+            __asm__ volatile ("mrs %0, fpcr" : "=r"(fpcr));
+            if (fpcr & (UINT64_C(0x1f) << 8 | UINT64_C(1) << 15 |
+                        UINT64_C(3) << 22 | UINT64_C(3) << 24 | UINT64_C(3))) return 0;
+        }
         const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
         const uint64x2_t low = vdupq_n_u64(UINT64_C(0x3f50000000000000));
         const uint64x2_t high = vdupq_n_u64(high_bits);
@@ -3365,7 +3369,7 @@ cdef extern from *:
                 vreinterpretq_u64_f64(vld1q_f64(source + i)), magnitude);
             uint64x2_t too_small = vandq_u64(vcltq_u64(bits, low), vcgtq_u64(bits, zero));
             bad = vorrq_u64(bad, vorrq_u64(too_small, vcgtq_u64(bits, high)));
-            if ((i & 127) == 126 &&
+            if (!CheckedShort && (i & 127) == 126 &&
                 (vgetq_lane_u64(bad, 0) | vgetq_lane_u64(bad, 1))) return 0;
         }
         if (vgetq_lane_u64(bad, 0) | vgetq_lane_u64(bad, 1)) return 0;
@@ -3646,6 +3650,9 @@ cdef extern from *:
             errno = saved_errno;
         }
         if (!vector_tan) return 0;
+        if (size >= 64 && size <= 96 && nvarray_arm64_libm::default_mode())
+            return nvarray_vector_trig_zeros<true>(
+                source, target, size, vector_tan, tan, UINT64_C(0x3ff0000000000000));
         const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
         const uint64x2_t low = vdupq_n_u64(UINT64_C(0x3f50000000000000));
         const uint64x2_t high = vdupq_n_u64(UINT64_C(0x3ff0000000000000));
