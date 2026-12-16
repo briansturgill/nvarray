@@ -1385,7 +1385,9 @@ def invert(value, out=None, *, casting="same_kind"):
                 size = _array_size(source)
                 data = <const int64_t*>source._storage.data + source._offset
                 target = <int64_t*>destination._storage.data + destination._offset
-                start = nvarray_integer_unary(data, target, size, 2, 1) if size >= 16 else 0
+                start = 0
+                if size >= 16 and (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64):
+                    start = nvarray_integer_unary(data, target, size, 2, 1)
                 for i in range(start, size):
                     target[i] = ~data[i]
                 return destination
