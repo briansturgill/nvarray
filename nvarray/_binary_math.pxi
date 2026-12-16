@@ -3462,6 +3462,35 @@ def remainder(left, right, out=None, *, casting="same_kind"):
 mod = remainder
 
 
+cdef inline nvarray _direct_short_float_power(object left, object right):
+    cdef nvarray a, b, result
+    cdef const double *bases
+    cdef const double *exponents
+    cdef double *target
+    cdef Py_ssize_t i, size
+    if type(left) is not nvarray or type(right) is not nvarray:
+        return None
+    a, b = <nvarray>left, <nvarray>right
+    if (
+        a._ndim != 1 or b._ndim != 1
+        or a._storage.kind != FLOAT or b._storage.kind != FLOAT
+        or a._steps[0] != 1 or b._steps[0] != 1
+    ):
+        return None
+    size = a._dims[0]
+    if not 0 < size <= 8 or b._dims[0] != size:
+        return None
+    bases = <const double*>a._storage.data + a._offset
+    exponents = <const double*>b._storage.data + b._offset
+    if not nvarray_small_float_power_domain(bases, exponents, size):
+        return None
+    result = _new_vector(a._shape, size, FLOAT, False)
+    target = <double*>result._storage.data
+    for i in range(size):
+        target[i] = c_pow(bases[i], exponents[i])
+    return result
+
+
 def power(left, right, out=None, *, casting="same_kind"):
     """Raise elements to powers.
 
@@ -3472,6 +3501,13 @@ def power(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    if (
+        NVARRAY_ARM64_KERNELS and out is None
+        and type(casting) is str and casting == "same_kind"
+    ):
+        direct = _direct_short_float_power(left, right)
+        if direct is not None:
+            return direct
     if casting != "same_kind":
         _check_input_casting(casting, left, right, floating=False)
 
