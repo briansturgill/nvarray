@@ -7513,6 +7513,7 @@ cdef extern from *:
     }
 
     #if NVARRAY_X64_VARIABLE_SHIFT
+    template<bool Square>
     #if defined(_MSC_VER)
     __declspec(noinline)
     #else
@@ -7581,7 +7582,7 @@ cdef extern from *:
         auto special = _mm256_setzero_si256();
         for (Py_ssize_t offset : {Py_ssize_t{0}, Py_ssize_t{4}, size - 8, size - 4}) {
             const auto a = _mm256_castpd_si256(_mm256_loadu_pd(left + offset));
-            const auto b = _mm256_castpd_si256(_mm256_loadu_pd(right + offset));
+            const auto b = Square ? a : _mm256_castpd_si256(_mm256_loadu_pd(right + offset));
             const auto x = _mm256_cmpeq_epi64(_mm256_and_si256(a, exponent), exponent);
             const auto y = _mm256_cmpeq_epi64(_mm256_and_si256(b, exponent), exponent);
             special = _mm256_or_si256(special, _mm256_or_si256(x, y));
@@ -7597,11 +7598,13 @@ cdef extern from *:
         const unsigned before = _mm_getcsr();
         auto unordered = _mm256_setzero_pd();
         for (Py_ssize_t i = 0; i < size; i += 4) {
-            const auto value = _mm256_mul_pd(_mm256_loadu_pd(left + i), _mm256_loadu_pd(right + i));
-            unordered = _mm256_or_pd(unordered, _mm256_cmp_pd(value, value, _CMP_UNORD_Q));
+            const auto a = _mm256_loadu_pd(left + i);
+            const auto value = _mm256_mul_pd(a, Square ? a : _mm256_loadu_pd(right + i));
+            if (!Square)
+                unordered = _mm256_or_pd(unordered, _mm256_cmp_pd(value, value, _CMP_UNORD_Q));
             _mm256_storeu_pd(out + i, value);
         }
-        const bool has_nan = _mm256_movemask_pd(unordered) != 0;
+        const bool has_nan = !Square && _mm256_movemask_pd(unordered) != 0;
     #if defined(_MSC_VER)
         _mm256_zeroupper();
     #endif
@@ -7617,7 +7620,8 @@ cdef extern from *:
                                                 double *out, Py_ssize_t size) noexcept {
     #if NVARRAY_X64_VARIABLE_SHIFT
         if (nvarray_avx2_supported() && nvarray_can_divide_without_warning())
-            return nvarray_multiply_contiguous_avx2(left, right, out, size);
+            return left == right ? nvarray_multiply_contiguous_avx2<true>(left, right, out, size)
+                                 : nvarray_multiply_contiguous_avx2<false>(left, right, out, size);
     #endif
         return false;
     }
