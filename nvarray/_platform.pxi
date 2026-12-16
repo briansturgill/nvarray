@@ -1750,6 +1750,7 @@ cdef extern from *:
     #include <errno.h>
     #include <fenv.h>
     #include <immintrin.h>
+    #include <gnu/libc-version.h>
     #define NVARRAY_X64_LIBMVEC 1
     #endif
     #endif
@@ -3816,6 +3817,85 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_X64_LIBMVEC && NVARRAY_IEEE_BINARY64
+    static bool nvarray_glibc_hypot_provider() {
+        if (strcmp(gnu_get_libc_version(), "2.35") != 0) return false;
+        const int saved_errno = errno;
+        void *libm = dlopen("libm.so.6", RTLD_LAZY | RTLD_LOCAL);
+        void *entry = libm ? dlvsym(libm, "hypot", "GLIBC_2.35") : nullptr;
+        bool matches = entry && entry == reinterpret_cast<void *>(
+            static_cast<double (*)(double, double)>(hypot));
+        fenv_t environment;
+        if (matches && fegetenv(&environment) == 0) {
+            // The glibc kernel also has a separately rounded FMA variant.
+            // Distinguish those builds in both correction regimes.
+            const auto provider = reinterpret_cast<double (*)(double, double)>(entry);
+            matches = provider(0x1.e6f02d4adb387p-1, 0x1.c55fedea73b74p-2) == 0x1.0c8f21378c49cp+0
+                && provider(0x1.6324d37257c43p-1, 0x1.4253e075ae8f7p-1) == 0x1.df9b3ab882d2ap-1;
+            if (fesetenv(&environment) != 0) matches = false;
+        } else {
+            matches = false;
+        }
+        if (libm) dlclose(libm);
+        errno = saved_errno;
+        return matches;
+    }
+
+    template<bool ScalarRight>
+    __attribute__((target("avx2,no-fma")))
+    static Py_ssize_t nvarray_glibc_hypot_x64(const double *left, const double *right,
+                                             double *target, Py_ssize_t size) {
+        const auto magnitude = _mm256_set1_epi64x(INT64_MAX);
+        constexpr int64_t minimum = INT64_C(997) << 52;
+        constexpr int64_t maximum = (INT64_C(1050) << 52) - 1;
+        const auto lower = _mm256_set1_epi64x(minimum);
+        const auto upper = _mm256_set1_epi64x(maximum);
+        const auto scalar = ScalarRight ? _mm256_set1_pd(*right) : _mm256_setzero_pd();
+        Py_ssize_t i = 0;
+        for (; size - i >= 4; i += 4) {
+            const auto a = _mm256_and_si256(magnitude, _mm256_castpd_si256(_mm256_loadu_pd(left + i)));
+            const auto b = _mm256_and_si256(magnitude, _mm256_castpd_si256(
+                ScalarRight ? scalar : _mm256_loadu_pd(right + i)));
+            const auto below = _mm256_or_si256(_mm256_cmpgt_epi64(lower, a), _mm256_cmpgt_epi64(lower, b));
+            const auto above = _mm256_or_si256(_mm256_cmpgt_epi64(a, upper), _mm256_cmpgt_epi64(b, upper));
+            if (_mm256_movemask_pd(_mm256_castsi256_pd(_mm256_or_si256(below, above)))) break;
+            const auto x = _mm256_castsi256_pd(a);
+            const auto y = _mm256_castsi256_pd(b);
+            const auto larger = _mm256_max_pd(x, y);
+            const auto smaller = _mm256_min_pd(x, y);
+            const auto sum = _mm256_add_pd(_mm256_mul_pd(larger, larger), _mm256_mul_pd(smaller, smaller));
+            const auto estimate = _mm256_sqrt_pd(sum);
+            const auto twice_smaller = _mm256_add_pd(smaller, smaller);
+            const int close = _mm256_movemask_pd(_mm256_cmp_pd(estimate, twice_smaller, _CMP_LE_OQ));
+            if (close != 0 && close != 15) {
+                for (int lane = 0; lane < 4; ++lane)
+                    target[i + lane] = hypot(left[i + lane], right[ScalarRight ? 0 : i + lane]);
+                continue;
+            }
+
+            // Correct the squared-distance roundoff using the same two
+            // bounded cases as the selected non-FMA libm provider.
+            const auto delta = _mm256_sub_pd(estimate, close ? smaller : larger);
+            const auto twice_delta = _mm256_add_pd(delta, delta);
+            __m256d first, second;
+            if (close) {
+                const auto gap = _mm256_sub_pd(larger, smaller);
+                first = _mm256_mul_pd(larger, _mm256_sub_pd(twice_delta, larger));
+                second = _mm256_mul_pd(delta, _mm256_sub_pd(delta, _mm256_add_pd(gap, gap)));
+            } else {
+                first = _mm256_mul_pd(twice_delta, _mm256_sub_pd(larger, twice_smaller));
+                const auto four_delta = _mm256_add_pd(twice_delta, twice_delta);
+                second = _mm256_add_pd(_mm256_mul_pd(delta, delta),
+                    _mm256_mul_pd(smaller, _mm256_sub_pd(four_delta, smaller)));
+            }
+            const auto correction = _mm256_div_pd(_mm256_add_pd(first, second),
+                                                  _mm256_add_pd(estimate, estimate));
+            _mm256_storeu_pd(target + i, _mm256_sub_pd(estimate, correction));
+        }
+        return i;
+    }
+    #endif
+
     static Py_ssize_t nvarray_native_hypot(const double *left, const double *right,
                                            double *target, Py_ssize_t size,
                                            bool scalar_right) {
@@ -3830,6 +3910,16 @@ cdef extern from *:
             return scalar_right
                 ? nvarray_windows_hypot_x64<true>(left, right, target, size)
                 : nvarray_windows_hypot_x64<false>(left, right, target, size);
+        }
+    #elif NVARRAY_X64_LIBMVEC && NVARRAY_IEEE_BINARY64
+        if (size >= 64 && __builtin_cpu_supports("avx2")
+            && nvarray_system_math::default_fp_mode()) {
+            static const bool provider = nvarray_glibc_hypot_provider();
+            if (provider) {
+                return scalar_right
+                    ? nvarray_glibc_hypot_x64<true>(left, right, target, size)
+                    : nvarray_glibc_hypot_x64<false>(left, right, target, size);
+            }
         }
     #endif
         return 0;

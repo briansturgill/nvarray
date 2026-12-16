@@ -1121,7 +1121,7 @@ cdef void _contiguous_float_hypot(
         period = nvarray_periodic_bounded_pair(left, right, size)
         if period:
             stop = period
-    if NVARRAY_MSVC_ARM64 or NVARRAY_MSVC_X64 or NVARRAY_DARWIN_ARM64:
+    if NVARRAY_MSVC_ARM64 or NVARRAY_MSVC_X64 or NVARRAY_DARWIN_ARM64 or NVARRAY_X64_LIBMVEC:
         start = nvarray_native_hypot(left, right, target, stop, scalar_right)
     if scalar_right:
         scalar = right[0]
