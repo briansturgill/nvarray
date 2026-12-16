@@ -1703,6 +1703,29 @@ cdef extern from *:
             }
             return true;
         }
+        template<int Index>
+        __attribute__((target("avx2,fma")))
+        static bool short_contiguous(const double *source, double *target,
+                                     Py_ssize_t size, void *entry) {
+            const auto sign = _mm256_set1_epi64x(INT64_MIN);
+            const auto magnitude = _mm256_set1_epi64x(INT64_MAX);
+            const auto minimum = _mm256_set1_epi64x(lower);
+            const auto span = _mm256_set1_epi64x((two - lower) ^ INT64_MIN);
+            const auto exact = _mm256_set1_epi64x(one);
+            Py_ssize_t i = 0;
+            for (; i < size; i += 4) {
+                const auto input = _mm256_loadu_pd(source + i);
+                const auto bits = _mm256_castpd_si256(input);
+                const auto checked = Index == 4 ? _mm256_and_si256(bits, magnitude) : bits;
+                const auto offset = _mm256_xor_si256(_mm256_sub_epi64(checked, minimum), sign);
+                auto fallback = _mm256_cmpgt_epi64(offset, span);
+                if (Index == 0)
+                    fallback = _mm256_or_si256(fallback, _mm256_cmpeq_epi64(bits, exact));
+                if (_mm256_movemask_pd(_mm256_castsi256_pd(fallback))) break;
+                _mm256_storeu_pd(target + i, reinterpret_cast<Unary>(entry)(input));
+            }
+            return i == size || blocks<false>(source + i, nullptr, target + i, size - i, 1, Index, entry);
+        }
     #endif
 
         static bool overlaps(const double *source, const double *target, Py_ssize_t size) {
@@ -2026,7 +2049,13 @@ cdef extern from *:
                 __asm__ volatile ("fnstenv %0" : "=m"(x87) :: "memory");
                 __asm__ volatile ("fnclex" ::: "memory");
                 _mm_setcsr(csr & ~_MM_EXCEPT_MASK);
-                const bool done = blocks<false>(left, nullptr, target, end, step, index, entry);
+                bool done;
+                if (step == 1 && size > 64 && index == 4)
+                    done = short_contiguous<4>(left, target, end, entry);
+                else if (step == 1 && size > 64 && index == 0)
+                    done = short_contiguous<0>(left, target, end, entry);
+                else
+                    done = blocks<false>(left, nullptr, target, end, step, index, entry);
                 unsigned short flags;
                 __asm__ volatile ("fnstsw %0" : "=am"(flags) :: "memory");
                 const unsigned int raised = _mm_getcsr() | flags;
