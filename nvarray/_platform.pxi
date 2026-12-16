@@ -5549,6 +5549,29 @@ cdef extern from *:
     #endif
     }
 
+    static bool nvarray_subtract_quiet_neon(const double *left, const double *right,
+                                           double *target, Py_ssize_t size) noexcept {
+    #if NVARRAY_ARM64_LIBM && NVARRAY_ARM_NEON
+        if (size < 16 || !nvarray_arm64_libm::default_mode()) return false;
+        constexpr uint64_t exceptional = FE_INVALID | FE_OVERFLOW;
+        uint64_t before, after;
+        __asm__ volatile ("mrs %0, fpsr" : "=r"(before) :: "memory");
+        if (before & exceptional) return false;
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            for (int lane = 0; lane < 8; lane += 2)
+                vst1q_f64(target + i + lane,
+                    vsubq_f64(vld1q_f64(left + i + lane), vld1q_f64(right + i + lane)));
+        }
+        for (; i < size; ++i) target[i] = left[i] - right[i];
+        __asm__ volatile ("mrs %0, fpsr" : "=r"(after) :: "memory");
+        if (!(after & exceptional)) return true;
+        // The caller can recalculate a fresh result with normal warning handling.
+        __asm__ volatile ("msr fpsr, %0" :: "r"(before) : "memory");
+    #endif
+        return false;
+    }
+
     #if NVARRAY_IEEE_BINARY64 && (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64)
     static inline float64x2_t nvarray_load_strided_pair(const double *data, Py_ssize_t step) {
         if (step == 1) return vld1q_f64(data);
@@ -7774,6 +7797,9 @@ cdef extern from *:
     ) noexcept
     int nvarray_divide_deferred_neon(
         const double *left, const double *right, double *out, Py_ssize_t size
+    ) noexcept
+    bint nvarray_subtract_quiet_neon(
+        const double *left, const double *right, double *target, Py_ssize_t size
     ) noexcept
     Py_ssize_t nvarray_divide_with_zeros_neon(
         const double *left,

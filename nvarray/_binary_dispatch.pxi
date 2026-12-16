@@ -319,6 +319,43 @@ cdef object _binary(object left, object right, int op, object out=None):
     cdef uint64_t *int_left
     cdef uint64_t *int_right
     cdef uint64_t *int_result
+    if (
+        not options
+        and op <= 2
+        and type(left) is nvarray
+        and type(right) is nvarray
+        and NVARRAY_IEEE_BINARY64
+        and sizeof(double) == sizeof(uint64_t)
+    ):
+        a, b = left, right
+        if (
+            a._shape == b._shape
+            and a._storage.kind == b._storage.kind == FLOAT
+            and (
+                (a._ndim == 1 and a._dims[0] >= 4 and a._steps[0] == b._steps[0] == 1)
+                or (a._ndim > 1 and _is_contiguous(a) and _is_contiguous(b))
+            )
+        ):
+            size = a._dims[0] if a._ndim == 1 else _array_size(a)
+            result = (_new_vector(a._shape, size, FLOAT, False) if a._ndim == 1
+                      else _new_array(a._shape, FLOAT, False))
+            ap = <double*>a._storage.data + a._offset
+            bp = <double*>b._storage.data + b._offset
+            out_data = <double*>result._storage.data
+            if op == 1 and nvarray_subtract_quiet_neon(ap, bp, out_data, size):
+                return result
+            _begin_float_errors(&saved_errors)
+            if op == 0:
+                for i in range(size):
+                    out_data[i] = ap[i] + bp[i]
+            elif op == 1:
+                for i in range(size):
+                    out_data[i] = ap[i] - bp[i]
+            else:
+                for i in range(size):
+                    out_data[i] = ap[i] * bp[i]
+            _finish_float_errors(&saved_errors, op, False, False)
+            return result
     if options:
         output = _require_output(
             out, _is_scalar_input(left) and _is_scalar_input(right)
@@ -557,40 +594,6 @@ cdef object _binary(object left, object right, int op, object out=None):
             and _is_contiguous(b)
         ):
             return _contiguous_integer_arithmetic(a, b, op)
-    if (
-        not options
-        and op <= 2
-        and type(left) is nvarray
-        and type(right) is nvarray
-        and NVARRAY_IEEE_BINARY64
-        and sizeof(double) == sizeof(uint64_t)
-    ):
-        a, b = left, right
-        if (
-            a._shape == b._shape
-            and a._storage.kind == b._storage.kind == FLOAT
-            and (
-                (a._ndim == 1 and a._dims[0] >= 4 and a._steps[0] == b._steps[0] == 1)
-                or (a._ndim > 1 and _is_contiguous(a) and _is_contiguous(b))
-            )
-        ):
-            size = a._dims[0] if a._ndim == 1 else _array_size(a)
-            result = _new_array(a._shape, FLOAT, False)
-            ap = <double*>a._storage.data + a._offset
-            bp = <double*>b._storage.data + b._offset
-            out_data = <double*>result._storage.data
-            _begin_float_errors(&saved_errors)
-            if op == 0:
-                for i in range(size):
-                    out_data[i] = ap[i] + bp[i]
-            elif op == 1:
-                for i in range(size):
-                    out_data[i] = ap[i] - bp[i]
-            else:
-                for i in range(size):
-                    out_data[i] = ap[i] * bp[i]
-            _finish_float_errors(&saved_errors, op, False, False)
-            return result
     if (
         not options
         and op <= 2
