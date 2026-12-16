@@ -2982,7 +2982,7 @@ cdef extern from *:
     #endif
     }
 
-    #if NVARRAY_MSVC_ARM64
+    #if NVARRAY_MSVC_ARM64 || NVARRAY_DARWIN_ARM64
     static inline uint64x2_t nvarray_hypot_outside(float64x2_t values, uint64x2_t lower,
                                                   uint64x2_t limit) {
         const uint64x2_t magnitude = vshlq_n_u64(vreinterpretq_u64_f64(values), 1);
@@ -2990,16 +2990,31 @@ cdef extern from *:
     }
 
     static inline float64x2_t nvarray_hypot_pair(float64x2_t left, float64x2_t right) {
+    #if NVARRAY_DARWIN_ARM64
+        // libSystem rounds the larger square before fusing the smaller square.
+        const auto a = vabsq_f64(left);
+        const auto b = vabsq_f64(right);
+        const auto larger = vmaxq_f64(a, b);
+        const auto smaller = vminq_f64(a, b);
+        return vsqrtq_f64(vfmaq_f64(vmulq_f64(larger, larger), smaller, smaller));
+    #else
         // UCRT rounds the left square before fusing the right square.
         return vsqrtq_f64(vfmaq_f64(vmulq_f64(left, left), right, right));
+    #endif
     }
 
     template<bool ScalarRight>
-    static Py_ssize_t nvarray_windows_hypot_loop(const double *left, const double *right,
+    static Py_ssize_t nvarray_arm64_hypot_loop(const double *left, const double *right,
                                                 double *target, Py_ssize_t size) {
+    #if NVARRAY_DARWIN_ARM64
+        // Keep the exponent difference below libSystem's cutoff of 27.
+        constexpr uint64_t minimum = UINT64_C(1010) << 53;
+        constexpr uint64_t span = (UINT64_C(27) << 53) - 1;
+    #else
         // Exponents -27 through 27 need no scaling and differ by at most 54.
         constexpr uint64_t minimum = UINT64_C(996) << 53;
         constexpr uint64_t span = (UINT64_C(55) << 53) - 1;
+    #endif
         const uint64x2_t lower = vdupq_n_u64(minimum);
         const uint64x2_t limit = vdupq_n_u64(span);
         float64x2_t scalar = vdupq_n_f64(0.0);
@@ -3074,14 +3089,14 @@ cdef extern from *:
     }
     #endif
 
-    static Py_ssize_t nvarray_windows_hypot(const double *left, const double *right,
+    static Py_ssize_t nvarray_native_hypot(const double *left, const double *right,
                                            double *target, Py_ssize_t size,
                                            bool scalar_right) {
-    #if NVARRAY_MSVC_ARM64
+    #if NVARRAY_MSVC_ARM64 || NVARRAY_DARWIN_ARM64
         if (size >= 16 && nvarray_arm64_libm::default_mode()) {
             return scalar_right
-                ? nvarray_windows_hypot_loop<true>(left, right, target, size)
-                : nvarray_windows_hypot_loop<false>(left, right, target, size);
+                ? nvarray_arm64_hypot_loop<true>(left, right, target, size)
+                : nvarray_arm64_hypot_loop<false>(left, right, target, size);
         }
     #elif NVARRAY_MSVC_X64
         if (size >= 16 && nvarray_default_mxcsr()) {
@@ -7902,7 +7917,7 @@ cdef extern from *:
         Py_ssize_t size,
         bint scalar_y,
     ) noexcept
-    Py_ssize_t nvarray_windows_hypot(
+    Py_ssize_t nvarray_native_hypot(
         const double *left, const double *right, double *target, Py_ssize_t size,
         bint scalar_right,
     ) noexcept
