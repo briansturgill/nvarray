@@ -904,9 +904,25 @@ cdef bint _periodic_divmod_float(
     Py_ssize_t size
 ) noexcept:
     cdef Py_ssize_t i, period = nvarray_periodic_bounded_pair(left, right, size)
+    cdef Py_ssize_t start = 0
+    cdef double x, y
     if not period:
         return False
-    for i in range(period):
+    if NVARRAY_MSVC_X64:
+        start = min(period, 8)
+        for i in range(start):
+            _divmod_float(left[i], right[i], quotient + i, remainder + i)
+        # A same-sign dividend smaller than its divisor has a zero
+        # quotient. The omitted UCRT calls can only repeat inexact.
+        if fetestexcept(FE_INEXACT):
+            for i in range(start, period):
+                x, y = left[i], right[i]
+                if (x > 0.0 and x < y) or (x < 0.0 and x > y):
+                    quotient[i], remainder[i] = 0.0, x
+                else:
+                    _divmod_float(x, y, quotient + i, remainder + i)
+            start = period
+    for i in range(start, period):
         _divmod_float(left[i], right[i], quotient + i, remainder + i)
     nvarray_repeat_double_period(quotient, size, period)
     nvarray_repeat_double_period(remainder, size, period)
