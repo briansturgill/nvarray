@@ -1530,11 +1530,12 @@ cdef extern from *:
     #endif
     }
 
-    template<int Op>
+    template<int Op, bool Packed>
     static void nvarray_mirrored_bool_rows_loop(
         const unsigned char *source, unsigned char *__restrict target,
-        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step) noexcept {
+        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step) noexcept {
         const Py_ssize_t half = rows / 2;
+        const Py_ssize_t step = Packed ? 1 : column_step;
         for (Py_ssize_t row = 0; row < half; ++row) {
             const Py_ssize_t opposite = rows - 1 - row;
             const auto *left = source + row * row_step;
@@ -1543,13 +1544,16 @@ cdef extern from *:
             auto *mirror = target + opposite * columns;
             Py_ssize_t column = 0;
     #if NVARRAY_X64_SSE2
-            column = nvarray_bool_binary_sse2<Op, false, true>(left, right, out, columns, mirror);
+            if (Packed)
+                column = nvarray_bool_binary_sse2<Op, false, true>(left, right, out, columns, mirror);
     #elif NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
-            column = nvarray_bool_binary_neon<Op, false, true>(left, right, out, columns, mirror);
+            if (Packed)
+                column = nvarray_bool_binary_neon<Op, false, true>(left, right, out, columns, mirror);
     #endif
             for (; column < columns; ++column) {
-                const unsigned char value = Op == 0 ? (left[column] | right[column]) != 0 :
-                                                       left[column] != 0 && right[column] != 0;
+                const Py_ssize_t offset = column * step;
+                const unsigned char value = Op == 0 ? (left[offset] | right[offset]) != 0 :
+                                                       left[offset] != 0 && right[offset] != 0;
                 out[column] = value;
                 mirror[column] = value;
             }
@@ -1558,17 +1562,25 @@ cdef extern from *:
             const auto *middle = source + half * row_step;
             auto *out = target + half * columns;
             for (Py_ssize_t column = 0; column < columns; ++column)
-                out[column] = middle[column] != 0;
+                out[column] = middle[column * step] != 0;
         }
     }
 
     static void nvarray_mirrored_bool_rows(
         const unsigned char *source, unsigned char *target,
-        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step, int op) noexcept {
-        if (op == 0)
-            nvarray_mirrored_bool_rows_loop<0>(source, target, rows, columns, row_step);
-        else
-            nvarray_mirrored_bool_rows_loop<2>(source, target, rows, columns, row_step);
+        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step,
+        Py_ssize_t column_step, int op) noexcept {
+        if (column_step == 1) {
+            if (op == 0)
+                nvarray_mirrored_bool_rows_loop<0, true>(source, target, rows, columns, row_step, column_step);
+            else
+                nvarray_mirrored_bool_rows_loop<2, true>(source, target, rows, columns, row_step, column_step);
+        } else {
+            if (op == 0)
+                nvarray_mirrored_bool_rows_loop<0, false>(source, target, rows, columns, row_step, column_step);
+            else
+                nvarray_mirrored_bool_rows_loop<2, false>(source, target, rows, columns, row_step, column_step);
+        }
     }
     """
     int NVARRAY_IEEE_BINARY64
@@ -1621,7 +1633,7 @@ cdef extern from *:
     ) noexcept
     void nvarray_mirrored_bool_rows(
         const unsigned char *source, unsigned char *target,
-        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step, int op,
+        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step, int op,
     ) noexcept
     void nvarray_reversed_bool_less(
         const unsigned char *left, const unsigned char *right,
