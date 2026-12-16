@@ -750,15 +750,17 @@ sampled exceptional values, all four rounding modes, and preset
 flags. With divide-by-zero and invalid traps enabled, the zero
 divisor still followed the software warning path.
 
-The full native Bill Windows report with MSVC put the 1,024-element
-divide at 0.71 µs (1.46× NumPy) and true divide at 0.69 µs (1.45×).
-Both had taken 1.11 µs before the change.
-
 Clang on Bill WSL reported an extra invalid warning and exception flag
 on the original path for some signaling-NaN inputs. The initial
 speculative fallback reached the ARM-style replay instead. Restrict
 speculation to the no-warning path and enter the original x86 dispatch
-when the speculation detects an exception.
+when the speculation detects an exception. The corrected build matched
+the original bits, warnings, and flags in the Windows and WSL probes
+with clear and preset flags in all four rounding modes.
+
+The final 1,024-element native divide and true-divide comparisons
+reached 1.33× and 1.34× NumPy on George2, 1.38× and 1.35× on Bill
+Windows, and 1.34× and 1.28× on Bill WSL.
 
 ## Owned array storage
 
