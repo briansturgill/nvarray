@@ -1309,6 +1309,16 @@ reached 2.91×, and the 1,024-element uniform and randint cases reached
 3.56× and 9.20×. All 6,553,280 seeded values and recorded status
 matched again.
 
+### Native Windows x64 exp
+
+Schedule four unit-stride UCRT calls to `exp` together, preserving
+argument order and handling the tail with the same scalar function.
+Six alternating Bill Windows processes moved the 512 × 3 reused-output
+fixture from 7.93 to 7.07 µs, reaching 1.08× NumPy. Allocating 1,024
+elements fell from 5.30 to 4.70 µs. The reversed control stayed near
+5.3 µs. All 8,640 result-bit, flag, warning, and errno checks matched.
+The remaining cost is repeated scalar library evaluation.
+
 ### Native Apple vForce unary screening
 
 For the native cos row, attempt 1 extended the staged exp bit screen
