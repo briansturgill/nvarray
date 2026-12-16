@@ -1878,6 +1878,21 @@ cdef void _copy_strided_to_contiguous(
         offset = _next_strided_row(value, offset, indices, last)
 
 
+cdef inline nvarray _new_packed_matrix_like(nvarray value, Py_ssize_t size):
+    # The source already has validated C-order dimensions and strides.
+    cdef nvarray result = nvarray.__new__(nvarray)
+    result._shape = value._shape
+    result._strides = value._strides
+    result._ndim = 2
+    result._dims[0] = value._dims[0]
+    result._dims[1] = value._dims[1]
+    result._steps[0] = value._steps[0]
+    result._steps[1] = 1
+    result._offset = 0
+    result._allocate_owned_storage(size, value._storage.kind, False)
+    return result
+
+
 cdef nvarray _copy_array(nvarray value):
     cdef nvarray result
     cdef Py_ssize_t size = value._dims[0] if value._ndim == 1 else _array_size(value)
@@ -1888,17 +1903,7 @@ cdef nvarray _copy_array(nvarray value):
         and value._steps[0] == value._dims[1]
     )
     if packed_matrix:
-        # The source already has validated C-order dimensions and strides.
-        result = nvarray.__new__(nvarray)
-        result._shape = value._shape
-        result._strides = value._strides
-        result._ndim = 2
-        result._dims[0] = value._dims[0]
-        result._dims[1] = value._dims[1]
-        result._steps[0] = value._steps[0]
-        result._steps[1] = 1
-        result._offset = 0
-        result._allocate_owned_storage(size, value._storage.kind, False)
+        result = _new_packed_matrix_like(value, size)
     else:
         result = _new_array(value._shape, value._storage.kind, False)
     if size:
