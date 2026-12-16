@@ -308,6 +308,10 @@ def chart(data, *, common=False):
                     dimensions = "3 × 6 × 4" if size == 3 else "8 × 32 × 32"
                 name = f"Truth queries: {operation}"
                 inputs = f"{dimensions}, float64, {selection}"
+            elif name in ORDER_LAYOUT_CASES:
+                operation, small, large = ORDER_LAYOUT_CASES[name]
+                name = f"Order queries: {operation}"
+                inputs = small if size == 3 else large
             elif name == "tile.2d":
                 name = "2D tile"
                 inputs = "2 × 3, reps (2, 2)" if size == 3 else "48 × 64, reps (2, 3)"
@@ -519,6 +523,19 @@ TRUTH_LAYOUT_CASES = {
     "any.strided_zeros": ("any", "stepped last axis, all zeros"),
 }
 
+ORDER_LAYOUT_CASES = {
+    "argmin.reversed": ("argmin", "8 × 16 float64, reversed", "256 × 128 float64, reversed"),
+    "argmax.rows": ("argmax", "8 × 16 float64, axis 1", "256 × 128 float64, axis 1"),
+    "searchsorted.strided_int": (
+        "searchsorted", "64 int64 values, 4 × 4 queries, strided",
+        "4,096 int64 values, 32 × 32 queries, strided",
+    ),
+    "searchsorted.strided_float": (
+        "searchsorted", "64 float64 values, 4 × 4 queries, strided",
+        "4,096 float64 values, 32 × 32 queries, strided",
+    ),
+}
+
 SUPPLEMENTAL_CASES = (
     "asarray", "ascontiguousarray", "empty_like", "ones_like", "full",
     "full_like", "eye", "identity", "atleast_1d", "atleast_2d",
@@ -539,6 +556,7 @@ SUPPLEMENTAL_CASES = (
     *TRUTH_LAYOUT_CASES,
     "isclose", "allclose", "argmin", "argmax",
     "bincount", "searchsorted", "operator.matmul",
+    *ORDER_LAYOUT_CASES,
     "meshgrid", "indices", "vecdot",
     "float64", "int64", "intp", "bool",
     "fmax", "fmin", "fmin.different", "copysign",
@@ -751,6 +769,25 @@ def _supplemental_case(name, size, module):
         if operation_name == "count_nonzero":
             return lambda: operation(value, axis=0)
         return lambda: operation(value)
+    if name in ORDER_LAYOUT_CASES:
+        operation_name, _, _ = ORDER_LAYOUT_CASES[name]
+        operation = getattr(module, operation_name)
+        rng = np.random.default_rng(51)
+        if operation_name == "searchsorted":
+            length, shape = (128, (8, 4)) if size == 3 else (8192, (64, 32))
+            dtype = np.int64 if name.endswith("_int") else np.float64
+            source = np.arange(length, dtype=dtype)
+            queries = rng.integers(0, length, size=shape).astype(dtype)
+            value = (qa.asarray(source) if module is qa else source)[::2]
+            samples = (qa.asarray(queries) if module is qa else queries).T[:, ::-2]
+            return lambda: operation(value, samples, side="left")
+        shape = (8, 16) if size == 3 else (256, 128)
+        source = rng.standard_normal(shape)
+        value = qa.asarray(source) if module is qa else source
+        if operation_name == "argmin":
+            reversed_value = value[::-1, ::-1]
+            return lambda: operation(reversed_value)
+        return lambda: operation(value, axis=1)
     if name == "tile.2d":
         rows, columns = (2, 3) if size == 3 else (48, 64)
         source = np.arange(rows * columns, dtype=np.int64).reshape(rows, columns)

@@ -8219,6 +8219,51 @@ def test_arg_extrema_return_numpy_indices_for_nonuniform_views(name):
         np.testing.assert_array_equal(actual, expected)
 
 
+@pytest.mark.parametrize("name", ["argmin", "argmax"])
+def test_arg_extrema_keep_first_boolean_tie_on_noncanonical_views(name):
+    raw = np.resize(np.array([0, 231, 75, 0, 9, 1], dtype=np.uint8), (3, 4, 5, 7))
+    source = qa.asarray(raw.view(np.bool_)).transpose()[::-2, ...]
+    expected = (raw != 0).transpose()[::-2, ...]
+    operation, reference = getattr(qa, name), getattr(np, name)
+    for axis in (None, *range(raw.ndim)):
+        np.testing.assert_array_equal(
+            operation(source, axis=axis, keepdims=True),
+            reference(expected, axis=axis, keepdims=True),
+        )
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+@pytest.mark.parametrize("length", [24, 63, 64, 65])
+def test_searchsorted_strided_int64_keeps_values_above_float_precision(side, length):
+    values = (2**53) + np.arange(2 * length, dtype=np.int64)
+    offsets = np.resize([2 * length + 1, 0, 1, 0, -1, length, 2 * length - 2], (2, 3, 17))
+    queries = (2**53) + offsets
+    input_view = qa.asarray(values)[::2]
+    query_view = qa.asarray(queries)[::-1, :, ::-1]
+    expected = np.searchsorted(values[::2], queries[::-1, :, ::-1], side=side)
+    np.testing.assert_array_equal(qa.searchsorted(input_view, query_view, side=side), expected)
+
+
+def test_argmin_finds_first_zero_in_both_directions_in_boolean_rows():
+    raw = np.full((3, 139), 241, dtype=np.uint8)
+    raw[0, [19, 100]] = 0
+    raw[1, [63, 64]] = 0
+    source = qa.asarray(raw.view(np.bool_))
+    for step in (1, -1):
+        np.testing.assert_array_equal(
+            qa.argmin(source[:, ::step], axis=1), np.argmin(raw[:, ::step] != 0, axis=1),
+        )
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_searchsorted_float_blocks_keep_nan_and_infinity_order(side):
+    values = np.repeat(np.arange(131, dtype=np.float64), 2)
+    queries = np.tile(np.linspace(-1.0, 132.0, 33), (4, 1))
+    queries[1, [2, 23, 27]] = [-np.inf, np.inf, np.nan]
+    result = qa.searchsorted(qa.asarray(values)[::2], qa.asarray(queries)[:, ::-1], side=side)
+    np.testing.assert_array_equal(result, np.searchsorted(values[::2], queries[:, ::-1], side=side))
+
+
 def test_inner_outer_and_vecdot_nonuniform_views():
     left_data = np.array([[2.0, -3.0, 5.0], [7.0, 11.0, -13.0]])
     right_data = np.array([[17.0, -19.0, 23.0], [-29.0, 31.0, 37.0]])

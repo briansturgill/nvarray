@@ -965,6 +965,191 @@ cdef bint _ordered_float_without_nan(double *data, Py_ssize_t size) noexcept:
     return True
 
 
+cdef extern from *:
+    """
+    template<class Compare, class Value>
+    static inline Compare nvarray_search_value(Value value) noexcept {
+        if (std::is_same<Value, unsigned char>::value) return value != 0;
+        return static_cast<Compare>(value);
+    }
+
+    template<class Value>
+    static bool nvarray_search_plain(Value value) noexcept {
+        if (std::is_same<Value, double>::value) {
+            uint64_t bits;
+            const double number = static_cast<double>(value);
+            memcpy(&bits, &number, sizeof(bits));
+            const uint64_t magnitude = bits & UINT64_C(0x7fffffffffffffff);
+            return magnitude == 0 || (magnitude >= UINT64_C(0x0010000000000000)
+                                      && magnitude < UINT64_C(0x7ff0000000000000));
+        }
+        return true;
+    }
+
+    template<class Compare, class Source>
+    static bool nvarray_search_is_ordered(const Source *data, Py_ssize_t size,
+                                          Py_ssize_t step) noexcept {
+        if (!nvarray_search_plain(data[0])) return false;
+        Compare previous = nvarray_search_value<Compare>(data[0]);
+        Py_ssize_t i = 1;
+        if (std::is_same<Compare, int64_t>::value) {
+            for (; i <= size - 8; i += 8) {
+                unsigned unordered = 0;
+                for (Py_ssize_t lane = 0; lane < 8; ++lane) {
+                    const Compare current = nvarray_search_value<Compare>(data[(i + lane) * step]);
+                    unordered |= current < previous;
+                    previous = current;
+                }
+                if (unordered) return false;
+            }
+        }
+        for (; i < size; ++i) {
+            const Source value = data[i * step];
+            if (!nvarray_search_plain(value)) return false;
+            const Compare current = nvarray_search_value<Compare>(value);
+            if (current < previous) return false;
+            previous = current;
+        }
+        return true;
+    }
+
+    template<class Compare, class Source, class Query, bool right>
+    static void nvarray_search_ordered_block(
+        const Source *data, Py_ssize_t size, Py_ssize_t step,
+        const Query *queries, Py_ssize_t query_step, int64_t *target
+    ) noexcept {
+        constexpr Py_ssize_t block = 8;
+        Compare keys[block];
+        Py_ssize_t base[block] = {};
+        for (Py_ssize_t lane = 0; lane < block; ++lane)
+            keys[lane] = nvarray_search_value<Compare>(queries[lane * query_step]);
+        // Each lane keeps the start of its remaining sorted search interval.
+        for (Py_ssize_t length = size; length > 1; length -= length / 2) {
+            const Py_ssize_t half = length / 2;
+            for (Py_ssize_t lane = 0; lane < block; ++lane) {
+                const auto item = nvarray_search_value<Compare>(data[(base[lane] + half - 1) * step]);
+                base[lane] += (right ? item <= keys[lane] : item < keys[lane]) ? half : 0;
+            }
+        }
+        for (Py_ssize_t lane = 0; lane < block; ++lane) {
+            const auto item = nvarray_search_value<Compare>(data[base[lane] * step]);
+            target[lane] = base[lane] + (right ? item <= keys[lane] : item < keys[lane]);
+        }
+    }
+
+    template<class Source, class Query>
+    static void nvarray_search_typed(
+        const Source *data, Py_ssize_t size, Py_ssize_t step, const Query *queries,
+        const Py_ssize_t *dims, const Py_ssize_t *steps, Py_ssize_t ndim,
+        Py_ssize_t count, bool right, int64_t *target
+    ) noexcept {
+        using Compare = typename std::conditional<
+            std::is_same<Source, double>::value || std::is_same<Query, double>::value,
+            double, int64_t
+        >::type;
+        const Py_ssize_t last = ndim - 1, width = dims[last], rows = count / width;
+        const Py_ssize_t query_step = steps[last];
+        Py_ssize_t coordinates[4] = {}, offset = 0;
+        // Bit screening leaves only normal values and zeros, whose comparisons
+        // are exact under all rounding and denormal modes.
+        const bool can_batch_float = std::is_same<Source, double>::value
+            && std::is_same<Query, double>::value && NVARRAY_IEEE_BINARY64
+            && sizeof(double) == sizeof(uint64_t);
+        const bool batch = width >= 8 && count >= 64 && count >= size / 4
+            && (std::is_same<Compare, int64_t>::value || can_batch_float)
+            && nvarray_search_is_ordered<Compare>(data, size, step);
+        for (Py_ssize_t row = 0; row < rows; ++row) {
+            for (Py_ssize_t col = 0; col < width;) {
+                if (batch && col <= width - 8) {
+                    const Query *start = queries + offset + col * query_step;
+                    bool plain = true;
+                    if (std::is_same<Compare, double>::value) {
+                        for (Py_ssize_t lane = 0; lane < 8; ++lane)
+                            plain &= nvarray_search_plain(start[lane * query_step]);
+                    }
+                    if (plain) {
+                        if (right)
+                            nvarray_search_ordered_block<Compare, Source, Query, true>(
+                                data, size, step, start, query_step, target
+                            );
+                        else
+                            nvarray_search_ordered_block<Compare, Source, Query, false>(
+                                data, size, step, start, query_step, target
+                            );
+                        col += 8;
+                        target += 8;
+                        continue;
+                    }
+                }
+                const Compare query = nvarray_search_value<Compare>(queries[offset + col * query_step]);
+                Py_ssize_t low = 0, high = size;
+                while (low < high) {
+                    const Py_ssize_t mid = low + (high - low) / 2;
+                    const Compare item = nvarray_search_value<Compare>(data[mid * step]);
+                    bool move_right;
+                    if (std::is_same<Compare, double>::value) {
+                        const bool less = !std::isnan(item) && (std::isnan(query) || item < query);
+                        const bool equal = (std::isnan(item) && std::isnan(query)) || item == query;
+                        move_right = less | (right & equal);
+                    } else {
+                        move_right = item < query || (right && item == query);
+                    }
+                    if (move_right) low = mid + 1;
+                    else high = mid;
+                }
+                *target++ = low;
+                ++col;
+            }
+            if (row + 1 < rows)
+                offset = nvarray_next_axis_slice(dims, steps, coordinates, ndim, last, offset);
+        }
+    }
+
+    template<class Source>
+    static void nvarray_search_queries(
+        const Source *data, Py_ssize_t size, Py_ssize_t step, const void *queries,
+        const Py_ssize_t *dims, const Py_ssize_t *steps, Py_ssize_t ndim,
+        Py_ssize_t count, int query_kind, bool right, int64_t *target
+    ) noexcept {
+        if (query_kind == 0)
+            nvarray_search_typed(data, size, step, static_cast<const double *>(queries),
+                                 dims, steps, ndim, count, right, target);
+        else if (query_kind == 1)
+            nvarray_search_typed(data, size, step, static_cast<const int64_t *>(queries),
+                                 dims, steps, ndim, count, right, target);
+        else
+            nvarray_search_typed(data, size, step, static_cast<const unsigned char *>(queries),
+                                 dims, steps, ndim, count, right, target);
+    }
+
+    static void nvarray_search(
+        const void *data, Py_ssize_t size, Py_ssize_t step, int source_kind, const void *queries,
+        const Py_ssize_t *dims, const Py_ssize_t *steps, Py_ssize_t ndim,
+        Py_ssize_t count, int query_kind, bool right, int64_t *target
+    ) noexcept {
+        if (!count) return;
+        if (!size) {
+            std::fill_n(target, count, INT64_C(0));
+            return;
+        }
+        if (source_kind == 0)
+            nvarray_search_queries(static_cast<const double *>(data), size, step, queries,
+                                   dims, steps, ndim, count, query_kind, right, target);
+        else if (source_kind == 1)
+            nvarray_search_queries(static_cast<const int64_t *>(data), size, step, queries,
+                                   dims, steps, ndim, count, query_kind, right, target);
+        else
+            nvarray_search_queries(static_cast<const unsigned char *>(data), size, step, queries,
+                                   dims, steps, ndim, count, query_kind, right, target);
+    }
+    """
+    void nvarray_search(
+        const void *data, Py_ssize_t size, Py_ssize_t step, int source_kind, const void *queries,
+        const Py_ssize_t *dims, const Py_ssize_t *steps, Py_ssize_t ndim,
+        Py_ssize_t count, int query_kind, bint right, int64_t *target,
+    ) noexcept
+
+
 def searchsorted(value, values, side="left"):
     """Find insertion positions in sorted values.
 
@@ -1071,6 +1256,15 @@ def searchsorted(value, values, side="left"):
                 else:
                     high = mid
             target[i] = low
+        return _scalar_result(result, _is_scalar_input(values))
+    if type(side) is str:
+        nvarray_search(
+            <char*>a._storage.data + a._offset * _itemsize(a._storage.kind),
+            a._dims[0], a._steps[0], a._storage.kind,
+            <char*>v._storage.data + v._offset * _itemsize(v._storage.kind),
+            v._dims, v._steps, v._ndim, length, v._storage.kind, right,
+            <int64_t*>result._storage.data,
+        )
         return _scalar_result(result, _is_scalar_input(values))
     for i in range(length):
         offset = v._linear_offset(i)

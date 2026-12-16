@@ -1761,15 +1761,170 @@ def prod(value, axis=None, keepdims=False, out=None, *, dtype=None):
     return asarray(result, dtype=dtype)
 
 
+cdef extern from *:
+    """
+    static Py_ssize_t nvarray_arg_first_false(
+        const unsigned char *data, Py_ssize_t size, Py_ssize_t step
+    ) noexcept {
+        if (step == 1) {
+            const auto *zero = static_cast<const unsigned char *>(std::memchr(data, 0, size));
+            return zero ? zero - data : -1;
+        }
+        constexpr Py_ssize_t block = 64;
+        for (Py_ssize_t i = 0; i < size; i += block) {
+            const Py_ssize_t width = std::min(block, size - i);
+            if (std::memchr(data - i - (width - 1), 0, width)) {
+                for (Py_ssize_t j = i; j < i + width; ++j)
+                    if (!data[-j]) return j;
+            }
+        }
+        return -1;
+    }
+    """
+    Py_ssize_t nvarray_arg_first_false(
+        const unsigned char *data, Py_ssize_t size, Py_ssize_t step,
+    ) noexcept
+
+
+cdef inline _extreme_type _arg_extreme_value(_extreme_type x) noexcept:
+    if _extreme_type is double or _extreme_type is int64_t:
+        return x
+    else:
+        return x != 0
+
+
+cdef inline void _arg_extreme_scan(
+    const _extreme_type *data, Py_ssize_t start, Py_ssize_t size, Py_ssize_t step,
+    Py_ssize_t base, bint find_max, _extreme_type *best_value, Py_ssize_t *best_index,
+) noexcept:
+    cdef Py_ssize_t k
+    cdef _extreme_type candidate, current = best_value[0]
+    cdef Py_ssize_t best = best_index[0]
+    if _extreme_type is not double and _extreme_type is not int64_t:
+        if current != find_max:
+            if not find_max and size - start >= 16 and step in (-1, 1):
+                k = nvarray_arg_first_false(data + start * step, size - start, step)
+                if k >= 0:
+                    best_value[0] = 0
+                    best_index[0] = base + start + k
+            else:
+                for k in range(start, size):
+                    if (data[k * step] != 0) == find_max:
+                        best_value[0] = find_max
+                        best_index[0] = base + k
+                        break
+        return
+    for k in range(start, size):
+        candidate = _arg_extreme_value(data[k * step])
+        if _extreme_type is double:
+            if not c_isnan(current) and (
+                c_isnan(candidate) or (candidate > current if find_max else candidate < current)
+            ):
+                current, best = candidate, base + k
+        else:
+            if candidate > current if find_max else candidate < current:
+                current, best = candidate, base + k
+    best_value[0] = current
+    best_index[0] = best
+
+
+cdef inline bint _arg_extreme_adjacent(
+    const _extreme_type *data, Py_ssize_t size, Py_ssize_t step, bint find_max,
+    Py_ssize_t *result,
+) noexcept:
+    cdef const _extreme_type *forward
+    cdef _extreme_type extreme
+    cdef Py_ssize_t physical, k
+    if size < 32 or step not in (-1, 1):
+        return False
+    forward = data if step == 1 else data - (size - 1)
+    if _extreme_type is double:
+        if not (
+            NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+            and (
+                nvarray_arg_extreme_neon(forward, size, find_max, &physical)
+                or nvarray_arg_extreme_common(forward, size, find_max, &physical)
+            )
+        ):
+            return False
+        if step == 1:
+            result[0] = physical
+            return True
+        extreme = forward[physical]
+    elif _extreme_type is int64_t:
+        extreme = _contiguous_extreme(<int64_t*>forward, size, 2 if find_max else 1)
+    else:
+        return False
+    # Scan in logical order so the first tie wins for both stride signs.
+    for k in range(size):
+        if data[k * step] == extreme:
+            result[0] = k
+            return True
+    return False
+
+
+@cython.cdivision(True)
+cdef Py_ssize_t _arg_extreme_layout(
+    const _extreme_type *data, nvarray a, Py_ssize_t n, Py_ssize_t ax,
+    int64_t *target, Py_ssize_t length, bint find_max,
+) noexcept:
+    cdef Py_ssize_t i, rows, width, step, best = 0, offset = a._offset
+    cdef Py_ssize_t coordinates[4]
+    cdef Py_ssize_t last = a._ndim - 1
+    cdef _extreme_type current
+    if ax >= 0:
+        step = a._steps[ax]
+        for i in range(a._ndim):
+            coordinates[i] = 0
+        for i in range(length):
+            best = 0
+            if not _arg_extreme_adjacent(data + offset, n, step, find_max, &best):
+                current = _arg_extreme_value(data[offset])
+                _arg_extreme_scan(data + offset, 1, n, step, 0, find_max, &current, &best)
+            if target != NULL:
+                target[i] = best
+            if i + 1 < length:
+                offset = nvarray_next_axis_slice(a._dims, a._steps, coordinates, a._ndim, ax, offset)
+        return best
+
+    current = _arg_extreme_value(data[offset])
+    if a._ndim == 1:
+        width, step = n, a._steps[0]
+    elif _is_contiguous(a):
+        width, step = n, 1
+    elif _is_reversed_contiguous_unary(a):
+        width, step = n, -1
+    else:
+        while a._dims[last] == 1 and last:
+            last -= 1
+        width, step = a._dims[last], a._steps[last]
+    if width == n and _arg_extreme_adjacent(data + offset, n, step, find_max, &best):
+        if target != NULL:
+            target[0] = best
+        return best
+    rows = n // width
+    for i in range(last):
+        coordinates[i] = 0
+    for i in range(rows):
+        _arg_extreme_scan(
+            data + offset, 1 if i == 0 else 0, width, step, i * width,
+            find_max, &current, &best,
+        )
+        if _extreme_type is not double and _extreme_type is not int64_t:
+            if current == find_max:
+                break
+        if i + 1 < rows:
+            offset = _next_strided_row(a, offset, coordinates, last)
+    if target != NULL:
+        target[0] = best
+    return best
+
+
 cdef object _arg_extreme(object value, object axis, bint keepdims, bint find_max):
-    cdef nvarray a = _as_array(value)
-    cdef nvarray result
-    cdef Py_ssize_t ax = -1, n, length, i, j, k, offset, linear, coord, best
-    cdef double x, current
-    cdef int64_t ix, icurrent
-    cdef double *source
+    cdef nvarray a = _as_array(value), result = None
+    cdef Py_ssize_t ax = -1, n, length = 1, best
+    cdef int64_t *target = NULL
     cdef list dimensions
-    cdef bint scalar_output
     if axis is None:
         n = _array_size(a)
         dimensions = [1] * a._ndim if keepdims else []
@@ -1783,64 +1938,20 @@ cdef object _arg_extreme(object value, object axis, bint keepdims, bint find_max
             dimensions.pop(ax)
     if n == 0:
         raise ValueError("attempt to get an index of an empty sequence")
-    scalar_output = not dimensions
-    if ax < 0 and scalar_output and a._storage.kind == FLOAT and _is_contiguous(a):
-        source = <double*>a._storage.data + a._offset
-        if (
-            n >= 32
-            and NVARRAY_IEEE_BINARY64
-            and sizeof(double) == sizeof(uint64_t)
-            and (
-                nvarray_arg_extreme_neon(source, n, find_max, &best)
-                or nvarray_arg_extreme_common(source, n, find_max, &best)
-            )
-        ):
-            return int(best)
-        current = source[0]
-        best = 0
-        for k in range(1, n):
-            x = source[k]
-            if not c_isnan(current) and (
-                c_isnan(x) or (x > current if find_max else x < current)
-            ):
-                current, best = x, k
+    if dimensions:
+        result = _new_array(tuple(dimensions), INT, False)
+        target = <int64_t*>result._storage.data
+        length = _array_size(result)
+    if a._storage.kind == FLOAT:
+        best = _arg_extreme_layout(<double*>a._storage.data, a, n, ax, target, length, find_max)
+    elif a._storage.kind == INT:
+        best = _arg_extreme_layout(<int64_t*>a._storage.data, a, n, ax, target, length, find_max)
+    else:
+        best = _arg_extreme_layout(
+            <unsigned char*>a._storage.data, a, n, ax, target, length, find_max,
+        )
+    if result is None:
         return int(best)
-    result = _new_array(tuple(dimensions) if dimensions else (1,), INT, False)
-    length = _array_size(result)
-    for i in range(length):
-        offset = a._offset
-        if ax >= 0:
-            linear = i
-            for j in range(a._ndim - 1, -1, -1):
-                if j == ax:
-                    continue
-                coord = linear % a._dims[j]
-                linear //= a._dims[j]
-                offset += coord * a._steps[j]
-        best = 0
-        if a._storage.kind == FLOAT:
-            current = _read_double(a._storage, offset)
-            for k in range(1, n):
-                x = _read_double(
-                    a._storage,
-                    a._linear_offset(k) if ax < 0 else offset + k * a._steps[ax],
-                )
-                if not c_isnan(current) and (
-                    c_isnan(x) or (x > current if find_max else x < current)
-                ):
-                    current, best = x, k
-        else:
-            icurrent = _read_int(a._storage, offset)
-            for k in range(1, n):
-                ix = _read_int(
-                    a._storage,
-                    a._linear_offset(k) if ax < 0 else offset + k * a._steps[ax],
-                )
-                if ix > icurrent if find_max else ix < icurrent:
-                    icurrent, best = ix, k
-        if scalar_output:
-            return int(best)
-        _write_int(result._storage, i, best)
     return result
 
 
