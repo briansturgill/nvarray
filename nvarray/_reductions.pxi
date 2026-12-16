@@ -1877,6 +1877,25 @@ def mean(value, axis=None, keepdims=False, *, dtype=None, out=None):
     return float("nan")
 
 
+cdef inline bint _bounded_integer_row_variance_layout(nvarray a) noexcept:
+    cdef Py_ssize_t columns
+    if a._ndim != 2 or a._storage.kind != INT:
+        return False
+    columns = a._dims[1]
+    return (
+        17 <= columns <= 128
+        and (
+            _is_contiguous(a)
+            or (
+                a._steps[1] in (-1, 1)
+                and a._steps[0] in (-columns, columns)
+            )
+        )
+        and fegetround() == FE_TONEAREST
+        and nvarray_can_reorder_float_columns(True, columns, 1, columns)
+    )
+
+
 def var(
     value,
     axis=None,
@@ -1927,6 +1946,15 @@ def var(
         count = a._dims[ax]
     if dtype is not None:
         _dtype_code(dtype)
+    if (
+        dtype is None and type(value) is nvarray
+        and type(axis) is int and axis in (-1, 1)
+        and (ddof is _ARG_MISSING or type(ddof) is int and ddof == 0)
+        and type(keepdims) is bool and _bounded_integer_row_variance_layout(a)
+    ):
+        direct_rows = _bounded_integer_row_variance(a, keepdims, False)
+        if direct_rows is not None:
+            return direct_rows
     if dtype is None and a._storage.kind != FLOAT:
         a = a.astype(float)
     direct_rows = _short_row_reduce(a, axis, keepdims, dtype, None, 7, delta)
@@ -1947,33 +1975,57 @@ def var(
 
 
 @cython.cdivision(True)
-cdef nvarray _std_contiguous_integer_rows(nvarray source, bint keepdims):
+cdef nvarray _bounded_integer_row_variance(nvarray source, bint keepdims, bint square_root):
     cdef Py_ssize_t i, j, rows = source._dims[0], columns = source._dims[1]
+    cdef Py_ssize_t row_step = source._steps[0], column_step = source._steps[1]
+    cdef Py_ssize_t size = rows * columns
     cdef int64_t *values = <int64_t*>source._storage.data + source._offset
+    cdef int64_t *physical_start = values
+    cdef Py_ssize_t tail_start = size - 16 if size >= 16 else 0
+    cdef int64_t *current
     cdef tuple shape
     cdef nvarray result
     cdef double *output
     cdef double work[128]
-    cdef double center
+    cdef double center, variation
     cdef volatile double difference
+    cdef int packed_range
     cdef uint64_t limit = <uint64_t>1 << 45
+    if size:
+        if row_step < 0:
+            physical_start += (rows - 1) * row_step
+        if column_step < 0:
+            physical_start -= columns - 1
     # Integer conversions and sums of up to 128 bounded values are exact.
-    for i in range(rows * columns):
-        if <uint64_t>values[i] + limit > 2 * limit:
-            return None
+    packed_range = nvarray_int64_in_range(physical_start, size, -<int64_t>limit, <int64_t>limit)
+    if packed_range == 0:
+        return None
+    if packed_range < 0:
+        for i in range(tail_start, size):
+            if <uint64_t>physical_start[i] + limit > 2 * limit:
+                return None
+        for i in range(tail_start):
+            if <uint64_t>physical_start[i] + limit > 2 * limit:
+                return None
     shape = (rows,)
     if keepdims:
         shape += (1,)
     result = _new_array(shape, FLOAT, False)
     output = <double*>result._storage.data
     for i in range(rows):
-        for j in range(columns):
-            work[j] = <double>values[i * columns + j]
+        current = values + i * row_step
+        if column_step == 1:
+            for j in range(columns):
+                work[j] = <double>current[j]
+        else:
+            for j in range(columns):
+                work[j] = <double>current[-j]
         center = _contiguous_sum_float(work, columns) / columns
         for j in range(columns):
             difference = work[j] - center
             work[j] = difference * difference
-        output[i] = c_sqrt(_contiguous_sum_float(work, columns) / columns)
+        variation = _contiguous_sum_float(work, columns) / columns
+        output[i] = c_sqrt(variation) if square_root else variation
     return result
 
 
@@ -2034,16 +2086,13 @@ def std(
         and axis in (-1, 1)
     ):
         a = value
-        if a._ndim == 2 and a._storage.kind == INT and _is_contiguous(a):
-            n = a._dims[1]
-            if (
-                17 <= n <= 128
-                and fegetround() == FE_TONEAREST
-                and nvarray_can_reorder_float_columns(True, n, 1, n)
-            ):
-                direct_rows = _std_contiguous_integer_rows(a, keepdims)
-                if direct_rows is not None:
-                    return direct_rows
+        if (
+            _bounded_integer_row_variance_layout(a)
+            and (type(keepdims) is bool or _is_contiguous(a))
+        ):
+            direct_rows = _bounded_integer_row_variance(a, keepdims, True)
+            if direct_rows is not None:
+                return direct_rows
     direct_rows = _short_row_reduce(value, axis, keepdims, dtype, None, 8, ddof)
     if direct_rows is not _ARG_MISSING:
         return direct_rows

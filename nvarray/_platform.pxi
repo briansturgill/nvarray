@@ -4562,6 +4562,44 @@ cdef extern from *:
         return 0;
     }
 
+    #if NVARRAY_X64_VARIABLE_SHIFT
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static bool nvarray_int64_in_range_avx2(
+        const int64_t *values, Py_ssize_t size, int64_t lower, int64_t upper) noexcept {
+        const auto low = _mm256_set1_epi64x(lower);
+        const auto high = _mm256_set1_epi64x(upper);
+        auto outside = _mm256_setzero_si256();
+        Py_ssize_t i = 0;
+        for (; size - i >= 4; i += 4) {
+            const auto lanes = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(values + i));
+            const auto below = _mm256_cmpgt_epi64(low, lanes);
+            const auto above = _mm256_cmpgt_epi64(lanes, high);
+            outside = _mm256_or_si256(outside, _mm256_or_si256(below, above));
+        }
+        const bool eligible = !_mm256_movemask_epi8(outside);
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+        if (!eligible) return false;
+        for (; i < size; ++i)
+            if (values[i] < lower || values[i] > upper) return false;
+        return true;
+    }
+    #endif
+
+    static int nvarray_int64_in_range(
+        const int64_t *values, Py_ssize_t size, int64_t lower, int64_t upper) noexcept {
+    #if NVARRAY_X64_VARIABLE_SHIFT
+        if (size >= 128 && nvarray_avx2_supported())
+            return nvarray_int64_in_range_avx2(values, size, lower, upper);
+    #endif
+        return -1;
+    }
+
     static Py_ssize_t nvarray_cast_int64_prefix(
         const double *source, int64_t *target, Py_ssize_t count, Py_ssize_t step) noexcept {
     #if NVARRAY_X64_VARIABLE_SHIFT && NVARRAY_IEEE_BINARY64
@@ -10008,6 +10046,9 @@ cdef extern from *:
     ) noexcept
     Py_ssize_t nvarray_int64_product_prefix(
         const uint64_t *left, const uint64_t *right, uint64_t *target, Py_ssize_t size
+    ) noexcept
+    int nvarray_int64_in_range(
+        const int64_t *values, Py_ssize_t size, int64_t lower, int64_t upper,
     ) noexcept
     Py_ssize_t nvarray_cast_int64_prefix(
         const double *source, int64_t *target, Py_ssize_t count, Py_ssize_t step
