@@ -5578,3 +5578,50 @@ Focused 8 × 12 float64 and int64 assignments improved 20–24%, with all
 value in a column. The four full 48 × 64 cases reached 3.18–4.18×. The
 all-true focused control stayed near its original cost, 1.46–1.48 µs.
 All 10,944 observations and 318 targeted tests matched.
+
+### Native optimization follow-up
+
+On George2 (Intel Linux, GCC 11.4), proving both integer operand periods
+before calculating the remainder lets contiguous outputs reuse the joint
+period. The 1,024-value exact fixture fell from 13.70 to 0.67 µs in the
+focused run, with 12,000 matching result, floating-state and warning
+observations in the combined division probe. The floating divmod
+experiment went from 11.08 to 6.18 µs on the same fixture. Its first trial
+stayed below 2.0×, and a separate follow-up is testing the floating path.
+Reusing the native scalar power provider after proving full input periods
+gave 2.16× for both `pow` and `power` in the full report. A fused AVX2
+bound check and float-to-int64 conversion for reused unsafe addition
+improved the 512 × 3 focus from 2,426 to 525 ns. The full report measured
+4.47× at 512 × 3 and 5.70× at 8 × 3. All 25,344 checked records matched.
+
+On Bill (Intel Windows, MSVC), a dedicated flat AVX2 concatenation cast
+kept the generic and astype paths separate. The 512 × 3 focused call fell
+from 1,948 to 1,194 ns and all 33,120 exact observations matched. Both
+full sizes reached 2.44×. The abandoned generic cast slowed astype and
+strided controls, and the intermediate call path still slowed strided
+concatenation. Native SSE2 copysign uses bit masks without floating
+operations. Focused 1,024-value allocation fell 2,292 → 737 ns, and reused
+512 × 3 output fell 2,483 → 625 ns. All 7,680 bit, state and alias records
+matched. The three-value call remained 1.78× and reversed controls showed
+no material change.
+
+On Fluffy (Linux ARM64, GCC 13.3), the ARM64 integer in-place paths can
+dispatch to the positive power-of-two quotient loop without making a
+temporary and enter the rank-one square directly. The focused 1,024-value
+quotient fell from 539–545 ns to 314–328 ns. The full quotient reached
+3.17× at 1,024 values and 2.00× at three. The full 1,024-value square
+went from 1.80× to 1.90× and reached its three-attempt cap. All 1,944
+focused result and exception observations matched.
+
+On Theburrow (macOS ARM64), checked packed destinations and a native
+nonzero block screen reduced Boolean output reuse overhead. The full
+`logical_not` rows reached 2.32× at 8 × 3 and 3.12× at 512 × 3.
+All 17,064 result and state checks matched and 1,869 targeted tests passed.
+
+On Fred WSL (Linux ARM64), unsigned modular mirrored integer sums can
+share the native operator entry for strided rows. For the transposed and
+strided 48 × 64 focus the operator reached 2.96× and the module call
+reached 2.55×. All 1,664 exact observations and 852 targeted tests
+passed. A short Boolean slice assignment repeat already reached 2.84×.
+The proposed duplicate step check removal was discarded after changing
+the error order when both row and column steps were invalid.
