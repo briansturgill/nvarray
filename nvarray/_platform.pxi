@@ -1692,6 +1692,33 @@ cdef extern from *:
                 nvarray_mirrored_bool_rows_loop<2, false>(source, target, rows, columns, row_step, column_step);
         }
     }
+
+    static void nvarray_where_mirrored_bool_rows(
+        const unsigned char *source, const unsigned char *condition, unsigned char *__restrict target,
+        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step) noexcept {
+        const Py_ssize_t half = rows / 2;
+        for (Py_ssize_t row = 0; row < half; ++row) {
+            const Py_ssize_t opposite = rows - 1 - row;
+            const auto *left = source + row * row_step;
+            const auto *right = source + opposite * row_step;
+            const auto *first = condition + row * columns;
+            const auto *second = condition + opposite * columns;
+            auto *out = target + row * columns;
+            auto *mirror = target + opposite * columns;
+            for (Py_ssize_t column = 0; column < columns; ++column) {
+                const Py_ssize_t offset = column * column_step;
+                const auto a = left[offset], b = right[offset];
+                out[column] = first[column] ? a : b;
+                mirror[column] = second[column] ? b : a;
+            }
+        }
+        if (rows & 1) {
+            const auto *middle = source + half * row_step;
+            auto *out = target + half * columns;
+            for (Py_ssize_t column = 0; column < columns; ++column)
+                out[column] = middle[column * column_step];
+        }
+    }
     """
     int NVARRAY_IEEE_BINARY64
     int NVARRAY_DARWIN_ARM64
@@ -1744,6 +1771,10 @@ cdef extern from *:
     void nvarray_mirrored_bool_rows(
         const unsigned char *source, unsigned char *target,
         Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step, int op,
+    ) noexcept
+    void nvarray_where_mirrored_bool_rows(
+        const unsigned char *source, const unsigned char *condition, unsigned char *target,
+        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step,
     ) noexcept
     void nvarray_reversed_bool_less(
         const unsigned char *left, const unsigned char *right,
