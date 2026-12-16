@@ -1409,6 +1409,39 @@ def test_mirrored_boolean_arithmetic_normalizes_odd_middle_row(operation):
     assert getattr(qa, operation)(values, values[::-1]).tobytes() == expected.tobytes()
 
 
+@pytest.mark.parametrize("operation", [qa.less, qa.greater])
+def test_mirrored_float_comparison_preserves_odd_row_flags(operation):
+    import gc
+    import platform
+
+    if sys.platform not in ("darwin", "linux") or platform.machine() not in ("arm64", "aarch64"):
+        pytest.skip("floating-point exception flags are specific to ARM64")
+    bits = np.full((17, 17), 0x3FF0000000000000, dtype=np.uint64)
+    bits[8, 6] = 0x7FF0000000001234
+    values = bits.view(np.float64)
+    left = qa.array(values)[:, ::-1]
+    independent = qa.array(values)[::-1, ::-1]
+    fenv = ctypes.CDLL(None)
+    saved = (ctypes.c_uint64 * 8)()
+    assert fenv.fegetenv(ctypes.byref(saved)) == 0
+    gc_was_enabled = gc.isenabled()
+    gc.disable()
+
+    def run(right):
+        assert fenv.feclearexcept(0x1F) == 0
+        assert fenv.feraiseexcept(0x2) == 0
+        result = operation(left, right)
+        flags = fenv.fetestexcept(0x1F)
+        return result.tobytes(), flags
+
+    try:
+        assert run(left[::-1]) == run(independent) == (bytes(values.size), 0x3)
+    finally:
+        assert fenv.fesetenv(ctypes.byref(saved)) == 0
+        if gc_was_enabled:
+            gc.enable()
+
+
 def test_two_dimensional_strided_comparison_signaling_nan_flags():
     import gc
     import platform
