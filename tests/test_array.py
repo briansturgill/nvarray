@@ -1402,9 +1402,12 @@ def test_two_dimensional_strided_boolean_arithmetic_normalizes(operation):
 
 
 @pytest.mark.parametrize("operation", ["add", "multiply"])
-def test_mirrored_boolean_arithmetic_normalizes_odd_middle_row(operation):
+@pytest.mark.parametrize("transpose", [False, True])
+def test_mirrored_boolean_arithmetic_normalizes_odd_middle_row(operation, transpose):
     raw = np.resize(np.array([0, 2, 0, 128, 255], dtype=np.uint8), (17, 17))
     values = _typed_buffer_view(raw.view(np.bool_), dtype=bool)
+    if transpose:
+        raw, values = raw.T, values.T
     expected = getattr(np, operation)(raw != 0, raw[::-1] != 0)
     assert getattr(qa, operation)(values, values[::-1]).tobytes() == expected.tobytes()
 

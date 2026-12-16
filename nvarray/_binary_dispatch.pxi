@@ -232,12 +232,13 @@ cdef nvarray _integer_2d_arithmetic(nvarray a, nvarray b, int op):
     if (
         not NVARRAY_COMMON_KERNELS and columns >= 16
         and a._storage.kind == BOOL and op in (0, 2)
-        and a._steps[1] == 1 and 256 <= rows * columns <= 8192
+        and a._steps[1] != -1 and 256 <= rows * columns <= 8192
         and _paired_reversed_rows(a, b, rows)
     ):
         nvarray_mirrored_bool_rows(
             <const unsigned char*>a._storage.data + a._offset,
-            <unsigned char*>result._storage.data, rows, columns, a._steps[0], op,
+            <unsigned char*>result._storage.data,
+            rows, columns, a._steps[0], a._steps[1], op,
         )
         return result
     for row in range(a._dims[0]):
