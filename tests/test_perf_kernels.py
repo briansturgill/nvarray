@@ -120,6 +120,18 @@ def test_boolean_column_counts_preserve_overlapping_input():
     np.testing.assert_array_equal(out, expected)
 
 
+@pytest.mark.parametrize("reverse", [False, True])
+def test_boolean_row_counts_preserve_overlapping_output(reverse):
+    values = (np.arange(16 * 64) % 13).astype(np.uint8).reshape(16, 64)
+    view = values[::-1, ::-1] if reverse else values
+    expected = np.count_nonzero(view, axis=1)
+    source = nv.asarray(view.view(np.bool_))
+    out = nv.asarray(values.reshape(-1)[64:192].view(np.int64))
+
+    assert nv.sum(source, axis=(-1,), dtype=int, out=out) is out
+    np.testing.assert_array_equal(out, expected)
+
+
 def test_boolean_column_counts_respect_subclass_cast():
     class Custom(nv.nvarray):
         def astype(self, dtype, *, copy=True):

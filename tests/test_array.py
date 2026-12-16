@@ -7789,6 +7789,24 @@ def test_tile_nonuniform_strided_views():
     np.testing.assert_array_equal(qa.tile(vector, 2).tolist(), np.tile([2, -3, 5], 2))
 
 
+@pytest.mark.parametrize("reps", [(2, 3), (2, 2, 3), (2, 1, 2, 3), (0, 3)])
+def test_tile_repeats_typed_blocks_and_preserves_float_bits(reps):
+    bits = np.array(
+        [[0, 0x8000000000000000, 0x7FF8000000000055],
+         [0x7FF0000000000066, 1, 0x4014000000000000]],
+        dtype=np.uint64,
+    )[:, ::-1]
+    result = qa.tile(qa.asarray(bits.view(np.float64)), reps)
+    assert result.shape == np.tile(bits, reps).shape
+    assert result.tobytes() == np.tile(bits, reps).tobytes()
+
+
+def test_tile_normalizes_noncanonical_boolean_blocks():
+    values = np.array([[255, 0, 32], [0, 1, 0]], dtype=np.uint8)
+    result = qa.tile(qa.asarray(values.view(np.bool_)), (2, 3, 2))
+    assert result.tobytes() == np.tile(values != 0, (2, 3, 2)).tobytes()
+
+
 @pytest.mark.parametrize(("axis", "repeats"), [(None, 2), (0, [2, 1]), (1, [1, 2, 3])])
 def test_repeat_nonuniform_strided_views(axis, repeats):
     data = np.array([[2, -3, 5], [7, 11, -13]])

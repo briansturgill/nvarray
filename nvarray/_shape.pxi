@@ -1123,15 +1123,48 @@ def trace(value, offset=0, axis1=0, axis2=1, *, dtype=None, out=None):
     return _reduce(diagonal(value, offset, axis1, axis2), -1, False, 0)
 
 
+cdef inline void _copy_tile_span(
+    char *source, char *target, Py_ssize_t length, Py_ssize_t step, Py_ssize_t width
+) noexcept:
+    cdef Py_ssize_t i
+    if width == 1:
+        for i in range(length):
+            target[i] = source[i * step] != 0
+    else:
+        _copy_strided_bytes(source, target, length, step, width)
+
+
+cdef void _tile_axis(
+    nvarray a, nvarray result, char *source, char *target,
+    Py_ssize_t axis, Py_ssize_t leading, Py_ssize_t width,
+) noexcept:
+    cdef Py_ssize_t source_axis = axis - leading
+    cdef Py_ssize_t count = 1
+    cdef Py_ssize_t step = 0
+    cdef Py_ssize_t span = result._steps[axis] * width
+    cdef Py_ssize_t i
+    if source_axis >= 0:
+        count = a._dims[source_axis]
+        step = a._steps[source_axis]
+    if axis == result._ndim - 1:
+        _copy_tile_span(source, target, count, step, width)
+    else:
+        for i in range(count):
+            _tile_axis(
+                a, result, source + i * step * width, target + i * span,
+                axis + 1, leading, width,
+            )
+    _repeat_written_prefix(target, count * span, result._dims[axis] * span)
+
+
 def tile(value, reps):
     """Repeat an array according to `reps`."""
     cdef nvarray a = _as_array(value)
     cdef nvarray result
-    cdef list repeats, dimensions, strides
-    cdef Py_ssize_t i, j, linear, coord, source, length, count, block, width
+    cdef list repeats, dimensions
+    cdef Py_ssize_t length, count, width
+    cdef char *source
     cdef char *target
-    cdef unsigned char *bool_source
-    cdef unsigned char *bool_target
     if a._ndim == 1 and a._dims[0] and type(reps) is int:
         count = reps
         if count < 0:
@@ -1142,25 +1175,11 @@ def tile(value, reps):
         result = _new_array((length * count,), a._storage.kind, False)
         if count == 0:
             return result
-        if a._storage.kind == BOOL:
-            bool_source = <unsigned char*>a._storage.data + a._offset
-            bool_target = <unsigned char*>result._storage.data
-            for i in range(length):
-                bool_target[i] = bool_source[i * a._steps[0]] != 0
-        else:
-            width = _itemsize(a._storage.kind)
-            target = <char*>result._storage.data
-            _copy_strided_bytes(
-                <char*>a._storage.data + a._offset * width,
-                target,
-                length,
-                a._steps[0],
-                width,
-            )
         width = _itemsize(a._storage.kind)
+        source = <char*>a._storage.data + a._offset * width
         target = <char*>result._storage.data
-        block = length * width
-        _repeat_written_prefix(target, block, length * count * width)
+        _copy_tile_span(source, target, length, a._steps[0], width)
+        _repeat_written_prefix(target, length * width, length * count * width)
         return result
     repeats = list(reps) if isinstance(reps, (tuple, list)) else [reps]
     repeats = [operator.index(repeat) for repeat in repeats]
@@ -1169,22 +1188,18 @@ def tile(value, reps):
     if len(repeats) > 4:
         raise ValueError("arrays support at most four dimensions")
     dimensions = [1] * builtins.max(0, len(repeats) - a._ndim) + list(a._shape)
-    strides = [0] * (len(dimensions) - a._ndim) + list(a._strides)
     repeats = [1] * (len(dimensions) - len(repeats)) + repeats
     result = _new_array(
         tuple(dim * repeat for dim, repeat in zip(dimensions, repeats)),
         a._storage.kind,
         False,
     )
-    length = _array_size(result)
-    for i in range(length):
-        linear = i
-        source = a._offset
-        for j in range(len(dimensions) - 1, -1, -1):
-            coord = linear % result._dims[j]
-            linear //= result._dims[j]
-            source += (coord % <Py_ssize_t>dimensions[j]) * <Py_ssize_t>strides[j]
-        result._set(i, a._get(source))
+    if _array_size(result):
+        width = _itemsize(a._storage.kind)
+        _tile_axis(
+            a, result, <char*>a._storage.data + a._offset * width,
+            <char*>result._storage.data, 0, result._ndim - a._ndim, width,
+        )
     return result
 
 
