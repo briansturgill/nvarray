@@ -8063,6 +8063,73 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_MSVC_X64 && NVARRAY_X64_SSE2
+    __declspec(noinline)
+    static Py_ssize_t nvarray_divmod_small_quotient(const double *source, double divisor,
+                                                   double *quotient, double *remainder,
+                                                   Py_ssize_t size) noexcept {
+        if (size < 64 || !nvarray_default_mxcsr()) return 0;
+        constexpr uint64_t minimum = UINT64_C(0x2ff0000000000000);
+        constexpr uint64_t maximum = UINT64_C(0x4ff0000000000000);
+        uint64_t divisor_bits;
+        memcpy(&divisor_bits, &divisor, sizeof(divisor_bits));
+        const uint64_t sign = divisor_bits & UINT64_C(0x8000000000000000);
+        const uint64_t magnitude = divisor_bits ^ sign;
+        if (magnitude < minimum || magnitude > maximum) return 0;
+        // Multiplication by four advances the binary64 exponent by two.
+        const uint64_t limit = magnitude + UINT64_C(0x0020000000000000);
+        const Py_ssize_t end = size & ~static_cast<Py_ssize_t>(1);
+        uint64_t first;
+        memcpy(&first, source, sizeof(first));
+        first ^= sign;
+        if (first >= limit || (first && first < minimum)) return 0;
+        unsigned outside = 0;
+        for (Py_ssize_t i = 0; i < end; ++i) {
+            uint64_t bits;
+            memcpy(&bits, source + i, sizeof(bits));
+            const uint64_t absolute = bits ^ sign;
+            outside |= (absolute >= limit) | ((absolute != 0) & (absolute < minimum));
+            if ((i & 63) == 63 && outside) return 0;
+        }
+        if (outside) return 0;
+
+        // UCRT fmod and the scalar quotient can set inexact. The SIMD loop
+        // can omit these operations once the same exception is sticky.
+        if (!fetestexcept(FE_INEXACT)) {
+            for (int i = 0; i < 8; ++i) {
+                const double x = source[i];
+                const double rest = std::fmod(x, divisor);
+                const double div = (x - rest) / divisor;
+                volatile double probe = div == 0.0 ? x / divisor : div;
+                (void)probe;
+                if (fetestexcept(FE_INEXACT)) break;
+            }
+            if (!fetestexcept(FE_INEXACT)) return 0;
+        }
+
+        double positive;
+        memcpy(&positive, &magnitude, sizeof(positive));
+        const auto divisor_pair = _mm_set1_pd(positive);
+        const auto one = _mm_set1_pd(1.0);
+        const auto two = _mm_set1_pd(2.0);
+        const auto twice = _mm_set1_pd(2.0 * positive);
+        const auto sign_mask = _mm_set1_pd(-0.0);
+        const auto remainder_sign = _mm_set1_pd(std::copysign(0.0, divisor));
+        for (Py_ssize_t i = 0; i < end; i += 2) {
+            // Under the range check, both conditional subtractions are exact.
+            const auto x = _mm_andnot_pd(sign_mask, _mm_loadu_pd(source + i));
+            const auto upper = _mm_cmpge_pd(x, twice);
+            const auto half = _mm_sub_pd(x, _mm_and_pd(upper, twice));
+            const auto lower = _mm_cmpge_pd(half, divisor_pair);
+            _mm_storeu_pd(quotient + i,
+                _mm_add_pd(_mm_and_pd(upper, two), _mm_and_pd(lower, one)));
+            const auto rest = _mm_sub_pd(half, _mm_and_pd(lower, divisor_pair));
+            _mm_storeu_pd(remainder + i, _mm_or_pd(rest, remainder_sign));
+        }
+        return end;
+    }
+    #endif
+
     static Py_ssize_t nvarray_divmod_same_sign(const double *left, const double *right,
                                                double *quotient, double *remainder,
                                                Py_ssize_t size, bool scalar_right) noexcept {
@@ -8073,6 +8140,9 @@ cdef extern from *:
     #elif NVARRAY_DARWIN_ARM64
         if (!scalar_right || size < 64 || !nvarray_arm64_libm::default_mode()) return 0;
         return nvarray_divmod_same_sign_impl<true, true>(left, right, quotient, remainder, size);
+    #elif NVARRAY_MSVC_X64 && NVARRAY_X64_SSE2
+        if (!scalar_right || !remainder) return 0;
+        return nvarray_divmod_small_quotient(left, *right, quotient, remainder, size);
     #else
         return 0;
     #endif
