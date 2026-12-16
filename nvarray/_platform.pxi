@@ -7750,6 +7750,33 @@ cdef extern from *:
     #endif
     #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
         Py_ssize_t i = 0;
+    #if NVARRAY_ARM_NEON && (defined(__GNUC__) || defined(__clang__))
+        if (size >= 128) {
+            uint64_t control;
+            __asm__ volatile ("mrs %0, fpcr" : "=r"(control) :: "memory");
+            // Where exceptions can trap, retain the original order of stores.
+            if (!(control & UINT64_C(0x9f00))) {
+                for (; i <= size - 16; i += 16) {
+                    const auto a = vld1q_f64(source + i);
+                    const auto b = vld1q_f64(source + i + 2);
+                    const auto c = vld1q_f64(source + i + 4);
+                    const auto d = vld1q_f64(source + i + 6);
+                    const auto e = vld1q_f64(source + i + 8);
+                    const auto f = vld1q_f64(source + i + 10);
+                    const auto g = vld1q_f64(source + i + 12);
+                    const auto h = vld1q_f64(source + i + 14);
+                    vst1q_f64(target + i, vrndiq_f64(a));
+                    vst1q_f64(target + i + 2, vrndiq_f64(b));
+                    vst1q_f64(target + i + 4, vrndiq_f64(c));
+                    vst1q_f64(target + i + 6, vrndiq_f64(d));
+                    vst1q_f64(target + i + 8, vrndiq_f64(e));
+                    vst1q_f64(target + i + 10, vrndiq_f64(f));
+                    vst1q_f64(target + i + 12, vrndiq_f64(g));
+                    vst1q_f64(target + i + 14, vrndiq_f64(h));
+                }
+            }
+        }
+    #endif
         for (; i <= size - 8; i += 8) {
             vst1q_f64(target + i, vrndiq_f64(vld1q_f64(source + i)));
             vst1q_f64(target + i + 2, vrndiq_f64(vld1q_f64(source + i + 2)));
