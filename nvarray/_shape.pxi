@@ -1258,28 +1258,36 @@ def repeat(value, repeats, axis=None):
 cdef bint _take_short_columns_output(
     object value, object indices, object axis, object mode, object out
 ) except -1:
-    cdef nvarray source, output
+    cdef nvarray source, output, index_array = None
     cdef Py_ssize_t rows, count, j, n
-    cdef int64_t raw, offsets[4]
+    cdef int64_t raw, offsets[64]
     cdef int overflow
     cdef object index
+    if type(indices) in (list, tuple):
+        count = len(indices)
+    elif type(indices) is nvarray:
+        index_array = indices
+        if index_array._ndim != 1 or index_array._storage.kind != INT:
+            return False
+        count = index_array._dims[0]
+    else:
+        return False
     if (
-        type(value) is not nvarray
+        not 1 <= count <= 64
+        or type(value) is not nvarray
         or type(out) is not nvarray
         or type(axis) is not int
         or axis not in (1, -1)
         or type(mode) is not str
         or mode != "raise"
-        or type(indices) not in (list, tuple)
     ):
         return False
     source, output = value, out
     if source._ndim != 2 or output._ndim != 2:
         return False
-    rows, count = source._dims[0], len(indices)
+    rows = source._dims[0]
     if (
         not rows
-        or not 1 <= count <= 4
         or output._dims[0] != rows
         or output._dims[1] != count
         or source._storage.kind not in (INT, FLOAT)
@@ -1291,11 +1299,18 @@ cdef bint _take_short_columns_output(
         return False
     n = source._dims[1]
     for j in range(count):
-        index = indices[j]
-        if type(index) is not int:
-            return False
-        raw = PyLong_AsLongLongAndOverflow(index, &overflow)
-        if overflow or raw < -n or raw >= n:
+        if index_array is not None:
+            raw = _read_int(
+                index_array._storage, index_array._offset + j * index_array._steps[0]
+            )
+        else:
+            index = indices[j]
+            if type(index) is not int:
+                return False
+            raw = PyLong_AsLongLongAndOverflow(index, &overflow)
+            if overflow:
+                return False
+        if raw < -n or raw >= n:
             return False
         offsets[j] = (raw + n if raw < 0 else raw) * source._steps[1]
     _copy_wide_columns(
