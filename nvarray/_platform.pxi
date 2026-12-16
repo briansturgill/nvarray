@@ -2075,6 +2075,12 @@ cdef extern from *:
     #endif
     #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
         Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            vst1q_f64(target + i, vrndq_f64(vld1q_f64(source + i)));
+            vst1q_f64(target + i + 2, vrndq_f64(vld1q_f64(source + i + 2)));
+            vst1q_f64(target + i + 4, vrndq_f64(vld1q_f64(source + i + 4)));
+            vst1q_f64(target + i + 6, vrndq_f64(vld1q_f64(source + i + 6)));
+        }
         for (; i <= size - 4; i += 4) {
             vst1q_f64(target + i, vrndq_f64(vld1q_f64(source + i)));
             vst1q_f64(target + i + 2, vrndq_f64(vld1q_f64(source + i + 2)));
