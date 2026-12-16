@@ -1859,6 +1859,29 @@ cdef void _broadcast_mixed_float_arrays(
     cached_operation = NULL
     _broadcast_rows_init(&it, a, b, result, size)
     if op == 4:
+        if (
+            NVARRAY_DARWIN_ARM64
+            and output_supplied
+            and it.ndim == 2
+            and it.rows >= 32
+            and it.b_steps[0] == 0
+            and a._storage.kind != BOOL
+            and b._storage.kind != BOOL
+            and nvarray_darwin_remainder_columns(
+                <char*>a._storage.data + it.ai * sizeof(double),
+                <char*>b._storage.data + it.bi * sizeof(double),
+                <double*>result._storage.data + result._offset,
+                it.rows,
+                it.inner,
+                it.a_steps[0],
+                it.step_a,
+                it.step_b,
+                result._steps[0],
+                result._steps[1],
+                a._storage.kind == FLOAT,
+            )
+        ):
+            return
         cached_operation = _remainder_float
     elif op == 14:
         cached_operation = _floor_divide_float
