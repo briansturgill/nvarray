@@ -1787,6 +1787,34 @@ reached 2.17–2.27× and 2.50–2.53× in focused repeats. The large reversed
 log/log10 scalar controls were 7–9% slower, and the 29,376 differential
 records and 731 targeted tests passed.
 
+### Native mixed glibc power, packed sign, and short column selection
+
+On George2, the shared exact column power cache applies to the glibc
+scalar provider under default x87 and SSE controls. It keeps the existing
+evaluation order for exceptional pairs. The 512 × 3 repeated fixtures
+fell from 28.4–29.0 µs to 4.62–6.33 µs (4.30–5.56× NumPy). Distinct
+512-row controls took 0.6–1.0% more time. All 7,680 differential
+observations matched, including output aliasing and nondefault rounding.
+
+On Bill, combine the x64 ordinary exponent proof with sign stores and
+revisit any exceptional block. Reused 512 × 3 sign moved from 1,285 to
+616 ns (2.57×) with 8,192 exact observations and 2.19× in the full
+report. The mixed-zero control took 48 ns longer.
+
+For short axis-1 take into a disjoint output, validate every index before
+writing and reuse the fixed-width column copy loop. On Theburrow the
+list fixture went from 470 to 96 ns (9.89×), and extending the same
+path to signed-stride native index arrays took an eight-row control
+from 378 to 94 ns (8.89×). The latter trial matched 25,650 exact
+observations and passed 166 targeted tests.
+
+For Fluffy's short bounded log1p, keep the same scalar and vector pair
+selection. A packed range check and short direct loop shortened the
+8 × 12 allocating fixture from 514 to 476 ns in focus. The full
+native chart reached 1.20× from 1.13×. Grouping four consecutive pairs
+did not improve repeat timing. All 26,400 differential records matched
+for each attempt.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the
