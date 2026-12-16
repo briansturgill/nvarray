@@ -780,6 +780,46 @@ cdef nvarray _diff_last_2d(nvarray a, Py_ssize_t order):
     return a
 
 
+cdef inline bint _diff_direct_float_boundary(object value) noexcept:
+    return (
+        value is _ARG_MISSING
+        or type(value) is float
+        or type(value) is bool
+        or type(value) is int and -9007199254740992 <= value <= 9007199254740992
+    )
+
+
+cdef nvarray _diff_float_scalar_boundaries(
+    nvarray a, Py_ssize_t order, object prepend, object append,
+):
+    cdef Py_ssize_t rows = a._dims[0], columns = a._dims[1]
+    cdef Py_ssize_t row, column, step = a._steps[1]
+    cdef bint has_start = prepend is not _ARG_MISSING
+    cdef bint has_stop = append is not _ARG_MISSING
+    cdef Py_ssize_t width = columns - 1 + has_start + has_stop
+    cdef double start = <double>prepend if has_start else 0.0
+    cdef double stop = <double>append if has_stop else 0.0
+    cdef nvarray result = _new_array((rows, width), FLOAT, False)
+    cdef double *input_row = <double*>a._storage.data + a._offset
+    cdef double *output_row = <double*>result._storage.data
+    cdef fexcept_t saved
+    _begin_float_errors(&saved)
+    for row in range(rows):
+        if has_start:
+            output_row[0] = input_row[0] - start
+        for column in range(columns - 1):
+            output_row[column + has_start] = (
+                input_row[(column + 1) * step] - input_row[column * step]
+            )
+        if has_stop:
+            output_row[width - 1] = stop - input_row[(columns - 1) * step]
+        if row + 1 < rows:
+            input_row += a._steps[0]
+            output_row += width
+    _finish_float_errors(&saved, 1, False, False)
+    return _diff_last_2d(result, order - 1)
+
+
 def diff(value, n=1, axis=-1, prepend=_ARG_MISSING, append=_ARG_MISSING):
     """Compute `n` successive differences along an axis.
 
@@ -799,6 +839,14 @@ def diff(value, n=1, axis=-1, prepend=_ARG_MISSING, append=_ARG_MISSING):
     ax = _axis_index(axis, a._ndim)
     if order == 0:
         return a
+    if (
+        type(a) is nvarray and a._ndim == 2 and ax == 1 and a._storage.kind == FLOAT
+        and 0 < a._dims[1] < PY_SSIZE_T_MAX - 1 and a._dims[0] > 0
+        and (prepend is not _ARG_MISSING or append is not _ARG_MISSING)
+        and _diff_direct_float_boundary(prepend) and _diff_direct_float_boundary(append)
+        and a._dims[0] <= (PY_SSIZE_T_MAX // 8) // (a._dims[1] + 2)
+    ):
+        return _diff_float_scalar_boundaries(a, order, prepend, append)
     pieces = []
     for boundary in (prepend, append):
         if boundary is _ARG_MISSING:
