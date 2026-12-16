@@ -1821,6 +1821,9 @@ def round(value, decimals=0, out=None):
     cdef nvarray a, output = None
     cdef int input_kind
     cdef object result
+    cdef nvarray rounded
+    cdef Py_ssize_t size
+    cdef double *source
     cdef double scale
     if out is None and type(decimals) is int and decimals == 0:
         return _math_unary(value, 9)
@@ -1841,6 +1844,18 @@ def round(value, decimals=0, out=None):
             if builtins.abs(digits) > 308
             else c_pow(10.0, <double>builtins.abs(digits))
         )
+        if (
+            NVARRAY_X64_SSE2 and output is None and type(value) is nvarray
+            and input_kind == FLOAT and _is_contiguous(a)
+        ):
+            size = _array_size(a)
+            source = <double*>a._storage.data + a._offset
+            if nvarray_decimal_round_supported(source, size, scale):
+                rounded = _new_array(a._shape, FLOAT, False)
+                nvarray_decimal_round(
+                    source, <double*>rounded._storage.data, size, scale, digits > 0,
+                )
+                return rounded
         if digits > 0:
             result = divide(rint(multiply(a, scale)), scale)
         else:
