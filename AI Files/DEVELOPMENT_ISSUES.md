@@ -1262,6 +1262,13 @@ fell from 2.83 to 0.75 µs with contiguous counts and from 3.34 to
 left shifts reached 1.88× and 3.03×. All 664 comparisons matched
 NumPy for boundary counts, aliasing, and supported strides.
 
+The third trial dispatched an exact Python integer and a contiguous
+int64 shift array directly to the existing kernel. On George2 the
+reflected 48 × 64 left-shift case fell from 732 to 679 ns and reached
+2.36× NumPy. Retain the early dispatch for left shift. The corresponding
+right-shift trial rose from 740 to 830 ns and remains on its existing
+entry point. Both full differential outputs matched.
+
 ### Native random.rand on Theburrow
 
 Attempt 1 enabled the existing portable buffered MT19937 refill with

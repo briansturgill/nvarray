@@ -390,6 +390,23 @@ cdef object _binary(object left, object right, int op, object out=None):
                     if float_errors:
                         _finish_float_errors(&saved_errors, op, False, False)
                     return output
+    if op == 16 and not options and type(left) is int and type(right) is nvarray:
+        b = right
+        if b._storage.kind == INT and _is_contiguous(b):
+            scalar_int = PyLong_AsLongLongAndOverflow(left, &scalar_overflow)
+            if not scalar_overflow:
+                size = _array_size(b)
+                result = _new_array(b._shape, INT, False)
+                if size:
+                    _contiguous_scalar_shift(
+                        <int64_t*>b._storage.data + b._offset,
+                        <int64_t*>result._storage.data,
+                        size,
+                        scalar_int,
+                        op,
+                        True,
+                    )
+                return result
     if not options and op <= 3 and type(left) is nvarray and type(right) is nvarray:
         a, b = left, right
         if (
