@@ -4000,6 +4000,24 @@ cdef extern from *:
         const __m128i one = _mm_set1_epi8(1);
         __m128i invalid = zero;
         Py_ssize_t i = 0;
+        constexpr int block_size = 64;
+        for (; i <= size - block_size; i += block_size) {
+            __m128i all = exponent, any = zero;
+            for (int j = 0; j < block_size; j += 8) {
+                const __m128i a = _mm_castpd_si128(_mm_loadu_pd(source + i + j));
+                const __m128i b = _mm_castpd_si128(_mm_loadu_pd(source + i + j + 2));
+                const __m128i c = _mm_castpd_si128(_mm_loadu_pd(source + i + j + 4));
+                const __m128i d = _mm_castpd_si128(_mm_loadu_pd(source + i + j + 6));
+                all = _mm_and_si128(all, _mm_and_si128(_mm_and_si128(a, b), _mm_and_si128(c, d)));
+                any = _mm_or_si128(any, _mm_or_si128(_mm_or_si128(a, b), _mm_or_si128(c, d)));
+            }
+            // A shared exponent bit excludes zeros and an absent exponent
+            // bit excludes NaNs. Inspect only the high words of the lanes.
+            const __m128i possible = _mm_or_si128(_mm_cmpeq_epi32(all, zero),
+                _mm_cmpeq_epi32(_mm_and_si128(any, exponent), exponent));
+            if (_mm_movemask_pd(_mm_castsi128_pd(possible))) break;
+        }
+        if (i) memset(out, 0, i);
         for (; i <= size - 8; i += 8) {
             int mask = 0;
             for (int j = 0; j < 4; ++j) {
