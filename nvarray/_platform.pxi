@@ -9817,7 +9817,7 @@ cdef extern from *:
     #endif
     }
 
-    #if NVARRAY_MSVC_ARM64 || NVARRAY_DARWIN_ARM64
+    #if NVARRAY_MSVC_ARM64 || NVARRAY_DARWIN_ARM64 || NVARRAY_AARCH64_GLIBC_239
     template<bool scalar_right, bool bounded = false, bool compute_quotient = true>
     static Py_ssize_t nvarray_divmod_same_sign_impl(const double *left, const double *right,
                                                     double *quotient, double *remainder,
@@ -9934,7 +9934,7 @@ cdef extern from *:
 
     static Py_ssize_t nvarray_bounded_array_remainder(const double *left, const double *right,
                                                           double *target, Py_ssize_t size) noexcept {
-    #if NVARRAY_DARWIN_ARM64
+    #if NVARRAY_DARWIN_ARM64 || NVARRAY_AARCH64_GLIBC_239
         if (size >= 64 && nvarray_arm64_libm::default_mode())
             return nvarray_divmod_same_sign_impl<false, true, false>(left, right, nullptr, target, size);
     #endif
