@@ -5811,3 +5811,56 @@ builds passed the isolated case and the 100-case status sweep. Pausing
 collection within the status measurement preserved every assertion,
 and the corrected full suite passed 10,930 tests and all 3,504 timed
 cases.
+
+On Bill (Intel Windows, MSVC 14.51), fuse decimal scaling, the existing
+rounding operation, and unscaling for bounded contiguous float64 input.
+The 512 × 3 decimals=2 fixture took 2,688 to 1,355 ns in official focus,
+while all 10,264 result and FP observations matched. Full reached 3.00×
+on Bill and 2.62× on George2. The three-column F-order byte export reached
+1.93× on Bill with the unrolled SSE2 transpose. It matched all 8,016
+focused observations and improved the wider controls by 19–25%.
+
+On George2 (Intel Linux, GCC 11.4), use the existing native direct
+integer scalar remainder loop for contiguous in-place exact int operands.
+The 1,024-value case went from 8,198 to 239 ns in focus and reached
+26.35× in the full benchmark. The three-value full result reached 6.54×.
+All 1,656 result and exception observations matched. Extending the
+existing screened short float power dispatch to glibc preserved all
+25,920 value and FP records. Full three-value power and pow reached
+2.39× and 2.40×.
+
+On Fluffy (Linux ARM64, GCC 13.3), reuse already decoded short slice
+steps and retain the normal bounds logic for user-defined index objects.
+Disjoint same-dtype 8 × 12 negative slice assignment took 79–83 to 66–67 ns
+in direct focus, with all 3,456 exact observations and 204 targeted tests
+matching. Full rows remained around 1.50×. In the native square status
+path, use the existing unrolled packed ARM64 multiplication loop.
+Reused 512 × 3 square went from 395 to 280 ns in full (1.80×).
+All 17,248 focused observations matched. A wide structure-load and
+structure-store trial was slower, and the separate default-casting
+shortcut gave no durable gain in the official benchmark.
+
+On Bill (Intel Windows, MSVC 14.51), reuse packed mirrored float row
+sums and preserve the original operation order for unfinished exceptional
+rows. Full 48 × 64 forward add reached 2.19× public and 2.60× operator,
+and reversed reached 3.53–3.86×. All 5,616 focused observations matched.
+Hoist the sample placement and arithmetic case out of the linspace
+sample loop when endpoint is exactly Boolean. The 512-sample array
+endpoints axis-1 case took 18.48 to 1.69 µs in focus and reached 14.84×
+in full. The integer dtype and retstep row reached 8.84×. All 23,760
+focused observations matched.
+
+On Fred Windows (ARM64, MSVC), validate rank-one contiguous float
+divide directly for lengths 32–2,048 and replay warning-producing
+cases through the original path. The 1,024-value focused operator
+took 323 to 222 ns, with all 194,880 value, mode and status observations
+matching. Both named full 1,024 rows reached 1.97×. Keeping the ordinary
+wide dispatcher avoided the observed 4,096-element regression.
+
+On Theburrow (Apple Clang), preserve the existing Apple vector
+provider and substitute scalar calls only at screened exact log lanes.
+The full 48 × 64 contiguous log2 reached 1.57× and log10 1.80×,
+with 87,120 focused result and FP observations matching. On the same
+machine, a pinned bytearray export shortened the default writable
+frombuffer full case to about 80 ns (1.75×). The 773 focused checks
+covered resizing, shared mutation and export lifetime.
