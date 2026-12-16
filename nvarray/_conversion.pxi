@@ -464,6 +464,16 @@ cdef object _frombuffer_entire_length = -1
 cdef object _frombuffer_start = 0
 
 
+cdef inline nvarray _frombuffer_vector(nvarray result, Py_ssize_t items):
+    result._shape = (items,)
+    result._strides = (1,)
+    result._ndim = 1
+    result._dims[0] = items
+    result._steps[0] = 1
+    result._offset = 0
+    return result
+
+
 def frombuffer(buffer, dtype=float, count=-1, offset=0):
     """Interpret a buffer as a shared array.
 
@@ -500,6 +510,26 @@ def frombuffer(buffer, dtype=float, count=-1, offset=0):
         data = PyBytes_AS_STRING(buffer)
         if items and (<uintptr_t>data & 7):
             raise ValueError("buffer data must be aligned for the requested dtype")
+    elif dtype is float and count is _frombuffer_entire_length and offset is _frombuffer_start:
+        if type(buffer) is bytearray:
+            result = nvarray.__new__(nvarray)
+            result._storage = nvarray_new_bytearray_storage(buffer, &items, FLOAT)
+            result._storage_pin.backing = result._storage
+            return _frombuffer_vector(result, items)
+        kind = FLOAT
+        storage = _Storage()
+        PyObject_GetBuffer(buffer, &storage.buffer, PyBUF_SIMPLE)
+        storage.backing.has_buffer = True
+        available = storage.buffer.len
+        if available < 0:
+            raise ValueError("offset must be non-negative and no greater than buffer length")
+        if available & 7:
+            raise ValueError("buffer size must be a multiple of element size")
+        items = available >> 3
+        data = <char*>storage.buffer.buf
+        if items and (<uintptr_t>data & 7):
+            raise ValueError("buffer data must be aligned for the requested dtype")
+        storage.backing.readonly = storage.buffer.readonly
     else:
         storage = _Storage()
         kind = _dtype_code(dtype)
@@ -536,13 +566,7 @@ def frombuffer(buffer, dtype=float, count=-1, offset=0):
         storage.backing.data = data
         storage.backing.kind = kind
         result._use_external_storage(storage)
-    result._shape = (items,)
-    result._strides = (1,)
-    result._ndim = 1
-    result._dims[0] = items
-    result._steps[0] = 1
-    result._offset = 0
-    return result
+    return _frombuffer_vector(result, items)
 
 
 @cython.binding(False)
