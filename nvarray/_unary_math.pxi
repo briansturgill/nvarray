@@ -1782,8 +1782,19 @@ def round(value, decimals=0, out=None):
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
     """
+    cdef object direct_output
     if out is not None:
         out = _normalize_out(out)
+        if (
+            type(value) is nvarray
+            and (<nvarray>value)._storage.kind == FLOAT
+            and type(out) is nvarray
+            and type(decimals) is int
+            and decimals == 0
+        ):
+            direct_output = _direct_math_unary(value, out, 9)
+            if direct_output is not None:
+                return direct_output
         if out is not None and (
             <nvarray>_require_output(out, _is_scalar_input(value))
         )._storage.kind != _operand_kind(value):
