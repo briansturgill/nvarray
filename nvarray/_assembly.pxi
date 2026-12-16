@@ -153,6 +153,38 @@ cdef nvarray _concatenate_2d(
     return result
 
 
+cdef inline void _copy_short_column_block(
+    const char *source, char *target, Py_ssize_t columns
+) noexcept:
+    memcpy(target, source, 8)
+    if columns >= 2:
+        memcpy(target + 8, source + 8, 8)
+    if columns >= 3:
+        memcpy(target + 16, source + 16, 8)
+    if columns >= 4:
+        memcpy(target + 24, source + 24, 8)
+
+
+cdef nvarray _concatenate_two_column_blocks(nvarray left, nvarray right, int kind):
+    cdef Py_ssize_t left_columns = left._dims[1], right_columns = right._dims[1]
+    cdef Py_ssize_t row, left_bytes = left_columns * 8
+    cdef Py_ssize_t output_bytes = (left_columns + right_columns) * 8
+    cdef Py_ssize_t left_row_step = left._steps[0], right_row_step = right._steps[0]
+    cdef nvarray result = _new_array(
+        (left._dims[0], left_columns + right_columns), kind, False
+    )
+    cdef char *target = <char*>result._storage.data
+    cdef const char *left_data = <const char*>left._storage.data + left._offset * 8
+    cdef const char *right_data = <const char*>right._storage.data + right._offset * 8
+    for row in range(left._dims[0]):
+        _copy_short_column_block(left_data + row * left_row_step * 8, target, left_columns)
+        _copy_short_column_block(
+            right_data + row * right_row_step * 8, target + left_bytes, right_columns
+        )
+        target += output_bytes
+    return result
+
+
 cdef void _cast_assembly_values(
     _matrix_left_type *source,
     _matrix_right_type *target,
@@ -503,6 +535,18 @@ def concatenate(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
         if a._ndim == 2 and axis is not None:
             ax = axis if axis >= 0 else axis + 2
             kind = a._storage.kind
+            if (
+                not NVARRAY_COMMON_KERNELS and kind != BOOL and ax == 1
+                and len(arrays) == 2 and type(arrays[1]) is nvarray
+            ):
+                item = arrays[1]
+                if (
+                    item._ndim == 2 and item._storage.kind == kind
+                    and item._dims[0] == a._dims[0] and a._dims[0]
+                    and a._steps[1] == item._steps[1] == 1
+                    and 0 < a._dims[1] <= 4 and 0 < item._dims[1] <= 4
+                ):
+                    return _concatenate_two_column_blocks(a, item, kind)
             total = 0
             for value in arrays:
                 if type(value) is not nvarray:
