@@ -179,7 +179,7 @@ cdef void _contiguous_floor_divide_float(
 ) noexcept:
     cdef Py_ssize_t i, start = 0
     if (
-        NVARRAY_ARM64_LIBM
+        (NVARRAY_ARM64_LIBM or NVARRAY_DARWIN_ARM64)
         and size >= 32
         and left_step == 1
         and (right_step == 0 or (NVARRAY_MSVC_ARM64 and right_step == 1))
@@ -865,7 +865,7 @@ cdef object _divmod(object left, object right, object out):
             qp = <double*>quotient._storage.data + quotient._offset
             rp = <double*>remainder._storage.data + remainder._offset
             if (
-                NVARRAY_ARM64_LIBM
+                (NVARRAY_ARM64_LIBM or NVARRAY_DARWIN_ARM64)
                 and size >= 32
                 and left_step == 1
                 and (right_step == 0 or NVARRAY_MSVC_ARM64)

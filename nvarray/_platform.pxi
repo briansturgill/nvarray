@@ -7479,8 +7479,8 @@ cdef extern from *:
     #endif
     }
 
-    #if NVARRAY_MSVC_ARM64
-    template<bool scalar_right>
+    #if NVARRAY_MSVC_ARM64 || NVARRAY_DARWIN_ARM64
+    template<bool scalar_right, bool bounded = false>
     static Py_ssize_t nvarray_divmod_same_sign_impl(const double *left, const double *right,
                                                     double *quotient, double *remainder,
                                                     Py_ssize_t size) noexcept {
@@ -7488,6 +7488,17 @@ cdef extern from *:
         constexpr uint64_t high = UINT64_C(0x4ff0000000000000);
         const auto minimum = vdupq_n_u64(low);
         const auto span = vdupq_n_u64(high - low);
+        double divisor = 0.0;
+        if (bounded) {
+            uint64_t magnitude;
+            memcpy(&magnitude, right, sizeof(magnitude));
+            magnitude &= UINT64_C(0x7fffffffffffffff);
+            if (magnitude < low || magnitude > high) return 0;
+            memcpy(&divisor, &magnitude, sizeof(divisor));
+        }
+        const auto divisor_pair = vdupq_n_f64(divisor);
+        const auto twice = vdupq_n_f64(2.0 * divisor);
+        const auto limit = vreinterpretq_u64_f64(vdupq_n_f64(4.0 * divisor));
         const Py_ssize_t end = size & ~static_cast<Py_ssize_t>(1);
         uint64x2_t outside = vdupq_n_u64(0);
         for (Py_ssize_t i = 0; i < end; i += 2) {
@@ -7499,6 +7510,7 @@ cdef extern from *:
             const auto bad_y = vcgtq_u64(vsubq_u64(b, minimum), span);
             const auto signs = veorq_u64(vreinterpretq_u64_f64(x), vreinterpretq_u64_f64(y));
             outside = vorrq_u64(outside, vorrq_u64(vorrq_u64(bad_x, bad_y), vshrq_n_u64(signs, 63)));
+            if (bounded) outside = vorrq_u64(outside, vcgeq_u64(a, limit));
             if ((i & 63) == 62 && nvarray_arm64_libm::any(outside)) return 0;
         }
         if (nvarray_arm64_libm::any(outside)) return 0;
@@ -7510,9 +7522,22 @@ cdef extern from *:
         for (Py_ssize_t i = 0; i < end; i += 2) {
             const auto x = vld1q_f64(left + i);
             const auto y = scalar_right ? vld1q_dup_f64(right) : vld1q_f64(right + i);
-            const double first = std::fmod(vgetq_lane_f64(x, 0), vgetq_lane_f64(y, 0));
-            const double second = std::fmod(vgetq_lane_f64(x, 1), vgetq_lane_f64(y, 1));
-            const auto rest = vsetq_lane_f64(second, vdupq_n_f64(first), 1);
+            float64x2_t rest;
+            if (bounded) {
+                // With |x| < 4|y|, subtract up to two exact multiples in
+                // range. Each subtraction is exact by Sterbenz's lemma.
+                const auto magnitude = vabsq_f64(x);
+                const auto even = vsubq_f64(magnitude,
+                    vbslq_f64(vcgeq_f64(magnitude, twice), twice, zero));
+                const auto unsigned_rest = vsubq_f64(even,
+                    vbslq_f64(vcgeq_f64(even, divisor_pair), divisor_pair, zero));
+                rest = vreinterpretq_f64_u64(vorrq_u64(vreinterpretq_u64_f64(unsigned_rest),
+                    vandq_u64(vreinterpretq_u64_f64(y), sign)));
+            } else {
+                const double first = std::fmod(vgetq_lane_f64(x, 0), vgetq_lane_f64(y, 0));
+                const double second = std::fmod(vgetq_lane_f64(x, 1), vgetq_lane_f64(y, 1));
+                rest = vsetq_lane_f64(second, vdupq_n_f64(first), 1);
+            }
             const auto div = vdivq_f64(vsubq_f64(x, rest), y);
             const auto rounded = vrndmq_f64(div);
             const auto increment = vcgtq_f64(vsubq_f64(div, rounded), half);
@@ -7538,6 +7563,9 @@ cdef extern from *:
         if (size < 64 || !nvarray_arm64_libm::default_mode()) return 0;
         return scalar_right ? nvarray_divmod_same_sign_impl<true>(left, right, quotient, remainder, size)
                             : nvarray_divmod_same_sign_impl<false>(left, right, quotient, remainder, size);
+    #elif NVARRAY_DARWIN_ARM64
+        if (!scalar_right || size < 64 || !nvarray_arm64_libm::default_mode()) return 0;
+        return nvarray_divmod_same_sign_impl<true, true>(left, right, quotient, remainder, size);
     #else
         return 0;
     #endif
