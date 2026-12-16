@@ -731,6 +731,35 @@ sort fell from 16.38 to 1.33 µs and argsort from 15.91 to 1.67 µs.
 The same Mac reruns put the two common zero-bound extrema at
 1.15× NumPy, below 1.2×.
 
+### Deferred x86-64 division checks
+
+On George2, widening the isolated divide loop from SSE2 to AVX left the
+1,024-element kernel near 0.50 µs. Checking the denominators first added
+about 0.38 µs to either implementation. Reuse the existing SSE2
+instructions, and defer the check when MXCSR masks traps and keeps
+gradual underflow. Pending warning flags or new invalid, divide-by-zero,
+or overflow flags use the established warning path. Inexact and
+underflow from successful hardware division remain visible.
+
+On George2 with GCC 11.4, two alternating public-call runs measured
+1.35–1.37 µs before and 0.75–0.76 µs after for 1,024 elements.
+The final range was 1.27–1.30× NumPy. The 32,768-element fixture fell
+from about 31 to 17 µs and still missed 1.2×. Result bits, warning
+messages, and floating-point flags matched the baseline for the
+sampled exceptional values, all four rounding modes, and preset
+flags. With divide-by-zero and invalid traps enabled, the zero
+divisor still followed the software warning path.
+
+The full native Bill Windows report with MSVC put the 1,024-element
+divide at 0.71 µs (1.46× NumPy) and true divide at 0.69 µs (1.45×).
+Both had taken 1.11 µs before the change.
+
+Clang on Bill WSL reported an extra invalid warning and exception flag
+on the original path for some signaling-NaN inputs. The initial
+speculative fallback reached the ARM-style replay instead. Restrict
+speculation to the no-warning path and enter the original x86 dispatch
+when the speculation detects an exception.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the

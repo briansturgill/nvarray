@@ -2316,9 +2316,10 @@ def test_large_integer_division_matches_numpy():
 
 
 @pytest.mark.parametrize("with_zero", [False, True])
-def test_contiguous_division_matches_strided_fallback(with_zero):
-    numerators = [float("nan"), -0.0, 0.0, 1.0, -1.0, float("inf"), 1e308]
-    denominators = [2.0, -2.0, float("inf"), 1e-308, float("nan"), -1.0, 0.5]
+@pytest.mark.parametrize("repeats", [1, 5])
+def test_contiguous_division_matches_strided_fallback(with_zero, repeats):
+    numerators = [float("nan"), -0.0, 0.0, 1.0, -1.0, float("inf"), 1e308] * repeats
+    denominators = [2.0, -2.0, float("inf"), 1e-308, float("nan"), -1.0, 0.5] * repeats
     if with_zero:
         denominators[1] = -0.0
     a = qa.array([99.0] + numerators)[1:]
