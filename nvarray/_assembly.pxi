@@ -822,6 +822,8 @@ cdef object _stack_native_arrays(
         outer *= a._dims[i]
     for i in range(ax, a._ndim):
         inner *= a._dims[i]
+    if not outer or not inner:
+        return result
     width = _itemsize(kind)
     target = <char*>result._storage.data + result._offset * width
     if (
