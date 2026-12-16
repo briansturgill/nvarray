@@ -5693,6 +5693,54 @@ cdef extern from *:
     }
     #endif
 
+    #if !NVARRAY_COMMON_KERNELS
+    template<int ColumnStep>
+    static void nvarray_axis0_int64_product_loop(const uint64_t *source, uint64_t *target,
+                                                Py_ssize_t rows, Py_ssize_t columns,
+                                                Py_ssize_t row_step) noexcept {
+        Py_ssize_t column = 0;
+        for (; columns - column >= 4; column += 4) {
+            uint64_t a = 1, b = 1, c = 1, d = 1;
+            const uint64_t *first = source + column * ColumnStep;
+            for (Py_ssize_t row = 0; row < rows; ++row) {
+                const uint64_t *values = first + row * row_step;
+                a *= values[0];
+                b *= values[ColumnStep];
+                c *= values[2 * ColumnStep];
+                d *= values[3 * ColumnStep];
+            }
+            target[column] = a;
+            target[column + 1] = b;
+            target[column + 2] = c;
+            target[column + 3] = d;
+        }
+        for (; column < columns; ++column) {
+            const uint64_t *first = source + column * ColumnStep;
+            uint64_t product = 1;
+            for (Py_ssize_t row = 0; row < rows; ++row) product *= first[row * row_step];
+            target[column] = product;
+        }
+    }
+    #endif
+
+    static bool nvarray_axis0_int64_product(const int64_t *source, int64_t *target,
+                                            Py_ssize_t rows, Py_ssize_t columns,
+                                            Py_ssize_t row_step, Py_ssize_t column_step) noexcept {
+    #if !NVARRAY_COMMON_KERNELS
+        const auto *values = reinterpret_cast<const uint64_t *>(source);
+        auto *out = reinterpret_cast<uint64_t *>(target);
+        if (column_step == 1) {
+            nvarray_axis0_int64_product_loop<1>(values, out, rows, columns, row_step);
+            return true;
+        }
+        if (column_step == -1) {
+            nvarray_axis0_int64_product_loop<-1>(values, out, rows, columns, row_step);
+            return true;
+        }
+    #endif
+        return false;
+    }
+
     static int nvarray_axis0_reduce(const double *source, double *target,
                                    Py_ssize_t rows, Py_ssize_t columns,
                                    Py_ssize_t row_step, int multiply) {
@@ -7616,6 +7664,10 @@ cdef extern from *:
     int nvarray_axis1_float_reduce(
         const double *source, double *target, Py_ssize_t rows, Py_ssize_t columns,
         Py_ssize_t row_step, Py_ssize_t column_step, bint product
+    ) noexcept
+    bint nvarray_axis0_int64_product(
+        const int64_t *source, int64_t *target, Py_ssize_t rows, Py_ssize_t columns,
+        Py_ssize_t row_step, Py_ssize_t column_step,
     ) noexcept
     int nvarray_axis0_reduce(
         const double *source,
