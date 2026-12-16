@@ -7909,6 +7909,27 @@ cdef extern from *:
     #endif
     }
 
+    static bool nvarray_int64_true_divide_neon(const int64_t *left, const int64_t *right,
+                                                double *target, Py_ssize_t size) noexcept {
+    #if NVARRAY_ARM64_KERNELS
+        if (!nvarray_can_defer_contiguous_divide()) return false;
+        // The caller collects and restores the invalid and divide-by-zero flags.
+        Py_ssize_t i = 0;
+        for (; size - i >= 8; i += 8) {
+            for (Py_ssize_t lane = 0; lane < 8; lane += 2) {
+                const auto x = vcvtq_f64_s64(vld1q_s64(left + i + lane));
+                const auto y = vcvtq_f64_s64(vld1q_s64(right + i + lane));
+                vst1q_f64(target + i + lane, vdivq_f64(x, y));
+            }
+        }
+        for (; i < size; ++i)
+            target[i] = static_cast<double>(left[i]) / static_cast<double>(right[i]);
+        return true;
+    #else
+        return false;
+    #endif
+    }
+
     static bool nvarray_can_divide_without_warning() {
     #if NVARRAY_X64_SSE2
         return (_mm_getcsr() & (_MM_MASK_MASK | UINT32_C(0x8040))) == _MM_MASK_MASK &&
@@ -11657,6 +11678,9 @@ cdef extern from *:
         const int64_t *base, const int64_t *exponent, int64_t *out, Py_ssize_t size
     ) noexcept
     int nvarray_can_defer_contiguous_divide() noexcept
+    bint nvarray_int64_true_divide_neon(
+        const int64_t *left, const int64_t *right, double *target, Py_ssize_t size
+    ) noexcept
     Py_ssize_t nvarray_int64_pair_period(
         const int64_t *left, const int64_t *right, Py_ssize_t size
     ) noexcept
