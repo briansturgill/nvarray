@@ -5194,12 +5194,26 @@ cdef extern from *:
     #endif
     }
 
-    static Py_ssize_t nvarray_where_float_neon(const double *left, const double *right,
-                                               const unsigned char *condition, double *out,
-                                               Py_ssize_t size, Py_ssize_t right_step) {
     #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+    template<int Step>
+    static inline uint8x16_t nvarray_load_where_pair(const unsigned char *values,
+                                                     Py_ssize_t index) {
+        if (Step == 1) return vld1q_u8(values + index * 8);
+        const uint8x16_t pair = vld1q_u8(values - (index + 1) * 8);
+        return vextq_u8(pair, pair, 8);
+    }
+
+    template<int LeftStep, int RightStep>
+    static Py_ssize_t nvarray_where_adjacent_64(const void *left, const void *right,
+                                               const unsigned char *condition, void *out,
+                                               Py_ssize_t size) {
+        const auto *a = static_cast<const unsigned char *>(left);
+        const auto *b = static_cast<const unsigned char *>(right);
+        auto *target = static_cast<unsigned char *>(out);
+        uint64_t scalar = 0;
+        if (RightStep == 0) memcpy(&scalar, b, sizeof(scalar));
+        const uint8x16_t scalar_pair = vreinterpretq_u8_u64(vdupq_n_u64(scalar));
         Py_ssize_t i = 0;
-        float64x2_t scalar = vdupq_n_f64(right[0]);
         const uint64x2_t zero = vdupq_n_u64(0);
         for (; i <= size - 8; i += 8) {
             uint16x8_t c16 = vmovl_u8(vld1_u8(condition + i));
@@ -5212,12 +5226,23 @@ cdef extern from *:
                 vcgtq_u64(vmovl_u32(vget_high_u32(high)), zero)
             };
             for (int j = 0; j < 4; j++) {
-                float64x2_t a = vld1q_f64(left + i + 2*j);
-                float64x2_t b = right_step ? vld1q_f64(right + i + 2*j) : scalar;
-                vst1q_f64(out + i + 2*j, vbslq_f64(masks[j], a, b));
+                const Py_ssize_t offset = i + 2*j;
+                const uint8x16_t x = nvarray_load_where_pair<LeftStep>(a, offset);
+                const uint8x16_t y = RightStep == 0 ? scalar_pair
+                                                    : nvarray_load_where_pair<RightStep>(b, offset);
+                vst1q_u8(target + offset * 8, vbslq_u8(vreinterpretq_u8_u64(masks[j]), x, y));
             }
         }
         return i;
+    }
+    #endif
+
+    static Py_ssize_t nvarray_where_float_neon(const double *left, const double *right,
+                                               const unsigned char *condition, double *out,
+                                               Py_ssize_t size, Py_ssize_t right_step) {
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+        return right_step ? nvarray_where_adjacent_64<1, 1>(left, right, condition, out, size)
+                          : nvarray_where_adjacent_64<1, 0>(left, right, condition, out, size);
     #else
         return 0;
     #endif
@@ -5296,8 +5321,17 @@ cdef extern from *:
                                                Py_ssize_t size, Py_ssize_t left_step,
                                                Py_ssize_t right_step, Py_ssize_t condition_step) {
     #if NVARRAY_ARM_NEON
+    #if defined(__clang__) && defined(__APPLE__)
+        if (condition_step == 1 && left_step == right_step && size >= 8) {
+            if (left_step == 1)
+                return nvarray_where_adjacent_64<1, 1>(left, right, condition, out, size);
+            if (left_step == -1)
+                return nvarray_where_adjacent_64<-1, -1>(left, right, condition, out, size);
+        }
+    #endif
     #if defined(__clang__) && (defined(__linux__) || defined(__APPLE__))
-        // Adjacent values in either direction are faster in Clang's typed loop.
+        // Adjacent values in either direction are faster in Clang's typed loop
+        // than in the generic gather.
         if (condition_step == 1 && left_step == right_step &&
             (left_step == 1 || left_step == -1)) return 0;
     #endif
