@@ -4065,28 +4065,56 @@ cdef extern from *:
     }
 
 
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+    template<bool Left>
+    static inline int64x2_t nvarray_array_shift_pair(int64x2_t values, int64x2_t counts,
+                                                      uint64x2_t limit, int64x2_t negative_limit) {
+        const auto valid = vcltq_u64(vreinterpretq_u64_s64(counts), limit);
+        if (Left)
+            return vandq_s64(vshlq_s64(values, counts), vreinterpretq_s64_u64(valid));
+        const auto negative_counts = vnegq_s64(counts);
+        return vshlq_s64(values, vbslq_s64(valid, negative_counts, negative_limit));
+    }
+
+    template<bool Left>
+    static Py_ssize_t nvarray_array_shift_arm64(const int64_t *left, const int64_t *right,
+                                               int64_t *out, Py_ssize_t size) {
+        const uint64x2_t limit = vdupq_n_u64(64);
+        const int64x2_t negative_limit = vdupq_n_s64(-63);
+        Py_ssize_t i = 0;
+        for (; size - i >= 8; i += 8) {
+            const auto a0 = vld1q_s64(left + i);
+            const auto a1 = vld1q_s64(left + i + 2);
+            const auto a2 = vld1q_s64(left + i + 4);
+            const auto a3 = vld1q_s64(left + i + 6);
+            const auto b0 = vld1q_s64(right + i);
+            const auto b1 = vld1q_s64(right + i + 2);
+            const auto b2 = vld1q_s64(right + i + 4);
+            const auto b3 = vld1q_s64(right + i + 6);
+            const auto r0 = nvarray_array_shift_pair<Left>(a0, b0, limit, negative_limit);
+            const auto r1 = nvarray_array_shift_pair<Left>(a1, b1, limit, negative_limit);
+            const auto r2 = nvarray_array_shift_pair<Left>(a2, b2, limit, negative_limit);
+            const auto r3 = nvarray_array_shift_pair<Left>(a3, b3, limit, negative_limit);
+            vst1q_s64(out + i, r0);
+            vst1q_s64(out + i + 2, r1);
+            vst1q_s64(out + i + 4, r2);
+            vst1q_s64(out + i + 6, r3);
+        }
+        for (; size - i >= 2; i += 2) {
+            const auto values = vld1q_s64(left + i);
+            const auto counts = vld1q_s64(right + i);
+            const auto result = nvarray_array_shift_pair<Left>(values, counts, limit, negative_limit);
+            vst1q_s64(out + i, result);
+        }
+        return i;
+    }
+    #endif
+
     static Py_ssize_t nvarray_shift_neon(const int64_t *left, const int64_t *right,
                                          int64_t *out, Py_ssize_t size, int op) {
     #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
-        const uint64x2_t limit = vdupq_n_u64(64);
-        const int64x2_t max_shift = vdupq_n_s64(63);
-        Py_ssize_t i = 0;
-        if (op == 16) {
-            for (; i + 2 <= size; i += 2) {
-                int64x2_t counts = vld1q_s64(right + i);
-                uint64x2_t valid = vcltq_u64(vreinterpretq_u64_s64(counts), limit);
-                uint64x2_t values = vreinterpretq_u64_s64(vld1q_s64(left + i));
-                vst1q_s64(out + i, vreinterpretq_s64_u64(vandq_u64(vshlq_u64(values, counts), valid)));
-            }
-        } else {
-            for (; i + 2 <= size; i += 2) {
-                int64x2_t counts = vld1q_s64(right + i);
-                uint64x2_t valid = vcltq_u64(vreinterpretq_u64_s64(counts), limit);
-                counts = vbslq_s64(valid, counts, max_shift);
-                vst1q_s64(out + i, vshlq_s64(vld1q_s64(left + i), vnegq_s64(counts)));
-            }
-        }
-        return i;
+        return op == 16 ? nvarray_array_shift_arm64<true>(left, right, out, size)
+                        : nvarray_array_shift_arm64<false>(left, right, out, size);
     #elif NVARRAY_X64_VARIABLE_SHIFT
         if (size < 32 || !nvarray_avx2_supported()) return 0;
         return op == 16 ? nvarray_variable_shift_avx2<1, false, false>(left, right, out, size, 0)

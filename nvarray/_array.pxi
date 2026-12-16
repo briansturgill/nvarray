@@ -1276,7 +1276,7 @@ cdef class nvarray:
     def __add__(a, b):
         """Add elements with broadcasting."""
         if not NVARRAY_COMMON_KERNELS:
-            direct = _direct_integer_vector_add(a, b)
+            direct = _direct_integer_vector_binary(a, b, 0)
             if direct is not None:
                 return direct
         return _binary(a, b, 0)
@@ -1359,6 +1359,10 @@ cdef class nvarray:
 
     def __lshift__(a, b):
         """Shift element bits left."""
+        if not NVARRAY_COMMON_KERNELS:
+            direct = _direct_integer_vector_binary(a, b, 16)
+            if direct is not None:
+                return direct
         return _binary(a, b, 16)
 
     def __rlshift__(self, other):
@@ -1367,6 +1371,10 @@ cdef class nvarray:
 
     def __rshift__(a, b):
         """Shift element bits right."""
+        if not NVARRAY_COMMON_KERNELS:
+            direct = _direct_integer_vector_binary(a, b, 17)
+            if direct is not None:
+                return direct
         return _binary(a, b, 17)
 
     def __rrshift__(self, other):
