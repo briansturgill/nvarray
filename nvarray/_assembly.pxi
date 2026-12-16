@@ -25,11 +25,15 @@ def atleast_1d(*values):
     Convert inputs to arrays of at least one dimension."""
     if not values:
         raise TypeError("at least one argument is required")
-    result = [
+    if len(values) == 1:
+        value = values[0]
+        if type(value) is nvarray:
+            return value
+        return _as_array(value) if _is_scalar_input(value) else asarray(value)
+    return [
         _as_array(value) if _is_scalar_input(value) else asarray(value)
         for value in values
     ]
-    return result[0] if len(result) == 1 else result
 
 
 def atleast_2d(*values):
