@@ -849,7 +849,10 @@ def diagonal(value, offset=0, axis1=0, axis2=1):
     Return a read-only shared diagonal view along two axes."""
     cdef nvarray a = _as_array(value)
     cdef _Storage shared
-    cdef Py_ssize_t k = operator.index(offset), ax1, ax2, start1, start2, length, base
+    cdef nvarray result
+    cdef Py_ssize_t k = offset if type(offset) is int else operator.index(offset)
+    cdef Py_ssize_t ax1, ax2, start1, start2, length, base, step
+    cdef Py_ssize_t remaining_rows, remaining_columns
     cdef list dimensions, strides
     if (
         a._ndim == 2
@@ -864,10 +867,21 @@ def diagonal(value, offset=0, axis1=0, axis2=1):
         else:
             start1 = -k if k < 0 else 0
             start2 = k if k > 0 else 0
-            length = builtins.min(a._dims[0] - start1, a._dims[1] - start2)
+            remaining_rows = a._dims[0] - start1
+            remaining_columns = a._dims[1] - start2
+            length = remaining_rows if remaining_rows < remaining_columns else remaining_columns
             base = start1 * a._steps[0] + start2 * a._steps[1] if length else 0
         shared = _readonly_array_storage(a)
-        return _external_view(shared, (length,), (a._steps[0] + a._steps[1],), base)
+        step = a._steps[0] + a._steps[1]
+        result = nvarray.__new__(nvarray)
+        result._use_external_storage(shared)
+        result._shape = (length,)
+        result._strides = (step,)
+        result._ndim = 1
+        result._dims[0] = length
+        result._steps[0] = step
+        result._offset = base
+        return result
     ax1 = _axis_index(axis1, a._ndim)
     ax2 = _axis_index(axis2, a._ndim)
     if ax1 == ax2:
