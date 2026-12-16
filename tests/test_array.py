@@ -625,6 +625,23 @@ def test_numpy_dtype_changing_import_remains_independent(shape, source_dtype, ta
         assert not np.shares_memory(np.asarray(actual), source)
 
 
+@pytest.mark.parametrize("source_dtype", ["f4", "i4", "u2", ">f4", ">f8", ">i8"])
+def test_numpy_narrow_and_byteswapped_import(source_dtype):
+    if source_dtype.startswith(">"):
+        source_dtype = np.dtype(source_dtype[1:]).newbyteorder("S")
+    source = np.arange(120, dtype=source_dtype).reshape(2, 3, 4, 5)
+    dtype = float if source.dtype.kind == "f" else int
+    for view in (source, np.asfortranarray(source), source[::-1, :, ::2, ::-1]):
+        result = qa.asarray(view)
+        actual = np.asarray(result)
+        np.testing.assert_array_equal(actual, view)
+        assert result.dtype is dtype
+        assert actual.flags.c_contiguous
+        assert not np.shares_memory(actual, view)
+        with pytest.raises(ValueError, match="copy"):
+            qa.asarray(view, copy=False)
+
+
 @pytest.mark.parametrize("value,error", [
     (np.nan, ValueError), (np.inf, OverflowError), (-np.inf, OverflowError),
     (float(1 << 63), OverflowError),
