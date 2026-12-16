@@ -1815,6 +1815,44 @@ native chart reached 1.20× from 1.13×. Grouping four consecutive pairs
 did not improve repeat timing. All 26,400 differential records matched
 for each attempt.
 
+### Counted integer conversion and native x64 vector dot
+
+For an explicitly counted integer iterator, consume exact Python integers
+with the usual iterator protocol and write through the native int64
+pointer. Use the compact-integer accessor when available, with checked
+conversion for wide values. Pass the first non-exact item through the
+original conversion and resume from the same iterator position. Fluffy's
+512- and 1,024-element range fixtures reached 3.77× NumPy in the full
+report. Bill reached 3.12× and 3.37×, and Theburrow 3.64× and 3.78×.
+All 294 focused checks matched, including early exhaustion, custom
+conversion and iteration errors, overflow, and remaining iterator state.
+
+For contiguous x64 float64 vecdot, multiply with separate rounding and
+accumulate directly in the existing eight-lane pairwise sum tree. The
+first stack-block product loop improved 1,024 elements to 1.06× and
+slowed larger arrays. The AVX2 trial matched all 5,808 records, restored
+MXCSR before replaying exceptional results, and reached 2.88× in the
+George2 full report. The focused 16,384-element row improved from 9.74
+to 3.58 µs and remained at 1.18× NumPy. The independent x64 three-column
+path reached 6.94× in Bill's full reused-output row.
+
+### Broadcast XOR and small native ARM64 masks
+
+When a broadcast integer row has one truth value across its three
+columns, apply the same packed scalar XOR test to the floating operand.
+Use physical order for backwards float inputs and scatter to logical
+order for a strided output. George2's full 512 × 3 float64/int64 rows
+reached 2.62× contiguous and 2.28× reversed with strided output.
+All 13,440 observations matched. Mixed-truth rows still use the ordinary
+broadcast loop.
+
+Use the existing packed ARM64 mask gather for smaller two-dimensional
+strided views, retaining the mask snapshot and allocating the already
+known vector length directly. Fluffy's transposed 8 × 12 source fell
+from 171 to 117 ns in focus and reached 1.75× in the full report.
+All 1,680 checks matched, including input ranks one through four and
+imported noncanonical Boolean mask bytes.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the
