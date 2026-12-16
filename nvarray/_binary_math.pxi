@@ -2236,6 +2236,59 @@ cdef uint64_t _mixed_float_xor_three_columns(
     return signaling
 
 
+cdef bint _broadcast_uniform_truth_xor(
+    nvarray floats, nvarray integers, nvarray result,
+    Py_ssize_t size, bint contiguous,
+) except -1:
+    cdef Py_ssize_t offset, step, i, j, count, output_step
+    cdef bint truth, forward, signaling = False
+    cdef double *source
+    cdef unsigned char *target
+    cdef unsigned char packed[128]
+    if (
+        not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
+        or integers._dims[integers._ndim - 1] != 3 or _array_size(integers) != 3
+        or floats._shape != result._shape or result._ndim != 2
+    ):
+        return False
+    output_step = result._steps[1]
+    if not contiguous and result._steps[0] != result._dims[1] * output_step:
+        return False
+    forward = _is_contiguous(floats)
+    if not forward and (
+        floats._steps[1] != -1 or floats._steps[0] != -floats._dims[1]
+    ):
+        return False
+    offset = integers._offset
+    step = integers._steps[integers._ndim - 1]
+    truth = _logical_value(integers, offset)
+    if (
+        _logical_value(integers, offset + step) != truth
+        or _logical_value(integers, offset + 2 * step) != truth
+    ):
+        return False
+    source = <double*>floats._storage.data + floats._offset
+    target = <unsigned char*>result._storage.data + result._offset
+    if forward and contiguous:
+        signaling = _logical_float_scalar(source, target, size, 2, truth, False, False)
+    else:
+        for i in range(0, size, 128):
+            count = min(size - i, 128)
+            if forward:
+                signaling |= _logical_float_scalar(source + i, packed, count, 2, truth, False, False)
+                for j in range(count):
+                    target[(i + j) * output_step] = packed[j]
+            else:
+                signaling |= _logical_float_scalar(
+                    source - i - count + 1, packed, count, 2, truth, False, False,
+                )
+                for j in range(count):
+                    target[(i + j) * output_step] = packed[count - 1 - j]
+    if signaling and feraiseexcept(FE_INVALID) != 0:
+        raise RuntimeError("could not raise floating-point invalid exception")
+    return True
+
+
 cdef bint _broadcast_logical_native(
     nvarray a,
     nvarray b,
@@ -2285,6 +2338,10 @@ cdef bint _broadcast_logical_native(
                 )
             if signaling and feraiseexcept(FE_INVALID) != 0:
                 raise RuntimeError("could not raise floating-point invalid exception")
+            return True
+        if op == 2 and size >= 96 and _broadcast_uniform_truth_xor(
+            floats, integers, result, size, contiguous,
+        ):
             return True
         reverse = floats is b
         _broadcast_rows_init(&it, a, b, result, size)
