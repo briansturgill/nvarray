@@ -1769,22 +1769,28 @@ cdef extern from *:
         constexpr int apple_sparse_scalar_limit = 2;
 
         // Return 0 for dense scalar staging, or -1 for an out-of-domain block.
-        template<int Step>
+        template<int Step, bool Positive = false>
         static int apple_sparse_unary(const double *source, double *packed, int count, int index,
                                       unsigned char *lanes, int *scalar_count) {
-            const auto magnitude = vdupq_n_u64(INT64_MAX);
+            const auto range_mask = vdupq_n_u64(Positive ? UINT64_MAX : INT64_MAX);
             const auto minimum = vdupq_n_u64(lower);
             const auto span = vdupq_n_u64(ops[index].upper - lower);
+            const auto exact_mask =
+                vdupq_n_u64(index == 2 ? UINT64_C(0x000fffffffffffff) : UINT64_MAX);
+            const auto exact_value = vdupq_n_u64(index <= 1 ? one : 0);
             int found = 0;
             int j = 0;
             for (; j + 7 < count; j += 8) {
                 auto outside = vdupq_n_u64(0);
                 for (int k = 0; k < 8; k += 2) {
                     const auto input = vld1q_f64(Step == 1 ? source + j + k : source - j - k - 1);
-                    const auto value = vandq_u64(vreinterpretq_u64_f64(input), magnitude);
+                    const auto value = vandq_u64(vreinterpretq_u64_f64(input), range_mask);
                     if (Step == -1) vst1q_f64(packed + j + k, vextq_f64(input, input, 1));
                     outside = vorrq_u64(outside,
                         vcgtq_u64(vsubq_u64(value, minimum), span));
+                    if (Positive)
+                        outside = vorrq_u64(outside,
+                            vceqq_u64(vandq_u64(value, exact_mask), exact_value));
                 }
                 if (vgetq_lane_u64(outside, 0) | vgetq_lane_u64(outside, 1)) {
                     for (int k = 0; k < 8; ++k) {
@@ -1852,10 +1858,16 @@ cdef extern from *:
             #endif
                 if (!right) {
                 #if NVARRAY_DARWIN_ARM64
-                    if (index > 2 && count >= 64) {
-                        const int status = step == 1
-                            ? apple_sparse_unary<1>(left + i, a, count, index, sparse_lanes, &scalar_count)
-                            : apple_sparse_unary<-1>(left - i, a, count, index, sparse_lanes, &scalar_count);
+                    if (count >= 64) {
+                        int status;
+                        if (index <= 2)
+                            status = step == 1
+                                ? apple_sparse_unary<1, true>(left + i, a, count, index, sparse_lanes, &scalar_count)
+                                : apple_sparse_unary<-1, true>(left - i, a, count, index, sparse_lanes, &scalar_count);
+                        else
+                            status = step == 1
+                                ? apple_sparse_unary<1>(left + i, a, count, index, sparse_lanes, &scalar_count)
+                                : apple_sparse_unary<-1>(left - i, a, count, index, sparse_lanes, &scalar_count);
                         if (status < 0) return false;
                         sparse = status > 0;
                     }
