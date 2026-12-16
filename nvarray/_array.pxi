@@ -1066,10 +1066,23 @@ cdef class nvarray:
             source = self
         if len(shape) == 1 and isinstance(shape[0], (tuple, list)):
             shape = tuple(shape[0])
+        if (
+            len(shape) == 1 and self._ndim == 1 and self._steps[0] == 1
+            and type(shape[0]) is int
+        ):
+            dim = shape[0]
+            if dim == -1 or dim == self._dims[0]:
+                return self if force_copy else _view_1d_same(self)
         if len(shape) == 2 and type(shape[0]) is int and type(shape[1]) is int:
             first = shape[0]
             if first >= 0:
                 second = shape[1]
+                if first == 1 and second == -1:
+                    second = _array_size(self)
+                    shape = (1, second)
+            elif first == -1 and shape[1] == 1:
+                first, second = _array_size(self), 1
+                shape = (first, 1)
             else:
                 second = -1
             if (
