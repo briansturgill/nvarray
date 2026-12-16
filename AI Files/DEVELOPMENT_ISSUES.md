@@ -837,6 +837,18 @@ on Theburrow Clang, 26.87 to 23.38 µs on Bill MSVC, and 17.86 to
 Linux ARM64 probe matched bits, warnings, and flags for 3,744 cases across
 four rounding modes, with output reuse and exceptions at block boundaries.
 
+Alternating unchanged Fred common builds on the full benchmark's
+1,024-element divide fixture put nvarray at 670 → 520 ns and NumPy at
+about 501 ns. On George2, alternating 32,768-element paired-extrema runs
+with a NaN and infinity found a roughly 4% slowdown for allocating
+`fmin` and `fmax`. The same fixtures improved by roughly 4–5% with a
+reused output. Positive inputs had larger gains.
+
+Bill Windows repeated the 1,024-element `true_divide` fixture at
+1,124 → 937 ns, with NumPy at about 1,061 ns. The full benchmark's
+1.30× reading settled to about 1.13× in the repeats. Bill WSL repeated
+`divide` at 997 → 963 ns after an isolated slower full-run reading.
+
 ### Indexing and ndarray interchange across ranks
 
 Basic indexing with exact integers and slices can read cached dimensions and
@@ -873,7 +885,7 @@ The final suite passed in native and common builds across seven environments
 on Fluffy, George2, Bill, Fred, and Theburrow. The dedicated
 `python -m benchmarks.indexing_interop` run used 370 matching cases per
 environment. Common 4D first-axis gathers were 4.21–7.41× NumPy on the
-contiguous fixture. Four-dimensional mixed gathers improved by 7.5–11×
+contiguous fixture. Four-dimensional mixed gathers improved by 7.5–12.8×
 over the prior implementation and still measured 0.40–0.61× NumPy.
 Median basic slice views reached 0.41–0.58× NumPy. On the 4D contiguous
 float64 fixture, copy import took 275–496 ns. Bill's 4D Fortran-layout
