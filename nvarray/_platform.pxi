@@ -4866,7 +4866,7 @@ cdef extern from *:
     #endif
     }
 
-    #if NVARRAY_MSVC_ARM64
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
     template <int op>
     static inline int64x2_t nvarray_integer_bitwise_pair(int64x2_t a, int64x2_t b) {
         if (op == 6) return vandq_s64(a, b);
@@ -4874,21 +4874,30 @@ cdef extern from *:
         return veorq_s64(a, b);
     }
 
-    template <int op, bool scalar_right>
+    template <int Step>
+    static inline int64x2_t nvarray_load_bitwise_pair(const int64_t *values, Py_ssize_t index) {
+        if (Step == 1) return vld1q_s64(values + index);
+        const int64x2_t pair = vld1q_s64(values - index - 1);
+        return vextq_s64(pair, pair, 1);
+    }
+
+    template <int op, bool scalar_right, int LeftStep = 1>
+    #if NVARRAY_MSVC_ARM64
     __declspec(noinline)
+    #endif
     static Py_ssize_t nvarray_integer_bitwise_loop(const int64_t *left, const int64_t *right,
                                                    int64_t *target, Py_ssize_t size) {
         const int64x2_t scalar = scalar_right ? vld1q_dup_s64(right) : vdupq_n_s64(0);
         Py_ssize_t i = 0;
         for (; i <= size - 8; i += 8) {
             vst1q_s64(target + i, nvarray_integer_bitwise_pair<op>(
-                vld1q_s64(left + i), scalar_right ? scalar : vld1q_s64(right + i)));
+                nvarray_load_bitwise_pair<LeftStep>(left, i), scalar_right ? scalar : vld1q_s64(right + i)));
             vst1q_s64(target + i + 2, nvarray_integer_bitwise_pair<op>(
-                vld1q_s64(left + i + 2), scalar_right ? scalar : vld1q_s64(right + i + 2)));
+                nvarray_load_bitwise_pair<LeftStep>(left, i + 2), scalar_right ? scalar : vld1q_s64(right + i + 2)));
             vst1q_s64(target + i + 4, nvarray_integer_bitwise_pair<op>(
-                vld1q_s64(left + i + 4), scalar_right ? scalar : vld1q_s64(right + i + 4)));
+                nvarray_load_bitwise_pair<LeftStep>(left, i + 4), scalar_right ? scalar : vld1q_s64(right + i + 4)));
             vst1q_s64(target + i + 6, nvarray_integer_bitwise_pair<op>(
-                vld1q_s64(left + i + 6), scalar_right ? scalar : vld1q_s64(right + i + 6)));
+                nvarray_load_bitwise_pair<LeftStep>(left, i + 6), scalar_right ? scalar : vld1q_s64(right + i + 6)));
         }
         return i;
     }
@@ -4914,7 +4923,11 @@ cdef extern from *:
 
     static Py_ssize_t nvarray_reversed_int_bitwise(
         const int64_t *source, int64_t *target, Py_ssize_t size, int64_t scalar, int op) {
-    #if NVARRAY_X64_SSE2
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+        if (op == 6) return nvarray_integer_bitwise_loop<6, true, -1>(source, &scalar, target, size);
+        if (op == 7) return nvarray_integer_bitwise_loop<7, true, -1>(source, &scalar, target, size);
+        return nvarray_integer_bitwise_loop<15, true, -1>(source, &scalar, target, size);
+    #elif NVARRAY_X64_SSE2
         if (op == 6) return nvarray_reversed_int_bitwise_sse2<6>(source, target, size, scalar);
         if (op == 7) return nvarray_reversed_int_bitwise_sse2<7>(source, target, size, scalar);
         return nvarray_reversed_int_bitwise_sse2<15>(source, target, size, scalar);
