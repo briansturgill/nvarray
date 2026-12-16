@@ -510,12 +510,32 @@ def linspace(start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis
     return result
 
 
+cdef extern from *:
+    """
+    struct nvarray_unit_range_prefix {
+        static constexpr int size = 1024;
+        int64_t values[size];
+        constexpr nvarray_unit_range_prefix() : values{} {
+            for (int i = 0; i < size; ++i) values[i] = i;
+        }
+    };
+
+    static bool nvarray_copy_unit_range(int64_t *target, Py_ssize_t count) noexcept {
+        if (count < 32 || count > nvarray_unit_range_prefix::size) return false;
+        static constexpr nvarray_unit_range_prefix prefix;
+        memcpy(target, prefix.values, count * sizeof(int64_t));
+        return true;
+    }
+    """
+    bint nvarray_copy_unit_range(int64_t *target, Py_ssize_t count) noexcept
+
+
 def arange(start, stop=None, step=1, dtype=None):
     """Create evenly spaced values in a half-open range.
 
     Return evenly spaced values from `start` up to but excluding `stop`."""
     cdef Py_ssize_t n, i
-    cdef int kind
+    cdef int kind, overflow
     cdef nvarray result
     cdef object delta, last
     cdef int64_t first, stride
@@ -526,15 +546,16 @@ def arange(start, stop=None, step=1, dtype=None):
         and type(step) is int
         and step == 1
         and (dtype is None or dtype is int)
-        and -(1 << 53) <= start <= (1 << 53)
-        and start <= PY_SSIZE_T_MAX
     ):
-        n = start if start > 0 else 0
-        result = _new_array((n,), INT, False)
-        target = <int64_t*>result._storage.data
-        for i in range(n):
-            target[i] = i
-        return result
+        first = PyLong_AsLongLongAndOverflow(start, &overflow)
+        if not overflow and -(<int64_t>1 << 53) <= first <= (<int64_t>1 << 53) and first <= PY_SSIZE_T_MAX:
+            n = <Py_ssize_t>first if first > 0 else 0
+            result = _new_vector((n,), n, INT, False)
+            target = <int64_t*>result._storage.data
+            if not nvarray_copy_unit_range(target, n):
+                for i in range(n):
+                    target[i] = i
+            return result
     if stop is None:
         start, stop = 0, start
     if step == 0:
