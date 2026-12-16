@@ -13127,7 +13127,7 @@ cdef extern from *:
             ? nvarray_divmod_same_sign_impl<true, true>(left, right, quotient, remainder, size)
             : nvarray_divmod_same_sign_impl<false, true>(left, right, quotient, remainder, size);
     #elif NVARRAY_AARCH64_GLIBC_239
-        if (!scalar_right || !remainder || size < 64 || !nvarray_arm64_libm::default_mode()) return 0;
+        if (!scalar_right || size < 64 || !nvarray_arm64_libm::default_mode()) return 0;
         return nvarray_divmod_same_sign_impl<true, true>(left, right, quotient, remainder, size);
     #elif NVARRAY_MSVC_X64 && NVARRAY_X64_SSE2
         if (!scalar_right) return 0;
