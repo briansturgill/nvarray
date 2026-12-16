@@ -2255,6 +2255,16 @@ by two took 1.44 µs on Windows and 1.34 µs on Linux. Windows reused-output
 `floor_divide` by 0.3 fell from 8.85 to 5.86 µs. The 1,024-element
 Windows array `floor_divide` fell from 6.00 to 3.72 µs.
 
+Bill Windows can use the same bounded power-of-two calculation with
+SSE4.1 and the default MXCSR controls. Test the UCRT inexact flag before
+replacing its remainder calls and preserve the divisor sign on zero.
+Six alternating native processes with MSVC 14.51 put 512 × 3
+partial-output `divmod` from 19.49 to 3.17 µs (5.78× NumPy).
+Allocating `divmod` reached 6.58× and the corresponding power-of-two
+`floor_divide` reached 9.88×. General scalar `floor_divide` by 0.3
+rose from 22.03 to 23.09 µs while its paired `divmod` stayed near 24 µs.
+All 5,760 result-bit, flag, warning, and errno observations matched.
+
 In the paired full runs, the large reused-output `ptp` fell from 10.42 to
 0.84 µs on Windows and from 3.86 to 0.82 µs on Linux. Partial-output
 `divmod` by two fell from 11.86 to 1.38 µs and from 6.52 to 1.39 µs.

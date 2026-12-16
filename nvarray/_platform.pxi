@@ -7542,8 +7542,12 @@ cdef extern from *:
     static Py_ssize_t nvarray_divmod_binary_scale(const double *source, double divisor,
                                                 double *quotient, double *remainder,
                                                 Py_ssize_t size) noexcept {
+    #if NVARRAY_ARM64_LIBM || (NVARRAY_MSVC_X64 && NVARRAY_X64_SSE41_ROUND)
     #if NVARRAY_ARM64_LIBM
         if (size < 32 || !nvarray_arm64_libm::default_mode()) return 0;
+    #else
+        if (size < 32 || !nvarray_sse41_round_supported() || !nvarray_default_mxcsr()) return 0;
+    #endif
         uint64_t divisor_bits;
         memcpy(&divisor_bits, &divisor, sizeof(divisor_bits));
         const uint64_t mag = divisor_bits & UINT64_C(0x7fffffffffffffff);
@@ -7553,9 +7557,10 @@ cdef extern from *:
         // Keep scaling by the divisor and its reciprocal within the exact, normal range.
         constexpr uint64_t low = UINT64_C(0x1ff0000000000000);
         constexpr uint64_t high = UINT64_C(0x5ff0000000000000);
+        const Py_ssize_t end = size & ~static_cast<Py_ssize_t>(1);
+    #if NVARRAY_ARM64_LIBM
         const uint64x2_t minimum = vdupq_n_u64(low);
         const uint64x2_t span = vdupq_n_u64(high - low);
-        const Py_ssize_t end = size & ~static_cast<Py_ssize_t>(1);
         uint64x2_t outside = vdupq_n_u64(0);
         for (Py_ssize_t i = 0; i < end; i += 2) {
             const auto magnitude = nvarray_arm64_libm::magnitude(vld1q_f64(source + i));
@@ -7586,6 +7591,39 @@ cdef extern from *:
                 vst1q_f64(remainder + i, vbslq_f64(vceqzq_f64(rest), signed_zero, rest));
             }
         }
+    #else
+        unsigned outside = 0;
+        for (Py_ssize_t i = 0; i < end; ++i) {
+            uint64_t bits;
+            memcpy(&bits, source + i, sizeof(bits));
+            const uint64_t abs_bits = bits & UINT64_C(0x7fffffffffffffff);
+            outside |= (abs_bits != 0) & (abs_bits - low > high - low);
+        }
+        if (outside) return 0;
+        // The UCRT remainder can set inexact. Confirm it is already sticky
+        // or let the scalar path preserve the library's behavior.
+        if (!fetestexcept(FE_INEXACT)) {
+            volatile double probe;
+            for (int i = 0; i < 8; ++i) probe = std::fmod(source[i], divisor);
+            if (!fetestexcept(FE_INEXACT)) return 0;
+        }
+        const __m128d scale = _mm_set1_pd(1.0 / divisor);
+        const __m128d divisor_pair = _mm_set1_pd(divisor);
+        const __m128d zero = _mm_setzero_pd();
+        const __m128d signed_zero = _mm_set1_pd(std::copysign(0.0, divisor));
+        for (Py_ssize_t i = 0; i < end; i += 2) {
+            const __m128d value = _mm_loadu_pd(source + i);
+            const __m128d whole = _mm_round_pd(_mm_mul_pd(value, scale),
+                _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC);
+            _mm_storeu_pd(quotient + i, whole);
+            if (remainder) {
+                const __m128d rest = _mm_sub_pd(value, _mm_mul_pd(whole, divisor_pair));
+                const __m128d is_zero = _mm_cmpeq_pd(rest, zero);
+                _mm_storeu_pd(remainder + i,
+                    _mm_or_pd(_mm_and_pd(is_zero, signed_zero), _mm_andnot_pd(is_zero, rest)));
+            }
+        }
+    #endif
         return end;
     #else
         return 0;
