@@ -9089,7 +9089,9 @@ cdef extern from *:
     static void nvarray_int64_add(const uint64_t *left, const uint64_t *right,
                                   uint64_t *__restrict target, Py_ssize_t size) noexcept {
     #if !NVARRAY_COMMON_KERNELS
-        for (Py_ssize_t i = 0; i < size; ++i)
+        const Py_ssize_t start = size <= 4096
+            ? nvarray_integer_add_neon(left, right, target, size) : 0;
+        for (Py_ssize_t i = start; i < size; ++i)
             target[i] = left[i] + right[i];
     #endif
     }
