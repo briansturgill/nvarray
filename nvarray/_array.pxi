@@ -695,6 +695,11 @@ cdef class nvarray:
             self._set_scalar(self._scalar_offset_2d(<tuple>key), value)
             return
         if type(key) is nvarray:
+            if (
+                (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64) and type(value) is nvarray
+                and _scatter_short_exact_mask(self, <nvarray>key, <nvarray>value)
+            ):
+                return
             _scatter(self, key, value)
             return
         if self._ndim == 2 and nvarray_simple_2d_slice_steps(key, slice_steps):

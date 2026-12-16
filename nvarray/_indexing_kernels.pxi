@@ -858,10 +858,38 @@ cdef object _gather_bool_mask(nvarray source, object key):
     return result
 
 
+cdef inline bint _scatter_short_exact_mask(nvarray target, nvarray mask, nvarray values):
+    cdef Py_ssize_t size, step, width
+    if (
+        target._ndim != 2 or mask._ndim != 2 or mask._storage.kind != BOOL
+        or values._ndim != 1 or values._steps[0] != 1
+        or values._storage.kind != target._storage.kind
+        or mask._shape != target._shape or not _is_contiguous(mask)
+    ):
+        return False
+    size = _array_size(target)
+    if not 16 <= size <= 128 or size % 16:
+        return False
+    if _is_contiguous(target):
+        step = 1
+    elif _is_reversed_contiguous_unary(target):
+        step = -1
+    else:
+        return False
+    if _strided_storage_overlaps_output(values, target, size):
+        return False
+    width = _itemsize(target._storage.kind)
+    return nvarray_scatter_mask_short_native(
+        <const unsigned char*>mask._storage.data + mask._offset,
+        size, <const char*>values._storage.data + values._offset * width,
+        values._dims[0], <char*>target._storage.data + target._offset * width, width, step,
+    )
+
+
 cdef object _scatter_bool_mask(nvarray target, object key, object value):
     cdef nvarray mask, other
     cdef Py_ssize_t i, j, n, offset, row_offset, step, count = 0, position = 0
-    cdef Py_ssize_t last, inner, rows
+    cdef Py_ssize_t last, inner, rows, width
     cdef Py_ssize_t coordinates[4]
     cdef unsigned char positions[128]
     cdef bint target_contiguous, scalar = False
@@ -906,6 +934,14 @@ cdef object _scatter_bool_mask(nvarray target, object key, object value):
         1 if target_contiguous else (-1 if _is_reversed_contiguous_unary(target) else 0)
     )
     if not NVARRAY_COMMON_KERNELS and not scalar and 16 <= n <= 128 and step:
+        if (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64) and n % 16 == 0 and other._ndim == 1:
+            width = _itemsize(kind)
+            if nvarray_scatter_mask_short_native(
+                mask_data, n, <const char*>other._storage.data + other._offset * width,
+                other._dims[0], <char*>target._storage.data + target._offset * width, width, step,
+            ):
+                return True
+            return None
         # Validate the value count before changing any selected destination.
         for i in range(n):
             positions[count] = <unsigned char>i

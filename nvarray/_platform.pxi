@@ -9214,6 +9214,25 @@ cdef extern from *:
     }
 
     #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+    template<int Width, int Step>
+    static void nvarray_scatter_mask_neon(const uint64_t *packed, const char *values,
+                                          char *target, Py_ssize_t groups) {
+        for (Py_ssize_t group = 0; group < groups; ++group) {
+            uint64_t selected = packed[group];
+            while (selected) {
+            #if NVARRAY_MSVC_ARM64
+                unsigned long bit;
+                _BitScanForward64(&bit, selected);
+            #else
+                const unsigned bit = __builtin_ctzll(selected);
+            #endif
+                const Py_ssize_t index = 8 * group + (bit >> 3);
+                memcpy(target + index * (Step * Width), values, Width);
+                values += Width;
+                selected &= selected - 1;
+            }
+        }
+    }
     template <int width>
     static void nvarray_gather_mask_rows(const char *source, const unsigned char *mask,
                                          char *target, Py_ssize_t rows, Py_ssize_t columns,
@@ -9260,6 +9279,32 @@ cdef extern from *:
     static void nvarray_gather_bool_mask(const void *, const unsigned char *, void *,
                                          Py_ssize_t, Py_ssize_t, Py_ssize_t, Py_ssize_t, int) {}
     #endif
+
+    static bool nvarray_scatter_mask_short_native(
+        const unsigned char *mask, Py_ssize_t size, const char *values,
+        Py_ssize_t count, char *target, Py_ssize_t width, Py_ssize_t step) {
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+        const uint8x16_t one = vdupq_n_u8(1);
+        uint8x16_t counts = vdupq_n_u8(0);
+        uint64_t packed[16];
+        for (Py_ssize_t i = 0; i < size; i += 16) {
+            const auto selected = vandq_u8(vcgtq_u8(vld1q_u8(mask + i), vdupq_n_u8(0)), one);
+            counts = vaddq_u8(counts, selected);
+            vst1q_u64(packed + i / 8, vreinterpretq_u64_u8(selected));
+        }
+        if (vaddvq_u8(counts) != count) return false;
+        if (width == 1) {
+            if (step == 1) nvarray_scatter_mask_neon<1, 1>(packed, values, target, size / 8);
+            else nvarray_scatter_mask_neon<1, -1>(packed, values, target, size / 8);
+        } else {
+            if (step == 1) nvarray_scatter_mask_neon<8, 1>(packed, values, target, size / 8);
+            else nvarray_scatter_mask_neon<8, -1>(packed, values, target, size / 8);
+        }
+        return true;
+    #else
+        return false;
+    #endif
+    }
 
     #if NVARRAY_X64_VARIABLE_SHIFT && !defined(_MSC_VER)
     __attribute__((target("avx2")))
@@ -10978,6 +11023,10 @@ cdef extern from *:
     void nvarray_gather_strided_bool_mask_x64(
         const char *source, const uint16_t *packed, char *target, Py_ssize_t rows,
         Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step, Py_ssize_t width,
+    ) noexcept
+    bint nvarray_scatter_mask_short_native(
+        const unsigned char *mask, Py_ssize_t size, const char *values,
+        Py_ssize_t count, char *target, Py_ssize_t width, Py_ssize_t step,
     ) noexcept
     void nvarray_gather_flat_bool_mask_x64(
         const char *source, const uint16_t *packed, char *target,
