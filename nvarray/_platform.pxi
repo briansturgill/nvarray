@@ -5296,7 +5296,7 @@ cdef extern from *:
                                                Py_ssize_t size, Py_ssize_t left_step,
                                                Py_ssize_t right_step, Py_ssize_t condition_step) {
     #if NVARRAY_ARM_NEON
-    #if defined(__clang__) && defined(__linux__)
+    #if defined(__clang__) && (defined(__linux__) || defined(__APPLE__))
         // Adjacent values in either direction are faster in Clang's typed loop.
         if (condition_step == 1 && left_step == right_step &&
             (left_step == 1 || left_step == -1)) return 0;
