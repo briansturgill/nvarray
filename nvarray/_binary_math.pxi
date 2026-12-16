@@ -3309,6 +3309,32 @@ cdef object _direct_unsafe_add_output(
     return output
 
 
+cdef inline nvarray _direct_float_vector_add(object left, object right):
+    cdef nvarray a, b, result
+    cdef Py_ssize_t size
+    cdef const double *left_data
+    cdef const double *right_data
+    if type(left) is not nvarray or type(right) is not nvarray:
+        return None
+    a, b = <nvarray>left, <nvarray>right
+    size = a._dims[0]
+    if (
+        a._ndim != 1 or b._ndim != 1
+        or a._storage.kind != FLOAT or b._storage.kind != FLOAT
+        or a._steps[0] != 1 or b._steps[0] != 1
+        or not 128 <= size <= 4096 or size != b._dims[0] or size % 4
+    ):
+        return None
+    left_data = <const double*>a._storage.data + a._offset
+    right_data = <const double*>b._storage.data + b._offset
+    if not nvarray_add_contiguous_edges(left_data, right_data, size):
+        return None
+    result = _new_vector(a._shape, size, FLOAT, False)
+    if not nvarray_add_contiguous_x64(left_data, right_data, <double*>result._storage.data, size):
+        return None
+    return result
+
+
 def add(left, right, out=None, *, casting="same_kind"):
     """Add elements, broadcasting operands.
 
@@ -3320,6 +3346,10 @@ def add(left, right, out=None, *, casting="same_kind"):
         not NVARRAY_COMMON_KERNELS and out is None
         and type(casting) is str and casting == "same_kind"
     ):
+        if NVARRAY_X64_SSE2 and type(left) is nvarray and (<nvarray>left)._storage.kind == FLOAT:
+            direct = _direct_float_vector_add(left, right)
+            if direct is not None:
+                return direct
         direct = _direct_integer_vector_binary(left, right, 0)
         if direct is not None:
             return direct

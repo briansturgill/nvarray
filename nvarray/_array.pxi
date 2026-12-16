@@ -1335,6 +1335,10 @@ cdef class nvarray:
     def __add__(a, b):
         """Add elements with broadcasting."""
         if not NVARRAY_COMMON_KERNELS:
+            if NVARRAY_X64_SSE2 and type(a) is nvarray and (<nvarray>a)._storage.kind == FLOAT:
+                direct = _direct_float_vector_add(a, b)
+                if direct is not None:
+                    return direct
             direct = _direct_integer_vector_binary(a, b, 0)
             if direct is not None:
                 return direct
