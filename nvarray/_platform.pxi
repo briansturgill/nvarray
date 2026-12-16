@@ -5650,6 +5650,24 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_X64_SSE2
+    template<bool quotient, bool remainder>
+    static Py_ssize_t nvarray_uint32_divmod(const int64_t *left, const int64_t *right,
+                                             int64_t *q, int64_t *r, Py_ssize_t size) noexcept {
+        Py_ssize_t i = 0;
+        for (; i < size; ++i) {
+            const uint64_t a = static_cast<uint64_t>(left[i]);
+            const uint64_t b = static_cast<uint64_t>(right[i]);
+            if ((a | b) > UINT32_MAX || b == 0) break;
+            const uint32_t x = static_cast<uint32_t>(a);
+            const uint32_t y = static_cast<uint32_t>(b);
+            if (quotient) q[i] = x / y;
+            if (remainder) r[i] = x % y;
+        }
+        return i;
+    }
+    #endif
+
     static Py_ssize_t nvarray_int_divmod(const int64_t *left, const int64_t *right,
                                          int64_t *q, int64_t *r, Py_ssize_t size,
                                          Py_ssize_t left_step, Py_ssize_t right_step) {
@@ -5666,18 +5684,9 @@ cdef extern from *:
             return nvarray_int_divmod_loop<false, true, true>(left, right, q, r, size, right_step);
         }
     #elif NVARRAY_X64_SSE2
-        if (size >= 32 && q && r && left_step == 1 && right_step == 1) {
-            Py_ssize_t i = 0;
-            for (; i < size; ++i) {
-                const uint64_t a = static_cast<uint64_t>(left[i]);
-                const uint64_t b = static_cast<uint64_t>(right[i]);
-                if ((a | b) > UINT32_MAX || b == 0) break;
-                const uint32_t x = static_cast<uint32_t>(a);
-                const uint32_t y = static_cast<uint32_t>(b);
-                q[i] = x / y;
-                r[i] = x % y;
-            }
-            return i;
+        if (size >= 32 && q && left_step == 1 && right_step == 1) {
+            if (r) return nvarray_uint32_divmod<true, true>(left, right, q, r, size);
+            return nvarray_uint32_divmod<true, false>(left, right, q, r, size);
         }
     #endif
         return 0;
