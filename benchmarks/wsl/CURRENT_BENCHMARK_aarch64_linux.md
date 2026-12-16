@@ -1,9 +1,9 @@
 # nvarray full benchmark (aarch64, linux)
 
-**2026-12-16 09:03 MST** · **3994 benchmark measurements** · **1997 NumPy comparisons**
+**2026-12-16 09:14 MST** · **3994 benchmark measurements** · **1997 NumPy comparisons**
 
-nvarray faster than NumPy: **1982/1997**
-Median nvarray vs NumPy: **2.46× faster** · Average nvarray vs NumPy: **4.01× faster**
+nvarray faster than NumPy: **1983/1997**
+Median nvarray vs NumPy: **2.40× faster** · Average nvarray vs NumPy: **3.98× faster**
 
 Times are medians in nanoseconds. The comparison reports how many times faster or slower nvarray is than NumPy.
 Summary statistics use NumPy time divided by nvarray time for each comparable row; average is the arithmetic mean.
@@ -12,2003 +12,2003 @@ Rows are sorted slowest nvarray-to-NumPy ratio first. Rows without a NumPy compa
 
 | Operation | Inputs | NumPy (ns) | nvarray (ns) | nvarray vs NumPy |
 |:---|:---|---:|---:|:---|
-| Arguments: divmod partial out **NumPy wins** | 8 × 3, float64 | 800.1 | 2,160.4 | 2.70× slower |
-| 2D all reduction **NumPy wins** | 48 × 64, float64, contiguous, axis 1, keepdims=False | 2,487.5 | 5,658.0 | 2.27× slower |
-| Arguments: add output broadcast **NumPy wins** | 8 × 3, float64 | 670.2 | 1,470.2 | 2.19× slower |
-| 2D mean reduction **NumPy wins** | 6 × 9, bool, contiguous, axis 0, keepdims=True | 3,121.0 | 6,389.5 | 2.05× slower |
-| Arguments: add casting unsafe **NumPy wins** | 8 × 3, float64 | 710.1 | 1,140.3 | 1.61× slower |
-| Array protocol: pickle **NumPy wins** | 1,024 int64 elements | 3,805.2 | 4,732.2 | 1.24× slower |
-| arccos **NumPy wins** | 3 elements | 208.0 | 255.0 | 1.23× slower |
-| nvarray **NumPy wins** | 3 elements | 118.5 | 128.3 | 1.08× slower |
-| ascontiguousarray **NumPy wins** | 3 elements | 58.5 | 60.0 | 1.03× slower |
-| ascontiguousarray **NumPy wins** | 1,024 elements | 58.5 | 60.0 | 1.03× slower |
-| asarray **NumPy wins** | 3 elements | 59.5 | 60.0 | 1.01× slower |
-| asarray **NumPy wins** | 1,024 elements | 59.5 | 60.0 | 1.01× slower |
-| Array protocol: len **NumPy wins** | 3 int64 elements | 49.9 | 50.0 | 1.00× slower |
-| Array protocol: len **NumPy wins** | 1,024 int64 elements | 50.3 | 50.4 | 1.00× slower |
-| 2D Boolean mask selection | 8 × 12 source, int64, transposed-strided | 783.0 | 783.0 | same speed |
-| Arguments: index memoryview | 8 × 3, float64 | 935.2 | 930.2 | 1.01× faster |
-| Arguments: array copy | 8 × 3, float64 | 145.0 | 140.0 | 1.04× faster |
-| Array method: tobytes | 1,024 elements | 194.1 | 187.1 | 1.04× faster |
-| Array method: tolist | 3 elements | 119.5 | 114.6 | 1.04× faster |
-| Arguments: asarray copy | 8 × 3, float64 | 150.0 | 140.0 | 1.07× faster |
-| Arguments: array copy | 512 × 3, float64 | 150.0 | 140.0 | 1.07× faster |
-| Array method: tolist.rows.int | 1,024 × 3 int64 | 68,031.2 | 63,405.2 | 1.07× faster |
-| Array method: tolist | 1,024 elements | 14,982.0 | 13,945.2 | 1.07× faster |
-| 2D arcsinh finite-domain | 8 × 12, float64, contiguous | 1,174.0 | 1,076.0 | 1.09× faster |
-| Array method: tobytes | 3 elements | 89.2 | 81.3 | 1.10× faster |
-| 2D sqrt finite-domain | 48 × 64, float64, reversed | 1,149.7 | 1,044.1 | 1.10× faster |
-| Arguments: asarray copy | 512 × 3, float64 | 150.0 | 135.0 | 1.11× faster |
-| Array method: tolistoftuples | 1,024 × 3 float64 | 66,420.3 | 59,507.3 | 1.12× faster |
-| 2D sqrt finite-domain | 48 × 64, float64, contiguous | 1,011.0 | 888.1 | 1.14× faster |
-| Array method: tolistoftuples.int | 1,024 × 3 int64 | 54,418.9 | 47,734.6 | 1.14× faster |
-| Array method: tolist.rows | 1,024 × 3 float64 | 86,810.1 | 76,084.7 | 1.14× faster |
-| 2D negative-stride slice assignment | 8 × 12, bool, reversed | 782.5 | 685.0 | 1.14× faster |
-| 2D negative-stride slice assignment | 8 × 12, float64, contiguous | 783.0 | 685.0 | 1.14× faster |
-| Arguments: astype copy | 8 × 3, float64 | 160.1 | 140.0 | 1.14× faster |
-| Array method: tolist.rows | 3 × 3 float64 | 189.2 | 162.6 | 1.16× faster |
-| 2D negative-stride slice assignment | 8 × 12, bool, contiguous | 685.0 | 587.0 | 1.17× faster |
-| Array method: reshape | 1,024 elements | 152.5 | 129.7 | 1.18× faster |
-| Array method: tolist.rows.int | 3 × 3 int64 | 123.6 | 104.1 | 1.19× faster |
-| 2D where with reversed rows | 8 × 12 source, bool, reversed | 1,174.5 | 979.0 | 1.20× faster |
-| 2D where with reversed rows | 8 × 12 source, float64, contiguous | 1,174.0 | 978.5 | 1.20× faster |
-| 2D function addition with reversed rows | 8 × 12 source, bool, reversed | 1,174.0 | 978.5 | 1.20× faster |
-| 2D function addition with reversed rows | 8 × 12 source, float64, contiguous | 1,174.5 | 978.0 | 1.20× faster |
-| Array method: transpose | 1,024 elements | 179.2 | 147.6 | 1.21× faster |
-| Array protocol: reversed | 3 int64 elements | 246.3 | 202.8 | 1.21× faster |
-| 2D reflected matrix multiplication | 8 × 12 int64, reversed, 3 × 8 left operand | 1,076.5 | 880.0 | 1.22× faster |
-| 2D reflected right shift | 48 × 64 int64, contiguous, scalar 17 | 1,566.0 | 1,272.0 | 1.23× faster |
-| 2D function less-than with reversed rows | 48 × 64 source, bool, contiguous | 1,467.0 | 1,174.0 | 1.25× faster |
-| 2D tan finite-domain | 8 × 12, float64, contiguous | 978.5 | 783.0 | 1.25× faster |
-| 2D log10 finite-domain | 8 × 12, float64, reversed | 1,468.0 | 1,174.0 | 1.25× faster |
-| 2D arctan finite-domain | 8 × 12, float64, contiguous | 978.0 | 782.0 | 1.25× faster |
-| Array method: ravel | 1,024 elements | 102.9 | 81.1 | 1.27× faster |
-| Output reuse: sqrt | 512 × 3, float64 | 700.2 | 550.3 | 1.27× faster |
-| Array method: ravel | 3 elements | 102.9 | 80.8 | 1.27× faster |
-| 3D vector negation | pre-existing rows | 230.6 | 180.5 | 1.28× faster |
-| 2D Boolean mask selection | 8 × 12 source, bool, contiguous | 881.0 | 685.0 | 1.29× faster |
-| 2D reflected right shift | 8 × 12 int64, contiguous, scalar 17 | 881.0 | 685.0 | 1.29× faster |
-| Output reuse: subtract | 512 × 3, float64 | 570.1 | 440.2 | 1.30× faster |
-| Arguments: ascontiguousarray dtype | 8 × 3, float64 | 330.0 | 250.0 | 1.32× faster |
-| 2D negative-stride slice assignment | 8 × 12, int64, contiguous | 782.0 | 587.0 | 1.33× faster |
-| 2D remainder with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,170.0 | 878.0 | 1.33× faster |
-| 2D arcsin finite-domain | 8 × 12, float64, reversed | 1,174.0 | 881.0 | 1.33× faster |
-| 2D where with reversed rows | 8 × 12 source, bool, transposed-strided | 1,174.0 | 881.0 | 1.33× faster |
-| 2D operator less-than with reversed rows | 8 × 12 source, int64, reversed | 1,174.5 | 881.0 | 1.33× faster |
-| in-place power | 3 elements | 800.0 | 600.0 | 1.33× faster |
-| 2D negative-stride slice assignment | 8 × 12, float64, reversed | 783.0 | 587.0 | 1.33× faster |
-| 2D negative-stride slice assignment | 8 × 12, int64, reversed | 783.0 | 587.0 | 1.33× faster |
-| 2D where with reversed rows | 8 × 12 source, float64, reversed | 1,174.0 | 880.0 | 1.33× faster |
-| 2D operator addition with reversed rows | 8 × 12 source, int64, transposed-strided | 1,174.0 | 880.0 | 1.33× faster |
-| 2D where with reversed rows | 8 × 12 source, bool, contiguous | 1,174.5 | 880.0 | 1.33× faster |
-| 2D operator less-than with reversed rows | 8 × 12 source, float64, reversed | 1,175.0 | 880.0 | 1.34× faster |
-| 2D operator less-than with reversed rows | 8 × 12 source, float64, transposed-strided | 1,175.0 | 880.0 | 1.34× faster |
-| Array method: reshape | 3 elements | 151.6 | 112.9 | 1.34× faster |
-| Arguments: astype copy | 512 × 3, float64 | 190.0 | 140.0 | 1.36× faster |
-| 2D log1p finite-domain | 8 × 12, float64, reversed | 7,045.0 | 5,187.0 | 1.36× faster |
-| 2D reflected XOR | 48 × 64 int64, contiguous, scalar 17 | 1,664.0 | 1,223.5 | 1.36× faster |
-| zeros | 1,024 elements | 177.9 | 130.3 | 1.37× faster |
-| concatenate unequal 2D shapes | 8 × 3 and 4 × 3, int64, reversed, axis 0 | 1,073.0 | 781.0 | 1.37× faster |
-| 2D not equal with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,076.0 | 783.0 | 1.37× faster |
-| 2D log1p finite-domain | 8 × 12, float64, contiguous | 1,076.0 | 783.0 | 1.37× faster |
-| concatenate unequal 2D shapes | 8 × 3 and 4 × 3, float64, contiguous, axis 0 | 1,073.0 | 780.5 | 1.37× faster |
-| concatenate unequal 2D shapes | 8 × 3 and 4 × 3, float64, reversed, axis 0 | 1,073.0 | 780.5 | 1.37× faster |
-| 2D function addition with reversed rows | 48 × 64 source, float64, transposed-strided | 2,153.0 | 1,565.5 | 1.38× faster |
-| 2D log finite-domain | 8 × 12, float64, reversed | 1,077.0 | 783.0 | 1.38× faster |
-| 2D first-axis integer gather | 48 × 64 source, bool, contiguous | 1,077.0 | 783.0 | 1.38× faster |
-| 2D reflected matrix multiplication | 8 × 12 int64, contiguous, 3 × 8 left operand | 1,077.0 | 783.0 | 1.38× faster |
-| 2D less with broadcast output | 8 × 3, float64/int64, contiguous | 1,073.0 | 780.0 | 1.38× faster |
-| 2D arctan finite-domain | 8 × 12, float64, reversed | 1,076.0 | 782.0 | 1.38× faster |
-| 2D mean reduction | 48 × 64, int64, contiguous, axis 1, keepdims=False | 4,487.0 | 3,219.0 | 1.39× faster |
-| Output reuse: floor | 512 × 3, float64 | 420.1 | 300.2 | 1.40× faster |
-| Output reuse: rint | 512 × 3, float64 | 420.1 | 300.2 | 1.40× faster |
-| 2D log2 finite-domain | 8 × 12, float64, reversed | 2,739.0 | 1,957.0 | 1.40× faster |
-| 2D function less-than with reversed rows | 48 × 64 source, int64, contiguous | 2,055.0 | 1,468.0 | 1.40× faster |
-| random.seed | seed value | 1,137.0 | 811.7 | 1.40× faster |
-| 2D arcsinh finite-domain | 8 × 12, float64, reversed | 1,370.0 | 978.0 | 1.40× faster |
-| 2D floor divide with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,366.0 | 975.0 | 1.40× faster |
-| Array protocol: unpickle | 1,024 int64 elements | 2,281.8 | 1,618.8 | 1.41× faster |
-| 2D function addition with reversed rows | 8 × 12 source, int64, contiguous | 1,174.0 | 831.5 | 1.41× faster |
-| 2D function addition with reversed rows | 8 × 12 source, float64, transposed-strided | 1,174.0 | 831.5 | 1.41× faster |
-| 2D function less-than with reversed rows | 8 × 12 source, bool, reversed | 1,174.0 | 831.5 | 1.41× faster |
-| 2D Boolean mask selection | 8 × 12 source, float64, transposed-strided | 832.0 | 587.5 | 1.42× faster |
-| concatenate unequal 2D shapes | 512 × 3 and 256 × 3, float64, contiguous, axis 0 | 1,658.0 | 1,170.0 | 1.42× faster |
-| concatenate unequal 2D shapes | 512 × 3 and 256 × 3, int64, contiguous, axis 0 | 1,658.5 | 1,170.0 | 1.42× faster |
-| Output reuse: divide | 512 × 3, float64 | 620.1 | 435.2 | 1.42× faster |
-| 2D expm1 finite-domain | 8 × 12, float64, contiguous | 978.0 | 685.0 | 1.43× faster |
-| 2D log finite-domain | 8 × 12, float64, contiguous | 978.0 | 685.0 | 1.43× faster |
-| 2D paired-integer assignment | 8 × 12, int64, contiguous | 978.0 | 685.0 | 1.43× faster |
-| 2D paired-integer assignment | 8 × 12, float64, reversed | 978.0 | 685.0 | 1.43× faster |
-| concatenate unequal 2D shapes | 8 × 3 and 8 × 2, bool, contiguous, axis 1 | 975.5 | 683.0 | 1.43× faster |
-| concatenate unequal 2D shapes | 8 × 3 and 8 × 2, bool, reversed, axis 1 | 975.5 | 683.0 | 1.43× faster |
+| 2D where with reversed rows **NumPy wins** | 8 × 12 source, bool, contiguous | 1,178.0 | 4,465.5 | 3.79× slower |
+| 2D amin reduction **NumPy wins** | 48 × 64, float64, reversed, axis 1, keepdims=False | 2,936.0 | 9,004.0 | 3.07× slower |
+| Output reuse: minimum **NumPy wins** | 512 × 3, float64 | 862.8 | 2,544.4 | 2.95× slower |
+| 2D floor divide with broadcast output **NumPy wins** | 512 × 3, float64/int64, reversed inputs, strided output | 9,151.5 | 26,131.0 | 2.86× slower |
+| Output reuse: hypot **NumPy wins** | 512 × 3, float64 | 5,002.4 | 6,835.0 | 1.37× slower |
+| greater equal **NumPy wins** | 1,024 elements | 391.6 | 503.5 | 1.29× slower |
+| ascontiguousarray **NumPy wins** | 1,024 elements | 57.4 | 63.4 | 1.10× slower |
+| asarray **NumPy wins** | 1,024 elements | 56.9 | 61.4 | 1.08× slower |
+| Array method: tolist.rows **NumPy wins** | 3 × 3 float64 | 190.1 | 205.1 | 1.08× slower |
+| Array method: tolist **NumPy wins** | 1,024 elements | 13,819.7 | 14,651.7 | 1.06× slower |
+| bitwise not **NumPy wins** | 1,024 elements | 411.1 | 434.7 | 1.06× slower |
+| ascontiguousarray **NumPy wins** | 3 elements | 57.4 | 60.4 | 1.05× slower |
+| asarray **NumPy wins** | 3 elements | 56.9 | 59.4 | 1.04× slower |
+| Array protocol: len **NumPy wins** | 3 int64 elements | 50.5 | 50.7 | 1.00× slower |
+| Array protocol: len | 1,024 int64 elements | 50.8 | 50.5 | 1.01× faster |
+| Array method: tolist | 3 elements | 124.8 | 122.4 | 1.02× faster |
+| Arguments: array copy | 8 × 3, float64 | 144.7 | 139.7 | 1.04× faster |
+| Array method: tolist.rows.int | 1,024 × 3 int64 | 70,893.7 | 68,070.6 | 1.04× faster |
+| Array method: tobytes | 1,024 elements | 204.3 | 195.4 | 1.05× faster |
+| Array method: tobytes | 3 elements | 91.2 | 85.4 | 1.07× faster |
+| Arguments: asarray copy | 8 × 3, float64 | 149.6 | 139.7 | 1.07× faster |
+| Arguments: array copy | 512 × 3, float64 | 149.6 | 139.6 | 1.07× faster |
+| Arguments: asarray copy | 512 × 3, float64 | 149.7 | 139.6 | 1.07× faster |
+| integer greater | 1,024 elements, int64 | 342.8 | 317.3 | 1.08× faster |
+| Array method: tolist.rows | 1,024 × 3 float64 | 86,837.6 | 79,892.0 | 1.09× faster |
+| 2D arccos finite-domain | 8 × 12, float64, contiguous | 979.0 | 880.5 | 1.11× faster |
+| Array method: reshape | 1,024 elements | 159.5 | 142.7 | 1.12× faster |
+| 2D sqrt finite-domain | 48 × 64, float64, contiguous | 1,019.9 | 910.5 | 1.12× faster |
+| Array protocol: reversed | 3 int64 elements | 257.8 | 229.8 | 1.12× faster |
+| Array method: tolistoftuples | 1,024 × 3 float64 | 71,617.2 | 63,705.5 | 1.12× faster |
+| 2D reflected XOR | 8 × 12 int64, contiguous, scalar 17 | 883.0 | 785.0 | 1.12× faster |
+| 2D arctan finite-domain | 8 × 12, float64, contiguous | 881.0 | 783.0 | 1.13× faster |
+| Array method: tolistoftuples.int | 1,024 × 3 int64 | 57,632.9 | 50,899.0 | 1.13× faster |
+| Array method: transpose | 1,024 elements | 183.1 | 161.2 | 1.14× faster |
+| 2D sqrt finite-domain | 48 × 64, float64, reversed | 1,170.3 | 1,025.3 | 1.14× faster |
+| Array method: transpose | 3 elements | 199.6 | 169.7 | 1.18× faster |
+| Arguments: astype copy | 8 × 3, float64 | 189.5 | 159.6 | 1.19× faster |
+| Array method: tolist.rows.int | 3 × 3 int64 | 124.8 | 104.8 | 1.19× faster |
+| 2D where with reversed rows | 8 × 12 source, float64, contiguous | 1,178.0 | 982.0 | 1.20× faster |
+| 2D where with reversed rows | 8 × 12 source, int64, contiguous | 1,178.0 | 982.0 | 1.20× faster |
+| Array method: ravel | 1,024 elements | 109.0 | 89.8 | 1.21× faster |
+| Arguments: astype copy | 512 × 3, float64 | 169.6 | 139.7 | 1.21× faster |
+| zeros | 1,024 elements | 186.9 | 153.6 | 1.22× faster |
+| 2D multiply with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,076.0 | 881.0 | 1.22× faster |
+| 2D log1p finite-domain | 8 × 12, float64, contiguous | 1,076.0 | 881.0 | 1.22× faster |
+| 2D reflected matrix multiplication | 8 × 12 int64, reversed, 3 × 8 left operand | 1,079.1 | 883.5 | 1.22× faster |
+| concatenate unequal 2D shapes | 8 × 3 and 4 × 3, float64, reversed, axis 0 | 1,077.0 | 881.0 | 1.22× faster |
+| concatenate unequal 2D shapes | 8 × 3 and 8 × 2, int64, contiguous, axis 1 | 1,077.0 | 880.5 | 1.22× faster |
+| 2D subtract with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,077.0 | 880.5 | 1.22× faster |
+| Array method: ravel | 3 elements | 109.3 | 88.7 | 1.23× faster |
+| 2D negative-stride slice assignment | 8 × 12, bool, contiguous | 736.0 | 589.0 | 1.25× faster |
+| sqrt | 1,024 elements | 494.0 | 394.9 | 1.25× faster |
+| Array method: reshape | 3 elements | 153.6 | 122.7 | 1.25× faster |
+| float64 | scalar 3 | 107.8 | 84.8 | 1.27× faster |
+| 2D Boolean mask selection | 8 × 12 source, float64, contiguous | 883.0 | 687.0 | 1.29× faster |
+| 2D Boolean mask assignment | 8 × 12, float64, reversed | 883.0 | 687.0 | 1.29× faster |
+| in-place power | 3 elements | 897.5 | 698.0 | 1.29× faster |
+| 2D multiply with broadcast output | 8 × 3, int64/int64, contiguous | 1,077.0 | 831.5 | 1.30× faster |
+| 2D log10 finite-domain | 8 × 12, float64, reversed | 1,272.0 | 979.0 | 1.30× faster |
+| 2D log1p finite-domain | 8 × 12, float64, reversed | 1,272.5 | 979.0 | 1.30× faster |
+| Output reuse: isinf | 512 × 3, float64 | 409.0 | 309.4 | 1.32× faster |
+| empty | 1,024 elements | 139.2 | 105.0 | 1.33× faster |
+| integer abs | 1,024 elements, int64 | 420.1 | 316.5 | 1.33× faster |
+| 2D subtract with broadcast output | 8 × 3, float64/int64, contiguous | 1,174.0 | 881.0 | 1.33× faster |
+| 2D Boolean mask selection | 8 × 12 source, float64, transposed-strided | 785.0 | 589.0 | 1.33× faster |
+| 2D negative-stride slice assignment | 8 × 12, float64, contiguous | 785.0 | 589.0 | 1.33× faster |
+| 2D negative-stride slice assignment | 8 × 12, int64, reversed | 785.0 | 589.0 | 1.33× faster |
+| concatenate unequal 2D shapes | 8 × 3 and 8 × 2, float64, reversed, axis 1 | 979.0 | 734.5 | 1.33× faster |
+| concatenate unequal 2D shapes | 8 × 3 and 4 × 3, float64, contiguous, axis 0 | 999.0 | 749.5 | 1.33× faster |
+| 2D arcsinh finite-domain | 8 × 12, float64, contiguous | 1,174.5 | 881.0 | 1.33× faster |
+| 2D function addition with reversed rows | 8 × 12 source, float64, contiguous | 1,374.0 | 1,030.5 | 1.33× faster |
+| 2D true divide with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,175.0 | 881.0 | 1.33× faster |
+| 2D where with reversed rows | 8 × 12 source, bool, transposed-strided | 1,178.0 | 883.0 | 1.33× faster |
+| concatenate unequal 2D shapes | 8 × 3 and 8 × 2, bool, reversed, axis 1 | 979.0 | 733.5 | 1.33× faster |
+| nvarray | 3 elements | 124.0 | 92.0 | 1.35× faster |
+| 2D operator less-than with reversed rows | 48 × 64 source, bool, contiguous | 1,472.0 | 1,080.0 | 1.36× faster |
+| Output reuse: multiply | 512 × 3, float64 | 598.5 | 439.0 | 1.36× faster |
+| 2D reflected XOR | 48 × 64 int64, contiguous, scalar 17 | 1,472.0 | 1,079.0 | 1.36× faster |
+| 2D first-axis integer gather | 48 × 64 source, bool, contiguous | 1,079.0 | 785.0 | 1.37× faster |
+| 2D arctan finite-domain | 8 × 12, float64, reversed | 1,076.5 | 783.0 | 1.37× faster |
+| 2D operator addition with reversed rows | 48 × 64 source, float64, transposed-strided | 2,159.0 | 1,570.0 | 1.38× faster |
+| concatenate unequal 2D shapes | 8 × 3 and 4 × 3, bool, reversed, axis 0 | 1,077.0 | 783.0 | 1.38× faster |
+| 2D power with broadcast output | 8 × 3, int64/int64, contiguous | 1,077.0 | 783.0 | 1.38× faster |
+| 2D logical xor with broadcast output | 8 × 3, int64/int64, contiguous | 1,077.0 | 783.0 | 1.38× faster |
+| 2D reflected matrix multiplication | 8 × 12 int64, contiguous, 3 × 8 left operand | 1,080.0 | 785.0 | 1.38× faster |
+| concatenate unequal 2D shapes | 8 × 3 and 4 × 3, bool, contiguous, axis 0 | 1,100.0 | 799.0 | 1.38× faster |
+| Arguments: empty like shape | 512 × 3, float64 | 339.2 | 244.3 | 1.39× faster |
+| Arguments: concatenate dtype | 8 × 3, float64 | 528.6 | 379.0 | 1.39× faster |
+| 2D where with reversed rows | 8 × 12 source, bool, reversed | 1,374.0 | 982.0 | 1.40× faster |
+| 2D function addition with reversed rows | 8 × 12 source, float64, reversed | 1,374.0 | 982.0 | 1.40× faster |
+| 2D function less-than with reversed rows | 48 × 64 source, bool, contiguous | 1,374.0 | 982.0 | 1.40× faster |
+| 2D sinh finite-domain | 8 × 12, float64, reversed | 1,370.0 | 979.0 | 1.40× faster |
+| where(condition): 1d | 8 elements | 274.8 | 196.3 | 1.40× faster |
+| 2D function addition with reversed rows | 8 × 12 source, bool, reversed | 1,374.0 | 981.5 | 1.40× faster |
+| 2D function addition with reversed rows | 8 × 12 source, int64, contiguous | 1,374.0 | 981.0 | 1.40× faster |
+| Arguments: fromiter count | 8 Python integers | 518.7 | 369.0 | 1.41× faster |
+| 2D where with reversed rows | 8 × 12 source, float64, reversed | 6,624.0 | 4,710.0 | 1.41× faster |
+| zeros | 3 elements | 123.3 | 87.6 | 1.41× faster |
+| 2D sum reduction | 48 × 64, bool, contiguous, axis 0, keepdims=True | 3,034.0 | 2,153.0 | 1.41× faster |
+| matrix norm: ord=2, axis=(1,2) | 2 × 8 × 8, float64 | 11,011.1 | 7,811.8 | 1.41× faster |
+| concatenate unequal 2D shapes | 8 × 3 and 4 × 3, int64, contiguous, axis 0 | 1,199.0 | 849.5 | 1.41× faster |
+| 2D function less-than with reversed rows | 8 × 12 source, float64, contiguous | 1,178.0 | 834.0 | 1.41× faster |
+| matrix norm: ord=-2, axis=(1,2) | 2 × 8 × 8, float64 | 11,069.9 | 7,826.5 | 1.41× faster |
+| Array protocol: unpickle | 1,024 int64 elements | 2,611.4 | 1,845.9 | 1.41× faster |
+| concatenate unequal 2D shapes | 512 × 3 and 256 × 3, float64, contiguous, axis 0 | 1,699.0 | 1,200.0 | 1.42× faster |
+| 2D Boolean mask selection | 8 × 12 source, int64, transposed-strided | 834.0 | 589.0 | 1.42× faster |
+| Output reuse: arctan | 8 × 3, float64 | 339.1 | 239.4 | 1.42× faster |
+| concatenate unequal 2D shapes | 512 × 3 and 256 × 3, int64, contiguous, axis 0 | 1,699.0 | 1,199.0 | 1.42× faster |
+| 2D exp finite-domain | 8 × 12, float64, contiguous | 978.0 | 685.0 | 1.43× faster |
+| concatenate unequal 2D shapes | 8 × 3 and 8 × 2, int64, reversed, axis 1 | 979.0 | 685.5 | 1.43× faster |
 | 2D cos finite-domain | 8 × 12, float64, contiguous | 978.5 | 685.0 | 1.43× faster |
-| concatenate unequal 2D shapes | 8 × 3 and 8 × 2, int64, contiguous, axis 1 | 976.0 | 683.0 | 1.43× faster |
-| concatenate unequal 2D shapes | 8 × 3 and 8 × 2, float64, reversed, axis 1 | 976.0 | 683.0 | 1.43× faster |
-| concatenate unequal 2D shapes | 8 × 3 and 8 × 2, int64, reversed, axis 1 | 976.0 | 683.0 | 1.43× faster |
+| 2D paired-integer assignment | 8 × 12, bool, reversed | 981.5 | 687.0 | 1.43× faster |
 | 2D sin finite-domain | 8 × 12, float64, contiguous | 979.0 | 685.0 | 1.43× faster |
+| 2D tan finite-domain | 8 × 12, float64, contiguous | 979.0 | 685.0 | 1.43× faster |
 | 2D arcsin finite-domain | 8 × 12, float64, contiguous | 979.0 | 685.0 | 1.43× faster |
-| 2D paired-integer assignment | 8 × 12, float64, contiguous | 979.0 | 685.0 | 1.43× faster |
-| 2D log2 finite-domain | 8 × 12, float64, contiguous | 2,251.0 | 1,566.0 | 1.44× faster |
-| concatenate unequal 2D shapes | 8 × 3 and 4 × 3, bool, reversed, axis 0 | 1,121.5 | 780.0 | 1.44× faster |
-| 2D operator addition with reversed rows | 8 × 12 source, bool, reversed | 1,272.0 | 881.0 | 1.44× faster |
-| 2D operator addition with reversed rows | 8 × 12 source, float64, transposed-strided | 1,272.0 | 881.0 | 1.44× faster |
-| 2D function addition with reversed rows | 8 × 12 source, int64, reversed | 1,272.0 | 881.0 | 1.44× faster |
-| 2D function less-than with reversed rows | 8 × 12 source, int64, reversed | 1,272.0 | 881.0 | 1.44× faster |
-| 2D divide with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,268.0 | 878.0 | 1.44× faster |
-| 2D true divide with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,268.0 | 878.0 | 1.44× faster |
-| 2D power with broadcast output | 8 × 3, float64/int64, contiguous | 1,268.0 | 878.0 | 1.44× faster |
-| 2D subtract with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,268.5 | 878.0 | 1.44× faster |
-| 2D multiply with broadcast output | 8 × 3, int64/float64, contiguous | 1,268.5 | 878.0 | 1.44× faster |
-| matrix norm: ord=nuc, axis=(1,2) | 2 × 8 × 8, float64 | 11,478.0 | 7,916.2 | 1.45× faster |
-| 2D remainder with broadcast output | 8 × 3, int64/float64, contiguous | 1,414.5 | 975.0 | 1.45× faster |
-| Array method: transpose | 3 elements | 197.2 | 135.1 | 1.46× faster |
-| 2D operator addition with reversed rows | 48 × 64 source, float64, transposed-strided | 2,153.0 | 1,468.0 | 1.47× faster |
-| 2D less with broadcast output | 8 × 3, int64/int64, contiguous | 1,073.0 | 731.5 | 1.47× faster |
-| 2D greater equal with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,073.0 | 731.5 | 1.47× faster |
-| empty | 3 elements | 112.8 | 76.5 | 1.47× faster |
-| Output reuse: isfinite | 512 × 3, float64 | 400.1 | 270.2 | 1.48× faster |
-| sqrt | 1,024 elements | 491.6 | 331.0 | 1.49× faster |
-| fabs | 3 elements | 201.1 | 135.1 | 1.49× faster |
-| empty | 1,024 elements | 138.9 | 93.1 | 1.49× faster |
-| matrix norm: ord=2, axis=(1,2) | 2 × 8 × 8, float64 | 11,722.7 | 7,837.9 | 1.50× faster |
-| concatenate unequal 2D shapes | 8 × 3 and 4 × 3, int64, contiguous, axis 0 | 1,170.0 | 781.0 | 1.50× faster |
-| concatenate unequal 2D shapes | 8 × 3 and 4 × 3, bool, contiguous, axis 0 | 1,170.0 | 781.0 | 1.50× faster |
-| concatenate unequal 2D shapes | 8 × 3 and 8 × 2, float64, contiguous, axis 1 | 1,170.0 | 781.0 | 1.50× faster |
-| 2D add with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,170.0 | 781.0 | 1.50× faster |
-| 2D Boolean mask selection | 8 × 12 source, int64, reversed | 880.0 | 587.0 | 1.50× faster |
-| 2D tan finite-domain | 8 × 12, float64, reversed | 1,174.0 | 783.0 | 1.50× faster |
+| 2D expm1 finite-domain | 8 × 12, float64, contiguous | 979.0 | 685.0 | 1.43× faster |
+| 2D log finite-domain | 8 × 12, float64, contiguous | 979.0 | 685.0 | 1.43× faster |
+| 2D log2 finite-domain | 8 × 12, float64, contiguous | 979.0 | 685.0 | 1.43× faster |
+| 2D Boolean mask selection | 8 × 12 source, bool, contiguous | 982.0 | 687.0 | 1.43× faster |
+| empty | 3 elements | 121.1 | 84.6 | 1.43× faster |
+| Output reuse: trunc | 512 × 3, float64 | 428.9 | 299.3 | 1.43× faster |
+| matrix norm: ord=nuc, axis=(1,2) | 2 × 8 × 8, float64 | 13,278.0 | 9,264.2 | 1.43× faster |
+| 2D exp finite-domain | 8 × 12, float64, reversed | 1,125.5 | 783.0 | 1.44× faster |
+| Output reuse: log1p | 8 × 3, float64 | 359.1 | 249.4 | 1.44× faster |
+| 2D multiply with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,272.0 | 881.0 | 1.44× faster |
+| 2D power with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,272.0 | 881.0 | 1.44× faster |
+| 2D function less-than with reversed rows | 8 × 12 source, float64, reversed | 1,275.0 | 883.0 | 1.44× faster |
+| 2D subtract with broadcast output | 8 × 3, int64/int64, contiguous | 1,272.0 | 880.5 | 1.44× faster |
+| 2D power with broadcast output | 8 × 3, int64/float64, contiguous | 1,273.0 | 881.0 | 1.44× faster |
+| 2D add with broadcast output | 8 × 3, int64/int64, contiguous | 1,273.0 | 880.5 | 1.45× faster |
+| 2D power with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,273.0 | 880.5 | 1.45× faster |
+| 2D floor divide with broadcast output | 8 × 3, int64/int64, contiguous | 1,273.0 | 880.0 | 1.45× faster |
+| random.seed | seed value | 1,195.1 | 820.2 | 1.46× faster |
+| multiply | 1,024 elements | 422.6 | 288.8 | 1.46× faster |
+| nvarray | 1,024 elements | 189.0 | 128.9 | 1.47× faster |
+| 2D greater with broadcast output | 8 × 3, int64/int64, contiguous | 1,077.0 | 734.5 | 1.47× faster |
+| 2D where with reversed rows | 8 × 12 source, float64, transposed-strided | 1,374.0 | 932.5 | 1.47× faster |
+| 2D floor divide with broadcast output | 8 × 3, float64/int64, contiguous | 1,370.0 | 929.5 | 1.47× faster |
+| Arguments: bincount weights | 8 elements | 369.1 | 249.4 | 1.48× faster |
+| Arguments: frombuffer count offset | count=512, offset=8, float64 bytes | 369.1 | 249.4 | 1.48× faster |
+| Output reuse: sqrt | 512 × 3, float64 | 812.9 | 548.8 | 1.48× faster |
+| Output reuse: arcsinh | 8 × 3, float64 | 428.9 | 289.4 | 1.48× faster |
+| mod | 3 elements | 242.6 | 162.2 | 1.50× faster |
+| 2D Boolean mask selection | 8 × 12 source, int64, reversed | 883.0 | 589.0 | 1.50× faster |
+| 2D Boolean mask selection | 8 × 12 source, bool, reversed | 883.0 | 589.0 | 1.50× faster |
+| 2D Boolean mask assignment | 8 × 12, float64, contiguous | 883.0 | 589.0 | 1.50× faster |
+| 2D Boolean mask assignment | 8 × 12, int64, contiguous | 883.0 | 589.0 | 1.50× faster |
+| 2D Boolean mask assignment | 8 × 12, bool, contiguous | 883.0 | 589.0 | 1.50× faster |
+| 2D Boolean mask assignment | 8 × 12, int64, reversed | 883.0 | 589.0 | 1.50× faster |
+| 2D Boolean mask assignment | 8 × 12, bool, reversed | 883.0 | 589.0 | 1.50× faster |
+| 2D negative-stride slice assignment | 8 × 12, float64, reversed | 883.0 | 589.0 | 1.50× faster |
+| 2D negative-stride slice assignment | 8 × 12, bool, reversed | 883.0 | 589.0 | 1.50× faster |
+| concatenate unequal 2D shapes | 8 × 3 and 4 × 3, int64, reversed, axis 0 | 1,174.0 | 783.0 | 1.50× faster |
+| 2D divide with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,174.0 | 783.0 | 1.50× faster |
+| 2D less with broadcast output | 8 × 3, float64/int64, contiguous | 1,174.0 | 783.0 | 1.50× faster |
+| 2D logical or with broadcast output | 8 × 3, int64/float64, contiguous | 1,174.0 | 783.0 | 1.50× faster |
+| 2D cos finite-domain | 8 × 12, float64, reversed | 1,174.0 | 783.0 | 1.50× faster |
 | 2D expm1 finite-domain | 8 × 12, float64, reversed | 1,174.0 | 783.0 | 1.50× faster |
-| 2D first-axis integer gather | 48 × 64 source, int64, contiguous | 1,174.0 | 783.0 | 1.50× faster |
-| 2D first-axis integer gather | 48 × 64 source, bool, reversed | 1,174.0 | 783.0 | 1.50× faster |
-| 2D where with reversed rows | 8 × 12 source, int64, reversed | 1,174.0 | 783.0 | 1.50× faster |
-| 2D where with reversed rows | 8 × 12 source, float64, transposed-strided | 1,174.0 | 783.0 | 1.50× faster |
-| 2D where with reversed rows | 48 × 64 source, bool, transposed-strided | 2,348.0 | 1,566.0 | 1.50× faster |
-| 2D operator addition with reversed rows | 8 × 12 source, bool, contiguous | 1,174.0 | 783.0 | 1.50× faster |
-| 2D operator less-than with reversed rows | 8 × 12 source, int64, contiguous | 1,174.0 | 783.0 | 1.50× faster |
-| 2D function addition with reversed rows | 8 × 12 source, float64, reversed | 1,174.0 | 783.0 | 1.50× faster |
-| 2D function less-than with reversed rows | 8 × 12 source, float64, contiguous | 1,174.0 | 783.0 | 1.50× faster |
-| 2D function less-than with reversed rows | 8 × 12 source, float64, reversed | 1,174.0 | 783.0 | 1.50× faster |
-| nvarray | 1,024 elements | 172.3 | 114.9 | 1.50× faster |
-| 2D add with broadcast output | 8 × 3, float64/int64, contiguous | 1,170.0 | 780.0 | 1.50× faster |
-| in-place bitwise and | 3 elements | 900.0 | 600.0 | 1.50× faster |
-| in-place bitwise or | 3 elements | 900.0 | 600.0 | 1.50× faster |
-| in-place left shift | 3 elements | 900.0 | 600.0 | 1.50× faster |
-| 2D arccos finite-domain | 8 × 12, float64, reversed | 1,174.0 | 782.5 | 1.50× faster |
-| 2D operator less-than with reversed rows | 8 × 12 source, bool, reversed | 1,174.0 | 782.5 | 1.50× faster |
-| 2D operator less-than with reversed rows | 8 × 12 source, int64, transposed-strided | 1,175.0 | 783.0 | 1.50× faster |
-| 2D function addition with reversed rows | 8 × 12 source, bool, transposed-strided | 1,175.0 | 783.0 | 1.50× faster |
-| 2D Boolean mask selection | 8 × 12 source, int64, contiguous | 881.0 | 587.0 | 1.50× faster |
-| 2D Boolean mask selection | 8 × 12 source, float64, reversed | 881.0 | 587.0 | 1.50× faster |
-| 2D reflected left shift | 8 × 12 int64, contiguous, scalar 17 | 881.0 | 587.0 | 1.50× faster |
-| 2D Boolean mask assignment | 8 × 12, bool, contiguous | 881.0 | 587.0 | 1.50× faster |
-| 2D Boolean mask assignment | 8 × 12, bool, reversed | 881.0 | 587.0 | 1.50× faster |
-| 2D function less-than with reversed rows | 8 × 12 source, bool, contiguous | 1,174.5 | 782.5 | 1.50× faster |
-| 2D sin finite-domain | 8 × 12, float64, reversed | 1,174.0 | 782.0 | 1.50× faster |
-| 2D sinh finite-domain | 8 × 12, float64, contiguous | 1,174.0 | 782.0 | 1.50× faster |
-| 2D subtract with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,171.0 | 780.0 | 1.50× faster |
-| 2D multiply with broadcast output | 8 × 3, int64/int64, contiguous | 1,171.0 | 780.0 | 1.50× faster |
-| 2D multiply with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,171.0 | 780.0 | 1.50× faster |
-| 2D remainder with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,171.0 | 780.0 | 1.50× faster |
-| 2D mod with broadcast output | 8 × 3, float64/int64, contiguous | 1,171.0 | 780.0 | 1.50× faster |
-| 2D mod with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,171.0 | 780.0 | 1.50× faster |
-| in-place mod | 3 elements | 901.0 | 600.0 | 1.50× faster |
-| in-place bitwise xor | 3 elements | 901.0 | 600.0 | 1.50× faster |
-| in-place right shift | 3 elements | 901.0 | 600.0 | 1.50× faster |
-| integer less | 1,024 elements, int64 | 363.9 | 242.3 | 1.50× faster |
-| Output reuse: isnan | 512 × 3, float64 | 470.1 | 310.2 | 1.52× faster |
-| Output reuse: isinf | 512 × 3, float64 | 410.1 | 270.1 | 1.52× faster |
-| zeros | 3 elements | 119.1 | 78.4 | 1.52× faster |
-| Output reuse: signbit | 512 × 3, float64 | 380.1 | 250.1 | 1.52× faster |
-| matrix norm: ord=-2, axis=(1,2) | 2 × 8 × 8, float64 | 11,898.7 | 7,823.2 | 1.52× faster |
-| float64 | scalar 3 | 106.1 | 69.6 | 1.52× faster |
-| Output reuse: radians | 8 × 3, float64 | 290.1 | 190.1 | 1.53× faster |
-| 2D multiply with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,268.0 | 829.5 | 1.53× faster |
-| 2D floor divide with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,268.0 | 829.5 | 1.53× faster |
-| 2D divide with broadcast output | 8 × 3, float64/int64, contiguous | 1,268.5 | 829.5 | 1.53× faster |
-| 2D reflected floor division | 8 × 12 int64, reversed, scalar 17 | 1,272.0 | 831.5 | 1.53× faster |
-| 2D true divide with broadcast output | 8 × 3, float64/int64, contiguous | 1,269.0 | 829.5 | 1.53× faster |
-| 2D function addition with reversed rows | 48 × 64 source, float64, contiguous | 2,251.0 | 1,468.0 | 1.53× faster |
-| sqrt out | 512 elements | 420.8 | 274.0 | 1.54× faster |
-| Output reuse: equal | 512 × 3, float64 | 540.1 | 350.2 | 1.54× faster |
-| 2D operator less-than with reversed rows | 48 × 64 source, bool, contiguous | 1,663.0 | 1,076.0 | 1.55× faster |
-| 2D sum reduction | 48 × 64, bool, contiguous, axis 0, keepdims=False | 3,023.0 | 1,951.0 | 1.55× faster |
-| 2D sum reduction | 48 × 64, bool, contiguous, axis 0, keepdims=True | 3,024.0 | 1,951.0 | 1.55× faster |
-| Arguments: empty like shape | 8 × 3, float64 | 310.1 | 200.0 | 1.55× faster |
-| 2D amax reduction | 48 × 64, float64, reversed, axis 1, keepdims=False | 2,877.5 | 1,853.0 | 1.55× faster |
-| concatenate unequal 2D shapes | 512 × 3 and 256 × 3, bool, contiguous, axis 0 | 1,365.0 | 878.0 | 1.55× faster |
-| 2D operator addition with reversed rows | 48 × 64 source, bool, contiguous | 1,370.0 | 881.0 | 1.56× faster |
-| 2D reflected divmod | 8 × 12 int64, contiguous, scalar 17 | 1,370.0 | 881.0 | 1.56× faster |
-| 2D subtract with broadcast output | 8 × 3, int64/float64, contiguous | 1,366.0 | 878.0 | 1.56× faster |
-| 2D divide with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,366.0 | 878.0 | 1.56× faster |
-| 2D floor divide with broadcast output | 8 × 3, float64/int64, contiguous | 1,366.0 | 878.0 | 1.56× faster |
-| 2D floor divide with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,366.0 | 878.0 | 1.56× faster |
-| 2D remainder with broadcast output | 8 × 3, float64/int64, contiguous | 1,366.0 | 878.0 | 1.56× faster |
-| 2D divide with broadcast output | 8 × 3, int64/float64, contiguous | 1,365.0 | 877.0 | 1.56× faster |
-| 2D axis 1 take | 48 × 64 source, float64, contiguous | 1,370.0 | 880.0 | 1.56× faster |
-| sinh | 3 elements | 217.1 | 139.1 | 1.56× faster |
-| 2D mod with broadcast output | 8 × 3, int64/float64, contiguous | 1,219.5 | 780.5 | 1.56× faster |
-| 2D operator addition with reversed rows | 8 × 12 source, float64, contiguous | 1,223.5 | 783.0 | 1.56× faster |
-| iterable | 3 elements | 96.1 | 61.5 | 1.56× faster |
-| floor divide | 1,024 elements | 4,096.7 | 2,621.3 | 1.56× faster |
-| 2D function less-than with reversed rows | 8 × 12 source, float64, transposed-strided | 1,223.0 | 782.5 | 1.56× faster |
-| multiply | 1,024 elements | 403.7 | 258.0 | 1.56× faster |
+| 2D log finite-domain | 8 × 12, float64, reversed | 1,174.0 | 783.0 | 1.50× faster |
+| 2D log2 finite-domain | 8 × 12, float64, reversed | 1,174.0 | 783.0 | 1.50× faster |
+| 2D function less-than with reversed rows | 8 × 12 source, bool, reversed | 1,177.0 | 785.0 | 1.50× faster |
+| 2D reflected XOR | 8 × 12 int64, reversed, scalar 17 | 1,177.0 | 785.0 | 1.50× faster |
+| 2D sum reduction | 48 × 64, bool, contiguous, axis 0, keepdims=False | 3,523.0 | 2,349.0 | 1.50× faster |
+| concatenate unequal 2D shapes | 8 × 3 and 8 × 2, float64, contiguous, axis 1 | 1,027.5 | 685.0 | 1.50× faster |
+| concatenate unequal 2D shapes | 8 × 3 and 8 × 2, bool, contiguous, axis 1 | 1,174.5 | 783.0 | 1.50× faster |
+| 2D greater with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,174.5 | 783.0 | 1.50× faster |
+| 2D not equal with broadcast output | 512 × 3, int64/int64, contiguous | 2,349.0 | 1,566.0 | 1.50× faster |
+| 2D tan finite-domain | 8 × 12, float64, reversed | 1,174.5 | 783.0 | 1.50× faster |
+| 2D function addition with reversed rows | 48 × 64 source, float64, transposed-strided | 2,208.0 | 1,472.0 | 1.50× faster |
+| 2D reflected right shift | 8 × 12 int64, contiguous, scalar 17 | 883.5 | 589.0 | 1.50× faster |
+| 2D sum reduction | 48 × 64, bool, reversed, axis 0, keepdims=False | 3,524.0 | 2,349.0 | 1.50× faster |
+| 2D floor divide with broadcast output | 8 × 3, int64/float64, contiguous | 1,468.0 | 978.5 | 1.50× faster |
+| 2D function addition with reversed rows | 8 × 12 source, int64, reversed | 1,472.0 | 981.0 | 1.50× faster |
+| 2D axis 1 take | 8 × 12 source, float64, contiguous | 1,178.0 | 785.0 | 1.50× faster |
+| 2D first-axis integer gather | 48 × 64 source, int64, reversed | 1,178.0 | 785.0 | 1.50× faster |
+| 2D first-axis integer gather | 48 × 64 source, float64, transposed-strided | 1,178.0 | 785.0 | 1.50× faster |
+| 2D operator addition with reversed rows | 8 × 12 source, float64, contiguous | 1,178.0 | 785.0 | 1.50× faster |
+| 2D operator addition with reversed rows | 8 × 12 source, int64, contiguous | 1,178.0 | 785.0 | 1.50× faster |
+| 2D operator addition with reversed rows | 8 × 12 source, bool, contiguous | 1,178.0 | 785.0 | 1.50× faster |
+| 2D operator addition with reversed rows | 8 × 12 source, float64, reversed | 1,178.0 | 785.0 | 1.50× faster |
+| 2D operator addition with reversed rows | 8 × 12 source, bool, reversed | 1,178.0 | 785.0 | 1.50× faster |
+| 2D operator addition with reversed rows | 8 × 12 source, int64, transposed-strided | 1,178.0 | 785.0 | 1.50× faster |
+| 2D operator addition with reversed rows | 8 × 12 source, bool, transposed-strided | 1,178.0 | 785.0 | 1.50× faster |
+| 2D operator less-than with reversed rows | 8 × 12 source, int64, contiguous | 1,178.0 | 785.0 | 1.50× faster |
+| 2D operator less-than with reversed rows | 8 × 12 source, bool, contiguous | 1,178.0 | 785.0 | 1.50× faster |
+| 2D function addition with reversed rows | 8 × 12 source, bool, transposed-strided | 1,178.0 | 785.0 | 1.50× faster |
+| 2D function less-than with reversed rows | 8 × 12 source, int64, contiguous | 1,178.0 | 785.0 | 1.50× faster |
+| 2D function less-than with reversed rows | 8 × 12 source, bool, contiguous | 1,178.0 | 785.0 | 1.50× faster |
+| 2D function less-than with reversed rows | 8 × 12 source, bool, transposed-strided | 1,178.0 | 785.0 | 1.50× faster |
+| 2D remainder with broadcast output | 8 × 3, float64/int64, contiguous | 1,175.0 | 783.0 | 1.50× faster |
+| 2D remainder with broadcast output | 8 × 3, int64/float64, contiguous | 1,175.0 | 783.0 | 1.50× faster |
+| 2D remainder with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,175.0 | 783.0 | 1.50× faster |
+| 2D mod with broadcast output | 8 × 3, float64/int64, contiguous | 1,175.0 | 783.0 | 1.50× faster |
+| 2D mod with broadcast output | 8 × 3, int64/float64, contiguous | 1,175.0 | 783.0 | 1.50× faster |
+| 2D mod with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,175.0 | 783.0 | 1.50× faster |
+| 2D not equal with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,175.0 | 783.0 | 1.50× faster |
+| 2D sin finite-domain | 8 × 12, float64, reversed | 1,175.0 | 783.0 | 1.50× faster |
+| 2D arcsin finite-domain | 8 × 12, float64, reversed | 1,175.0 | 783.0 | 1.50× faster |
+| 2D arccos finite-domain | 8 × 12, float64, reversed | 1,175.0 | 783.0 | 1.50× faster |
+| 2D Boolean mask selection | 8 × 12 source, int64, contiguous | 884.0 | 589.0 | 1.50× faster |
+| 2D negative-stride slice assignment | 8 × 12, int64, contiguous | 883.0 | 588.0 | 1.50× faster |
+| float64 | scalar 1,024 | 125.8 | 83.3 | 1.51× faster |
+| Output reuse: subtract | 512 × 3, float64 | 663.3 | 439.0 | 1.51× faster |
+| iterable | 1,024 elements | 113.3 | 74.9 | 1.51× faster |
+| array | 3 elements | 211.7 | 139.7 | 1.52× faster |
+| Output reuse: abs | 512 × 3, float64 | 453.9 | 299.4 | 1.52× faster |
+| 2D sum reduction | 48 × 64, bool, reversed, axis 0, keepdims=True | 3,572.5 | 2,349.0 | 1.52× faster |
+| isnan | 1,024 elements | 313.3 | 205.5 | 1.52× faster |
+| iterable | 3 elements | 112.8 | 73.9 | 1.53× faster |
+| integer equal | 1,024 elements, int64 | 362.2 | 236.8 | 1.53× faster |
+| 2D power with broadcast output | 8 × 3, float64/int64, contiguous | 1,272.0 | 831.5 | 1.53× faster |
+| 2D floor divide with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 7,047.0 | 4,600.0 | 1.53× faster |
+| Array method: all | 1,024 elements | 755.0 | 492.7 | 1.53× faster |
+| floor divide | 1,024 elements | 4,312.0 | 2,811.1 | 1.53× faster |
+| sqrt out | 512 elements | 422.0 | 274.8 | 1.54× faster |
+| integer subtract | 1,024 elements, int64 | 439.5 | 285.9 | 1.54× faster |
+| 2D reflected floor division | 8 × 12 int64, contiguous, scalar 17 | 981.0 | 637.5 | 1.54× faster |
+| deg2rad | 3 elements | 210.4 | 136.5 | 1.54× faster |
+| random.rand | 1,024 elements | 3,763.7 | 2,440.2 | 1.54× faster |
+| 2D mean reduction | 48 × 64, int64, contiguous, axis 1, keepdims=False | 4,992.0 | 3,230.0 | 1.55× faster |
+| 2D operator less-than with reversed rows | 8 × 12 source, bool, reversed | 1,374.0 | 884.0 | 1.55× faster |
+| in-place bitwise and | 1,024 elements | 1,396.0 | 898.0 | 1.55× faster |
+| concatenate unequal 2D shapes | 512 × 3 and 256 × 3, bool, contiguous, axis 0 | 1,370.0 | 881.0 | 1.56× faster |
+| 2D add with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,370.0 | 881.0 | 1.56× faster |
+| 2D subtract with broadcast output | 8 × 3, int64/float64, contiguous | 1,370.0 | 881.0 | 1.56× faster |
+| 2D subtract with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,370.0 | 881.0 | 1.56× faster |
+| 2D multiply with broadcast output | 8 × 3, int64/float64, contiguous | 1,370.0 | 881.0 | 1.56× faster |
+| 2D multiply with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,370.0 | 881.0 | 1.56× faster |
+| 2D divide with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,370.0 | 881.0 | 1.56× faster |
+| 2D true divide with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,370.0 | 881.0 | 1.56× faster |
+| 2D arcsinh finite-domain | 8 × 12, float64, reversed | 1,370.0 | 881.0 | 1.56× faster |
+| Output reuse: floor | 8 × 3, float64 | 279.3 | 179.6 | 1.56× faster |
+| Output reuse: signbit | 8 × 3, float64 | 279.3 | 179.6 | 1.56× faster |
+| 2D operator less-than with reversed rows | 8 × 12 source, int64, reversed | 1,374.0 | 883.5 | 1.56× faster |
+| 2D divide with broadcast output | 8 × 3, float64/int64, contiguous | 1,370.0 | 880.5 | 1.56× faster |
+| 2D true divide with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,370.0 | 880.5 | 1.56× faster |
+| 2D function addition with reversed rows | 8 × 12 source, float64, transposed-strided | 1,374.0 | 883.0 | 1.56× faster |
+| 2D operator less-than with reversed rows | 8 × 12 source, bool, transposed-strided | 1,374.1 | 883.0 | 1.56× faster |
+| greater | 1,024 elements | 372.3 | 239.2 | 1.56× faster |
+| expm1 | 3 elements | 207.6 | 133.2 | 1.56× faster |
+| radians | 3 elements | 208.1 | 133.5 | 1.56× faster |
+| 2D operator addition with reversed rows | 8 × 12 source, float64, transposed-strided | 1,226.5 | 785.0 | 1.56× faster |
+| remainder | 3 elements | 242.1 | 154.8 | 1.56× faster |
+| Arguments: asarray dtype | 512 × 3, float64 | 608.5 | 389.0 | 1.56× faster |
+| 2D remainder with broadcast output | 8 × 3, int64/int64, contiguous | 1,076.0 | 685.0 | 1.57× faster |
+| 2D less with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,076.0 | 685.0 | 1.57× faster |
+| 2D less equal with broadcast output | 8 × 3, int64/int64, contiguous | 1,076.0 | 685.0 | 1.57× faster |
+| 2D greater with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,076.0 | 685.0 | 1.57× faster |
 | 2D equal with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,076.0 | 685.0 | 1.57× faster |
-| 2D logical xor with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,076.0 | 685.0 | 1.57× faster |
-| 2D Boolean mask selection | 8 × 12 source, float64, contiguous | 1,076.0 | 685.0 | 1.57× faster |
-| 2D add with broadcast output | 8 × 3, int64/int64, contiguous | 1,073.0 | 683.0 | 1.57× faster |
-| 2D add with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,073.0 | 683.0 | 1.57× faster |
-| 2D remainder with broadcast output | 8 × 3, int64/int64, contiguous | 1,073.0 | 683.0 | 1.57× faster |
-| 2D remainder with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,073.0 | 683.0 | 1.57× faster |
-| 2D mod with broadcast output | 8 × 3, int64/int64, contiguous | 1,073.0 | 683.0 | 1.57× faster |
-| 2D mod with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,073.0 | 683.0 | 1.57× faster |
-| 2D power with broadcast output | 8 × 3, int64/int64, contiguous | 1,073.0 | 683.0 | 1.57× faster |
-| 2D power with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,073.0 | 683.0 | 1.57× faster |
-| 2D less with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,073.0 | 683.0 | 1.57× faster |
-| 2D less with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,073.0 | 683.0 | 1.57× faster |
-| 2D less equal with broadcast output | 8 × 3, float64/int64, contiguous | 1,073.0 | 683.0 | 1.57× faster |
-| 2D less equal with broadcast output | 8 × 3, int64/int64, contiguous | 1,073.0 | 683.0 | 1.57× faster |
-| 2D less equal with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,073.0 | 683.0 | 1.57× faster |
-| 2D greater with broadcast output | 8 × 3, float64/int64, contiguous | 1,073.0 | 683.0 | 1.57× faster |
-| 2D greater with broadcast output | 8 × 3, int64/int64, contiguous | 1,073.0 | 683.0 | 1.57× faster |
-| 2D greater with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,073.0 | 683.0 | 1.57× faster |
-| 2D greater equal with broadcast output | 8 × 3, float64/int64, contiguous | 1,073.0 | 683.0 | 1.57× faster |
-| 2D greater equal with broadcast output | 8 × 3, int64/int64, contiguous | 1,073.0 | 683.0 | 1.57× faster |
-| 2D greater equal with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,073.0 | 683.0 | 1.57× faster |
-| 2D equal with broadcast output | 8 × 3, float64/int64, contiguous | 1,073.0 | 683.0 | 1.57× faster |
-| 2D equal with broadcast output | 8 × 3, int64/int64, contiguous | 1,073.0 | 683.0 | 1.57× faster |
-| in-place power | 1,024 elements | 1,100.0 | 700.0 | 1.57× faster |
-| in-place bitwise and | 1,024 elements | 1,100.0 | 700.0 | 1.57× faster |
-| 2D logical xor with broadcast output | 8 × 3, int64/int64, contiguous | 1,076.5 | 685.0 | 1.57× faster |
-| 2D exp finite-domain | 8 × 12, float64, contiguous | 1,076.5 | 685.0 | 1.57× faster |
-| 2D not equal with broadcast output | 8 × 3, float64/int64, contiguous | 1,077.0 | 685.0 | 1.57× faster |
-| 2D not equal with broadcast output | 8 × 3, int64/int64, contiguous | 1,077.0 | 685.0 | 1.57× faster |
-| 2D first-axis integer gather | 8 × 12 source, bool, reversed | 1,077.0 | 685.0 | 1.57× faster |
-| in-place bitwise or | 1,024 elements | 1,101.0 | 700.0 | 1.57× faster |
-| sin out | 8 elements | 293.5 | 185.9 | 1.58× faster |
-| Output reuse: add | 512 × 3, float64 | 585.1 | 370.2 | 1.58× faster |
-| Output reuse: ceil | 512 × 3, float64 | 420.1 | 265.2 | 1.58× faster |
-| 2D operator addition with reversed rows | 48 × 64 source, float64, contiguous | 2,251.0 | 1,419.0 | 1.59× faster |
-| 2D amax reduction | 48 × 64, float64, contiguous, axis 1, keepdims=False | 2,634.0 | 1,658.0 | 1.59× faster |
-| integer equal | 1,024 elements, int64 | 395.0 | 248.5 | 1.59× faster |
-| ndim | 3 elements | 137.6 | 86.5 | 1.59× faster |
-| Output reuse: abs | 512 × 3, float64 | 430.1 | 270.0 | 1.59× faster |
-| 2D reflected left shift | 48 × 64 int64, contiguous, scalar 17 | 1,565.0 | 978.0 | 1.60× faster |
-| 2D cos finite-domain | 8 × 12, float64, reversed | 1,174.0 | 733.5 | 1.60× faster |
-| 2D reflected XOR | 8 × 12 int64, reversed, scalar 17 | 1,174.0 | 733.5 | 1.60× faster |
-| 2D operator less-than with reversed rows | 8 × 12 source, bool, transposed-strided | 1,174.5 | 733.5 | 1.60× faster |
-| 2D function addition with reversed rows | 8 × 12 source, int64, transposed-strided | 1,174.5 | 733.5 | 1.60× faster |
-| 2D log1p finite-domain | 48 × 64, float64, contiguous | 71,725.5 | 44,621.0 | 1.61× faster |
-| Output reuse: degrees | 8 × 3, float64 | 290.1 | 180.0 | 1.61× faster |
-| array | 3 elements | 200.0 | 124.0 | 1.61× faster |
-| 2D operator less-than with reversed rows | 48 × 64 source, int64, contiguous | 2,055.0 | 1,272.0 | 1.62× faster |
-| Arguments: asarray dtype | 8 × 3, float64 | 340.1 | 210.1 | 1.62× faster |
-| random.rand | 1,024 elements | 3,690.7 | 2,279.5 | 1.62× faster |
-| 2D where with reversed rows | 48 × 64 source, float64, transposed-strided | 2,935.0 | 1,810.5 | 1.62× faster |
-| 2D floor divide with broadcast output | 8 × 3, int64/int64, contiguous | 1,268.0 | 781.0 | 1.62× faster |
-| 2D power with broadcast output | 8 × 3, int64/float64, contiguous | 1,268.0 | 781.0 | 1.62× faster |
-| 2D power with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,268.0 | 781.0 | 1.62× faster |
-| integer subtract | 1,024 elements, int64 | 476.9 | 293.7 | 1.62× faster |
-| 2D operator addition with reversed rows | 8 × 12 source, float64, reversed | 1,272.0 | 783.0 | 1.62× faster |
-| 2D operator addition with reversed rows | 8 × 12 source, bool, transposed-strided | 1,272.0 | 783.0 | 1.62× faster |
-| 2D function less-than with reversed rows | 8 × 12 source, bool, transposed-strided | 1,272.0 | 783.0 | 1.62× faster |
-| 2D power with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,268.0 | 780.5 | 1.62× faster |
-| 2D subtract with broadcast output | 8 × 3, int64/int64, contiguous | 1,268.0 | 780.0 | 1.63× faster |
-| 2D vector subtraction | indexed row, tuple as left operand | 475.6 | 291.6 | 1.63× faster |
-| exp | 3 elements | 204.1 | 125.1 | 1.63× faster |
-| integer less equal | 1,024 elements, int64 | 365.9 | 224.0 | 1.63× faster |
-| integer multiply | 1,024 elements, int64 | 552.4 | 338.0 | 1.63× faster |
-| 2D equal with broadcast output | 512 × 3, int64/int64, contiguous | 2,244.0 | 1,370.0 | 1.64× faster |
-| 2D mod with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 7,998.0 | 4,877.0 | 1.64× faster |
-| 2D less equal with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,121.5 | 683.0 | 1.64× faster |
-| 2D greater equal with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,121.5 | 683.0 | 1.64× faster |
-| 2D mean reduction | 48 × 64, int64, contiguous, axis 1, keepdims=True | 4,487.0 | 2,731.0 | 1.64× faster |
-| 2D function addition with reversed rows | 48 × 64 source, int64, contiguous | 2,251.0 | 1,370.0 | 1.64× faster |
-| deg2rad | 3 elements | 199.0 | 121.1 | 1.64× faster |
-| less equal | 1,024 elements | 379.2 | 230.7 | 1.64× faster |
-| 2D greater with broadcast output | 512 × 3, int64/int64, contiguous | 2,244.0 | 1,365.0 | 1.64× faster |
-| 2D remainder with broadcast output | 512 × 3, float64/int64, contiguous | 9,462.0 | 5,755.0 | 1.64× faster |
-| equal | 1,024 elements | 367.9 | 223.7 | 1.64× faster |
-| isinf | 1,024 elements | 310.2 | 188.6 | 1.64× faster |
-| integer operator.subtract | 1,024 elements, int64 | 464.6 | 282.1 | 1.65× faster |
-| radians | 3 elements | 201.6 | 122.4 | 1.65× faster |
-| 2D true divide with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,365.5 | 829.0 | 1.65× faster |
-| greater equal | 1,024 elements | 370.1 | 224.6 | 1.65× faster |
-| integer greater equal | 1,024 elements, int64 | 370.4 | 223.9 | 1.65× faster |
-| 2D not equal with broadcast output | 512 × 3, int64/int64, contiguous | 2,348.0 | 1,418.5 | 1.66× faster |
-| Output reuse: bitwise xor | 512 × 3, int64 | 700.1 | 420.3 | 1.67× faster |
-| 2D floor divide with broadcast output | 8 × 3, int64/float64, contiguous | 1,463.0 | 878.0 | 1.67× faster |
-| Output reuse: minimum | 512 × 3, float64 | 750.2 | 450.2 | 1.67× faster |
-| 2D Boolean mask selection | 8 × 12 source, bool, transposed-strided | 979.0 | 587.5 | 1.67× faster |
-| 2D Boolean mask assignment | 8 × 12, int64, reversed | 979.0 | 587.0 | 1.67× faster |
-| 2D paired-integer assignment | 8 × 12, bool, contiguous | 979.0 | 587.0 | 1.67× faster |
-| 2D paired-integer assignment | 8 × 12, int64, reversed | 979.0 | 587.0 | 1.67× faster |
-| greater | 1,024 elements | 376.0 | 225.2 | 1.67× faster |
-| less | 1,024 elements | 375.2 | 224.5 | 1.67× faster |
-| arctan | 1,024 elements | 3,143.7 | 1,879.5 | 1.67× faster |
-| integer greater | 1,024 elements, int64 | 370.7 | 221.6 | 1.67× faster |
-| Output reuse: arctan | 8 × 3, float64 | 335.0 | 200.0 | 1.68× faster |
-| Output reuse: arctan | 512 × 3, float64 | 4,550.9 | 2,716.5 | 1.68× faster |
-| 2D floor divide with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 9,170.0 | 5,462.0 | 1.68× faster |
-| 2D log10 finite-domain | 8 × 12, float64, contiguous | 2,642.0 | 1,566.0 | 1.69× faster |
-| sqrt out | 8 elements | 264.2 | 156.6 | 1.69× faster |
-| bitwise and | 1,024 elements | 436.0 | 258.4 | 1.69× faster |
-| Output reuse: ceil | 8 × 3, float64 | 270.1 | 160.0 | 1.69× faster |
-| Output reuse: signbit | 8 × 3, float64 | 270.1 | 160.0 | 1.69× faster |
-| 2D logical and with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,076.0 | 635.5 | 1.69× faster |
-| Output reuse: square | 8 × 3, float64 | 280.1 | 165.0 | 1.70× faster |
-| ndim | 1,024 elements | 144.6 | 85.1 | 1.70× faster |
-| Arguments: concatenate dtype | 8 × 3, float64 | 510.1 | 300.0 | 1.70× faster |
-| Array protocol: unpickle | 3 int64 elements | 2,066.0 | 1,213.6 | 1.70× faster |
-| where(condition): 1d | 8 elements | 283.8 | 166.3 | 1.71× faster |
-| integer operator.multiply | 1,024 elements, int64 | 574.9 | 336.5 | 1.71× faster |
-| Output reuse: arctan2 | 8 × 3, float64 | 530.1 | 310.1 | 1.71× faster |
-| log2 | 3 elements | 207.1 | 121.1 | 1.71× faster |
-| isnan | 1,024 elements | 319.2 | 186.6 | 1.71× faster |
-| integer operator.greater | 1,024 elements, int64 | 386.3 | 225.8 | 1.71× faster |
-| 2D floor divide with broadcast output | 512 × 3, float64/int64, contiguous | 9,267.0 | 5,413.5 | 1.71× faster |
-| 2D add with broadcast output | 8 × 3, int64/float64, contiguous | 1,170.0 | 683.0 | 1.71× faster |
-| 2D less with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,170.0 | 683.0 | 1.71× faster |
-| 2D less equal with broadcast output | 8 × 3, int64/float64, contiguous | 1,170.0 | 683.0 | 1.71× faster |
-| 2D less equal with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,170.0 | 683.0 | 1.71× faster |
-| 2D greater equal with broadcast output | 8 × 3, int64/float64, contiguous | 1,170.0 | 683.0 | 1.71× faster |
-| 2D equal with broadcast output | 8 × 3, int64/float64, contiguous | 1,170.0 | 683.0 | 1.71× faster |
-| integer less equal | 3 elements, int64 | 219.8 | 128.3 | 1.71× faster |
-| Output reuse: arcsinh | 8 × 3, float64 | 420.0 | 245.1 | 1.71× faster |
-| 2D equal with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,174.0 | 685.0 | 1.71× faster |
-| 2D not equal with broadcast output | 8 × 3, int64/float64, contiguous | 1,174.0 | 685.0 | 1.71× faster |
-| 2D not equal with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,174.0 | 685.0 | 1.71× faster |
-| 2D not equal with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,174.0 | 685.0 | 1.71× faster |
-| 2D logical and with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,174.0 | 685.0 | 1.71× faster |
-| 2D logical or with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,174.0 | 685.0 | 1.71× faster |
-| 2D arccos finite-domain | 8 × 12, float64, contiguous | 1,174.0 | 685.0 | 1.71× faster |
-| 2D first-axis integer gather | 48 × 64 source, int64, reversed | 1,174.0 | 685.0 | 1.71× faster |
-| 2D first-axis integer gather | 48 × 64 source, int64, transposed-strided | 1,174.0 | 685.0 | 1.71× faster |
-| 2D operator less-than with reversed rows | 8 × 12 source, bool, contiguous | 1,174.0 | 685.0 | 1.71× faster |
-| 2D reflected floor division | 8 × 12 int64, contiguous, scalar 17 | 1,174.0 | 685.0 | 1.71× faster |
-| 2D reflected left shift | 8 × 12 int64, reversed, scalar 17 | 1,174.0 | 685.0 | 1.71× faster |
-| in-place bitwise xor | 1,024 elements | 1,200.0 | 700.0 | 1.71× faster |
-| in-place left shift | 1,024 elements | 1,200.0 | 700.0 | 1.71× faster |
-| Output reuse: log1p | 8 × 3, float64 | 360.0 | 210.0 | 1.71× faster |
-| 2D add with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,171.0 | 683.0 | 1.71× faster |
-| 2D less with broadcast output | 8 × 3, int64/float64, contiguous | 1,171.0 | 683.0 | 1.71× faster |
-| 2D greater with broadcast output | 8 × 3, int64/float64, contiguous | 1,171.0 | 683.0 | 1.71× faster |
-| 2D greater with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,171.0 | 683.0 | 1.71× faster |
-| 2D logical or with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,174.5 | 685.0 | 1.71× faster |
-| 2D reflected right shift | 8 × 12 int64, reversed, scalar 17 | 1,174.5 | 685.0 | 1.71× faster |
-| 2D logical and with broadcast output | 8 × 3, float64/int64, contiguous | 1,175.0 | 685.0 | 1.72× faster |
-| 2D logical xor with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,174.5 | 684.5 | 1.72× faster |
-| trunc | 3 elements | 239.6 | 139.6 | 1.72× faster |
-| mod | 3 elements | 228.9 | 133.2 | 1.72× faster |
-| Output reuse: negative | 512 × 3, float64 | 440.1 | 255.1 | 1.73× faster |
-| remainder | 3 elements | 230.7 | 133.7 | 1.73× faster |
-| arcsin | 3 elements | 216.1 | 125.1 | 1.73× faster |
-| integer operator.less | 1,024 elements, int64 | 383.6 | 222.0 | 1.73× faster |
-| integer operator.equal | 1,024 elements, int64 | 385.7 | 223.0 | 1.73× faster |
-| Array method: copy | 3 elements | 157.4 | 91.0 | 1.73× faster |
-| integer subtract | 3 elements, int64 | 217.3 | 125.4 | 1.73× faster |
-| 2D add with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 2,536.0 | 1,463.0 | 1.73× faster |
-| 2D subtract with broadcast output | 512 × 3, float64/int64, contiguous | 2,536.0 | 1,463.0 | 1.73× faster |
-| 2D exp finite-domain | 8 × 12, float64, reversed | 1,272.0 | 733.5 | 1.73× faster |
-| integer operator.bitwise or | 1,024 elements, int64 | 442.2 | 254.1 | 1.74× faster |
-| integer operator.less equal | 1,024 elements, int64 | 389.6 | 223.7 | 1.74× faster |
-| rint | 1,024 elements | 372.8 | 213.7 | 1.74× faster |
-| arcsinh | 1,024 elements | 6,023.3 | 3,446.4 | 1.75× faster |
-| 2D subtract with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,365.0 | 781.0 | 1.75× faster |
-| 2D true divide with broadcast output | 8 × 3, int64/float64, contiguous | 1,365.5 | 781.0 | 1.75× faster |
-| 2D divide with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,366.0 | 781.0 | 1.75× faster |
-| 2D true divide with broadcast output | 8 × 3, int64/int64, contiguous | 1,366.0 | 781.0 | 1.75× faster |
-| 2D true divide with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,366.0 | 781.0 | 1.75× faster |
-| Arguments: frombuffer count offset | count=8, offset=8, float64 bytes | 350.1 | 200.1 | 1.75× faster |
-| concatenate unequal 2D shapes | 512 × 3 and 256 × 3, int64, reversed, axis 0 | 2,048.0 | 1,170.5 | 1.75× faster |
-| 2D axis 1 take | 48 × 64 source, int64, contiguous | 1,370.0 | 783.0 | 1.75× faster |
-| 2D axis 1 take | 8 × 12 source, int64, reversed | 1,370.0 | 783.0 | 1.75× faster |
-| 2D axis 1 take | 8 × 12 source, bool, reversed | 1,370.0 | 783.0 | 1.75× faster |
-| 2D first-axis integer gather | 48 × 64 source, float64, contiguous | 1,370.0 | 783.0 | 1.75× faster |
-| 2D first-axis integer gather | 48 × 64 source, float64, reversed | 1,370.0 | 783.0 | 1.75× faster |
-| 2D first-axis integer gather | 48 × 64 source, float64, transposed-strided | 1,370.0 | 783.0 | 1.75× faster |
-| 2D where with reversed rows | 8 × 12 source, int64, contiguous | 1,370.0 | 783.0 | 1.75× faster |
-| 2D operator addition with reversed rows | 8 × 12 source, int64, contiguous | 1,370.0 | 783.0 | 1.75× faster |
-| 2D function addition with reversed rows | 8 × 12 source, bool, contiguous | 1,370.0 | 783.0 | 1.75× faster |
-| 2D reflected divmod | 8 × 12 int64, reversed, scalar 17 | 1,370.0 | 783.0 | 1.75× faster |
-| 2D multiply with broadcast output | 8 × 3, float64/int64, contiguous | 1,365.0 | 780.0 | 1.75× faster |
-| Output reuse: floor | 8 × 3, float64 | 280.0 | 160.0 | 1.75× faster |
-| Output reuse: sign | 8 × 3, float64 | 280.0 | 160.0 | 1.75× faster |
-| Output reuse: invert | 8 × 3, int64 | 280.0 | 160.0 | 1.75× faster |
-| Arguments: bincount weights | 512 elements | 840.2 | 480.1 | 1.75× faster |
-| 2D divide with broadcast output | 8 × 3, int64/int64, contiguous | 1,366.0 | 780.5 | 1.75× faster |
-| Arguments: vecdot axes keepdims | 8 × 3, float64 | 630.1 | 360.0 | 1.75× faster |
-| Output reuse: concatenate | 8 × 3, float64 | 525.1 | 300.0 | 1.75× faster |
-| 2D Boolean mask selection | 8 × 12 source, bool, reversed | 1,027.5 | 587.0 | 1.75× faster |
-| 2D Boolean mask assignment | 8 × 12, float64, contiguous | 1,027.5 | 587.0 | 1.75× faster |
-| 2D mod with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,365.5 | 780.0 | 1.75× faster |
-| 2D axis 1 take | 8 × 12 source, int64, transposed-strided | 1,370.0 | 782.5 | 1.75× faster |
-| 2D operator less-than with reversed rows | 8 × 12 source, float64, contiguous | 1,370.0 | 782.5 | 1.75× faster |
-| concatenate unequal 2D shapes | 512 × 3 and 256 × 3, float64, reversed, axis 0 | 2,048.5 | 1,170.0 | 1.75× faster |
-| variable-count repeat | 8 elements, float64, reversed | 1,366.0 | 780.0 | 1.75× faster |
-| 2D any reduction | 48 × 64, bool, contiguous, axis 1, keepdims=True | 2,049.0 | 1,170.0 | 1.75× faster |
-| 2D multiply with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,366.0 | 780.0 | 1.75× faster |
-| 2D operator addition with reversed rows | 8 × 12 source, int64, reversed | 1,370.0 | 782.0 | 1.75× faster |
-| 2D function less-than with reversed rows | 8 × 12 source, int64, contiguous | 1,370.0 | 782.0 | 1.75× faster |
-| bitwise or | 1,024 elements | 458.9 | 261.5 | 1.75× faster |
-| integer operator.bitwise and | 1,024 elements, int64 | 445.5 | 253.7 | 1.76× faster |
-| Output reuse: divmod | 8 × 3, float64 | 720.2 | 410.1 | 1.76× faster |
-| divide | 1,024 elements | 432.4 | 245.7 | 1.76× faster |
-| Array method: all | 1,024 elements | 718.3 | 407.4 | 1.76× faster |
-| Output reuse: arcsinh | 512 × 3, float64 | 9,001.7 | 5,102.8 | 1.76× faster |
-| integer add | 3 elements, int64 | 216.6 | 122.7 | 1.77× faster |
-| Array method: copy | 1,024 elements | 309.6 | 175.2 | 1.77× faster |
-| 2D operator addition with reversed rows | 48 × 64 source, int64, transposed-strided | 2,251.0 | 1,272.0 | 1.77× faster |
-| 2D less with broadcast output | 512 × 3, int64/int64, contiguous | 2,244.0 | 1,268.0 | 1.77× faster |
-| 2D less equal with broadcast output | 512 × 3, int64/int64, contiguous | 2,244.0 | 1,268.0 | 1.77× faster |
-| 2D greater equal with broadcast output | 512 × 3, int64/int64, contiguous | 2,244.0 | 1,268.0 | 1.77× faster |
-| fmax | 1,024 elements | 416.4 | 234.7 | 1.77× faster |
-| 2D reflected right shift | 48 × 64 int64, reversed, scalar 17 | 2,348.0 | 1,321.0 | 1.78× faster |
-| concatenate unequal 2D shapes | 512 × 3 and 256 × 3, bool, reversed, axis 0 | 1,561.0 | 878.0 | 1.78× faster |
-| Output reuse: greater equal | 512 × 3, float64 | 535.1 | 300.2 | 1.78× faster |
-| operator.xor | 1,024 elements | 452.5 | 253.7 | 1.78× faster |
-| 2D logical and with broadcast output | 512 × 3, float64/int64, contiguous | 2,446.0 | 1,370.0 | 1.79× faster |
-| 2D operator less-than with reversed rows | 48 × 64 source, float64, contiguous | 2,446.0 | 1,370.0 | 1.79× faster |
-| Arguments: astype dtype | 8 × 3, float64 | 250.0 | 140.0 | 1.79× faster |
-| 2D logical or with broadcast output | 8 × 3, float64/int64, contiguous | 1,223.5 | 685.0 | 1.79× faster |
-| float64 | scalar 1,024 | 124.6 | 69.6 | 1.79× faster |
-| 2D log finite-domain | 48 × 64, float64, reversed | 9,296.0 | 5,186.0 | 1.79× faster |
-| Arguments: fromiter count | 8 Python integers | 520.1 | 290.1 | 1.79× faster |
-| not equal | 1,024 elements | 401.8 | 223.4 | 1.80× faster |
-| Arguments: tobytes order | 8 × 3, float64 | 270.1 | 150.1 | 1.80× faster |
-| Arguments: bincount weights | 8 elements | 360.0 | 200.0 | 1.80× faster |
-| 2D sum reduction | 48 × 64, bool, reversed, axis 0, keepdims=True | 3,512.0 | 1,951.0 | 1.80× faster |
-| 2D amax reduction | 48 × 64, float64, contiguous, axis 0, keepdims=True | 2,634.0 | 1,463.0 | 1.80× faster |
-| concatenate | 1,024 elements | 600.3 | 333.2 | 1.80× faster |
-| 2D mod with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 8,291.5 | 4,584.5 | 1.81× faster |
-| Output reuse: logical not | 8 × 3, float64 | 290.0 | 160.0 | 1.81× faster |
-| degrees | 3 elements | 203.2 | 112.0 | 1.81× faster |
-| Array method: flatten | 1,024 elements | 295.7 | 162.9 | 1.82× faster |
-| 2D where with reversed rows | 48 × 64 source, int64, transposed-strided | 3,375.5 | 1,859.0 | 1.82× faster |
-| Output reuse: arcsin | 8 × 3, float64 | 345.0 | 190.0 | 1.82× faster |
-| copy | 1,024 elements | 414.2 | 228.1 | 1.82× faster |
-| integer multiply | 3 elements, int64 | 205.1 | 112.8 | 1.82× faster |
-| divide | 3 elements | 220.3 | 121.0 | 1.82× faster |
-| true divide | 3 elements | 220.7 | 121.0 | 1.82× faster |
-| 2D where with reversed rows | 48 × 64 source, float64, contiguous | 3,034.0 | 1,663.0 | 1.82× faster |
-| 2D mod with broadcast output | 512 × 3, int64/float64, contiguous | 8,194.0 | 4,487.0 | 1.83× faster |
-| Output reuse: fmax | 512 × 3, float64 | 750.1 | 410.2 | 1.83× faster |
-| iterable | 1,024 elements | 112.6 | 61.5 | 1.83× faster |
-| Output reuse: sqrt | 8 × 3, float64 | 275.0 | 150.1 | 1.83× faster |
-| 2D first-axis integer gather | 48 × 64 source, bool, transposed-strided | 1,076.5 | 587.5 | 1.83× faster |
-| Output reuse: exp | 8 × 3, float64 | 330.1 | 180.1 | 1.83× faster |
-| 2D logical and with broadcast output | 8 × 3, int64/int64, contiguous | 1,076.0 | 587.0 | 1.83× faster |
-| 2D logical or with broadcast output | 8 × 3, int64/int64, contiguous | 1,076.0 | 587.0 | 1.83× faster |
-| 2D logical or with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,076.0 | 587.0 | 1.83× faster |
-| 2D reflected XOR | 8 × 12 int64, contiguous, scalar 17 | 1,076.0 | 587.0 | 1.83× faster |
-| 2D Boolean mask assignment | 8 × 12, int64, contiguous | 1,076.0 | 587.0 | 1.83× faster |
-| 2D Boolean mask assignment | 8 × 12, float64, reversed | 1,076.0 | 587.0 | 1.83× faster |
-| 2D first-axis integer gather | 8 × 12 source, int64, transposed-strided | 1,077.0 | 587.5 | 1.83× faster |
-| 2D first-axis integer gather | 8 × 12 source, int64, contiguous | 1,077.0 | 587.0 | 1.83× faster |
-| 2D first-axis integer gather | 8 × 12 source, bool, contiguous | 1,077.0 | 587.0 | 1.83× faster |
-| rad2deg | 3 elements | 203.8 | 111.0 | 1.84× faster |
-| Output reuse: multiply | 512 × 3, float64 | 680.1 | 370.2 | 1.84× faster |
-| arcsinh | 3 elements | 256.6 | 139.6 | 1.84× faster |
-| Arguments: take clip | 512 × 3, float64 | 1,620.4 | 880.2 | 1.84× faster |
-| Output reuse: cos | 8 × 3, float64 | 350.1 | 190.0 | 1.84× faster |
-| Output reuse: tan | 8 × 3, float64 | 350.1 | 190.0 | 1.84× faster |
-| 2D first-axis integer gather | 8 × 12 source, int64, reversed | 1,174.0 | 636.5 | 1.84× faster |
-| empty like | 3 elements | 179.1 | 97.1 | 1.84× faster |
-| in-place right shift | 1,024 elements | 1,200.0 | 650.5 | 1.84× faster |
-| 2D function less-than with reversed rows | 48 × 64 source, float64, contiguous | 2,348.0 | 1,272.0 | 1.85× faster |
+| 2D not equal with broadcast output | 8 × 3, int64/int64, contiguous | 1,076.0 | 685.0 | 1.57× faster |
+| 2D not equal with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,076.0 | 685.0 | 1.57× faster |
+| 2D logical or with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,076.0 | 685.0 | 1.57× faster |
+| 2D mean reduction | 48 × 64, int64, contiguous, axis 1, keepdims=True | 4,306.0 | 2,741.0 | 1.57× faster |
+| 2D greater with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,077.0 | 685.5 | 1.57× faster |
+| 2D not equal with broadcast output | 8 × 3, float64/int64, contiguous | 1,077.0 | 685.5 | 1.57× faster |
+| 2D less equal with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,076.5 | 685.0 | 1.57× faster |
+| in-place floor divide | 3 elements | 1,097.0 | 698.0 | 1.57× faster |
+| in-place bitwise xor | 3 elements | 1,097.0 | 698.0 | 1.57× faster |
+| in-place left shift | 3 elements | 1,097.0 | 698.0 | 1.57× faster |
+| 2D first-axis integer gather | 8 × 12 source, int64, reversed | 1,080.0 | 687.0 | 1.57× faster |
+| 2D first-axis integer gather | 8 × 12 source, bool, reversed | 1,080.0 | 687.0 | 1.57× faster |
+| 2D add with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,077.0 | 685.0 | 1.57× faster |
+| 2D floor divide with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,077.0 | 685.0 | 1.57× faster |
+| 2D remainder with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,077.0 | 685.0 | 1.57× faster |
+| 2D mod with broadcast output | 8 × 3, int64/int64, contiguous | 1,077.0 | 685.0 | 1.57× faster |
+| 2D mod with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,077.0 | 685.0 | 1.57× faster |
+| 2D power with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,077.0 | 685.0 | 1.57× faster |
+| 2D less with broadcast output | 8 × 3, int64/int64, contiguous | 1,077.0 | 685.0 | 1.57× faster |
+| 2D less with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,077.0 | 685.0 | 1.57× faster |
+| 2D greater equal with broadcast output | 8 × 3, int64/int64, contiguous | 1,077.0 | 685.0 | 1.57× faster |
+| 2D greater equal with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,077.0 | 685.0 | 1.57× faster |
+| 2D equal with broadcast output | 8 × 3, int64/int64, contiguous | 1,077.0 | 685.0 | 1.57× faster |
+| 2D equal with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,077.0 | 685.0 | 1.57× faster |
+| 2D logical xor with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,077.0 | 685.0 | 1.57× faster |
+| 2D log10 finite-domain | 8 × 12, float64, contiguous | 1,077.0 | 685.0 | 1.57× faster |
+| in-place mod | 3 elements | 1,098.0 | 698.0 | 1.57× faster |
+| in-place bitwise and | 3 elements | 1,098.0 | 698.0 | 1.57× faster |
+| in-place bitwise or | 3 elements | 1,098.0 | 698.0 | 1.57× faster |
+| 2D first-axis integer gather | 8 × 12 source, float64, transposed-strided | 1,080.0 | 686.5 | 1.57× faster |
+| 2D function less-than with reversed rows | 48 × 64 source, float64, contiguous | 2,012.0 | 1,276.0 | 1.58× faster |
+| integer less equal | 1,024 elements, int64 | 384.7 | 243.9 | 1.58× faster |
+| 2D amax reduction | 48 × 64, float64, reversed, axis 1, keepdims=False | 2,936.0 | 1,860.0 | 1.58× faster |
+| sin out | 8 elements | 294.4 | 186.4 | 1.58× faster |
+| integer less | 1,024 elements, int64 | 386.1 | 244.4 | 1.58× faster |
+| 2D log1p finite-domain | 48 × 64, float64, contiguous | 12,528.0 | 7,928.0 | 1.58× faster |
+| Output reuse: isnan | 512 × 3, float64 | 488.8 | 309.3 | 1.58× faster |
+| less equal | 1,024 elements | 383.4 | 242.4 | 1.58× faster |
+| Output reuse: negative | 8 × 3, float64 | 284.3 | 179.6 | 1.58× faster |
+| arctan | 3 elements | 207.1 | 130.7 | 1.58× faster |
+| Output reuse: cos | 8 × 3, float64 | 349.1 | 219.5 | 1.59× faster |
+| 2D operator less-than with reversed rows | 8 × 12 source, float64, contiguous | 6,869.5 | 4,318.0 | 1.59× faster |
+| frombuffer.writable | 1,024 elements | 157.7 | 98.8 | 1.60× faster |
+| 2D divide with broadcast output | 8 × 3, int64/float64, contiguous | 1,174.0 | 734.5 | 1.60× faster |
+| 2D reflected right shift | 48 × 64 int64, contiguous, scalar 17 | 1,570.0 | 982.0 | 1.60× faster |
+| Output reuse: clip | 512 × 3, float64 | 1,611.4 | 1,007.8 | 1.60× faster |
+| 2D greater with broadcast output | 8 × 3, float64/int64, contiguous | 1,174.0 | 734.0 | 1.60× faster |
+| 2D first-axis integer gather | 8 × 12 source, float64, contiguous | 1,177.5 | 736.0 | 1.60× faster |
+| Array protocol: unpickle | 3 int64 elements | 2,369.3 | 1,480.5 | 1.60× faster |
+| 2D reflected left shift | 48 × 64 int64, contiguous, scalar 17 | 1,570.0 | 981.0 | 1.60× faster |
+| Output reuse: isfinite | 8 × 3, float64 | 289.3 | 179.6 | 1.61× faster |
+| 2D function less-than with reversed rows | 48 × 64 source, int64, contiguous | 2,061.0 | 1,276.0 | 1.62× faster |
+| Arguments: asarray dtype | 8 × 3, float64 | 419.0 | 259.3 | 1.62× faster |
+| less | 1,024 elements | 391.5 | 242.2 | 1.62× faster |
+| trunc | 3 elements | 244.5 | 151.2 | 1.62× faster |
+| bitwise or | 1,024 elements | 468.9 | 289.8 | 1.62× faster |
+| vector norm: ord=-2, axis=0 | 512 elements | 5,741.0 | 3,547.7 | 1.62× faster |
+| integer multiply | 1,024 elements, int64 | 592.2 | 365.7 | 1.62× faster |
+| integer greater equal | 1,024 elements, int64 | 381.4 | 235.4 | 1.62× faster |
+| rint | 1,024 elements | 365.3 | 225.1 | 1.62× faster |
+| 2D mod with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 8,025.0 | 4,942.5 | 1.62× faster |
+| 2D axis 1 take | 8 × 12 source, bool, contiguous | 1,275.0 | 785.0 | 1.62× faster |
+| 2D function less-than with reversed rows | 8 × 12 source, int64, reversed | 1,275.0 | 785.0 | 1.62× faster |
+| 2D function less-than with reversed rows | 8 × 12 source, int64, transposed-strided | 1,275.0 | 785.0 | 1.62× faster |
+| 2D reflected divmod | 8 × 12 int64, reversed, scalar 17 | 1,276.0 | 785.5 | 1.62× faster |
+| 2D remainder with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,272.0 | 783.0 | 1.62× faster |
+| 2D mod with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,272.0 | 783.0 | 1.62× faster |
+| 2D logical or with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,272.0 | 783.0 | 1.62× faster |
+| 2D function less-than with reversed rows | 8 × 12 source, float64, transposed-strided | 1,275.5 | 785.0 | 1.62× faster |
+| in-place power | 1,024 elements | 1,297.0 | 798.0 | 1.63× faster |
+| 2D axis 1 take | 48 × 64 source, bool, contiguous | 1,276.0 | 785.0 | 1.63× faster |
+| 2D first-axis integer gather | 8 × 12 source, int64, contiguous | 1,276.0 | 785.0 | 1.63× faster |
+| 2D first-axis integer gather | 48 × 64 source, bool, reversed | 1,276.0 | 785.0 | 1.63× faster |
+| 2D operator addition with reversed rows | 8 × 12 source, int64, reversed | 1,276.0 | 785.0 | 1.63× faster |
+| 2D function addition with reversed rows | 8 × 12 source, int64, transposed-strided | 1,276.0 | 785.0 | 1.63× faster |
+| 2D multiply with broadcast output | 8 × 3, float64/int64, contiguous | 1,273.0 | 783.0 | 1.63× faster |
+| Array method: copy | 3 elements | 165.6 | 101.8 | 1.63× faster |
+| Output reuse: log2 | 8 × 3, float64 | 349.1 | 214.6 | 1.63× faster |
+| variable-count repeat | 8 elements, float64, contiguous | 1,300.0 | 799.0 | 1.63× faster |
+| variable-count repeat | 8 elements, int64, contiguous | 1,300.0 | 799.0 | 1.63× faster |
+| integer operator.multiply | 1,024 elements, int64 | 604.8 | 371.7 | 1.63× faster |
+| integer operator.less | 1,024 elements, int64 | 409.7 | 251.3 | 1.63× faster |
+| arctan | 1,024 elements | 3,335.6 | 2,045.6 | 1.63× faster |
+| Output reuse: divmod | 8 × 3, float64 | 718.2 | 439.0 | 1.64× faster |
+| Output reuse: degrees | 8 × 3, float64 | 294.3 | 179.6 | 1.64× faster |
+| 2D remainder with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 8,025.0 | 4,894.0 | 1.64× faster |
+| 2D greater with broadcast output | 512 × 3, int64/int64, contiguous | 2,251.0 | 1,370.0 | 1.64× faster |
+| 2D greater equal with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,125.5 | 685.0 | 1.64× faster |
+| log2 | 3 elements | 214.0 | 130.2 | 1.64× faster |
+| integer operator.greater equal | 1,024 elements, int64 | 401.2 | 243.8 | 1.65× faster |
+| 2D amin reduction | 48 × 64, float64, contiguous, axis 1, keepdims=False | 2,740.0 | 1,664.0 | 1.65× faster |
+| in-place bitwise or | 1,024 elements | 1,396.0 | 847.5 | 1.65× faster |
+| in-place bitwise xor | 1,024 elements | 1,396.0 | 847.5 | 1.65× faster |
+| 2D true divide with broadcast output | 8 × 3, int64/float64, contiguous | 1,370.0 | 831.5 | 1.65× faster |
+| 2D divide with broadcast output | 8 × 3, int64/int64, contiguous | 1,371.0 | 832.0 | 1.65× faster |
+| Output reuse: concatenate | 8 × 3, float64 | 608.5 | 369.2 | 1.65× faster |
+| fromiter | 3 elements | 416.9 | 252.7 | 1.65× faster |
+| 2D arcsin finite-domain | 48 × 64, float64, reversed | 10,668.0 | 6,459.5 | 1.65× faster |
+| integer operator.subtract | 1,024 elements, int64 | 470.1 | 284.3 | 1.65× faster |
+| 2D add with broadcast output | 512 × 3, int64/int64, contiguous | 2,349.0 | 1,419.0 | 1.66× faster |
+| Arguments: frombuffer count offset | count=8, offset=8, float64 bytes | 413.9 | 249.4 | 1.66× faster |
+| 2D remainder with broadcast output | 512 × 3, float64/int64, contiguous | 8,123.0 | 4,894.0 | 1.66× faster |
+| 2D mod with broadcast output | 512 × 3, float64/int64, contiguous | 8,124.0 | 4,894.0 | 1.66× faster |
+| integer operator.less equal | 1,024 elements, int64 | 408.3 | 245.6 | 1.66× faster |
+| Arguments: bincount weights | 512 elements | 962.6 | 578.6 | 1.66× faster |
+| 2D Boolean mask selection | 8 × 12 source, float64, reversed | 981.0 | 589.0 | 1.67× faster |
+| 2D Boolean mask selection | 8 × 12 source, bool, transposed-strided | 981.0 | 589.0 | 1.67× faster |
+| Output reuse: floor | 512 × 3, float64 | 498.8 | 299.4 | 1.67× faster |
+| 2D floor divide with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,468.0 | 881.0 | 1.67× faster |
+| Arguments: divmod partial out | 8 × 3, float64 | 798.0 | 478.8 | 1.67× faster |
+| bitwise and | 1,024 elements | 477.2 | 286.3 | 1.67× faster |
+| 2D operator less-than with reversed rows | 8 × 12 source, float64, reversed | 1,472.0 | 883.0 | 1.67× faster |
+| 2D operator less-than with reversed rows | 8 × 12 source, float64, transposed-strided | 1,472.0 | 883.0 | 1.67× faster |
+| 2D operator less-than with reversed rows | 8 × 12 source, int64, transposed-strided | 1,472.0 | 883.0 | 1.67× faster |
+| 2D function addition with reversed rows | 8 × 12 source, bool, contiguous | 1,472.0 | 883.0 | 1.67× faster |
+| 2D paired-integer assignment | 8 × 12, int64, contiguous | 982.0 | 589.0 | 1.67× faster |
+| fabs | 3 elements | 239.0 | 143.2 | 1.67× faster |
+| Array method: flatten | 3 elements | 169.4 | 101.3 | 1.67× faster |
+| Arguments: empty like shape | 8 × 3, float64 | 359.1 | 214.4 | 1.67× faster |
+| 2D axis 1 sum | 48 × 64 source, bool, transposed-strided | 2,797.0 | 1,668.0 | 1.68× faster |
+| Output reuse: arctan | 512 × 3, float64 | 4,987.4 | 2,968.5 | 1.68× faster |
+| 2D operator less-than with reversed rows | 48 × 64 source, int64, contiguous | 2,061.0 | 1,226.5 | 1.68× faster |
+| Output reuse: divide | 512 × 3, float64 | 738.1 | 439.0 | 1.68× faster |
+| Output reuse: dot | 8 × 3, float64 and 3 × 1 | 369.1 | 219.5 | 1.68× faster |
+| Array method: flatten | 1,024 elements | 319.1 | 189.1 | 1.69× faster |
+| 2D axis 1 sum | 48 × 64 source, float64, transposed-strided | 2,650.0 | 1,570.0 | 1.69× faster |
+| 2D axis 1 sum | 48 × 64 source, int64, transposed-strided | 2,650.0 | 1,570.0 | 1.69× faster |
+| 2D true divide with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 2,643.0 | 1,565.0 | 1.69× faster |
+| 2D logical or with broadcast output | 8 × 3, int64/int64, contiguous | 1,076.0 | 636.5 | 1.69× faster |
+| Output reuse: radians | 8 × 3, float64 | 329.2 | 194.5 | 1.69× faster |
+| matrix norm: ord=None, axis=(2,0) | 2 × 8 × 8, float64 | 1,648.8 | 971.5 | 1.70× faster |
+| Output reuse: ceil | 512 × 3, float64 | 508.7 | 299.3 | 1.70× faster |
+| 2D function addition with reversed rows | 48 × 64 source, bool, contiguous | 1,669.0 | 981.0 | 1.70× faster |
+| 2D sqrt finite-domain | 8 × 12, float64, contiguous | 184.1 | 108.2 | 1.70× faster |
+| Array protocol: pickle | 1,024 int64 elements | 3,845.7 | 2,259.3 | 1.70× faster |
+| 2D arcsinh finite-domain | 48 × 64, float64, contiguous | 17,519.0 | 10,276.5 | 1.70× faster |
+| Output reuse: isfinite | 512 × 3, float64 | 468.8 | 274.4 | 1.71× faster |
+| 2D greater equal with broadcast output | 8 × 3, int64/float64, contiguous | 1,174.0 | 686.0 | 1.71× faster |
+| 2D subtract with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,174.0 | 685.5 | 1.71× faster |
+| 2D less with broadcast output | 8 × 3, int64/float64, contiguous | 1,174.0 | 685.5 | 1.71× faster |
+| 2D greater equal with broadcast output | 8 × 3, float64/int64, contiguous | 1,174.0 | 685.5 | 1.71× faster |
+| 2D equal with broadcast output | 8 × 3, float64/int64, contiguous | 1,174.0 | 685.5 | 1.71× faster |
+| 2D equal with broadcast output | 8 × 3, int64/float64, contiguous | 1,175.0 | 686.0 | 1.71× faster |
+| 2D add with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,174.5 | 685.5 | 1.71× faster |
+| 2D less with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,174.0 | 685.0 | 1.71× faster |
+| 2D less equal with broadcast output | 8 × 3, float64/int64, contiguous | 1,174.0 | 685.0 | 1.71× faster |
+| 2D greater equal with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,174.0 | 685.0 | 1.71× faster |
+| 2D add with broadcast output | 8 × 3, int64/float64, contiguous | 1,175.0 | 685.5 | 1.71× faster |
+| 2D less equal with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,174.5 | 685.0 | 1.71× faster |
+| 2D greater equal with broadcast output | 512 × 3, int64/int64, contiguous | 2,349.0 | 1,370.0 | 1.71× faster |
+| 2D equal with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,174.5 | 685.0 | 1.71× faster |
+| 2D first-axis integer gather | 48 × 64 source, float64, reversed | 1,178.0 | 687.0 | 1.71× faster |
+| 2D reflected floor division | 8 × 12 int64, reversed, scalar 17 | 1,178.0 | 687.0 | 1.71× faster |
+| 2D reflected left shift | 8 × 12 int64, reversed, scalar 17 | 1,178.0 | 687.0 | 1.71× faster |
+| 2D reflected right shift | 8 × 12 int64, reversed, scalar 17 | 1,178.0 | 687.0 | 1.71× faster |
+| divide | 3 elements | 230.8 | 134.6 | 1.71× faster |
+| in-place right shift | 3 elements | 1,197.0 | 698.0 | 1.71× faster |
+| 2D less equal with broadcast output | 8 × 3, int64/float64, contiguous | 1,175.0 | 685.0 | 1.72× faster |
+| 2D less equal with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,175.0 | 685.0 | 1.72× faster |
+| 2D greater with broadcast output | 8 × 3, int64/float64, contiguous | 1,175.0 | 685.0 | 1.72× faster |
+| 2D not equal with broadcast output | 8 × 3, int64/float64, contiguous | 1,175.0 | 685.0 | 1.72× faster |
+| floor divide | 3 elements | 240.4 | 139.8 | 1.72× faster |
+| Output reuse: signbit | 512 × 3, float64 | 369.1 | 214.5 | 1.72× faster |
+| integer not equal | 1,024 elements, int64 | 415.3 | 241.1 | 1.72× faster |
+| arcsinh | 3 elements | 253.5 | 146.7 | 1.73× faster |
+| integer add | 3 elements, int64 | 234.6 | 135.7 | 1.73× faster |
+| bitwise xor | 1,024 elements | 474.1 | 273.8 | 1.73× faster |
+| not equal | 1,024 elements | 423.1 | 244.3 | 1.73× faster |
+| true divide | 3 elements | 231.6 | 133.7 | 1.73× faster |
+| 2D multiply with broadcast output | 512 × 3, float64/int64, contiguous | 2,545.0 | 1,468.0 | 1.73× faster |
+| Output reuse: add | 512 × 3, float64 | 658.4 | 379.2 | 1.74× faster |
+| Output reuse: expm1 | 8 × 3, float64 | 364.1 | 209.5 | 1.74× faster |
+| sinh | 3 elements | 250.0 | 143.7 | 1.74× faster |
+| Output reuse: arctan2 | 8 × 3, float64 | 538.7 | 309.3 | 1.74× faster |
+| integer operator.equal | 1,024 elements, int64 | 401.6 | 230.5 | 1.74× faster |
+| concatenate | 1,024 elements | 663.5 | 380.2 | 1.75× faster |
+| Output reuse: square | 8 × 3, float64 | 279.3 | 159.7 | 1.75× faster |
+| Output reuse: logical not | 8 × 3, float64 | 279.3 | 159.7 | 1.75× faster |
+| sqrt out | 8 elements | 274.8 | 157.1 | 1.75× faster |
+| in-place right shift | 1,024 elements | 1,396.0 | 798.0 | 1.75× faster |
+| Output reuse: negative | 512 × 3, float64 | 523.6 | 299.3 | 1.75× faster |
+| 2D operator less-than with reversed rows | 48 × 64 source, float64, contiguous | 2,061.0 | 1,178.0 | 1.75× faster |
+| concatenate unequal 2D shapes | 512 × 3 and 256 × 3, float64, reversed, axis 0 | 2,055.0 | 1,174.5 | 1.75× faster |
+| 2D divide with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,370.0 | 783.0 | 1.75× faster |
+| 2D true divide with broadcast output | 8 × 3, float64/int64, contiguous | 1,370.0 | 783.0 | 1.75× faster |
+| 2D sinh finite-domain | 8 × 12, float64, contiguous | 1,370.0 | 783.0 | 1.75× faster |
+| in-place left shift | 1,024 elements | 1,396.5 | 798.0 | 1.75× faster |
+| Arguments: tobytes order | 8 × 3, float64 | 279.3 | 159.6 | 1.75× faster |
+| Output reuse: sqrt | 8 × 3, float64 | 279.3 | 159.6 | 1.75× faster |
+| integer operator.bitwise and | 1,024 elements, int64 | 485.3 | 277.3 | 1.75× faster |
+| 2D first-axis integer gather | 48 × 64 source, float64, contiguous | 1,374.0 | 785.0 | 1.75× faster |
+| 2D reflected divmod | 8 × 12 int64, contiguous, scalar 17 | 1,374.0 | 785.0 | 1.75× faster |
+| 2D operator addition with reversed rows | 48 × 64 source, bool, contiguous | 1,374.1 | 785.0 | 1.75× faster |
+| 2D true divide with broadcast output | 8 × 3, int64/int64, contiguous | 1,371.0 | 783.0 | 1.75× faster |
+| variable-count repeat | 8 elements, float64, reversed | 1,400.0 | 799.5 | 1.75× faster |
+| integer operator.greater | 1,024 elements, int64 | 405.7 | 230.7 | 1.76× faster |
+| degrees | 3 elements | 208.3 | 118.4 | 1.76× faster |
+| subtract | 1,024 elements | 410.6 | 232.9 | 1.76× faster |
+| Arguments: astype dtype | 512 × 3, float64 | 518.7 | 294.2 | 1.76× faster |
+| 2D amax reduction | 48 × 64, float64, reversed, axis 1, keepdims=True | 2,936.5 | 1,664.0 | 1.76× faster |
+| rad2deg | 3 elements | 210.0 | 118.9 | 1.77× faster |
+| logical xor | 3 elements | 225.0 | 127.3 | 1.77× faster |
+| 2D less with broadcast output | 512 × 3, int64/int64, contiguous | 2,251.0 | 1,273.0 | 1.77× faster |
+| 2D equal with broadcast output | 512 × 3, int64/int64, contiguous | 2,251.5 | 1,273.0 | 1.77× faster |
+| 2D less equal with broadcast output | 512 × 3, int64/int64, contiguous | 2,251.0 | 1,272.5 | 1.77× faster |
+| 2D operator addition with reversed rows | 48 × 64 source, int64, transposed-strided | 2,258.0 | 1,276.0 | 1.77× faster |
+| log10 | 3 elements | 243.0 | 136.7 | 1.78× faster |
+| trunc | 1,024 elements | 402.2 | 226.1 | 1.78× faster |
+| integer subtract | 3 elements, int64 | 216.0 | 121.4 | 1.78× faster |
+| ndim | 1,024 elements | 161.7 | 90.8 | 1.78× faster |
+| equal | 1,024 elements | 389.6 | 218.7 | 1.78× faster |
+| integer minimum | 1,024 elements, int64 | 417.5 | 233.9 | 1.78× faster |
+| 2D logical xor with broadcast output | 8 × 3, int64/float64, contiguous | 1,223.5 | 685.0 | 1.79× faster |
+| true divide | 1,024 elements | 442.7 | 247.5 | 1.79× faster |
+| 2D logical xor with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 3,327.0 | 1,859.0 | 1.79× faster |
+| integer maximum | 1,024 elements, int64 | 417.9 | 233.2 | 1.79× faster |
+| integer operator.bitwise or | 1,024 elements, int64 | 498.7 | 278.0 | 1.79× faster |
+| integer multiply | 3 elements, int64 | 232.9 | 129.5 | 1.80× faster |
+| 2D function addition with reversed rows | 48 × 64 source, float64, contiguous | 2,650.0 | 1,472.0 | 1.80× faster |
+| Array method: copy | 1,024 elements | 323.6 | 179.5 | 1.80× faster |
+| arcsin | 3 elements | 243.5 | 134.7 | 1.81× faster |
+| 2D remainder with broadcast output | 512 × 3, int64/float64, contiguous | 8,319.0 | 4,600.0 | 1.81× faster |
+| 2D mod with broadcast output | 512 × 3, int64/float64, contiguous | 8,319.0 | 4,600.0 | 1.81× faster |
+| ndim | 3 elements | 162.7 | 89.8 | 1.81× faster |
+| 2D where with reversed rows | 48 × 64 source, int64, transposed-strided | 2,846.0 | 1,570.0 | 1.81× faster |
+| divide | 1,024 elements | 455.5 | 250.9 | 1.82× faster |
+| log1p | 3 elements | 245.5 | 135.2 | 1.82× faster |
+| signbit | 3 elements | 211.0 | 116.2 | 1.82× faster |
+| Output reuse: fmax | 8 × 3, float64 | 399.0 | 219.5 | 1.82× faster |
+| Arguments: ascontiguousarray dtype | 8 × 3, float64 | 399.0 | 219.4 | 1.82× faster |
+| Arguments: fmin zero out | 8 × 3, float64 | 399.0 | 219.4 | 1.82× faster |
+| 2D mod with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 8,368.5 | 4,600.0 | 1.82× faster |
+| arctan2 | 3 elements | 245.7 | 134.9 | 1.82× faster |
+| integer greater equal | 3 elements, int64 | 212.6 | 116.7 | 1.82× faster |
+| 2D prod reduction | 48 × 64, int64, contiguous, axis 0, keepdims=False | 3,034.0 | 1,663.0 | 1.82× faster |
+| isfinite | 3 elements | 215.0 | 117.7 | 1.83× faster |
+| Output reuse: fmin | 512 × 3, float64 | 748.1 | 409.1 | 1.83× faster |
+| 2D remainder with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 8,417.0 | 4,600.0 | 1.83× faster |
+| Output reuse: less equal | 512 × 3, float64 | 538.7 | 294.4 | 1.83× faster |
+| 2D logical and with broadcast output | 8 × 3, int64/int64, contiguous | 1,076.0 | 588.0 | 1.83× faster |
+| 2D logical and with broadcast output | 8 × 3, int64/int64, reversed inputs, strided output | 1,076.0 | 588.0 | 1.83× faster |
+| integer operator.not equal | 1,024 elements, int64 | 434.0 | 237.0 | 1.83× faster |
+| Array method: tolistoftuples | 3 × 3 float64 | 318.3 | 173.8 | 1.83× faster |
+| Output reuse: invert | 8 × 3, int64 | 329.2 | 179.6 | 1.83× faster |
+| where(condition): 2d | 8 × 2 | 431.8 | 235.5 | 1.83× faster |
+| 2D reflected left shift | 8 × 12 int64, contiguous, scalar 17 | 1,080.0 | 589.0 | 1.83× faster |
+| 2D paired-integer assignment | 8 × 12, float64, reversed | 1,080.0 | 589.0 | 1.83× faster |
+| unique: return counts | 512 elements | 6,011.0 | 3,268.0 | 1.84× faster |
+| Output reuse: fmax | 512 × 3, float64 | 753.1 | 409.1 | 1.84× faster |
+| exp | 3 elements | 238.0 | 129.2 | 1.84× faster |
+| 2D where with reversed rows | 48 × 64 source, float64, transposed-strided | 3,435.0 | 1,864.0 | 1.84× faster |
+| 2D mean reduction | 48 × 64, int64, reversed, axis 1, keepdims=False | 4,600.0 | 2,495.5 | 1.84× faster |
+| vector norm: ord=3, axis=0 | 512 elements | 5,741.0 | 3,111.0 | 1.85× faster |
+| 2D reflected right shift | 48 × 64 int64, reversed, scalar 17 | 2,355.0 | 1,276.0 | 1.85× faster |
 | 2D logical xor with broadcast output | 8 × 3, float64/int64, contiguous | 1,175.0 | 636.5 | 1.85× faster |
-| 2D add with broadcast output | 512 × 3, int64/int64, contiguous | 2,341.0 | 1,268.0 | 1.85× faster |
-| Output reuse: square | 512 × 3, float64 | 500.0 | 270.2 | 1.85× faster |
-| Output reuse: vecdot | 8 × 3, float64 | 500.1 | 270.1 | 1.85× faster |
-| 2D remainder with broadcast output | 512 × 3, int64/float64, contiguous | 9,754.5 | 5,268.0 | 1.85× faster |
-| rint | 3 elements | 231.7 | 125.1 | 1.85× faster |
-| integer operator.not equal | 1,024 elements, int64 | 412.3 | 222.5 | 1.85× faster |
-| variable-count repeat | 8 elements, float64, contiguous | 1,268.0 | 683.0 | 1.86× faster |
-| variable-count repeat | 8 elements, int64, contiguous | 1,268.0 | 683.0 | 1.86× faster |
-| 2D subtract with broadcast output | 8 × 3, float64/int64, contiguous | 1,268.0 | 683.0 | 1.86× faster |
-| 2D greater with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,268.0 | 683.0 | 1.86× faster |
-| 2D equal with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,272.0 | 685.0 | 1.86× faster |
-| 2D logical and with broadcast output | 512 × 3, int64/float64, contiguous | 2,544.0 | 1,370.0 | 1.86× faster |
-| 2D logical xor with broadcast output | 8 × 3, int64/float64, contiguous | 1,272.0 | 685.0 | 1.86× faster |
+| Arguments: ascontiguousarray dtype | 512 × 3, float64 | 922.6 | 498.7 | 1.85× faster |
+| operator.divmod | 3 elements | 554.2 | 299.4 | 1.85× faster |
+| Arguments: fmin zero out | 512 × 3, float64 | 867.8 | 468.8 | 1.85× faster |
+| Output reuse: square | 512 × 3, float64 | 498.7 | 269.4 | 1.85× faster |
+| add | 1,024 elements | 402.4 | 217.3 | 1.85× faster |
+| Arguments: concatenate axis | 8 × 3, float64 | 498.7 | 269.3 | 1.85× faster |
+| Array protocol: pickle | 3 int64 elements | 3,660.2 | 1,975.2 | 1.85× faster |
+| 2D not equal with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,272.0 | 686.0 | 1.85× faster |
+| 2D logical and with broadcast output | 8 × 3, float64/int64, contiguous | 1,272.0 | 685.0 | 1.86× faster |
+| 2D logical and with broadcast output | 512 × 3, float64/int64, contiguous | 2,544.0 | 1,370.0 | 1.86× faster |
+| 2D logical and with broadcast output | 8 × 3, int64/float64, contiguous | 1,272.0 | 685.0 | 1.86× faster |
+| 2D logical and with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,272.0 | 685.0 | 1.86× faster |
+| 2D logical and with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,272.0 | 685.0 | 1.86× faster |
+| 2D logical or with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,272.0 | 685.0 | 1.86× faster |
 | 2D logical xor with broadcast output | 8 × 3, float64/int64, reversed inputs, strided output | 1,272.0 | 685.0 | 1.86× faster |
-| 2D axis 1 take | 8 × 12 source, float64, contiguous | 1,272.0 | 685.0 | 1.86× faster |
-| 2D reflected left shift | 48 × 64 int64, reversed, scalar 17 | 2,544.0 | 1,370.0 | 1.86× faster |
-| vector norm: ord=3, axis=0 | 512 elements | 5,753.7 | 3,092.1 | 1.86× faster |
-| Output reuse: less | 512 × 3, float64 | 540.1 | 290.2 | 1.86× faster |
-| Output reuse: less equal | 512 × 3, float64 | 540.1 | 290.2 | 1.86× faster |
-| Output reuse: greater | 512 × 3, float64 | 540.1 | 290.2 | 1.86× faster |
-| 2D std reduction | 48 × 64, float64, reversed, axis 1, keepdims=True | 9,266.5 | 4,974.0 | 1.86× faster |
-| true divide | 1,024 elements | 390.0 | 209.3 | 1.86× faster |
-| Output reuse: isfinite | 8 × 3, float64 | 280.0 | 150.1 | 1.87× faster |
-| Output reuse: isnan | 8 × 3, float64 | 280.1 | 150.1 | 1.87× faster |
-| Output reuse: isinf | 8 × 3, float64 | 280.1 | 150.1 | 1.87× faster |
-| Output reuse: sign | 512 × 3, float64 | 840.2 | 450.2 | 1.87× faster |
-| Output reuse: trunc | 8 × 3, float64 | 280.0 | 150.0 | 1.87× faster |
-| Output reuse: rint | 8 × 3, float64 | 280.0 | 150.0 | 1.87× faster |
-| variable-count repeat | 8 elements, int64, reversed | 1,365.5 | 731.5 | 1.87× faster |
-| 2D amin reduction | 48 × 64, float64, contiguous, axis 1, keepdims=True | 2,731.0 | 1,463.0 | 1.87× faster |
-| vector norm: ord=-2, axis=0 | 512 elements | 5,773.2 | 3,092.2 | 1.87× faster |
-| 2D axis 1 sum | 48 × 64 source, float64, transposed-strided | 2,740.0 | 1,467.5 | 1.87× faster |
-| Output reuse: abs | 8 × 3, float64 | 280.1 | 150.0 | 1.87× faster |
-| Output reuse: negative | 8 × 3, float64 | 280.1 | 150.0 | 1.87× faster |
-| Output reuse: positive | 8 × 3, float64 | 280.1 | 150.0 | 1.87× faster |
-| 2D subtract with broadcast output | 512 × 3, int64/int64, contiguous | 2,732.0 | 1,463.0 | 1.87× faster |
-| 2D arcsinh finite-domain | 48 × 64, float64, reversed | 17,907.0 | 9,589.0 | 1.87× faster |
-| 2D remainder with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 8,389.0 | 4,487.5 | 1.87× faster |
-| subtract | 1,024 elements | 417.6 | 223.3 | 1.87× faster |
-| fmin | 1,024 elements | 429.9 | 229.7 | 1.87× faster |
-| 2D function less-than with reversed rows | 8 × 12 source, int64, transposed-strided | 1,467.0 | 783.0 | 1.87× faster |
-| Output reuse: fmin | 512 × 3, float64 | 750.1 | 400.3 | 1.87× faster |
-| 2D amax reduction | 48 × 64, bool, contiguous, axis 0, keepdims=True | 2,194.5 | 1,171.0 | 1.87× faster |
-| maximum | 1,024 elements | 379.0 | 202.2 | 1.87× faster |
-| 2D where with reversed rows | 8 × 12 source, int64, transposed-strided | 1,468.0 | 783.0 | 1.87× faster |
-| 2D amin reduction | 48 × 64, float64, reversed, axis 1, keepdims=False | 2,927.0 | 1,560.0 | 1.88× faster |
-| floor divide | 3 elements | 215.9 | 114.9 | 1.88× faster |
-| Arguments: asarray dtype | 512 × 3, float64 | 620.1 | 330.0 | 1.88× faster |
-| 2D sqrt finite-domain | 8 × 12, float64, contiguous | 214.4 | 113.9 | 1.88× faster |
-| fromiter | 3 elements | 383.8 | 203.7 | 1.88× faster |
-| integer maximum | 1,024 elements, int64 | 409.4 | 217.2 | 1.88× faster |
-| Output reuse: log | 8 × 3, float64 | 340.1 | 180.1 | 1.89× faster |
-| Output reuse: log2 | 8 × 3, float64 | 340.1 | 180.0 | 1.89× faster |
-| copy | 3 elements | 266.1 | 140.6 | 1.89× faster |
-| minimum | 1,024 elements | 397.1 | 209.6 | 1.89× faster |
-| Output reuse: arccos | 8 × 3, float64 | 360.0 | 190.0 | 1.89× faster |
-| Output reuse: expm1 | 8 × 3, float64 | 360.0 | 190.0 | 1.89× faster |
-| 2D var reduction | 48 × 64, float64, reversed, axis 1, keepdims=True | 8,877.0 | 4,682.0 | 1.90× faster |
-| Array method: astype | 3 elements | 201.9 | 106.4 | 1.90× faster |
-| 2D all reduction | 6 × 9, int64, reversed, axis 0, keepdims=False | 1,853.0 | 975.5 | 1.90× faster |
-| 2D std reduction | 48 × 64, float64, reversed, axis 1, keepdims=False | 9,267.0 | 4,878.0 | 1.90× faster |
-| Arguments: fmin zero out | 512 × 3, float64 | 760.2 | 400.1 | 1.90× faster |
-| Output reuse: not equal | 512 × 3, float64 | 570.2 | 300.1 | 1.90× faster |
-| 2D mean reduction | 48 × 64, int64, reversed, axis 1, keepdims=True | 5,560.5 | 2,926.0 | 1.90× faster |
-| matrix norm: ord=None, axis=(2,0) | 2 × 8 × 8, float64 | 1,776.0 | 934.5 | 1.90× faster |
-| 2D all reduction | 6 × 9, int64, contiguous, axis 0, keepdims=False | 1,853.0 | 975.0 | 1.90× faster |
-| bitwise xor | 1,024 elements | 489.3 | 257.3 | 1.90× faster |
-| integer operator.greater equal | 1,024 elements, int64 | 406.4 | 213.7 | 1.90× faster |
-| 2D amin reduction | 48 × 64, float64, reversed, axis 1, keepdims=True | 2,975.5 | 1,561.0 | 1.91× faster |
-| integer minimum | 1,024 elements, int64 | 412.8 | 216.5 | 1.91× faster |
-| log1p | 3 elements | 243.6 | 127.6 | 1.91× faster |
-| 2D operator less-than with reversed rows | 48 × 64 source, float64, transposed-strided | 2,251.0 | 1,174.0 | 1.92× faster |
-| Output reuse: trunc | 512 × 3, float64 | 500.1 | 260.2 | 1.92× faster |
-| 2D less with broadcast output | 512 × 3, float64/int64, contiguous | 2,439.0 | 1,268.0 | 1.92× faster |
-| 2D less equal with broadcast output | 512 × 3, float64/int64, contiguous | 2,439.0 | 1,268.0 | 1.92× faster |
-| 2D greater with broadcast output | 512 × 3, float64/int64, contiguous | 2,439.0 | 1,268.0 | 1.92× faster |
-| 2D equal with broadcast output | 512 × 3, float64/int64, contiguous | 2,439.0 | 1,268.0 | 1.92× faster |
-| 2D logical or with broadcast output | 8 × 3, int64/float64, contiguous | 1,223.5 | 636.0 | 1.92× faster |
-| 2D arcsin finite-domain | 48 × 64, float64, reversed | 10,568.0 | 5,480.0 | 1.93× faster |
-| 2D axis 1 sum | 48 × 64 source, float64, reversed | 2,642.0 | 1,370.0 | 1.93× faster |
-| 2D function addition with reversed rows | 48 × 64 source, int64, transposed-strided | 2,642.0 | 1,370.0 | 1.93× faster |
-| 2D greater equal with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 2,633.0 | 1,365.0 | 1.93× faster |
-| 2D less with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 2,634.0 | 1,365.0 | 1.93× faster |
-| 2D less equal with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 2,634.0 | 1,365.0 | 1.93× faster |
-| 2D remainder with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 9,413.0 | 4,877.0 | 1.93× faster |
-| arctan | 3 elements | 203.1 | 105.1 | 1.93× faster |
-| Output reuse: fabs | 8 × 3, float64 | 290.1 | 150.1 | 1.93× faster |
-| 2D axis 1 sum | 48 × 64 source, int64, transposed-strided | 3,033.0 | 1,566.0 | 1.94× faster |
-| 2D axis 1 take | 48 × 64 source, bool, contiguous | 1,516.5 | 783.0 | 1.94× faster |
-| 2D mod with broadcast output | 512 × 3, float64/int64, contiguous | 9,461.5 | 4,877.0 | 1.94× faster |
-| atleast 1d | 1,024 elements | 175.6 | 90.5 | 1.94× faster |
-| indices | 32 × 32 | 2,208.4 | 1,137.5 | 1.94× faster |
-| 2D prod reduction | 48 × 64, int64, reversed, axis 0, keepdims=True | 3,219.0 | 1,658.0 | 1.94× faster |
-| Arguments: concatenate axis | 8 × 3, float64 | 505.1 | 260.0 | 1.94× faster |
-| Output reuse: bitwise and | 512 × 3, int64 | 700.1 | 360.2 | 1.94× faster |
-| exp | 1,024 elements | 3,103.2 | 1,594.9 | 1.95× faster |
-| Arguments: empty like shape | 512 × 3, float64 | 390.1 | 200.1 | 1.95× faster |
-| Arguments: transpose axes | 8 × 3, float64 | 390.0 | 200.0 | 1.95× faster |
-| arctan2 | 3 elements | 237.9 | 121.7 | 1.95× faster |
-| logical xor | 3 elements | 226.4 | 115.8 | 1.96× faster |
-| Array method: tolistoftuples | 3 × 3 float64 | 315.3 | 161.1 | 1.96× faster |
-| 2D all reduction | 48 × 64, int64, contiguous, axis 0, keepdims=False | 2,487.5 | 1,268.0 | 1.96× faster |
-| 2D not equal with broadcast output | 512 × 3, float64/int64, contiguous | 2,495.5 | 1,272.0 | 1.96× faster |
-| integer divmod | 3 elements, int64 | 492.9 | 250.9 | 1.96× faster |
-| 2D where with reversed rows | 48 × 64 source, int64, contiguous | 3,082.5 | 1,565.0 | 1.97× faster |
-| atleast 1d | 3 elements | 179.6 | 91.1 | 1.97× faster |
-| integer operator.add | 3 elements, int64 | 245.9 | 124.7 | 1.97× faster |
-| Output reuse: sinh | 8 × 3, float64 | 395.1 | 200.0 | 1.98× faster |
-| Output reuse: maximum | 512 × 3, float64 | 890.1 | 450.2 | 1.98× faster |
-| random.uniform | 1,024 elements | 4,655.6 | 2,349.6 | 1.98× faster |
-| integer negative | 1,024 elements, int64 | 347.2 | 174.6 | 1.99× faster |
-| in-place floor divide | 3 elements | 1,100.0 | 550.5 | 2.00× faster |
-| 2D operator less-than with reversed rows | 48 × 64 source, int64, transposed-strided | 2,348.0 | 1,174.5 | 2.00× faster |
-| 2D amin reduction | 48 × 64, float64, contiguous, axis 1, keepdims=False | 2,731.0 | 1,366.0 | 2.00× faster |
-| Output reuse: sin | 8 × 3, float64 | 360.1 | 180.1 | 2.00× faster |
-| 2D arcsinh finite-domain | 48 × 64, float64, contiguous | 17,613.0 | 8,807.0 | 2.00× faster |
-| 2D amax reduction | 48 × 64, bool, contiguous, axis 0, keepdims=False | 2,146.0 | 1,073.0 | 2.00× faster |
-| 2D amax reduction | 6 × 9, int64, contiguous, axis 1, keepdims=True | 1,950.0 | 975.0 | 2.00× faster |
-| 2D add with broadcast output | 512 × 3, float64/int64, contiguous | 2,536.0 | 1,268.0 | 2.00× faster |
-| 2D sinh finite-domain | 8 × 12, float64, reversed | 1,566.0 | 783.0 | 2.00× faster |
-| 2D axis 1 take | 8 × 12 source, float64, reversed | 1,370.0 | 685.0 | 2.00× faster |
-| 2D axis 1 take | 8 × 12 source, float64, transposed-strided | 1,370.0 | 685.0 | 2.00× faster |
-| 2D axis 1 take | 8 × 12 source, bool, transposed-strided | 1,370.0 | 685.0 | 2.00× faster |
-| 2D first-axis integer gather | 8 × 12 source, float64, contiguous | 1,174.0 | 587.0 | 2.00× faster |
-| 2D function addition with reversed rows | 48 × 64 source, bool, contiguous | 1,566.0 | 783.0 | 2.00× faster |
-| 2D function less-than with reversed rows | 48 × 64 source, float64, transposed-strided | 2,348.0 | 1,174.0 | 2.00× faster |
-| 2D paired-integer assignment | 8 × 12, bool, reversed | 1,174.0 | 587.0 | 2.00× faster |
-| Output reuse: floor divide | 8 × 3, float64 | 470.1 | 235.0 | 2.00× faster |
-| Output reuse: remainder | 8 × 3, float64 | 460.1 | 230.0 | 2.00× faster |
-| Arguments: frombuffer count offset | count=512, offset=8, float64 bytes | 410.1 | 205.0 | 2.00× faster |
-| 2D prod reduction | 6 × 9, int64, contiguous, axis 0, keepdims=True | 1,853.5 | 926.5 | 2.00× faster |
-| 2D true divide with broadcast output | 512 × 3, float64/int64, contiguous | 2,927.0 | 1,463.0 | 2.00× faster |
-| Output reuse: log1p | 512 × 3, float64 | 6,346.3 | 3,171.7 | 2.00× faster |
-| 2D logical and with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,175.0 | 587.0 | 2.00× faster |
-| expm1 | 1,024 elements | 3,469.4 | 1,731.0 | 2.00× faster |
-| Output reuse: clip | 512 × 3, float64 | 1,685.3 | 840.5 | 2.01× faster |
-| square | 1,024 elements | 336.2 | 167.6 | 2.01× faster |
-| Arguments: concatenate dtype | 512 × 3, float64 | 1,245.2 | 620.2 | 2.01× faster |
-| logical or | 1,024 elements | 693.2 | 345.2 | 2.01× faster |
-| right shift | 3 elements | 224.7 | 111.7 | 2.01× faster |
-| log | 3 elements | 206.6 | 102.6 | 2.01× faster |
-| left shift | 3 elements | 223.1 | 110.7 | 2.02× faster |
-| operator.divmod | 3 elements | 535.0 | 265.0 | 2.02× faster |
-| sum method: dtype=int64 | 8 × 4 × 3, float64 | 1,047.0 | 518.6 | 2.02× faster |
-| Array protocol: pickle | 3 int64 elements | 3,455.5 | 1,709.9 | 2.02× faster |
-| Array method: min | 1,024 elements | 428.5 | 211.7 | 2.02× faster |
-| isscalar | 3 elements | 490.9 | 242.2 | 2.03× faster |
-| bitwise xor | 3 elements | 223.1 | 110.0 | 2.03× faster |
-| logical or | 3 elements | 229.2 | 113.0 | 2.03× faster |
-| 2D divide with broadcast output | 512 × 3, float64/int64, contiguous | 2,975.5 | 1,463.0 | 2.03× faster |
-| 2D prod reduction | 48 × 64, float64, contiguous, axis 0, keepdims=False | 2,584.5 | 1,268.0 | 2.04× faster |
-| 2D greater equal with broadcast output | 512 × 3, int64/float64, contiguous | 2,585.0 | 1,268.0 | 2.04× faster |
-| logical and | 1,024 elements | 709.1 | 347.1 | 2.04× faster |
-| add | 1,024 elements | 426.4 | 208.6 | 2.04× faster |
-| 2D vector component-wise division | pre-existing rows | 244.8 | 119.7 | 2.05× faster |
-| 2D std reduction | 48 × 64, float64, contiguous, axis 1, keepdims=False | 8,779.0 | 4,292.0 | 2.05× faster |
-| 2D std reduction | 48 × 64, float64, contiguous, axis 1, keepdims=True | 8,779.0 | 4,292.0 | 2.05× faster |
-| 2D floor divide with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 3,804.5 | 1,854.0 | 2.05× faster |
-| Output reuse: exp | 512 × 3, float64 | 4,630.9 | 2,256.3 | 2.05× faster |
-| 2D log2 finite-domain | 48 × 64, float64, reversed | 22,115.0 | 10,764.0 | 2.05× faster |
-| Output reuse: log10 | 8 × 3, float64 | 380.1 | 185.0 | 2.05× faster |
-| bitwise or | 3 elements | 222.8 | 108.4 | 2.06× faster |
-| Output reuse: dot | 8 × 3, float64 and 3 × 1 | 370.1 | 180.0 | 2.06× faster |
-| 2D arccos finite-domain | 48 × 64, float64, reversed | 13,503.5 | 6,556.5 | 2.06× faster |
-| 2D all reduction | 48 × 64, bool, reversed, axis 1, keepdims=False | 4,828.5 | 2,341.0 | 2.06× faster |
-| 3D vector component-wise division | pre-existing rows | 246.9 | 119.7 | 2.06× faster |
-| 2D amax reduction | 48 × 64, float64, contiguous, axis 1, keepdims=True | 3,024.0 | 1,463.0 | 2.07× faster |
-| 2D subtract with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 3,024.0 | 1,463.0 | 2.07× faster |
-| 2D multiply with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 3,024.0 | 1,463.0 | 2.07× faster |
-| vector norm: ord=1, axis=0 | 512 elements | 1,316.1 | 636.1 | 2.07× faster |
-| isfinite | 1,024 elements | 304.7 | 147.1 | 2.07× faster |
-| 2D var reduction | 48 × 64, float64, contiguous, axis 1, keepdims=True | 8,486.0 | 4,096.5 | 2.07× faster |
-| 2D axis 1 sum | 48 × 64 source, bool, transposed-strided | 2,838.0 | 1,370.0 | 2.07× faster |
-| operator.floordiv | 3 elements | 236.3 | 114.0 | 2.07× faster |
-| fmax | 3 elements | 227.2 | 109.6 | 2.07× faster |
-| floor | 1,024 elements | 353.7 | 170.5 | 2.07× faster |
-| 2D not equal with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 2,642.0 | 1,273.0 | 2.08× faster |
-| 2D prod reduction | 48 × 64, float64, contiguous, axis 0, keepdims=True | 2,633.0 | 1,268.0 | 2.08× faster |
-| 2D equal with broadcast output | 512 × 3, int64/float64, contiguous | 2,633.0 | 1,268.0 | 2.08× faster |
-| 2D less with broadcast output | 512 × 3, int64/float64, contiguous | 2,633.5 | 1,268.0 | 2.08× faster |
-| 2D equal with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 2,642.0 | 1,272.0 | 2.08× faster |
-| 2D function less-than with reversed rows | 48 × 64 source, int64, transposed-strided | 2,642.0 | 1,272.0 | 2.08× faster |
-| 2D greater with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 2,634.0 | 1,268.0 | 2.08× faster |
-| integer remainder | 3 elements, int64 | 208.7 | 100.4 | 2.08× faster |
-| 2D amin reduction | 48 × 64, bool, contiguous, axis 0, keepdims=False | 2,536.0 | 1,219.5 | 2.08× faster |
-| integer power | 3 elements, int64 | 222.8 | 107.1 | 2.08× faster |
-| integer floor divide | 3 elements, int64 | 225.1 | 108.2 | 2.08× faster |
-| 2D std reduction | 48 × 64, float64, contiguous, axis 0, keepdims=False | 8,730.5 | 4,195.0 | 2.08× faster |
-| 2D logical and with broadcast output | 8 × 3, int64/float64, contiguous | 1,223.5 | 587.5 | 2.08× faster |
-| Output reuse: tan | 512 × 3, float64 | 5,776.1 | 2,771.6 | 2.08× faster |
-| bitwise and | 3 elements | 224.4 | 107.6 | 2.09× faster |
-| sign | 1,024 elements | 635.5 | 304.7 | 2.09× faster |
-| Output reuse: expm1 | 512 × 3, float64 | 5,001.0 | 2,391.4 | 2.09× faster |
-| 2D amin reduction | 48 × 64, bool, contiguous, axis 0, keepdims=True | 2,244.0 | 1,073.0 | 2.09× faster |
-| 2D amax reduction | 48 × 64, bool, contiguous, axis 1, keepdims=False | 2,244.0 | 1,073.0 | 2.09× faster |
-| expm1 | 3 elements | 224.1 | 107.1 | 2.09× faster |
-| 2D prod reduction | 48 × 64, int64, contiguous, axis 1, keepdims=True | 3,268.0 | 1,560.0 | 2.09× faster |
-| 2D any reduction | 48 × 64, bool, contiguous, axis 1, keepdims=False | 2,049.0 | 976.0 | 2.10× faster |
-| 2D sum reduction | 48 × 64, bool, reversed, axis 0, keepdims=False | 4,096.5 | 1,951.0 | 2.10× faster |
-| Arguments: stack dtype | 512 × 3, float64 | 1,995.4 | 950.2 | 2.10× faster |
-| 2D all reduction | 48 × 64, bool, reversed, axis 1, keepdims=True | 2,049.0 | 975.5 | 2.10× faster |
-| 2D multiply with broadcast output | 512 × 3, int64/int64, contiguous | 2,975.5 | 1,414.5 | 2.10× faster |
-| vector norm: ord=2, axis=0 | 512 elements | 1,482.5 | 704.6 | 2.10× faster |
-| integer add | 1,024 elements, int64 | 443.8 | 210.9 | 2.10× faster |
-| Arguments: fmin zero out | 8 × 3, float64 | 400.1 | 190.0 | 2.11× faster |
-| Output reuse: fmin | 8 × 3, float64 | 400.1 | 190.0 | 2.11× faster |
-| 2D std reduction | 48 × 64, float64, reversed, axis 0, keepdims=False | 9,657.0 | 4,584.5 | 2.11× faster |
-| Arguments: fmax zero out | 8 × 3, float64 | 390.1 | 185.0 | 2.11× faster |
-| Arguments: method reshape copy | 8 × 3, float64 | 380.0 | 180.1 | 2.11× faster |
-| abs | 1,024 elements | 346.9 | 164.4 | 2.11× faster |
-| ceil | 1,024 elements | 350.1 | 165.8 | 2.11× faster |
-| 2D amax reduction | 6 × 9, bool, contiguous, axis 1, keepdims=False | 1,854.0 | 878.0 | 2.11× faster |
-| absolute | 1,024 elements | 347.6 | 164.6 | 2.11× faster |
-| log1p | 1,024 elements | 4,517.5 | 2,138.2 | 2.11× faster |
-| isscalar | 1,024 elements | 513.9 | 243.2 | 2.11× faster |
-| equal | 3 elements | 213.1 | 100.8 | 2.11× faster |
-| Arguments: ascontiguousarray dtype | 512 × 3, float64 | 890.1 | 420.1 | 2.12× faster |
-| sin | 3 elements | 207.3 | 97.8 | 2.12× faster |
-| Array method: astype | 1,024 elements | 421.2 | 198.5 | 2.12× faster |
-| 2D sinh finite-domain | 48 × 64, float64, contiguous | 16,831.0 | 7,926.0 | 2.12× faster |
-| 2D var reduction | 48 × 64, float64, contiguous, axis 0, keepdims=False | 8,389.0 | 3,950.5 | 2.12× faster |
-| minimum | 3 elements | 223.4 | 105.2 | 2.12× faster |
-| 2D amax reduction | 48 × 64, float64, reversed, axis 1, keepdims=True | 3,316.5 | 1,561.0 | 2.12× faster |
-| 2D logical xor with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 3,327.0 | 1,565.5 | 2.13× faster |
-| integer pow | 3 elements, int64 | 242.6 | 113.9 | 2.13× faster |
-| copysign | 3 elements | 235.7 | 110.6 | 2.13× faster |
-| trunc | 1,024 elements | 401.2 | 188.1 | 2.13× faster |
-| 2D subtract with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 3,121.0 | 1,463.0 | 2.13× faster |
-| 2D multiply with broadcast output | 512 × 3, int64/float64, contiguous | 3,121.0 | 1,463.0 | 2.13× faster |
-| 2D multiply with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 3,121.0 | 1,463.0 | 2.13× faster |
-| 2D divide with broadcast output | 512 × 3, int64/float64, contiguous | 3,121.0 | 1,463.0 | 2.13× faster |
-| 2D divide with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 3,121.0 | 1,463.0 | 2.13× faster |
-| Arguments: add output broadcast | 512 × 3, float64 | 1,280.3 | 600.1 | 2.13× faster |
-| 2D subtract with broadcast output | 512 × 3, int64/float64, contiguous | 3,122.0 | 1,463.0 | 2.13× faster |
-| 2D true divide with broadcast output | 512 × 3, int64/float64, contiguous | 3,122.0 | 1,463.0 | 2.13× faster |
-| 2D true divide with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 3,122.0 | 1,463.0 | 2.13× faster |
-| integer maximum | 3 elements, int64 | 224.8 | 105.3 | 2.13× faster |
-| tan | 3 elements | 206.2 | 96.5 | 2.14× faster |
-| Arguments: round decimals | 8 × 3, float64 | 1,325.2 | 620.1 | 2.14× faster |
-| integer operator.subtract | 3 elements, int64 | 241.1 | 112.8 | 2.14× faster |
-| 2D multiply with broadcast output | 512 × 3, float64/int64, contiguous | 3,024.0 | 1,414.5 | 2.14× faster |
-| negative | 1,024 elements | 355.7 | 166.2 | 2.14× faster |
-| 2D axis 1 take | 8 × 12 source, int64, contiguous | 1,468.0 | 685.0 | 2.14× faster |
-| 2D reflected divmod | 48 × 64 int64, reversed, scalar 17 | 4,404.0 | 2,055.0 | 2.14× faster |
-| mod | 1,024 elements | 4,144.6 | 1,932.8 | 2.14× faster |
-| integer operator.negative | 1,024 elements, int64 | 362.1 | 168.7 | 2.15× faster |
-| 2D all reduction | 48 × 64, bool, contiguous, axis 1, keepdims=True | 2,097.5 | 976.0 | 2.15× faster |
-| 2D any reduction | 48 × 64, bool, reversed, axis 1, keepdims=True | 2,097.5 | 975.0 | 2.15× faster |
-| integer minimum | 3 elements, int64 | 226.2 | 105.1 | 2.15× faster |
-| right shift | 1,024 elements | 512.7 | 238.2 | 2.15× faster |
-| 2D amax reduction | 48 × 64, float64, contiguous, axis 0, keepdims=False | 2,731.0 | 1,268.0 | 2.15× faster |
-| 2D less with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 2,731.0 | 1,268.0 | 2.15× faster |
-| 2D greater with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 2,731.0 | 1,268.0 | 2.15× faster |
-| 2D equal with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 2,740.0 | 1,272.0 | 2.15× faster |
-| 2D not equal with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 2,740.0 | 1,272.0 | 2.15× faster |
-| 2D less equal with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 2,732.0 | 1,268.0 | 2.15× faster |
-| 2D greater equal with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 2,732.0 | 1,268.0 | 2.15× faster |
-| frombuffer.writable | 1,024 elements | 157.6 | 73.1 | 2.16× faster |
-| 2D floor divide with broadcast output | 512 × 3, int64/int64, contiguous | 3,999.0 | 1,853.0 | 2.16× faster |
-| integer not equal | 3 elements, int64 | 214.6 | 99.4 | 2.16× faster |
-| copysign | 1,024 elements | 664.6 | 307.8 | 2.16× faster |
-| column stack | 1,024 elements | 1,581.9 | 732.4 | 2.16× faster |
-| 2D greater with broadcast output | 512 × 3, int64/float64, contiguous | 2,634.0 | 1,219.5 | 2.16× faster |
-| frombuffer.writable | 3 elements | 158.1 | 73.1 | 2.16× faster |
-| Arguments: method reshape copy | 512 × 3, float64 | 650.1 | 300.1 | 2.17× faster |
-| invert | 3 elements | 201.9 | 93.2 | 2.17× faster |
-| 2D axis 1 take | 8 × 12 source, bool, contiguous | 1,272.0 | 587.0 | 2.17× faster |
-| 2D first-axis integer gather | 8 × 12 source, float64, transposed-strided | 1,272.0 | 587.0 | 2.17× faster |
-| 2D first-axis integer gather | 8 × 12 source, bool, transposed-strided | 1,272.0 | 587.0 | 2.17× faster |
-| cos | 3 elements | 208.3 | 96.1 | 2.17× faster |
-| integer mod | 3 elements, int64 | 225.0 | 103.8 | 2.17× faster |
-| left shift | 1,024 elements | 475.5 | 219.2 | 2.17× faster |
-| Output reuse: right shift | 512 × 3, int64 | 695.2 | 320.2 | 2.17× faster |
-| 2D mean reduction | 48 × 64, int64, reversed, axis 1, keepdims=False | 5,511.5 | 2,536.0 | 2.17× faster |
-| Output reuse: power | 512 × 3, float64 | 9,556.9 | 4,382.4 | 2.18× faster |
-| bool | scalar 1,024 | 161.6 | 74.1 | 2.18× faster |
-| logical not | 1,024 elements | 620.9 | 284.4 | 2.18× faster |
-| square | 3 elements | 203.1 | 93.0 | 2.18× faster |
-| Output reuse: invert | 512 × 3, int64 | 590.1 | 270.2 | 2.18× faster |
-| sum method: axis=(0,2), dtype=float64, out | 8 × 4 × 3, float64 | 919.8 | 420.8 | 2.19× faster |
-| 2D reflected divmod | 48 × 64 int64, contiguous, scalar 17 | 4,599.0 | 2,103.5 | 2.19× faster |
-| Arguments: round decimals | 512 × 3, float64 | 1,925.3 | 880.2 | 2.19× faster |
-| logical and | 3 elements | 231.9 | 106.0 | 2.19× faster |
-| Output reuse: hypot | 8 × 3, float64 | 460.1 | 210.0 | 2.19× faster |
-| greater | 3 elements | 227.0 | 103.6 | 2.19× faster |
-| isnan | 3 elements | 204.1 | 93.1 | 2.19× faster |
-| Output reuse: fmax | 8 × 3, float64 | 395.0 | 180.1 | 2.19× faster |
-| fmin | 3 elements | 237.2 | 108.1 | 2.19× faster |
-| integer less | 3 elements, int64 | 218.4 | 99.5 | 2.19× faster |
-| bitwise invert | 3 elements | 196.0 | 89.2 | 2.20× faster |
-| 2D any reduction | 48 × 64, bool, reversed, axis 1, keepdims=False | 2,146.0 | 976.0 | 2.20× faster |
-| size | 1,024 elements | 200.1 | 91.0 | 2.20× faster |
-| 2D true divide with broadcast output | 512 × 3, int64/int64, contiguous | 3,219.0 | 1,463.0 | 2.20× faster |
-| Array method: max | 1,024 elements | 448.6 | 203.8 | 2.20× faster |
-| integer equal | 3 elements, int64 | 226.1 | 102.4 | 2.21× faster |
-| unravel index | 3 elements | 445.4 | 201.2 | 2.21× faster |
-| not equal | 3 elements | 225.7 | 101.9 | 2.21× faster |
-| integer greater | 3 elements, int64 | 225.2 | 101.6 | 2.22× faster |
-| empty like | 1,024 elements | 208.6 | 94.1 | 2.22× faster |
-| 2D var reduction | 48 × 64, float64, reversed, axis 1, keepdims=False | 8,877.0 | 3,999.5 | 2.22× faster |
-| integer greater equal | 3 elements, int64 | 227.3 | 102.4 | 2.22× faster |
-| integer operator.add | 1,024 elements, int64 | 424.1 | 190.9 | 2.22× faster |
-| Output reuse: copysign | 8 × 3, float64 | 400.1 | 180.0 | 2.22× faster |
-| Arguments: fmax zero out | 512 × 3, float64 | 890.2 | 400.1 | 2.22× faster |
-| operator.right shift | 3 elements | 243.3 | 109.2 | 2.23× faster |
-| less equal | 3 elements | 230.5 | 103.4 | 2.23× faster |
-| 2D all reduction | 48 × 64, bool, contiguous, axis 1, keepdims=False | 5,658.0 | 2,537.0 | 2.23× faster |
-| 2D all reduction | 48 × 64, float64, contiguous, axis 0, keepdims=False | 2,828.0 | 1,268.0 | 2.23× faster |
-| sum method: out | 8 × 4 × 3, float64 | 851.3 | 381.6 | 2.23× faster |
-| where(condition): 1d | 512 elements | 1,135.1 | 508.8 | 2.23× faster |
-| interp.periodic | 1,024 elements | 21,055.8 | 9,434.7 | 2.23× faster |
-| Output reuse: bitwise or | 512 × 3, int64 | 815.1 | 365.2 | 2.23× faster |
-| bitwise not | 3 elements | 201.7 | 90.3 | 2.23× faster |
-| maximum | 3 elements | 206.7 | 92.5 | 2.23× faster |
-| 2D amax reduction | 6 × 9, int64, contiguous, axis 0, keepdims=False | 1,854.0 | 829.0 | 2.24× faster |
-| less | 3 elements | 230.9 | 103.2 | 2.24× faster |
-| 2D all reduction | 6 × 9, float64, contiguous, axis 0, keepdims=True | 4,584.5 | 2,048.0 | 2.24× faster |
-| 2D amin reduction | 48 × 64, float64, contiguous, axis 0, keepdims=True | 2,731.0 | 1,219.5 | 2.24× faster |
-| operator.right shift | 1,024 elements | 523.7 | 233.8 | 2.24× faster |
-| integer negative | 3 elements, int64 | 203.7 | 90.9 | 2.24× faster |
-| signbit | 1,024 elements | 291.7 | 130.1 | 2.24× faster |
-| 2D std reduction | 48 × 64, int64, contiguous, axis 0, keepdims=True | 9,852.0 | 4,389.5 | 2.24× faster |
-| 2D all reduction | 6 × 9, bool, reversed, axis 1, keepdims=True | 1,756.0 | 781.0 | 2.25× faster |
-| 2D prod reduction | 48 × 64, int64, contiguous, axis 0, keepdims=True | 3,072.5 | 1,366.0 | 2.25× faster |
-| in-place floor divide | 1,024 elements | 1,800.0 | 800.0 | 2.25× faster |
-| 2D axis 1 sum | 8 × 12 source, int64, contiguous | 1,762.0 | 783.0 | 2.25× faster |
-| 2D first-axis integer gather | 8 × 12 source, float64, reversed | 1,321.0 | 587.0 | 2.25× faster |
-| 2D operator addition with reversed rows | 48 × 64 source, int64, contiguous | 2,642.0 | 1,174.0 | 2.25× faster |
-| 2D all reduction | 48 × 64, float64, contiguous, axis 0, keepdims=True | 6,146.0 | 2,731.0 | 2.25× faster |
-| 2D any reduction | 6 × 9, bool, contiguous, axis 1, keepdims=False | 1,756.0 | 780.0 | 2.25× faster |
-| 2D any reduction | 6 × 9, bool, reversed, axis 1, keepdims=False | 1,756.0 | 780.0 | 2.25× faster |
-| operator.left shift | 3 elements | 244.9 | 108.5 | 2.26× faster |
-| isinf | 3 elements | 208.1 | 92.1 | 2.26× faster |
-| sqrt | 3 elements | 198.4 | 87.8 | 2.26× faster |
-| Output reuse: power | 8 × 3, float64 | 520.1 | 230.1 | 2.26× faster |
-| concatenate | 3 elements | 377.2 | 166.6 | 2.26× faster |
-| 2D prod reduction | 48 × 64, float64, contiguous, axis 1, keepdims=True | 3,316.0 | 1,463.0 | 2.27× faster |
-| 2D divide with broadcast output | 512 × 3, int64/int64, contiguous | 3,317.0 | 1,463.0 | 2.27× faster |
-| squeeze | 1 × 16 × 64 | 214.6 | 94.6 | 2.27× faster |
-| signbit | 3 elements | 205.6 | 90.6 | 2.27× faster |
-| 2D greater equal with broadcast output | 512 × 3, float64/int64, contiguous | 2,438.0 | 1,073.0 | 2.27× faster |
-| 2D all reduction | 6 × 9, bool, contiguous, axis 1, keepdims=False | 4,878.0 | 2,146.0 | 2.27× faster |
-| 2D logical and with broadcast output | 512 × 3, int64/int64, contiguous | 2,446.0 | 1,076.0 | 2.27× faster |
-| 2D logical xor with broadcast output | 512 × 3, int64/int64, contiguous | 2,446.0 | 1,076.0 | 2.27× faster |
-| log10 | 3 elements | 248.1 | 109.1 | 2.27× faster |
-| 2D prod reduction | 6 × 9, bool, contiguous, axis 1, keepdims=False | 1,999.5 | 878.0 | 2.28× faster |
-| Output reuse: add | 8 × 3, float64 | 410.0 | 180.0 | 2.28× faster |
-| integer abs | 3 elements, int64 | 201.5 | 88.3 | 2.28× faster |
-| integer operator.bitwise or | 3 elements, int64 | 241.7 | 105.9 | 2.28× faster |
-| isfinite | 3 elements | 210.1 | 92.0 | 2.28× faster |
-| 2D amin reduction | 48 × 64, float64, contiguous, axis 0, keepdims=False | 3,121.0 | 1,366.0 | 2.28× faster |
-| operator.xor | 3 elements | 241.1 | 105.5 | 2.29× faster |
-| 2D function addition with reversed rows | 48 × 64 source, int64, reversed | 3,131.0 | 1,370.0 | 2.29× faster |
-| 2D std reduction | 48 × 64, int64, contiguous, axis 1, keepdims=False | 10,047.0 | 4,389.0 | 2.29× faster |
-| divmod | 1,024 elements | 4,752.5 | 2,075.0 | 2.29× faster |
-| sum method: axis=(0,2) | 8 × 4 × 3, float64 | 919.8 | 401.2 | 2.29× faster |
-| Output reuse: divide | 8 × 3, float64 | 390.0 | 170.1 | 2.29× faster |
-| Output reuse: subtract | 8 × 3, float64 | 390.1 | 170.1 | 2.29× faster |
-| Output reuse: multiply | 8 × 3, float64 | 390.1 | 170.1 | 2.29× faster |
-| Output reuse: maximum | 8 × 3, float64 | 390.1 | 170.1 | 2.29× faster |
-| integer operator.bitwise and | 3 elements, int64 | 240.4 | 104.8 | 2.29× faster |
-| Output reuse: minimum | 8 × 3, float64 | 390.0 | 170.0 | 2.29× faster |
-| 2D amin reduction | 48 × 64, bool, reversed, axis 1, keepdims=False | 2,244.0 | 976.0 | 2.30× faster |
-| Array method: tolistoftuples.int | 3 × 3 int64 | 249.7 | 108.6 | 2.30× faster |
-| Arguments: transpose axes | 512 × 3, float64 | 460.1 | 200.1 | 2.30× faster |
-| 2D all reduction | 6 × 9, int64, reversed, axis 0, keepdims=True | 2,243.5 | 975.5 | 2.30× faster |
-| 2D all reduction | 6 × 9, float64, reversed, axis 0, keepdims=True | 2,243.0 | 975.0 | 2.30× faster |
-| 2D amin reduction | 6 × 9, bool, reversed, axis 0, keepdims=False | 2,244.0 | 975.0 | 2.30× faster |
-| 2D amax reduction | 6 × 9, int64, reversed, axis 1, keepdims=True | 2,244.0 | 975.0 | 2.30× faster |
-| Output reuse: logical not | 512 × 3, float64 | 830.2 | 360.2 | 2.30× faster |
-| Arguments: tobytes order | 512 × 3, float64 | 830.1 | 360.1 | 2.31× faster |
-| 2D amax reduction | 48 × 64, float64, reversed, axis 0, keepdims=False | 2,926.0 | 1,268.0 | 2.31× faster |
-| 2D function addition with reversed rows | 48 × 64 source, float64, reversed | 2,936.0 | 1,272.0 | 2.31× faster |
-| 2D all reduction | 6 × 9, bool, contiguous, axis 1, keepdims=True | 1,804.5 | 780.0 | 2.31× faster |
-| 2D any reduction | 6 × 9, bool, reversed, axis 1, keepdims=True | 1,804.5 | 780.0 | 2.31× faster |
-| integer absolute | 3 elements, int64 | 203.6 | 88.0 | 2.31× faster |
-| 2D reflected floor division | 48 × 64 int64, reversed, scalar 17 | 3,621.0 | 1,565.0 | 2.31× faster |
-| operator.left shift | 1,024 elements | 497.5 | 215.0 | 2.31× faster |
-| 2D all reduction | 6 × 9, bool, reversed, axis 1, keepdims=False | 4,292.0 | 1,854.0 | 2.31× faster |
-| integer operator.less | 3 elements, int64 | 242.4 | 104.4 | 2.32× faster |
-| 2D std reduction | 48 × 64, bool, contiguous, axis 0, keepdims=True | 10,876.5 | 4,682.0 | 2.32× faster |
-| 2D all reduction | 6 × 9, int64, contiguous, axis 0, keepdims=True | 4,535.5 | 1,951.0 | 2.32× faster |
-| integer operator.less equal | 3 elements, int64 | 243.2 | 104.6 | 2.33× faster |
-| vstack | 1,024 elements | 1,387.8 | 596.8 | 2.33× faster |
-| integer abs | 1,024 elements, int64 | 400.3 | 172.0 | 2.33× faster |
-| 2D var reduction | 48 × 64, int64, contiguous, axis 1, keepdims=False | 9,657.0 | 4,145.0 | 2.33× faster |
-| 2D arccos finite-domain | 48 × 64, float64, contiguous | 12,085.0 | 5,186.5 | 2.33× faster |
-| integer operator.equal | 3 elements, int64 | 243.6 | 104.5 | 2.33× faster |
-| 2D sum reduction | 6 × 9, bool, contiguous, axis 0, keepdims=True | 2,048.0 | 878.0 | 2.33× faster |
-| 2D function addition with reversed rows | 48 × 64 source, bool, transposed-strided | 2,055.0 | 881.0 | 2.33× faster |
-| 3D vector batch norm along axis 1 | 512 × 3, float64, reversed | 6,828.0 | 2,927.0 | 2.33× faster |
-| 2D operator addition with reversed rows | 48 × 64 source, float64, reversed | 3,425.0 | 1,468.0 | 2.33× faster |
-| integer absolute | 1,024 elements, int64 | 400.4 | 171.6 | 2.33× faster |
-| 2D sum reduction | 48 × 64, float64, reversed, axis 1, keepdims=True | 2,731.0 | 1,170.0 | 2.33× faster |
-| 2D operator less-than with reversed rows | 48 × 64 source, bool, transposed-strided | 2,055.0 | 880.0 | 2.34× faster |
-| integer operator.negative | 3 elements, int64 | 203.4 | 87.0 | 2.34× faster |
-| Output reuse: arcsin | 512 × 3, float64 | 5,311.1 | 2,271.3 | 2.34× faster |
-| Output reuse: arctan2 | 512 × 3, float64 | 9,476.9 | 4,052.2 | 2.34× faster |
-| result type | 1,024 elements | 151.4 | 64.7 | 2.34× faster |
-| 2D std reduction | 48 × 64, int64, contiguous, axis 1, keepdims=True | 10,047.0 | 4,292.0 | 2.34× faster |
-| result type | 3 elements | 151.2 | 64.5 | 2.34× faster |
-| Arguments: astype dtype | 512 × 3, float64 | 610.1 | 260.0 | 2.35× faster |
-| 2D amax reduction | 48 × 64, int64, reversed, axis 1, keepdims=False | 2,975.5 | 1,268.0 | 2.35× faster |
-| integer positive | 3 elements, int64 | 201.7 | 85.9 | 2.35× faster |
-| fmin.different | 1,024 elements | 411.4 | 175.2 | 2.35× faster |
-| 2D amax reduction | 48 × 64, bool, contiguous, axis 1, keepdims=True | 2,292.5 | 975.0 | 2.35× faster |
-| integer operator.not equal | 3 elements, int64 | 245.6 | 104.3 | 2.35× faster |
-| arccos | 1,024 elements | 3,628.6 | 1,540.6 | 2.36× faster |
-| 2D all reduction | 6 × 9, float64, reversed, axis 1, keepdims=False | 5,170.0 | 2,194.5 | 2.36× faster |
-| 2D sum reduction | 48 × 64, float64, reversed, axis 1, keepdims=False | 3,219.0 | 1,366.0 | 2.36× faster |
-| integer operator.greater equal | 3 elements, int64 | 223.4 | 94.8 | 2.36× faster |
-| 2D var reduction | 48 × 64, int64, reversed, axis 0, keepdims=True | 10,242.5 | 4,341.0 | 2.36× faster |
-| 2D sum reduction | 48 × 64, int64, contiguous, axis 1, keepdims=True | 2,536.0 | 1,073.0 | 2.36× faster |
-| 2D amax reduction | 48 × 64, int64, contiguous, axis 1, keepdims=False | 2,536.0 | 1,073.0 | 2.36× faster |
-| 2D amax reduction | 48 × 64, int64, contiguous, axis 1, keepdims=True | 2,536.0 | 1,073.0 | 2.36× faster |
-| 2D all reduction | 48 × 64, float64, contiguous, axis 1, keepdims=True | 2,536.0 | 1,073.0 | 2.36× faster |
-| integer operator.remainder | 3 elements, int64 | 241.8 | 102.3 | 2.36× faster |
-| 2D vector absolute value | pre-existing rows | 204.0 | 86.2 | 2.37× faster |
-| 2D amax reduction | 48 × 64, float64, reversed, axis 0, keepdims=True | 3,463.0 | 1,463.0 | 2.37× faster |
-| integer positive | 1,024 elements, int64 | 397.8 | 168.0 | 2.37× faster |
-| 2D add with broadcast output | 512 × 3, int64/float64, contiguous | 3,121.0 | 1,317.0 | 2.37× faster |
-| where(condition): 2d | 8 × 2 | 499.0 | 210.4 | 2.37× faster |
-| 2D std reduction | 48 × 64, bool, contiguous, axis 0, keepdims=False | 10,876.0 | 4,585.0 | 2.37× faster |
-| 2D all reduction | 6 × 9, float64, contiguous, axis 0, keepdims=False | 1,853.5 | 781.0 | 2.37× faster |
-| 2D sum reduction | 6 × 9, float64, contiguous, axis 0, keepdims=False | 1,854.0 | 781.0 | 2.37× faster |
-| 2D any reduction | 6 × 9, int64, contiguous, axis 0, keepdims=True | 1,854.0 | 781.0 | 2.37× faster |
-| 2D axis 1 sum | 8 × 12 source, float64, reversed | 1,859.0 | 783.0 | 2.37× faster |
-| 2D axis 1 sum | 8 × 12 source, int64, transposed-strided | 1,859.0 | 783.0 | 2.37× faster |
-| 2D prod reduction | 6 × 9, float64, contiguous, axis 0, keepdims=False | 1,853.5 | 780.5 | 2.37× faster |
-| 2D amax reduction | 6 × 9, int64, reversed, axis 0, keepdims=False | 1,854.0 | 780.5 | 2.38× faster |
-| 2D amax reduction | 6 × 9, bool, contiguous, axis 1, keepdims=True | 1,854.0 | 780.5 | 2.38× faster |
-| 2D all reduction | 6 × 9, float64, reversed, axis 0, keepdims=False | 1,854.0 | 780.5 | 2.38× faster |
-| 2D all reduction | 6 × 9, int64, reversed, axis 1, keepdims=True | 1,854.0 | 780.5 | 2.38× faster |
-| 2D sum reduction | 6 × 9, int64, contiguous, axis 1, keepdims=False | 1,853.0 | 780.0 | 2.38× faster |
-| 2D prod reduction | 6 × 9, int64, reversed, axis 0, keepdims=False | 1,853.0 | 780.0 | 2.38× faster |
-| 2D prod reduction | 6 × 9, float64, reversed, axis 1, keepdims=True | 1,853.0 | 780.0 | 2.38× faster |
-| 2D prod reduction | 6 × 9, int64, contiguous, axis 0, keepdims=False | 1,853.5 | 780.0 | 2.38× faster |
-| 2D prod reduction | 6 × 9, float64, reversed, axis 1, keepdims=False | 1,853.5 | 780.0 | 2.38× faster |
-| 2D any reduction | 6 × 9, float64, reversed, axis 0, keepdims=False | 1,853.5 | 780.0 | 2.38× faster |
-| 2D any reduction | 6 × 9, int64, reversed, axis 0, keepdims=False | 1,853.5 | 780.0 | 2.38× faster |
-| 2D sum reduction | 6 × 9, int64, contiguous, axis 0, keepdims=False | 1,854.0 | 780.0 | 2.38× faster |
-| 2D sum reduction | 6 × 9, float64, reversed, axis 0, keepdims=False | 1,854.0 | 780.0 | 2.38× faster |
-| 2D sum reduction | 6 × 9, int64, reversed, axis 0, keepdims=False | 1,854.0 | 780.0 | 2.38× faster |
-| 2D prod reduction | 6 × 9, float64, reversed, axis 0, keepdims=False | 1,854.0 | 780.0 | 2.38× faster |
-| 2D prod reduction | 6 × 9, int64, reversed, axis 0, keepdims=True | 1,854.0 | 780.0 | 2.38× faster |
-| 2D amax reduction | 6 × 9, bool, reversed, axis 0, keepdims=False | 1,854.0 | 780.0 | 2.38× faster |
-| 2D amax reduction | 6 × 9, int64, contiguous, axis 1, keepdims=False | 1,854.0 | 780.0 | 2.38× faster |
-| 2D amax reduction | 6 × 9, float64, reversed, axis 1, keepdims=False | 1,854.0 | 780.0 | 2.38× faster |
-| 2D amax reduction | 6 × 9, bool, reversed, axis 1, keepdims=False | 1,854.0 | 780.0 | 2.38× faster |
-| 2D any reduction | 6 × 9, int64, contiguous, axis 1, keepdims=True | 1,854.0 | 780.0 | 2.38× faster |
-| 2D axis 1 sum | 8 × 12 source, bool, contiguous | 1,859.5 | 782.0 | 2.38× faster |
-| 2D std reduction | 48 × 64, float64, contiguous, axis 0, keepdims=True | 8,584.0 | 3,609.0 | 2.38× faster |
-| negative | 3 elements | 204.1 | 85.7 | 2.38× faster |
-| 2D amax reduction | 48 × 64, int64, reversed, axis 1, keepdims=True | 3,023.5 | 1,268.0 | 2.38× faster |
-| 2D amin reduction | 48 × 64, float64, reversed, axis 0, keepdims=True | 3,024.0 | 1,268.0 | 2.38× faster |
-| 2D add with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,024.0 | 1,268.0 | 2.38× faster |
-| 2D sinh finite-domain | 48 × 64, float64, reversed | 17,173.0 | 7,192.5 | 2.39× faster |
-| 2D var reduction | 48 × 64, int64, reversed, axis 1, keepdims=False | 10,730.0 | 4,487.0 | 2.39× faster |
-| 2D prod reduction | 48 × 64, int64, reversed, axis 0, keepdims=False | 3,267.5 | 1,366.0 | 2.39× faster |
-| positive | 3 elements | 204.7 | 85.4 | 2.40× faster |
-| 2D amin reduction | 48 × 64, bool, contiguous, axis 1, keepdims=False | 2,341.0 | 976.0 | 2.40× faster |
-| 2D amin reduction | 48 × 64, bool, contiguous, axis 1, keepdims=True | 2,341.0 | 976.0 | 2.40× faster |
-| 2D amin reduction | 48 × 64, bool, reversed, axis 1, keepdims=True | 2,341.0 | 976.0 | 2.40× faster |
-| 2D amax reduction | 48 × 64, bool, reversed, axis 1, keepdims=True | 2,341.0 | 976.0 | 2.40× faster |
-| 2D divide with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,512.0 | 1,464.0 | 2.40× faster |
-| 2D reflected XOR | 48 × 64 int64, reversed, scalar 17 | 2,349.0 | 979.0 | 2.40× faster |
-| Arguments: vecdot axes keepdims | 512 × 3, float64 | 2,520.5 | 1,050.2 | 2.40× faster |
-| 2D log finite-domain | 48 × 64, float64, contiguous | 10,568.0 | 4,403.0 | 2.40× faster |
-| 2D var reduction | 48 × 64, bool, contiguous, axis 0, keepdims=False | 10,534.5 | 4,389.0 | 2.40× faster |
-| 2D subtract with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,511.5 | 1,463.0 | 2.40× faster |
-| 2D true divide with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,511.5 | 1,463.0 | 2.40× faster |
-| 2D amin reduction | 48 × 64, float64, reversed, axis 0, keepdims=False | 3,512.0 | 1,463.0 | 2.40× faster |
-| 2D multiply with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,512.0 | 1,463.0 | 2.40× faster |
-| abs | 3 elements | 203.4 | 84.5 | 2.41× faster |
-| integer operator.absolute | 1,024 elements, int64 | 415.8 | 172.7 | 2.41× faster |
-| 2D all reduction | 6 × 9, int64, reversed, axis 1, keepdims=False | 5,170.0 | 2,146.0 | 2.41× faster |
-| shape | 3 elements | 170.1 | 70.5 | 2.41× faster |
-| 2D log2 finite-domain | 48 × 64, float64, contiguous | 21,723.0 | 9,002.0 | 2.41× faster |
-| logical not | 3 elements | 207.6 | 86.0 | 2.41× faster |
-| 3D vector absolute value | pre-existing rows | 210.4 | 87.1 | 2.42× faster |
-| 2D var reduction | 48 × 64, float64, contiguous, axis 1, keepdims=False | 8,486.0 | 3,512.0 | 2.42× faster |
-| atleast 2d | 3 elements | 348.2 | 144.1 | 2.42× faster |
-| log | 1,024 elements | 3,298.3 | 1,364.8 | 2.42× faster |
-| 2D std reduction | 6 × 9, float64, contiguous, axis 0, keepdims=False | 5,658.0 | 2,341.0 | 2.42× faster |
-| 2D amin reduction | 6 × 9, bool, contiguous, axis 0, keepdims=False | 2,243.0 | 926.5 | 2.42× faster |
-| 2D greater equal with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,072.5 | 1,268.0 | 2.42× faster |
-| absolute | 3 elements | 205.8 | 84.8 | 2.43× faster |
-| 2D function less-than with reversed rows | 48 × 64 source, int64, reversed | 3,326.5 | 1,370.0 | 2.43× faster |
-| 2D logical and with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 3,327.0 | 1,370.0 | 2.43× faster |
-| 2D logical and with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,327.0 | 1,370.0 | 2.43× faster |
-| Output reuse: log2 | 512 × 3, float64 | 5,131.1 | 2,111.2 | 2.43× faster |
-| integer operator.multiply | 3 elements, int64 | 264.8 | 108.9 | 2.43× faster |
-| 2D all reduction | 6 × 9, float64, reversed, axis 1, keepdims=True | 1,902.5 | 781.0 | 2.44× faster |
-| 2D any reduction | 6 × 9, float64, contiguous, axis 0, keepdims=False | 1,902.5 | 781.0 | 2.44× faster |
-| 2D any reduction | 6 × 9, float64, contiguous, axis 0, keepdims=True | 1,902.5 | 781.0 | 2.44× faster |
-| integer operator.greater | 3 elements, int64 | 250.8 | 102.9 | 2.44× faster |
-| 2D any reduction | 6 × 9, int64, contiguous, axis 1, keepdims=False | 1,901.5 | 780.0 | 2.44× faster |
-| 2D amax reduction | 6 × 9, float64, contiguous, axis 0, keepdims=False | 1,902.0 | 780.0 | 2.44× faster |
-| 2D where with reversed rows | 48 × 64 source, int64, reversed | 3,816.5 | 1,565.0 | 2.44× faster |
-| 2D prod reduction | 48 × 64, int64, reversed, axis 1, keepdims=True | 3,805.0 | 1,560.0 | 2.44× faster |
-| 2D amax reduction | 6 × 9, int64, reversed, axis 1, keepdims=False | 1,902.5 | 780.0 | 2.44× faster |
-| 2D all reduction | 6 × 9, float64, contiguous, axis 1, keepdims=True | 1,902.5 | 780.0 | 2.44× faster |
-| 2D any reduction | 6 × 9, int64, reversed, axis 1, keepdims=False | 1,902.5 | 780.0 | 2.44× faster |
-| power | 1,024 elements | 6,355.6 | 2,598.4 | 2.45× faster |
-| 2D var reduction | 48 × 64, float64, reversed, axis 0, keepdims=False | 9,315.5 | 3,804.0 | 2.45× faster |
-| 2D where with reversed rows | 48 × 64 source, bool, contiguous | 2,642.0 | 1,077.0 | 2.45× faster |
-| pow | 1,024 elements | 6,360.2 | 2,592.1 | 2.45× faster |
-| 2D any reduction | 48 × 64, float64, contiguous, axis 1, keepdims=True | 2,633.0 | 1,073.0 | 2.45× faster |
-| 2D axis 1 sum | 48 × 64 source, float64, contiguous | 2,642.0 | 1,076.5 | 2.45× faster |
-| 2D amin reduction | 48 × 64, int64, contiguous, axis 1, keepdims=False | 2,634.0 | 1,073.0 | 2.45× faster |
-| 2D amin reduction | 48 × 64, int64, contiguous, axis 1, keepdims=True | 2,634.0 | 1,073.0 | 2.45× faster |
-| 2D var reduction | 48 × 64, bool, contiguous, axis 0, keepdims=True | 10,778.5 | 4,390.0 | 2.46× faster |
-| invert | 1,024 elements | 408.6 | 166.1 | 2.46× faster |
-| integer operator.invert | 3 elements, int64 | 218.2 | 88.7 | 2.46× faster |
-| operator.floordiv | 1,024 elements | 1,047.6 | 425.8 | 2.46× faster |
-| 2D add with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 3,121.0 | 1,268.0 | 2.46× faster |
-| 2D greater with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,121.0 | 1,268.0 | 2.46× faster |
-| 2D equal with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,131.0 | 1,272.0 | 2.46× faster |
-| 2D var reduction | 48 × 64, float64, reversed, axis 0, keepdims=True | 9,364.5 | 3,804.0 | 2.46× faster |
-| 2D not equal with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,131.5 | 1,272.0 | 2.46× faster |
-| 2D sum reduction | 48 × 64, float64, contiguous, axis 1, keepdims=False | 3,122.0 | 1,268.0 | 2.46× faster |
-| 2D less with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,122.0 | 1,268.0 | 2.46× faster |
-| arcsin | 1,024 elements | 3,822.1 | 1,551.9 | 2.46× faster |
-| power | 3 elements | 238.3 | 96.7 | 2.46× faster |
-| 2D function less-than with reversed rows | 48 × 64 source, float64, reversed | 3,620.0 | 1,468.0 | 2.47× faster |
-| 2D true divide with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 3,609.0 | 1,463.0 | 2.47× faster |
-| bitwise invert | 1,024 elements | 407.6 | 165.2 | 2.47× faster |
-| atleast 2d | 1,024 elements | 329.7 | 133.6 | 2.47× faster |
-| Output reuse: vecdot | 512 × 3, float64 | 2,370.5 | 960.5 | 2.47× faster |
-| 2D Boolean mask selection | 48 × 64 source, float64, reversed | 4,354.0 | 1,761.0 | 2.47× faster |
-| integer floor divide | 1,024 elements, int64 | 1,074.0 | 433.8 | 2.48× faster |
-| pow | 3 elements | 239.4 | 96.6 | 2.48× faster |
-| 2D all reduction | 48 × 64, int64, contiguous, axis 1, keepdims=False | 7,023.0 | 2,829.0 | 2.48× faster |
-| bitwise not | 1,024 elements | 414.2 | 166.6 | 2.49× faster |
-| arange | 3 elements | 244.0 | 98.1 | 2.49× faster |
-| Output reuse: copysign | 512 × 3, float64 | 935.1 | 375.2 | 2.49× faster |
-| integer operator.invert | 1,024 elements, int64 | 422.0 | 169.2 | 2.49× faster |
-| sign | 3 elements | 218.4 | 87.5 | 2.50× faster |
-| 2D amax reduction | 6 × 9, bool, contiguous, axis 0, keepdims=False | 1,950.5 | 781.0 | 2.50× faster |
-| 2D sum reduction | 6 × 9, float64, reversed, axis 0, keepdims=True | 1,951.0 | 781.0 | 2.50× faster |
-| 2D prod reduction | 6 × 9, bool, contiguous, axis 0, keepdims=True | 1,951.0 | 781.0 | 2.50× faster |
-| 2D prod reduction | 6 × 9, bool, contiguous, axis 1, keepdims=True | 1,951.0 | 781.0 | 2.50× faster |
-| 2D amin reduction | 6 × 9, bool, contiguous, axis 1, keepdims=False | 1,951.0 | 781.0 | 2.50× faster |
-| 2D amin reduction | 6 × 9, float64, contiguous, axis 0, keepdims=True | 1,951.0 | 781.0 | 2.50× faster |
-| 2D amin reduction | 6 × 9, int64, reversed, axis 0, keepdims=True | 1,951.0 | 781.0 | 2.50× faster |
-| 2D amin reduction | 6 × 9, bool, reversed, axis 0, keepdims=True | 1,951.0 | 781.0 | 2.50× faster |
-| 2D amin reduction | 6 × 9, int64, contiguous, axis 1, keepdims=True | 1,951.0 | 781.0 | 2.50× faster |
-| 2D amax reduction | 6 × 9, bool, contiguous, axis 0, keepdims=True | 1,951.0 | 781.0 | 2.50× faster |
-| 2D amax reduction | 6 × 9, float64, reversed, axis 0, keepdims=True | 1,951.0 | 781.0 | 2.50× faster |
-| 2D amax reduction | 6 × 9, int64, reversed, axis 0, keepdims=True | 1,951.0 | 781.0 | 2.50× faster |
-| 2D any reduction | 6 × 9, int64, reversed, axis 0, keepdims=True | 1,951.0 | 781.0 | 2.50× faster |
-| 2D function addition with reversed rows | 48 × 64 source, bool, reversed | 2,690.5 | 1,077.0 | 2.50× faster |
-| 2D all reduction | 6 × 9, int64, contiguous, axis 1, keepdims=True | 1,950.0 | 780.5 | 2.50× faster |
-| 2D axis 1 sum | 8 × 12 source, bool, reversed | 1,957.0 | 783.0 | 2.50× faster |
-| 2D divide with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 3,658.0 | 1,463.5 | 2.50× faster |
-| 2D sum reduction | 6 × 9, int64, contiguous, axis 0, keepdims=True | 1,951.0 | 780.5 | 2.50× faster |
-| 2D sum reduction | 6 × 9, int64, reversed, axis 0, keepdims=True | 1,951.0 | 780.5 | 2.50× faster |
-| 2D amin reduction | 6 × 9, bool, contiguous, axis 0, keepdims=True | 1,951.0 | 780.5 | 2.50× faster |
-| 2D any reduction | 6 × 9, float64, reversed, axis 1, keepdims=True | 1,951.0 | 780.5 | 2.50× faster |
-| 2D any reduction | 6 × 9, int64, reversed, axis 1, keepdims=True | 1,951.0 | 780.5 | 2.50× faster |
-| variable-count repeat | 512 elements, float64, contiguous | 8,779.0 | 3,512.0 | 2.50× faster |
-| 2D amax reduction | 6 × 9, float64, reversed, axis 0, keepdims=False | 1,950.0 | 780.0 | 2.50× faster |
-| Output reuse: less | 8 × 3, float64 | 400.0 | 160.0 | 2.50× faster |
-| variable-count repeat | 512 elements, int64, contiguous | 8,779.0 | 3,511.5 | 2.50× faster |
-| 2D logical and with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 2,690.5 | 1,076.0 | 2.50× faster |
-| Output reuse: equal | 8 × 3, float64 | 400.1 | 160.0 | 2.50× faster |
-| Output reuse: not equal | 8 × 3, float64 | 400.1 | 160.0 | 2.50× faster |
-| Output reuse: greater equal | 8 × 3, float64 | 400.1 | 160.0 | 2.50× faster |
-| 2D prod reduction | 6 × 9, float64, contiguous, axis 0, keepdims=True | 1,950.5 | 780.0 | 2.50× faster |
-| 2D amin reduction | 6 × 9, float64, reversed, axis 1, keepdims=False | 1,950.5 | 780.0 | 2.50× faster |
-| 2D amin reduction | 6 × 9, bool, reversed, axis 1, keepdims=False | 1,950.5 | 780.0 | 2.50× faster |
-| 2D any reduction | 6 × 9, float64, reversed, axis 0, keepdims=True | 1,950.5 | 780.0 | 2.50× faster |
-| 2D Boolean mask selection | 48 × 64 source, int64, transposed-strided | 2,936.0 | 1,174.0 | 2.50× faster |
-| 2D axis 1 take | 48 × 64 source, bool, transposed-strided | 1,957.0 | 782.5 | 2.50× faster |
-| 2D amin reduction | 6 × 9, int64, contiguous, axis 1, keepdims=False | 1,950.9 | 780.0 | 2.50× faster |
-| 2D sum reduction | 6 × 9, bool, contiguous, axis 0, keepdims=False | 1,951.0 | 780.0 | 2.50× faster |
-| 2D sum reduction | 6 × 9, bool, reversed, axis 0, keepdims=False | 1,951.0 | 780.0 | 2.50× faster |
-| 2D sum reduction | 6 × 9, float64, contiguous, axis 0, keepdims=True | 1,951.0 | 780.0 | 2.50× faster |
-| 2D sum reduction | 6 × 9, int64, contiguous, axis 1, keepdims=True | 1,951.0 | 780.0 | 2.50× faster |
-| 2D sum reduction | 6 × 9, float64, reversed, axis 1, keepdims=True | 1,951.0 | 780.0 | 2.50× faster |
-| 2D sum reduction | 6 × 9, int64, reversed, axis 1, keepdims=True | 1,951.0 | 780.0 | 2.50× faster |
-| 2D prod reduction | 6 × 9, bool, contiguous, axis 0, keepdims=False | 1,951.0 | 780.0 | 2.50× faster |
-| 2D prod reduction | 6 × 9, bool, reversed, axis 1, keepdims=True | 1,951.0 | 780.0 | 2.50× faster |
-| 2D amin reduction | 6 × 9, int64, reversed, axis 1, keepdims=False | 1,951.0 | 780.0 | 2.50× faster |
-| 2D amin reduction | 6 × 9, int64, contiguous, axis 0, keepdims=True | 1,951.0 | 780.0 | 2.50× faster |
-| 2D amin reduction | 6 × 9, float64, reversed, axis 0, keepdims=True | 1,951.0 | 780.0 | 2.50× faster |
-| 2D amin reduction | 6 × 9, bool, contiguous, axis 1, keepdims=True | 1,951.0 | 780.0 | 2.50× faster |
-| 2D amin reduction | 6 × 9, float64, reversed, axis 1, keepdims=True | 1,951.0 | 780.0 | 2.50× faster |
-| 2D amin reduction | 6 × 9, int64, reversed, axis 1, keepdims=True | 1,951.0 | 780.0 | 2.50× faster |
-| 2D amin reduction | 6 × 9, bool, reversed, axis 1, keepdims=True | 1,951.0 | 780.0 | 2.50× faster |
-| 2D amax reduction | 6 × 9, int64, contiguous, axis 0, keepdims=True | 1,951.0 | 780.0 | 2.50× faster |
-| 2D any reduction | 6 × 9, int64, contiguous, axis 0, keepdims=False | 1,951.0 | 780.0 | 2.50× faster |
-| 2D any reduction | 6 × 9, float64, reversed, axis 1, keepdims=False | 1,951.0 | 780.0 | 2.50× faster |
-| floor | 3 elements | 204.5 | 81.5 | 2.51× faster |
-| variable-count repeat | 512 elements, float64, reversed | 9,072.0 | 3,609.0 | 2.51× faster |
-| Array method: min | 3 elements | 332.1 | 132.1 | 2.51× faster |
-| array equal | 1,024 elements | 924.5 | 367.7 | 2.51× faster |
-| fmin.different | 3 elements | 205.2 | 81.6 | 2.51× faster |
-| count nonzero | 3 elements | 200.2 | 79.6 | 2.52× faster |
-| greater equal | 3 elements | 248.5 | 98.7 | 2.52× faster |
-| Output reuse: concatenate | 512 × 3, float64 | 3,590.7 | 1,425.8 | 2.52× faster |
-| integer operator.power | 3 elements, int64 | 262.8 | 104.1 | 2.52× faster |
-| diag | 32 elements | 845.0 | 334.7 | 2.52× faster |
-| 2D amin reduction | 6 × 9, float64, contiguous, axis 0, keepdims=False | 2,341.0 | 926.5 | 2.53× faster |
-| ceil | 3 elements | 206.3 | 81.6 | 2.53× faster |
-| Output reuse: log | 512 × 3, float64 | 5,101.0 | 2,016.1 | 2.53× faster |
-| 2D var reduction | 48 × 64, bool, contiguous, axis 1, keepdims=True | 11,364.0 | 4,487.0 | 2.53× faster |
-| 2D operator less-than with reversed rows | 48 × 64 source, float64, reversed | 3,718.0 | 1,467.5 | 2.53× faster |
-| sum method: dtype=float64 | 8 × 4 × 3, float64 | 929.6 | 366.9 | 2.53× faster |
-| 2D mean reduction | 48 × 64, float64, contiguous, axis 1, keepdims=False | 3,707.0 | 1,463.0 | 2.53× faster |
-| 2D axis 1 sum | 8 × 12 source, int64, reversed | 1,859.0 | 733.5 | 2.53× faster |
-| add | 3 elements | 223.4 | 88.0 | 2.54× faster |
-| 2D sum reduction | 48 × 64, int64, reversed, axis 0, keepdims=False | 3,219.0 | 1,268.0 | 2.54× faster |
-| 2D prod reduction | 48 × 64, int64, reversed, axis 1, keepdims=False | 3,219.0 | 1,268.0 | 2.54× faster |
-| 2D all reduction | 48 × 64, float64, reversed, axis 0, keepdims=False | 3,219.0 | 1,268.0 | 2.54× faster |
-| integer operator.absolute | 3 elements, int64 | 219.5 | 86.3 | 2.54× faster |
-| 2D sum reduction | 48 × 64, float64, contiguous, axis 1, keepdims=True | 2,731.0 | 1,073.0 | 2.55× faster |
-| Array method: max | 3 elements | 335.4 | 131.7 | 2.55× faster |
-| 2D std reduction | 48 × 64, bool, reversed, axis 1, keepdims=False | 13,169.0 | 5,170.0 | 2.55× faster |
-| array equiv | 1,024 elements | 1,100.1 | 431.7 | 2.55× faster |
-| 2D sum reduction | 6 × 9, int64, reversed, axis 1, keepdims=False | 2,243.0 | 878.0 | 2.55× faster |
-| 2D amin reduction | 6 × 9, float64, reversed, axis 0, keepdims=False | 2,243.0 | 878.0 | 2.55× faster |
-| 2D amin reduction | 6 × 9, int64, contiguous, axis 0, keepdims=False | 2,243.5 | 878.0 | 2.56× faster |
-| 2D amin reduction | 6 × 9, int64, reversed, axis 0, keepdims=False | 2,244.0 | 878.0 | 2.56× faster |
-| Output reuse: cos | 512 × 3, float64 | 5,526.0 | 2,161.2 | 2.56× faster |
-| operator.divmod | 1,024 elements | 1,773.7 | 693.0 | 2.56× faster |
-| Output reuse: greater | 8 × 3, float64 | 410.0 | 160.0 | 2.56× faster |
-| Output reuse: less equal | 8 × 3, float64 | 410.1 | 160.0 | 2.56× faster |
-| 2D var reduction | 6 × 9, int64, contiguous, axis 0, keepdims=True | 5,756.0 | 2,244.0 | 2.57× faster |
-| integer operator.positive | 1,024 elements, int64 | 419.7 | 163.5 | 2.57× faster |
-| 2D prod reduction | 48 × 64, int64, contiguous, axis 0, keepdims=False | 3,511.5 | 1,366.0 | 2.57× faster |
-| 2D any reduction | 6 × 9, bool, contiguous, axis 0, keepdims=False | 1,756.0 | 683.0 | 2.57× faster |
-| 2D any reduction | 6 × 9, bool, contiguous, axis 0, keepdims=True | 1,756.0 | 683.0 | 2.57× faster |
-| 2D all reduction | 6 × 9, bool, contiguous, axis 0, keepdims=False | 1,756.0 | 682.5 | 2.57× faster |
-| Arguments: stack dtype | 8 × 3, float64 | 1,340.3 | 520.1 | 2.58× faster |
-| 2D mean reduction | 6 × 9, bool, contiguous, axis 1, keepdims=False | 3,024.0 | 1,171.0 | 2.58× faster |
-| size | 3 elements | 199.1 | 77.0 | 2.59× faster |
-| Arguments: reshape copy | 8 × 3, float64 | 700.1 | 270.1 | 2.59× faster |
-| integer divmod | 1,024 elements, int64 | 1,747.6 | 673.5 | 2.59× faster |
-| Arguments: unique equal nan | 512 elements | 5,961.1 | 2,295.4 | 2.60× faster |
-| 2D all reduction | 48 × 64, int64, contiguous, axis 1, keepdims=True | 2,536.0 | 976.0 | 2.60× faster |
-| 2D any reduction | 48 × 64, int64, contiguous, axis 0, keepdims=True | 2,536.0 | 976.0 | 2.60× faster |
-| 2D logical xor with broadcast output | 512 × 3, float64/int64, contiguous | 2,544.0 | 979.0 | 2.60× faster |
-| 2D any reduction | 48 × 64, int64, contiguous, axis 0, keepdims=False | 2,536.5 | 976.0 | 2.60× faster |
-| 2D any reduction | 48 × 64, float64, contiguous, axis 0, keepdims=True | 2,536.5 | 976.0 | 2.60× faster |
-| around.decimals | 1,024 elements | 1,951.2 | 750.7 | 2.60× faster |
-| 2D prod reduction | 48 × 64, float64, contiguous, axis 1, keepdims=False | 3,804.0 | 1,463.5 | 2.60× faster |
-| 2D var reduction | 48 × 64, int64, contiguous, axis 1, keepdims=True | 9,657.0 | 3,707.0 | 2.61× faster |
-| 3D vector batch norm along axis 1 | 512 × 3, int64, contiguous | 7,120.5 | 2,731.0 | 2.61× faster |
-| 2D var reduction | 6 × 9, int64, reversed, axis 0, keepdims=True | 5,852.0 | 2,244.0 | 2.61× faster |
-| 2D var reduction | 6 × 9, int64, contiguous, axis 0, keepdims=False | 5,853.0 | 2,244.0 | 2.61× faster |
-| transpose | 1 × 3 | 280.7 | 107.6 | 2.61× faster |
-| log2 | 1,024 elements | 3,415.9 | 1,308.2 | 2.61× faster |
-| Arguments: stack axis | 8 × 3, float64 | 1,410.3 | 540.1 | 2.61× faster |
-| 2D std reduction | 48 × 64, bool, reversed, axis 0, keepdims=True | 13,119.5 | 5,023.5 | 2.61× faster |
-| 2D var reduction | 48 × 64, int64, contiguous, axis 0, keepdims=False | 9,560.0 | 3,658.0 | 2.61× faster |
-| 2D prod reduction | 48 × 64, float64, reversed, axis 1, keepdims=True | 3,316.0 | 1,268.0 | 2.62× faster |
-| 2D prod reduction | 48 × 64, float64, reversed, axis 1, keepdims=False | 3,316.5 | 1,268.0 | 2.62× faster |
-| integer operator.positive | 3 elements, int64 | 218.7 | 83.6 | 2.62× faster |
-| 2D std reduction | 48 × 64, bool, contiguous, axis 1, keepdims=False | 10,730.0 | 4,097.0 | 2.62× faster |
-| 2D std reduction | 6 × 9, bool, contiguous, axis 0, keepdims=False | 6,389.5 | 2,439.0 | 2.62× faster |
-| searchsorted | 1,024 elements | 8,390.3 | 3,201.8 | 2.62× faster |
-| arctan2 | 1,024 elements | 7,430.6 | 2,833.9 | 2.62× faster |
-| 2D sum reduction | 6 × 9, bool, reversed, axis 0, keepdims=True | 2,048.0 | 781.0 | 2.62× faster |
-| random.rand | 3 elements | 343.8 | 131.1 | 2.62× faster |
-| 2D sum reduction | 6 × 9, bool, reversed, axis 1, keepdims=True | 2,048.0 | 780.0 | 2.63× faster |
-| 2D prod reduction | 6 × 9, bool, reversed, axis 0, keepdims=True | 2,048.0 | 780.0 | 2.63× faster |
-| in-place mod | 1,024 elements | 2,100.9 | 800.0 | 2.63× faster |
-| 2D sum reduction | 6 × 9, bool, contiguous, axis 1, keepdims=True | 2,049.0 | 780.0 | 2.63× faster |
-| 2D mean reduction | 48 × 64, bool, contiguous, axis 0, keepdims=False | 4,878.0 | 1,854.0 | 2.63× faster |
-| diag | 3 elements | 690.4 | 262.1 | 2.63× faster |
-| sum method: dtype=bool | 8 × 4 × 3, float64 | 1,056.8 | 401.1 | 2.63× faster |
-| diagonal | 1 × 3 | 441.7 | 167.6 | 2.64× faster |
-| 2D axis 1 sum | 48 × 64 source, int64, reversed | 2,838.0 | 1,076.5 | 2.64× faster |
-| 2D std reduction | 6 × 9, float64, reversed, axis 1, keepdims=True | 5,658.0 | 2,146.0 | 2.64× faster |
+| 2D logical xor with broadcast output | 8 × 3, int64/float64, reversed inputs, strided output | 1,272.0 | 685.0 | 1.86× faster |
+| 2D logical and with broadcast output | 512 × 3, int64/float64, contiguous | 2,544.5 | 1,370.0 | 1.86× faster |
+| 2D first-axis integer gather | 8 × 12 source, float64, reversed | 1,276.0 | 687.0 | 1.86× faster |
+| 2D first-axis integer gather | 8 × 12 source, bool, transposed-strided | 1,276.0 | 687.0 | 1.86× faster |
+| empty like | 3 elements | 182.6 | 98.3 | 1.86× faster |
+| log | 3 elements | 240.0 | 129.2 | 1.86× faster |
+| 2D equal with broadcast output | 512 × 3, int64/float64, contiguous | 2,545.0 | 1,370.0 | 1.86× faster |
+| 2D subtract with broadcast output | 512 × 3, float64/int64, contiguous | 2,642.5 | 1,419.5 | 1.86× faster |
+| sum method: dtype=int64 | 8 × 4 × 3, float64 | 1,059.9 | 569.2 | 1.86× faster |
+| Array method: min | 1,024 elements | 435.6 | 233.7 | 1.86× faster |
+| Arguments: take clip | 512 × 3, float64 | 1,915.2 | 1,027.4 | 1.86× faster |
+| fmin | 1,024 elements | 454.1 | 243.5 | 1.86× faster |
+| 2D mean reduction | 48 × 64, int64, reversed, axis 1, keepdims=True | 4,746.5 | 2,545.0 | 1.87× faster |
+| operator.xor | 1,024 elements | 486.5 | 260.8 | 1.87× faster |
+| Output reuse: rint | 8 × 3, float64 | 279.3 | 149.7 | 1.87× faster |
+| logical and | 3 elements | 219.9 | 117.7 | 1.87× faster |
+| Arguments: vecdot axes keepdims | 8 × 3, float64 | 708.2 | 379.0 | 1.87× faster |
+| arcsinh | 1,024 elements | 6,502.0 | 3,473.3 | 1.87× faster |
+| 3D vector batch norm along axis 1 | 512 × 3, float64, reversed | 6,508.5 | 3,474.5 | 1.87× faster |
+| 2D log1p finite-domain | 48 × 64, float64, reversed | 13,017.0 | 6,949.0 | 1.87× faster |
+| integer negative | 1,024 elements, int64 | 349.8 | 186.6 | 1.87× faster |
+| 2D where with reversed rows | 8 × 12 source, int64, transposed-strided | 1,472.0 | 785.0 | 1.88× faster |
+| Arguments: transpose axes | 512 × 3, float64 | 458.9 | 244.3 | 1.88× faster |
+| Array method: max | 1,024 elements | 433.1 | 230.5 | 1.88× faster |
+| Array method: astype | 3 elements | 212.6 | 113.0 | 1.88× faster |
+| square | 1,024 elements | 385.7 | 205.0 | 1.88× faster |
+| Output reuse: exp | 512 × 3, float64 | 4,638.3 | 2,464.6 | 1.88× faster |
+| right shift | 3 elements | 229.1 | 121.4 | 1.89× faster |
+| random.uniform | 1,024 elements | 4,721.8 | 2,501.4 | 1.89× faster |
+| Output reuse: isinf | 8 × 3, float64 | 339.2 | 179.6 | 1.89× faster |
+| logical or | 3 elements | 238.6 | 126.2 | 1.89× faster |
+| integer remainder | 3 elements, int64 | 208.4 | 110.2 | 1.89× faster |
+| isinf | 1,024 elements | 369.2 | 195.1 | 1.89× faster |
+| 2D add with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 2,593.5 | 1,370.5 | 1.89× faster |
+| Arguments: fmax zero out | 512 × 3, float64 | 887.8 | 468.8 | 1.89× faster |
+| Output reuse: arccos | 8 × 3, float64 | 359.1 | 189.6 | 1.89× faster |
+| 2D all reduction | 6 × 9, int64, reversed, axis 0, keepdims=False | 1,860.0 | 978.0 | 1.90× faster |
+| Output reuse: subtract | 8 × 3, float64 | 389.0 | 204.5 | 1.90× faster |
+| Output reuse: rint | 512 × 3, float64 | 503.7 | 264.4 | 1.91× faster |
+| Output reuse: bitwise and | 512 × 3, int64 | 818.2 | 429.0 | 1.91× faster |
+| Output reuse: bitwise or | 512 × 3, int64 | 818.2 | 429.0 | 1.91× faster |
+| 2D function less-than with reversed rows | 48 × 64 source, bool, transposed-strided | 2,061.0 | 1,080.0 | 1.91× faster |
+| hypot | 3 elements | 231.3 | 121.1 | 1.91× faster |
+| Output reuse: maximum | 512 × 3, float64 | 857.8 | 449.1 | 1.91× faster |
+| logical and | 1,024 elements | 733.9 | 384.0 | 1.91× faster |
+| Arguments: method reshape copy | 8 × 3, float64 | 438.9 | 229.5 | 1.91× faster |
+| Output reuse: vecdot | 8 × 3, float64 | 553.6 | 289.4 | 1.91× faster |
+| fmin.different | 1,024 elements | 424.2 | 221.6 | 1.91× faster |
+| copy | 1,024 elements | 462.6 | 241.5 | 1.92× faster |
+| 2D amax reduction | 48 × 64, bool, contiguous, axis 1, keepdims=True | 2,251.0 | 1,175.0 | 1.92× faster |
+| 2D first-axis integer gather | 8 × 12 source, bool, contiguous | 1,128.5 | 589.0 | 1.92× faster |
+| 2D operator addition with reversed rows | 48 × 64 source, float64, contiguous | 2,257.0 | 1,178.0 | 1.92× faster |
+| 2D paired-integer assignment | 8 × 12, bool, contiguous | 1,128.5 | 589.0 | 1.92× faster |
+| 2D amax reduction | 48 × 64, bool, reversed, axis 1, keepdims=False | 2,251.0 | 1,174.0 | 1.92× faster |
+| 2D operator addition with reversed rows | 48 × 64 source, int64, contiguous | 2,257.0 | 1,177.0 | 1.92× faster |
+| maximum | 1,024 elements | 420.1 | 219.0 | 1.92× faster |
+| exp | 1,024 elements | 3,132.0 | 1,632.4 | 1.92× faster |
+| minimum | 1,024 elements | 421.0 | 219.0 | 1.92× faster |
+| where(condition): 1d | 512 elements | 981.4 | 510.3 | 1.92× faster |
+| 2D less with broadcast output | 512 × 3, float64/int64, contiguous | 2,447.0 | 1,272.0 | 1.92× faster |
+| 2D less equal with broadcast output | 512 × 3, float64/int64, contiguous | 2,447.0 | 1,272.0 | 1.92× faster |
+| 2D equal with broadcast output | 512 × 3, float64/int64, contiguous | 2,447.0 | 1,272.0 | 1.92× faster |
+| 2D not equal with broadcast output | 512 × 3, float64/int64, contiguous | 2,544.0 | 1,321.5 | 1.93× faster |
+| integer power | 3 elements, int64 | 234.6 | 121.7 | 1.93× faster |
+| 2D less with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 2,642.0 | 1,370.0 | 1.93× faster |
+| 2D sum reduction | 48 × 64, float64, reversed, axis 1, keepdims=False | 2,643.0 | 1,370.5 | 1.93× faster |
+| 2D sum reduction | 48 × 64, float64, reversed, axis 1, keepdims=True | 2,643.0 | 1,370.5 | 1.93× faster |
+| 2D function addition with reversed rows | 48 × 64 source, int64, contiguous | 2,650.0 | 1,374.0 | 1.93× faster |
+| 2D all reduction | 48 × 64, float64, contiguous, axis 0, keepdims=True | 2,642.5 | 1,370.0 | 1.93× faster |
+| 2D all reduction | 48 × 64, int64, contiguous, axis 0, keepdims=False | 2,643.0 | 1,370.0 | 1.93× faster |
+| 2D less equal with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 2,643.0 | 1,370.0 | 1.93× faster |
+| Output reuse: trunc | 8 × 3, float64 | 289.2 | 149.7 | 1.93× faster |
+| Arguments: tobytes order | 512 × 3, float64 | 713.2 | 369.1 | 1.93× faster |
+| Output reuse: fabs | 8 × 3, float64 | 289.3 | 149.7 | 1.93× faster |
+| 2D amax reduction | 48 × 64, float64, reversed, axis 0, keepdims=True | 3,034.0 | 1,565.5 | 1.94× faster |
+| concatenate unequal 2D shapes | 512 × 3 and 256 × 3, bool, reversed, axis 0 | 1,517.5 | 783.0 | 1.94× faster |
+| Output reuse: positive | 8 × 3, float64 | 339.1 | 174.7 | 1.94× faster |
+| 2D floor divide with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 3,230.0 | 1,664.0 | 1.94× faster |
+| integer pow | 3 elements, int64 | 236.8 | 121.8 | 1.94× faster |
+| squeeze | 1 × 16 × 64 | 239.0 | 122.8 | 1.95× faster |
+| Array method: astype | 1,024 elements | 412.1 | 211.5 | 1.95× faster |
+| 2D axis 1 sum | 8 × 12 source, bool, transposed-strided | 1,913.5 | 981.0 | 1.95× faster |
+| vector norm: ord=1, axis=0 | 512 elements | 1,246.3 | 637.9 | 1.95× faster |
+| cos | 3 elements | 198.4 | 101.5 | 1.95× faster |
+| Output reuse: sinh | 8 × 3, float64 | 468.8 | 239.4 | 1.96× faster |
+| 2D std reduction | 48 × 64, float64, reversed, axis 0, keepdims=True | 9,591.0 | 4,893.0 | 1.96× faster |
+| 2D vector component-wise division | pre-existing rows | 250.9 | 127.8 | 1.96× faster |
+| sum method: axis=(0,2), dtype=float64, out | 8 × 4 × 3, float64 | 1,059.9 | 539.8 | 1.96× faster |
+| bitwise xor | 3 elements | 226.8 | 115.5 | 1.96× faster |
+| 2D equal with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 2,691.5 | 1,370.0 | 1.96× faster |
+| Output reuse: not equal | 512 × 3, float64 | 588.5 | 299.3 | 1.97× faster |
+| Arguments: concatenate dtype | 512 × 3, float64 | 1,256.8 | 638.4 | 1.97× faster |
+| Output reuse: expm1 | 512 × 3, float64 | 5,521.1 | 2,803.8 | 1.97× faster |
+| integer operator.subtract | 3 elements, int64 | 230.0 | 116.7 | 1.97× faster |
+| indices | 32 × 32 | 2,286.1 | 1,157.3 | 1.98× faster |
+| signbit | 1,024 elements | 324.3 | 164.1 | 1.98× faster |
+| Output reuse: log1p | 512 × 3, float64 | 7,136.9 | 3,607.0 | 1.98× faster |
+| Output reuse: arcsinh | 512 × 3, float64 | 10,089.6 | 5,088.8 | 1.98× faster |
+| integer equal | 3 elements, int64 | 232.5 | 117.2 | 1.98× faster |
+| 3D vector component-wise division | pre-existing rows | 252.5 | 127.2 | 1.99× faster |
+| 2D var reduction | 48 × 64, float64, contiguous, axis 1, keepdims=True | 8,368.0 | 4,209.0 | 1.99× faster |
+| isscalar | 3 elements | 503.0 | 253.0 | 1.99× faster |
+| column stack | 1,024 elements | 1,674.3 | 841.1 | 1.99× faster |
+| isfinite | 1,024 elements | 349.7 | 175.6 | 1.99× faster |
+| integer floor divide | 3 elements, int64 | 231.8 | 116.1 | 2.00× faster |
+| concatenate unequal 2D shapes | 512 × 3 and 256 × 3, int64, reversed, axis 0 | 1,957.0 | 979.0 | 2.00× faster |
+| 2D amin reduction | 6 × 9, int64, contiguous, axis 1, keepdims=True | 1,957.0 | 979.0 | 2.00× faster |
+| tan | 3 elements | 207.3 | 103.7 | 2.00× faster |
+| 2D function addition with reversed rows | 48 × 64 source, int64, transposed-strided | 2,355.0 | 1,178.0 | 2.00× faster |
+| 2D reflected XOR | 48 × 64 int64, reversed, scalar 17 | 2,355.0 | 1,178.0 | 2.00× faster |
+| 2D axis 1 take | 48 × 64 source, float64, contiguous | 1,373.5 | 687.0 | 2.00× faster |
+| 2D std reduction | 48 × 64, float64, reversed, axis 1, keepdims=True | 10,080.5 | 5,040.5 | 2.00× faster |
+| variable-count repeat | 8 elements, int64, reversed | 1,600.0 | 800.0 | 2.00× faster |
+| 2D prod reduction | 6 × 9, bool, reversed, axis 1, keepdims=False | 1,958.0 | 979.0 | 2.00× faster |
+| 2D amin reduction | 6 × 9, bool, contiguous, axis 1, keepdims=False | 1,958.0 | 979.0 | 2.00× faster |
+| 2D amin reduction | 6 × 9, int64, reversed, axis 0, keepdims=True | 2,055.0 | 1,027.5 | 2.00× faster |
+| 2D amin reduction | 6 × 9, bool, reversed, axis 1, keepdims=True | 1,957.0 | 978.5 | 2.00× faster |
+| 2D add with broadcast output | 8 × 3, float64/int64, contiguous | 1,370.0 | 685.0 | 2.00× faster |
+| 2D subtract with broadcast output | 512 × 3, int64/float64, contiguous | 2,643.0 | 1,321.5 | 2.00× faster |
+| 2D subtract with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,132.0 | 1,566.0 | 2.00× faster |
+| 2D divide with broadcast output | 512 × 3, float64/int64, contiguous | 2,936.0 | 1,468.0 | 2.00× faster |
+| 2D floor divide with broadcast output | 512 × 3, float64/int64, contiguous | 9,396.0 | 4,698.0 | 2.00× faster |
+| 2D greater with broadcast output | 512 × 3, float64/int64, contiguous | 2,544.0 | 1,272.0 | 2.00× faster |
+| 2D greater with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 2,643.0 | 1,321.5 | 2.00× faster |
+| 2D greater equal with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 2,643.0 | 1,321.5 | 2.00× faster |
+| 2D axis 1 take | 8 × 12 source, int64, contiguous | 1,374.0 | 687.0 | 2.00× faster |
+| 2D axis 1 take | 8 × 12 source, float64, reversed | 1,374.0 | 687.0 | 2.00× faster |
+| 2D axis 1 take | 8 × 12 source, int64, reversed | 1,570.0 | 785.0 | 2.00× faster |
+| 2D axis 1 take | 8 × 12 source, float64, transposed-strided | 1,374.0 | 687.0 | 2.00× faster |
+| 2D axis 1 take | 8 × 12 source, int64, transposed-strided | 1,374.0 | 687.0 | 2.00× faster |
+| 2D first-axis integer gather | 48 × 64 source, bool, transposed-strided | 1,374.0 | 687.0 | 2.00× faster |
+| 2D paired-integer assignment | 8 × 12, float64, contiguous | 1,178.0 | 589.0 | 2.00× faster |
+| 2D paired-integer assignment | 8 × 12, int64, reversed | 1,178.0 | 589.0 | 2.00× faster |
+| 2D std reduction | 48 × 64, float64, contiguous, axis 0, keepdims=True | 8,613.0 | 4,306.0 | 2.00× faster |
+| 2D var reduction | 48 × 64, float64, contiguous, axis 0, keepdims=True | 8,222.0 | 4,110.5 | 2.00× faster |
+| 2D all reduction | 48 × 64, int64, contiguous, axis 1, keepdims=True | 2,544.5 | 1,272.0 | 2.00× faster |
+| 2D prod reduction | 6 × 9, int64, reversed, axis 0, keepdims=True | 1,957.5 | 978.5 | 2.00× faster |
+| 2D prod reduction | 6 × 9, float64, reversed, axis 0, keepdims=True | 1,957.0 | 978.0 | 2.00× faster |
+| 2D amax reduction | 6 × 9, bool, reversed, axis 1, keepdims=True | 1,957.0 | 978.0 | 2.00× faster |
+| 2D any reduction | 6 × 9, int64, reversed, axis 1, keepdims=True | 1,957.0 | 978.0 | 2.00× faster |
+| 2D all reduction | 6 × 9, int64, reversed, axis 0, keepdims=True | 2,153.5 | 1,076.0 | 2.00× faster |
+| 2D amax reduction | 6 × 9, int64, reversed, axis 1, keepdims=False | 1,958.0 | 978.0 | 2.00× faster |
+| 2D amax reduction | 6 × 9, bool, contiguous, axis 1, keepdims=True | 1,958.0 | 978.0 | 2.00× faster |
+| copy | 3 elements | 299.9 | 149.7 | 2.00× faster |
+| Arguments: vecdot axes keepdims | 512 × 3, float64 | 2,503.7 | 1,246.9 | 2.01× faster |
+| expm1 | 1,024 elements | 3,640.0 | 1,808.0 | 2.01× faster |
+| integer operator.multiply | 3 elements, int64 | 255.0 | 126.4 | 2.02× faster |
+| integer operator.add | 3 elements, int64 | 260.4 | 129.0 | 2.02× faster |
+| integer minimum | 3 elements, int64 | 234.9 | 116.1 | 2.02× faster |
+| integer divmod | 3 elements, int64 | 556.1 | 274.3 | 2.03× faster |
+| Output reuse: greater equal | 512 × 3, float64 | 608.5 | 299.3 | 2.03× faster |
+| 2D greater with broadcast output | 512 × 3, int64/float64, contiguous | 2,593.5 | 1,272.0 | 2.04× faster |
+| sin | 3 elements | 215.2 | 105.5 | 2.04× faster |
+| bitwise and | 3 elements | 235.6 | 115.4 | 2.04× faster |
+| 2D log finite-domain | 48 × 64, float64, reversed | 9,200.0 | 4,502.0 | 2.04× faster |
+| 2D log2 finite-domain | 48 × 64, float64, reversed | 9,200.0 | 4,502.0 | 2.04× faster |
+| Output reuse: log10 | 8 × 3, float64 | 448.9 | 219.5 | 2.05× faster |
+| concatenate | 3 elements | 378.7 | 185.1 | 2.05× faster |
+| square | 3 elements | 239.0 | 116.7 | 2.05× faster |
+| Output reuse: minimum | 8 × 3, float64 | 409.0 | 199.6 | 2.05× faster |
+| 2D prod reduction | 6 × 9, bool, reversed, axis 0, keepdims=True | 2,006.5 | 979.0 | 2.05× faster |
+| isscalar | 1,024 elements | 533.0 | 260.0 | 2.05× faster |
+| 2D floor divide with broadcast output | 512 × 3, int64/int64, contiguous | 3,915.0 | 1,908.5 | 2.05× faster |
+| rint | 3 elements | 235.5 | 114.8 | 2.05× faster |
+| log1p | 1,024 elements | 4,731.9 | 2,306.6 | 2.05× faster |
+| Output reuse: exp | 8 × 3, float64 | 389.0 | 189.5 | 2.05× faster |
+| 2D arccos finite-domain | 48 × 64, float64, reversed | 13,702.0 | 6,655.0 | 2.06× faster |
+| less | 3 elements | 234.4 | 113.7 | 2.06× faster |
+| 2D prod reduction | 48 × 64, int64, contiguous, axis 1, keepdims=True | 3,229.0 | 1,566.0 | 2.06× faster |
+| 2D sinh finite-domain | 48 × 64, float64, contiguous | 16,246.0 | 7,878.5 | 2.06× faster |
+| Output reuse: equal | 512 × 3, float64 | 618.5 | 299.4 | 2.07× faster |
+| Output reuse: greater | 512 × 3, float64 | 618.4 | 299.3 | 2.07× faster |
+| sum method: axis=(0,2) | 8 × 4 × 3, float64 | 2,595.8 | 1,256.2 | 2.07× faster |
+| 2D amin reduction | 48 × 64, float64, reversed, axis 0, keepdims=True | 3,034.0 | 1,468.0 | 2.07× faster |
+| 2D amax reduction | 48 × 64, float64, contiguous, axis 0, keepdims=True | 3,034.0 | 1,468.0 | 2.07× faster |
+| 2D add with broadcast output | 512 × 3, float64/int64, contiguous | 3,034.0 | 1,468.0 | 2.07× faster |
+| 2D add with broadcast output | 512 × 3, int64/float64, contiguous | 3,034.0 | 1,468.0 | 2.07× faster |
+| 2D subtract with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 3,034.0 | 1,468.0 | 2.07× faster |
+| 2D multiply with broadcast output | 512 × 3, int64/int64, contiguous | 3,034.0 | 1,468.0 | 2.07× faster |
+| Arguments: astype dtype | 8 × 3, float64 | 289.2 | 139.7 | 2.07× faster |
+| sign | 1,024 elements | 679.0 | 327.2 | 2.08× faster |
+| minimum | 3 elements | 238.2 | 114.7 | 2.08× faster |
+| 2D amax reduction | 48 × 64, int64, contiguous, axis 1, keepdims=True | 2,642.0 | 1,272.0 | 2.08× faster |
+| 2D less with broadcast output | 512 × 3, int64/float64, contiguous | 2,642.5 | 1,272.0 | 2.08× faster |
+| 2D greater equal with broadcast output | 512 × 3, int64/float64, contiguous | 2,642.5 | 1,272.0 | 2.08× faster |
+| empty like | 1,024 elements | 211.5 | 101.8 | 2.08× faster |
+| 2D amin reduction | 48 × 64, float64, contiguous, axis 0, keepdims=True | 2,643.0 | 1,272.0 | 2.08× faster |
+| 2D not equal with broadcast output | 512 × 3, int64/float64, contiguous | 2,643.0 | 1,272.0 | 2.08× faster |
+| 2D not equal with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 2,643.0 | 1,272.0 | 2.08× faster |
+| Output reuse: invert | 512 × 3, int64 | 518.8 | 249.5 | 2.08× faster |
+| greater | 3 elements | 241.0 | 115.8 | 2.08× faster |
+| negative | 1,024 elements | 365.2 | 175.4 | 2.08× faster |
+| abs | 1,024 elements | 359.5 | 172.6 | 2.08× faster |
+| isnan | 3 elements | 208.0 | 99.8 | 2.08× faster |
+| 2D greater equal with broadcast output | 512 × 3, float64/int64, contiguous | 2,447.0 | 1,174.0 | 2.08× faster |
+| maximum | 3 elements | 237.6 | 113.9 | 2.09× faster |
+| fmax | 1,024 elements | 438.7 | 210.1 | 2.09× faster |
+| integer absolute | 3 elements, int64 | 198.0 | 94.7 | 2.09× faster |
+| logical or | 1,024 elements | 745.6 | 356.5 | 2.09× faster |
+| 2D amin reduction | 48 × 64, bool, reversed, axis 1, keepdims=False | 2,251.0 | 1,076.0 | 2.09× faster |
+| Output reuse: sign | 8 × 3, float64 | 334.1 | 159.6 | 2.09× faster |
+| floor | 1,024 elements | 367.0 | 175.1 | 2.10× faster |
+| equal | 3 elements | 237.5 | 113.3 | 2.10× faster |
+| Output reuse: tan | 512 × 3, float64 | 5,820.3 | 2,773.9 | 2.10× faster |
+| integer mod | 3 elements, int64 | 237.2 | 113.0 | 2.10× faster |
+| integer add | 1,024 elements, int64 | 460.5 | 219.3 | 2.10× faster |
+| Output reuse: multiply | 8 × 3, float64 | 399.0 | 189.6 | 2.10× faster |
+| Output reuse: greater equal | 8 × 3, float64 | 399.0 | 189.6 | 2.10× faster |
+| 2D sum reduction | 6 × 9, int64, reversed, axis 1, keepdims=True | 1,957.0 | 929.5 | 2.11× faster |
+| Arguments: fmax zero out | 8 × 3, float64 | 399.0 | 189.5 | 2.11× faster |
+| integer operator.power | 3 elements, int64 | 254.8 | 121.0 | 2.11× faster |
+| fmax | 3 elements | 241.0 | 114.3 | 2.11× faster |
+| 2D all reduction | 6 × 9, int64, contiguous, axis 0, keepdims=True | 1,860.0 | 881.0 | 2.11× faster |
+| 2D all reduction | 6 × 9, float64, reversed, axis 0, keepdims=True | 1,860.0 | 881.0 | 2.11× faster |
+| 2D any reduction | 6 × 9, bool, contiguous, axis 1, keepdims=True | 1,859.0 | 880.5 | 2.11× faster |
+| frombuffer | 3 elements | 188.6 | 89.3 | 2.11× faster |
+| 2D amax reduction | 6 × 9, int64, contiguous, axis 0, keepdims=False | 1,860.0 | 880.5 | 2.11× faster |
+| 2D std reduction | 48 × 64, float64, reversed, axis 1, keepdims=False | 9,102.0 | 4,306.0 | 2.11× faster |
+| 2D amin reduction | 48 × 64, float64, reversed, axis 1, keepdims=True | 3,523.0 | 1,663.0 | 2.12× faster |
+| Arguments: round decimals | 512 × 3, float64 | 2,219.4 | 1,047.4 | 2.12× faster |
+| integer maximum | 3 elements, int64 | 241.0 | 113.6 | 2.12× faster |
+| 2D prod reduction | 48 × 64, int64, reversed, axis 1, keepdims=False | 3,327.5 | 1,566.0 | 2.12× faster |
+| variable-count repeat | 512 elements, float64, reversed | 9,346.0 | 4,398.0 | 2.13× faster |
+| right shift | 1,024 elements | 534.7 | 251.1 | 2.13× faster |
+| bitwise or | 3 elements | 242.2 | 113.7 | 2.13× faster |
+| Arguments: zeros like shape | 512 × 3, float64 | 977.5 | 458.8 | 2.13× faster |
+| integer greater | 3 elements, int64 | 239.7 | 112.5 | 2.13× faster |
+| bitwise invert | 3 elements | 193.5 | 90.8 | 2.13× faster |
+| Output reuse: log | 8 × 3, float64 | 404.0 | 189.5 | 2.13× faster |
+| size | 3 elements | 200.1 | 93.8 | 2.13× faster |
+| 2D amin reduction | 48 × 64, float64, contiguous, axis 0, keepdims=False | 3,132.0 | 1,468.0 | 2.13× faster |
+| 2D add with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 3,132.0 | 1,468.0 | 2.13× faster |
+| 2D subtract with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 3,132.0 | 1,468.0 | 2.13× faster |
+| 2D multiply with broadcast output | 512 × 3, int64/float64, contiguous | 3,132.0 | 1,468.0 | 2.13× faster |
+| 2D multiply with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 3,132.0 | 1,468.0 | 2.13× faster |
+| 2D true divide with broadcast output | 512 × 3, int64/float64, contiguous | 3,132.0 | 1,468.0 | 2.13× faster |
+| greater equal | 3 elements | 240.5 | 112.7 | 2.13× faster |
+| integer less | 3 elements, int64 | 238.2 | 111.6 | 2.13× faster |
+| Output reuse: less | 512 × 3, float64 | 628.4 | 294.4 | 2.13× faster |
+| operator.floordiv | 3 elements | 249.1 | 116.7 | 2.13× faster |
+| arccos | 3 elements | 213.3 | 99.9 | 2.14× faster |
+| Output reuse: fmin | 8 × 3, float64 | 468.8 | 219.5 | 2.14× faster |
+| absolute | 1,024 elements | 368.2 | 172.0 | 2.14× faster |
+| Output reuse: copysign | 8 × 3, float64 | 448.9 | 209.6 | 2.14× faster |
+| 2D reflected divmod | 48 × 64 int64, contiguous, scalar 17 | 4,416.5 | 2,061.0 | 2.14× faster |
+| integer not equal | 3 elements, int64 | 235.2 | 109.6 | 2.15× faster |
+| integer less equal | 3 elements, int64 | 239.3 | 111.3 | 2.15× faster |
+| integer operator.negative | 1,024 elements, int64 | 395.3 | 183.8 | 2.15× faster |
+| Output reuse: sign | 512 × 3, float64 | 987.5 | 458.9 | 2.15× faster |
+| 2D greater with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 2,741.0 | 1,273.0 | 2.15× faster |
+| operator.right shift | 3 elements | 256.7 | 119.2 | 2.15× faster |
+| Output reuse: arcsin | 8 × 3, float64 | 418.9 | 194.5 | 2.15× faster |
+| 2D less equal with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 2,740.0 | 1,272.0 | 2.15× faster |
+| 2D less with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 2,740.5 | 1,272.0 | 2.15× faster |
+| sign | 3 elements | 213.3 | 99.0 | 2.15× faster |
+| 2D subtract with broadcast output | 512 × 3, int64/int64, contiguous | 2,741.0 | 1,272.0 | 2.15× faster |
+| 2D equal with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 2,741.0 | 1,272.0 | 2.15× faster |
+| 2D not equal with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 2,741.0 | 1,272.0 | 2.15× faster |
+| integer negative | 3 elements, int64 | 211.2 | 98.0 | 2.16× faster |
+| positive | 3 elements | 201.4 | 93.4 | 2.16× faster |
+| logical not | 1,024 elements | 655.9 | 304.0 | 2.16× faster |
+| isinf | 3 elements | 212.5 | 98.3 | 2.16× faster |
+| 2D logical or with broadcast output | 8 × 3, float64/int64, contiguous | 1,272.0 | 588.0 | 2.16× faster |
+| not equal | 3 elements | 244.5 | 113.0 | 2.16× faster |
+| invert | 3 elements | 207.9 | 96.0 | 2.17× faster |
+| Output reuse: divide | 8 × 3, float64 | 389.0 | 179.6 | 2.17× faster |
+| 2D first-axis integer gather | 8 × 12 source, int64, transposed-strided | 1,276.0 | 589.0 | 2.17× faster |
+| integer positive | 3 elements, int64 | 209.5 | 96.7 | 2.17× faster |
+| 2D true divide with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 3,181.0 | 1,468.0 | 2.17× faster |
+| bool | scalar 1,024 | 166.7 | 76.9 | 2.17× faster |
+| 2D all reduction | 48 × 64, int64, contiguous, axis 0, keepdims=True | 2,545.0 | 1,174.0 | 2.17× faster |
+| 2D axis 1 sum | 48 × 64 source, float64, contiguous | 2,552.0 | 1,177.0 | 2.17× faster |
+| atleast 1d | 1,024 elements | 204.6 | 94.3 | 2.17× faster |
+| operator.left shift | 3 elements | 253.5 | 116.6 | 2.17× faster |
+| 2D arcsinh finite-domain | 48 × 64, float64, reversed | 17,911.0 | 8,221.5 | 2.18× faster |
+| 2D function less-than with reversed rows | 48 × 64 source, int64, transposed-strided | 2,355.0 | 1,080.0 | 2.18× faster |
+| Arguments: round decimals | 8 × 3, float64 | 1,501.2 | 688.3 | 2.18× faster |
+| 2D var reduction | 48 × 64, int64, contiguous, axis 0, keepdims=True | 9,396.0 | 4,306.5 | 2.18× faster |
+| 2D function less-than with reversed rows | 48 × 64 source, float64, transposed-strided | 2,355.0 | 1,079.0 | 2.18× faster |
+| 2D prod reduction | 48 × 64, int64, reversed, axis 1, keepdims=True | 3,425.5 | 1,566.0 | 2.19× faster |
+| 2D function addition with reversed rows | 48 × 64 source, float64, reversed | 3,435.0 | 1,570.0 | 2.19× faster |
+| Output reuse: cos | 512 × 3, float64 | 5,526.1 | 2,524.4 | 2.19× faster |
+| interp.periodic | 1,024 elements | 22,044.0 | 10,065.6 | 2.19× faster |
+| 2D amin reduction | 48 × 64, int64, contiguous, axis 1, keepdims=False | 2,789.5 | 1,273.0 | 2.19× faster |
+| Arguments: transpose axes | 8 × 3, float64 | 458.9 | 209.4 | 2.19× faster |
+| vector norm: ord=2, axis=0 | 512 elements | 1,550.6 | 706.6 | 2.19× faster |
+| sum method: out | 8 × 4 × 3, float64 | 883.3 | 402.3 | 2.20× faster |
+| 2D arccos finite-domain | 48 × 64, float64, contiguous | 11,402.5 | 5,187.0 | 2.20× faster |
+| Output reuse: abs | 8 × 3, float64 | 329.2 | 149.7 | 2.20× faster |
+| 2D amax reduction | 6 × 9, int64, reversed, axis 0, keepdims=False | 2,153.0 | 979.0 | 2.20× faster |
+| 2D all reduction | 6 × 9, int64, contiguous, axis 1, keepdims=True | 2,153.0 | 979.0 | 2.20× faster |
+| Output reuse: floor divide | 8 × 3, float64 | 548.6 | 249.4 | 2.20× faster |
+| 2D all reduction | 6 × 9, int64, contiguous, axis 0, keepdims=False | 2,153.5 | 979.0 | 2.20× faster |
+| 2D prod reduction | 48 × 64, int64, reversed, axis 0, keepdims=True | 3,230.0 | 1,468.0 | 2.20× faster |
+| 2D amin reduction | 48 × 64, float64, contiguous, axis 1, keepdims=True | 3,230.0 | 1,468.0 | 2.20× faster |
+| 2D amax reduction | 48 × 64, float64, contiguous, axis 1, keepdims=True | 3,230.0 | 1,468.0 | 2.20× faster |
+| 2D all reduction | 6 × 9, int64, reversed, axis 1, keepdims=True | 2,153.5 | 978.5 | 2.20× faster |
+| operator.xor | 3 elements | 253.9 | 115.3 | 2.20× faster |
+| 2D std reduction | 48 × 64, bool, contiguous, axis 0, keepdims=True | 10,570.0 | 4,795.5 | 2.20× faster |
+| integer abs | 3 elements, int64 | 211.1 | 95.7 | 2.21× faster |
+| bincount | 3 elements | 240.0 | 108.8 | 2.21× faster |
+| 2D divide with broadcast output | 512 × 3, int64/float64, contiguous | 3,132.0 | 1,419.0 | 2.21× faster |
+| 2D reflected left shift | 48 × 64 int64, reversed, scalar 17 | 2,600.5 | 1,178.0 | 2.21× faster |
+| Output reuse: tan | 8 × 3, float64 | 418.9 | 189.6 | 2.21× faster |
+| Output reuse: sin | 8 × 3, float64 | 418.9 | 189.5 | 2.21× faster |
+| frombuffer.writable | 3 elements | 187.6 | 84.8 | 2.21× faster |
+| integer operator.bitwise or | 3 elements, int64 | 258.9 | 117.0 | 2.21× faster |
+| 2D multiply with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 3,034.0 | 1,370.0 | 2.21× faster |
+| 2D true divide with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,034.0 | 1,370.0 | 2.21× faster |
+| 2D sum reduction | 6 × 9, int64, reversed, axis 1, keepdims=False | 1,957.0 | 881.0 | 2.22× faster |
+| 2D amin reduction | 6 × 9, int64, contiguous, axis 0, keepdims=True | 1,957.0 | 881.0 | 2.22× faster |
+| 2D vector absolute value | pre-existing rows | 208.7 | 93.9 | 2.22× faster |
+| 2D all reduction | 6 × 9, float64, reversed, axis 0, keepdims=False | 1,957.5 | 880.5 | 2.22× faster |
+| 2D amax reduction | 6 × 9, float64, reversed, axis 1, keepdims=True | 1,958.0 | 880.5 | 2.22× faster |
+| 2D amin reduction | 6 × 9, float64, contiguous, axis 0, keepdims=True | 1,957.0 | 880.0 | 2.22× faster |
+| 2D amin reduction | 6 × 9, float64, reversed, axis 0, keepdims=True | 1,957.5 | 880.0 | 2.22× faster |
+| 2D all reduction | 6 × 9, float64, contiguous, axis 0, keepdims=True | 1,958.0 | 880.0 | 2.23× faster |
+| operator.right shift | 1,024 elements | 557.7 | 250.2 | 2.23× faster |
+| 2D var reduction | 48 × 64, bool, contiguous, axis 1, keepdims=False | 10,472.0 | 4,697.0 | 2.23× faster |
+| 2D std reduction | 6 × 9, float64, contiguous, axis 0, keepdims=True | 5,677.0 | 2,545.0 | 2.23× faster |
+| left shift | 1,024 elements | 457.0 | 204.6 | 2.23× faster |
+| Output reuse: add | 8 × 3, float64 | 468.8 | 209.6 | 2.24× faster |
+| Output reuse: hypot | 8 × 3, float64 | 468.8 | 209.5 | 2.24× faster |
+| 2D operator less-than with reversed rows | 48 × 64 source, int64, transposed-strided | 2,748.0 | 1,226.5 | 2.24× faster |
+| 2D std reduction | 48 × 64, float64, contiguous, axis 1, keepdims=True | 9,102.0 | 4,062.0 | 2.24× faster |
+| 2D std reduction | 48 × 64, float64, contiguous, axis 1, keepdims=False | 8,563.5 | 3,817.0 | 2.24× faster |
+| integer operator.bitwise and | 3 elements, int64 | 262.0 | 116.7 | 2.25× faster |
+| 2D amax reduction | 48 × 64, float64, contiguous, axis 1, keepdims=False | 3,083.0 | 1,371.0 | 2.25× faster |
+| 2D amin reduction | 48 × 64, bool, contiguous, axis 1, keepdims=False | 2,643.0 | 1,175.0 | 2.25× faster |
+| 2D operator less-than with reversed rows | 48 × 64 source, float64, transposed-strided | 2,650.0 | 1,177.9 | 2.25× faster |
+| Output reuse: remainder | 8 × 3, float64 | 538.6 | 239.4 | 2.25× faster |
+| 2D multiply with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,523.5 | 1,566.0 | 2.25× faster |
+| 2D function less-than with reversed rows | 48 × 64 source, float64, reversed | 3,091.5 | 1,374.0 | 2.25× faster |
+| Output reuse: bitwise xor | 512 × 3, int64 | 808.2 | 359.2 | 2.25× faster |
+| 2D std reduction | 48 × 64, bool, contiguous, axis 1, keepdims=True | 11,010.5 | 4,893.0 | 2.25× faster |
+| 2D amax reduction | 48 × 64, bool, contiguous, axis 1, keepdims=False | 2,643.0 | 1,174.5 | 2.25× faster |
+| 2D any reduction | 6 × 9, bool, reversed, axis 1, keepdims=False | 1,762.0 | 783.0 | 2.25× faster |
+| 2D any reduction | 48 × 64, float64, contiguous, axis 0, keepdims=False | 2,642.5 | 1,174.0 | 2.25× faster |
+| 2D axis 1 sum | 8 × 12 source, int64, contiguous | 1,767.0 | 785.0 | 2.25× faster |
+| 2D axis 1 sum | 8 × 12 source, float64, reversed | 1,767.0 | 785.0 | 2.25× faster |
+| 2D all reduction | 48 × 64, float64, contiguous, axis 0, keepdims=False | 2,643.0 | 1,174.0 | 2.25× faster |
+| 2D amin reduction | 6 × 9, bool, contiguous, axis 1, keepdims=True | 2,202.5 | 978.0 | 2.25× faster |
+| size | 1,024 elements | 200.1 | 88.8 | 2.25× faster |
+| logical not | 3 elements | 212.5 | 94.3 | 2.25× faster |
+| bitwise not | 3 elements | 212.7 | 94.3 | 2.26× faster |
+| 2D var reduction | 48 × 64, int64, contiguous, axis 0, keepdims=False | 9,934.0 | 4,404.0 | 2.26× faster |
+| shape | 3 elements | 166.7 | 73.9 | 2.26× faster |
+| atleast 2d | 1,024 elements | 377.2 | 167.1 | 2.26× faster |
+| copysign | 1,024 elements | 692.2 | 306.4 | 2.26× faster |
+| integer operator.less | 3 elements, int64 | 258.5 | 114.4 | 2.26× faster |
+| sqrt | 3 elements | 207.7 | 91.9 | 2.26× faster |
+| 2D all reduction | 48 × 64, float64, contiguous, axis 1, keepdims=False | 2,544.5 | 1,125.5 | 2.26× faster |
+| 2D any reduction | 48 × 64, int64, contiguous, axis 0, keepdims=False | 2,545.0 | 1,125.5 | 2.26× faster |
+| integer absolute | 1,024 elements, int64 | 423.0 | 186.9 | 2.26× faster |
+| integer operator.remainder | 3 elements, int64 | 254.7 | 112.5 | 2.26× faster |
+| Arguments: reshape copy | 8 × 3, float64 | 768.1 | 339.2 | 2.26× faster |
+| Output reuse: ceil | 8 × 3, float64 | 339.1 | 149.7 | 2.27× faster |
+| Output reuse: isnan | 8 × 3, float64 | 339.1 | 149.7 | 2.27× faster |
+| integer operator.equal | 3 elements, int64 | 255.0 | 112.5 | 2.27× faster |
+| 2D prod reduction | 48 × 64, float64, reversed, axis 1, keepdims=False | 3,328.0 | 1,468.0 | 2.27× faster |
+| 2D true divide with broadcast output | 512 × 3, int64/int64, contiguous | 3,328.0 | 1,468.0 | 2.27× faster |
+| copysign | 3 elements | 261.5 | 115.3 | 2.27× faster |
+| Output reuse: maximum | 8 × 3, float64 | 463.9 | 204.5 | 2.27× faster |
+| integer operator.not equal | 3 elements, int64 | 253.1 | 111.5 | 2.27× faster |
+| integer operator.greater equal | 3 elements, int64 | 255.3 | 112.4 | 2.27× faster |
+| 2D logical and with broadcast output | 512 × 3, int64/int64, contiguous | 2,447.0 | 1,077.0 | 2.27× faster |
+| operator.left shift | 1,024 elements | 526.6 | 231.7 | 2.27× faster |
+| 2D logical xor with broadcast output | 512 × 3, int64/int64, contiguous | 2,447.0 | 1,076.0 | 2.27× faster |
+| integer operator.greater | 3 elements, int64 | 255.6 | 112.3 | 2.28× faster |
+| Arguments: stack dtype | 512 × 3, float64 | 2,279.2 | 997.5 | 2.28× faster |
+| 2D axis 1 take | 8 × 12 source, bool, reversed | 1,570.0 | 687.0 | 2.29× faster |
+| Arguments: add output broadcast | 512 × 3, float64 | 1,436.4 | 628.4 | 2.29× faster |
+| 2D amin reduction | 48 × 64, int64, contiguous, axis 1, keepdims=True | 3,132.0 | 1,370.0 | 2.29× faster |
+| 2D mean reduction | 48 × 64, bool, reversed, axis 0, keepdims=True | 5,383.0 | 2,349.0 | 2.29× faster |
+| count nonzero | 3 elements | 190.1 | 82.8 | 2.30× faster |
+| Arguments: stack axis | 8 × 3, float64 | 1,386.5 | 603.5 | 2.30× faster |
+| arange | 3 elements | 257.7 | 112.1 | 2.30× faster |
+| 2D amax reduction | 6 × 9, float64, reversed, axis 1, keepdims=False | 2,251.0 | 979.0 | 2.30× faster |
+| 2D amax reduction | 6 × 9, float64, reversed, axis 0, keepdims=True | 2,251.0 | 979.0 | 2.30× faster |
+| 2D any reduction | 6 × 9, float64, reversed, axis 0, keepdims=True | 2,251.0 | 979.0 | 2.30× faster |
+| 2D amin reduction | 6 × 9, float64, contiguous, axis 0, keepdims=False | 2,251.0 | 978.5 | 2.30× faster |
+| 2D amax reduction | 6 × 9, float64, contiguous, axis 0, keepdims=False | 2,251.0 | 978.5 | 2.30× faster |
+| 2D amin reduction | 6 × 9, int64, contiguous, axis 1, keepdims=False | 2,251.5 | 978.5 | 2.30× faster |
+| result type | 1,024 elements | 159.5 | 69.3 | 2.30× faster |
+| 2D amin reduction | 6 × 9, int64, reversed, axis 0, keepdims=False | 2,251.0 | 978.0 | 2.30× faster |
+| 2D amin reduction | 6 × 9, float64, reversed, axis 1, keepdims=True | 2,251.0 | 978.0 | 2.30× faster |
+| 2D operator addition with reversed rows | 48 × 64 source, float64, reversed | 2,944.0 | 1,276.0 | 2.31× faster |
+| integer operator.less equal | 3 elements, int64 | 262.1 | 113.5 | 2.31× faster |
+| 2D var reduction | 48 × 64, float64, reversed, axis 1, keepdims=False | 9,494.0 | 4,111.0 | 2.31× faster |
+| 2D where with reversed rows | 48 × 64 source, float64, contiguous | 3,631.0 | 1,571.0 | 2.31× faster |
+| 2D prod reduction | 48 × 64, int64, contiguous, axis 0, keepdims=True | 3,621.0 | 1,566.0 | 2.31× faster |
+| left shift | 3 elements | 243.1 | 105.1 | 2.31× faster |
+| 2D sinh finite-domain | 48 × 64, float64, reversed | 16,540.0 | 7,145.0 | 2.31× faster |
+| 2D sum reduction | 6 × 9, int64, reversed, axis 0, keepdims=False | 2,153.0 | 929.5 | 2.32× faster |
+| 3D vector absolute value | pre-existing rows | 213.1 | 92.0 | 2.32× faster |
+| Arguments: stack dtype | 8 × 3, float64 | 1,531.1 | 658.4 | 2.33× faster |
+| atleast 1d | 3 elements | 205.5 | 88.3 | 2.33× faster |
+| nonzero | 3 elements | 411.7 | 176.7 | 2.33× faster |
+| 2D prod reduction | 6 × 9, bool, contiguous, axis 1, keepdims=False | 2,055.0 | 881.0 | 2.33× faster |
+| 2D any reduction | 48 × 64, bool, reversed, axis 1, keepdims=False | 2,055.0 | 881.0 | 2.33× faster |
+| 2D first-axis integer gather | 48 × 64 source, int64, contiguous | 1,374.0 | 589.0 | 2.33× faster |
+| 2D first-axis integer gather | 48 × 64 source, int64, transposed-strided | 1,374.0 | 589.0 | 2.33× faster |
+| 2D amax reduction | 48 × 64, bool, reversed, axis 1, keepdims=True | 2,740.0 | 1,174.5 | 2.33× faster |
+| 2D sum reduction | 6 × 9, bool, reversed, axis 1, keepdims=False | 2,055.5 | 881.0 | 2.33× faster |
+| 2D function addition with reversed rows | 48 × 64 source, bool, transposed-strided | 2,060.5 | 883.0 | 2.33× faster |
+| 2D sum reduction | 6 × 9, bool, reversed, axis 0, keepdims=True | 2,056.0 | 881.0 | 2.33× faster |
+| 2D all reduction | 48 × 64, bool, reversed, axis 1, keepdims=False | 2,056.0 | 881.0 | 2.33× faster |
+| 2D any reduction | 48 × 64, bool, contiguous, axis 1, keepdims=False | 2,056.0 | 881.0 | 2.33× faster |
+| Array method: min | 3 elements | 347.8 | 149.0 | 2.33× faster |
+| 2D amin reduction | 48 × 64, bool, contiguous, axis 1, keepdims=True | 2,741.0 | 1,174.0 | 2.33× faster |
+| 2D greater equal with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 2,741.0 | 1,174.0 | 2.33× faster |
+| 2D std reduction | 48 × 64, float64, reversed, axis 0, keepdims=False | 11,206.5 | 4,796.0 | 2.34× faster |
+| negative | 3 elements | 213.0 | 91.1 | 2.34× faster |
+| operator.divmod | 1,024 elements | 1,856.6 | 793.9 | 2.34× faster |
+| 2D std reduction | 48 × 64, float64, contiguous, axis 0, keepdims=False | 10,081.0 | 4,306.0 | 2.34× faster |
+| unravel index | 3 elements | 509.5 | 217.6 | 2.34× faster |
+| integer operator.positive | 3 elements, int64 | 221.1 | 94.3 | 2.34× faster |
+| Arguments: take wrap | 512 × 3, float64 | 2,399.0 | 1,022.4 | 2.35× faster |
+| 2D sum reduction | 48 × 64, int64, contiguous, axis 0, keepdims=True | 2,985.0 | 1,272.0 | 2.35× faster |
+| 2D amax reduction | 48 × 64, float64, contiguous, axis 0, keepdims=False | 2,985.0 | 1,272.0 | 2.35× faster |
+| arcsin | 1,024 elements | 4,016.8 | 1,710.7 | 2.35× faster |
+| Output reuse: arcsin | 512 × 3, float64 | 6,224.3 | 2,649.1 | 2.35× faster |
+| 2D sum reduction | 6 × 9, int64, reversed, axis 0, keepdims=True | 2,300.5 | 979.0 | 2.35× faster |
+| result type | 3 elements | 160.6 | 68.3 | 2.35× faster |
+| 2D amax reduction | 6 × 9, int64, reversed, axis 1, keepdims=True | 2,300.0 | 978.0 | 2.35× faster |
+| integer operator.invert | 3 elements, int64 | 228.9 | 97.3 | 2.35× faster |
+| divmod | 1,024 elements | 4,872.0 | 2,070.8 | 2.35× faster |
+| 2D operator addition with reversed rows | 48 × 64 source, bool, transposed-strided | 11,777.0 | 5,005.0 | 2.35× faster |
+| pow | 1,024 elements | 6,633.4 | 2,815.9 | 2.36× faster |
+| Arguments: add casting unsafe | 512 × 3, float64 | 1,152.1 | 488.8 | 2.36× faster |
+| 2D reflected floor division | 48 × 64 int64, contiguous, scalar 17 | 3,239.0 | 1,374.0 | 2.36× faster |
+| 2D prod reduction | 48 × 64, int64, reversed, axis 0, keepdims=False | 3,230.0 | 1,370.0 | 2.36× faster |
+| abs | 3 elements | 212.6 | 90.1 | 2.36× faster |
+| integer divmod | 1,024 elements, int64 | 1,827.9 | 774.4 | 2.36× faster |
+| fmin | 3 elements | 270.0 | 114.3 | 2.36× faster |
+| 2D sum reduction | 48 × 64, int64, contiguous, axis 1, keepdims=True | 2,545.0 | 1,076.0 | 2.37× faster |
+| Output reuse: arccos | 512 × 3, float64 | 6,443.8 | 2,719.0 | 2.37× faster |
+| Output reuse: power | 512 × 3, float64 | 9,875.2 | 4,160.9 | 2.37× faster |
+| 2D prod reduction | 6 × 9, int64, reversed, axis 0, keepdims=False | 1,859.0 | 783.0 | 2.37× faster |
+| 2D any reduction | 6 × 9, bool, reversed, axis 0, keepdims=False | 1,859.0 | 783.0 | 2.37× faster |
+| 2D axis 1 sum | 8 × 12 source, int64, reversed | 1,864.0 | 785.0 | 2.37× faster |
+| 2D axis 1 sum | 8 × 12 source, int64, transposed-strided | 1,864.0 | 785.0 | 2.37× faster |
+| 2D prod reduction | 6 × 9, float64, reversed, axis 1, keepdims=True | 1,859.5 | 783.0 | 2.37× faster |
+| 2D mean reduction | 48 × 64, float64, reversed, axis 1, keepdims=False | 3,719.0 | 1,566.0 | 2.37× faster |
+| 2D mean reduction | 48 × 64, float64, reversed, axis 1, keepdims=True | 3,719.0 | 1,566.0 | 2.37× faster |
+| 2D axis 1 sum | 8 × 12 source, float64, transposed-strided | 1,864.5 | 785.0 | 2.38× faster |
+| Array method: max | 3 elements | 344.2 | 144.9 | 2.38× faster |
+| 2D prod reduction | 6 × 9, int64, contiguous, axis 0, keepdims=False | 1,860.0 | 783.0 | 2.38× faster |
+| 2D prod reduction | 6 × 9, int64, reversed, axis 1, keepdims=False | 1,860.0 | 783.0 | 2.38× faster |
+| 2D prod reduction | 6 × 9, int64, contiguous, axis 0, keepdims=True | 1,860.0 | 783.0 | 2.38× faster |
+| 2D amin reduction | 6 × 9, bool, contiguous, axis 0, keepdims=False | 1,860.0 | 783.0 | 2.38× faster |
+| 2D amin reduction | 6 × 9, bool, reversed, axis 1, keepdims=False | 1,860.0 | 783.0 | 2.38× faster |
+| 2D all reduction | 6 × 9, int64, contiguous, axis 1, keepdims=False | 1,860.0 | 783.0 | 2.38× faster |
+| 2D any reduction | 6 × 9, float64, contiguous, axis 1, keepdims=False | 1,860.0 | 783.0 | 2.38× faster |
+| integer operator.negative | 3 elements, int64 | 228.8 | 96.3 | 2.38× faster |
+| absolute | 3 elements | 214.8 | 90.4 | 2.38× faster |
+| 2D vector unary plus | pre-existing rows | 232.1 | 97.6 | 2.38× faster |
+| 2D var reduction | 6 × 9, int64, reversed, axis 0, keepdims=True | 5,823.5 | 2,447.0 | 2.38× faster |
+| 2D operator less-than with reversed rows | 48 × 64 source, bool, transposed-strided | 2,454.0 | 1,030.5 | 2.38× faster |
+| 2D amin reduction | 6 × 9, int64, reversed, axis 1, keepdims=False | 10,962.0 | 4,600.0 | 2.38× faster |
+| 2D mean reduction | 6 × 9, bool, contiguous, axis 0, keepdims=False | 3,034.0 | 1,273.0 | 2.38× faster |
+| 2D var reduction | 6 × 9, float64, reversed, axis 0, keepdims=True | 5,481.0 | 2,299.5 | 2.38× faster |
+| 2D mean reduction | 6 × 9, int64, reversed, axis 0, keepdims=False | 3,034.0 | 1,272.0 | 2.39× faster |
+| 2D amin reduction | 48 × 64, float64, reversed, axis 0, keepdims=False | 3,034.0 | 1,272.0 | 2.39× faster |
+| floor | 3 elements | 211.3 | 88.5 | 2.39× faster |
+| in-place floor divide | 1,024 elements | 2,144.5 | 898.0 | 2.39× faster |
+| 2D var reduction | 48 × 64, float64, contiguous, axis 1, keepdims=False | 8,417.0 | 3,524.0 | 2.39× faster |
+| 2D sum reduction | 6 × 9, bool, contiguous, axis 0, keepdims=True | 2,104.5 | 881.0 | 2.39× faster |
+| 2D all reduction | 6 × 9, bool, contiguous, axis 1, keepdims=True | 2,104.5 | 881.0 | 2.39× faster |
+| 2D log2 finite-domain | 48 × 64, float64, contiguous | 9,004.0 | 3,768.5 | 2.39× faster |
+| 2D amax reduction | 6 × 9, int64, contiguous, axis 0, keepdims=True | 2,104.5 | 880.5 | 2.39× faster |
+| integer operator.add | 1,024 elements, int64 | 479.6 | 200.5 | 2.39× faster |
+| diag | 32 elements | 912.7 | 381.3 | 2.39× faster |
+| Output reuse: power | 8 × 3, float64 | 573.5 | 239.5 | 2.39× faster |
+| integer operator.absolute | 3 elements, int64 | 225.9 | 94.3 | 2.40× faster |
+| add | 3 elements | 234.4 | 97.8 | 2.40× faster |
+| integer positive | 1,024 elements, int64 | 419.9 | 175.0 | 2.40× faster |
+| 2D var reduction | 6 × 9, int64, reversed, axis 0, keepdims=False | 5,872.0 | 2,447.0 | 2.40× faster |
+| 2D var reduction | 6 × 9, int64, contiguous, axis 0, keepdims=True | 5,872.0 | 2,447.0 | 2.40× faster |
+| 2D divide with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,523.0 | 1,468.0 | 2.40× faster |
+| 2D where with reversed rows | 48 × 64 source, bool, transposed-strided | 2,355.0 | 981.0 | 2.40× faster |
+| 2D sum reduction | 6 × 9, int64, contiguous, axis 0, keepdims=True | 2,349.0 | 978.0 | 2.40× faster |
+| 2D any reduction | 48 × 64, int64, contiguous, axis 1, keepdims=True | 2,593.5 | 1,076.5 | 2.41× faster |
+| 2D var reduction | 48 × 64, float64, reversed, axis 0, keepdims=False | 9,200.0 | 3,817.0 | 2.41× faster |
+| 2D std reduction | 48 × 64, int64, reversed, axis 1, keepdims=True | 10,619.5 | 4,404.0 | 2.41× faster |
+| pow | 3 elements | 254.5 | 105.5 | 2.41× faster |
+| power | 1,024 elements | 6,645.8 | 2,748.1 | 2.42× faster |
+| 2D log finite-domain | 48 × 64, float64, contiguous | 9,004.0 | 3,719.5 | 2.42× faster |
+| 2D sum reduction | 6 × 9, int64, contiguous, axis 0, keepdims=False | 2,251.0 | 929.5 | 2.42× faster |
+| 2D mean reduction | 6 × 9, int64, contiguous, axis 1, keepdims=False | 3,083.0 | 1,272.5 | 2.42× faster |
+| 2D greater with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,082.5 | 1,272.0 | 2.42× faster |
+| Array method: tolistoftuples.int | 3 × 3 int64 | 264.7 | 109.1 | 2.43× faster |
+| Output reuse: clip | 8 × 3, float64 | 1,271.8 | 523.8 | 2.43× faster |
+| 2D var reduction | 48 × 64, float64, contiguous, axis 0, keepdims=False | 8,319.0 | 3,426.0 | 2.43× faster |
+| 2D logical and with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 3,328.0 | 1,370.0 | 2.43× faster |
+| 2D axis 1 take | 48 × 64 source, int64, contiguous | 1,669.0 | 687.0 | 2.43× faster |
+| 2D add with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,572.5 | 1,468.0 | 2.43× faster |
+| integer operator.absolute | 1,024 elements, int64 | 444.1 | 182.3 | 2.44× faster |
+| 2D prod reduction | 6 × 9, float64, contiguous, axis 0, keepdims=False | 1,908.5 | 783.0 | 2.44× faster |
+| 2D any reduction | 6 × 9, float64, contiguous, axis 0, keepdims=False | 1,908.5 | 783.0 | 2.44× faster |
+| 2D any reduction | 6 × 9, float64, reversed, axis 1, keepdims=False | 1,908.5 | 783.0 | 2.44× faster |
+| intp | scalar 1,024 | 182.6 | 74.9 | 2.44× faster |
+| Arguments: reshape copy | 512 × 3, float64 | 1,047.3 | 428.9 | 2.44× faster |
+| 2D all reduction | 6 × 9, int64, reversed, axis 1, keepdims=False | 2,153.0 | 881.0 | 2.44× faster |
+| 2D all reduction | 48 × 64, bool, reversed, axis 1, keepdims=True | 2,153.0 | 881.0 | 2.44× faster |
+| 2D any reduction | 48 × 64, bool, contiguous, axis 0, keepdims=True | 2,153.0 | 881.0 | 2.44× faster |
+| 2D any reduction | 48 × 64, bool, contiguous, axis 1, keepdims=True | 2,153.0 | 881.0 | 2.44× faster |
+| 2D all reduction | 48 × 64, bool, contiguous, axis 0, keepdims=True | 2,154.0 | 881.0 | 2.44× faster |
+| 2D any reduction | 6 × 9, int64, contiguous, axis 1, keepdims=False | 2,154.0 | 881.0 | 2.44× faster |
+| operator.floordiv | 1,024 elements | 1,139.4 | 464.7 | 2.45× faster |
+| 2D prod reduction | 48 × 64, float64, contiguous, axis 0, keepdims=True | 2,642.0 | 1,077.0 | 2.45× faster |
+| 2D all reduction | 48 × 64, float64, contiguous, axis 1, keepdims=True | 2,642.0 | 1,077.0 | 2.45× faster |
+| 2D prod reduction | 48 × 64, float64, contiguous, axis 0, keepdims=False | 2,642.5 | 1,077.0 | 2.45× faster |
+| 2D amin reduction | 48 × 64, bool, reversed, axis 1, keepdims=True | 2,642.5 | 1,077.0 | 2.45× faster |
+| 2D any reduction | 48 × 64, float64, contiguous, axis 1, keepdims=True | 2,642.5 | 1,077.0 | 2.45× faster |
+| 2D var reduction | 48 × 64, int64, contiguous, axis 1, keepdims=True | 9,494.0 | 3,866.0 | 2.46× faster |
+| invert | 1,024 elements | 426.6 | 173.7 | 2.46× faster |
+| bitwise invert | 1,024 elements | 390.5 | 158.9 | 2.46× faster |
+| 2D equal with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,132.0 | 1,273.0 | 2.46× faster |
+| 2D mean reduction | 6 × 9, int64, reversed, axis 1, keepdims=True | 3,131.5 | 1,272.5 | 2.46× faster |
+| 2D greater equal with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,132.0 | 1,272.5 | 2.46× faster |
+| 2D where with reversed rows | 48 × 64 source, float64, reversed | 18,842.0 | 7,655.0 | 2.46× faster |
+| 2D less with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,131.0 | 1,272.0 | 2.46× faster |
+| 2D sum reduction | 48 × 64, float64, contiguous, axis 1, keepdims=True | 3,132.0 | 1,272.0 | 2.46× faster |
+| 2D divide with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 3,132.0 | 1,272.0 | 2.46× faster |
+| 2D not equal with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,132.0 | 1,272.0 | 2.46× faster |
+| 2D logical and with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,376.5 | 1,370.0 | 2.46× faster |
+| bool | scalar 3 | 187.1 | 75.9 | 2.47× faster |
+| array equiv | 1,024 elements | 1,234.8 | 500.4 | 2.47× faster |
+| integer operator.positive | 1,024 elements, int64 | 437.3 | 177.0 | 2.47× faster |
+| integer floor divide | 1,024 elements, int64 | 1,136.2 | 459.8 | 2.47× faster |
+| Output reuse: not equal | 8 × 3, float64 | 468.8 | 189.6 | 2.47× faster |
+| Output reuse: greater | 8 × 3, float64 | 468.8 | 189.6 | 2.47× faster |
+| power | 3 elements | 259.7 | 105.0 | 2.47× faster |
+| array equal | 1,024 elements | 1,039.7 | 420.1 | 2.47× faster |
+| Output reuse: outer | 8-element and 2-element vectors, float64 | 1,236.8 | 498.9 | 2.48× faster |
+| 2D var reduction | 6 × 9, bool, contiguous, axis 0, keepdims=True | 6,068.5 | 2,447.0 | 2.48× faster |
+| less equal | 3 elements | 262.6 | 105.7 | 2.48× faster |
+| 2D reflected divmod | 48 × 64 int64, reversed, scalar 17 | 4,515.0 | 1,815.5 | 2.49× faster |
+| sum method: dtype=bool | 8 × 4 × 3, float64 | 1,074.6 | 431.8 | 2.49× faster |
+| 3D vector unary plus | pre-existing rows | 241.3 | 96.9 | 2.49× faster |
+| Array method: prod | 3 elements | 445.1 | 178.7 | 2.49× faster |
+| round.decimals | 3 elements | 1,490.1 | 597.8 | 2.49× faster |
+| atleast 2d | 3 elements | 363.7 | 145.7 | 2.50× faster |
+| Output reuse: log2 | 512 × 3, float64 | 5,296.6 | 2,120.4 | 2.50× faster |
+| 2D mean reduction | 6 × 9, bool, reversed, axis 0, keepdims=False | 3,180.5 | 1,273.0 | 2.50× faster |
+| 2D prod reduction | 6 × 9, bool, contiguous, axis 0, keepdims=True | 2,446.0 | 979.0 | 2.50× faster |
+| 2D amax reduction | 48 × 64, int64, reversed, axis 0, keepdims=False | 2,936.0 | 1,175.0 | 2.50× faster |
+| 2D sum reduction | 48 × 64, int64, reversed, axis 1, keepdims=True | 2,936.5 | 1,175.0 | 2.50× faster |
+| 2D axis 1 sum | 48 × 64 source, float64, reversed | 2,944.0 | 1,178.0 | 2.50× faster |
+| 2D Boolean mask selection | 48 × 64 source, float64, transposed-strided | 2,944.0 | 1,178.0 | 2.50× faster |
+| 2D sum reduction | 6 × 9, int64, contiguous, axis 1, keepdims=False | 1,957.0 | 783.0 | 2.50× faster |
+| 2D sum reduction | 6 × 9, float64, reversed, axis 0, keepdims=True | 1,957.0 | 783.0 | 2.50× faster |
+| 2D prod reduction | 6 × 9, float64, contiguous, axis 0, keepdims=True | 1,957.0 | 783.0 | 2.50× faster |
+| 2D amin reduction | 6 × 9, float64, contiguous, axis 1, keepdims=True | 1,957.0 | 783.0 | 2.50× faster |
+| 2D amax reduction | 6 × 9, bool, reversed, axis 0, keepdims=True | 1,957.0 | 783.0 | 2.50× faster |
+| variable-count repeat | 512 elements, int64, contiguous | 8,996.1 | 3,598.0 | 2.50× faster |
+| 2D mean reduction | 48 × 64, float64, contiguous, axis 1, keepdims=False | 3,670.5 | 1,468.0 | 2.50× faster |
+| 2D axis 1 sum | 48 × 64 source, int64, contiguous | 2,453.0 | 981.0 | 2.50× faster |
+| 2D axis 1 sum | 8 × 12 source, bool, contiguous | 1,963.0 | 785.0 | 2.50× faster |
+| 2D axis 1 sum | 8 × 12 source, bool, reversed | 1,963.0 | 785.0 | 2.50× faster |
+| 2D prod reduction | 6 × 9, bool, reversed, axis 0, keepdims=False | 1,958.0 | 783.0 | 2.50× faster |
+| 2D amin reduction | 6 × 9, float64, reversed, axis 1, keepdims=False | 1,958.0 | 783.0 | 2.50× faster |
+| 2D amin reduction | 6 × 9, bool, reversed, axis 0, keepdims=True | 1,958.0 | 783.0 | 2.50× faster |
+| log2 | 1,024 elements | 3,525.7 | 1,409.9 | 2.50× faster |
+| around.decimals | 3 elements | 1,544.5 | 616.3 | 2.51× faster |
+| Output reuse: log | 512 × 3, float64 | 5,306.6 | 2,115.3 | 2.51× faster |
+| 2D std reduction | 48 × 64, bool, contiguous, axis 1, keepdims=False | 10,570.0 | 4,208.0 | 2.51× faster |
+| Output reuse: less | 8 × 3, float64 | 463.9 | 184.5 | 2.51× faster |
+| 2D vector negation | pre-existing rows | 236.5 | 94.0 | 2.52× faster |
+| integer operator.invert | 1,024 elements, int64 | 444.6 | 176.6 | 2.52× faster |
+| shape | 1,024 elements | 186.1 | 73.9 | 2.52× faster |
+| 2D var reduction | 48 × 64, float64, reversed, axis 1, keepdims=True | 13,066.0 | 5,187.5 | 2.52× faster |
+| 2D all reduction | 48 × 64, float64, reversed, axis 0, keepdims=True | 3,328.0 | 1,321.0 | 2.52× faster |
+| Output reuse: less equal | 8 × 3, float64 | 478.8 | 189.6 | 2.53× faster |
+| 2D prod reduction | 6 × 9, bool, contiguous, axis 0, keepdims=False | 2,349.0 | 929.5 | 2.53× faster |
+| variable-count repeat | 512 elements, float64, contiguous | 9,096.0 | 3,598.0 | 2.53× faster |
+| reshape | 3 elements | 513.5 | 203.1 | 2.53× faster |
+| 2D mean reduction | 48 × 64, bool, contiguous, axis 0, keepdims=True | 4,208.0 | 1,664.0 | 2.53× faster |
+| 2D sum reduction | 6 × 9, float64, contiguous, axis 1, keepdims=False | 1,860.0 | 734.5 | 2.53× faster |
+| 2D operator less-than with reversed rows | 48 × 64 source, float64, reversed | 3,729.0 | 1,472.0 | 2.53× faster |
+| Arguments: full like shape | 512 × 3, float64 | 987.5 | 389.0 | 2.54× faster |
+| 2D sum reduction | 48 × 64, int64, reversed, axis 0, keepdims=False | 3,230.0 | 1,272.0 | 2.54× faster |
+| unravel index | 1,024 elements | 1,781.6 | 701.6 | 2.54× faster |
+| 2D sum reduction | 48 × 64, int64, contiguous, axis 1, keepdims=False | 2,985.0 | 1,175.0 | 2.54× faster |
+| matrix norm: ord=inf, axis=(1,2) | 2 × 8 × 8, float64 | 1,845.0 | 726.2 | 2.54× faster |
+| vstack | 1,024 elements | 1,625.4 | 639.6 | 2.54× faster |
+| vstack | 3 elements | 1,242.3 | 488.4 | 2.54× faster |
+| 2D logical and with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 2,740.0 | 1,077.0 | 2.54× faster |
+| 2D std reduction | 48 × 64, int64, contiguous, axis 0, keepdims=True | 9,738.5 | 3,817.0 | 2.55× faster |
+| log | 1,024 elements | 3,607.5 | 1,412.4 | 2.55× faster |
+| 2D sum reduction | 6 × 9, float64, reversed, axis 1, keepdims=False | 2,251.0 | 881.0 | 2.56× faster |
+| 2D sum reduction | 6 × 9, int64, contiguous, axis 1, keepdims=True | 2,251.0 | 881.0 | 2.56× faster |
+| 2D amax reduction | 6 × 9, int64, contiguous, axis 1, keepdims=False | 2,251.0 | 881.0 | 2.56× faster |
+| 2D amax reduction | 6 × 9, float64, contiguous, axis 0, keepdims=True | 2,251.0 | 881.0 | 2.56× faster |
+| 2D amax reduction | 48 × 64, bool, contiguous, axis 0, keepdims=True | 2,251.0 | 881.0 | 2.56× faster |
+| 2D amax reduction | 6 × 9, int64, reversed, axis 0, keepdims=True | 2,251.0 | 881.0 | 2.56× faster |
+| 2D amax reduction | 6 × 9, int64, contiguous, axis 1, keepdims=True | 2,251.0 | 881.0 | 2.56× faster |
+| 2D all reduction | 6 × 9, float64, reversed, axis 1, keepdims=True | 2,251.0 | 881.0 | 2.56× faster |
+| 2D any reduction | 6 × 9, int64, reversed, axis 1, keepdims=False | 2,251.0 | 881.0 | 2.56× faster |
+| 2D any reduction | 6 × 9, int64, reversed, axis 0, keepdims=True | 2,251.0 | 881.0 | 2.56× faster |
+| Arguments: index tuple | 512 × 3, float64 | 917.7 | 359.1 | 2.56× faster |
+| Arguments: add output broadcast | 8 × 3, float64 | 688.3 | 269.3 | 2.56× faster |
+| 2D all reduction | 6 × 9, float64, contiguous, axis 0, keepdims=False | 2,251.0 | 880.5 | 2.56× faster |
+| 2D var reduction | 6 × 9, bool, reversed, axis 0, keepdims=False | 6,263.0 | 2,447.0 | 2.56× faster |
+| 3D vector batch norm along axis 1 | 512 × 3, int64, contiguous | 7,144.0 | 2,789.5 | 2.56× faster |
+| Output reuse: equal | 8 × 3, float64 | 408.9 | 159.6 | 2.56× faster |
+| 2D where with reversed rows | 48 × 64 source, int64, reversed | 4,023.0 | 1,570.0 | 2.56× faster |
+| 2D std reduction | 48 × 64, int64, contiguous, axis 1, keepdims=False | 9,787.0 | 3,817.0 | 2.56× faster |
+| subtract | 3 elements | 235.4 | 91.8 | 2.56× faster |
+| Output reuse: sin | 512 × 3, float64 | 5,865.3 | 2,284.9 | 2.57× faster |
+| multiply | 3 elements | 233.9 | 91.1 | 2.57× faster |
+| mean method: out | 512 × 4 × 3, float64 | 26,045.8 | 10,132.7 | 2.57× faster |
+| 2D all reduction | 6 × 9, bool, reversed, axis 0, keepdims=False | 1,762.0 | 685.0 | 2.57× faster |
+| 2D std reduction | 48 × 64, int64, contiguous, axis 1, keepdims=True | 11,597.5 | 4,502.0 | 2.58× faster |
+| 2D var reduction | 48 × 64, bool, reversed, axis 1, keepdims=False | 13,115.0 | 5,089.0 | 2.58× faster |
+| diagonal | 1 × 3 | 489.1 | 189.6 | 2.58× faster |
+| matrix norm: ord=fro, axis=(1,2) | 2 × 8 × 8, float64 | 1,570.2 | 608.5 | 2.58× faster |
+| Arguments: unique equal nan | 512 elements | 5,999.9 | 2,324.2 | 2.58× faster |
+| 2D mean reduction | 6 × 9, bool, contiguous, axis 1, keepdims=True | 3,034.0 | 1,175.0 | 2.58× faster |
+| 2D all reduction | 48 × 64, int64, contiguous, axis 1, keepdims=False | 3,034.0 | 1,175.0 | 2.58× faster |
+| 2D true divide with broadcast output | 512 × 3, float64/int64, contiguous | 3,034.0 | 1,175.0 | 2.58× faster |
+| 2D amin reduction | 48 × 64, int64, reversed, axis 0, keepdims=False | 3,034.0 | 1,174.5 | 2.58× faster |
+| 2D std reduction | 6 × 9, int64, reversed, axis 0, keepdims=True | 6,068.5 | 2,349.0 | 2.58× faster |
+| 2D mean reduction | 6 × 9, bool, reversed, axis 1, keepdims=False | 3,034.0 | 1,174.0 | 2.58× faster |
+| 2D amax reduction | 48 × 64, int64, contiguous, axis 1, keepdims=False | 3,034.0 | 1,174.0 | 2.58× faster |
+| 3D vector negation | pre-existing rows | 237.2 | 91.7 | 2.59× faster |
+| 2D var reduction | 48 × 64, int64, contiguous, axis 1, keepdims=False | 9,885.0 | 3,817.0 | 2.59× faster |
+| 2D std reduction | 48 × 64, bool, contiguous, axis 0, keepdims=False | 12,429.5 | 4,796.0 | 2.59× faster |
+| Output reuse: logical not | 512 × 3, float64 | 907.7 | 349.3 | 2.60× faster |
+| reshape | 1,024 elements | 500.5 | 192.6 | 2.60× faster |
+| ceil | 3 elements | 218.3 | 84.0 | 2.60× faster |
+| 2D any reduction | 48 × 64, float64, contiguous, axis 0, keepdims=True | 2,545.0 | 979.0 | 2.60× faster |
+| 2D logical xor with broadcast output | 512 × 3, float64/int64, contiguous | 2,545.0 | 979.0 | 2.60× faster |
+| 2D std reduction | 48 × 64, int64, contiguous, axis 0, keepdims=False | 11,451.0 | 4,404.5 | 2.60× faster |
+| 2D var reduction | 48 × 64, bool, contiguous, axis 1, keepdims=True | 11,989.5 | 4,600.0 | 2.61× faster |
+| around.decimals | 1,024 elements | 2,042.1 | 782.0 | 2.61× faster |
+| Arguments: index range | 512 × 3, float64 | 16,842.6 | 6,448.7 | 2.61× faster |
+| Output reuse: right shift | 512 × 3, int64 | 808.2 | 309.4 | 2.61× faster |
+| 2D var reduction | 48 × 64, float64, reversed, axis 0, keepdims=True | 10,227.5 | 3,915.0 | 2.61× faster |
+| 2D divide with broadcast output | 512 × 3, int64/int64, contiguous | 3,327.0 | 1,273.0 | 2.61× faster |
+| 2D amax reduction | 48 × 64, float64, reversed, axis 0, keepdims=False | 3,327.0 | 1,272.0 | 2.62× faster |
+| 2D prod reduction | 48 × 64, float64, contiguous, axis 1, keepdims=False | 3,328.0 | 1,272.0 | 2.62× faster |
+| 2D var reduction | 48 × 64, bool, contiguous, axis 0, keepdims=True | 10,374.0 | 3,963.5 | 2.62× faster |
+| diag | 3 elements | 735.1 | 280.5 | 2.62× faster |
+| sin out | 512 elements | 1,903.9 | 726.2 | 2.62× faster |
+| transpose | 1 × 3 | 308.9 | 117.8 | 2.62× faster |
+| 2D sum reduction | 6 × 9, bool, reversed, axis 1, keepdims=True | 2,055.0 | 783.0 | 2.62× faster |
+| matrix norm: ord=1, axis=(1,2) | 2 × 8 × 8, float64 | 2,164.0 | 824.4 | 2.62× faster |
+| 2D std reduction | 6 × 9, int64, contiguous, axis 0, keepdims=True | 6,166.0 | 2,349.0 | 2.62× faster |
+| 2D any reduction | 6 × 9, bool, contiguous, axis 0, keepdims=False | 2,055.5 | 783.0 | 2.63× faster |
+| 2D axis 1 take | 48 × 64 source, bool, reversed | 2,061.0 | 785.0 | 2.63× faster |
+| 2D axis 1 take | 48 × 64 source, float64, transposed-strided | 2,061.0 | 785.0 | 2.63× faster |
+| 2D sum reduction | 6 × 9, float64, reversed, axis 1, keepdims=True | 2,056.0 | 783.0 | 2.63× faster |
+| 2D all reduction | 6 × 9, bool, contiguous, axis 1, keepdims=False | 2,056.0 | 783.0 | 2.63× faster |
+| matrix norm: ord=-inf, axis=(1,2) | 2 × 8 × 8, float64 | 1,933.3 | 736.0 | 2.63× faster |
+| 2D mean reduction | 48 × 64, bool, contiguous, axis 1, keepdims=True | 4,111.0 | 1,565.0 | 2.63× faster |
+| round.decimals | 1,024 elements | 2,028.1 | 769.0 | 2.64× faster |
 | 2D logical xor with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 2,838.0 | 1,076.0 | 2.64× faster |
-| 2D var reduction | 6 × 9, bool, contiguous, axis 0, keepdims=True | 6,048.0 | 2,292.5 | 2.64× faster |
-| 2D mean reduction | 48 × 64, bool, contiguous, axis 0, keepdims=True | 24,679.0 | 9,315.5 | 2.65× faster |
-| reshape | 1,024 elements | 463.3 | 174.6 | 2.65× faster |
-| Output reuse: arccos | 512 × 3, float64 | 6,186.2 | 2,331.3 | 2.65× faster |
-| subtract | 3 elements | 225.1 | 84.8 | 2.65× faster |
-| nonzero | 3 elements | 361.3 | 136.1 | 2.65× faster |
-| sin out | 512 elements | 1,898.3 | 714.3 | 2.66× faster |
-| matrix norm: ord=fro, axis=(1,2) | 2 × 8 × 8, float64 | 1,560.7 | 587.1 | 2.66× faster |
-| 2D var reduction | 48 × 64, bool, reversed, axis 1, keepdims=False | 12,974.0 | 4,878.0 | 2.66× faster |
-| 2D std reduction | 6 × 9, bool, reversed, axis 0, keepdims=False | 6,487.0 | 2,439.0 | 2.66× faster |
-| Arguments: add casting unsafe | 512 × 3, float64 | 1,330.3 | 500.1 | 2.66× faster |
-| Output reuse: positive | 512 × 3, float64 | 745.1 | 280.0 | 2.66× faster |
-| around.decimals | 3 elements | 1,470.8 | 552.0 | 2.66× faster |
-| 2D sum reduction | 48 × 64, int64, contiguous, axis 1, keepdims=False | 3,121.0 | 1,171.0 | 2.67× faster |
-| 2D sum reduction | 6 × 9, float64, reversed, axis 1, keepdims=False | 2,341.0 | 878.0 | 2.67× faster |
-| 2D function less-than with reversed rows | 48 × 64 source, bool, transposed-strided | 2,349.0 | 881.0 | 2.67× faster |
-| 2D sum reduction | 6 × 9, bool, contiguous, axis 1, keepdims=False | 2,341.1 | 878.0 | 2.67× faster |
-| Array method: prod | 3 elements | 384.3 | 144.1 | 2.67× faster |
-| 2D prod reduction | 6 × 9, bool, reversed, axis 1, keepdims=False | 1,951.0 | 731.5 | 2.67× faster |
-| Arguments: full like shape | 512 × 3, float64 | 1,150.2 | 430.1 | 2.67× faster |
-| 2D var reduction | 48 × 64, bool, contiguous, axis 1, keepdims=False | 10,437.0 | 3,902.0 | 2.67× faster |
-| vector norm: ord=-1, axis=0 | 512 elements | 2,045.1 | 763.2 | 2.68× faster |
-| 2D var reduction | 6 × 9, bool, contiguous, axis 0, keepdims=False | 6,145.5 | 2,292.5 | 2.68× faster |
-| 2D var reduction | 48 × 64, int64, reversed, axis 1, keepdims=True | 12,046.5 | 4,487.0 | 2.68× faster |
-| integer power | 1,024 elements, int64 | 1,269.7 | 472.3 | 2.69× faster |
-| 2D var reduction | 6 × 9, float64, reversed, axis 0, keepdims=False | 5,511.5 | 2,049.0 | 2.69× faster |
-| 2D all reduction | 48 × 64, int64, reversed, axis 0, keepdims=False | 3,414.0 | 1,268.0 | 2.69× faster |
-| round.decimals | 1,024 elements | 1,901.2 | 706.1 | 2.69× faster |
-| 2D sum reduction | 48 × 64, int64, contiguous, axis 0, keepdims=True | 2,634.0 | 976.0 | 2.70× faster |
-| 2D sum reduction | 48 × 64, int64, contiguous, axis 0, keepdims=False | 2,634.0 | 975.5 | 2.70× faster |
-| 2D amax reduction | 48 × 64, int64, contiguous, axis 0, keepdims=False | 2,634.0 | 975.5 | 2.70× faster |
-| 2D less equal with broadcast output | 512 × 3, int64/float64, contiguous | 2,633.0 | 975.0 | 2.70× faster |
-| 2D var reduction | 48 × 64, bool, reversed, axis 0, keepdims=False | 12,778.0 | 4,731.0 | 2.70× faster |
-| 2D amax reduction | 48 × 64, bool, reversed, axis 1, keepdims=False | 2,633.5 | 975.0 | 2.70× faster |
-| 2D any reduction | 48 × 64, float64, contiguous, axis 0, keepdims=False | 2,633.5 | 975.0 | 2.70× faster |
-| 2D amax reduction | 48 × 64, int64, contiguous, axis 0, keepdims=True | 2,634.0 | 975.0 | 2.70× faster |
-| unravel index | 1,024 elements | 1,752.5 | 647.1 | 2.71× faster |
-| matrix norm: ord=None, axis=(1,2) | 2 × 8 × 8, float64 | 1,565.6 | 577.3 | 2.71× faster |
-| 2D prod reduction | 6 × 9, int64, contiguous, axis 1, keepdims=False | 1,853.0 | 683.0 | 2.71× faster |
-| 2D prod reduction | 6 × 9, float64, contiguous, axis 1, keepdims=True | 1,853.0 | 683.0 | 2.71× faster |
-| 2D any reduction | 6 × 9, bool, reversed, axis 0, keepdims=False | 1,853.0 | 683.0 | 2.71× faster |
-| 2D any reduction | 6 × 9, bool, reversed, axis 0, keepdims=True | 1,853.0 | 683.0 | 2.71× faster |
-| 2D axis 1 sum | 8 × 12 source, float64, contiguous | 1,859.0 | 685.0 | 2.71× faster |
-| 2D sum reduction | 6 × 9, float64, contiguous, axis 1, keepdims=False | 1,854.0 | 683.0 | 2.71× faster |
-| 2D any reduction | 6 × 9, float64, contiguous, axis 1, keepdims=False | 1,854.0 | 683.0 | 2.71× faster |
-| 2D operator addition with reversed rows | 48 × 64 source, int64, reversed | 3,718.0 | 1,369.5 | 2.71× faster |
-| Output reuse: sinh | 512 × 3, float64 | 8,331.6 | 3,061.6 | 2.72× faster |
-| 2D mean reduction | 6 × 9, float64, reversed, axis 0, keepdims=False | 2,926.0 | 1,073.0 | 2.73× faster |
-| Arguments: take wrap | 512 × 3, float64 | 2,400.4 | 880.1 | 2.73× faster |
-| 2D Boolean mask selection | 48 × 64 source, float64, transposed-strided | 2,935.5 | 1,076.0 | 2.73× faster |
-| full | 1,024 elements | 627.3 | 229.6 | 2.73× faster |
-| frombuffer | 3 elements | 187.7 | 68.6 | 2.74× faster |
-| frombuffer | 1,024 elements | 189.2 | 69.1 | 2.74× faster |
-| matrix norm: ord=inf, axis=(1,2) | 2 × 8 × 8, float64 | 1,849.4 | 675.2 | 2.74× faster |
-| Arguments: reshape copy | 512 × 3, float64 | 1,070.2 | 390.1 | 2.74× faster |
-| 2D std reduction | 48 × 64, float64, reversed, axis 0, keepdims=True | 11,120.0 | 4,048.5 | 2.75× faster |
-| 2D all reduction | 6 × 9, bool, contiguous, axis 0, keepdims=True | 2,146.0 | 780.5 | 2.75× faster |
-| 2D all reduction | 6 × 9, bool, reversed, axis 0, keepdims=True | 2,146.0 | 780.5 | 2.75× faster |
-| 2D axis 1 sum | 8 × 12 source, float64, transposed-strided | 2,153.0 | 783.0 | 2.75× faster |
-| 2D sum reduction | 48 × 64, float64, reversed, axis 0, keepdims=False | 3,219.0 | 1,170.5 | 2.75× faster |
-| 2D sum reduction | 48 × 64, float64, contiguous, axis 0, keepdims=False | 2,682.5 | 975.0 | 2.75× faster |
-| 2D sum reduction | 6 × 9, bool, reversed, axis 1, keepdims=False | 2,146.0 | 780.0 | 2.75× faster |
-| 2D prod reduction | 6 × 9, int64, reversed, axis 1, keepdims=False | 2,146.0 | 780.0 | 2.75× faster |
-| 2D prod reduction | 6 × 9, int64, reversed, axis 1, keepdims=True | 2,146.0 | 780.0 | 2.75× faster |
-| 2D any reduction | 6 × 9, bool, contiguous, axis 1, keepdims=True | 2,146.0 | 780.0 | 2.75× faster |
-| 2D log10 finite-domain | 48 × 64, float64, reversed | 16,439.0 | 5,969.0 | 2.75× faster |
-| vector norm: ord=0, axis=0 | 512 elements | 1,727.1 | 626.3 | 2.76× faster |
-| 2D prod reduction | 48 × 64, float64, reversed, axis 0, keepdims=True | 3,365.5 | 1,219.5 | 2.76× faster |
-| Arguments: take clip | 8 × 3, float64 | 690.2 | 250.0 | 2.76× faster |
-| 2D std reduction | 6 × 9, float64, contiguous, axis 0, keepdims=True | 5,658.0 | 2,048.0 | 2.76× faster |
-| 3D vector unary plus | pre-existing rows | 228.0 | 82.4 | 2.77× faster |
-| 2D sum reduction | 48 × 64, int64, reversed, axis 1, keepdims=True | 2,975.5 | 1,073.0 | 2.77× faster |
-| round.decimals | 3 elements | 1,476.3 | 532.0 | 2.77× faster |
-| 2D all reduction | 48 × 64, bool, contiguous, axis 0, keepdims=True | 2,439.0 | 878.0 | 2.78× faster |
-| 2D axis 1 take | 48 × 64 source, float64, reversed | 2,446.0 | 880.5 | 2.78× faster |
-| 2D std reduction | 48 × 64, bool, contiguous, axis 1, keepdims=True | 11,120.0 | 4,000.0 | 2.78× faster |
-| 2D where with reversed rows | 48 × 64 source, float64, reversed | 3,816.0 | 1,370.0 | 2.79× faster |
-| 2D reflected floor division | 48 × 64 int64, contiguous, scalar 17 | 3,816.0 | 1,370.0 | 2.79× faster |
-| 2D all reduction | 48 × 64, float64, reversed, axis 0, keepdims=True | 3,804.0 | 1,365.0 | 2.79× faster |
-| Output reuse: logical xor | 512 × 3, float64 | 1,060.2 | 380.2 | 2.79× faster |
-| Output reuse: outer | 8-element and 2-element vectors, float64 | 1,060.2 | 380.1 | 2.79× faster |
-| 2D std reduction | 6 × 9, int64, reversed, axis 0, keepdims=False | 5,999.5 | 2,146.0 | 2.80× faster |
-| 2D function less-than with reversed rows | 48 × 64 source, bool, reversed | 2,739.0 | 979.0 | 2.80× faster |
-| 2D amin reduction | 48 × 64, int64, contiguous, axis 0, keepdims=True | 2,731.0 | 976.0 | 2.80× faster |
-| 2D mean reduction | 48 × 64, bool, reversed, axis 0, keepdims=True | 5,462.5 | 1,951.0 | 2.80× faster |
-| 2D sum reduction | 48 × 64, float64, contiguous, axis 0, keepdims=True | 2,731.0 | 975.0 | 2.80× faster |
-| Output reuse: left shift | 8 × 3, int64 | 450.1 | 160.1 | 2.81× faster |
-| matrix norm: ord=-inf, axis=(1,2) | 2 × 8 × 8, float64 | 1,957.1 | 694.8 | 2.82× faster |
-| 2D std reduction | 6 × 9, float64, reversed, axis 0, keepdims=True | 6,731.0 | 2,389.5 | 2.82× faster |
-| 2D mean reduction | 6 × 9, int64, contiguous, axis 0, keepdims=False | 3,024.0 | 1,073.0 | 2.82× faster |
-| 2D mean reduction | 6 × 9, bool, contiguous, axis 0, keepdims=False | 3,024.0 | 1,073.0 | 2.82× faster |
-| 2D mean reduction | 6 × 9, int64, reversed, axis 0, keepdims=False | 3,024.0 | 1,073.0 | 2.82× faster |
-| 2D mean reduction | 6 × 9, int64, reversed, axis 1, keepdims=False | 3,024.0 | 1,073.0 | 2.82× faster |
-| 2D amin reduction | 48 × 64, int64, reversed, axis 1, keepdims=False | 3,024.0 | 1,073.0 | 2.82× faster |
-| 2D std reduction | 6 × 9, int64, contiguous, axis 0, keepdims=True | 6,048.0 | 2,146.0 | 2.82× faster |
-| matrix norm: ord=fro, axis=(1,2) | 2 × 3 × 3, float64 | 1,546.1 | 548.0 | 2.82× faster |
-| 2D vector negation | pre-existing rows | 231.7 | 82.1 | 2.82× faster |
-| 2D var reduction | 48 × 64, int64, reversed, axis 0, keepdims=False | 10,193.5 | 3,609.0 | 2.82× faster |
-| 2D mean reduction | 48 × 64, bool, reversed, axis 0, keepdims=False | 6,340.0 | 2,244.0 | 2.83× faster |
-| nanmin | 1,024 elements, finite/NaN | 1,610.4 | 568.0 | 2.84× faster |
-| 2D std reduction | 48 × 64, int64, reversed, axis 0, keepdims=True | 10,535.0 | 3,707.0 | 2.84× faster |
-| matrix norm: ord=1, axis=(1,2) | 2 × 8 × 8, float64 | 1,864.1 | 655.6 | 2.84× faster |
-| Output reuse: right shift | 8 × 3, int64 | 455.1 | 160.0 | 2.84× faster |
-| 2D mean reduction | 6 × 9, int64, reversed, axis 1, keepdims=True | 3,609.0 | 1,268.0 | 2.85× faster |
-| where(condition): 2d | 512 × 2 | 3,816.2 | 1,340.6 | 2.85× faster |
-| full like | 1,024 elements | 728.4 | 255.6 | 2.85× faster |
-| 2D std reduction | 48 × 64, int64, reversed, axis 0, keepdims=False | 10,584.0 | 3,707.0 | 2.86× faster |
-| 2D any reduction | 6 × 9, float64, contiguous, axis 1, keepdims=True | 1,950.5 | 683.0 | 2.86× faster |
-| 2D sum reduction | 6 × 9, float64, contiguous, axis 1, keepdims=True | 1,951.0 | 683.0 | 2.86× faster |
-| 2D amin reduction | 6 × 9, float64, contiguous, axis 1, keepdims=False | 1,951.0 | 683.0 | 2.86× faster |
-| 2D amin reduction | 6 × 9, float64, contiguous, axis 1, keepdims=True | 1,951.0 | 683.0 | 2.86× faster |
-| trace | 32 × 32 | 667.6 | 233.7 | 2.86× faster |
-| sinh | 1,024 elements | 5,825.7 | 2,037.6 | 2.86× faster |
-| 2D std reduction | 6 × 9, int64, reversed, axis 0, keepdims=True | 6,145.5 | 2,146.0 | 2.86× faster |
-| 2D var reduction | 48 × 64, bool, reversed, axis 1, keepdims=True | 13,998.0 | 4,878.0 | 2.87× faster |
-| 2D amax reduction | 6 × 9, float64, contiguous, axis 0, keepdims=True | 2,243.0 | 781.0 | 2.87× faster |
-| Output reuse: divmod | 512 × 3, float64 | 7,356.4 | 2,561.4 | 2.87× faster |
-| 2D amax reduction | 6 × 9, bool, reversed, axis 0, keepdims=True | 2,243.5 | 781.0 | 2.87× faster |
-| 3D vector addition | pre-existing rows | 250.5 | 87.2 | 2.87× faster |
-| Output reuse: bitwise and | 8 × 3, int64 | 460.1 | 160.1 | 2.87× faster |
-| Output reuse: bitwise or | 8 × 3, int64 | 460.1 | 160.1 | 2.87× faster |
-| 2D axis 1 sum | 8 × 12 source, bool, transposed-strided | 2,251.0 | 783.0 | 2.87× faster |
-| 2D amax reduction | 6 × 9, float64, reversed, axis 1, keepdims=True | 2,244.0 | 780.5 | 2.88× faster |
-| Output reuse: bitwise xor | 8 × 3, int64 | 460.1 | 160.0 | 2.88× faster |
-| 2D amax reduction | 6 × 9, bool, reversed, axis 1, keepdims=True | 2,243.5 | 780.0 | 2.88× faster |
-| 2D prod reduction | 6 × 9, float64, reversed, axis 0, keepdims=True | 2,244.0 | 780.0 | 2.88× faster |
-| take | 1,024 elements | 1,205.5 | 418.9 | 2.88× faster |
-| sort | 3 elements, non-monotonic | 509.4 | 176.7 | 2.88× faster |
-| eye | 32 × 32 | 864.0 | 299.7 | 2.88× faster |
-| bincount | 3 elements | 242.7 | 84.1 | 2.89× faster |
-| flip | 1,024 elements | 332.2 | 115.1 | 2.89× faster |
-| 2D any reduction | 48 × 64, float64, contiguous, axis 1, keepdims=False | 2,536.0 | 878.0 | 2.89× faster |
-| 2D any reduction | 48 × 64, int64, contiguous, axis 1, keepdims=False | 2,536.0 | 878.0 | 2.89× faster |
-| 2D logical xor with broadcast output | 512 × 3, int64/float64, contiguous | 2,544.0 | 880.0 | 2.89× faster |
-| 2D var reduction | 6 × 9, float64, contiguous, axis 0, keepdims=True | 5,365.0 | 1,853.0 | 2.90× faster |
-| Arguments: take wrap | 8 × 3, float64 | 710.2 | 245.1 | 2.90× faster |
-| 2D where with reversed rows | 48 × 64 source, bool, reversed | 2,838.0 | 979.0 | 2.90× faster |
-| divmod | 3 elements | 467.9 | 161.1 | 2.90× faster |
-| normalize | 1,024 elements | 1,624.4 | 559.2 | 2.90× faster |
-| 2D mean reduction | 6 × 9, int64, contiguous, axis 1, keepdims=False | 3,121.0 | 1,073.0 | 2.91× faster |
-| 2D mean reduction | 6 × 9, int64, contiguous, axis 0, keepdims=True | 3,121.0 | 1,073.0 | 2.91× faster |
-| 2D amin reduction | 48 × 64, int64, contiguous, axis 0, keepdims=False | 3,121.0 | 1,073.0 | 2.91× faster |
-| 2D amin reduction | 48 × 64, int64, reversed, axis 1, keepdims=True | 3,121.0 | 1,073.0 | 2.91× faster |
-| 2D mean reduction | 6 × 9, int64, contiguous, axis 1, keepdims=True | 3,121.5 | 1,073.0 | 2.91× faster |
-| column stack | 3 elements | 1,075.6 | 369.7 | 2.91× faster |
-| 2D prod reduction | 48 × 64, float64, reversed, axis 0, keepdims=False | 3,122.0 | 1,073.0 | 2.91× faster |
-| 2D mean reduction | 6 × 9, int64, reversed, axis 0, keepdims=True | 3,122.0 | 1,073.0 | 2.91× faster |
-| 2D amin reduction | 48 × 64, int64, reversed, axis 0, keepdims=False | 3,414.0 | 1,171.0 | 2.92× faster |
-| variable-count repeat | 512 elements, int64, reversed | 10,535.0 | 3,609.0 | 2.92× faster |
-| 2D prod reduction | 48 × 64, int64, contiguous, axis 1, keepdims=False | 3,706.0 | 1,268.0 | 2.92× faster |
-| 2D amax reduction | 48 × 64, bool, reversed, axis 0, keepdims=True | 3,707.0 | 1,268.0 | 2.92× faster |
-| frombuffer.offset | 1,024 elements | 354.3 | 121.1 | 2.93× faster |
-| 2D var reduction | 48 × 64, float64, contiguous, axis 0, keepdims=True | 9,705.5 | 3,317.0 | 2.93× faster |
-| bool | scalar 3 | 186.2 | 63.6 | 2.93× faster |
-| 2D all reduction | 48 × 64, int64, reversed, axis 0, keepdims=True | 3,999.0 | 1,365.0 | 2.93× faster |
-| Array method: any | 3 elements | 676.6 | 230.7 | 2.93× faster |
-| random.randint | 1,024 elements | 7,943.9 | 2,705.4 | 2.94× faster |
-| 2D mean reduction | 48 × 64, float64, reversed, axis 1, keepdims=True | 4,584.0 | 1,561.0 | 2.94× faster |
-| Output reuse: matmul | 8 × 3, float64 and 3 × 1 | 530.1 | 180.1 | 2.94× faster |
-| 2D var reduction | 6 × 9, float64, reversed, axis 0, keepdims=True | 5,463.0 | 1,853.0 | 2.95× faster |
-| 2D std reduction | 6 × 9, int64, contiguous, axis 0, keepdims=False | 6,048.0 | 2,049.0 | 2.95× faster |
-| 2D vector addition | pre-existing rows | 252.0 | 85.2 | 2.96× faster |
-| 2D mean reduction | 48 × 64, float64, reversed, axis 1, keepdims=False | 4,047.5 | 1,365.0 | 2.97× faster |
-| diagonal | 32 × 32 | 502.3 | 168.6 | 2.98× faster |
-| 3D vector batch norm along axis 1 | 512 × 3, int64, reversed | 7,120.0 | 2,389.5 | 2.98× faster |
-| arange | 1,024 elements | 530.2 | 177.9 | 2.98× faster |
-| Output reuse: floor divide | 512 × 3, float64 | 6,981.3 | 2,341.3 | 2.98× faster |
-| frombuffer.offset | 3 elements | 352.8 | 118.1 | 2.99× faster |
-| 3D vector component-wise multiplication | pre-existing rows | 251.0 | 83.9 | 2.99× faster |
-| 2D operator less-than with reversed rows | 48 × 64 source, int64, reversed | 3,229.0 | 1,077.0 | 3.00× faster |
-| 2D any reduction | 48 × 64, int64, contiguous, axis 1, keepdims=True | 2,633.0 | 878.0 | 3.00× faster |
-| 2D amin reduction | 48 × 64, int64, reversed, axis 0, keepdims=True | 2,927.0 | 976.0 | 3.00× faster |
-| 2D sum reduction | 48 × 64, int64, reversed, axis 1, keepdims=False | 3,512.0 | 1,171.0 | 3.00× faster |
-| 2D amax reduction | 6 × 9, float64, contiguous, axis 1, keepdims=True | 2,048.5 | 683.0 | 3.00× faster |
-| 2D any reduction | 48 × 64, bool, contiguous, axis 0, keepdims=False | 2,048.5 | 683.0 | 3.00× faster |
-| 2D Boolean mask selection | 48 × 64 source, int64, contiguous | 4,697.0 | 1,566.0 | 3.00× faster |
-| 2D mean reduction | 6 × 9, float64, contiguous, axis 0, keepdims=True | 2,926.0 | 975.5 | 3.00× faster |
-| 2D amax reduction | 48 × 64, int64, reversed, axis 0, keepdims=False | 2,926.0 | 975.5 | 3.00× faster |
-| 2D var reduction | 48 × 64, int64, contiguous, axis 0, keepdims=True | 11,120.5 | 3,707.0 | 3.00× faster |
-| 2D std reduction | 48 × 64, int64, contiguous, axis 0, keepdims=False | 11,413.0 | 3,804.5 | 3.00× faster |
-| 2D sum reduction | 48 × 64, float64, reversed, axis 0, keepdims=True | 3,219.0 | 1,073.0 | 3.00× faster |
-| 2D mean reduction | 6 × 9, bool, reversed, axis 0, keepdims=True | 3,219.0 | 1,073.0 | 3.00× faster |
-| 2D mean reduction | 48 × 64, float64, contiguous, axis 1, keepdims=True | 3,804.0 | 1,268.0 | 3.00× faster |
-| 2D all reduction | 6 × 9, bool, reversed, axis 0, keepdims=False | 2,049.0 | 683.0 | 3.00× faster |
-| 2D all reduction | 48 × 64, float64, reversed, axis 1, keepdims=True | 3,219.0 | 1,073.0 | 3.00× faster |
-| 2D std reduction | 6 × 9, bool, reversed, axis 0, keepdims=True | 6,438.0 | 2,146.0 | 3.00× faster |
-| 2D axis 1 take | 48 × 64 source, bool, reversed | 2,055.0 | 685.0 | 3.00× faster |
-| integer pow | 1,024 elements, int64 | 1,272.2 | 424.0 | 3.00× faster |
-| 2D amax reduction | 48 × 64, int64, reversed, axis 0, keepdims=True | 2,927.0 | 975.5 | 3.00× faster |
-| 2D mean reduction | 48 × 64, int64, contiguous, axis 0, keepdims=True | 4,390.0 | 1,463.0 | 3.00× faster |
-| 3D vector batch norm along axis 1 | 8 × 3, int64, reversed | 2,341.0 | 780.0 | 3.00× faster |
-| 2D prod reduction | 6 × 9, bool, reversed, axis 0, keepdims=False | 2,341.0 | 780.0 | 3.00× faster |
-| transpose | 16 × 64 | 276.6 | 92.1 | 3.00× faster |
-| shape | 1,024 elements | 182.1 | 60.5 | 3.01× faster |
-| all | 1,024 elements | 1,126.4 | 374.0 | 3.01× faster |
-| Output reuse: outer | 512-element and 2-element vectors, float64 | 3,730.8 | 1,235.6 | 3.02× faster |
-| ones | 1,024 elements | 698.1 | 231.2 | 3.02× faster |
-| 2D std reduction | 48 × 64, bool, reversed, axis 1, keepdims=True | 13,266.0 | 4,390.0 | 3.02× faster |
-| 2D std reduction | 6 × 9, float64, reversed, axis 1, keepdims=False | 5,755.0 | 1,902.0 | 3.03× faster |
-| Array method: sum | 1,024 elements | 481.4 | 158.7 | 3.03× faster |
-| 2D vector component-wise multiplication | pre-existing rows | 250.1 | 82.4 | 3.04× faster |
-| Output reuse: left shift | 512 × 3, int64 | 820.1 | 270.1 | 3.04× faster |
-| eye | 2 × 2 | 642.9 | 211.6 | 3.04× faster |
-| 2D sum reduction | 48 × 64, int64, reversed, axis 0, keepdims=True | 3,267.5 | 1,073.0 | 3.05× faster |
-| Output reuse: sin | 512 × 3, float64 | 5,886.1 | 1,931.1 | 3.05× faster |
-| array equiv | 3 elements | 917.0 | 300.7 | 3.05× faster |
-| 2D var reduction | 6 × 9, int64, reversed, axis 0, keepdims=False | 5,804.0 | 1,902.5 | 3.05× faster |
-| matrix norm: ord=-1, axis=(1,2) | 2 × 8 × 8, float64 | 1,927.7 | 631.2 | 3.05× faster |
-| fliplr | 3 elements | 256.6 | 84.0 | 3.05× faster |
-| 3D vector subtraction | pre-existing rows | 251.6 | 82.3 | 3.06× faster |
-| 2D reflected matrix multiplication | 48 × 64 int64, contiguous, 3 × 48 left operand | 5,088.5 | 1,663.0 | 3.06× faster |
-| 2D vector unary plus | pre-existing rows | 226.6 | 74.0 | 3.06× faster |
-| stack | 1,024 elements | 1,605.7 | 524.0 | 3.06× faster |
-| 2D all reduction | 48 × 64, float64, reversed, axis 1, keepdims=False | 8,974.0 | 2,926.0 | 3.07× faster |
-| Arguments: ones like shape | 512 × 3, float64 | 1,135.2 | 370.1 | 3.07× faster |
-| vstack | 3 elements | 1,188.2 | 387.2 | 3.07× faster |
-| 2D vector subtraction | pre-existing rows | 250.2 | 81.5 | 3.07× faster |
-| reshape | 3 elements | 489.8 | 159.1 | 3.08× faster |
-| int64 | scalar 1,024 | 200.7 | 65.1 | 3.08× faster |
-| concatenate unequal 2D shapes | 512 × 3 and 512 × 2, int64, contiguous, axis 1 | 3,609.0 | 1,170.0 | 3.08× faster |
-| concatenate unequal 2D shapes | 512 × 3 and 512 × 2, bool, reversed, axis 1 | 3,610.0 | 1,170.0 | 3.09× faster |
-| outer | 1,024 elements | 6,025.3 | 1,952.1 | 3.09× faster |
-| Arguments: interp period | 512 elements | 8,231.5 | 2,665.5 | 3.09× faster |
-| 2D all reduction | 48 × 64, int64, reversed, axis 1, keepdims=True | 3,317.0 | 1,073.0 | 3.09× faster |
-| 2D var reduction | 48 × 64, bool, reversed, axis 0, keepdims=True | 14,778.0 | 4,780.0 | 3.09× faster |
-| Array protocol: iter | 3 int64 elements | 375.8 | 121.4 | 3.10× faster |
-| Output reuse: clip | 8 × 3, float64 | 1,270.2 | 410.1 | 3.10× faster |
-| 2D mean reduction | 6 × 9, float64, reversed, axis 0, keepdims=True | 16,632.0 | 5,365.0 | 3.10× faster |
-| Output reuse: stack | 8 × 3, float64 | 1,460.3 | 470.1 | 3.11× faster |
-| integer operator.power | 1,024 elements, int64 | 1,278.1 | 411.4 | 3.11× faster |
-| Arguments: zeros like shape | 512 × 3, float64 | 1,150.2 | 370.1 | 3.11× faster |
-| Output reuse: round | 512 × 3, float64 | 840.2 | 270.1 | 3.11× faster |
-| 2D var reduction | 6 × 9, float64, contiguous, axis 0, keepdims=False | 5,462.5 | 1,756.0 | 3.11× faster |
-| 2D logical or with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 2,740.0 | 880.5 | 3.11× faster |
-| vector norm: ord=-inf, axis=0 | 512 elements | 1,066.6 | 342.5 | 3.11× faster |
-| Arguments: index range | 512 × 3, float64 | 17,088.3 | 5,486.1 | 3.11× faster |
-| Arguments: moveaxis axes | 8 × 3, float64 | 1,840.4 | 590.1 | 3.12× faster |
-| 2D all reduction | 48 × 64, bool, contiguous, axis 0, keepdims=False | 2,438.0 | 780.5 | 3.12× faster |
-| 2D axis 1 take | 48 × 64 source, int64, reversed | 2,446.0 | 783.0 | 3.12× faster |
-| 3D vector batch norm along axis 1 | 8 × 3, int64, contiguous | 2,438.0 | 780.0 | 3.13× faster |
-| matrix norm: ord=None, axis=(2,0) | 2 × 3 × 3, float64 | 1,575.4 | 504.0 | 3.13× faster |
-| nanmax | 1,024 elements, finite/NaN | 1,643.4 | 524.0 | 3.14× faster |
-| 2D axis 1 take | 48 × 64 source, float64, transposed-strided | 2,152.0 | 685.0 | 3.14× faster |
-| 3D vector batch norm along axis 1 | 8 × 3, float64, contiguous | 2,146.0 | 683.0 | 3.14× faster |
-| 2D prod reduction | 6 × 9, float64, contiguous, axis 1, keepdims=False | 2,146.0 | 683.0 | 3.14× faster |
-| 2D all reduction | 6 × 9, float64, contiguous, axis 1, keepdims=False | 2,146.0 | 683.0 | 3.14× faster |
-| 2D any reduction | 48 × 64, bool, contiguous, axis 0, keepdims=True | 2,146.0 | 683.0 | 3.14× faster |
-| 2D prod reduction | 6 × 9, int64, contiguous, axis 1, keepdims=True | 2,146.0 | 682.5 | 3.14× faster |
-| 2D mean reduction | 48 × 64, float64, reversed, axis 0, keepdims=False | 4,292.0 | 1,365.0 | 3.14× faster |
-| integer operator.matmul | 1,024 elements, int64 | 1,140.1 | 362.2 | 3.15× faster |
-| 2D sqrt finite-domain | 8 × 12, float64, reversed | 340.3 | 107.9 | 3.15× faster |
-| 2D mean reduction | 6 × 9, float64, contiguous, axis 0, keepdims=False | 2,926.0 | 926.5 | 3.16× faster |
-| multiply | 3 elements | 240.5 | 76.1 | 3.16× faster |
-| count nonzero | 1,024 elements | 434.9 | 137.6 | 3.16× faster |
-| 2D Boolean mask selection | 48 × 64 source, bool, transposed-strided | 3,718.0 | 1,174.0 | 3.17× faster |
-| 2D remainder with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 3,706.0 | 1,170.0 | 3.17× faster |
-| 2D mean reduction | 48 × 64, float64, contiguous, axis 0, keepdims=False | 3,707.0 | 1,170.0 | 3.17× faster |
-| array equal | 3 elements | 731.4 | 230.1 | 3.18× faster |
-| 2D prod reduction | 48 × 64, bool, contiguous, axis 0, keepdims=False | 3,414.5 | 1,073.0 | 3.18× faster |
-| 2D logical xor with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,425.0 | 1,076.0 | 3.18× faster |
-| 2D mean reduction | 6 × 9, bool, reversed, axis 1, keepdims=False | 3,122.0 | 976.0 | 3.20× faster |
-| 2D var reduction | 6 × 9, bool, reversed, axis 0, keepdims=True | 6,243.0 | 1,951.0 | 3.20× faster |
-| flatnonzero | 3 elements | 693.6 | 216.7 | 3.20× faster |
-| 2D operator addition with reversed rows | 48 × 64 source, bool, transposed-strided | 3,132.0 | 978.5 | 3.20× faster |
-| 2D less equal with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,121.0 | 975.0 | 3.20× faster |
-| 2D mean reduction | 6 × 9, bool, contiguous, axis 1, keepdims=True | 3,755.5 | 1,170.0 | 3.21× faster |
-| trace | 1 × 3 | 644.9 | 200.7 | 3.21× faster |
-| 2D var reduction | 6 × 9, bool, reversed, axis 0, keepdims=False | 7,218.0 | 2,244.0 | 3.22× faster |
-| 2D axis 1 sum | 48 × 64 source, bool, contiguous | 2,837.0 | 880.5 | 3.22× faster |
-| 2D mean reduction | 6 × 9, float64, reversed, axis 1, keepdims=True | 3,462.5 | 1,073.0 | 3.23× faster |
-| integer operator.matmul | 3 elements, int64 | 384.7 | 119.2 | 3.23× faster |
-| int64 | scalar 3 | 198.7 | 61.5 | 3.23× faster |
-| isneginf | 1,024 elements | 945.5 | 292.2 | 3.24× faster |
-| squeeze | 1 × 3 | 231.6 | 71.5 | 3.24× faster |
-| Output reuse: degrees | 512 × 3, float64 | 1,460.3 | 450.3 | 3.24× faster |
-| 2D logical or with broadcast output | 512 × 3, int64/float64, contiguous | 2,544.0 | 783.0 | 3.25× faster |
-| 2D remainder with broadcast output | 512 × 3, int64/int64, contiguous | 3,804.0 | 1,170.0 | 3.25× faster |
-| 2D mod with broadcast output | 512 × 3, int64/int64, contiguous | 3,804.0 | 1,170.0 | 3.25× faster |
-| 2D power with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 3,804.0 | 1,170.0 | 3.25× faster |
-| 2D std reduction | 48 × 64, int64, reversed, axis 1, keepdims=True | 12,389.0 | 3,804.0 | 3.26× faster |
-| Arguments: index range | 8 × 3, float64 | 1,270.3 | 390.0 | 3.26× faster |
-| 2D var reduction | 6 × 9, float64, reversed, axis 1, keepdims=True | 5,413.5 | 1,659.0 | 3.26× faster |
-| matmul | 3 elements | 416.2 | 127.5 | 3.26× faster |
-| positive | 1,024 elements | 555.1 | 170.0 | 3.27× faster |
-| concatenate unequal 2D shapes | 512 × 3 and 512 × 2, int64, reversed, axis 1 | 3,512.0 | 1,073.0 | 3.27× faster |
-| 2D all reduction | 48 × 64, int64, reversed, axis 1, keepdims=False | 9,267.0 | 2,829.0 | 3.28× faster |
-| 2D std reduction | 48 × 64, int64, reversed, axis 1, keepdims=False | 12,144.0 | 3,707.0 | 3.28× faster |
-| 2D mean reduction | 6 × 9, bool, reversed, axis 1, keepdims=True | 3,852.5 | 1,171.0 | 3.29× faster |
-| 2D axis 1 sum | 48 × 64 source, int64, contiguous | 3,229.0 | 979.0 | 3.30× faster |
-| 2D operator less-than with reversed rows | 48 × 64 source, bool, reversed | 3,229.0 | 979.0 | 3.30× faster |
-| 2D any reduction | 48 × 64, float64, reversed, axis 0, keepdims=False | 3,219.0 | 975.0 | 3.30× faster |
-| 2D any reduction | 48 × 64, float64, reversed, axis 1, keepdims=False | 3,219.0 | 975.0 | 3.30× faster |
-| Arguments: std correction | 512 × 3, float64 | 17,008.3 | 5,146.0 | 3.31× faster |
-| sum function: dtype=int64 | 8 × 4 × 3, float64 | 1,634.1 | 494.2 | 3.31× faster |
-| Array method: sum | 3 elements | 320.7 | 96.9 | 3.31× faster |
-| 2D var reduction | 6 × 9, float64, reversed, axis 1, keepdims=False | 5,511.5 | 1,658.5 | 3.32× faster |
-| linspace: dtype=float64 | 512 samples | 2,798.6 | 841.6 | 3.33× faster |
-| 2D Boolean mask selection | 48 × 64 source, int64, reversed | 4,892.0 | 1,468.0 | 3.33× faster |
-| 2D mean reduction | 6 × 9, float64, reversed, axis 1, keepdims=False | 2,926.0 | 878.0 | 3.33× faster |
-| Arguments: meshgrid sparse | 8-element and 2-element vectors | 870.1 | 260.0 | 3.35× faster |
-| 2D mean reduction | 48 × 64, bool, contiguous, axis 1, keepdims=False | 4,243.5 | 1,268.0 | 3.35× faster |
-| cumprod | 1,024 elements | 3,703.6 | 1,104.2 | 3.35× faster |
-| Array method: any | 1,024 elements | 774.2 | 230.2 | 3.36× faster |
-| concatenate unequal 2D shapes | 512 × 3 and 512 × 2, float64, reversed, axis 1 | 3,609.0 | 1,073.0 | 3.36× faster |
-| 2D mean reduction | 6 × 9, bool, reversed, axis 0, keepdims=False | 3,609.0 | 1,073.0 | 3.36× faster |
-| 2D amin reduction | 48 × 64, bool, reversed, axis 0, keepdims=True | 3,609.0 | 1,073.0 | 3.36× faster |
-| matrix norm: ord=inf, axis=(1,2) | 2 × 3 × 3, float64 | 1,746.6 | 518.6 | 3.37× faster |
-| integer mod | 1,024 elements, int64 | 1,614.7 | 476.7 | 3.39× faster |
-| 2D sum reduction | 48 × 64, bool, contiguous, axis 1, keepdims=True | 2,974.5 | 878.0 | 3.39× faster |
-| 2D vector addition | indexed row, tuple as left operand | 469.1 | 138.2 | 3.39× faster |
-| stack | 3 elements | 1,107.8 | 326.1 | 3.40× faster |
-| 2D axis 1 sum | 48 × 64 source, bool, reversed | 3,327.0 | 979.0 | 3.40× faster |
-| 2D any reduction | 48 × 64, float64, reversed, axis 0, keepdims=True | 3,316.0 | 975.5 | 3.40× faster |
-| 2D std reduction | 6 × 9, float64, reversed, axis 0, keepdims=False | 6,633.5 | 1,951.0 | 3.40× faster |
-| 2D any reduction | 48 × 64, int64, reversed, axis 0, keepdims=False | 3,317.0 | 975.5 | 3.40× faster |
-| Arguments: ones like shape | 8 × 3, float64 | 750.2 | 220.1 | 3.41× faster |
-| broadcast arrays | 1,024 elements | 853.5 | 250.1 | 3.41× faster |
-| integer remainder | 1,024 elements, int64 | 1,438.2 | 421.4 | 3.41× faster |
-| 2D power with broadcast output | 512 × 3, int64/int64, contiguous | 3,999.0 | 1,171.0 | 3.42× faster |
-| 2D log10 finite-domain | 48 × 64, float64, contiguous | 16,048.0 | 4,697.0 | 3.42× faster |
-| Array method: prod | 1,024 elements | 1,468.8 | 429.4 | 3.42× faster |
-| Arguments: full like shape | 8 × 3, float64 | 770.2 | 225.0 | 3.42× faster |
-| 3D vector batch norm along axis 1 | 8 × 3, float64, reversed | 2,341.0 | 683.0 | 3.43× faster |
-| 2D axis 1 take | 48 × 64 source, int64, transposed-strided | 2,348.0 | 685.0 | 3.43× faster |
+| Output reuse: positive | 512 × 3, float64 | 842.8 | 319.3 | 2.64× faster |
+| 2D var reduction | 6 × 9, int64, contiguous, axis 0, keepdims=False | 6,460.0 | 2,446.5 | 2.64× faster |
+| Output reuse: left shift | 512 × 3, int64 | 818.2 | 309.3 | 2.65× faster |
+| 2D var reduction | 48 × 64, int64, reversed, axis 0, keepdims=False | 9,983.0 | 3,768.5 | 2.65× faster |
+| Output reuse: arctan2 | 512 × 3, float64 | 10,708.1 | 4,041.1 | 2.65× faster |
+| 2D var reduction | 6 × 9, float64, contiguous, axis 0, keepdims=False | 5,579.0 | 2,104.5 | 2.65× faster |
+| arctan2 | 1,024 elements | 7,785.4 | 2,935.2 | 2.65× faster |
+| 2D prod reduction | 48 × 64, float64, reversed, axis 1, keepdims=True | 3,376.5 | 1,272.5 | 2.65× faster |
+| 2D std reduction | 6 × 9, float64, reversed, axis 0, keepdims=True | 6,753.0 | 2,545.0 | 2.65× faster |
+| 2D where with reversed rows | 48 × 64 source, bool, contiguous | 14,622.5 | 5,496.0 | 2.66× faster |
+| 2D sum reduction | 48 × 64, float64, contiguous, axis 0, keepdims=True | 3,131.5 | 1,175.0 | 2.67× faster |
+| 2D mean reduction | 6 × 9, bool, reversed, axis 0, keepdims=True | 3,132.0 | 1,175.0 | 2.67× faster |
+| 2D prod reduction | 48 × 64, float64, contiguous, axis 1, keepdims=True | 3,915.0 | 1,468.5 | 2.67× faster |
+| 2D sum reduction | 6 × 9, bool, contiguous, axis 1, keepdims=True | 2,349.0 | 881.0 | 2.67× faster |
+| 2D amin reduction | 6 × 9, int64, contiguous, axis 0, keepdims=False | 2,349.0 | 881.0 | 2.67× faster |
+| 2D all reduction | 48 × 64, bool, contiguous, axis 1, keepdims=False | 2,349.0 | 881.0 | 2.67× faster |
+| 2D reflected floor division | 48 × 64 int64, reversed, scalar 17 | 3,533.0 | 1,325.0 | 2.67× faster |
+| 2D amin reduction | 48 × 64, int64, contiguous, axis 0, keepdims=True | 2,740.0 | 1,027.5 | 2.67× faster |
+| 2D axis 1 take | 8 × 12 source, bool, transposed-strided | 1,571.0 | 589.0 | 2.67× faster |
+| 2D sum reduction | 6 × 9, float64, contiguous, axis 0, keepdims=True | 2,349.0 | 880.5 | 2.67× faster |
+| 2D mean reduction | 6 × 9, bool, contiguous, axis 0, keepdims=True | 3,132.0 | 1,174.0 | 2.67× faster |
+| 2D amax reduction | 48 × 64, int64, contiguous, axis 0, keepdims=True | 3,132.0 | 1,174.0 | 2.67× faster |
+| random.rand | 3 elements | 375.0 | 140.5 | 2.67× faster |
+| column stack | 3 elements | 1,157.5 | 433.5 | 2.67× faster |
+| sum method: dtype=float64 | 8 × 4 × 3, float64 | 1,128.6 | 422.0 | 2.67× faster |
+| 2D std reduction | 48 × 64, int64, reversed, axis 0, keepdims=True | 10,374.5 | 3,866.0 | 2.68× faster |
+| sort | 3 elements, non-monotonic | 534.5 | 199.1 | 2.68× faster |
+| vector norm: ord=-1, axis=0 | 512 elements | 2,056.0 | 765.5 | 2.69× faster |
+| 2D std reduction | 6 × 9, float64, contiguous, axis 0, keepdims=False | 6,704.5 | 2,495.5 | 2.69× faster |
+| Arguments: meshgrid sparse | 8-element and 2-element vectors | 857.9 | 319.2 | 2.69× faster |
+| 2D amax reduction | 6 × 9, float64, contiguous, axis 1, keepdims=True | 2,104.5 | 783.0 | 2.69× faster |
+| 2D all reduction | 48 × 64, int64, reversed, axis 1, keepdims=True | 3,425.0 | 1,273.0 | 2.69× faster |
+| 2D vector addition | pre-existing rows | 255.7 | 94.8 | 2.70× faster |
+| Output reuse: outer | 512-element and 2-element vectors, float64 | 3,971.2 | 1,471.8 | 2.70× faster |
+| 2D less equal with broadcast output | 512 × 3, int64/float64, contiguous | 2,642.0 | 979.0 | 2.70× faster |
+| 2D sum reduction | 48 × 64, int64, contiguous, axis 0, keepdims=False | 2,643.0 | 979.0 | 2.70× faster |
+| 2D var reduction | 48 × 64, int64, reversed, axis 1, keepdims=True | 12,429.5 | 4,600.0 | 2.70× faster |
+| 2D std reduction | 6 × 9, int64, contiguous, axis 0, keepdims=False | 7,145.0 | 2,643.0 | 2.70× faster |
+| 2D std reduction | 6 × 9, int64, reversed, axis 0, keepdims=False | 7,144.0 | 2,642.5 | 2.70× faster |
+| transpose | 16 × 64 | 319.9 | 118.3 | 2.70× faster |
+| 2D std reduction | 6 × 9, bool, contiguous, axis 0, keepdims=True | 6,362.0 | 2,349.0 | 2.71× faster |
+| 2D amin reduction | 48 × 64, int64, contiguous, axis 0, keepdims=False | 3,180.5 | 1,174.0 | 2.71× faster |
+| Output reuse: right shift | 8 × 3, int64 | 513.7 | 189.6 | 2.71× faster |
+| 2D var reduction | 48 × 64, int64, reversed, axis 1, keepdims=False | 10,081.0 | 3,719.0 | 2.71× faster |
+| 2D axis 1 sum | 8 × 12 source, float64, contiguous | 1,864.0 | 687.0 | 2.71× faster |
+| 2D prod reduction | 48 × 64, int64, contiguous, axis 1, keepdims=False | 3,719.0 | 1,370.0 | 2.71× faster |
+| 2D amax reduction | 6 × 9, bool, contiguous, axis 0, keepdims=False | 1,859.5 | 685.0 | 2.71× faster |
+| 2D divide with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 3,719.0 | 1,370.0 | 2.71× faster |
+| 2D function addition with reversed rows | 48 × 64 source, int64, reversed | 3,730.0 | 1,374.0 | 2.71× faster |
+| 2D prod reduction | 6 × 9, float64, contiguous, axis 1, keepdims=False | 1,860.0 | 685.0 | 2.72× faster |
+| 2D amin reduction | 6 × 9, bool, contiguous, axis 0, keepdims=True | 1,860.0 | 685.0 | 2.72× faster |
+| 2D sum reduction | 6 × 9, bool, contiguous, axis 0, keepdims=False | 2,397.5 | 881.0 | 2.72× faster |
+| squeeze | 1 × 3 | 218.6 | 80.3 | 2.72× faster |
+| vector norm: ord=0, axis=0 | 512 elements | 1,737.0 | 637.9 | 2.72× faster |
+| 2D any reduction | 48 × 64, float64, contiguous, axis 1, keepdims=False | 2,936.0 | 1,077.0 | 2.73× faster |
+| 2D any reduction | 48 × 64, int64, contiguous, axis 1, keepdims=False | 2,936.0 | 1,077.0 | 2.73× faster |
+| 3D vector component-wise multiplication | pre-existing rows | 257.9 | 94.6 | 2.73× faster |
+| flip | 1,024 elements | 345.8 | 126.8 | 2.73× faster |
+| eye | 2 × 2 | 690.0 | 252.4 | 2.73× faster |
+| flip | 3 elements | 349.8 | 127.8 | 2.74× faster |
+| divmod | 3 elements | 524.5 | 191.6 | 2.74× faster |
+| 2D where with reversed rows | 48 × 64 source, int64, contiguous | 3,631.0 | 1,325.0 | 2.74× faster |
+| 2D std reduction | 48 × 64, int64, reversed, axis 1, keepdims=False | 10,472.0 | 3,817.0 | 2.74× faster |
+| 2D sum reduction | 48 × 64, float64, reversed, axis 0, keepdims=False | 3,230.0 | 1,175.0 | 2.75× faster |
+| Array method: any | 3 elements | 716.1 | 260.5 | 2.75× faster |
+| 2D sum reduction | 48 × 64, float64, contiguous, axis 0, keepdims=False | 2,691.5 | 979.0 | 2.75× faster |
+| 2D function less-than with reversed rows | 48 × 64 source, int64, reversed | 3,239.0 | 1,178.0 | 2.75× faster |
+| 2D prod reduction | 6 × 9, float64, reversed, axis 0, keepdims=False | 2,153.0 | 783.0 | 2.75× faster |
+| 2D amin reduction | 6 × 9, float64, reversed, axis 0, keepdims=False | 2,153.0 | 783.0 | 2.75× faster |
+| 2D amax reduction | 48 × 64, bool, contiguous, axis 0, keepdims=False | 2,153.0 | 783.0 | 2.75× faster |
+| 2D all reduction | 48 × 64, bool, contiguous, axis 0, keepdims=False | 2,153.0 | 783.0 | 2.75× faster |
+| 2D any reduction | 6 × 9, float64, contiguous, axis 0, keepdims=True | 2,153.0 | 783.0 | 2.75× faster |
+| 2D any reduction | 6 × 9, bool, contiguous, axis 0, keepdims=True | 2,153.0 | 783.0 | 2.75× faster |
+| 2D any reduction | 6 × 9, bool, reversed, axis 0, keepdims=True | 2,153.0 | 783.0 | 2.75× faster |
+| 2D axis 1 sum | 48 × 64 source, int64, reversed | 3,239.0 | 1,177.9 | 2.75× faster |
+| Output reuse: vecdot | 512 × 3, float64 | 2,689.1 | 977.8 | 2.75× faster |
+| 2D log10 finite-domain | 48 × 64, float64, reversed | 13,996.0 | 5,089.0 | 2.75× faster |
+| 2D std reduction | 6 × 9, bool, reversed, axis 0, keepdims=True | 7,536.0 | 2,740.0 | 2.75× faster |
+| 2D prod reduction | 6 × 9, float64, reversed, axis 1, keepdims=False | 2,154.0 | 783.0 | 2.75× faster |
+| trace | 32 × 32 | 733.1 | 266.0 | 2.76× faster |
+| fmin.different | 3 elements | 239.5 | 86.8 | 2.76× faster |
+| 2D std reduction | 6 × 9, float64, reversed, axis 1, keepdims=False | 5,677.0 | 2,055.0 | 2.76× faster |
+| 2D mean reduction | 48 × 64, bool, contiguous, axis 1, keepdims=False | 4,061.5 | 1,468.0 | 2.77× faster |
+| 2D amax reduction | 48 × 64, int64, reversed, axis 1, keepdims=True | 3,523.5 | 1,273.0 | 2.77× faster |
+| Output reuse: concatenate | 512 × 3, float64 | 3,577.1 | 1,292.2 | 2.77× faster |
+| 2D amin reduction | 48 × 64, int64, reversed, axis 1, keepdims=True | 3,524.0 | 1,273.0 | 2.77× faster |
+| searchsorted | 1,024 elements | 8,799.5 | 3,178.4 | 2.77× faster |
+| 2D amax reduction | 48 × 64, int64, reversed, axis 1, keepdims=False | 3,523.0 | 1,272.0 | 2.77× faster |
+| 2D all reduction | 48 × 64, int64, reversed, axis 0, keepdims=True | 3,523.0 | 1,272.0 | 2.77× faster |
+| 2D all reduction | 48 × 64, bool, contiguous, axis 1, keepdims=True | 2,447.0 | 881.0 | 2.78× faster |
+| 2D any reduction | 48 × 64, bool, reversed, axis 1, keepdims=True | 2,447.0 | 881.0 | 2.78× faster |
+| in-place mod | 1,024 elements | 2,494.0 | 897.5 | 2.78× faster |
+| 2D std reduction | 6 × 9, float64, reversed, axis 0, keepdims=False | 6,802.0 | 2,447.0 | 2.78× faster |
+| 3D vector addition | pre-existing rows | 258.8 | 93.1 | 2.78× faster |
+| 2D operator less-than with reversed rows | 48 × 64 source, int64, reversed | 3,827.0 | 1,374.0 | 2.79× faster |
+| 2D any reduction | 6 × 9, bool, reversed, axis 1, keepdims=True | 1,909.0 | 685.0 | 2.79× faster |
+| Output reuse: bitwise or | 8 × 3, int64 | 528.7 | 189.6 | 2.79× faster |
+| 2D std reduction | 48 × 64, bool, reversed, axis 1, keepdims=False | 15,023.5 | 5,382.5 | 2.79× faster |
+| 2D std reduction | 6 × 9, bool, reversed, axis 0, keepdims=False | 6,557.0 | 2,348.5 | 2.79× faster |
+| array equiv | 3 elements | 1,021.2 | 365.7 | 2.79× faster |
+| 2D all reduction | 6 × 9, bool, reversed, axis 1, keepdims=False | 2,055.0 | 734.5 | 2.80× faster |
+| 2D var reduction | 6 × 9, float64, reversed, axis 0, keepdims=False | 5,480.0 | 1,957.0 | 2.80× faster |
+| 2D amax reduction | 6 × 9, bool, reversed, axis 1, keepdims=False | 2,202.5 | 783.0 | 2.81× faster |
+| 2D all reduction | 6 × 9, float64, reversed, axis 1, keepdims=False | 2,202.5 | 783.0 | 2.81× faster |
+| sinh | 1,024 elements | 6,180.6 | 2,195.8 | 2.81× faster |
+| 2D vector component-wise multiplication | pre-existing rows | 256.5 | 91.1 | 2.82× faster |
+| 2D std reduction | 48 × 64, int64, reversed, axis 0, keepdims=False | 10,472.0 | 3,719.0 | 2.82× faster |
+| 2D mean reduction | 6 × 9, int64, contiguous, axis 1, keepdims=True | 3,034.0 | 1,077.0 | 2.82× faster |
+| 2D sum reduction | 48 × 64, bool, contiguous, axis 1, keepdims=True | 3,034.0 | 1,076.0 | 2.82× faster |
+| 2D amin reduction | 48 × 64, int64, reversed, axis 0, keepdims=True | 3,034.0 | 1,076.0 | 2.82× faster |
+| 2D operator addition with reversed rows | 48 × 64 source, int64, reversed | 3,189.5 | 1,128.5 | 2.83× faster |
+| 2D std reduction | 6 × 9, float64, reversed, axis 1, keepdims=True | 5,677.0 | 2,006.5 | 2.83× faster |
+| 2D all reduction | 48 × 64, int64, reversed, axis 1, keepdims=False | 3,328.0 | 1,175.0 | 2.83× faster |
+| 2D where with reversed rows | 48 × 64 source, bool, reversed | 3,337.0 | 1,178.0 | 2.83× faster |
+| 2D any reduction | 48 × 64, float64, reversed, axis 0, keepdims=True | 3,328.0 | 1,174.0 | 2.83× faster |
+| integer operator.matmul | 1,024 elements, int64 | 1,175.0 | 414.1 | 2.84× faster |
+| Output reuse: matmul | 8 × 3, float64 and 3 × 1 | 623.5 | 219.5 | 2.84× faster |
+| Output reuse: copysign | 512 × 3, float64 | 1,077.3 | 379.2 | 2.84× faster |
+| 2D operator addition with reversed rows | 48 × 64 source, bool, reversed | 2,650.0 | 932.0 | 2.84× faster |
+| 2D mean reduction | 6 × 9, bool, reversed, axis 1, keepdims=True | 3,621.0 | 1,272.0 | 2.85× faster |
+| arange | 1,024 elements | 557.7 | 195.9 | 2.85× faster |
+| 2D std reduction | 6 × 9, bool, contiguous, axis 0, keepdims=False | 7,536.0 | 2,643.0 | 2.85× faster |
+| matrix norm: ord=-1, axis=(1,2) | 2 × 8 × 8, float64 | 2,267.0 | 794.9 | 2.85× faster |
+| Arguments: interp period | 512 elements | 9,231.7 | 3,231.8 | 2.86× faster |
+| 2D all reduction | 6 × 9, float64, contiguous, axis 1, keepdims=False | 1,957.0 | 685.0 | 2.86× faster |
+| integer power | 1,024 elements, int64 | 1,304.0 | 456.4 | 2.86× faster |
+| concatenate unequal 2D shapes | 512 × 3 and 512 × 2, int64, contiguous, axis 1 | 3,914.5 | 1,370.0 | 2.86× faster |
+| 2D sum reduction | 6 × 9, float64, contiguous, axis 1, keepdims=True | 1,958.0 | 685.0 | 2.86× faster |
+| 2D prod reduction | 6 × 9, float64, contiguous, axis 1, keepdims=True | 1,958.0 | 685.0 | 2.86× faster |
+| 2D all reduction | 6 × 9, float64, contiguous, axis 1, keepdims=True | 1,958.0 | 685.0 | 2.86× faster |
+| integer pow | 1,024 elements, int64 | 1,311.0 | 458.2 | 2.86× faster |
+| 2D mean reduction | 6 × 9, int64, reversed, axis 1, keepdims=False | 3,083.5 | 1,077.0 | 2.86× faster |
+| int64 | scalar 1,024 | 211.6 | 73.9 | 2.86× faster |
+| 2D Boolean mask selection | 48 × 64 source, int64, reversed | 4,220.0 | 1,472.0 | 2.87× faster |
+| Output reuse: argmin | 8 × 3, float64 | 688.3 | 239.5 | 2.87× faster |
+| 2D sum reduction | 6 × 9, float64, reversed, axis 0, keepdims=False | 2,251.0 | 783.0 | 2.87× faster |
+| 2D prod reduction | 6 × 9, int64, contiguous, axis 1, keepdims=False | 2,251.0 | 783.0 | 2.87× faster |
+| 2D prod reduction | 6 × 9, int64, reversed, axis 1, keepdims=True | 2,251.0 | 783.0 | 2.87× faster |
+| 2D amin reduction | 6 × 9, bool, reversed, axis 0, keepdims=False | 2,251.0 | 783.0 | 2.87× faster |
+| 2D amin reduction | 6 × 9, int64, reversed, axis 1, keepdims=True | 2,251.0 | 783.0 | 2.87× faster |
+| 2D amax reduction | 6 × 9, float64, reversed, axis 0, keepdims=False | 2,251.0 | 783.0 | 2.87× faster |
+| 2D amax reduction | 6 × 9, bool, reversed, axis 0, keepdims=False | 2,251.0 | 783.0 | 2.87× faster |
+| 2D amax reduction | 6 × 9, bool, contiguous, axis 0, keepdims=True | 2,251.0 | 783.0 | 2.87× faster |
+| 2D any reduction | 6 × 9, int64, contiguous, axis 0, keepdims=False | 2,251.0 | 783.0 | 2.87× faster |
+| 2D any reduction | 6 × 9, float64, reversed, axis 0, keepdims=False | 2,251.0 | 783.0 | 2.87× faster |
+| 2D any reduction | 6 × 9, int64, reversed, axis 0, keepdims=False | 2,251.0 | 783.0 | 2.87× faster |
+| 2D any reduction | 6 × 9, int64, contiguous, axis 0, keepdims=True | 2,251.0 | 783.0 | 2.87× faster |
+| 2D any reduction | 6 × 9, float64, contiguous, axis 1, keepdims=True | 2,251.0 | 783.0 | 2.87× faster |
+| 2D any reduction | 6 × 9, int64, contiguous, axis 1, keepdims=True | 2,251.0 | 783.0 | 2.87× faster |
+| 2D any reduction | 6 × 9, float64, reversed, axis 1, keepdims=True | 2,251.0 | 783.0 | 2.87× faster |
+| 2D sum reduction | 6 × 9, float64, contiguous, axis 0, keepdims=False | 2,251.5 | 783.0 | 2.88× faster |
+| 2D mean reduction | 6 × 9, float64, reversed, axis 1, keepdims=True | 3,376.5 | 1,174.0 | 2.88× faster |
+| 2D var reduction | 6 × 9, float64, contiguous, axis 0, keepdims=True | 5,774.5 | 2,006.5 | 2.88× faster |
+| intp | scalar 3 | 215.6 | 74.9 | 2.88× faster |
+| concatenate unequal 2D shapes | 512 × 3 and 512 × 2, int64, reversed, axis 1 | 3,524.0 | 1,223.5 | 2.88× faster |
+| Output reuse: stack | 8 × 3, float64 | 1,695.7 | 588.7 | 2.88× faster |
+| 2D mean reduction | 48 × 64, bool, contiguous, axis 0, keepdims=False | 4,796.0 | 1,664.0 | 2.88× faster |
+| 2D mean reduction | 48 × 64, float64, contiguous, axis 1, keepdims=True | 3,670.5 | 1,272.5 | 2.88× faster |
+| 2D logical xor with broadcast output | 512 × 3, int64/float64, contiguous | 2,545.0 | 881.0 | 2.89× faster |
+| 3D vector subtraction | pre-existing rows | 253.4 | 87.7 | 2.89× faster |
+| 2D all reduction | 48 × 64, float64, reversed, axis 0, keepdims=False | 3,963.5 | 1,370.0 | 2.89× faster |
+| take | 1,024 elements | 1,315.5 | 454.1 | 2.90× faster |
+| normalize | 1,024 elements | 1,572.6 | 542.4 | 2.90× faster |
+| 2D mean reduction | 48 × 64, int64, reversed, axis 0, keepdims=True | 4,551.0 | 1,566.0 | 2.91× faster |
+| frombuffer | 1,024 elements | 222.1 | 76.4 | 2.91× faster |
+| Output reuse: divmod | 512 × 3, float64 | 7,398.7 | 2,544.4 | 2.91× faster |
+| 2D function addition with reversed rows | 48 × 64 source, bool, reversed | 3,140.5 | 1,080.0 | 2.91× faster |
+| 2D sum reduction | 48 × 64, float64, contiguous, axis 1, keepdims=False | 3,132.0 | 1,077.0 | 2.91× faster |
+| 2D Boolean mask selection | 48 × 64 source, int64, transposed-strided | 3,140.0 | 1,079.0 | 2.91× faster |
+| eye | 32 × 32 | 940.9 | 323.3 | 2.91× faster |
+| 2D prod reduction | 48 × 64, float64, reversed, axis 0, keepdims=False | 3,132.0 | 1,076.0 | 2.91× faster |
+| 2D mean reduction | 6 × 9, float64, contiguous, axis 0, keepdims=False | 3,425.0 | 1,175.0 | 2.91× faster |
+| 2D var reduction | 48 × 64, bool, reversed, axis 1, keepdims=True | 15,121.0 | 5,187.0 | 2.92× faster |
+| 2D mean reduction | 6 × 9, float64, reversed, axis 0, keepdims=True | 3,425.0 | 1,174.0 | 2.92× faster |
+| 2D any reduction | 48 × 64, int64, reversed, axis 0, keepdims=True | 3,425.5 | 1,174.0 | 2.92× faster |
+| 2D any reduction | 48 × 64, int64, reversed, axis 0, keepdims=False | 3,426.0 | 1,174.0 | 2.92× faster |
+| full like | 1,024 elements | 775.8 | 265.4 | 2.92× faster |
+| matrix norm: ord=None, axis=(2,0) | 2 × 3 × 3, float64 | 1,550.6 | 529.9 | 2.93× faster |
+| 2D all reduction | 6 × 9, bool, reversed, axis 1, keepdims=True | 2,153.0 | 734.0 | 2.93× faster |
+| 2D Boolean mask selection | 48 × 64 source, float64, reversed | 4,318.0 | 1,472.0 | 2.93× faster |
+| 2D std reduction | 48 × 64, bool, reversed, axis 1, keepdims=True | 13,212.5 | 4,502.0 | 2.93× faster |
+| 2D vector subtraction | pre-existing rows | 249.5 | 84.9 | 2.94× faster |
+| variable-count repeat | 512 elements, int64, reversed | 10,895.0 | 3,699.0 | 2.95× faster |
+| integer operator.power | 1,024 elements, int64 | 1,341.5 | 455.4 | 2.95× faster |
+| 2D function less-than with reversed rows | 48 × 64 source, bool, reversed | 2,748.0 | 932.5 | 2.95× faster |
+| logical xor | 1,024 elements | 848.8 | 287.9 | 2.95× faster |
+| Array method: sum | 1,024 elements | 455.4 | 154.3 | 2.95× faster |
+| where(condition): 2d | 512 × 2 | 4,043.2 | 1,369.0 | 2.95× faster |
+| 2D std reduction | 48 × 64, bool, reversed, axis 0, keepdims=False | 13,017.0 | 4,404.0 | 2.96× faster |
+| 2D std reduction | 48 × 64, bool, reversed, axis 0, keepdims=True | 13,017.0 | 4,404.0 | 2.96× faster |
+| 2D mean reduction | 6 × 9, float64, reversed, axis 0, keepdims=False | 3,327.0 | 1,125.5 | 2.96× faster |
+| 3D vector batch norm along axis 1 | 512 × 3, int64, reversed | 7,243.0 | 2,447.0 | 2.96× faster |
+| full | 1,024 elements | 719.9 | 242.5 | 2.97× faster |
+| trace | 1 × 3 | 756.5 | 254.5 | 2.97× faster |
+| 2D var reduction | 48 × 64, bool, reversed, axis 0, keepdims=True | 14,876.0 | 4,991.0 | 2.98× faster |
+| 2D sum reduction | 48 × 64, float64, reversed, axis 0, keepdims=True | 3,229.0 | 1,077.0 | 3.00× faster |
+| 2D prod reduction | 48 × 64, float64, reversed, axis 0, keepdims=True | 3,229.0 | 1,077.0 | 3.00× faster |
+| 2D mean reduction | 6 × 9, bool, contiguous, axis 1, keepdims=False | 3,523.0 | 1,175.0 | 3.00× faster |
+| 2D all reduction | 48 × 64, int64, reversed, axis 0, keepdims=False | 3,523.0 | 1,175.0 | 3.00× faster |
+| 2D amax reduction | 48 × 64, int64, reversed, axis 0, keepdims=True | 2,936.0 | 979.0 | 3.00× faster |
+| 2D all reduction | 48 × 64, float64, reversed, axis 1, keepdims=False | 3,230.0 | 1,077.0 | 3.00× faster |
+| 2D var reduction | 6 × 9, float64, reversed, axis 1, keepdims=True | 6,460.0 | 2,154.0 | 3.00× faster |
+| 2D amax reduction | 6 × 9, bool, contiguous, axis 1, keepdims=False | 2,348.5 | 783.0 | 3.00× faster |
+| 2D prod reduction | 6 × 9, bool, contiguous, axis 1, keepdims=True | 2,349.0 | 783.0 | 3.00× faster |
+| 2D prod reduction | 6 × 9, bool, reversed, axis 1, keepdims=True | 2,349.0 | 783.0 | 3.00× faster |
+| 2D all reduction | 6 × 9, bool, contiguous, axis 0, keepdims=False | 2,055.0 | 685.0 | 3.00× faster |
+| Arguments: ones like shape | 512 × 3, float64 | 1,167.1 | 389.0 | 3.00× faster |
+| Output reuse: argmax | 512 × 3, float64 | 1,826.0 | 608.6 | 3.00× faster |
+| 2D any reduction | 48 × 64, float64, reversed, axis 1, keepdims=False | 3,230.0 | 1,076.5 | 3.00× faster |
+| 2D var reduction | 6 × 9, float64, reversed, axis 1, keepdims=False | 6,460.0 | 2,153.0 | 3.00× faster |
+| 2D Boolean mask selection | 48 × 64 source, float64, contiguous | 4,711.0 | 1,570.0 | 3.00× faster |
+| 2D mod with broadcast output | 512 × 3, int64/int64, contiguous | 3,817.0 | 1,272.0 | 3.00× faster |
+| 2D power with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 3,817.0 | 1,272.0 | 3.00× faster |
+| 2D operator less-than with reversed rows | 48 × 64 source, bool, reversed | 3,238.0 | 1,079.0 | 3.00× faster |
+| 2D all reduction | 48 × 64, float64, reversed, axis 1, keepdims=True | 3,230.0 | 1,076.0 | 3.00× faster |
+| stack | 1,024 elements | 1,741.9 | 580.1 | 3.00× faster |
+| Array protocol: iter | 3 int64 elements | 417.8 | 139.1 | 3.00× faster |
+| matrix norm: ord=None, axis=(1,2) | 2 × 8 × 8, float64 | 1,800.8 | 598.6 | 3.01× faster |
+| Output reuse: sinh | 512 × 3, float64 | 9,196.8 | 3,053.3 | 3.01× faster |
+| int64 | scalar 3 | 215.1 | 71.4 | 3.01× faster |
+| matrix norm: ord=None, axis=(1,2) | 2 × 3 × 3, float64 | 1,663.4 | 549.6 | 3.03× faster |
+| ones | 1,024 elements | 731.7 | 240.9 | 3.04× faster |
+| 2D var reduction | 48 × 64, int64, reversed, axis 0, keepdims=True | 11,598.0 | 3,817.0 | 3.04× faster |
+| flatnonzero | 3 elements | 717.6 | 236.0 | 3.04× faster |
+| 2D any reduction | 48 × 64, float64, reversed, axis 0, keepdims=False | 3,572.5 | 1,174.5 | 3.04× faster |
+| fliplr | 1,024 elements | 279.0 | 91.3 | 3.06× faster |
+| 2D Boolean mask selection | 48 × 64 source, bool, reversed | 4,808.5 | 1,571.0 | 3.06× faster |
+| 2D sum reduction | 6 × 9, bool, reversed, axis 0, keepdims=False | 2,397.5 | 783.0 | 3.06× faster |
+| 2D axis 1 take | 48 × 64 source, int64, reversed | 2,404.5 | 785.0 | 3.06× faster |
+| array equal | 3 elements | 833.2 | 271.9 | 3.06× faster |
+| Output reuse: floor divide | 512 × 3, float64 | 7,127.0 | 2,324.9 | 3.07× faster |
+| 2D amin reduction | 6 × 9, float64, contiguous, axis 1, keepdims=False | 2,251.0 | 734.0 | 3.07× faster |
+| 2D amax reduction | 6 × 9, float64, contiguous, axis 1, keepdims=False | 2,251.0 | 734.0 | 3.07× faster |
+| outer | 1,024 elements | 6,328.6 | 2,063.5 | 3.07× faster |
+| Output reuse: std | 512 × 3, float64 | 14,747.5 | 4,789.4 | 3.08× faster |
+| 2D Boolean mask selection | 48 × 64 source, bool, transposed-strided | 3,631.0 | 1,178.0 | 3.08× faster |
+| concatenate unequal 2D shapes | 512 × 3 and 512 × 2, float64, contiguous, axis 1 | 3,621.0 | 1,174.5 | 3.08× faster |
+| 2D mean reduction | 6 × 9, int64, contiguous, axis 0, keepdims=True | 3,621.0 | 1,174.0 | 3.08× faster |
+| matrix norm: ord=inf, axis=(1,2) | 2 × 3 × 3, float64 | 1,756.7 | 569.2 | 3.09× faster |
+| 2D any reduction | 48 × 64, float64, reversed, axis 1, keepdims=True | 3,328.0 | 1,077.0 | 3.09× faster |
+| 2D logical xor with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,328.0 | 1,077.0 | 3.09× faster |
+| fliplr | 3 elements | 284.0 | 91.8 | 3.09× faster |
+| 2D var reduction | 48 × 64, bool, reversed, axis 0, keepdims=False | 12,723.0 | 4,111.0 | 3.09× faster |
+| 2D amax reduction | 48 × 64, int64, contiguous, axis 0, keepdims=False | 3,034.0 | 979.0 | 3.10× faster |
+| 2D any reduction | 48 × 64, int64, contiguous, axis 0, keepdims=True | 3,034.0 | 979.0 | 3.10× faster |
+| 2D less equal with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,034.0 | 979.0 | 3.10× faster |
+| 2D mean reduction | 48 × 64, float64, contiguous, axis 0, keepdims=False | 4,257.5 | 1,371.0 | 3.11× faster |
+| 2D logical or with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 2,740.5 | 881.0 | 3.11× faster |
+| Array method: any | 1,024 elements | 827.9 | 266.0 | 3.11× faster |
+| Output reuse: cumprod | 8 × 3, float64 | 1,211.9 | 389.1 | 3.11× faster |
+| Arguments: meshgrid sparse | 512-element and 2-element vectors | 1,012.4 | 324.2 | 3.12× faster |
+| 3D vector batch norm along axis 1 | 8 × 3, float64, reversed | 2,447.0 | 783.0 | 3.13× faster |
+| 2D sum reduction | 6 × 9, bool, contiguous, axis 1, keepdims=False | 2,447.0 | 783.0 | 3.13× faster |
+| 2D any reduction | 48 × 64, bool, contiguous, axis 0, keepdims=False | 2,447.0 | 783.0 | 3.13× faster |
+| 2D var reduction | 48 × 64, bool, contiguous, axis 0, keepdims=False | 11,940.5 | 3,817.0 | 3.13× faster |
+| diagonal | 32 × 32 | 514.0 | 164.2 | 3.13× faster |
+| Arguments: clip bounds | 512 × 3, float64 | 1,655.9 | 528.6 | 3.13× faster |
+| matrix norm: ord=-inf, axis=(1,2) | 2 × 3 × 3, float64 | 1,845.0 | 588.8 | 3.13× faster |
+| 2D any reduction | 48 × 64, int64, reversed, axis 1, keepdims=False | 3,376.5 | 1,076.0 | 3.14× faster |
+| 2D all reduction | 6 × 9, bool, contiguous, axis 0, keepdims=True | 2,153.0 | 686.0 | 3.14× faster |
+| 2D mean reduction | 48 × 64, float64, contiguous, axis 0, keepdims=True | 4,306.0 | 1,370.0 | 3.14× faster |
+| 2D all reduction | 6 × 9, bool, reversed, axis 0, keepdims=True | 2,153.0 | 685.0 | 3.14× faster |
+| 2D any reduction | 6 × 9, bool, contiguous, axis 1, keepdims=False | 2,153.0 | 685.0 | 3.14× faster |
+| 3D vector batch norm along axis 1 | 8 × 3, float64, contiguous | 2,153.5 | 685.0 | 3.14× faster |
+| frombuffer.offset | 1,024 elements | 412.7 | 131.2 | 3.15× faster |
+| all | 1,024 elements | 1,212.8 | 385.2 | 3.15× faster |
+| matmul | 3 elements | 433.7 | 137.7 | 3.15× faster |
+| sum function: dtype=int64 | 8 × 4 × 3, float64 | 1,673.3 | 530.0 | 3.16× faster |
+| 2D Boolean mask selection | 48 × 64 source, int64, contiguous | 4,809.0 | 1,521.5 | 3.16× faster |
+| Output reuse: round | 512 × 3, float64 | 977.8 | 309.3 | 3.16× faster |
+| 2D remainder with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 3,719.0 | 1,175.0 | 3.17× faster |
+| 2D mod with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 3,719.0 | 1,175.0 | 3.17× faster |
+| 3D vector batch norm along axis 1 | 8 × 3, int64, contiguous | 2,789.5 | 881.0 | 3.17× faster |
+| positive | 1,024 elements | 569.0 | 179.7 | 3.17× faster |
+| 3D vector addition | indexed row, tuple as right operand | 468.5 | 147.8 | 3.17× faster |
+| vector norm: ord=-inf, axis=0 | 512 elements | 1,261.0 | 397.4 | 3.17× faster |
+| Arguments: std dtype | 512 × 3, float64 | 12,822.7 | 4,039.8 | 3.17× faster |
+| broadcast arrays | 3 elements | 907.2 | 285.5 | 3.18× faster |
+| 2D mean reduction | 6 × 9, float64, reversed, axis 1, keepdims=False | 3,425.0 | 1,077.0 | 3.18× faster |
+| random.randint | 1,024 elements | 8,699.3 | 2,735.4 | 3.18× faster |
+| 3D vector component-wise multiplication | indexed row, tuple as right operand | 477.2 | 150.0 | 3.18× faster |
+| 2D sum reduction | 48 × 64, bool, reversed, axis 1, keepdims=True | 3,426.0 | 1,076.0 | 3.18× faster |
+| 2D axis 1 sum | 48 × 64 source, bool, contiguous | 3,141.0 | 982.0 | 3.20× faster |
+| 2D mean reduction | 48 × 64, bool, reversed, axis 0, keepdims=False | 6,263.0 | 1,957.5 | 3.20× faster |
+| Output reuse: sum | 512 × 3, float64 | 4,738.1 | 1,476.8 | 3.21× faster |
+| Arguments: index range | 8 × 3, float64 | 1,346.6 | 419.0 | 3.21× faster |
+| 2D mean reduction | 6 × 9, int64, reversed, axis 0, keepdims=True | 3,621.0 | 1,125.5 | 3.22× faster |
+| matrix norm: ord=fro, axis=(1,2) | 2 × 3 × 3, float64 | 1,800.8 | 559.4 | 3.22× faster |
+| 2D vector component-wise division | indexed row, tuple as left operand | 481.1 | 149.4 | 3.22× faster |
+| 2D axis 1 take | 48 × 64 source, float64, reversed | 2,846.0 | 883.0 | 3.22× faster |
+| ix  | 1,024 elements | 1,569.3 | 485.2 | 3.23× faster |
+| Arguments: searchsorted right | 512 elements | 807.9 | 249.3 | 3.24× faster |
+| Output reuse: logical xor | 512 × 3, float64 | 1,067.3 | 329.2 | 3.24× faster |
+| 2D remainder with broadcast output | 512 × 3, int64/int64, contiguous | 3,817.0 | 1,175.0 | 3.25× faster |
+| sum method: out | 512 × 4 × 3, float64 | 24,892.6 | 7,649.8 | 3.25× faster |
+| 2D mean reduction | 48 × 64, int64, contiguous, axis 0, keepdims=True | 4,306.0 | 1,321.5 | 3.26× faster |
+| Array method: prod | 1,024 elements | 1,413.3 | 433.2 | 3.26× faster |
+| Array protocol: repr | 1,024 int64 elements | 16,442.0 | 5,038.0 | 3.26× faster |
+| nanmin | 1,024 elements, finite/NaN | 1,718.2 | 525.5 | 3.27× faster |
+| isneginf | 1,024 elements | 991.8 | 303.3 | 3.27× faster |
+| 2D mean reduction | 48 × 64, float64, reversed, axis 0, keepdims=True | 4,159.5 | 1,272.0 | 3.27× faster |
+| 2D sum reduction | 48 × 64, int64, reversed, axis 1, keepdims=False | 3,523.0 | 1,077.0 | 3.27× faster |
+| 2D prod reduction | 48 × 64, bool, contiguous, axis 0, keepdims=False | 3,523.0 | 1,077.0 | 3.27× faster |
+| 2D prod reduction | 48 × 64, bool, contiguous, axis 0, keepdims=True | 3,523.5 | 1,077.0 | 3.27× faster |
+| 2D sum reduction | 48 × 64, bool, reversed, axis 1, keepdims=False | 3,523.0 | 1,076.0 | 3.27× faster |
+| 3D vector batch norm along axis 1 | 8 × 3, int64, reversed | 2,887.5 | 881.0 | 3.28× faster |
+| Arguments: moveaxis axes | 8 × 3, float64 | 2,174.5 | 663.3 | 3.28× faster |
+| Output reuse: bitwise xor | 8 × 3, int64 | 523.6 | 159.6 | 3.28× faster |
+| 2D prod reduction | 6 × 9, int64, contiguous, axis 1, keepdims=True | 2,251.0 | 685.0 | 3.29× faster |
+| moveaxis | 1 × 3 | 1,984.2 | 603.8 | 3.29× faster |
+| matrix norm: ord=1, axis=(1,2) | 2 × 3 × 3, float64 | 2,080.5 | 633.0 | 3.29× faster |
+| nanmax | 1,024 elements, finite/NaN | 1,739.6 | 528.5 | 3.29× faster |
+| ix  | 3 elements | 1,616.6 | 490.2 | 3.30× faster |
+| stack | 3 elements | 1,281.3 | 388.0 | 3.30× faster |
+| 2D arctan finite-domain | 48 × 64, float64, reversed | 8,417.0 | 2,545.0 | 3.31× faster |
+| Output reuse: bitwise and | 8 × 3, int64 | 528.7 | 159.7 | 3.31× faster |
+| Output reuse: left shift | 8 × 3, int64 | 528.6 | 159.6 | 3.31× faster |
+| broadcast arrays | 1,024 elements | 896.8 | 270.5 | 3.32× faster |
+| 2D sqrt finite-domain | 8 × 12, float64, reversed | 377.0 | 113.6 | 3.32× faster |
+| Arguments: take clip | 8 × 3, float64 | 827.9 | 249.4 | 3.32× faster |
+| 2D vector addition | indexed row, tuple as left operand | 491.1 | 147.7 | 3.32× faster |
+| 2D vector component-wise division | indexed row, tuple as right operand | 475.2 | 142.9 | 3.33× faster |
+| 2D vector component-wise multiplication | existing row, tuple as right operand | 361.4 | 108.5 | 3.33× faster |
+| Output reuse: argmax | 8 × 3, float64 | 698.2 | 209.6 | 3.33× faster |
+| 2D sum reduction | 48 × 64, int64, reversed, axis 0, keepdims=True | 3,915.0 | 1,175.0 | 3.33× faster |
+| 2D power with broadcast output | 512 × 3, int64/int64, contiguous | 3,915.0 | 1,175.0 | 3.33× faster |
+| 2D axis 1 take | 48 × 64 source, bool, transposed-strided | 1,963.0 | 589.0 | 3.33× faster |
+| 2D sum reduction | 48 × 64, bool, contiguous, axis 1, keepdims=False | 2,937.0 | 881.0 | 3.33× faster |
+| cumprod | 1,024 elements | 3,721.7 | 1,110.6 | 3.35× faster |
+| 2D vector addition | indexed row, tuple as right operand | 493.0 | 147.0 | 3.35× faster |
+| 2D vector subtraction | indexed row, tuple as right operand | 496.2 | 147.9 | 3.35× faster |
+| 2D amin reduction | 48 × 64, bool, contiguous, axis 0, keepdims=True | 2,299.5 | 685.0 | 3.36× faster |
+| 2D prod reduction | 48 × 64, bool, contiguous, axis 1, keepdims=True | 3,621.0 | 1,077.0 | 3.36× faster |
+| 2D mean reduction | 6 × 9, int64, contiguous, axis 0, keepdims=False | 3,621.0 | 1,077.0 | 3.36× faster |
+| 2D vector subtraction | indexed row, tuple as left operand | 496.2 | 147.5 | 3.36× faster |
+| Output reuse: log10 | 512 × 3, float64 | 7,590.8 | 2,255.0 | 3.37× faster |
+| 2D vector component-wise multiplication | indexed row, tuple as left operand | 499.9 | 148.2 | 3.37× faster |
+| 2D mean reduction | 48 × 64, int64, contiguous, axis 0, keepdims=False | 4,306.5 | 1,272.0 | 3.39× faster |
+| integer remainder | 1,024 elements, int64 | 1,541.6 | 454.3 | 3.39× faster |
+| squared distance | 1,024 elements | 1,063.0 | 312.4 | 3.40× faster |
+| 2D var reduction | 6 × 9, bool, reversed, axis 0, keepdims=True | 7,340.0 | 2,153.0 | 3.41× faster |
+| 3D vector component-wise multiplication | indexed row, tuple as left operand | 509.4 | 149.1 | 3.42× faster |
+| Arguments: take wrap | 8 × 3, float64 | 852.8 | 249.4 | 3.42× faster |
+| Arguments: searchsorted right | 8 elements | 648.4 | 189.6 | 3.42× faster |
+| argmax | 1,024 elements | 1,031.0 | 301.4 | 3.42× faster |
+| 3D vector component-wise division | indexed row, tuple as right operand | 494.1 | 144.4 | 3.42× faster |
+| 3D vector subtraction | indexed row, tuple as left operand | 512.6 | 149.7 | 3.42× faster |
+| 3D vector addition | indexed row, tuple as left operand | 511.6 | 149.4 | 3.42× faster |
+| ravel multi index | 3 elements | 591.4 | 172.7 | 3.42× faster |
+| 2D log10 finite-domain | 48 × 64, float64, contiguous | 13,750.5 | 4,013.0 | 3.43× faster |
+| 2D axis 1 take | 48 × 64 source, int64, transposed-strided | 2,355.0 | 687.0 | 3.43× faster |
 | 2D logical or with broadcast output | 512 × 3, int64/int64, contiguous | 2,349.0 | 685.0 | 3.43× faster |
-| Arguments: zeros like shape | 8 × 3, float64 | 755.2 | 220.1 | 3.43× faster |
-| integer operator.remainder | 1,024 elements, int64 | 1,636.9 | 477.0 | 3.43× faster |
-| Output reuse: log10 | 512 × 3, float64 | 7,581.5 | 2,206.2 | 3.44× faster |
-| matrix norm: ord=None, axis=(1,2) | 2 × 3 × 3, float64 | 1,531.4 | 445.3 | 3.44× faster |
-| flip | 3 elements | 335.7 | 97.6 | 3.44× faster |
-| 2D arctan finite-domain | 48 × 64, float64, reversed | 8,416.0 | 2,446.0 | 3.44× faster |
-| Output reuse: std | 512 × 3, float64 | 15,427.9 | 4,482.5 | 3.44× faster |
-| matrix norm: ord=-inf, axis=(1,2) | 2 × 3 × 3, float64 | 1,903.2 | 552.9 | 3.44× faster |
-| Arguments: index tuple | 8 × 3, float64 | 930.2 | 270.1 | 3.44× faster |
-| Arguments: searchsorted right | 8 elements | 655.2 | 190.0 | 3.45× faster |
-| Output reuse: argmax | 8 × 3, float64 | 690.2 | 200.1 | 3.45× faster |
-| Output reuse: argmin | 8 × 3, float64 | 690.2 | 200.0 | 3.45× faster |
-| 2D mod with broadcast output | 512 × 3, int64/int64, reversed inputs, strided output | 3,706.0 | 1,073.0 | 3.45× faster |
-| 2D std reduction | 6 × 9, bool, contiguous, axis 0, keepdims=True | 7,413.0 | 2,146.0 | 3.45× faster |
-| 2D mean reduction | 48 × 64, int64, contiguous, axis 0, keepdims=False | 4,390.0 | 1,268.0 | 3.46× faster |
-| 2D mean reduction | 48 × 64, bool, contiguous, axis 1, keepdims=True | 5,072.0 | 1,463.0 | 3.47× faster |
-| intp | scalar 3 | 214.2 | 61.6 | 3.48× faster |
-| 3D vector subtraction | indexed row, tuple as left operand | 492.4 | 141.5 | 3.48× faster |
-| integer not equal | 1,024 elements, int64 | 758.3 | 217.6 | 3.48× faster |
-| Arguments: moveaxis axes | 512 × 3, float64 | 2,060.4 | 590.1 | 3.49× faster |
-| 2D sum reduction | 48 × 64, bool, contiguous, axis 1, keepdims=False | 3,414.5 | 976.0 | 3.50× faster |
-| concatenate unequal 2D shapes | 512 × 3 and 512 × 2, bool, contiguous, axis 1 | 4,097.0 | 1,171.0 | 3.50× faster |
-| 2D vector component-wise division | indexed row, tuple as left operand | 471.0 | 134.6 | 3.50× faster |
-| 2D Boolean mask selection | 48 × 64 source, float64, contiguous | 4,794.5 | 1,370.0 | 3.50× faster |
-| matrix norm: ord=1, axis=(1,2) | 2 × 3 × 3, float64 | 1,712.4 | 489.3 | 3.50× faster |
-| 2D any reduction | 48 × 64, int64, reversed, axis 0, keepdims=True | 3,414.0 | 975.0 | 3.50× faster |
-| log10 | 1,024 elements | 4,933.7 | 1,406.3 | 3.51× faster |
-| Output reuse: remainder | 512 × 3, float64 | 6,441.3 | 1,831.0 | 3.52× faster |
-| fliplr | 1,024 elements | 252.1 | 71.5 | 3.53× faster |
-| argmax | 1,024 elements | 959.8 | 271.7 | 3.53× faster |
-| broadcast arrays | 3 elements | 820.5 | 232.1 | 3.54× faster |
-| where | 3 elements | 439.7 | 124.3 | 3.54× faster |
-| 2D amax reduction | 6 × 9, float64, contiguous, axis 1, keepdims=False | 2,243.0 | 634.0 | 3.54× faster |
-| 2D amax reduction | 48 × 64, bool, reversed, axis 0, keepdims=False | 3,804.0 | 1,073.0 | 3.55× faster |
-| Arguments: clip bounds | 512 × 3, float64 | 1,560.3 | 440.1 | 3.55× faster |
-| 2D std reduction | 48 × 64, bool, reversed, axis 0, keepdims=False | 15,217.0 | 4,292.0 | 3.55× faster |
-| linalg.norm | 1,024 elements | 1,017.9 | 287.1 | 3.55× faster |
-| 2D vector component-wise multiplication | indexed row, tuple as right operand | 486.4 | 137.1 | 3.55× faster |
-| matmul | 1,024 elements | 741.3 | 208.8 | 3.55× faster |
-| 2D vector component-wise division | indexed row, tuple as right operand | 478.3 | 134.7 | 3.55× faster |
-| 3D vector addition | indexed row, tuple as left operand | 496.7 | 139.8 | 3.55× faster |
-| squared distance | 1,024 elements | 1,088.7 | 305.9 | 3.56× faster |
-| 3D vector component-wise division | indexed row, tuple as left operand | 484.1 | 135.6 | 3.57× faster |
-| intp | scalar 1,024 | 218.2 | 61.1 | 3.57× faster |
-| 2D vector subtraction | indexed row, tuple as right operand | 490.7 | 137.2 | 3.58× faster |
-| Output reuse: argmax | 512 × 3, float64 | 1,825.4 | 510.3 | 3.58× faster |
-| Output reuse: sum | 512 × 3, float64 | 5,306.0 | 1,480.8 | 3.58× faster |
-| Arguments: std ddof | 512 × 3, float64 | 15,663.0 | 4,365.8 | 3.59× faster |
-| remainder | 1,024 elements | 4,124.7 | 1,149.5 | 3.59× faster |
-| ix  | 1,024 elements | 1,544.8 | 430.2 | 3.59× faster |
-| moveaxis | 16 × 64 | 1,868.5 | 520.3 | 3.59× faster |
-| 2D vector addition | indexed row, tuple as right operand | 489.5 | 136.3 | 3.59× faster |
-| 2D sum reduction | 48 × 64, bool, reversed, axis 1, keepdims=True | 3,511.5 | 976.0 | 3.60× faster |
-| vecdot | 3 elements | 346.3 | 96.1 | 3.60× faster |
-| 2D mean reduction | 48 × 64, float64, reversed, axis 0, keepdims=True | 24,630.5 | 6,828.0 | 3.61× faster |
-| Array protocol: repr | 1,024 int64 elements | 17,285.9 | 4,785.1 | 3.61× faster |
-| Arguments: std dtype | 512 × 3, float64 | 16,883.2 | 4,660.9 | 3.62× faster |
-| 3D vector component-wise multiplication | indexed row, tuple as right operand | 501.6 | 138.1 | 3.63× faster |
-| 2D reflected matrix multiplication | 48 × 64 int64, reversed, 3 × 48 left operand | 4,990.0 | 1,370.0 | 3.64× faster |
-| fromiter | 1,024 elements | 12,850.2 | 3,515.6 | 3.66× faster |
-| ones like | 1,024 elements | 881.5 | 240.1 | 3.67× faster |
-| broadcast shapes | 3 elements | 834.0 | 227.1 | 3.67× faster |
-| 3D vector subtraction | indexed row, tuple as right operand | 509.5 | 138.6 | 3.68× faster |
-| 3D vector component-wise multiplication | indexed row, tuple as left operand | 501.2 | 136.2 | 3.68× faster |
-| sum function: axis=(0,2), dtype=float64, out | 8 × 4 × 3, float64 | 1,477.6 | 401.2 | 3.68× faster |
-| 3D vector addition | indexed row, tuple as right operand | 509.0 | 138.1 | 3.69× faster |
-| 2D mean reduction | 6 × 9, float64, contiguous, axis 1, keepdims=False | 2,877.5 | 780.0 | 3.69× faster |
-| 2D prod reduction | 48 × 64, bool, contiguous, axis 1, keepdims=True | 3,609.0 | 976.0 | 3.70× faster |
-| where | 1,024 elements | 986.7 | 265.6 | 3.71× faster |
-| Output reuse: radians | 512 × 3, float64 | 1,470.2 | 395.2 | 3.72× faster |
-| 2D prod reduction | 48 × 64, bool, reversed, axis 0, keepdims=False | 3,999.0 | 1,073.0 | 3.73× faster |
-| 2D prod reduction | 48 × 64, bool, reversed, axis 1, keepdims=False | 4,000.0 | 1,073.0 | 3.73× faster |
-| 2D prod reduction | 48 × 64, bool, reversed, axis 0, keepdims=True | 4,000.0 | 1,073.0 | 3.73× faster |
-| deg2rad | 1,024 elements | 998.2 | 267.7 | 3.73× faster |
-| 3D vector component-wise division | indexed row, tuple as right operand | 502.3 | 134.7 | 3.73× faster |
-| 2D mean reduction | 48 × 64, int64, reversed, axis 0, keepdims=False | 5,463.0 | 1,463.5 | 3.73× faster |
-| 2D vector component-wise multiplication | indexed row, tuple as left operand | 482.1 | 129.1 | 3.73× faster |
-| ix  | 3 elements | 1,544.5 | 413.4 | 3.74× faster |
-| diff | 1,024 elements | 1,542.9 | 412.2 | 3.74× faster |
-| radians | 1,024 elements | 1,007.4 | 269.0 | 3.74× faster |
-| 2D mean reduction | 48 × 64, float64, contiguous, axis 0, keepdims=True | 4,389.5 | 1,171.0 | 3.75× faster |
-| linspace: retstep=True | 512 samples | 2,607.7 | 694.8 | 3.75× faster |
-| 2D mean reduction | 48 × 64, int64, reversed, axis 0, keepdims=True | 4,780.0 | 1,269.0 | 3.77× faster |
-| 2D logical or with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 3,327.0 | 881.0 | 3.78× faster |
-| 2D logical or with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,327.0 | 881.0 | 3.78× faster |
-| 2D any reduction | 48 × 64, float64, reversed, axis 1, keepdims=True | 3,316.5 | 878.0 | 3.78× faster |
-| 2D prod reduction | 48 × 64, bool, contiguous, axis 0, keepdims=True | 3,512.0 | 926.5 | 3.79× faster |
-| Output reuse: cumsum | 8 × 3, float64 | 1,180.3 | 310.0 | 3.81× faster |
-| meshgrid | two 32-element vectors | 7,172.2 | 1,882.6 | 3.81× faster |
-| 2D power with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 10,047.0 | 2,633.0 | 3.82× faster |
-| 2D amin reduction | 48 × 64, bool, reversed, axis 0, keepdims=False | 4,097.0 | 1,073.0 | 3.82× faster |
-| linspace: dtype=bool | 512 samples | 3,067.6 | 802.3 | 3.82× faster |
-| Arguments: meshgrid sparse | 512-element and 2-element vectors | 995.2 | 260.0 | 3.83× faster |
-| Output reuse: cumsum | 512 × 3, float64 | 4,100.8 | 1,070.6 | 3.83× faster |
-| 2D any reduction | 48 × 64, int64, reversed, axis 1, keepdims=True | 3,365.5 | 878.0 | 3.83× faster |
-| Arguments: searchsorted right | 512 elements | 805.2 | 210.0 | 3.83× faster |
-| vector norm: ord=inf, axis=0 | 512 elements | 1,276.9 | 332.7 | 3.84× faster |
-| Output reuse: logical and | 512 × 3, float64 | 1,575.3 | 410.2 | 3.84× faster |
-| rad2deg | 1,024 elements | 997.2 | 259.6 | 3.84× faster |
-| Output reuse: hypot | 512 × 3, float64 | 4,650.9 | 1,210.7 | 3.84× faster |
-| 2D vector component-wise division | existing row, tuple as right operand | 399.3 | 103.9 | 3.84× faster |
-| Output reuse: cumprod | 512 × 3, float64 | 4,160.8 | 1,080.6 | 3.85× faster |
-| moveaxis | 1 × 3 | 1,906.6 | 494.8 | 3.85× faster |
-| unique: return counts | 512 elements | 34,448.7 | 8,938.8 | 3.85× faster |
-| 2D vector addition | existing row, tuple as right operand | 385.6 | 100.0 | 3.86× faster |
-| Output reuse: nanmax | 512 × 3, float64 | 7,711.4 | 1,991.1 | 3.87× faster |
-| matrix norm: ord=-1, axis=(1,2) | 2 × 3 × 3, float64 | 1,820.1 | 469.7 | 3.88× faster |
-| diff | 3 elements | 1,268.7 | 327.2 | 3.88× faster |
-| ravel multi index | 3 elements | 590.0 | 152.1 | 3.88× faster |
-| 2D vector component-wise division | existing row, tuple as left operand | 398.0 | 102.6 | 3.88× faster |
-| 2D any reduction | 48 × 64, int64, reversed, axis 1, keepdims=False | 3,414.0 | 878.0 | 3.89× faster |
-| 2D vector subtraction | existing row, tuple as left operand | 402.6 | 103.1 | 3.90× faster |
-| concatenate unequal 2D shapes | 512 × 3 and 512 × 2, float64, contiguous, axis 1 | 4,585.0 | 1,171.0 | 3.92× faster |
-| degrees | 1,024 elements | 999.4 | 255.1 | 3.92× faster |
-| 2D power with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 10,340.0 | 2,634.0 | 3.93× faster |
-| Arguments: var ddof | 512 × 3, float64 | 15,077.9 | 3,835.7 | 3.93× faster |
-| 2D vector component-wise multiplication | existing row, tuple as left operand | 406.6 | 103.2 | 3.94× faster |
-| zeros like: dtype=bool | 8 elements | 694.7 | 176.2 | 3.94× faster |
-| broadcast shapes | 1,024 elements | 811.0 | 205.6 | 3.94× faster |
-| 2D vector addition | existing row, tuple as left operand | 407.2 | 102.7 | 3.96× faster |
-| sum function: axis=(0,2) | 8 × 4 × 3, float64 | 1,516.7 | 381.6 | 3.97× faster |
-| zeros like: dtype=int | 512 elements | 856.2 | 215.3 | 3.98× faster |
-| linspace: dtype=int64 | 512 samples | 3,547.1 | 890.4 | 3.98× faster |
-| integer true divide | 3 elements, int64 | 478.3 | 120.0 | 3.99× faster |
-| 3D vector addition | existing row, tuple as right operand | 411.8 | 103.3 | 3.99× faster |
-| 2D vector component-wise multiplication | existing row, tuple as right operand | 404.3 | 101.2 | 4.00× faster |
-| 2D vector subtraction | existing row, tuple as right operand | 404.1 | 101.1 | 4.00× faster |
-| 2D sum reduction | 48 × 64, bool, reversed, axis 1, keepdims=False | 3,511.0 | 878.0 | 4.00× faster |
-| Arguments: index tuple | 512 × 3, float64 | 1,080.2 | 270.1 | 4.00× faster |
-| 2D power with broadcast output | 512 × 3, float64/int64, contiguous | 10,534.5 | 2,634.0 | 4.00× faster |
-| 2D Boolean mask selection | 48 × 64 source, bool, reversed | 5,479.5 | 1,370.0 | 4.00× faster |
-| 2D prod reduction | 48 × 64, bool, contiguous, axis 1, keepdims=False | 3,512.0 | 878.0 | 4.00× faster |
-| integer divide | 3 elements, int64 | 481.3 | 120.3 | 4.00× faster |
-| Output reuse: var | 512 × 3, float64 | 15,413.0 | 3,847.1 | 4.01× faster |
-| 3D vector component-wise multiplication | existing row, tuple as left operand | 418.3 | 104.0 | 4.02× faster |
-| Output reuse: cumprod | 8 × 3, float64 | 1,210.3 | 300.1 | 4.03× faster |
-| identity | 32 × 32 | 1,254.7 | 310.7 | 4.04× faster |
-| hstack | 1,024 elements | 1,271.5 | 314.7 | 4.04× faster |
-| 3D vector addition | existing row, tuple as left operand | 420.1 | 103.6 | 4.06× faster |
-| 2D power with broadcast output | 512 × 3, int64/float64, contiguous | 10,681.5 | 2,634.0 | 4.06× faster |
-| Array protocol: reversed | 1,024 int64 elements | 19,727.1 | 4,857.0 | 4.06× faster |
-| 3D vector subtraction | existing row, tuple as left operand | 423.0 | 104.0 | 4.07× faster |
-| identity | 2 × 2 | 957.0 | 235.1 | 4.07× faster |
-| Output reuse: argmin | 512 × 3, float64 | 2,080.4 | 510.2 | 4.08× faster |
-| sum function: out | 8 × 4 × 3, float64 | 1,683.0 | 411.0 | 4.09× faster |
-| 3D vector component-wise multiplication | existing row, tuple as right operand | 417.8 | 102.0 | 4.10× faster |
-| expand dims | 3 elements | 1,112.1 | 271.1 | 4.10× faster |
-| isposinf | 1,024 elements | 1,199.2 | 290.7 | 4.13× faster |
-| Arguments: var correction | 512 × 3, float64 | 16,513.2 | 3,995.7 | 4.13× faster |
-| zeros like: dtype=bool | 512 elements | 729.0 | 176.1 | 4.14× faster |
-| 2D mean reduction | 6 × 9, float64, contiguous, axis 1, keepdims=True | 2,829.0 | 683.0 | 4.14× faster |
-| Array method: all | 3 elements | 563.9 | 136.1 | 4.14× faster |
-| integer true divide | 1,024 elements, int64 | 1,106.8 | 267.0 | 4.15× faster |
-| Arguments: fromiter count | 512 Python integers | 6,986.3 | 1,680.4 | 4.16× faster |
-| hypot | 3 elements | 439.1 | 105.6 | 4.16× faster |
-| 3D vector subtraction | existing row, tuple as right operand | 424.6 | 101.9 | 4.17× faster |
-| repeat | 1,024 elements | 1,597.9 | 383.2 | 4.17× faster |
-| Array protocol: iter | 1,024 int64 elements | 19,810.0 | 4,743.2 | 4.18× faster |
-| take | 3 elements | 650.1 | 155.6 | 4.18× faster |
-| 3D vector component-wise division | existing row, tuple as right operand | 416.9 | 99.1 | 4.21× faster |
-| rollaxis | 1 × 3 | 442.2 | 104.6 | 4.23× faster |
-| Arguments: clip aliases | 512 × 3, float64 | 2,200.4 | 520.1 | 4.23× faster |
-| interp | 1,024 elements | 2,924.5 | 691.1 | 4.23× faster |
-| zeros like: dtype=int | 8 elements | 704.5 | 166.4 | 4.23× faster |
-| zeros like: dtype=float | 8 elements | 704.5 | 166.4 | 4.23× faster |
-| Array method: flatten | 3 elements | 410.7 | 96.7 | 4.25× faster |
-| 3D vector component-wise division | existing row, tuple as left operand | 432.3 | 101.5 | 4.26× faster |
-| 2D arctan finite-domain | 48 × 64, float64, contiguous | 9,590.0 | 2,250.9 | 4.26× faster |
-| Arguments: prod dtype | 8 × 3, float64 | 1,280.2 | 300.0 | 4.27× faster |
-| 2D Boolean mask selection | 48 × 64 source, bool, contiguous | 6,067.0 | 1,418.5 | 4.28× faster |
-| 2D logical or with broadcast output | 512 × 3, float64/int64, contiguous | 2,936.0 | 685.0 | 4.29× faster |
-| integer operator.true divide | 3 elements, int64 | 506.5 | 117.8 | 4.30× faster |
-| sum function: dtype=float64 | 8 × 4 × 3, float64 | 1,516.7 | 352.3 | 4.31× faster |
-| Output reuse: isneginf | 512 × 3, float64 | 1,120.2 | 260.2 | 4.31× faster |
-| broadcast to | 1,024 elements | 1,456.8 | 336.7 | 4.33× faster |
-| Arguments: diff order axis | 512 × 3, float64 | 5,631.1 | 1,300.2 | 4.33× faster |
-| integer operator.true divide | 1,024 elements, int64 | 1,140.2 | 263.2 | 4.33× faster |
-| mean method: dtype=int64 | 8 × 4 × 3, float64 | 2,421.8 | 557.8 | 4.34× faster |
-| 2D exp finite-domain | 48 × 64, float64, reversed | 8,953.5 | 2,055.0 | 4.36× faster |
-| Output reuse: dot | 512 × 3, float64 and 3 × 1 | 1,440.3 | 330.2 | 4.36× faster |
-| full like | 3 elements | 515.8 | 118.1 | 4.37× faster |
-| Arguments: array split axis | 8 × 3, float64 | 3,455.7 | 790.1 | 4.37× faster |
-| 2D vector cross product | pre-existing rows | 316.3 | 71.9 | 4.40× faster |
-| 2D floor divide with broadcast output | 512 × 3, int64/float64, contiguous | 9,462.0 | 2,146.0 | 4.41× faster |
-| Output reuse: amax | 512 × 3, float64 | 7,636.5 | 1,731.0 | 4.41× faster |
-| operator.matmul | 3 elements | 373.8 | 84.6 | 4.42× faster |
-| unique: return index | 512 elements | 7,206.8 | 1,629.2 | 4.42× faster |
-| Arguments: array split axis | 512 × 3, float64 | 3,475.7 | 785.2 | 4.43× faster |
-| 2D all reduction | 48 × 64, int64, contiguous, axis 0, keepdims=True | 6,048.0 | 1,366.0 | 4.43× faster |
-| mean method: dtype=int64 | 512 × 4 × 3, float64 | 25,847.5 | 5,831.9 | 4.43× faster |
-| sum function: dtype=bool | 8 × 4 × 3, float64 | 1,952.1 | 440.4 | 4.43× faster |
-| mean method: axis=(0,2), dtype=float64, out | 8 × 4 × 3, float64 | 1,952.1 | 440.3 | 4.43× faster |
-| Output reuse: mean | 512 × 3, float64 | 6,581.3 | 1,480.8 | 4.44× faster |
-| unique with inverse indices | 512 elements, int64, contiguous | 9,559.5 | 2,146.0 | 4.45× faster |
-| round | 1,024 elements | 777.8 | 174.5 | 4.46× faster |
-| 2D mean reduction | 48 × 64, bool, reversed, axis 1, keepdims=True | 6,535.0 | 1,463.0 | 4.47× faster |
-| Output reuse: round | 8 × 3, float64 | 670.1 | 150.0 | 4.47× faster |
-| linspace: endpoint=False | 512 samples | 2,451.2 | 548.0 | 4.47× faster |
-| 2D mean reduction | 48 × 64, bool, reversed, axis 1, keepdims=False | 5,462.0 | 1,219.5 | 4.48× faster |
-| ptp | 1,024 elements | 1,399.3 | 311.7 | 4.49× faster |
-| vector norm: ord=-inf, axis=0 | 8 elements | 880.7 | 195.7 | 4.50× faster |
-| Arguments: var dtype | 512 × 3, float64 | 16,313.2 | 3,620.7 | 4.51× faster |
-| distance | 1,024 elements | 1,533.9 | 339.6 | 4.52× faster |
-| zeros like: dtype=float | 512 elements | 841.5 | 185.9 | 4.53× faster |
-| rollaxis | 16 × 64 | 474.3 | 104.6 | 4.53× faster |
-| expand dims | 1,024 elements | 1,115.1 | 245.6 | 4.54× faster |
-| 2D log1p finite-domain | 48 × 64, float64, reversed | 73,193.0 | 16,048.0 | 4.56× faster |
-| 2D exp finite-domain | 48 × 64, float64, contiguous | 9,394.0 | 2,055.0 | 4.57× faster |
-| unique with inverse indices | 512 elements, int64, reversed | 11,608.0 | 2,536.0 | 4.58× faster |
-| clip | 1,024 elements | 1,506.6 | 329.0 | 4.58× faster |
-| array split | 1,024 elements | 4,043.7 | 882.5 | 4.58× faster |
-| vecdot | 1,024 elements | 730.1 | 159.1 | 4.59× faster |
-| 2D expm1 finite-domain | 48 × 64, float64, contiguous | 9,883.0 | 2,153.0 | 4.59× faster |
-| Arguments: nansum dtype | 512 × 3, float64 | 7,046.3 | 1,530.3 | 4.60× faster |
-| mean function: dtype=int64 | 512 × 4 × 3, float64 | 28,245.0 | 6,125.6 | 4.61× faster |
-| Output reuse: logical and | 8 × 3, float64 | 830.1 | 180.0 | 4.61× faster |
-| 2D not equal with broadcast output | 512 × 3, int64/float64, contiguous | 5,920.5 | 1,272.0 | 4.65× faster |
-| 2D prod reduction | 48 × 64, bool, reversed, axis 1, keepdims=True | 4,097.0 | 878.0 | 4.67× faster |
-| full | 3 elements | 418.2 | 89.6 | 4.67× faster |
-| integer divide | 1,024 elements, int64 | 1,136.8 | 243.4 | 4.67× faster |
-| Arguments: cumprod dtype | 512 × 3, float64 | 5,050.9 | 1,080.2 | 4.68× faster |
-| Arguments: cumsum dtype | 512 × 3, float64 | 5,051.0 | 1,080.2 | 4.68× faster |
-| 2D expm1 finite-domain | 48 × 64, float64, reversed | 10,078.5 | 2,153.0 | 4.68× faster |
-| meshgrid | two 3-element vectors | 6,408.6 | 1,365.7 | 4.69× faster |
-| interp | 3 elements | 464.4 | 98.1 | 4.73× faster |
-| Output reuse: take | 512 × 3, float64 | 1,850.3 | 390.2 | 4.74× faster |
-| 2D any reduction | 48 × 64, bool, reversed, axis 0, keepdims=True | 3,707.0 | 780.0 | 4.75× faster |
-| split | 3 elements | 3,953.7 | 829.5 | 4.77× faster |
-| interp.unordered | 3 elements | 472.4 | 99.1 | 4.77× faster |
-| 2D std reduction | 6 × 9, int64, reversed, axis 1, keepdims=True | 6,048.0 | 1,268.0 | 4.77× faster |
-| split | 1,024 elements | 4,515.5 | 946.0 | 4.77× faster |
-| array | 1,024 elements | 17,081.9 | 3,575.8 | 4.78× faster |
-| Output reuse: logical xor | 8 × 3, float64 | 860.2 | 180.0 | 4.78× faster |
-| 2D tan finite-domain | 48 × 64, float64, contiguous | 10,323.5 | 2,152.0 | 4.80× faster |
-| mean method: dtype=float64 | 8 × 4 × 3, float64 | 1,927.7 | 401.1 | 4.81× faster |
-| broadcast to | 3 elements | 1,495.8 | 311.2 | 4.81× faster |
-| 2D tan finite-domain | 48 × 64, float64, reversed | 12,231.0 | 2,544.0 | 4.81× faster |
-| hypot | 1,024 elements | 3,725.5 | 774.4 | 4.81× faster |
-| dot | 3 elements | 326.2 | 67.7 | 4.82× faster |
-| Arguments: concatenate axis | 512 × 3, float64 | 3,580.7 | 740.1 | 4.84× faster |
-| mean method: axis=(0,2) | 8 × 4 × 3, float64 | 2,094.0 | 430.5 | 4.86× faster |
-| 2D floor divide with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 9,559.5 | 1,951.0 | 4.90× faster |
-| mean method: out | 8 × 4 × 3, float64 | 1,966.8 | 401.2 | 4.90× faster |
-| argwhere | 1,024 elements | 3,040.6 | 619.0 | 4.91× faster |
-| operator.matmul | 1,024 elements | 759.7 | 154.1 | 4.93× faster |
-| array split | 3 elements | 3,438.4 | 696.4 | 4.94× faster |
-| squared length | 1,024 elements | 689.4 | 139.6 | 4.94× faster |
-| inner | 1,024 elements | 760.2 | 153.6 | 4.95× faster |
-| Output reuse: matmul | 512 × 3, float64 and 3 × 1 | 1,640.4 | 330.2 | 4.97× faster |
-| inner | 3 elements | 398.8 | 80.1 | 4.98× faster |
-| sum method: dtype=int64 | 512 × 4 × 3, float64 | 25,338.7 | 5,078.5 | 4.99× faster |
-| around | 1,024 elements | 862.8 | 172.7 | 5.00× faster |
-| 2D sin finite-domain | 48 × 64, float64, reversed | 10,275.0 | 2,055.0 | 5.00× faster |
-| 2D std reduction | 6 × 9, bool, contiguous, axis 1, keepdims=True | 6,341.0 | 1,268.1 | 5.00× faster |
-| 2D all reduction | 48 × 64, bool, reversed, axis 0, keepdims=False | 3,902.0 | 780.0 | 5.00× faster |
-| Output reuse: isneginf | 8 × 3, float64 | 755.2 | 150.0 | 5.03× faster |
-| 2D all reduction | 6 × 9, int64, contiguous, axis 1, keepdims=False | 10,876.5 | 2,146.0 | 5.07× faster |
-| dot | 1,024 elements | 791.8 | 156.1 | 5.07× faster |
-| cumsum | 1,024 elements | 4,387.9 | 862.0 | 5.09× faster |
-| Arguments: index memoryview | 512 × 3, float64 | 4,380.9 | 860.2 | 5.09× faster |
-| Output reuse: prod | 512 × 3, float64 | 4,285.8 | 840.4 | 5.10× faster |
-| prod | 1,024 elements | 1,922.6 | 376.7 | 5.10× faster |
-| Arguments: cumsum axis | 8 × 3, float64 | 1,130.2 | 220.0 | 5.14× faster |
-| Arguments: cumsum dtype | 8 × 3, float64 | 1,550.3 | 300.1 | 5.17× faster |
-| Array method: mean | 1,024 elements | 1,505.3 | 290.8 | 5.18× faster |
-| Output reuse: logical or | 8 × 3, float64 | 880.2 | 170.0 | 5.18× faster |
-| Output reuse: stack | 512 × 3, float64 | 4,756.0 | 915.5 | 5.19× faster |
-| linalg.det | 32 × 32 | 5,339.3 | 1,026.8 | 5.20× faster |
-| vector norm: ord=1, axis=0 | 8 elements | 919.8 | 176.1 | 5.22× faster |
-| sum function: dtype=int64 | 512 × 4 × 3, float64 | 25,945.4 | 4,961.1 | 5.23× faster |
-| Output reuse: prod | 8 × 3, float64 | 1,100.2 | 210.0 | 5.24× faster |
-| determinant | 32 × 32 | 5,351.9 | 1,020.6 | 5.24× faster |
-| Arguments: cumsum axis | 512 × 3, float64 | 4,460.9 | 850.2 | 5.25× faster |
-| Output reuse: amax | 8 × 3, float64 | 1,210.2 | 230.0 | 5.26× faster |
-| 3D vector dot product | pre-existing rows | 331.6 | 63.0 | 5.26× faster |
-| mean function: dtype=int64 | 8 × 4 × 3, float64 | 2,793.7 | 528.4 | 5.29× faster |
-| 2D vector squared length | pre-existing rows | 364.3 | 68.8 | 5.30× faster |
-| Output reuse: trace | 512 × 3 × 3, float64 | 5,091.0 | 960.5 | 5.30× faster |
-| 2D std reduction | 6 × 9, bool, reversed, axis 1, keepdims=False | 6,730.5 | 1,268.0 | 5.31× faster |
-| Output reuse: sum | 8 × 3, float64 | 1,170.3 | 220.1 | 5.32× faster |
-| 2D cos finite-domain | 48 × 64, float64, reversed | 11,448.0 | 2,152.5 | 5.32× faster |
-| Arguments: cumprod dtype | 8 × 3, float64 | 1,600.3 | 300.1 | 5.33× faster |
-| flatnonzero | 1,024 elements | 2,367.1 | 442.9 | 5.34× faster |
-| 3D vector squared length | pre-existing rows | 368.9 | 69.0 | 5.35× faster |
-| Output reuse: nanmin | 512 × 3, float64 | 7,946.6 | 1,480.8 | 5.37× faster |
-| mean function: axis=(0,2), dtype=float64, out | 8 × 4 × 3, float64 | 2,690.9 | 499.0 | 5.39× faster |
-| 2D vector dot product | pre-existing rows | 334.2 | 61.9 | 5.40× faster |
-| 2D var reduction | 6 × 9, int64, reversed, axis 1, keepdims=True | 5,804.5 | 1,073.0 | 5.41× faster |
-| amin | 1,024 elements | 947.7 | 175.1 | 5.41× faster |
-| 2D any reduction | 48 × 64, bool, reversed, axis 0, keepdims=False | 3,706.0 | 683.0 | 5.43× faster |
-| 2D cos finite-domain | 48 × 64, float64, contiguous | 11,155.0 | 2,055.0 | 5.43× faster |
-| Output reuse: take | 8 × 3, float64 | 980.2 | 180.0 | 5.45× faster |
-| Arguments: nansum dtype | 8 × 3, float64 | 2,615.5 | 480.1 | 5.45× faster |
-| amax | 1,024 elements | 957.3 | 175.1 | 5.47× faster |
-| nonzero | 1,024 elements | 2,034.3 | 371.8 | 5.47× faster |
-| unique with inverse indices | 512 elements, float64, reversed | 10,681.5 | 1,951.0 | 5.47× faster |
-| Arguments: unique nan rows | 8 × 2, NaN-containing rows | 17,268.3 | 3,145.6 | 5.49× faster |
-| Arguments: argsort descending | 8 × 3, float64 | 1,105.3 | 200.1 | 5.52× faster |
-| Output reuse: all | 8 × 3, float64 | 1,160.2 | 210.0 | 5.52× faster |
-| squared length | 3 elements | 358.4 | 64.8 | 5.53× faster |
-| 2D std reduction | 6 × 9, int64, reversed, axis 1, keepdims=False | 5,951.0 | 1,073.0 | 5.55× faster |
-| repeat | 3 elements | 643.4 | 115.6 | 5.57× faster |
-| Arguments: diff order axis | 8 × 3, float64 | 2,230.4 | 400.1 | 5.57× faster |
-| vector norm: ord=inf, axis=0 | 8 elements | 1,095.9 | 195.7 | 5.60× faster |
-| 2D all reduction | 48 × 64, bool, reversed, axis 0, keepdims=True | 4,096.5 | 731.5 | 5.60× faster |
-| Output reuse: any | 8 × 3, float64 | 1,180.2 | 210.0 | 5.62× faster |
-| diagflat | 32 elements | 2,331.3 | 414.7 | 5.62× faster |
-| argmin | 3 elements | 676.6 | 119.6 | 5.66× faster |
-| bincount | 1,024 elements | 1,106.5 | 195.2 | 5.67× faster |
-| 2D var reduction | 6 × 9, bool, contiguous, axis 1, keepdims=True | 6,096.5 | 1,073.0 | 5.68× faster |
-| 2D std reduction | 6 × 9, int64, contiguous, axis 1, keepdims=False | 6,096.5 | 1,073.0 | 5.68× faster |
-| Arguments: stack axis | 512 × 3, float64 | 3,385.7 | 595.2 | 5.69× faster |
-| Output reuse: amin | 8 × 3, float64 | 1,230.2 | 215.0 | 5.72× faster |
-| Array method: mean | 3 elements | 1,326.2 | 230.2 | 5.76× faster |
-| 2D std reduction | 6 × 9, float64, contiguous, axis 1, keepdims=True | 5,658.0 | 975.0 | 5.80× faster |
-| Arguments: clip aliases | 8 × 3, float64 | 1,480.3 | 255.0 | 5.81× faster |
-| Output reuse: isposinf | 512 × 3, float64 | 1,515.3 | 260.2 | 5.82× faster |
-| 2D std reduction | 6 × 9, bool, contiguous, axis 1, keepdims=False | 6,291.5 | 1,073.0 | 5.86× faster |
-| Arguments: unique options | 512 elements | 14,142.7 | 2,410.5 | 5.87× faster |
-| Output reuse: isposinf | 8 × 3, float64 | 940.2 | 160.0 | 5.88× faster |
-| Output reuse: amin | 512 × 3, float64 | 7,286.4 | 1,230.7 | 5.92× faster |
-| Arguments: prod dtype | 512 × 3, float64 | 4,750.9 | 800.1 | 5.94× faster |
-| argmax | 3 elements | 715.6 | 120.1 | 5.96× faster |
-| unique: return index, return counts, return inverse | 512 elements | 14,178.7 | 2,377.8 | 5.96× faster |
-| matrix norm: ord=nuc, axis=(1,2) | 2 × 3 × 3, float64 | 8,659.9 | 1,448.2 | 5.98× faster |
-| 2D operator addition with reversed rows | 48 × 64 source, bool, reversed | 5,871.0 | 979.0 | 6.00× faster |
-| 2D sin finite-domain | 48 × 64, float64, contiguous | 9,981.0 | 1,664.0 | 6.00× faster |
-| 2D std reduction | 6 × 9, bool, reversed, axis 1, keepdims=True | 6,438.0 | 1,073.0 | 6.00× faster |
-| matrix norm: ord=-2, axis=(1,2) | 2 × 3 × 3, float64 | 8,498.5 | 1,414.0 | 6.01× faster |
-| mean function: axis=(0,2) | 8 × 4 × 3, float64 | 2,417.0 | 401.2 | 6.02× faster |
-| mean function: dtype=float64 | 8 × 4 × 3, float64 | 2,245.7 | 371.9 | 6.04× faster |
-| mean function: out | 8 × 4 × 3, float64 | 2,309.3 | 381.7 | 6.05× faster |
-| random.uniform | 3 elements | 959.3 | 158.1 | 6.07× faster |
-| hstack | 3 elements | 837.2 | 137.8 | 6.08× faster |
-| mean method: dtype=bool | 8 × 4 × 3, float64 | 2,446.3 | 401.2 | 6.10× faster |
-| Array protocol: contains | 1,024 int64 elements | 1,063.6 | 173.4 | 6.13× faster |
-| vector norm: ord=2, axis=0 | 8 elements | 1,086.1 | 176.2 | 6.16× faster |
-| argmin | 1,024 elements | 967.8 | 156.1 | 6.20× faster |
-| ones | 3 elements | 504.3 | 81.1 | 6.22× faster |
-| isclose | 1,024 elements | 9,404.7 | 1,483.3 | 6.34× faster |
-| matrix norm: ord=2, axis=(1,2) | 2 × 3 × 3, float64 | 9,007.2 | 1,404.1 | 6.41× faster |
-| sum | 1,024 elements | 1,040.9 | 161.6 | 6.44× faster |
-| Arguments: sort descending | 512 × 3, float64 | 6,976.3 | 1,080.2 | 6.46× faster |
-| 2D arcsin finite-domain | 48 × 64, float64, contiguous | 12,134.0 | 1,859.0 | 6.53× faster |
-| 2D var reduction | 6 × 9, int64, contiguous, axis 1, keepdims=False | 5,755.0 | 878.0 | 6.55× faster |
-| 2D var reduction | 6 × 9, int64, reversed, axis 1, keepdims=False | 5,755.0 | 878.0 | 6.55× faster |
-| unique: return index | 8 elements | 2,377.8 | 362.1 | 6.57× faster |
-| Arguments: divmod partial out | 512 × 3, float64 | 6,316.2 | 960.2 | 6.58× faster |
-| around | 3 elements | 668.6 | 101.1 | 6.61× faster |
-| ones like | 3 elements | 656.4 | 99.1 | 6.62× faster |
-| 2D var reduction | 6 × 9, bool, reversed, axis 1, keepdims=True | 6,146.0 | 926.5 | 6.63× faster |
-| 2D std reduction | 6 × 9, int64, contiguous, axis 1, keepdims=True | 7,120.5 | 1,073.0 | 6.64× faster |
-| ravel multi index | 1,024 elements | 3,596.1 | 541.5 | 6.64× faster |
-| Output reuse: nansum | 512 × 3, float64 | 7,381.4 | 1,110.6 | 6.65× faster |
-| linspace: dtype=int64 | 8 samples | 2,749.6 | 411.0 | 6.69× faster |
-| linspace: dtype=float64 | 8 samples | 2,426.7 | 362.0 | 6.70× faster |
-| Output reuse: trace | 8 × 3 × 3, float64 | 1,210.3 | 180.0 | 6.72× faster |
-| Output reuse: nanmax | 8 × 3, float64 | 1,555.3 | 230.0 | 6.76× faster |
-| unique with inverse indices | 512 elements, float64, contiguous | 10,583.5 | 1,561.0 | 6.78× faster |
-| 2D var reduction | 6 × 9, bool, contiguous, axis 1, keepdims=False | 5,999.0 | 878.0 | 6.83× faster |
-| zeros like | 1,024 elements | 827.1 | 121.0 | 6.84× faster |
-| 2D std reduction | 6 × 9, float64, contiguous, axis 1, keepdims=False | 6,682.5 | 975.0 | 6.85× faster |
-| 2D var reduction | 6 × 9, float64, contiguous, axis 1, keepdims=True | 5,365.0 | 780.0 | 6.88× faster |
-| logical xor | 1,024 elements | 1,696.6 | 246.1 | 6.89× faster |
-| argsort | 3 elements, non-monotonic | 756.2 | 109.6 | 6.90× faster |
-| Output reuse: nanmin | 8 × 3, float64 | 1,535.3 | 220.0 | 6.98× faster |
-| Arguments: count nonzero keepdims | 512 × 3, float64 | 5,105.9 | 730.1 | 6.99× faster |
-| 2D var reduction | 6 × 9, bool, reversed, axis 1, keepdims=False | 6,145.5 | 878.0 | 7.00× faster |
-| unique with inverse indices | 8 elements, int64, contiguous | 5,463.0 | 780.0 | 7.00× faster |
-| 2D var reduction | 6 × 9, float64, contiguous, axis 1, keepdims=False | 5,463.0 | 780.0 | 7.00× faster |
-| linspace: endpoint=False | 8 samples | 2,059.7 | 293.5 | 7.02× faster |
-| linspace: dtype=bool | 8 samples | 2,622.4 | 371.9 | 7.05× faster |
-| round | 3 elements | 631.1 | 89.4 | 7.06× faster |
-| Arguments: clip bounds | 8 × 3, float64 | 1,220.2 | 170.0 | 7.18× faster |
-| diagflat | 3 elements | 2,065.6 | 286.7 | 7.20× faster |
-| linspace | 1,024 elements | 2,842.3 | 394.4 | 7.21× faster |
-| linspace: retstep=True | 8 samples | 2,260.3 | 313.2 | 7.22× faster |
-| mean function: dtype=bool | 8 × 4 × 3, float64 | 2,788.7 | 381.6 | 7.31× faster |
-| 3D vector batch norm along axis 1 | 512 × 3, float64, contiguous | 6,438.0 | 878.0 | 7.33× faster |
-| prod | 3 elements | 888.0 | 120.6 | 7.36× faster |
-| tile | 1,024 elements | 2,057.1 | 277.2 | 7.42× faster |
-| searchsorted | 3 elements | 607.0 | 81.6 | 7.44× faster |
-| zeros like | 3 elements | 618.3 | 82.9 | 7.46× faster |
-| allclose | 1,024 elements | 10,514.2 | 1,397.7 | 7.52× faster |
-| ptp | 3 elements | 1,203.2 | 159.6 | 7.54× faster |
-| cumsum | 3 elements | 1,016.6 | 134.1 | 7.58× faster |
-| 2D vector squared distance | pre-existing rows | 526.5 | 69.4 | 7.59× faster |
-| Arguments: diff boundaries | 512 × 3, float64 | 15,457.9 | 2,010.4 | 7.69× faster |
-| unique with inverse indices | 8 elements, float64, contiguous | 6,048.0 | 780.0 | 7.75× faster |
-| outer | 3 elements | 1,033.6 | 133.1 | 7.77× faster |
-| 2D var reduction | 6 × 9, int64, contiguous, axis 1, keepdims=True | 6,828.0 | 878.0 | 7.78× faster |
-| Arguments: interp period | 8 elements | 4,961.0 | 635.1 | 7.81× faster |
-| vector norm: ord=0, axis=0 | 8 elements | 1,389.5 | 176.1 | 7.89× faster |
-| Arguments: count nonzero keepdims | 8 × 3, float64 | 1,580.3 | 200.1 | 7.90× faster |
-| sum function: axis=(0,2) | 512 × 4 × 3, float64 | 22,589.1 | 2,857.3 | 7.91× faster |
-| isneginf | 3 elements | 725.4 | 91.1 | 7.96× faster |
-| unique with inverse indices | 8 elements, int64, reversed | 7,023.0 | 878.0 | 8.00× faster |
-| 3D vector squared distance | pre-existing rows | 556.4 | 69.5 | 8.01× faster |
-| Arguments: sort descending | 8 × 3, float64 | 1,690.3 | 210.0 | 8.05× faster |
-| any | 3 elements | 1,090.6 | 133.6 | 8.16× faster |
-| Arguments: argsort descending | 512 × 3, float64 | 7,941.6 | 970.2 | 8.19× faster |
-| linspace: array endpoints, axis=1, endpoint=False, retstep=True, dtype=int64 | 512 samples | 12,304.9 | 1,497.1 | 8.22× faster |
-| mean function: axis=(0,2) | 512 × 4 × 3, float64 | 27,877.9 | 3,380.8 | 8.25× faster |
-| interp.unordered | 1,024 elements | 41,096.8 | 4,982.8 | 8.25× faster |
-| Output reuse: ptp | 8 × 3, float64 | 1,650.3 | 200.0 | 8.25× faster |
-| Output reuse: logical or | 512 × 3, float64 | 1,580.3 | 190.1 | 8.31× faster |
-| squared distance | 3 elements | 565.9 | 67.7 | 8.36× faster |
-| indices | 2 × 2 | 1,556.9 | 186.2 | 8.36× faster |
-| unique with inverse indices | 8 elements, float64, reversed | 6,535.5 | 780.0 | 8.38× faster |
-| nansum | 1,024 elements, finite/NaN | 3,930.2 | 468.3 | 8.39× faster |
-| vector norm: ord=3, axis=0 | 8 elements | 2,314.2 | 274.0 | 8.45× faster |
-| amax | 3 elements | 830.5 | 98.1 | 8.47× faster |
-| cumprod | 3 elements | 872.0 | 101.7 | 8.57× faster |
-| sum method: axis=(0,2), dtype=float64, out | 512 × 4 × 3, float64 | 24,962.0 | 2,896.4 | 8.62× faster |
-| mean | 1,024 elements | 1,730.5 | 200.1 | 8.65× faster |
-| sum function: axis=(0,2), dtype=float64, out | 512 × 4 × 3, float64 | 24,869.0 | 2,867.1 | 8.67× faster |
-| sum method: axis=(0,2) | 512 × 4 × 3, float64 | 24,991.3 | 2,876.8 | 8.69× faster |
-| amin | 3 elements | 848.9 | 97.5 | 8.71× faster |
-| clip | 3 elements | 1,202.1 | 134.9 | 8.91× faster |
-| sum | 3 elements | 890.1 | 99.7 | 8.93× faster |
-| mean method: axis=(0,2) | 512 × 4 × 3, float64 | 26,219.4 | 2,896.4 | 9.05× faster |
-| mean method: axis=(0,2), dtype=float64, out | 512 × 4 × 3, float64 | 26,420.0 | 2,916.0 | 9.06× faster |
-| std | 1,024 elements | 5,338.6 | 589.0 | 9.06× faster |
-| linspace: array endpoints, axis=1, endpoint=False, retstep=True, dtype=int64 | 8 samples | 7,148.0 | 782.8 | 9.13× faster |
-| linalg.norm | 3 elements | 683.0 | 74.4 | 9.18× faster |
-| any | 1,024 elements | 1,223.2 | 133.1 | 9.19× faster |
-| Output reuse: mean | 8 × 3, float64 | 2,035.4 | 220.1 | 9.25× faster |
-| Output reuse: any | 512 × 3, float64 | 4,270.8 | 460.3 | 9.28× faster |
-| var | 1,024 elements | 5,025.9 | 539.0 | 9.32× faster |
-| interp.periodic | 3 elements | 4,792.2 | 512.4 | 9.35× faster |
-| vector norm: ord=-2, axis=0 | 8 elements | 2,245.8 | 234.9 | 9.56× faster |
-| roll | 1,024 elements | 4,552.5 | 475.3 | 9.58× faster |
-| mean function: axis=(0,2), dtype=float64, out | 512 × 4 × 3, float64 | 27,741.0 | 2,886.6 | 9.61× faster |
-| distance | 3 elements | 937.2 | 97.5 | 9.61× faster |
-| 3D vector length (norm) | pre-existing rows | 710.5 | 73.8 | 9.63× faster |
-| isposinf | 3 elements | 879.5 | 90.6 | 9.71× faster |
-| 2D vector distance | pre-existing rows | 963.5 | 99.1 | 9.72× faster |
-| cross | 1,024 × 3 | 14,984.7 | 1,536.4 | 9.75× faster |
-| all | 3 elements | 952.6 | 96.7 | 9.85× faster |
-| vector norm: ord=-1, axis=0 | 8 elements | 1,736.9 | 176.1 | 9.86× faster |
-| nansum | 3 elements, finite/NaN | 2,068.6 | 208.1 | 9.94× faster |
-| fabs | 1,024 elements | 1,852.5 | 185.1 | 10.01× faster |
-| Output reuse: all | 512 × 3, float64 | 4,355.9 | 430.2 | 10.13× faster |
-| argsort | 1,024 elements, non-monotonic, repeated | 16,695.0 | 1,634.9 | 10.21× faster |
-| 2D vector length (norm) | pre-existing rows | 715.3 | 69.5 | 10.29× faster |
-| sin | 1,024 elements | 3,810.0 | 367.9 | 10.36× faster |
-| tan | 1,024 elements | 3,692.1 | 355.1 | 10.40× faster |
-| Output reuse: fabs | 512 × 3, float64 | 2,640.5 | 250.2 | 10.55× faster |
-| 3D vector distance | pre-existing rows | 960.9 | 87.5 | 10.98× faster |
-| sort | 1,024 elements, non-monotonic, repeated | 15,964.4 | 1,401.2 | 11.39× faster |
-| cos | 1,024 elements | 4,125.0 | 357.8 | 11.53× faster |
-| Output reuse: nansum | 8 × 3, float64 | 2,425.5 | 210.1 | 11.54× faster |
-| Output reuse: var | 8 × 3, float64 | 4,540.9 | 390.1 | 11.64× faster |
-| normalize | 3 elements | 1,044.2 | 89.6 | 11.65× faster |
-| Output reuse: std | 8 × 3, float64 | 4,765.9 | 400.1 | 11.91× faster |
-| random.randint | 3 elements | 2,416.6 | 201.2 | 12.01× faster |
-| mean | 3 elements | 1,586.4 | 130.6 | 12.15× faster |
-| determinant | 3 × 3 | 1,274.4 | 104.7 | 12.17× faster |
-| linalg.det | 3 × 3 | 1,238.3 | 99.2 | 12.48× faster |
-| linspace: array endpoints, axis=1 | 512 samples | 11,189.3 | 890.4 | 12.57× faster |
-| linspace | 3 elements | 2,207.0 | 173.2 | 12.74× faster |
-| 3D vector normalization | pre-existing rows | 1,166.6 | 91.5 | 12.75× faster |
-| sum method: dtype=bool | 512 × 4 × 3, float64 | 26,972.8 | 2,103.8 | 12.82× faster |
-| unique: return counts | 8 elements | 4,266.3 | 332.7 | 12.82× faster |
-| tile | 3 elements | 1,791.0 | 137.6 | 13.02× faster |
-| roll | 3 elements | 3,802.1 | 290.7 | 13.08× faster |
-| Arguments: unique equal nan | 8 elements | 4,320.9 | 330.1 | 13.09× faster |
-| sum function: dtype=bool | 512 × 4 × 3, float64 | 28,558.0 | 2,084.3 | 13.70× faster |
-| mean method: dtype=float64 | 512 × 4 × 3, float64 | 24,179.2 | 1,751.6 | 13.80× faster |
-| linspace: array endpoints, axis=1 | 8 samples | 6,590.3 | 474.5 | 13.89× faster |
-| argwhere | 3 elements | 1,409.8 | 101.2 | 13.93× faster |
-| Arguments: var ddof | 8 × 3, float64 | 4,780.9 | 340.1 | 14.06× faster |
-| Arguments: var correction | 8 × 3, float64 | 4,640.9 | 330.0 | 14.06× faster |
-| mean method: out | 512 × 4 × 3, float64 | 24,746.7 | 1,756.5 | 14.09× faster |
-| mean function: dtype=bool | 512 × 4 × 3, float64 | 30,030.7 | 2,094.0 | 14.34× faster |
-| mean method: dtype=bool | 512 × 4 × 3, float64 | 29,057.1 | 2,015.7 | 14.42× faster |
-| mean function: dtype=float64 | 512 × 4 × 3, float64 | 25,245.8 | 1,741.7 | 14.49× faster |
-| mean function: out | 512 × 4 × 3, float64 | 25,265.4 | 1,731.9 | 14.59× faster |
-| unique: return index, return counts, return inverse | 8 elements | 7,358.5 | 499.1 | 14.74× faster |
-| Arguments: diff boundaries | 8 × 3, float64 | 6,686.3 | 450.1 | 14.86× faster |
-| Array protocol: contains | 3 int64 elements | 897.6 | 60.0 | 14.96× faster |
-| Arguments: std ddof | 8 × 3, float64 | 4,991.0 | 330.1 | 15.12× faster |
-| Arguments: var dtype | 8 × 3, float64 | 4,605.9 | 300.1 | 15.35× faster |
-| nanmax | 3 elements, finite/NaN | 1,508.8 | 98.1 | 15.38× faster |
-| sum function: dtype=float64 | 512 × 4 × 3, float64 | 23,983.5 | 1,546.1 | 15.51× faster |
-| Arguments: unique options | 8 elements | 7,471.4 | 480.1 | 15.56× faster |
-| Arguments: std dtype | 8 × 3, float64 | 4,830.9 | 310.1 | 15.58× faster |
-| Arguments: std correction | 8 × 3, float64 | 4,890.9 | 310.1 | 15.77× faster |
-| sum function: out | 512 × 4 × 3, float64 | 20,754.3 | 1,311.2 | 15.83× faster |
-| sum method: out | 512 × 4 × 3, float64 | 23,009.9 | 1,340.5 | 17.17× faster |
-| sum method: dtype=float64 | 512 × 4 × 3, float64 | 23,122.4 | 1,340.6 | 17.25× faster |
-| nanmin | 3 elements, finite/NaN | 1,592.4 | 91.6 | 17.38× faster |
-| unique | 1,024 elements | 7,128.7 | 389.6 | 18.30× faster |
-| Output reuse: ptp | 512 × 3, float64 | 15,087.9 | 710.4 | 21.24× faster |
-| unique | 3 elements | 4,322.0 | 185.2 | 23.34× faster |
-| 2D vector normalization | pre-existing rows | 2,238.6 | 90.1 | 24.85× faster |
-| std | 3 elements | 4,684.1 | 155.1 | 30.20× faster |
-| isclose | 3 elements | 7,673.7 | 249.2 | 30.79× faster |
-| unique: axis=0, return index | 8 × 2 | 13,337.2 | 420.7 | 31.70× faster |
-| unique: axis=0, return counts | 512 × 2 | 125,719.9 | 3,581.3 | 35.10× faster |
-| unique: axis=0, return counts | 8 × 2 | 15,171.9 | 430.6 | 35.23× faster |
-| unique: axis=0, return index, return counts, return inverse | 8 × 2 | 19,497.0 | 548.0 | 35.58× faster |
-| unique: axis=0, return index, return counts, return inverse | 512 × 2 | 139,737.1 | 3,845.6 | 36.34× faster |
-| var | 3 elements | 4,288.2 | 115.6 | 37.10× faster |
-| unique: axis=0, return index | 512 × 2 | 131,092.0 | 3,234.0 | 40.54× faster |
-| Arguments: unique nan rows | 512 × 2, NaN-containing rows | 179,434.4 | 4,260.9 | 42.11× faster |
-| allclose | 3 elements | 8,652.0 | 132.6 | 65.25× faster |
-| cross | 3 elements | 10,101.7 | 87.7 | 115.18× faster |
-| 3D vector cross product | pre-existing rows | 10,294.5 | 89.2 | 115.41× faster |
-| Array protocol: repr | 3 int64 elements | 11,978.0 | 95.9 | 124.90× faster |
-| coplanar | 4 points | 12,034.0 | 53.0 | 227.06× faster |
-| coplanar | 1,024 points | 632,049.2 | 916.9 | 689.33× faster |
+| Arguments: std ddof | 512 × 3, float64 | 14,947.3 | 4,339.1 | 3.44× faster |
+| Arguments: clip aliases | 512 × 3, float64 | 1,890.2 | 548.6 | 3.45× faster |
+| Arguments: moveaxis axes | 512 × 3, float64 | 2,134.6 | 618.4 | 3.45× faster |
+| 2D var reduction | 6 × 9, bool, contiguous, axis 0, keepdims=False | 7,145.0 | 2,055.0 | 3.48× faster |
+| Arguments: std correction | 512 × 3, float64 | 14,603.3 | 4,199.4 | 3.48× faster |
+| Output reuse: argmin | 512 × 3, float64 | 2,085.4 | 598.7 | 3.48× faster |
+| moveaxis | 16 × 64 | 1,985.2 | 569.9 | 3.48× faster |
+| Arguments: index tuple | 8 × 3, float64 | 1,077.3 | 309.2 | 3.48× faster |
+| 3D vector component-wise division | indexed row, tuple as left operand | 496.1 | 142.2 | 3.49× faster |
+| frombuffer.offset | 3 elements | 407.7 | 116.8 | 3.49× faster |
+| Arguments: fromiter count | 512 Python integers | 6,977.4 | 1,995.0 | 3.50× faster |
+| take | 3 elements | 649.2 | 185.6 | 3.50× faster |
+| 2D mean reduction | 6 × 9, float64, contiguous, axis 0, keepdims=True | 3,425.0 | 979.0 | 3.50× faster |
+| Arguments: zeros like shape | 8 × 3, float64 | 803.0 | 229.5 | 3.50× faster |
+| concatenate unequal 2D shapes | 512 × 3 and 512 × 2, bool, contiguous, axis 1 | 4,796.0 | 1,370.5 | 3.50× faster |
+| 2D reflected matrix multiplication | 48 × 64 int64, contiguous, 3 × 48 left operand | 5,495.0 | 1,570.0 | 3.50× faster |
+| 3D vector subtraction | indexed row, tuple as right operand | 522.2 | 149.1 | 3.50× faster |
+| integer operator.matmul | 3 elements, int64 | 431.8 | 122.9 | 3.51× faster |
+| meshgrid | two 32-element vectors | 7,534.0 | 2,143.9 | 3.51× faster |
+| linspace: dtype=float64 | 512 samples | 3,071.7 | 873.4 | 3.52× faster |
+| remainder | 1,024 elements | 4,885.0 | 1,386.7 | 3.52× faster |
+| 2D vector component-wise multiplication | indexed row, tuple as right operand | 517.6 | 146.8 | 3.53× faster |
+| matrix norm: ord=-1, axis=(1,2) | 2 × 3 × 3, float64 | 2,129.6 | 603.5 | 3.53× faster |
+| 3D vector component-wise multiplication | existing row, tuple as right operand | 389.4 | 110.3 | 3.53× faster |
+| where | 3 elements | 458.8 | 129.4 | 3.55× faster |
+| Arguments: diff order axis | 512 × 3, float64 | 5,625.8 | 1,586.0 | 3.55× faster |
+| integer operator.remainder | 1,024 elements, int64 | 1,621.2 | 455.9 | 3.56× faster |
+| Arguments: full like shape | 8 × 3, float64 | 887.7 | 249.4 | 3.56× faster |
+| diff | 3 elements | 1,354.4 | 379.8 | 3.57× faster |
+| 2D mean reduction | 48 × 64, float64, reversed, axis 0, keepdims=False | 4,208.0 | 1,175.0 | 3.58× faster |
+| Arguments: add casting unsafe | 8 × 3, float64 | 718.2 | 199.5 | 3.60× faster |
+| matmul | 1,024 elements | 779.8 | 216.4 | 3.60× faster |
+| linalg.norm | 1,024 elements | 1,077.4 | 298.9 | 3.60× faster |
+| rollaxis | 16 × 64 | 486.6 | 134.7 | 3.61× faster |
+| 2D mean reduction | 48 × 64, int64, reversed, axis 0, keepdims=False | 4,600.0 | 1,273.0 | 3.61× faster |
+| log10 | 1,024 elements | 5,313.3 | 1,470.3 | 3.61× faster |
+| deg2rad | 1,024 elements | 1,009.3 | 278.6 | 3.62× faster |
+| Arguments: array split axis | 8 × 3, float64 | 3,416.4 | 942.6 | 3.62× faster |
+| mod | 1,024 elements | 4,285.9 | 1,179.6 | 3.63× faster |
+| Arguments: ones like shape | 8 × 3, float64 | 907.7 | 249.4 | 3.64× faster |
+| integer divide | 3 elements, int64 | 505.7 | 138.8 | 3.64× faster |
+| operator.matmul | 3 elements | 372.8 | 102.3 | 3.64× faster |
+| unique with inverse indices | 512 elements, int64, contiguous | 9,846.0 | 2,699.0 | 3.65× faster |
+| count nonzero | 1,024 elements | 508.0 | 139.2 | 3.65× faster |
+| linspace: retstep=True | 512 samples | 2,620.3 | 716.4 | 3.66× faster |
+| concatenate unequal 2D shapes | 512 × 3 and 512 × 2, bool, reversed, axis 1 | 4,306.5 | 1,175.0 | 3.67× faster |
+| 2D vector subtraction | existing row, tuple as right operand | 412.3 | 112.4 | 3.67× faster |
+| Output reuse: radians | 512 × 3, float64 | 1,466.3 | 399.1 | 3.67× faster |
+| linspace: dtype=bool | 512 samples | 3,032.5 | 824.4 | 3.68× faster |
+| radians | 1,024 elements | 1,061.6 | 288.4 | 3.68× faster |
+| sum function: axis=(0,2) | 8 × 4 × 3, float64 | 1,481.9 | 402.4 | 3.68× faster |
+| 2D vector subtraction | existing row, tuple as left operand | 403.9 | 109.6 | 3.69× faster |
+| Output reuse: cumsum | 8 × 3, float64 | 1,416.4 | 384.2 | 3.69× faster |
+| 2D vector component-wise division | existing row, tuple as left operand | 399.5 | 108.2 | 3.69× faster |
+| broadcast shapes | 1,024 elements | 871.3 | 235.5 | 3.70× faster |
+| 2D logical or with broadcast output | 512 × 3, float64/int64, contiguous | 2,544.0 | 685.0 | 3.71× faster |
+| 2D logical or with broadcast output | 512 × 3, int64/float64, contiguous | 2,545.0 | 685.0 | 3.72× faster |
+| expand dims | 1,024 elements | 1,127.8 | 302.9 | 3.72× faster |
+| integer true divide | 3 elements, int64 | 517.4 | 138.9 | 3.72× faster |
+| Arguments: array split axis | 512 × 3, float64 | 3,720.7 | 997.5 | 3.73× faster |
+| where | 1,024 elements | 1,028.9 | 275.2 | 3.74× faster |
+| vecdot | 3 elements | 365.8 | 97.8 | 3.74× faster |
+| fromiter | 1,024 elements | 13,452.9 | 3,596.4 | 3.74× faster |
+| 2D vector component-wise multiplication | existing row, tuple as left operand | 409.3 | 109.2 | 3.75× faster |
+| zeros like: dtype=bool | 8 elements | 809.7 | 215.9 | 3.75× faster |
+| rollaxis | 1 × 3 | 506.5 | 134.7 | 3.76× faster |
+| 2D Boolean mask selection | 48 × 64 source, bool, contiguous | 5,544.5 | 1,472.0 | 3.77× faster |
+| 2D logical or with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 3,328.0 | 881.0 | 3.78× faster |
+| 2D axis 1 sum | 48 × 64 source, bool, reversed | 3,337.0 | 883.0 | 3.78× faster |
+| 3D vector addition | existing row, tuple as left operand | 421.2 | 111.3 | 3.78× faster |
+| degrees | 1,024 elements | 1,046.5 | 275.9 | 3.79× faster |
+| Array method: sum | 3 elements | 343.5 | 90.5 | 3.80× faster |
+| 2D vector addition | existing row, tuple as right operand | 415.0 | 109.3 | 3.80× faster |
+| Arguments: nansum dtype | 512 × 3, float64 | 6,932.5 | 1,825.4 | 3.80× faster |
+| 3D vector subtraction | existing row, tuple as left operand | 422.4 | 111.2 | 3.80× faster |
+| 3D vector component-wise division | existing row, tuple as left operand | 416.9 | 109.7 | 3.80× faster |
+| 2D vector component-wise division | existing row, tuple as right operand | 397.2 | 104.5 | 3.80× faster |
+| broadcast shapes | 3 elements | 894.3 | 234.5 | 3.81× faster |
+| hstack | 1,024 elements | 1,317.8 | 345.5 | 3.81× faster |
+| 2D power with broadcast output | 512 × 3, float64/int64, reversed inputs, strided output | 10,080.5 | 2,642.0 | 3.82× faster |
+| 2D power with broadcast output | 512 × 3, float64/int64, contiguous | 10,081.0 | 2,642.0 | 3.82× faster |
+| 2D prod reduction | 48 × 64, bool, reversed, axis 1, keepdims=True | 4,111.0 | 1,077.0 | 3.82× faster |
+| rad2deg | 1,024 elements | 1,058.0 | 276.9 | 3.82× faster |
+| diff | 1,024 elements | 1,670.3 | 436.2 | 3.83× faster |
+| ones like | 1,024 elements | 943.9 | 246.5 | 3.83× faster |
+| sum function: dtype=bool | 8 × 4 × 3, float64 | 1,805.7 | 471.0 | 3.83× faster |
+| 2D mean reduction | 48 × 64, bool, reversed, axis 1, keepdims=True | 5,285.5 | 1,370.5 | 3.86× faster |
+| 2D amin reduction | 48 × 64, bool, contiguous, axis 0, keepdims=False | 2,643.0 | 685.0 | 3.86× faster |
+| vecdot | 1,024 elements | 716.6 | 185.6 | 3.86× faster |
+| concatenate unequal 2D shapes | 512 × 3 and 512 × 2, float64, reversed, axis 1 | 4,159.5 | 1,077.0 | 3.86× faster |
+| identity | 32 × 32 | 1,347.0 | 348.7 | 3.86× faster |
+| identity | 2 × 2 | 1,075.6 | 278.4 | 3.86× faster |
+| Output reuse: degrees | 512 × 3, float64 | 1,466.3 | 379.2 | 3.87× faster |
+| sum function: out | 8 × 4 × 3, float64 | 1,442.7 | 372.9 | 3.87× faster |
+| Output reuse: remainder | 512 × 3, float64 | 7,057.2 | 1,821.0 | 3.88× faster |
+| 3D vector component-wise multiplication | existing row, tuple as left operand | 428.7 | 110.6 | 3.88× faster |
+| 2D power with broadcast output | 512 × 3, int64/float64, contiguous | 10,276.0 | 2,643.0 | 3.89× faster |
+| 2D logical or with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 3,425.5 | 881.0 | 3.89× faster |
+| 3D vector addition | existing row, tuple as right operand | 430.1 | 110.6 | 3.89× faster |
+| integer mod | 1,024 elements, int64 | 1,562.3 | 399.8 | 3.91× faster |
+| Arguments: cumprod dtype | 512 × 3, float64 | 5,067.3 | 1,296.7 | 3.91× faster |
+| zeros like: dtype=bool | 512 elements | 844.0 | 215.9 | 3.91× faster |
+| 2D power with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 10,375.0 | 2,642.5 | 3.93× faster |
+| linspace: dtype=int64 | 512 samples | 3,547.6 | 902.9 | 3.93× faster |
+| Array method: all | 3 elements | 591.4 | 149.9 | 3.95× faster |
+| broadcast to | 1,024 elements | 1,579.0 | 399.7 | 3.95× faster |
+| vector norm: ord=-inf, axis=0 | 8 elements | 893.0 | 225.7 | 3.96× faster |
+| 2D vector addition | existing row, tuple as left operand | 432.4 | 109.1 | 3.96× faster |
+| 3D vector subtraction | existing row, tuple as right operand | 435.1 | 109.7 | 3.97× faster |
+| 3D vector component-wise division | existing row, tuple as right operand | 421.3 | 106.0 | 3.97× faster |
+| Output reuse: mean | 512 × 3, float64 | 5,925.0 | 1,486.7 | 3.99× faster |
+| sum function: axis=(0,2), dtype=float64, out | 8 × 4 × 3, float64 | 1,722.3 | 431.8 | 3.99× faster |
+| integer divide | 1,024 elements, int64 | 1,180.1 | 295.6 | 3.99× faster |
+| 2D any reduction | 48 × 64, int64, reversed, axis 1, keepdims=True | 3,915.0 | 979.0 | 4.00× faster |
+| zeros like: dtype=int | 8 elements | 706.6 | 176.6 | 4.00× faster |
+| ceil | 1,024 elements | 708.0 | 176.4 | 4.01× faster |
+| integer operator.true divide | 1,024 elements, int64 | 1,170.4 | 290.1 | 4.03× faster |
+| 2D exp finite-domain | 48 × 64, float64, reversed | 8,319.0 | 2,056.0 | 4.05× faster |
+| Arguments: prod dtype | 8 × 3, float64 | 1,496.2 | 369.1 | 4.05× faster |
+| arccos | 1,024 elements | 6,537.5 | 1,611.9 | 4.06× faster |
+| around | 1,024 elements | 875.3 | 215.1 | 4.07× faster |
+| expand dims | 3 elements | 1,199.2 | 294.4 | 4.07× faster |
+| mean method: dtype=int64 | 8 × 4 × 3, float64 | 2,458.4 | 598.6 | 4.11× faster |
+| Output reuse: var | 512 × 3, float64 | 13,954.3 | 3,397.5 | 4.11× faster |
+| broadcast to | 3 elements | 1,580.5 | 384.8 | 4.11× faster |
+| Output reuse: cumprod | 512 × 3, float64 | 4,520.1 | 1,097.5 | 4.12× faster |
+| 2D all reduction | 48 × 64, bool, reversed, axis 0, keepdims=False | 3,426.0 | 831.5 | 4.12× faster |
+| 2D mean reduction | 6 × 9, float64, contiguous, axis 1, keepdims=False | 3,230.0 | 783.0 | 4.13× faster |
+| mean method: dtype=int64 | 512 × 4 × 3, float64 | 28,425.6 | 6,889.2 | 4.13× faster |
+| mean method: axis=(0,2), dtype=float64, out | 8 × 4 × 3, float64 | 1,952.9 | 471.1 | 4.15× faster |
+| Arguments: var ddof | 512 × 3, float64 | 14,184.3 | 3,421.4 | 4.15× faster |
+| Array protocol: reversed | 1,024 int64 elements | 20,565.8 | 4,960.6 | 4.15× faster |
+| Arguments: concatenate axis | 512 × 3, float64 | 3,645.8 | 877.8 | 4.15× faster |
+| array split | 1,024 elements | 4,217.4 | 1,012.5 | 4.17× faster |
+| Output reuse: logical and | 8 × 3, float64 | 877.8 | 209.5 | 4.19× faster |
+| mean function: dtype=int64 | 512 × 4 × 3, float64 | 24,534.5 | 5,849.0 | 4.19× faster |
+| 2D mean reduction | 48 × 64, bool, reversed, axis 1, keepdims=False | 6,166.0 | 1,468.0 | 4.20× faster |
+| round | 1,024 elements | 759.5 | 180.8 | 4.20× faster |
+| Output reuse: cumsum | 512 × 3, float64 | 4,614.8 | 1,097.6 | 4.20× faster |
+| full like | 3 elements | 541.8 | 128.7 | 4.21× faster |
+| unique: return index | 512 elements | 7,115.0 | 1,687.9 | 4.22× faster |
+| 2D arctan finite-domain | 48 × 64, float64, contiguous | 9,493.0 | 2,251.0 | 4.22× faster |
+| Output reuse: dot | 512 × 3, float64 and 3 × 1 | 1,691.2 | 399.1 | 4.24× faster |
+| isposinf | 1,024 elements | 1,273.2 | 299.8 | 4.25× faster |
+| 2D reflected matrix multiplication | 48 × 64 int64, reversed, 3 × 48 left operand | 5,839.0 | 1,374.0 | 4.25× faster |
+| Array protocol: iter | 1,024 int64 elements | 20,799.5 | 4,889.0 | 4.25× faster |
+| Output reuse: sum | 8 × 3, float64 | 1,147.1 | 269.4 | 4.26× faster |
+| linspace: endpoint=False | 512 samples | 2,428.9 | 569.2 | 4.27× faster |
+| 2D mean reduction | 6 × 9, float64, contiguous, axis 1, keepdims=True | 2,936.0 | 685.0 | 4.29× faster |
+| unique with inverse indices | 512 elements, int64, reversed | 9,895.0 | 2,299.0 | 4.30× faster |
+| array split | 3 elements | 3,729.3 | 866.3 | 4.30× faster |
+| clip | 1,024 elements | 1,541.6 | 357.7 | 4.31× faster |
+| sum function: dtype=float64 | 8 × 4 × 3, float64 | 1,609.5 | 373.0 | 4.32× faster |
+| Output reuse: take | 8 × 3, float64 | 947.6 | 219.5 | 4.32× faster |
+| 2D prod reduction | 48 × 64, bool, reversed, axis 0, keepdims=True | 4,648.5 | 1,076.0 | 4.32× faster |
+| cumsum | 1,024 elements | 3,762.2 | 868.6 | 4.33× faster |
+| full | 3 elements | 430.1 | 98.8 | 4.35× faster |
+| Output reuse: isposinf | 512 × 3, float64 | 1,347.1 | 309.3 | 4.36× faster |
+| integer operator.true divide | 3 elements, int64 | 549.4 | 126.0 | 4.36× faster |
+| repeat | 3 elements | 635.3 | 145.2 | 4.38× faster |
+| 2D amax reduction | 48 × 64, bool, reversed, axis 0, keepdims=True | 3,426.0 | 783.0 | 4.38× faster |
+| 2D any reduction | 48 × 64, bool, reversed, axis 0, keepdims=False | 3,426.0 | 783.0 | 4.38× faster |
+| ptp | 1,024 elements | 1,450.3 | 331.3 | 4.38× faster |
+| Arguments: index memoryview | 8 × 3, float64 | 917.7 | 209.4 | 4.38× faster |
+| interp.unordered | 3 elements | 469.1 | 106.8 | 4.39× faster |
+| vector norm: ord=inf, axis=0 | 512 elements | 1,467.1 | 333.7 | 4.40× faster |
+| split | 1,024 elements | 4,792.3 | 1,087.9 | 4.41× faster |
+| Arguments: var correction | 512 × 3, float64 | 14,149.3 | 3,206.9 | 4.41× faster |
+| Output reuse: stack | 512 × 3, float64 | 4,779.4 | 1,077.6 | 4.44× faster |
+| 2D all reduction | 48 × 64, bool, reversed, axis 0, keepdims=True | 3,474.5 | 783.0 | 4.44× faster |
+| dot | 1,024 elements | 681.4 | 153.5 | 4.44× faster |
+| interp | 1,024 elements | 3,107.0 | 698.2 | 4.45× faster |
+| mean method: axis=(0,2) | 8 × 4 × 3, float64 | 4,980.5 | 1,118.8 | 4.45× faster |
+| inner | 1,024 elements | 808.4 | 181.2 | 4.46× faster |
+| 2D vector cross product | pre-existing rows | 326.8 | 72.9 | 4.48× faster |
+| 2D amin reduction | 48 × 64, bool, reversed, axis 0, keepdims=False | 3,523.5 | 783.0 | 4.50× faster |
+| 2D std reduction | 6 × 9, int64, contiguous, axis 1, keepdims=True | 6,166.0 | 1,370.0 | 4.50× faster |
+| Output reuse: nanmax | 512 × 3, float64 | 8,990.1 | 1,995.6 | 4.50× faster |
+| distance | 1,024 elements | 1,611.5 | 356.4 | 4.52× faster |
+| 2D expm1 finite-domain | 48 × 64, float64, reversed | 9,983.0 | 2,202.5 | 4.53× faster |
+| zeros like: dtype=float | 512 elements | 981.4 | 215.9 | 4.55× faster |
+| meshgrid | two 3-element vectors | 6,936.1 | 1,525.1 | 4.55× faster |
+| repeat | 1,024 elements | 1,791.5 | 393.7 | 4.55× faster |
+| Output reuse: take | 512 × 3, float64 | 2,045.5 | 449.1 | 4.55× faster |
+| 2D prod reduction | 48 × 64, bool, reversed, axis 0, keepdims=False | 4,013.0 | 881.0 | 4.56× faster |
+| 2D exp finite-domain | 48 × 64, float64, contiguous | 8,026.0 | 1,762.0 | 4.56× faster |
+| inner | 3 elements | 439.2 | 96.3 | 4.56× faster |
+| zeros like: dtype=int | 512 elements | 853.8 | 186.5 | 4.58× faster |
+| Arguments: cumsum dtype | 512 × 3, float64 | 5,097.2 | 1,107.2 | 4.60× faster |
+| 2D vector dot product | pre-existing rows | 340.3 | 73.9 | 4.60× faster |
+| mean method: dtype=float64 | 8 × 4 × 3, float64 | 2,306.2 | 500.5 | 4.61× faster |
+| split | 3 elements | 4,287.7 | 929.7 | 4.61× faster |
+| zeros like: dtype=float | 8 elements | 794.9 | 171.8 | 4.63× faster |
+| mean method: out | 8 × 4 × 3, float64 | 1,987.3 | 426.9 | 4.66× faster |
+| 2D prod reduction | 48 × 64, bool, reversed, axis 1, keepdims=False | 4,111.0 | 881.0 | 4.67× faster |
+| Array method: mean | 1,024 elements | 1,522.6 | 325.4 | 4.68× faster |
+| sum function: dtype=int64 | 512 × 4 × 3, float64 | 26,104.6 | 5,554.6 | 4.70× faster |
+| squared length | 1,024 elements | 704.5 | 149.8 | 4.70× faster |
+| 2D prod reduction | 48 × 64, bool, contiguous, axis 1, keepdims=False | 4,159.5 | 881.0 | 4.72× faster |
+| 2D amin reduction | 48 × 64, bool, reversed, axis 0, keepdims=True | 4,159.5 | 881.0 | 4.72× faster |
+| 2D any reduction | 48 × 64, bool, reversed, axis 0, keepdims=True | 3,719.0 | 783.0 | 4.75× faster |
+| array | 1,024 elements | 17,800.9 | 3,738.2 | 4.76× faster |
+| integer true divide | 1,024 elements, int64 | 1,304.8 | 273.7 | 4.77× faster |
+| dot | 3 elements | 334.8 | 70.2 | 4.77× faster |
+| prod | 1,024 elements | 1,855.4 | 388.1 | 4.78× faster |
+| Output reuse: isneginf | 512 × 3, float64 | 1,267.2 | 264.4 | 4.79× faster |
+| sum method: dtype=int64 | 512 × 4 × 3, float64 | 25,623.7 | 5,323.9 | 4.81× faster |
+| 2D std reduction | 6 × 9, int64, reversed, axis 1, keepdims=True | 6,606.0 | 1,370.0 | 4.82× faster |
+| Output reuse: amax | 512 × 3, float64 | 8,346.6 | 1,726.2 | 4.84× faster |
+| operator.matmul | 1,024 elements | 742.1 | 153.2 | 4.84× faster |
+| Arguments: prod dtype | 512 × 3, float64 | 4,698.1 | 967.5 | 4.86× faster |
+| 2D tan finite-domain | 48 × 64, float64, reversed | 10,472.5 | 2,153.5 | 4.86× faster |
+| flatnonzero | 1,024 elements | 2,506.7 | 512.0 | 4.90× faster |
+| 3D vector dot product | pre-existing rows | 334.6 | 68.3 | 4.90× faster |
+| Output reuse: prod | 8 × 3, float64 | 1,271.7 | 259.4 | 4.90× faster |
+| Arguments: cumsum axis | 8 × 3, float64 | 1,321.7 | 269.3 | 4.91× faster |
+| mean function: dtype=int64 | 8 × 4 × 3, float64 | 3,277.8 | 667.3 | 4.91× faster |
+| 2D floor divide with broadcast output | 512 × 3, int64/float64, reversed inputs, strided output | 46,880.5 | 9,396.0 | 4.99× faster |
+| Arguments: diff order axis | 8 × 3, float64 | 2,593.5 | 518.7 | 5.00× faster |
+| argwhere | 1,024 elements | 3,247.5 | 648.4 | 5.01× faster |
+| Arguments: cumprod dtype | 8 × 3, float64 | 1,650.9 | 329.2 | 5.01× faster |
+| Output reuse: logical and | 512 × 3, float64 | 1,755.5 | 349.2 | 5.03× faster |
+| Arguments: index memoryview | 512 × 3, float64 | 4,389.0 | 867.8 | 5.06× faster |
+| Output reuse: prod | 512 × 3, float64 | 4,310.5 | 848.1 | 5.08× faster |
+| 2D floor divide with broadcast output | 512 × 3, int64/float64, contiguous | 9,493.5 | 1,859.5 | 5.11× faster |
+| 2D amax reduction | 48 × 64, bool, reversed, axis 0, keepdims=False | 4,013.0 | 783.0 | 5.13× faster |
+| Output reuse: isneginf | 8 × 3, float64 | 768.1 | 149.7 | 5.13× faster |
+| interp | 3 elements | 545.0 | 105.8 | 5.15× faster |
+| nonzero | 1,024 elements | 2,085.0 | 404.7 | 5.15× faster |
+| mean function: axis=(0,2), dtype=float64, out | 8 × 4 × 3, float64 | 2,276.8 | 441.6 | 5.16× faster |
+| 2D std reduction | 6 × 9, int64, contiguous, axis 1, keepdims=False | 6,068.0 | 1,174.0 | 5.17× faster |
+| Arguments: argsort descending | 8 × 3, float64 | 1,112.2 | 214.4 | 5.19× faster |
+| Output reuse: round | 8 × 3, float64 | 778.0 | 149.7 | 5.20× faster |
+| amin | 1,024 elements | 995.1 | 191.0 | 5.21× faster |
+| vector norm: ord=inf, axis=0 | 8 elements | 1,182.5 | 225.7 | 5.24× faster |
+| Arguments: stack axis | 512 × 3, float64 | 3,700.7 | 703.3 | 5.26× faster |
+| diagflat | 32 elements | 2,419.8 | 459.1 | 5.27× faster |
+| Arguments: count nonzero keepdims | 512 × 3, float64 | 4,548.5 | 862.8 | 5.27× faster |
+| Output reuse: logical xor | 8 × 3, float64 | 947.6 | 179.6 | 5.28× faster |
+| Arguments: nansum dtype | 8 × 3, float64 | 2,798.0 | 528.7 | 5.29× faster |
+| argmin | 1,024 elements | 1,025.0 | 193.1 | 5.31× faster |
+| 2D expm1 finite-domain | 48 × 64, float64, contiguous | 9,885.0 | 1,859.5 | 5.32× faster |
+| 2D std reduction | 6 × 9, int64, reversed, axis 1, keepdims=False | 6,019.5 | 1,125.5 | 5.35× faster |
+| Output reuse: nansum | 512 × 3, float64 | 6,899.8 | 1,287.1 | 5.36× faster |
+| hypot | 1,024 elements | 4,208.0 | 784.2 | 5.37× faster |
+| squared length | 3 elements | 359.2 | 66.5 | 5.40× faster |
+| 2D var reduction | 6 × 9, int64, reversed, axis 1, keepdims=False | 5,823.5 | 1,077.0 | 5.41× faster |
+| 2D std reduction | 6 × 9, bool, contiguous, axis 1, keepdims=True | 6,361.5 | 1,174.5 | 5.42× faster |
+| 2D std reduction | 6 × 9, bool, contiguous, axis 1, keepdims=False | 6,362.0 | 1,174.0 | 5.42× faster |
+| bincount | 1,024 elements | 1,168.7 | 215.6 | 5.42× faster |
+| 2D var reduction | 6 × 9, int64, contiguous, axis 1, keepdims=True | 5,872.0 | 1,077.0 | 5.45× faster |
+| 3D vector squared length | pre-existing rows | 370.5 | 67.9 | 5.46× faster |
+| mean function: axis=(0,2) | 8 × 4 × 3, float64 | 2,419.1 | 441.6 | 5.48× faster |
+| hstack | 3 elements | 873.2 | 159.3 | 5.48× faster |
+| Arguments: cumsum axis | 512 × 3, float64 | 4,703.2 | 857.9 | 5.48× faster |
+| Arguments: cumsum dtype | 8 × 3, float64 | 1,730.7 | 314.3 | 5.51× faster |
+| Array method: mean | 3 elements | 1,404.8 | 255.0 | 5.51× faster |
+| 2D tan finite-domain | 48 × 64, float64, contiguous | 10,570.5 | 1,908.5 | 5.54× faster |
+| 2D vector squared length | pre-existing rows | 372.8 | 67.2 | 5.55× faster |
+| amax | 1,024 elements | 1,025.0 | 182.7 | 5.61× faster |
+| mean function: out | 8 × 4 × 3, float64 | 2,316.0 | 412.1 | 5.62× faster |
+| mean function: dtype=float64 | 8 × 4 × 3, float64 | 2,267.0 | 402.3 | 5.64× faster |
+| 2D var reduction | 6 × 9, float64, contiguous, axis 1, keepdims=True | 5,529.5 | 978.0 | 5.65× faster |
+| 2D sin finite-domain | 48 × 64, float64, contiguous | 9,983.0 | 1,762.0 | 5.67× faster |
+| mean method: dtype=bool | 8 × 4 × 3, float64 | 2,463.3 | 431.8 | 5.70× faster |
+| determinant | 32 × 32 | 5,809.2 | 1,018.3 | 5.70× faster |
+| linalg.det | 32 × 32 | 5,813.7 | 1,016.8 | 5.72× faster |
+| Output reuse: matmul | 512 × 3, float64 and 3 × 1 | 1,945.6 | 339.3 | 5.73× faster |
+| around | 3 elements | 715.6 | 124.3 | 5.76× faster |
+| Output reuse: nanmin | 512 × 3, float64 | 8,566.1 | 1,486.7 | 5.76× faster |
+| vector norm: ord=1, axis=0 | 8 elements | 1,020.6 | 176.7 | 5.78× faster |
+| unique: return index, return counts, return inverse | 512 elements | 14,195.6 | 2,453.5 | 5.79× faster |
+| 2D sin finite-domain | 48 × 64, float64, reversed | 11,940.5 | 2,055.0 | 5.81× faster |
+| unique: return index | 8 elements | 2,350.4 | 402.3 | 5.84× faster |
+| Output reuse: trace | 512 × 3 × 3, float64 | 4,839.4 | 828.2 | 5.84× faster |
+| matrix norm: ord=-2, axis=(1,2) | 2 × 3 × 3, float64 | 8,508.5 | 1,452.5 | 5.86× faster |
+| Arguments: unique options | 512 elements | 17,216.7 | 2,922.7 | 5.89× faster |
+| ones | 3 elements | 527.6 | 89.4 | 5.90× faster |
+| Output reuse: amin | 512 × 3, float64 | 8,501.3 | 1,436.8 | 5.92× faster |
+| 2D std reduction | 6 × 9, bool, reversed, axis 1, keepdims=False | 6,949.0 | 1,174.0 | 5.92× faster |
+| matrix norm: ord=2, axis=(1,2) | 2 × 3 × 3, float64 | 10,078.7 | 1,697.8 | 5.94× faster |
+| 2D var reduction | 6 × 9, int64, contiguous, axis 1, keepdims=False | 5,823.5 | 978.0 | 5.95× faster |
+| Output reuse: logical or | 8 × 3, float64 | 1,012.5 | 169.7 | 5.97× faster |
+| diagflat | 3 elements | 2,140.4 | 357.8 | 5.98× faster |
+| argmax | 3 elements | 778.0 | 128.3 | 6.06× faster |
+| argmin | 3 elements | 770.5 | 126.8 | 6.08× faster |
+| Arguments: sort descending | 512 × 3, float64 | 5,950.0 | 977.5 | 6.09× faster |
+| random.uniform | 3 elements | 1,055.6 | 173.3 | 6.09× faster |
+| 2D cos finite-domain | 48 × 64, float64, reversed | 11,353.0 | 1,859.0 | 6.11× faster |
+| Output reuse: amax | 8 × 3, float64 | 1,406.5 | 229.5 | 6.13× faster |
+| linspace: dtype=float64 | 8 samples | 2,433.8 | 392.5 | 6.20× faster |
+| 2D var reduction | 6 × 9, bool, contiguous, axis 1, keepdims=True | 6,068.0 | 978.5 | 6.20× faster |
+| Output reuse: all | 8 × 3, float64 | 1,306.7 | 209.5 | 6.24× faster |
+| ravel multi index | 1,024 elements | 3,631.5 | 580.9 | 6.25× faster |
+| Arguments: diff boundaries | 512 × 3, float64 | 15,121.9 | 2,413.9 | 6.26× faster |
+| sum | 1,024 elements | 1,060.4 | 168.7 | 6.29× faster |
+| argsort | 3 elements, non-monotonic | 853.9 | 135.7 | 6.29× faster |
+| matrix norm: ord=nuc, axis=(1,2) | 2 × 3 × 3, float64 | 9,553.8 | 1,511.3 | 6.32× faster |
+| 2D cos finite-domain | 48 × 64, float64, contiguous | 11,157.0 | 1,762.0 | 6.33× faster |
+| unique with inverse indices | 8 elements, int64, reversed | 5,697.5 | 899.5 | 6.33× faster |
+| Output reuse: isposinf | 8 × 3, float64 | 947.6 | 149.6 | 6.33× faster |
+| Output reuse: amin | 8 × 3, float64 | 1,391.5 | 219.5 | 6.34× faster |
+| zeros like | 1,024 elements | 852.8 | 133.8 | 6.37× faster |
+| 2D var reduction | 6 × 9, bool, reversed, axis 1, keepdims=True | 7,487.0 | 1,174.0 | 6.38× faster |
+| Output reuse: any | 8 × 3, float64 | 1,336.6 | 209.5 | 6.38× faster |
+| outer | 3 elements | 1,126.0 | 175.6 | 6.41× faster |
+| 2D std reduction | 6 × 9, bool, reversed, axis 1, keepdims=True | 7,536.5 | 1,174.5 | 6.42× faster |
+| 2D std reduction | 6 × 9, float64, contiguous, axis 1, keepdims=True | 5,677.0 | 880.0 | 6.45× faster |
+| unique with inverse indices | 512 elements, float64, reversed | 10,995.0 | 1,700.0 | 6.47× faster |
+| isclose | 1,024 elements | 9,796.1 | 1,511.6 | 6.48× faster |
+| ones like | 3 elements | 669.5 | 103.3 | 6.48× faster |
+| round | 3 elements | 566.2 | 86.9 | 6.52× faster |
+| 2D arcsin finite-domain | 48 × 64, float64, contiguous | 12,136.0 | 1,860.0 | 6.52× faster |
+| linspace: endpoint=False | 8 samples | 2,051.1 | 314.0 | 6.53× faster |
+| 2D var reduction | 6 × 9, int64, reversed, axis 1, keepdims=True | 7,683.0 | 1,174.0 | 6.54× faster |
+| Arguments: clip aliases | 8 × 3, float64 | 1,710.7 | 259.4 | 6.59× faster |
+| 3D vector batch norm along axis 1 | 512 × 3, float64, contiguous | 6,460.0 | 979.0 | 6.60× faster |
+| 2D var reduction | 6 × 9, bool, contiguous, axis 1, keepdims=False | 7,144.0 | 1,077.0 | 6.63× faster |
+| 2D var reduction | 6 × 9, bool, reversed, axis 1, keepdims=False | 7,145.0 | 1,077.0 | 6.63× faster |
+| linspace: retstep=True | 8 samples | 2,281.7 | 343.5 | 6.64× faster |
+| linspace: dtype=bool | 8 samples | 2,693.9 | 402.3 | 6.70× faster |
+| unique with inverse indices | 512 elements, float64, contiguous | 11,395.5 | 1,699.0 | 6.71× faster |
+| vector norm: ord=2, axis=0 | 8 elements | 1,285.6 | 191.4 | 6.72× faster |
+| Array protocol: contains | 1,024 int64 elements | 1,157.1 | 171.8 | 6.74× faster |
+| linspace: dtype=int64 | 8 samples | 2,978.5 | 441.7 | 6.74× faster |
+| ptp | 3 elements | 1,308.6 | 191.1 | 6.85× faster |
+| Arguments: interp period | 8 elements | 4,932.5 | 718.2 | 6.87× faster |
+| tile | 1,024 elements | 2,110.9 | 306.4 | 6.89× faster |
+| linspace | 1,024 elements | 2,948.3 | 424.5 | 6.95× faster |
+| mean function: dtype=bool | 8 × 4 × 3, float64 | 2,797.0 | 402.4 | 6.95× faster |
+| Output reuse: trace | 8 × 3 × 3, float64 | 1,251.8 | 179.6 | 6.97× faster |
+| unique with inverse indices | 8 elements, int64, contiguous | 5,598.0 | 800.0 | 7.00× faster |
+| 2D var reduction | 6 × 9, float64, contiguous, axis 1, keepdims=False | 5,481.0 | 783.0 | 7.00× faster |
+| any | 3 elements | 1,161.9 | 165.6 | 7.02× faster |
+| zeros like | 3 elements | 645.3 | 91.7 | 7.04× faster |
+| 2D where with reversed rows | 8 × 12 source, int64, reversed | 6,771.5 | 932.5 | 7.26× faster |
+| Arguments: divmod partial out | 512 × 3, float64 | 7,112.1 | 977.6 | 7.28× faster |
+| sum method: axis=(0,2), dtype=float64, out | 512 × 4 × 3, float64 | 25,216.5 | 3,444.6 | 7.32× faster |
+| vector norm: ord=-2, axis=0 | 8 elements | 2,011.9 | 274.8 | 7.32× faster |
+| searchsorted | 3 elements | 628.8 | 85.3 | 7.37× faster |
+| 2D std reduction | 6 × 9, float64, contiguous, axis 1, keepdims=False | 5,775.0 | 783.0 | 7.38× faster |
+| Output reuse: nanmax | 8 × 3, float64 | 1,775.5 | 239.4 | 7.42× faster |
+| Arguments: count nonzero keepdims | 8 × 3, float64 | 1,591.1 | 214.4 | 7.42× faster |
+| isneginf | 3 elements | 793.7 | 106.8 | 7.43× faster |
+| Arguments: argsort descending | 512 × 3, float64 | 7,421.3 | 992.5 | 7.48× faster |
+| any | 1,024 elements | 1,297.1 | 172.1 | 7.54× faster |
+| mean method: axis=(0,2), dtype=float64, out | 512 × 4 × 3, float64 | 22,645.3 | 2,944.2 | 7.69× faster |
+| indices | 2 × 2 | 1,651.3 | 214.6 | 7.69× faster |
+| cumsum | 3 elements | 993.8 | 128.7 | 7.72× faster |
+| Output reuse: nanmin | 8 × 3, float64 | 1,780.5 | 229.5 | 7.76× faster |
+| unique with inverse indices | 8 elements, float64, contiguous | 6,247.5 | 800.0 | 7.81× faster |
+| Arguments: clip bounds | 8 × 3, float64 | 1,406.5 | 179.6 | 7.83× faster |
+| unique with inverse indices | 8 elements, float64, reversed | 6,297.0 | 800.0 | 7.87× faster |
+| allclose | 1,024 elements | 11,025.3 | 1,400.3 | 7.87× faster |
+| nansum | 1,024 elements, finite/NaN | 4,087.0 | 515.9 | 7.92× faster |
+| vector norm: ord=3, axis=0 | 8 elements | 2,271.9 | 284.6 | 7.98× faster |
+| prod | 3 elements | 943.4 | 117.7 | 8.02× faster |
+| interp.unordered | 1,024 elements | 36,096.9 | 4,500.8 | 8.02× faster |
+| cumprod | 3 elements | 923.8 | 115.1 | 8.03× faster |
+| fabs | 1,024 elements | 1,839.4 | 226.0 | 8.14× faster |
+| amin | 3 elements | 863.4 | 105.6 | 8.18× faster |
+| amax | 3 elements | 872.8 | 106.6 | 8.19× faster |
+| 2D vector squared distance | pre-existing rows | 589.1 | 71.8 | 8.20× faster |
+| 3D vector squared distance | pre-existing rows | 592.8 | 71.3 | 8.31× faster |
+| sum function: axis=(0,2) | 512 × 4 × 3, float64 | 24,029.1 | 2,885.3 | 8.33× faster |
+| squared distance | 3 elements | 596.2 | 71.4 | 8.35× faster |
+| mean | 1,024 elements | 1,815.5 | 214.5 | 8.46× faster |
+| std | 1,024 elements | 5,582.2 | 654.7 | 8.53× faster |
+| sum | 3 elements | 911.9 | 106.5 | 8.56× faster |
+| vector norm: ord=0, axis=0 | 8 elements | 1,516.1 | 176.7 | 8.58× faster |
+| interp.periodic | 3 elements | 5,217.4 | 606.8 | 8.60× faster |
+| Arguments: sort descending | 8 × 3, float64 | 1,830.3 | 209.5 | 8.74× faster |
+| sum function: axis=(0,2), dtype=float64, out | 512 × 4 × 3, float64 | 25,422.6 | 2,904.9 | 8.75× faster |
+| isposinf | 3 elements | 1,010.3 | 115.2 | 8.77× faster |
+| Output reuse: any | 512 × 3, float64 | 4,849.4 | 548.8 | 8.84× faster |
+| clip | 3 elements | 1,252.9 | 141.1 | 8.88× faster |
+| linspace: array endpoints, axis=1, endpoint=False, retstep=True, dtype=int64 | 8 samples | 7,576.2 | 844.0 | 8.98× faster |
+| roll | 1,024 elements | 4,249.1 | 471.0 | 9.02× faster |
+| mean function: axis=(0,2), dtype=float64, out | 512 × 4 × 3, float64 | 26,404.0 | 2,924.5 | 9.03× faster |
+| var | 1,024 elements | 5,272.8 | 579.9 | 9.09× faster |
+| linspace: array endpoints, axis=1, endpoint=False, retstep=True, dtype=int64 | 512 samples | 12,733.4 | 1,398.5 | 9.11× faster |
+| mean function: axis=(0,2) | 512 × 4 × 3, float64 | 26,565.9 | 2,914.6 | 9.11× faster |
+| Output reuse: ptp | 8 × 3, float64 | 1,910.2 | 209.5 | 9.12× faster |
+| argsort | 1,024 elements, non-monotonic, repeated | 16,667.4 | 1,811.0 | 9.20× faster |
+| linalg.norm | 3 elements | 720.1 | 76.2 | 9.45× faster |
+| Output reuse: fabs | 512 × 3, float64 | 2,648.4 | 279.4 | 9.48× faster |
+| 3D vector distance | pre-existing rows | 991.2 | 103.7 | 9.56× faster |
+| 3D vector length (norm) | pre-existing rows | 734.8 | 76.5 | 9.61× faster |
+| 2D vector length (norm) | pre-existing rows | 735.0 | 76.1 | 9.66× faster |
+| all | 3 elements | 1,085.7 | 112.4 | 9.66× faster |
+| distance | 3 elements | 970.8 | 100.3 | 9.68× faster |
+| Output reuse: logical or | 512 × 3, float64 | 1,855.3 | 189.6 | 9.79× faster |
+| Arguments: method reshape copy | 512 × 3, float64 | 3,132.1 | 319.2 | 9.81× faster |
+| vector norm: ord=-1, axis=0 | 8 elements | 1,737.1 | 176.6 | 9.84× faster |
+| nansum | 3 elements, finite/NaN | 2,245.6 | 228.0 | 9.85× faster |
+| 2D vector distance | pre-existing rows | 997.5 | 101.2 | 9.86× faster |
+| sin | 1,024 elements | 3,868.7 | 391.6 | 9.88× faster |
+| cross | 1,024 × 3 | 15,794.6 | 1,580.6 | 9.99× faster |
+| mean | 3 elements | 1,618.9 | 160.6 | 10.08× faster |
+| Arguments: var dtype | 512 × 3, float64 | 29,470.8 | 2,887.7 | 10.21× faster |
+| Output reuse: mean | 8 × 3, float64 | 2,344.1 | 229.5 | 10.21× faster |
+| sort | 1,024 elements, non-monotonic, repeated | 15,927.8 | 1,558.5 | 10.22× faster |
+| tan | 1,024 elements | 4,300.5 | 415.6 | 10.35× faster |
+| cos | 1,024 elements | 4,098.6 | 393.4 | 10.42× faster |
+| Output reuse: nansum | 8 × 3, float64 | 2,743.1 | 259.4 | 10.57× faster |
+| random.randint | 3 elements | 2,553.9 | 230.4 | 11.08× faster |
+| Arguments: unique equal nan | 8 elements | 4,543.5 | 409.0 | 11.11× faster |
+| Output reuse: all | 512 × 3, float64 | 5,637.6 | 503.8 | 11.19× faster |
+| sum method: axis=(0,2) | 512 × 4 × 3, float64 | 45,398.5 | 4,013.9 | 11.31× faster |
+| linalg.det | 3 × 3 | 1,430.1 | 123.5 | 11.58× faster |
+| unique: return counts | 8 elements | 4,264.1 | 368.1 | 11.58× faster |
+| determinant | 3 × 3 | 1,397.8 | 120.2 | 11.63× faster |
+| Output reuse: std | 8 × 3, float64 | 5,122.1 | 429.1 | 11.94× faster |
+| linspace | 3 elements | 2,293.6 | 191.8 | 11.96× faster |
+| Output reuse: var | 8 × 3, float64 | 4,912.6 | 409.1 | 12.01× faster |
+| Arguments: std ddof | 8 × 3, float64 | 4,852.8 | 404.0 | 12.01× faster |
+| 2D vector normalization | pre-existing rows | 1,133.1 | 93.0 | 12.18× faster |
+| linspace: array endpoints, axis=1 | 512 samples | 11,433.1 | 932.3 | 12.26× faster |
+| tile | 3 elements | 1,879.9 | 149.7 | 12.56× faster |
+| sum method: dtype=bool | 512 × 4 × 3, float64 | 27,301.9 | 2,168.8 | 12.59× faster |
+| 3D vector normalization | pre-existing rows | 1,144.7 | 90.9 | 12.59× faster |
+| mean method: dtype=float64 | 512 × 4 × 3, float64 | 27,184.2 | 2,105.1 | 12.91× faster |
+| sum function: dtype=bool | 512 × 4 × 3, float64 | 27,733.8 | 2,119.8 | 13.08× faster |
+| unique: return index, return counts, return inverse | 8 elements | 7,350.5 | 549.6 | 13.37× faster |
+| argwhere | 3 elements | 1,520.2 | 112.6 | 13.50× faster |
+| Arguments: var correction | 8 × 3, float64 | 5,206.8 | 384.1 | 13.56× faster |
+| roll | 3 elements | 4,056.1 | 297.8 | 13.62× faster |
+| linspace: array endpoints, axis=1 | 8 samples | 7,051.2 | 510.3 | 13.82× faster |
+| mean function: dtype=bool | 512 × 4 × 3, float64 | 29,794.6 | 2,119.8 | 14.06× faster |
+| mean method: dtype=bool | 512 × 4 × 3, float64 | 26,065.4 | 1,849.9 | 14.09× faster |
+| nanmax | 3 elements, finite/NaN | 1,594.4 | 112.3 | 14.20× faster |
+| mean function: out | 512 × 4 × 3, float64 | 26,492.2 | 1,864.7 | 14.21× faster |
+| normalize | 3 elements | 1,101.2 | 77.5 | 14.21× faster |
+| Arguments: unique options | 8 elements | 7,715.6 | 533.6 | 14.46× faster |
+| Arguments: diff boundaries | 8 × 3, float64 | 7,461.3 | 513.7 | 14.52× faster |
+| Array protocol: contains | 3 int64 elements | 943.0 | 63.9 | 14.76× faster |
+| nanmin | 3 elements, finite/NaN | 1,615.4 | 108.8 | 14.85× faster |
+| mean function: dtype=float64 | 512 × 4 × 3, float64 | 26,134.0 | 1,756.7 | 14.88× faster |
+| unique | 1,024 elements | 6,922.5 | 463.1 | 14.95× faster |
+| Arguments: var ddof | 8 × 3, float64 | 5,501.1 | 359.1 | 15.32× faster |
+| Arguments: std correction | 8 × 3, float64 | 5,256.8 | 339.1 | 15.50× faster |
+| sum method: dtype=float64 | 512 × 4 × 3, float64 | 24,878.0 | 1,584.9 | 15.70× faster |
+| Arguments: var dtype | 8 × 3, float64 | 5,002.3 | 299.3 | 16.71× faster |
+| Arguments: std dtype | 8 × 3, float64 | 5,356.5 | 319.2 | 16.78× faster |
+| mean method: axis=(0,2) | 512 × 4 × 3, float64 | 54,721.7 | 2,934.3 | 18.65× faster |
+| Output reuse: ptp | 512 × 3, float64 | 15,745.3 | 838.1 | 18.79× faster |
+| 2D amin reduction | 48 × 64, int64, reversed, axis 1, keepdims=False | 20,259.0 | 1,077.0 | 18.81× faster |
+| sum function: out | 512 × 4 × 3, float64 | 25,466.7 | 1,334.7 | 19.08× faster |
+| sum function: dtype=float64 | 512 × 4 × 3, float64 | 25,613.9 | 1,329.7 | 19.26× faster |
+| unique | 3 elements | 4,272.5 | 213.6 | 20.00× faster |
+| unique: axis=0, return index | 8 × 2 | 13,278.0 | 490.7 | 27.06× faster |
+| isclose | 3 elements | 7,964.6 | 273.5 | 29.12× faster |
+| Arguments: unique nan rows | 8 × 2, NaN-containing rows | 17,939.8 | 598.5 | 29.97× faster |
+| std | 3 elements | 4,874.1 | 162.2 | 30.05× faster |
+| unique: axis=0, return counts | 512 × 2 | 140,121.1 | 4,239.5 | 33.05× faster |
+| unique: axis=0, return counts | 8 × 2 | 16,074.9 | 471.1 | 34.12× faster |
+| unique: axis=0, return index, return counts, return inverse | 8 × 2 | 21,717.9 | 623.2 | 34.85× faster |
+| unique: axis=0, return index, return counts, return inverse | 512 × 2 | 137,324.1 | 3,871.5 | 35.47× faster |
+| var | 3 elements | 4,499.3 | 117.3 | 38.36× faster |
+| unique: axis=0, return index | 512 × 2 | 132,230.8 | 3,287.6 | 40.22× faster |
+| Arguments: unique nan rows | 512 × 2, NaN-containing rows | 182,640.0 | 4,319.1 | 42.29× faster |
+| allclose | 3 elements | 9,256.2 | 152.2 | 60.82× faster |
+| cross | 3 elements | 10,590.0 | 91.8 | 115.36× faster |
+| 3D vector cross product | pre-existing rows | 10,490.9 | 89.3 | 117.48× faster |
+| Array protocol: repr | 3 int64 elements | 12,062.1 | 100.4 | 120.14× faster |
+| coplanar | 4 points | 12,992.6 | 46.5 | 279.41× faster |
+| coplanar | 1,024 points | 663,013.3 | 907.1 | 730.92× faster |
 
 **Inputs:** `rows` uses pre-existing vectors. `existing` uses a pre-existing
 array row with a tuple; `indexed` includes retrieving that row during the
