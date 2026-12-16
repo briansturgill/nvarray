@@ -7180,6 +7180,27 @@ cdef extern from *:
         const uint64x2_t zero = vdupq_n_u64(0);
         uint64x2_t invalid = zero;
         Py_ssize_t i = 0;
+        if (size >= 512 && source != target) {
+            constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
+            uint64_t first, last;
+            memcpy(&first, source, sizeof(first));
+            memcpy(&last, source + size - 1, sizeof(last));
+            if (((first | last) & exponent) != exponent) {
+                constexpr Py_ssize_t block = 128;
+                for (; size - i >= block; i += block) {
+                    auto any = zero;
+                    for (Py_ssize_t j = 0; j < block; j += 2) {
+                        const auto bits = vreinterpretq_u64_f64(vld1q_f64(source + i + j));
+                        const auto zeros = vceqzq_u64(vshlq_n_u64(bits, 1));
+                        const auto value = vbicq_u64(vorrq_u64(one, vandq_u64(bits, sign)), zeros);
+                        vst1q_f64(target + i + j, vreinterpretq_f64_u64(value));
+                        any = vorrq_u64(any, bits);
+                    }
+                    const uint64_t highest = vgetq_lane_u64(any, 0) | vgetq_lane_u64(any, 1);
+                    if ((highest & exponent) == exponent) break;
+                }
+            }
+        }
         for (; i <= size - 2; i += 2) {
             uint64x2_t bits = vreinterpretq_u64_f64(vld1q_f64(source + i));
             uint64x2_t mag = vandq_u64(bits, magnitude);
