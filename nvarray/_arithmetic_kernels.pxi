@@ -1247,8 +1247,11 @@ cdef object _divmod(object left, object right, object out):
             qp = <double*>quotient._storage.data + quotient._offset
             rp = <double*>remainder._storage.data + remainder._offset
             if (
-                (NVARRAY_ARM64_LIBM or NVARRAY_DARWIN_ARM64 or NVARRAY_MSVC_X64)
-                and size >= (16 if NVARRAY_DARWIN_ARM64 and right_step == 0 else 32)
+                (NVARRAY_ARM64_LIBM or NVARRAY_DARWIN_ARM64 or NVARRAY_MSVC_X64 or NVARRAY_X64_LIBMVEC)
+                and size >= (
+                    16 if NVARRAY_DARWIN_ARM64 and right_step == 0
+                    else 24 if NVARRAY_X64_LIBMVEC else 32
+                )
                 and left_step == 1
                 and (right_step == 0 or NVARRAY_MSVC_ARM64)
             ):
