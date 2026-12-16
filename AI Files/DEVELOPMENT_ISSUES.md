@@ -7071,3 +7071,53 @@ full column min/max ratios were 2.51× and 2.46× on Fluffy and 2.17× for
 both on George2. Bill retained the portable column extrema. They took
 50.6 and 35.5 µs, respectively, against NumPy's 30.5 and 30.4 µs in
 that report. The full functional suites passed on all three hosts.
+
+### Share typed scans across cumulative layouts and destinations
+
+Audit `cumsum` and `cumprod` together. Packed vectors and last-axis rows
+already used typed loops. Other axes walked slices with generic
+element reads and writes, and a flattened strided view calculated
+coordinates for every value. Both functions also allocated a full
+result before copying to `out`. Dtype conversion, Boolean normalization,
+and overlap detection remain in the existing array machinery.
+
+The first portable Fluffy WSL trial with GCC 13.3 brought 512 × 32
+fully reversed flattened `cumsum` with reused output from 63.9 to
+15.3 µs, and `cumprod` from 62.5 to 20.8 µs. Stepped last-axis
+`cumsum` moved from 8.3 to 2.1 µs. A separate packed-column probe
+showed that traversing neighboring independent slices together can
+improve locality and compiler vectorization while preserving each
+slice's accumulation order.
+
+Grouped column scans stream through packed adjacent slices. For a
+unit-stride axis in an otherwise strided layout, keep a small group of
+slice totals and write neighboring outputs together. The nonpacked
+float route scans for NaNs before grouping, since the MSVC x64 grouped
+trial selected different NaN payloads. On GCC x86-64 the original
+flattened strided float loop gives the incoming NaN payload priority,
+unlike the selected-axis and packed loops. Preserve that operand order
+on the typed flattened path. Boolean products can scan for the first
+zero and fill the rest of the slice with zero, retaining normalized
+truth values and avoiding a dependent loop after that point.
+
+Bill with MSVC 14.51 reduced reused 512 × 32 reversed flat `cumsum`
+from 382.3 to 16.0 µs, reused transposed axis-zero `cumsum` from
+43.8 to 18.9 µs, and packed axis-zero reused `cumprod` from 37.4 to
+4.9 µs. Packed flattened Boolean `cumprod` moved from 8.0 to 2.5 µs.
+On George2 with GCC 11.4, the same cases moved from 274.5 to 16.6 µs,
+157.3 to 17.8 µs, and 49.9 to 6.0 µs. Packed Boolean `cumprod` moved
+from 11.9 to 2.7 µs. On Fluffy WSL, final focused timings for the same
+four cases were 15.6, 8.2, 4.2, and 1.3 µs.
+
+On each of the three machines, 45,150 focused results matched the prior
+build, including strided and overlapping views, dtype conversion,
+Boolean normalization, signed zero, NaN payloads, and floating-point
+flags under four rounding modes. The new full fixtures time the three
+matrix layouts at both sizes.
+
+The full functional suites passed on Fluffy WSL, George2, and Bill.
+All 20 cumulative comparisons in each native full report met target.
+The slowest cumulative comparisons reached 3.32×, 2.03×, and 1.97×
+NumPy respectively. Across all operations, the native reports had 13,
+17, and 40 comparisons below target respectively. The common benchmark
+was omitted by request.

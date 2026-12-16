@@ -7975,7 +7975,8 @@ def test_trace_nonuniform_diagonals_and_axes():
 
 @pytest.mark.parametrize("dtype", [float, int])
 @pytest.mark.parametrize("axis", [None, 0, -1])
-def test_cumsum_nonuniform_strided_views(dtype, axis):
+@pytest.mark.parametrize("name", ["cumsum", "cumprod"])
+def test_cumulative_nonuniform_strided_views(dtype, axis, name):
     data = np.array(
         [
             [1.25, -2.0, 5.5, 7.0],
@@ -7985,10 +7986,49 @@ def test_cumsum_nonuniform_strided_views(dtype, axis):
         dtype=dtype,
     )
     view = qa.array(data)[::-1, ::2]
-    expected = np.cumsum(data[::-1, ::2], axis=axis)
-    actual = qa.cumsum(view, axis=axis)
-    np.testing.assert_array_equal(actual.tolist(), expected)
+    expected = getattr(np, name)(data[::-1, ::2], axis=axis)
+    operation = getattr(qa, name)
+    actual = operation(view, axis=axis)
+    np.testing.assert_array_equal(np.asarray(actual), expected)
     assert np.dtype(actual.dtype) == expected.dtype
+
+    destination = qa.empty(expected.shape, dtype=actual.dtype)
+    assert operation(view, axis=axis, out=destination) is destination
+    np.testing.assert_array_equal(np.asarray(destination), expected)
+
+
+@pytest.mark.parametrize("name", ["cumsum", "cumprod"])
+def test_cumulative_output_can_overlap_unread_values(name):
+    data = np.arange(1, 10, dtype=np.int64)
+    source = qa.array(data)
+    output = source[:-1]
+    expected = getattr(np, name)(data[:0:-1])
+    assert getattr(qa, name)(source[:0:-1], out=output) is output
+    np.testing.assert_array_equal(np.asarray(output), expected)
+
+
+@pytest.mark.parametrize("name", ["cumsum", "cumprod"])
+@pytest.mark.parametrize("transposed", [False, True])
+def test_cumulative_batched_columns(name, transposed):
+    values = np.linspace(0.975, 1.025, 3 * 16 * 40).reshape(3, 16, 40)
+    array = qa.array(values)
+    if transposed:
+        values = values.transpose(0, 2, 1)[:, ::-1]
+        array = array.transpose(0, 2, 1)[:, ::-1]
+    output = qa.empty(values.shape)
+    assert getattr(qa, name)(array, axis=1, out=output) is output
+    np.testing.assert_array_equal(np.asarray(output), getattr(np, name)(values, axis=1))
+
+
+@pytest.mark.parametrize("step", [-2, -1, 1, 2])
+@pytest.mark.parametrize("dtype", [bool, int])
+def test_boolean_cumprod_zero_tail(step, dtype):
+    raw = np.full(73, 19, dtype=np.uint8)
+    raw[36] = 0
+    source = qa.asarray(raw.view(np.bool_))[::step]
+    output = qa.empty(source.shape, dtype=dtype)
+    assert qa.cumprod(source, dtype=dtype, out=output) is output
+    np.testing.assert_array_equal(np.asarray(output), np.cumprod(raw[::step] != 0, dtype=dtype))
 
 
 @pytest.mark.parametrize(
