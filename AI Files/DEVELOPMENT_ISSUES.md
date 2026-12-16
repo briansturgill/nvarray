@@ -5681,3 +5681,48 @@ joint integer period for 1,024-value modular exponentiation matched
 aliases. Full allocating integer power rows reached 2.58–2.71× on Fred
 Windows and 2.78–3.66× on Fred WSL. Reused WSL output remains around 1.40×
 in focus.
+
+Native x64 integer multiplication can compute the low 64 bits with
+packed low-word products and cross terms. The upper partial product
+does not affect the result. On George2 the first version's 1,024-value
+fixture took 565 → 319 ns for the module call and 537 → 295 ns for the
+operator. Full ratios were 2.09× and 2.28×. All 1,056 exact records
+matched, including signed overflow, negative strides and empty inputs.
+The wide allocating control improved less, and reused output needs its
+own path.
+
+On Bill, reuse the validated destination for scalar integer bitwise
+operations and preserve overflow validation before checking a read-only
+destination. The first trial changed this exception order. The saved
+second trial matched 11,268 checks and reached 4.05–4.59× in the full
+512 × 3 rows. A separate native strided trial reached 4.11–4.21× for
+reversed 1,024-value input and 2.39–2.84× at steps two and three, with
+14,436 exact observations. Native compact int64 axis-0 sum uses blocked
+modular row accumulation. Bill's full 48 × 64 rows reached 4.27–4.64×,
+and Fluffy's reached 3.05–4.00×, across both layouts and keepdims. All
+7,392 focused comparisons matched, including overflow and alias cases.
+
+On Theburrow, use the existing direct float output route when round
+normalizes to zero decimals. Full reused 8 × 3 reached 5.28× and
+512 × 3 reached 3.12×. The change passed 51,658 exact records and 1,898
+targeted tests. The packed mirrored int64 row sums preserve unsigned
+modular arithmetic and alias handling. The 48 × 64 full contiguous
+source rows reached 2.41× module and 2.56× operator, with all 5,628
+focused parity observations matching. Transposed large views still
+use the existing fallback.
+
+On Fluffy, a disjoint speculative float min/max pass can defer checking
+the invalid flag. The third isolated attempt used the actual fast
+entry and reduced ordinary 1,024-element calls from 321–322 ns to
+221–233 ns. Recomputing after a late NaN nearly doubled the 16,384
+control, so the patch was discarded after the three attempts. All
+11,080 exact observations matched.
+
+On Fred WSL, the validated repeated truth-row implementation reached
+2.23–2.75× across the full 512 × 3 reversed-strided integer logical
+rows. The third short-row experiment improved direct 8 × 3 medians to
+90–94 ns with 6,966 exact checks. The matched 20-round fixture measured
+1.57–1.83×, so the short rows reached the three-attempt cap. On Fred
+Windows, two finite-domain sqrt period methods matched all 77,184 FP
+observations and gave no durable gain. The raw 3,072-value packed sqrt
+loop took about 949 ns against a 718 ns target budget before API work.
