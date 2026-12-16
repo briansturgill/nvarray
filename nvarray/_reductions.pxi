@@ -1097,7 +1097,7 @@ cdef object _short_row_reduce(
     n = a._dims[a._ndim - 1]
     if (
         n == 0
-        or n > 16
+        or (n > 16 and op not in (4, 5))
         or (op in (7, 8) and correction >= n)
         or (op == _ROW_PTP and n != 3)
     ):
@@ -1131,7 +1131,13 @@ cdef object _short_row_reduce(
         ):
             return _ARG_MISSING
         output._require_writable()
-        result = output
+        if n > 16 and op in (4, 5) and _contains_nan(
+            <double*>a._storage.data + a._offset, rows * n
+        ):
+            # The wider reduction warns before assigning to out.
+            result = _new_array(shape, result_kind, False)
+        else:
+            result = output
     else:
         result = _new_array(shape, result_kind, False)
     if not rows:
@@ -1231,7 +1237,7 @@ cdef object _short_row_reduce(
             target[i] = c_sqrt(total) if op == 8 else total
     if missing:
         warnings.warn("All-NaN slice encountered", RuntimeWarning, stacklevel=2)
-    return result
+    return _copy_output(result, output) if output is not None and output is not result else result
 
 
 cdef object _sum_mean_options(

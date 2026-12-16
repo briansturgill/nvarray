@@ -1297,6 +1297,36 @@ cdef extern from *:
     ) noexcept
 
 
+cdef void _repeat_axis_blocks(
+    nvarray a, nvarray result, char *source, char *target, Py_ssize_t axis,
+    Py_ssize_t repeated_axis, const int64_t *counts, Py_ssize_t count_step,
+    Py_ssize_t width, bint contiguous,
+) noexcept:
+    cdef Py_ssize_t i, count, bytes_to_write
+    cdef Py_ssize_t input_step = a._steps[axis] * width
+    cdef Py_ssize_t inner = result._steps[axis]
+    cdef Py_ssize_t span = inner * width
+    if axis < repeated_axis:
+        for i in range(a._dims[axis]):
+            _repeat_axis_blocks(
+                a, result, source + i * input_step, target + i * span,
+                axis + 1, repeated_axis, counts, count_step, width, contiguous,
+            )
+        return
+    for i in range(a._dims[axis]):
+        count = counts[i * count_step]
+        if count:
+            if contiguous or axis == a._ndim - 1:
+                _copy_normalized_span(source + i * input_step, target, inner, 1, width)
+            else:
+                _tile_axis(
+                    a, result, source + i * input_step, target, axis + 1, 0, width
+                )
+            bytes_to_write = count * span
+            _repeat_written_prefix(target, span, bytes_to_write)
+            target += bytes_to_write
+
+
 def repeat(value, repeats, axis=None):
     """Repeat array elements.
 
@@ -1488,6 +1518,15 @@ def repeat(value, repeats, axis=None):
                         bool_target[0] = bool_value
                         bool_target += 1
                 end += count
+        return result
+    if type(a) is nvarray and a._storage.kind != BOOL:
+        if _array_size(result):
+            length = _itemsize(a._storage.kind)
+            _repeat_axis_blocks(
+                a, result, <char*>a._storage.data + a._offset * length,
+                <char*>result._storage.data, 0, ax, counts, count_step, length,
+                _is_contiguous(a),
+            )
         return result
     for i in range(width):
         count = counts[i * count_step]

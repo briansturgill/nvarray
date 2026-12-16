@@ -7807,6 +7807,27 @@ def test_tile_normalizes_noncanonical_boolean_blocks():
     assert result.tobytes() == np.tile(values != 0, (2, 3, 2)).tobytes()
 
 
+@pytest.mark.parametrize("axis", [0, 1, 2])
+def test_repeat_multidimensional_spans_preserve_payloads(axis):
+    bits = np.resize(
+        np.array([0x8000000000000000, 0x7ff8000000000021, 0x7ff0000000000032, 1],
+                 dtype=np.uint64),
+        (3, 5, 7),
+    )[::-1, :, ::-2]
+    counts = np.arange(bits.shape[axis]) % 3
+    expected = np.repeat(bits, counts, axis=axis)
+    result = qa.repeat(qa.asarray(bits.view(np.float64)), counts, axis=axis)
+    assert result.shape == expected.shape
+    assert result.tobytes() == expected.tobytes()
+
+
+def test_repeat_multidimensional_normalizes_boolean_bytes():
+    raw = np.array([[0, 32, 1], [255, 0, 16]], dtype=np.uint8).T
+    for axis in (0, 1):
+        result = qa.repeat(qa.asarray(raw.view(np.bool_)), 3, axis=axis)
+        np.testing.assert_array_equal(result, np.repeat(raw != 0, 3, axis=axis))
+
+
 @pytest.mark.parametrize(("axis", "repeats"), [(None, 2), (0, [2, 1]), (1, [1, 2, 3])])
 def test_repeat_nonuniform_strided_views(axis, repeats):
     data = np.array([[2, -3, 5], [7, 11, -13]])

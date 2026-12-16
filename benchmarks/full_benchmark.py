@@ -285,6 +285,12 @@ def chart(data, *, common=False):
             elif name == "roll.2d":
                 name = "2D roll"
                 inputs = "8 × 12, shifts (1, -1)" if size == 3 else "48 × 64, shifts (1, -1)"
+            elif name in ("repeat.rows", "repeat.columns"):
+                name = "2D repeat, axis 0" if name == "repeat.rows" else "2D repeat, axis 1"
+                inputs = "8 × 12, count 2" if size == 3 else "48 × 64, count 2"
+            elif name in ("nanmin.rows_out", "nanmax.rows_out"):
+                name = f"Output reuse: {name.split('.')[0]} across rows"
+                inputs = "8 × 33, float64" if size == 3 else "512 × 64, float64"
             elif name == "tile.2d":
                 name = "2D tile"
                 inputs = "2 × 3, reps (2, 2)" if size == 3 else "48 × 64, reps (2, 3)"
@@ -488,7 +494,8 @@ SUPPLEMENTAL_CASES = (
     "transpose", "moveaxis", "rollaxis", "expand_dims", "squeeze", "flip",
     "fliplr", "shape", "ndim", "size", "iterable", "reshape", "copy",
     "broadcast_to", "broadcast_arrays", "broadcast_shapes",
-    "tile", "tile.2d", "sum.bool_rows_out", "repeat", "split", "array_split",
+    "tile", "tile.2d", "sum.bool_rows_out", "repeat", "repeat.rows", "repeat.columns",
+    "split", "array_split",
     "diff", "diag", "diagflat", "diagonal", "trace", "nonzero",
     "flatnonzero", "count_nonzero",
     "isclose", "allclose", "argmin", "argmax",
@@ -497,7 +504,7 @@ SUPPLEMENTAL_CASES = (
     "float64", "int64", "intp", "bool",
     "fmax", "fmin", "fmin.different", "copysign",
     "isscalar",
-    "nanmin", "nanmax",
+    "nanmin", "nanmax", "nanmin.rows_out", "nanmax.rows_out",
     "var", "std",
     "take",
     "rint", "inner",
@@ -652,6 +659,20 @@ def _supplemental_case(name, size, module):
         source = np.arange(rows * columns, dtype=np.int64).reshape(rows, columns)
         value = qa.array(source) if module is qa else source
         return lambda: module.roll(value, (1, -1), axis=(0, 1))
+    if name in ("repeat.rows", "repeat.columns"):
+        rows, columns = (8, 12) if size == 3 else (48, 64)
+        source = np.arange(rows * columns, dtype=np.int64).reshape(rows, columns)
+        value = qa.array(source) if module is qa else source
+        axis = 0 if name == "repeat.rows" else 1
+        return lambda: module.repeat(value, 2, axis=axis)
+    if name in ("nanmin.rows_out", "nanmax.rows_out"):
+        rows, columns = (8, 33) if size == 3 else (512, 64)
+        source = np.linspace(-2.0, 3.0, rows * columns).reshape(rows, columns)
+        source[:, ::11] = np.nan
+        value = qa.array(source) if module is qa else source
+        output = module.empty(rows)
+        operation = getattr(module, name.split(".")[0])
+        return lambda: operation(value, axis=1, out=output)
     if name == "tile.2d":
         rows, columns = (2, 3) if size == 3 else (48, 64)
         source = np.arange(rows * columns, dtype=np.int64).reshape(rows, columns)
