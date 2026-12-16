@@ -2236,6 +2236,23 @@ cdef uint64_t _mixed_float_xor_three_columns(
     return signaling
 
 
+cdef void _strided_integer_xor_three_columns(
+    const _bitwise_type *source, unsigned char *out, Py_ssize_t rows,
+    Py_ssize_t row_step, Py_ssize_t column_step,
+    Py_ssize_t output_row_step, Py_ssize_t output_column_step,
+    const bint *truth,
+) noexcept:
+    cdef Py_ssize_t row
+    cdef const _bitwise_type *values
+    cdef unsigned char *target
+    for row in range(rows):
+        values = source + row * row_step
+        target = out + row * output_row_step
+        target[0] = (values[0] != 0) != truth[0]
+        target[output_column_step] = (values[column_step] != 0) != truth[1]
+        target[2 * output_column_step] = (values[2 * column_step] != 0) != truth[2]
+
+
 cdef bint _broadcast_uniform_truth_xor(
     nvarray floats, nvarray integers, nvarray result,
     Py_ssize_t size, bint contiguous,
@@ -2346,6 +2363,7 @@ cdef bint _broadcast_logical_native(
     cdef bint reverse
     cdef bint contiguous = not output_supplied or _is_contiguous(result)
     cdef bint columns
+    cdef bint truth[3]
     cdef Py_ssize_t out_step = result._steps[result._ndim - 1]
     if (
         not NVARRAY_COMMON_KERNELS and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
@@ -2379,6 +2397,34 @@ cdef bint _broadcast_logical_native(
             else:
                 signaling = _mixed_float_xor_three_columns(
                     <unsigned char*>integers._storage.data + integers._offset, ap, out, size, fs
+                )
+            if signaling and feraiseexcept(FE_INVALID) != 0:
+                raise RuntimeError("could not raise floating-point invalid exception")
+            return True
+        if (
+            not NVARRAY_COMMON_KERNELS and op == 2 and size >= 96 and result._ndim == 2
+            and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+            and result._dims[1] == 3 and floats._ndim
+            and floats._dims[floats._ndim - 1] == 3 and _array_size(floats) == 3
+            and integers._shape == result._shape
+        ):
+            fi = floats._offset
+            fs = floats._steps[floats._ndim - 1]
+            for i in range(3):
+                truth[i] = _logical_value(floats, fi + i * fs)
+                signaling |= _is_signaling_nan(floats, fi + i * fs)
+            out = <unsigned char*>result._storage.data + result._offset
+            if integers._storage.kind == INT:
+                _strided_integer_xor_three_columns(
+                    <int64_t*>integers._storage.data + integers._offset,
+                    out, result._dims[0], integers._steps[0], integers._steps[1],
+                    result._steps[0], result._steps[1], &truth[0],
+                )
+            else:
+                _strided_integer_xor_three_columns(
+                    <unsigned char*>integers._storage.data + integers._offset,
+                    out, result._dims[0], integers._steps[0], integers._steps[1],
+                    result._steps[0], result._steps[1], &truth[0],
                 )
             if signaling and feraiseexcept(FE_INVALID) != 0:
                 raise RuntimeError("could not raise floating-point invalid exception")
