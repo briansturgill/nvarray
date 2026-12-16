@@ -803,6 +803,7 @@ cdef object _scatter_bool_mask(nvarray target, object key, object value):
     cdef Py_ssize_t i, j, n, offset, row_offset, step, count = 0, position = 0
     cdef Py_ssize_t last, inner, rows
     cdef Py_ssize_t coordinates[4]
+    cdef unsigned char positions[128]
     cdef bint target_contiguous, scalar = False
     cdef int kind
     cdef double float_fill = 0.0
@@ -816,6 +817,7 @@ cdef object _scatter_bool_mask(nvarray target, object key, object value):
     if mask._storage.kind != BOOL or mask._shape != target._shape:
         return None
     kind = target._storage.kind
+    n = _array_size(target)
     if _is_scalar_input(value):
         scalar = True
         if kind == FLOAT:
@@ -831,15 +833,36 @@ cdef object _scatter_bool_mask(nvarray target, object key, object value):
         if other._storage.kind != kind:
             return None
         if not _is_contiguous(other) or _strided_storage_overlaps_output(
-            other, target, _array_size(target)
+            other, target, n
         ):
             other = other.copy()
     if not _is_contiguous(mask) or _strided_storage_overlaps_output(
-        mask, target, _array_size(target)
+        mask, target, n
     ):
         mask = mask.copy()
     mask_data = <unsigned char*>mask._storage.data + mask._offset
-    n = _array_size(target)
+    target_contiguous = _is_contiguous(target)
+    step = (
+        1 if target_contiguous else (-1 if _is_reversed_contiguous_unary(target) else 0)
+    )
+    if not NVARRAY_COMMON_KERNELS and not scalar and 16 <= n <= 128 and step:
+        # Validate the value count before changing any selected destination.
+        for i in range(n):
+            positions[count] = <unsigned char>i
+            count += mask_data[i] != 0
+        if other._ndim != 1 or other._dims[0] != count:
+            return None
+        if kind == BOOL:
+            narrow_values = <unsigned char*>other._storage.data + other._offset
+            for i in range(count):
+                offset = target._offset + positions[i] * step
+                (<unsigned char*>target._storage.data)[offset] = narrow_values[i]
+        else:
+            wide_values = <int64_t*>other._storage.data + other._offset
+            for i in range(count):
+                offset = target._offset + positions[i] * step
+                (<int64_t*>target._storage.data)[offset] = wide_values[i]
+        return True
     if not scalar:
         for i in range(n):
             count += mask_data[i] != 0
@@ -849,10 +872,6 @@ cdef object _scatter_bool_mask(nvarray target, object key, object value):
             narrow_values = <unsigned char*>other._storage.data + other._offset
         else:
             wide_values = <int64_t*>other._storage.data + other._offset
-    target_contiguous = _is_contiguous(target)
-    step = (
-        1 if target_contiguous else (-1 if _is_reversed_contiguous_unary(target) else 0)
-    )
     if scalar and step == 0 and target._ndim >= 2 and n:
         last = target._ndim - 1
         inner = target._dims[last]
