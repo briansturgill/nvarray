@@ -729,17 +729,16 @@ cdef object _binary(object left, object right, int op, object out=None):
             int_right = <uint64_t*>b._storage.data + b._offset
             if op == 3:
                 _begin_float_errors(&saved_errors)
-                _contiguous_integer_true_division(
-                    <int64_t*
-                    >int_left,
-                    <int64_t*
-                    >int_right,
-                    <double*
-                    >result._storage.data,
-                    size,
-                    &divide_by_zero,
-                    &invalid,
-                )
+                if not (
+                    NVARRAY_ARM64_KERNELS and size >= 32 and nvarray_int64_true_divide_neon(
+                        <int64_t*>int_left, <int64_t*>int_right,
+                        <double*>result._storage.data, size,
+                    )
+                ):
+                    _contiguous_integer_true_division(
+                        <int64_t*>int_left, <int64_t*>int_right,
+                        <double*>result._storage.data, size, &divide_by_zero, &invalid,
+                    )
                 _finish_float_errors(&saved_errors, op, divide_by_zero, invalid)
             else:
                 int_result = <uint64_t*>result._storage.data
