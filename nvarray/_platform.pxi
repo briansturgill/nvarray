@@ -6925,6 +6925,51 @@ cdef extern from *:
         return -1;
     }
 
+    #if NVARRAY_ARM64_KERNELS
+    static bool nvarray_decimal_round_range_neon(const double *source, Py_ssize_t size) noexcept {
+        constexpr uint64_t low = UINT64_C(823) << 52;
+        constexpr uint64_t high = UINT64_C(1223) << 52;
+        const auto minimum = vdupq_n_u64(low);
+        const auto span = vdupq_n_u64(high - low);
+        const auto zero = vdupq_n_u64(0);
+        auto outside = zero;
+        Py_ssize_t i = 0;
+        for (; size - i >= 2; i += 2) {
+            const auto bits = nvarray_arm64_libm::magnitude(vld1q_f64(source + i));
+            outside = vorrq_u64(outside, vbicq_u64(
+                vcgtq_u64(vsubq_u64(bits, minimum), span), vceqq_u64(bits, zero)));
+        }
+        if (nvarray_arm64_libm::any(outside)) return false;
+        if (i < size) {
+            uint64_t bits;
+            memcpy(&bits, source + i, sizeof(bits));
+            bits &= UINT64_C(0x7fffffffffffffff);
+            if (bits && bits - low > high - low) return false;
+        }
+        return true;
+    }
+
+    template<bool Positive>
+    static void nvarray_decimal_round_neon(
+        const double *source, double *target, Py_ssize_t size, double scale
+    ) noexcept {
+        const auto factor = vdupq_n_f64(scale);
+        Py_ssize_t i = 0;
+        for (; size - i >= 8; i += 8) {
+            for (int j = 0; j < 8; j += 2) {
+                const auto values = vld1q_f64(source + i + j);
+                const auto scaled = Positive ? vmulq_f64(values, factor) : vdivq_f64(values, factor);
+                const auto rounded = vrndnq_f64(scaled);
+                vst1q_f64(target + i + j,
+                    Positive ? vdivq_f64(rounded, factor) : vmulq_f64(rounded, factor));
+            }
+        }
+        for (; i < size; ++i)
+            target[i] = Positive ? nearbyint(source[i] * scale) / scale
+                                 : nearbyint(source[i] / scale) * scale;
+    }
+    #endif
+
     static bool nvarray_decimal_round_supported(
         const double *source, Py_ssize_t size, double scale) noexcept {
     #if NVARRAY_X64_VARIABLE_SHIFT && NVARRAY_IEEE_BINARY64
@@ -6933,6 +6978,9 @@ cdef extern from *:
         if (size >= 128 && scale >= 1.0 && scale <= 0x1p300 &&
             (_mm_getcsr() & controls) == _MM_MASK_MASK && nvarray_avx2_supported())
             return nvarray_decimal_round_range_avx2(source, size);
+    #elif NVARRAY_ARM64_KERNELS
+        if (size >= 128 && scale >= 1.0 && scale <= 0x1p300 && nvarray_arm64_libm::default_mode())
+            return nvarray_decimal_round_range_neon(source, size);
     #endif
         return false;
     }
@@ -6942,6 +6990,9 @@ cdef extern from *:
     #if NVARRAY_X64_VARIABLE_SHIFT && NVARRAY_IEEE_BINARY64
         if (positive) nvarray_decimal_round_avx2<true>(source, target, size, scale);
         else nvarray_decimal_round_avx2<false>(source, target, size, scale);
+    #elif NVARRAY_ARM64_KERNELS
+        if (positive) nvarray_decimal_round_neon<true>(source, target, size, scale);
+        else nvarray_decimal_round_neon<false>(source, target, size, scale);
     #endif
     }
 

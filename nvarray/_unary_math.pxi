@@ -1848,7 +1848,8 @@ def round(value, decimals=0, out=None):
             else c_pow(10.0, <double>builtins.abs(digits))
         )
         if (
-            NVARRAY_X64_SSE2 and output is None and type(value) is nvarray
+            (NVARRAY_X64_SSE2 or NVARRAY_ARM64_KERNELS)
+            and output is None and type(value) is nvarray
             and input_kind == FLOAT and _is_contiguous(a)
         ):
             size = _array_size(a)
