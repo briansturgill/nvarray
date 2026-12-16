@@ -100,6 +100,24 @@ cdef object _numeric_predicate(object value, int op, nvarray out=None):
     )
 
 
+cdef inline object _predicate_output(nvarray source, nvarray destination, int op):
+    # The direct-output caller checked shape, contiguity, and overlap.
+    if (
+        source._storage.kind == FLOAT
+        and (NVARRAY_IEEE_BINARY64 or NVARRAY_DARWIN_ARM64)
+        and sizeof(double) == sizeof(uint64_t)
+    ):
+        _float_predicate_bits(
+            <double*>source._storage.data + source._offset,
+            <unsigned char*>destination._storage.data + destination._offset,
+            _array_size(source),
+            1,
+            op,
+        )
+        return destination
+    return _numeric_predicate(source, op, destination)
+
+
 def isnan(value, out=None, *, casting="same_kind"):
     """Test elementwise for NaN.
 
@@ -115,7 +133,7 @@ def isnan(value, out=None, *, casting="same_kind"):
     if out is not None:
         direct_output = _direct_unary_destination(value, out, BOOL)
         if direct_output is not None:
-            return _numeric_predicate(value, 0, direct_output)
+            return _predicate_output(<nvarray>value, <nvarray>direct_output, 0)
         return _store_result(isnan(value), out, casting)
 
     return _numeric_predicate(value, 0)
@@ -138,7 +156,7 @@ def isinf(value, out=None, *, casting="same_kind"):
     if out is not None:
         direct_output = _direct_unary_destination(value, out, BOOL)
         if direct_output is not None:
-            return _numeric_predicate(value, 1, direct_output)
+            return _predicate_output(<nvarray>value, <nvarray>direct_output, 1)
         return _store_result(isinf(value), out, casting)
 
     return _numeric_predicate(value, 1)
@@ -159,7 +177,7 @@ def isfinite(value, out=None, *, casting="same_kind"):
     if out is not None:
         direct_output = _direct_unary_destination(value, out, BOOL)
         if direct_output is not None:
-            return _numeric_predicate(value, 2, direct_output)
+            return _predicate_output(<nvarray>value, <nvarray>direct_output, 2)
         return _store_result(isfinite(value), out, casting)
 
     return _numeric_predicate(value, 2)
@@ -180,7 +198,7 @@ def signbit(value, out=None, *, casting="same_kind"):
     if out is not None:
         direct_output = _direct_unary_destination(value, out, BOOL)
         if direct_output is not None:
-            return _numeric_predicate(value, 3, direct_output)
+            return _predicate_output(<nvarray>value, <nvarray>direct_output, 3)
         return _store_result(signbit(value), out, casting)
 
     return _numeric_predicate(value, 3)
@@ -195,7 +213,7 @@ def isneginf(value, out=None):
     if out is not None:
         direct_output = _direct_unary_destination(value, out, BOOL)
         if direct_output is not None:
-            return _numeric_predicate(value, 4, direct_output)
+            return _predicate_output(<nvarray>value, <nvarray>direct_output, 4)
         return _store_result(isneginf(value), out, "unsafe")
 
     return _numeric_predicate(value, 4)
@@ -210,7 +228,7 @@ def isposinf(value, out=None):
     if out is not None:
         direct_output = _direct_unary_destination(value, out, BOOL)
         if direct_output is not None:
-            return _numeric_predicate(value, 5, direct_output)
+            return _predicate_output(<nvarray>value, <nvarray>direct_output, 5)
         return _store_result(isposinf(value), out, "unsafe")
 
     return _numeric_predicate(value, 5)
