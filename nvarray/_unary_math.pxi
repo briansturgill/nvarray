@@ -1811,6 +1811,15 @@ def degrees(value, out=None, *, casting="same_kind"):
                 target_data[i] = floats[i * a._steps[0]] * factor
             return result
     target_data = <double*>result._storage.data + result._offset
+    if (
+        NVARRAY_IEEE_BINARY64 and not NVARRAY_ARM64_KERNELS and direct_output is not None
+        and 4 <= size <= 32 and a._storage.kind == FLOAT and _small_float_safe(factor)
+    ):
+        floats = <double*>a._storage.data + a._offset
+        if _small_float_array_safe(floats, size):
+            for i in range(size):
+                target_data[i] = floats[i] * factor
+            return result
     if NVARRAY_ARM64_KERNELS and a._storage.kind == FLOAT and _is_contiguous(a):
         floats = <double*>a._storage.data + a._offset
         overflow = nvarray_scale_float_status(floats, target_data, size, factor)
