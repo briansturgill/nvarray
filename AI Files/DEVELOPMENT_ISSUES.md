@@ -1109,6 +1109,41 @@ and interleaved real draws after the bounded integers. The implementation
 continues to use the standard distribution for wider ranges and other
 library versions.
 
+### Paired quiet extrema on Fred Windows
+
+The trial used a 128-value block OR of both binary64 inputs to rule out
+NaNs and infinities. With disjoint outputs, follow a clear block with
+a compiler-vectorizable strict comparison loop. Otherwise preserve the
+old row path, including exact aliases.
+
+On Fred Windows ARM64 with MSVC, the common 1,024-element allocating
+minimum improved from 1.342 µs to 0.490 µs, and maximum from 1.514 µs
+to 0.487 µs. Both measured about 1.07× NumPy. The randomized reused
+outputs fell from 1.54–1.55 µs to 0.54 µs (0.92–0.93× NumPy).
+Wide-exponent inputs remained within about 0.05 µs of the baseline.
+A trailing NaN fell from 1.68–1.69 µs to 0.84–0.86 µs because only
+the final block reached the original path.
+
+The 48,000-case bit, warning, errno and exception-flag differential
+failed. An incomplete exponent alone does not exclude signed zeros
+or subnormals. A later proof would need to include those cases or
+select the exact original bits explicitly. No code from this trial
+was retained.
+
+### Frequent rejection in libc++ bounded integer draws
+
+For bounded widths that reject at least about a sixteenth of masked
+draws, advance the result pointer only after an accepted draw. A rejected
+value writes the lower bound to the still-unused result slot. Keep the
+loop with conditional rejection near a power-of-two width. On Theburrow
+with Apple Clang 21.0.0, 1,024 width-100 draws fell from 8.04 to 5.26 µs
+and reached 1.60× NumPy. Width 129 went from 18.86 to 8.04 µs (2.06×).
+The 32,768-element width-100 case fell from 251.54 to 162.00 µs (1.26×).
+The isolated unconditional branchless candidate lost on the width
+2^32−1 case. Retaining conditional retry for rare rejections keeps that
+1,024-element comparison at 1.24× NumPy. The updated masked-draw loop
+matched 11,735,865 output values against the previous build.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the
