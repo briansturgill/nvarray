@@ -262,16 +262,17 @@ cdef bint _ordinary_vector_norm(
             total = next_total
         answer[0] = c_sqrt(total + correction)
         return True
-    if not NVARRAY_COMMON_KERNELS and mode == -2 and step == 1 and n >= 64:
+    if not NVARRAY_COMMON_KERNELS and mode in (-2, 3) and step == 1 and n >= 64:
+        exponent = -2.0 if mode == -2 else 3.0
         for i in range(n):
-            term = c_pow(c_fabs(source[i]), -2.0)
+            term = c_pow(c_fabs(source[i]), exponent)
             next_total = total + term
             if total >= term:
                 correction += (total - next_total) + term
             else:
                 correction += (term - next_total) + total
             total = next_total
-        answer[0] = c_pow(total + correction, -0.5)
+        answer[0] = c_pow(total + correction, -0.5 if mode == -2 else 1.0 / 3.0)
         return True
     for i in range(n):
         x = c_fabs(source[i * step])
