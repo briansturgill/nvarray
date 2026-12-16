@@ -2289,6 +2289,35 @@ cdef bint _broadcast_uniform_truth_xor(
     return True
 
 
+cdef bint _broadcast_dominant_logical_row(
+    nvarray a, nvarray b, nvarray result, Py_ssize_t size, bint truth,
+) noexcept:
+    cdef nvarray repeated
+    cdef Py_ssize_t columns, offset, step, column
+    if result._ndim < 2:
+        return False
+    if a._shape == result._shape:
+        repeated = b
+    elif b._shape == result._shape:
+        repeated = a
+    else:
+        return False
+    columns = result._dims[result._ndim - 1]
+    if (
+        not repeated._ndim or not 0 < columns <= 16
+        or repeated._dims[repeated._ndim - 1] != columns
+        or _array_size(repeated) != columns
+    ):
+        return False
+    offset = repeated._offset
+    step = repeated._steps[repeated._ndim - 1]
+    for column in range(columns):
+        if _logical_value(repeated, offset + column * step) != truth:
+            return False
+    memset(<unsigned char*>result._storage.data + result._offset, truth, size)
+    return True
+
+
 cdef bint _broadcast_logical_native(
     nvarray a,
     nvarray b,
@@ -2309,6 +2338,12 @@ cdef bint _broadcast_logical_native(
     cdef bint contiguous = not output_supplied or _is_contiguous(result)
     cdef bint columns
     cdef Py_ssize_t out_step = result._steps[result._ndim - 1]
+    if (
+        not NVARRAY_COMMON_KERNELS and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+        and op < 2 and size >= 96 and contiguous
+        and _broadcast_dominant_logical_row(a, b, result, size, op == 1)
+    ):
+        return True
     if a._storage.kind != b._storage.kind:
         if a._storage.kind != FLOAT and b._storage.kind != FLOAT:
             if op == 0 or not contiguous or result._offset != 0:
