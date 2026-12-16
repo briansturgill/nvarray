@@ -7761,6 +7761,33 @@ cdef extern from *:
     #endif
     }
 
+    static bool nvarray_axis1_int64_product(
+        const int64_t *source, int64_t *target, Py_ssize_t rows, Py_ssize_t columns,
+        Py_ssize_t row_step, Py_ssize_t column_step) noexcept {
+    #if !NVARRAY_COMMON_KERNELS
+        if (column_step != 1 && column_step != -1) return false;
+        const auto *first = reinterpret_cast<const uint64_t *>(source);
+        if (column_step == -1) first -= columns - 1;
+        for (Py_ssize_t row = 0; row < rows; ++row) {
+            const auto *values = first + row * row_step;
+            uint64_t a = 1, b = 1, c = 1, d = 1;
+            Py_ssize_t column = 0;
+            for (; columns - column >= 4; column += 4) {
+                a *= values[column];
+                b *= values[column + 1];
+                c *= values[column + 2];
+                d *= values[column + 3];
+            }
+            uint64_t product = (a * b) * (c * d);
+            for (; column < columns; ++column) product *= values[column];
+            memcpy(target + row, &product, sizeof(product));
+        }
+        return true;
+    #else
+        return false;
+    #endif
+    }
+
     static int nvarray_axis1_integer_sum(const void *source, int64_t *target,
                                          Py_ssize_t rows, Py_ssize_t columns,
                                          Py_ssize_t row_step, Py_ssize_t column_step,
@@ -9894,6 +9921,10 @@ cdef extern from *:
         Py_ssize_t columns,
         Py_ssize_t row_step,
         Py_ssize_t column_step,
+    ) noexcept
+    bint nvarray_axis1_int64_product(
+        const int64_t *source, int64_t *target, Py_ssize_t rows, Py_ssize_t columns,
+        Py_ssize_t row_step, Py_ssize_t column_step,
     ) noexcept
     int nvarray_axis1_integer_sum(
         const void *source,
