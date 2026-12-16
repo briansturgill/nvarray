@@ -142,6 +142,25 @@ cdef inline bint _paired_reversed_rows(
     )
 
 
+cdef inline nvarray _allocating_2d_comparison(nvarray a, nvarray b, int op):
+    cdef Py_ssize_t rows = a._dims[0], columns = a._dims[1]
+    cdef nvarray result
+    if (
+        not NVARRAY_COMMON_KERNELS and a._storage.kind == INT
+        and op in (8, 12) and a._steps[1] != 1 and columns >= 16
+        and (a._steps[1] != -1 or not (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64))
+        and _paired_reversed_rows(a, b, rows)
+    ):
+        result = _new_array(a._shape, BOOL, False)
+        nvarray_mirrored_int64_ordered_rows(
+            <const int64_t*>a._storage.data + a._offset,
+            <unsigned char*>result._storage.data,
+            rows, columns, a._steps[0], a._steps[1], op == 12,
+        )
+        return result
+    return _strided_2d_comparison(a, b, op)
+
+
 cdef inline bint _mirrored_2d_add_rows(
     nvarray a, nvarray b, Py_ssize_t rows, Py_ssize_t columns
 ) noexcept:
@@ -789,7 +808,7 @@ cdef object _binary(object left, object right, int op, object out=None):
             if _is_contiguous(a) and _is_contiguous(b):
                 return _contiguous_array_comparison(a, b, op)
             if a._ndim == 2:
-                return _strided_2d_comparison(a, b, op)
+                return _allocating_2d_comparison(a, b, op)
     if not options and op <= 2 and type(left) is nvarray and type(right) is nvarray:
         a, b = left, right
         if (
@@ -2950,7 +2969,7 @@ cdef object _binary(object left, object right, int op, object out=None):
             and a._storage.kind == b._storage.kind
             and a._shape == b._shape
         ):
-            return _strided_2d_comparison(a, b, op)
+            return _allocating_2d_comparison(a, b, op)
         if (
             not options
             and a._ndim == 2
