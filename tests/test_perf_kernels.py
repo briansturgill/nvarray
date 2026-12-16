@@ -885,17 +885,17 @@ def test_vectorized_scalar_extrema_zero_policy(name, scalar, reverse):
 
 
 @pytest.mark.parametrize("name", ["fmax", "fmin"])
-@pytest.mark.parametrize("position", [7, 31, 63])
+@pytest.mark.parametrize("position", [7, 127, 128, 129])
 def test_vectorized_scalar_extrema_nan_fallback_output(name, position):
-    data = np.resize(np.array([-0.0, 0.0, -1.0, 1.0]), 65)
+    data = np.resize(np.array([-0.0, 0.0, -1.0, 1.0]), 259)
     data.view(np.uint64)[position] = 0x7FF0000000001234
+    data.view(np.uint64)[257] = 0x8000000000000001
     source = nv.array(data)
-    reversed_output = nv.empty(65)
-    output = nv.empty(65)
+    reversed_output = nv.empty(data.size)
     operation = getattr(nv, name)
-    operation(source, -0.0, out=output)
     operation(source[::-1], -0.0, out=reversed_output)
-    assert output.tobytes() == reversed_output[::-1].tobytes()
+    assert operation(source, -0.0, out=source) is source
+    assert source.tobytes() == reversed_output[::-1].tobytes()
 
 
 @pytest.mark.parametrize("name", ["fmax", "fmin"])
