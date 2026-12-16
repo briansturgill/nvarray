@@ -125,7 +125,7 @@ cdef object _libm_unary(object value, int op, object out=None):
                 target[i] = _libm_unary_value(source[i], op)
             return result
     contiguous = a._storage.kind == FLOAT and _is_contiguous(a)
-    if NVARRAY_ARM64_LIBM and op == 10 and contiguous and type(value) is nvarray:
+    if NVARRAY_ARM64_LIBM and op == 10 and out is None and contiguous and type(value) is nvarray:
         source = <double*>a._storage.data + a._offset
         target = <double*>result._storage.data + result._offset
         if nvarray_trunc_quiet_neon(source, target, length):
@@ -502,15 +502,23 @@ def trunc(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    cdef nvarray source, destination
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=False)
 
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
-        direct_output = _direct_unary_destination(value, out, FLOAT)
-        if direct_output is not None:
-            return _libm_unary(value, 10, direct_output)
+        destination = _direct_unary_destination(value, out, FLOAT)
+        if destination is not None:
+            source = value
+            if NVARRAY_ARM64_LIBM and source._storage.kind == FLOAT and nvarray_trunc_quiet_neon(
+                <double*>source._storage.data + source._offset,
+                <double*>destination._storage.data + destination._offset,
+                _array_size(source),
+            ):
+                return destination
+            return _libm_unary(value, 10, destination)
         return _store_result(trunc(value), out, casting)
     if _operand_kind(value) != FLOAT:
         return array(value)
