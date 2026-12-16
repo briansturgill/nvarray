@@ -157,8 +157,40 @@ cdef bint _inplace_integer_binary(nvarray a, object value, int op) except -1:
     return True
 
 
+cdef extern from *:
+    """
+    static Py_ssize_t nvarray_inplace_square_uint64(uint64_t *data, Py_ssize_t size) noexcept {
+    #if NVARRAY_ARM64_KERNELS
+        Py_ssize_t start = 0;
+        for (; start <= size - 8; start += 8) {
+            const auto a = vld1q_u64(data + start);
+            const auto b = vld1q_u64(data + start + 2);
+            const auto c = vld1q_u64(data + start + 4);
+            const auto d = vld1q_u64(data + start + 6);
+            const auto combined = vorrq_u64(vorrq_u64(a, b), vorrq_u64(c, d));
+            const uint64_t upper = (vgetq_lane_u64(combined, 0) | vgetq_lane_u64(combined, 1)) >> 32;
+            if (upper) {
+                for (int j = 0; j < 8; ++j) data[start + j] *= data[start + j];
+            } else {
+                const auto x = vmovn_u64(a), y = vmovn_u64(b);
+                const auto z = vmovn_u64(c), w = vmovn_u64(d);
+                vst1q_u64(data + start, vmull_u32(x, x));
+                vst1q_u64(data + start + 2, vmull_u32(y, y));
+                vst1q_u64(data + start + 4, vmull_u32(z, z));
+                vst1q_u64(data + start + 6, vmull_u32(w, w));
+            }
+        }
+        return start;
+    #else
+        return 0;
+    #endif
+    }
+    """
+    Py_ssize_t nvarray_inplace_square_uint64(uint64_t *data, Py_ssize_t size) noexcept
+
+
 cdef bint _inplace_integer_scalar(nvarray a, object value, int op) except -1:
-    cdef Py_ssize_t i, size
+    cdef Py_ssize_t i, size, start = 0
     cdef int64_t scalar
     cdef int64_t *data
     cdef uint64_t *unsigned_data
@@ -185,7 +217,9 @@ cdef bint _inplace_integer_scalar(nvarray a, object value, int op) except -1:
             raise ValueError("integers to negative powers are not supported")
         if scalar == 2:
             unsigned_data = <uint64_t*>data
-            for i in range(size):
+            if size >= 64:
+                start = nvarray_inplace_square_uint64(unsigned_data, size)
+            for i in range(start, size):
                 unsigned_data[i] *= unsigned_data[i]
         else:
             _contiguous_power_int(data, &scalar, data, size, 1, 0)
