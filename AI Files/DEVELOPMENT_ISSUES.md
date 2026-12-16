@@ -6490,3 +6490,29 @@ Nonfinite inputs retain the existing warning path. The official focused
 three-value fixture moved from 313–324 to 157–160 ns. All 3,360 exact
 checks passed across rounding modes, sticky flags, signed zero and special
 values. The full three-value row reached 2.42×.
+
+On George2 (Intel Linux, GCC 11.4), read exact integer `minlength` directly
+and use the known vector length for the weighted bincount result. The
+eight-value focus moved from 216–235 to 164 ns, with 23,760 exact checks
+and six focused tests. The full eight-value row reached 2.18×. At 512
+values the full row reached 1.38×. The 941 ns short measurement from
+an earlier full run did not repeat on the unchanged kernel.
+
+On Fluffy (ARM64 Linux, GCC 13.3), the exact two-dimensional reflected
+matrix method can call normal dot dispatch before generic input conversion.
+Focused 8 × 12 int64 input with a 3 × 8 left operand moved from 387–388
+to 321–333 ns contiguous and from 396–397 to 335–345 ns reversed.
+All 6,340 exact checks and 167 focused tests passed. The full rows reached
+1.75× and 1.67×. Two more aggressive entries regressed the forward or
+reversed float controls.
+
+On Bill (Intel Windows, MSVC 14.51), use the packed sign extension for
+scalar right shifts under the existing SSE2 preconditions. Reused 512 × 3
+int64 shifted from 1,134 to 718 ns in focus and reached 2.53× in full.
+The short reused row reached 4.32×. All 12,036 exact checks matched.
+
+On Theburrow (Apple Clang), gather the sign bytes of little-endian binary64
+lanes into the packed Boolean output. Reused 512 × 3 signbit moved from
+212.5 to 183.4 ns, and the full comparison reached 2.03×. The full
+1,024-value allocation reached 2.40×. All 36,576 exact checks and 155
+focused tests passed.
