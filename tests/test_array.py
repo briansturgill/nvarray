@@ -5171,6 +5171,30 @@ def _linux_binary64_fenv():
     return fenv, flag_type, exceptions, modes, divide_by_zero
 
 
+@pytest.mark.parametrize("signaling", [False, True])
+def test_sign_in_place_preserves_nan_bits_and_flags_across_blocks(signaling):
+    fenv, flag_type, exceptions, _, divide_by_zero = _linux_binary64_fenv()
+    values = np.ones(259)
+    bits = values.view(np.uint64)
+    bits[1] = 0x8000000000000000
+    bits[127] = 0xFFF8000000004321
+    bits[128] = 0x7FF0000000001234 if signaling else 0x7FF8000000001234
+    bits[-1] = 0x8000000000000001
+    source = _typed_buffer_view(values.copy())
+    bits[1] = 0
+    bits[-1] = 0xBFF0000000000000
+    saved = flag_type()
+    assert fenv.fegetexceptflag(ctypes.byref(saved), exceptions) == 0
+    try:
+        assert fenv.feclearexcept(exceptions) == 0
+        assert fenv.feraiseexcept(divide_by_zero) == 0
+        assert qa.sign(source, out=source) is source
+        assert fenv.fetestexcept(exceptions) == (divide_by_zero | int(signaling))
+    finally:
+        assert fenv.fesetexceptflag(ctypes.byref(saved), exceptions) == 0
+    assert source.tobytes() == values.tobytes()
+
+
 @pytest.mark.parametrize("reuse_output", [False, True])
 @pytest.mark.parametrize(
     ("size", "position"), [(35, 0), (35, 15), (35, 16), (35, 31), (35, 32), (133, 128)]
