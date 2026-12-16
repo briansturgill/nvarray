@@ -469,17 +469,24 @@ cdef inline nvarray _direct_float_vector_divide(object left, object right):
     cdef double *left_data
     cdef double *right_data
     cdef double *target
-    if type(left) is not nvarray or type(right) is not nvarray:
+    if (
+        type(left) is not nvarray or (<nvarray>left)._ndim != 1
+        or type(right) is not nvarray or (<nvarray>right)._ndim != 1
+    ):
         return None
     a, b = left, right
     # Larger streaming vectors ran faster through the general dispatcher.
     if (
-        a._ndim != 1 or b._ndim != 1
-        or not 32 <= a._dims[0] <= 2048 or a._dims[0] != b._dims[0]
+        not (3 if NVARRAY_X64_SSE2 else 32) <= a._dims[0] <= 2048
+        or a._dims[0] != b._dims[0]
         or a._storage.kind != FLOAT or b._storage.kind != FLOAT
         or a._steps[0] != 1 or b._steps[0] != 1
-        or not nvarray_can_defer_contiguous_divide()
     ):
+        return None
+    if NVARRAY_X64_SSE2:
+        if not nvarray_can_divide_without_warning():
+            return None
+    elif not nvarray_can_defer_contiguous_divide():
         return None
     size = a._dims[0]
     result = _new_vector(a._shape, size, FLOAT, False)
