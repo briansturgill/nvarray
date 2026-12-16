@@ -1417,6 +1417,26 @@ def amax(value, axis=None, keepdims=False, out=None):
     return _reduce(value, axis, keepdims, 2)
 
 
+cdef nvarray _all_boolean_columns(nvarray source, bint keepdims):
+    cdef Py_ssize_t column, rows = source._dims[0], columns = source._dims[1]
+    cdef Py_ssize_t row_step = source._steps[0], column_step = source._steps[1]
+    cdef tuple shape = (columns,)
+    cdef nvarray result
+    cdef unsigned char *values, *target
+    if keepdims:
+        shape = (1, columns)
+    result = _new_array(shape, BOOL, False)
+    target = <unsigned char*>result._storage.data + result._offset
+    if not rows:
+        if columns:
+            memset(target, 1, columns)
+        return result
+    values = <unsigned char*>source._storage.data + source._offset
+    for column in range(columns):
+        target[column] = _all_integer(values + column * column_step, rows, row_step)
+    return result
+
+
 def all(value, axis=None, keepdims=False, out=None):
     """Test whether all elements are true.
 
@@ -1425,6 +1445,12 @@ def all(value, axis=None, keepdims=False, out=None):
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
     """
+    if (
+        not NVARRAY_COMMON_KERNELS and out is None and type(value) is nvarray
+        and type(axis) is int and axis in (-2, 0) and type(keepdims) is bool
+        and (<nvarray>value)._ndim == 2 and (<nvarray>value)._storage.kind == BOOL
+    ):
+        return _all_boolean_columns(<nvarray>value, keepdims)
     direct_rows = _short_row_reduce(value, axis, keepdims, None, out, _ROW_ALL)
     if direct_rows is not _ARG_MISSING:
         return direct_rows
