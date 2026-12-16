@@ -13877,14 +13877,22 @@ cdef extern from *:
                                           Py_ssize_t size) noexcept {
         Py_ssize_t i = 0;
         for (; size - i >= 16; i += 16) {
-            nvarray_invert_arm64_pair<Step>(source, target, i);
-            nvarray_invert_arm64_pair<Step>(source, target, i + 2);
-            nvarray_invert_arm64_pair<Step>(source, target, i + 4);
-            nvarray_invert_arm64_pair<Step>(source, target, i + 6);
-            nvarray_invert_arm64_pair<Step>(source, target, i + 8);
-            nvarray_invert_arm64_pair<Step>(source, target, i + 10);
-            nvarray_invert_arm64_pair<Step>(source, target, i + 12);
-            nvarray_invert_arm64_pair<Step>(source, target, i + 14);
+            if (Step == 1) {
+                int64x2_t values[8];
+                for (int j = 0; j < 8; ++j) values[j] = vld1q_s64(source + i + 2*j);
+                for (auto &pair : values)
+                    pair = vreinterpretq_s64_u32(vmvnq_u32(vreinterpretq_u32_s64(pair)));
+                for (int j = 0; j < 8; ++j) vst1q_s64(target + i + 2*j, values[j]);
+            } else {
+                nvarray_invert_arm64_pair<Step>(source, target, i);
+                nvarray_invert_arm64_pair<Step>(source, target, i + 2);
+                nvarray_invert_arm64_pair<Step>(source, target, i + 4);
+                nvarray_invert_arm64_pair<Step>(source, target, i + 6);
+                nvarray_invert_arm64_pair<Step>(source, target, i + 8);
+                nvarray_invert_arm64_pair<Step>(source, target, i + 10);
+                nvarray_invert_arm64_pair<Step>(source, target, i + 12);
+                nvarray_invert_arm64_pair<Step>(source, target, i + 14);
+            }
         }
         for (; size - i >= 8; i += 8) {
             nvarray_invert_arm64_pair<Step>(source, target, i);
