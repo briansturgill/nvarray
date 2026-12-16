@@ -1716,9 +1716,16 @@ def degrees(value, out=None, *, casting="same_kind"):
     cdef unsigned char *bools
     cdef fexcept_t saved_overflow
     cdef int overflow
+    cdef object pi
     if not size:
         return _scalar_result(result, _is_scalar_input(value))
-    factor = 180.0 / math.pi
+    pi = math.pi
+    if PyFloat_CheckExact(pi) and PyFloat_AS_DOUBLE(pi) != 0.0:
+        with cython.cdivision(True):
+            factor = 180.0 / PyFloat_AS_DOUBLE(pi)
+    else:
+        factor = 180.0 / pi
+    pi = None
     if (
         NVARRAY_IEEE_BINARY64
         and sizeof(double) == sizeof(uint64_t)
@@ -1735,11 +1742,18 @@ def degrees(value, out=None, *, casting="same_kind"):
             for i in range(size):
                 target_data[i] = floats[i * a._steps[0]] * factor
             return result
+    target_data = <double*>result._storage.data + result._offset
+    if NVARRAY_ARM64_KERNELS and a._storage.kind == FLOAT and _is_contiguous(a):
+        floats = <double*>a._storage.data + a._offset
+        overflow = nvarray_scale_float_status(floats, target_data, size, factor)
+        if overflow >= 0:
+            if overflow:
+                warnings.warn("overflow encountered in degrees", RuntimeWarning, stacklevel=2)
+            return result
     if fegetexceptflag(&saved_overflow, FE_OVERFLOW) != 0:
         raise RuntimeError("could not save floating-point exception state")
     if feclearexcept(FE_OVERFLOW) != 0:
         raise RuntimeError("could not clear floating-point exception state")
-    target_data = <double*>result._storage.data + result._offset
     if _is_contiguous(a):
         if a._storage.kind == FLOAT:
             floats = <double*>a._storage.data + a._offset
