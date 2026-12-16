@@ -6665,3 +6665,16 @@ from 907 to 170 ns, and reused 512 × 3 `invert` moved from 1,388 to
 235 ns. Reversed and strided controls were stable, and the isolated
 restored build passed 10,973 functional tests. The fix selects direct
 pair processing specifically for Windows ARM64 builds using MSVC.
+
+For exact NumPy ndarray inputs, convert narrow native and byte-swapped
+numeric buffers directly into typed C-order storage. Reuse the buffer
+already acquired by `asarray` when conversion is required. This avoids
+materializing a nested Python list for supported numeric formats and
+lets the compiler vectorize the contiguous conversion loops. Across
+George2, Bill, Fred Windows, Theburrow, and Fluffy, an allocating 64 × 64
+float32-to-float64 import fell from about 98–126 µs to 0.7–2.5 µs.
+Float64-to-Boolean import fell from about 140–201 µs to 0.7–3.3 µs.
+The first pass matched 11,025 shape, layout, dtype, alias, error and raw
+value observations on Fluffy. GCC 13.3 emitted 128-bit vectors for the
+portable import loop. Identity calls return the original object before
+the import path and have no element loop to vectorize.
