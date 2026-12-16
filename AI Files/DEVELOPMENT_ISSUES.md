@@ -810,6 +810,33 @@ remaining below target. Theburrow's Apple Clang timings stayed near
 1.09 µs. Wide inputs can spend a small amount of time on the initial
 OR check before resuming exact screening.
 
+### Block checks for common divide and large paired extrema
+
+An AND of binary64 divisor bits can prove that every magnitude in a
+128-value block is nonzero. Ignore the sign bit in the final test. Check
+ambiguous blocks by the original magnitude comparison, and resume the
+original scan after two consecutive ambiguous blocks. The quotient loop,
+exception flags, and warning logic are unchanged.
+
+For paired `fmin` and `fmax` from 4,096 elements upward, an OR of the two
+inputs' exponent words can rule out special exponents across a block. An
+AND of those combined words proves that each input pair has at least one
+nonzero exponent. Check two pairs first to avoid a full preliminary scan
+when wide input exponents already make the proof inconclusive. The
+original per-pair checks handle ambiguous blocks. A carry-based screen
+lost on Fluffy and Theburrow. Applying the block proof at 1,024 elements
+slowed several wide-range cases, so smaller inputs keep the prior scan.
+
+In focused common Linux ARM64 runs, 4,096-element `fmin` fell from 1.85
+to 1.49 µs for positive values and from 1.84 to 1.58 µs for wide data.
+The 32,768-element positive case fell from 13.29 to 11.15 µs. In the
+division probe, the 32,768-element positive fixture went from 18.99 to
+14.52 µs on Fluffy, 47.43 to 41.26 µs on George2 GCC, 18.84 to 13.74 µs
+on Theburrow Clang, 26.87 to 23.38 µs on Bill MSVC, and 17.86 to
+13.53 µs on Fred MSVC. These cases still miss 1.2× NumPy. A differential
+Linux ARM64 probe matched bits, warnings, and flags for 3,744 cases across
+four rounding modes, with output reuse and exceptions at block boundaries.
+
 ### Indexing and ndarray interchange across ranks
 
 Basic indexing with exact integers and slices can read cached dimensions and

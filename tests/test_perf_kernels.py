@@ -911,7 +911,7 @@ def test_vectorized_scalar_extrema_nan_fallback_output(name, position):
 
 
 @pytest.mark.parametrize("name", ["fmax", "fmin"])
-@pytest.mark.parametrize("length", [65, 259])
+@pytest.mark.parametrize("length", [65, 259, 4225])
 def test_pair_extrema_nan_payloads_with_inplace_output(name, length):
     left = np.linspace(-1.0, 1.0, length)
     right = -left
@@ -928,6 +928,19 @@ def test_pair_extrema_nan_payloads_with_inplace_output(name, length):
         operands = nv.array(left), nv.array(right)
         output = None if out_side is None else operands[out_side]
         assert operation(*operands, out=output).tobytes() == expected
+
+
+@pytest.mark.parametrize("position", [0, 127, 128, 255, 256, 512, 1024])
+def test_contiguous_division_keeps_negative_zero_at_block_boundaries(position):
+    numerator = np.arange(1, 1026, dtype=np.float64)
+    denominator = np.full(numerator.shape, -2.0)
+    denominator[position] = -0.0
+    with np.errstate(divide="ignore"):
+        reference = np.divide(numerator, denominator)
+    left, right = nv.array(numerator), nv.array(denominator)
+    with pytest.warns(RuntimeWarning, match="divide by zero"):
+        assert nv.divide(left, right, out=right) is right
+    assert np.asarray(right).tobytes() == reference.tobytes()
 
 
 def test_large_sort_preserves_values_and_tie_order():
