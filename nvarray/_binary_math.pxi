@@ -3436,7 +3436,7 @@ def add(left, right, out=None, *, casting="same_kind"):
         if direct is not None:
             return direct
         if NVARRAY_ARM64_KERNELS:
-            direct = _direct_short_float_arithmetic(left, right, 0)
+            direct = _direct_float_vector_arithmetic(left, right, 0)
             if direct is not None:
                 return direct
     if casting != "same_kind":
@@ -3482,7 +3482,7 @@ def subtract(left, right, out=None, *, casting="same_kind"):
         NVARRAY_ARM64_KERNELS and out is None
         and type(casting) is str and casting == "same_kind"
     ):
-        direct = _direct_short_float_arithmetic(left, right, 1)
+        direct = _direct_float_vector_arithmetic(left, right, 1)
         if direct is not None:
             return direct
     if casting != "same_kind":
@@ -3524,7 +3524,7 @@ def multiply(left, right, out=None, *, casting="same_kind"):
         NVARRAY_ARM64_KERNELS and out is None
         and type(casting) is str and casting == "same_kind"
     ):
-        direct = _direct_short_float_arithmetic(left, right, 2)
+        direct = _direct_float_vector_arithmetic(left, right, 2)
         if direct is not None:
             return direct
     if casting != "same_kind":
@@ -3644,7 +3644,7 @@ cdef inline bint _matching_short_float_vectors(nvarray a, nvarray b) noexcept:
     )
 
 
-cdef inline nvarray _direct_short_float_arithmetic(object left, object right, int op):
+cdef inline nvarray _direct_float_vector_arithmetic(object left, object right, int op):
     cdef nvarray a, b, result
     cdef const double *left_data
     cdef const double *right_data
@@ -3653,6 +3653,21 @@ cdef inline nvarray _direct_short_float_arithmetic(object left, object right, in
     if type(left) is not nvarray or type(right) is not nvarray:
         return None
     a, b = <nvarray>left, <nvarray>right
+    if (
+        NVARRAY_GCC_ARM64_ADD and op == 0 and a._ndim == b._ndim == 1
+        and a._storage.kind == b._storage.kind == FLOAT
+        and a._steps[0] == b._steps[0] == 1
+    ):
+        size = a._dims[0]
+        if 128 <= size <= 4096 and size % 8 == 0 and size == b._dims[0]:
+            result = _new_vector(a._shape, size, FLOAT, False)
+            if nvarray_add_quiet_neon(
+                <const double*>a._storage.data + a._offset,
+                <const double*>b._storage.data + b._offset,
+                <double*>result._storage.data, size,
+            ):
+                return result
+            return None
     if not _matching_short_float_vectors(a, b):
         return None
     size = a._dims[0]
