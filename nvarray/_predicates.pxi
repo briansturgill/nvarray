@@ -698,12 +698,17 @@ cdef object _short_float_vecdot(
     brow = b._steps[1 - ax2] if b._ndim == 2 and outer_b != 1 else 0
     dimensions = prefix
     if keepdims:
-        position = operator.index(output_axis)
+        position = <Py_ssize_t>output_axis if type(output_axis) is int else operator.index(output_axis)
         if position < 0:
             position += len(prefix) + 1
         if position < 0 or position > len(prefix):
             raise ValueError("output axis out of bounds")
-        dimensions = prefix[:position] + (1,) + prefix[position:]
+        if not prefix:
+            dimensions = (1,)
+        elif position == 0:
+            dimensions = (1, rows)
+        else:
+            dimensions = (rows, 1)
     ap = <double*>a._storage.data + a._offset
     bp = <double*>b._storage.data + b._offset
     packed_rows = (
@@ -819,7 +824,11 @@ def vecdot(
                 output_axis = operator.index(output)
             elif not isinstance(output, tuple) or len(output) != 0:
                 raise ValueError("the vecdot output has no core axes")
-        left_axis, right_axis = axes[:2]
+        if type(axes) is list:
+            left_axis = (<list>axes)[0]
+            right_axis = (<list>axes)[1]
+        else:
+            left_axis, right_axis = axes[:2]
         if isinstance(left_axis, tuple):
             (left_axis,) = left_axis
         if isinstance(right_axis, tuple):
