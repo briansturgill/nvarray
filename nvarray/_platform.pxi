@@ -4995,7 +4995,10 @@ cdef extern from *:
         for (; i < size; ++i) count += data[i] != 0.0;
         return count;
     #else
-        return -1;
+        Py_ssize_t count = 0;
+        for (Py_ssize_t i = 0; i < size; ++i)
+            count += data[i] != 0.0;
+        return count;
     #endif
     }
 
@@ -7247,6 +7250,11 @@ cdef extern from *:
         }
         return i;
     #else
+        if (op == 0) {
+            for (Py_ssize_t i = 0; i < size; ++i)
+                target[i] = static_cast<int64_t>(-static_cast<uint64_t>(source[i]));
+            return size;
+        }
         return 0;
     #endif
     }

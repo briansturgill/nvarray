@@ -924,6 +924,14 @@ strided mask rows without per-element division reduced the transposed
 reversed-vector indices, gathering improved on all five machines and
 remained slower than NumPy on that fixture.
 
+The final 391-case common check on Fluffy moved the 4D Fortran float64
+copy from 1,312 to 447 ns and its byte export from 1,561 to 253 ns.
+The 1,024-index scalar scatter fell from 3,647 to 769 ns. On Bill
+Windows, the same scatter fell from 14,194 to 1,846 ns and remained
+at 0.90× NumPy. An additional 3,276 checks on Linux ARM64 covered
+odd tiles, empty and singleton axes, NaN payloads, large index blocks,
+and late out-of-range indices.
+
 ### MSVC common square root
 
 Call the compiler's contiguous square-root loop only for blocks whose
@@ -936,6 +944,26 @@ a sign bit and sends the remaining values through the CRT path. The
 reversed-input trial showed no consistent gain. Enabling the existing
 paired-extrema screen on MSVC slowed wide-input cases, so that variant
 was dropped.
+
+In the full common reruns, 1,024-element square root measured 1.27×
+NumPy on Bill Windows and 1.43× on Fred Windows. For each machine,
+2,160 differential observations matched the old bits, floating-point
+flags, errno, and warnings across four rounding modes and in-place output.
+Alternating the unchanged 1,024-element fixtures measured 1,522 → 980 ns
+on Bill and 716 → 444 ns on Fred, at 1.40× and 1.44× NumPy.
+
+### Contiguous count and integer negation
+
+The indexing build exposed timing changes in two common paths with
+the same arithmetic source. Repeated 1,024-element calls put George2
+GCC `count_nonzero` at 563 → 1,063 ns and Bill MSVC integer `negative`
+at 432 → 618 ns. The existing native dispatch now has portable contiguous
+loops for both operations. The count uses the original floating-point
+comparison, and integer negation uses unsigned subtraction to preserve
+the minimum signed value. The repair measured 564 ns on George2 and
+298 ns on Bill. Counts and floating-point flags matched in differential
+checks on both machines and Fluffy, including signaling NaNs and
+subnormals under four rounding modes.
 
 ## Owned array storage
 

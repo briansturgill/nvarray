@@ -991,6 +991,15 @@ def test_windows_contiguous_sqrt_matches_strided_crt_results(inplace):
     assert got.tobytes() == want.tobytes()
 
 
+@pytest.mark.parametrize("inplace", [False, True])
+def test_contiguous_integer_negation_preserves_signed_limits(inplace):
+    info = np.iinfo(np.int64)
+    values = np.resize(np.array([info.min, info.max, -1, 0, 1], dtype=np.int64), 129)
+    source = nv.array(values)
+    result = nv.negative(source, out=source if inplace else None)
+    np.testing.assert_array_equal(np.asarray(result), np.negative(values))
+
+
 def test_large_sort_preserves_values_and_tie_order():
     exceptional_bits = np.resize(
         np.array(
