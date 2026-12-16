@@ -1586,8 +1586,14 @@ cdef extern from *:
             return !(bits & INT64_MAX);
         }
 
+    #if NVARRAY_DARWIN_ARM64
+        using AppleScalarMask = uint64_t;
+    #else
+        using AppleScalarMask = bool;
+    #endif
+
         template<int Step>
-        static bool apple_stage_unary(const double *source, double *packed, bool *scalar,
+        static bool apple_stage_unary(const double *source, double *packed, AppleScalarMask *scalar,
                                       int count, int index, int *scalar_count) {
             const bool positive = index <= 2;
             const uint64_t range_mask = positive ? UINT64_MAX : INT64_MAX;
@@ -1596,7 +1602,32 @@ cdef extern from *:
             const uint64_t span = ops[index].upper - lower;
             unsigned bad = 0;
             int scalar_lanes = 0;
-            for (int j = 0; j < count; ++j) {
+            int j = 0;
+        #if NVARRAY_DARWIN_ARM64
+            const uint64x2_t zero = vdupq_n_u64(0);
+            const uint64x2_t substitute = vdupq_n_u64(UINT64_C(0x3fe0000000000000));
+            const uint64x2_t zero_allowed = vdupq_n_u64(positive ? 0 : UINT64_MAX);
+            uint64x2_t outside = zero;
+            uint64x2_t used = zero;
+            for (; j + 1 < count; j += 2) {
+                uint64x2_t bits = vreinterpretq_u64_f64(
+                    vld1q_f64(Step == 1 ? source + j : source - j - 1));
+                if (Step == -1) bits = vextq_u64(bits, bits, 1);
+                const uint64x2_t ranged = vandq_u64(bits, vdupq_n_u64(range_mask));
+                const uint64x2_t safe_zero = vandq_u64(vceqq_u64(ranged, zero), zero_allowed);
+                const uint64x2_t beyond = vcgtq_u64(vsubq_u64(ranged, vdupq_n_u64(lower)),
+                                                    vdupq_n_u64(span));
+                outside = vorrq_u64(outside, vbicq_u64(beyond, safe_zero));
+                const uint64x2_t use_scalar = vceqq_u64(vandq_u64(bits, vdupq_n_u64(exact_mask)),
+                                                         vdupq_n_u64(exact));
+                vst1q_u64(scalar + j, use_scalar);
+                used = vsubq_u64(used, use_scalar);
+                vst1q_f64(packed + j, vreinterpretq_f64_u64(vbslq_u64(use_scalar, substitute, bits)));
+            }
+            bad = (vgetq_lane_u64(outside, 0) | vgetq_lane_u64(outside, 1)) != 0;
+            scalar_lanes = static_cast<int>(vaddvq_u64(used));
+        #endif
+            for (; j < count; ++j) {
                 uint64_t bits;
                 memcpy(&bits, source + j * Step, sizeof(bits));
                 const uint64_t ranged = bits & range_mask;
@@ -1621,7 +1652,7 @@ cdef extern from *:
             const bool short_exp = false;
         #endif
             double a[block], b[block];
-            bool scalar[block];
+            AppleScalarMask scalar[block];
             for (Py_ssize_t i = 0; i < size;) {
                 const int count = short_exp && i == 0
                     ? 8 : static_cast<int>(std::min<Py_ssize_t>(block, size - i));
