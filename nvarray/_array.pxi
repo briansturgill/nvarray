@@ -1223,9 +1223,14 @@ cdef class nvarray:
         """Flatten an array in C order.
 
         Flatten in C order, sharing contiguous storage or copying otherwise."""
-        cdef Py_ssize_t size = self._dims[0] if self._ndim == 1 else _array_size(self)
+        cdef Py_ssize_t size
         cdef Py_ssize_t axis, stride = 1
         cdef nvarray result
+        if self._ndim == 1:
+            if self._steps[0] == 1:
+                return _view_1d_same(self)
+            return _copy_array(self)
+        size = _array_size(self)
         for axis in range(self._ndim - 1, -1, -1):
             if self._steps[axis] != stride:
                 result = _copy_array(self)
@@ -1239,10 +1244,7 @@ cdef class nvarray:
             result = nvarray.__new__(nvarray)
             result._share_storage(self)
             result._offset = self._offset
-        if self._ndim == 1:
-            result._shape = self._shape
-        else:
-            result._shape = (size,)
+        result._shape = (size,)
         result._strides = (1,)
         result._ndim = 1
         result._dims[0] = size
