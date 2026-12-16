@@ -3496,6 +3496,10 @@ def bitwise_and(left, right, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        if not NVARRAY_COMMON_KERNELS and type(casting) is str and casting == "same_kind":
+            direct = _direct_integer_scalar_output(left, right, out, 6)
+            if direct is not None:
+                return direct
         out = _normalize_out(out)
         if out is not None and (
             _is_scalar_input(left)
@@ -3524,6 +3528,10 @@ def bitwise_or(left, right, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        if not NVARRAY_COMMON_KERNELS and type(casting) is str and casting == "same_kind":
+            direct = _direct_integer_scalar_output(left, right, out, 7)
+            if direct is not None:
+                return direct
         out = _normalize_out(out)
         if out is not None and (
             _is_scalar_input(left)
@@ -3554,6 +3562,10 @@ def bitwise_xor(left, right, out=None, *, casting="same_kind"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
+        if not NVARRAY_COMMON_KERNELS and type(casting) is str and casting == "same_kind":
+            direct = _direct_integer_scalar_output(left, right, out, 15)
+            if direct is not None:
+                return direct
         out = _normalize_out(out)
         if out is not None and (
             _is_scalar_input(left)
@@ -3569,32 +3581,35 @@ def bitwise_xor(left, right, out=None, *, casting="same_kind"):
     return _binary(left, right, 15, out)
 
 
-cdef nvarray _direct_scalar_shift_output(object left, object right, object out, int op):
+cdef nvarray _direct_integer_scalar_output(object left, object right, object out, int op):
     cdef nvarray source, output
     cdef Py_ssize_t size
     cdef int overflow
-    cdef int64_t count
+    cdef int64_t value
+    cdef int64_t *input_data
+    cdef int64_t *output_data
+    cdef bint shift_op = op >= 16
+    if type(left) is not nvarray and not shift_op:
+        left, right = right, left
     if type(left) is not nvarray or (type(right) is not int and type(right) is not bool):
         return None
     source = left
     if source._storage.kind != INT:
         return None
+    value = PyLong_AsLongLongAndOverflow(right, &overflow)
+    if overflow:
+        return None
     output = _direct_unary_destination(source, out, INT)
     if output is None:
         return None
-    count = PyLong_AsLongLongAndOverflow(right, &overflow)
-    if overflow:
-        return None
     size = _array_size(source)
     if size:
-        _contiguous_scalar_shift(
-            <int64_t*>source._storage.data + source._offset,
-            <int64_t*>output._storage.data + output._offset,
-            size,
-            count,
-            op,
-            False,
-        )
+        input_data = <int64_t*>source._storage.data + source._offset
+        output_data = <int64_t*>output._storage.data + output._offset
+        if shift_op:
+            _contiguous_scalar_shift(input_data, output_data, size, value, op, False)
+        else:
+            _scalar_bitwise(input_data, output_data, size, value, op)
     return output
 
 
@@ -3621,7 +3636,7 @@ def left_shift(left, right, out=None, *, casting="same_kind"):
         _validate_casting(casting)
     if out is not None:
         if not NVARRAY_COMMON_KERNELS and type(casting) is str and casting == "same_kind":
-            direct = _direct_scalar_shift_output(left, right, out, 16)
+            direct = _direct_integer_scalar_output(left, right, out, 16)
             if direct is not None:
                 return direct
         out = _normalize_out(out)
@@ -3662,7 +3677,7 @@ def right_shift(left, right, out=None, *, casting="same_kind"):
         _validate_casting(casting)
     if out is not None:
         if not NVARRAY_COMMON_KERNELS and type(casting) is str and casting == "same_kind":
-            direct = _direct_scalar_shift_output(left, right, out, 17)
+            direct = _direct_integer_scalar_output(left, right, out, 17)
             if direct is not None:
                 return direct
         out = _normalize_out(out)

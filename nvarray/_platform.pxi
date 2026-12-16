@@ -5974,6 +5974,35 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_X64_VARIABLE_SHIFT
+    template<int Op, bool ScalarRight, int Step = 1>
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static Py_ssize_t nvarray_integer_bitwise_avx2(
+        const int64_t *left, const int64_t *right, int64_t *target, Py_ssize_t size) noexcept {
+        const auto scalar = ScalarRight ? _mm256_set1_epi64x(*right) : _mm256_setzero_si256();
+        Py_ssize_t i = 0;
+        for (; size - i >= 4; i += 4) {
+            const auto *first = Step == 1 ? left + i : left - i - 3;
+            auto values = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(first));
+            if (Step == -1) values = _mm256_permute4x64_epi64(values, _MM_SHUFFLE(0, 1, 2, 3));
+            const auto bound = ScalarRight ? scalar
+                : _mm256_loadu_si256(reinterpret_cast<const __m256i *>(right + i));
+            const auto bits = Op == 6 ? _mm256_and_si256(values, bound)
+                            : Op == 7 ? _mm256_or_si256(values, bound)
+                                      : _mm256_xor_si256(values, bound);
+            _mm256_storeu_si256(reinterpret_cast<__m256i *>(target + i), bits);
+        }
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+        return i;
+    }
+    #endif
+
     static Py_ssize_t nvarray_reversed_int_bitwise(
         const int64_t *source, int64_t *target, Py_ssize_t size, int64_t scalar, int op) {
     #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
@@ -5981,6 +6010,13 @@ cdef extern from *:
         if (op == 7) return nvarray_integer_bitwise_loop<7, true, -1>(source, &scalar, target, size);
         return nvarray_integer_bitwise_loop<15, true, -1>(source, &scalar, target, size);
     #elif NVARRAY_X64_SSE2
+    #if NVARRAY_X64_VARIABLE_SHIFT
+        if (size >= 128 && nvarray_avx2_supported()) {
+            if (op == 6) return nvarray_integer_bitwise_avx2<6, true, -1>(source, &scalar, target, size);
+            if (op == 7) return nvarray_integer_bitwise_avx2<7, true, -1>(source, &scalar, target, size);
+            return nvarray_integer_bitwise_avx2<15, true, -1>(source, &scalar, target, size);
+        }
+    #endif
         if (op == 6) return nvarray_reversed_int_bitwise_sse2<6>(source, target, size, scalar);
         if (op == 7) return nvarray_reversed_int_bitwise_sse2<7>(source, target, size, scalar);
         return nvarray_reversed_int_bitwise_sse2<15>(source, target, size, scalar);
@@ -6001,6 +6037,16 @@ cdef extern from *:
         if (op == 6) return nvarray_integer_bitwise_loop<6, false>(left, right, target, size);
         if (op == 7) return nvarray_integer_bitwise_loop<7, false>(left, right, target, size);
         return nvarray_integer_bitwise_loop<8, false>(left, right, target, size);
+    #elif NVARRAY_X64_VARIABLE_SHIFT
+        if (size < 128 || !nvarray_avx2_supported()) return 0;
+        if (scalar_right) {
+            if (op == 6) return nvarray_integer_bitwise_avx2<6, true>(left, right, target, size);
+            if (op == 7) return nvarray_integer_bitwise_avx2<7, true>(left, right, target, size);
+            return nvarray_integer_bitwise_avx2<15, true>(left, right, target, size);
+        }
+        if (op == 6) return nvarray_integer_bitwise_avx2<6, false>(left, right, target, size);
+        if (op == 7) return nvarray_integer_bitwise_avx2<7, false>(left, right, target, size);
+        return nvarray_integer_bitwise_avx2<15, false>(left, right, target, size);
     #else
         return 0;
     #endif
