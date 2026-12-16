@@ -6336,3 +6336,40 @@ budgets of 27.68 and 25.26 µs respectively. Flat float boxing
 alone took 28.79–29.30 µs. Flat integer boxing left less than
 0.8 µs for building 1,024 independent Python list rows. No
 additional packing or row-layout variant was retained.
+
+On George2 (Intel Linux, GCC 11.4), allocate matching rank-one
+int64 extrema output directly and use the packed signed comparison
+for the disjoint destination. The first placement inside the shared
+kernel slowed a reused opposing-stride minimum from about 633
+to 879 ns. Isolating the allocating entry restored that control
+to 632–637 ns. The 1,024-value fresh-output focus moved from
+563–567 to 345–371 ns. Full minimum and maximum reached 2.73×
+and 2.80×. All 3,809,840 exact values matched, with 144 focused
+tests passing.
+
+For 48 × 64 Boolean axis-zero all, validate the axis once before
+using the typed column fold. Bill (MSVC 14.51) forward focused
+keepdims variants moved from 1,951–1,980 to 298–335 ns.
+The four full forward and reversed cases reached 8.25–13.00×
+on Bill and 8.17–14.55× on Theburrow. All 37,572 focused checks
+matched across signed strides and Boolean truth bytes. Bill's
+axis-one, any, integer and float controls stayed within 2%.
+Wide all-true still uses the existing fallback.
+
+On Fluffy (ARM64 Linux, GCC 13.3), read the two input axis items
+directly for an exact list and construct the already known short
+vecdot keepdims shape without slicing and concatenating temporary
+tuples. Keep custom list and axis handling on the existing path.
+The 8 × 3 fixture took 388–437 to 278–280 ns in alternating
+focus and reached 1.83× in full. The 512 × 3 row reached 2.29×.
+All 11,664 exact result, shape, alias and FP observations matched
+on the integrated build.
+
+On Theburrow (Apple Clang), reuse validated C-order layout for
+short allocating trig inputs. Compact cosine allocation moved
+the 8 × 12 official focused case from 333 to 292 ns and direct
+focus from 280.1 to 264.7 ns. The provider-only and redundant
+check variants produced no further gain. All 25,920 exact checks,
+623 targeted tests and 56 timed fixtures passed. Full contiguous
+8 × 12 cosine reached 1.47× after three attempts. Preserve
+vForce zero staging and the existing math dispatch.
