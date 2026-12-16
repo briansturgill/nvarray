@@ -2497,10 +2497,8 @@ cdef bint _broadcast_logical_native(
     ):
         return True
     if (
-        not NVARRAY_COMMON_KERNELS and (
-            (op == 2 and size >= 96)
-            or (op < 2 and size >= 24 and a._storage.kind == b._storage.kind)
-        )
+        not NVARRAY_COMMON_KERNELS and size >= 24
+        and (a._storage.kind == b._storage.kind or (op == 2 and size >= 96))
         and result._ndim == 2 and result._dims[1] == 3
         and a._storage.kind != FLOAT and b._storage.kind != FLOAT
         and (
@@ -2786,9 +2784,10 @@ cdef object _direct_logical_array_output(object left, object right, object out, 
     cdef Py_ssize_t size
     if type(left) is not nvarray or type(right) is not nvarray:
         return None
-    out = _normalize_out(out)
     if type(out) is not nvarray:
-        return None
+        out = _normalize_out(out)
+        if type(out) is not nvarray:
+            return None
     a, b, output = left, right, out
     if not NVARRAY_COMMON_KERNELS and output._storage.kind == BOOL and (
         (a._shape == output._shape and _broadcasts_to(b, output))
@@ -2804,8 +2803,10 @@ cdef object _direct_logical_array_output(object left, object right, object out, 
         b, output, size
     ):
         return None
-    output._require_writable()
-    _require_distinct_output_elements(output)
+    if output._storage.readonly:
+        output._require_writable()
+    if not _direct_output_layout(output):
+        _require_distinct_output_elements(output)
     return output if _broadcast_logical_native(a, b, output, size, op, True) else None
 
 
