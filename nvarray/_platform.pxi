@@ -5451,7 +5451,7 @@ cdef extern from *:
     #endif
     }
 
-    #if NVARRAY_X64_SSE2
+    #if NVARRAY_X64_SSE2 || NVARRAY_ARM64_KERNELS
     template<int Step, bool Product>
     static void nvarray_axis1_float_rows(const double *source, double *target,
                                         Py_ssize_t rows, Py_ssize_t columns,
@@ -5504,6 +5504,15 @@ cdef extern from *:
             if (column_step != -1) return 0;
             nvarray_axis1_float_rows<-1, false>(source, target, rows, columns, row_step);
         }
+        return 1;
+    #elif NVARRAY_ARM64_KERNELS
+        if (product || column_step != -1 || rows < 4 || columns < 8) return 0;
+    #if NVARRAY_MSVC_ARM64
+        if (!nvarray_arm64_extreme_fpcr_supported()) return 0;
+    #else
+        if (!nvarray_arm64_libm::default_mode()) return 0;
+    #endif
+        nvarray_axis1_float_rows<-1, false>(source, target, rows, columns, row_step);
         return 1;
     #else
         return 0;
