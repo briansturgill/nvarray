@@ -564,7 +564,7 @@ def test_numpy_ndarray_interchange_all_dimensions(shape, dtype, layout):
             assert source.flat[0] == exported.flat[0] == dtype(1)
 
 
-@pytest.mark.parametrize("shape", [(7,), (3, 7), (2, 3, 7), (2, 2, 3, 7)])
+@pytest.mark.parametrize("shape", [(79,), (9, 11), (3, 5, 7), (2, 3, 5, 7)])
 @pytest.mark.parametrize("source_dtype,target_dtype", [
     (float, int), (int, float), (int, bool), (bool, int), (bool, float),
 ])
@@ -590,6 +590,11 @@ def test_numpy_dtype_changing_import_remains_independent(shape, source_dtype, ta
 def test_numpy_float_to_integer_import_preserves_conversion_errors(value, error):
     with pytest.raises(error):
         qa.array(np.array([1.25, value]), dtype=int)
+    values = np.full((9, 11), 1.25)
+    values[0, 0] = value
+    for source in (values[::-1, ::-1], np.asfortranarray(values)):
+        with pytest.raises(error):
+            qa.array(source, dtype=int)
 
 
 def test_numpy_copy_handles_misalignment_noncanonical_booleans_and_subclasses():

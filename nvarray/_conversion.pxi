@@ -328,8 +328,9 @@ cdef void _copy_numpy_strided(Py_buffer *buffer, char *target) noexcept:
             positions[axis] = 0
 
 
-cdef object _copy_contiguous_numpy_cast(Py_buffer *buffer, int kind, int target_kind):
-    cdef const char *source = <const char*>buffer.buf
+cdef object _copy_contiguous_numpy_cast(
+    Py_buffer *buffer, const char *source, int kind, int target_kind
+):
     cdef Py_ssize_t size = buffer.len // buffer.itemsize
     cdef Py_ssize_t i
     cdef nvarray result
@@ -381,8 +382,25 @@ cdef object _copy_contiguous_numpy_cast(Py_buffer *buffer, int kind, int target_
     return result
 
 
+cdef inline void _copy_numpy_payload(Py_buffer *buffer, char *target) noexcept:
+    if PyBuffer_IsContiguous(buffer, "C"):
+        memcpy(target, buffer.buf, buffer.len)
+    elif (
+        buffer.itemsize == 8 and buffer.ndim >= 2 and buffer.len >= 1024
+        and buffer.strides[0] == 8
+        and buffer.shape[buffer.ndim - 1] >= 2
+        and PyBuffer_IsContiguous(buffer, "F")
+    ):
+        nvarray_copy_fortran_words(
+            <const char*>buffer.buf, target, buffer.shape, buffer.ndim
+        )
+    else:
+        _copy_numpy_strided(buffer, target)
+
+
 cdef object _copy_numpy_buffer(object value, object dtype):
     cdef Py_buffer buffer
+    cdef const char *cast_source
     cdef Py_ssize_t i
     cdef int kind, requested
     cdef nvarray result, source
@@ -400,8 +418,15 @@ cdef object _copy_numpy_buffer(object value, object dtype):
         if requested != kind:
             if dtype is not float and dtype is not int and dtype is not bool:
                 return None
+            cast_source = NULL
             if PyBuffer_IsContiguous(&buffer, "C"):
-                converted = _copy_contiguous_numpy_cast(&buffer, kind, requested)
+                cast_source = <const char*>buffer.buf
+            elif kind == FLOAT and requested == INT and buffer.len >= 512:
+                source = _new_array(_layout_tuple(buffer.shape, buffer.ndim), kind, False)
+                _copy_numpy_payload(&buffer, <char*>source._storage.data)
+                cast_source = <const char*>source._storage.data
+            if cast_source != NULL:
+                converted = _copy_contiguous_numpy_cast(&buffer, cast_source, kind, requested)
                 if converted is not None:
                     return converted
             if kind == FLOAT:
@@ -413,20 +438,7 @@ cdef object _copy_numpy_buffer(object value, object dtype):
             return source.astype(dtype)
         result = _new_array(_layout_tuple(buffer.shape, buffer.ndim), kind, False)
         if buffer.len:
-            if PyBuffer_IsContiguous(&buffer, "C"):
-                memcpy(result._storage.data, buffer.buf, buffer.len)
-            elif (
-                buffer.itemsize == 8 and buffer.ndim >= 2 and buffer.len >= 1024
-                and buffer.strides[0] == 8
-                and buffer.shape[buffer.ndim - 1] >= 2
-                and PyBuffer_IsContiguous(&buffer, "F")
-            ):
-                nvarray_copy_fortran_words(
-                    <const char*>buffer.buf, <char*>result._storage.data,
-                    buffer.shape, buffer.ndim
-                )
-            else:
-                _copy_numpy_strided(&buffer, <char*>result._storage.data)
+            _copy_numpy_payload(&buffer, <char*>result._storage.data)
             if kind == BOOL:
                 booleans = <unsigned char*>result._storage.data
                 for i in range(buffer.len):
