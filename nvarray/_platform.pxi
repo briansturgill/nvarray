@@ -4107,6 +4107,15 @@ cdef extern from *:
             _mm_storeu_pd(out + i + 6, _mm_div_pd(_mm_loadu_pd(left + i + 6), _mm_loadu_pd(right + i + 6)));
         }
         return i;
+    #elif NVARRAY_COMMON_KERNELS
+        // Fixed-size runs give the compiler independent quotients to schedule.
+        constexpr int block = 8;
+        Py_ssize_t i = 0;
+        for (; size - i >= block; i += block) {
+            for (int lane = 0; lane < block; ++lane)
+                out[i + lane] = left[i + lane] / right[i + lane];
+        }
+        return i;
     #else
         return 0;
     #endif

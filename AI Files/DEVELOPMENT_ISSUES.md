@@ -1023,6 +1023,18 @@ The screened version matched 44,800 baseline index, exception-flag,
 and errno observations on Fred across four rounding modes, including
 both NaN classes, subnormals, signed zeros, ties, and block boundaries.
 
+### Portable quotient scheduling
+
+Run contiguous common quotient calculations in groups of eight so the
+compiler can schedule independent divisions. Keep the zero-divisor
+screen, warning logic, and scalar tail. On Fluffy (Linux ARM64, GCC
+13.3), the 1,024-element divide fixture fell from 625 to 456 ns,
+reaching 1.08× NumPy. The corresponding true_divide times were 594 and
+436 ns. A 32,768-element mixed-sign input fell from 15.69 to 11.34 µs.
+Zero-divisor timings were within 2% of the previous loop. All 4,480
+differential observations matched result bits, flags, warnings and errno
+across four rounding modes and overlapping outputs.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the
