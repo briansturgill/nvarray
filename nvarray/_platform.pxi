@@ -6418,6 +6418,39 @@ cdef extern from *:
         return false;
     }
 
+    #if NVARRAY_IEEE_BINARY64 && (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64)
+    template<bool Product>
+    static Py_ssize_t nvarray_axis0_float_blocks(const double *source, double *target,
+                                                  Py_ssize_t rows, Py_ssize_t columns,
+                                                  Py_ssize_t row_step, Py_ssize_t column_step) {
+        const auto identity = vdupq_n_f64(Product ? 1.0 : 0.0);
+        const auto fold = [](float64x2_t previous, float64x2_t values) {
+            return Product ? vmulq_f64(previous, values) : vaddq_f64(previous, values);
+        };
+        const auto store = [=](Py_ssize_t column, float64x2_t values) {
+            if (column_step == 1) vst1q_f64(target + column, values);
+            else vst1q_f64(target + columns - column - 2, vextq_f64(values, values, 1));
+        };
+        Py_ssize_t column = 0;
+        for (; columns - column >= 8; column += 8) {
+            auto first = identity, second = identity, third = identity, fourth = identity;
+            for (Py_ssize_t row = 0; row < rows; ++row) {
+                // Visit the neighboring columns of a row before advancing.
+                const double *values = source + row * row_step + column;
+                first = fold(first, vld1q_f64(values));
+                second = fold(second, vld1q_f64(values + 2));
+                third = fold(third, vld1q_f64(values + 4));
+                fourth = fold(fourth, vld1q_f64(values + 6));
+            }
+            store(column, first);
+            store(column + 2, second);
+            store(column + 4, third);
+            store(column + 6, fourth);
+        }
+        return column;
+    }
+    #endif
+
     static int nvarray_axis0_reduce(const double *source, double *target,
                                    Py_ssize_t rows, Py_ssize_t columns,
                                    Py_ssize_t row_step, Py_ssize_t column_step, int multiply) {
@@ -6432,6 +6465,11 @@ cdef extern from *:
         // Fold adjacent physical columns, then store in logical column order.
         if (column_step == -1) source -= columns - 1;
         Py_ssize_t column = 0;
+        if (rows >= 32 && columns >= 32) {
+            column = multiply
+                ? nvarray_axis0_float_blocks<true>(source, target, rows, columns, row_step, column_step)
+                : nvarray_axis0_float_blocks<false>(source, target, rows, columns, row_step, column_step);
+        }
         for (; column + 1 < columns; column += 2) {
             float64x2_t acc = vdupq_n_f64(multiply ? 1.0 : 0.0);
             if (multiply) {
