@@ -360,14 +360,15 @@ cdef void _logical_and_integer(
 
 
 cdef void _logical_float_binary(
-    double *left, double *right, unsigned char *out, Py_ssize_t size, int op
+    double *left, double *right, unsigned char *out, Py_ssize_t size, int op,
+    bint deferred=False,
 ) except *:
     cdef Py_ssize_t i = 0
     cdef int vector_signaling = 0
     cdef uint64_t a, b, am, bm, signaling = 0
     cdef bint x, y
     if op == 2 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
-        i = nvarray_logical_xor_neon(left, right, out, size, &vector_signaling)
+        i = nvarray_logical_xor_neon(left, right, out, size, &vector_signaling, deferred)
         signaling = vector_signaling
     elif op < 2 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
         i = nvarray_logical_float_pair(left, right, out, size, op)
@@ -2490,6 +2491,19 @@ cdef bint _broadcast_logical_native(
     cdef bint contiguous = not output_supplied or _is_contiguous(result)
     cdef bint columns
     cdef Py_ssize_t out_step = result._steps[result._ndim - 1]
+    if (
+        not NVARRAY_COMMON_KERNELS and size >= 128 and contiguous
+        and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+        and a._storage.kind == b._storage.kind == FLOAT
+        and a._shape == b._shape == result._shape
+        and _is_contiguous(a) and _is_contiguous(b)
+    ):
+        _logical_float_binary(
+            <double*>a._storage.data + a._offset,
+            <double*>b._storage.data + b._offset,
+            <unsigned char*>result._storage.data + result._offset, size, op, True,
+        )
+        return True
     if (
         not NVARRAY_COMMON_KERNELS and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
         and op < 2 and size >= 96
