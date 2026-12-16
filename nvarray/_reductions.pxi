@@ -1769,7 +1769,7 @@ def mean(value, axis=None, keepdims=False, *, dtype=None, out=None):
             raise ValueError("axis out of bounds")
         count = a._dims[ax]
         if (
-            (NVARRAY_ARM64_LIBM or NVARRAY_DARWIN_ARM64)
+            (NVARRAY_ARM64_LIBM or NVARRAY_DARWIN_ARM64 or NVARRAY_X64_SSE2)
             and ax == 0
             and a._ndim == 2
             and a._storage.kind == INT

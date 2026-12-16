@@ -6526,6 +6526,44 @@ cdef extern from *:
             target[column_step == 1 ? column : 0] = sum / count;
         }
         return 1;
+    #elif NVARRAY_X64_SSE2
+        if (rows > (INT64_C(1) << 21) ||
+            (_mm_getcsr() & (_MM_MASK_MASK | _MM_ROUND_MASK)) != _MM_MASK_MASK) return 0;
+        if (column_step == -1) source -= columns - 1;
+        const double count = static_cast<double>(rows);
+        const auto denominator = _mm_set1_pd(count);
+        const auto zero = _mm_setzero_si128();
+        const auto bias = _mm_set1_epi64x(INT64_C(0x80000000));
+        Py_ssize_t column = 0;
+        for (; column + 1 < columns; column += 2) {
+            auto sum = zero, bounds = zero;
+            for (Py_ssize_t row = 0; row < rows; ++row) {
+                const auto *values = source + row * row_step + column;
+                const auto pair = _mm_loadu_si128(reinterpret_cast<const __m128i *>(values));
+                bounds = _mm_or_si128(bounds, _mm_add_epi64(pair, bias));
+                sum = _mm_add_epi64(sum, pair);
+            }
+            // Signed 32-bit inputs with this row bound give exact float
+            // conversion and exact summation, including all partial sums.
+            if (_mm_movemask_epi8(_mm_cmpeq_epi32(_mm_srli_epi64(bounds, 32), zero)) != 0xffff)
+                return 0;
+            const auto totals = _mm_set_pd(
+                static_cast<double>(_mm_cvtsi128_si64(_mm_srli_si128(sum, 8))),
+                static_cast<double>(_mm_cvtsi128_si64(sum)));
+            const auto mean = _mm_div_pd(totals, denominator);
+            if (column_step == 1) _mm_storeu_pd(target + column, mean);
+            else _mm_storeu_pd(target + columns - column - 2, _mm_shuffle_pd(mean, mean, 1));
+        }
+        if (column < columns) {
+            int64_t sum = 0;
+            for (Py_ssize_t row = 0; row < rows; ++row) {
+                const int64_t value = source[row * row_step + column];
+                if (value < INT32_MIN || value > INT32_MAX) return 0;
+                sum += value;
+            }
+            target[column_step == 1 ? column : 0] = static_cast<double>(sum) / count;
+        }
+        return 1;
     #else
         return 0;
     #endif
