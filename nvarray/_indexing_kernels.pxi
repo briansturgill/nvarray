@@ -532,9 +532,30 @@ cdef void _copy_wide_columns(
         row_offset += row_step
 
 
+cdef void _copy_bool_columns(
+    const char *src, char *dst, Py_ssize_t rows, Py_ssize_t columns,
+    Py_ssize_t row_offset, Py_ssize_t row_step, const int64_t *column_indices,
+) noexcept:
+    cdef Py_ssize_t i, j, first, second, third
+    if columns == 3:
+        first, second, third = column_indices[0], column_indices[1], column_indices[2]
+        for i in range(rows):
+            dst[0] = src[row_offset + first]
+            dst[1] = src[row_offset + second]
+            dst[2] = src[row_offset + third]
+            dst += 3
+            row_offset += row_step
+        return
+    for i in range(rows):
+        for j in range(columns):
+            dst[j] = src[row_offset + column_indices[j]]
+        dst += columns
+        row_offset += row_step
+
+
 cdef object _gather_columns(nvarray source, object key):
     cdef nvarray indices, normalized, result
-    cdef Py_ssize_t start, stop, step, rows, columns, i, j, index
+    cdef Py_ssize_t start, stop, step, rows, columns, j, index
     cdef Py_ssize_t row_offset, row_step, column_step, width
     cdef int64_t *column_indices
     cdef char *src
@@ -573,10 +594,7 @@ cdef object _gather_columns(nvarray source, object key):
     if width == 8:
         _copy_wide_columns(src, dst, rows, columns, row_offset, row_step, column_indices)
     else:
-        for i in range(rows):
-            for j in range(columns):
-                dst[i * columns + j] = src[row_offset + column_indices[j]]
-            row_offset += row_step
+        _copy_bool_columns(src, dst, rows, columns, row_offset, row_step, column_indices)
     return result
 
 

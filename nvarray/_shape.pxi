@@ -1429,7 +1429,7 @@ cdef nvarray _take_short_columns(
     else:
         return None
     source = value
-    if source._ndim != 2 or source._storage.kind not in (INT, FLOAT):
+    if source._ndim != 2 or (source._storage.kind == BOOL and out is not None):
         return None
     rows, n = source._dims[0], source._dims[1]
     if not rows or not n:
@@ -1472,11 +1472,17 @@ cdef nvarray _take_short_columns(
         offsets[j] = raw * source._steps[1]
     if out is None:
         output = _new_array((rows, count), source._storage.kind, False)
-    _copy_wide_columns(
-        <const char*>source._storage.data,
-        <char*>output._storage.data + output._offset * sizeof(int64_t),
-        rows, count, source._offset, source._steps[0], offsets,
-    )
+    if source._storage.kind == BOOL:
+        _copy_bool_columns(
+            <const char*>source._storage.data, <char*>output._storage.data,
+            rows, count, source._offset, source._steps[0], offsets,
+        )
+    else:
+        _copy_wide_columns(
+            <const char*>source._storage.data,
+            <char*>output._storage.data + output._offset * sizeof(int64_t),
+            rows, count, source._offset, source._steps[0], offsets,
+        )
     return output
 
 
