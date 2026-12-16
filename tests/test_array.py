@@ -8045,6 +8045,51 @@ def test_numeric_predicates_classify_strided_special_values(name):
     np.testing.assert_array_equal(actual.tolist(), expected)
 
 
+@pytest.mark.parametrize("name", ["isfinite", "isnan", "isinf", "signbit", "isneginf", "isposinf"])
+@pytest.mark.parametrize("dtype", [np.int64, np.bool_, np.float64])
+def test_numeric_predicates_on_rank_four_views_and_strided_outputs(name, dtype):
+    raw = (np.arange(5 * 3 * 11).reshape(5, 3, 1, 11) % 9) - 4
+    data = raw.astype(dtype)
+    if dtype is np.float64:
+        data[0, 0, 0, :4] = [-0.0, np.nan, np.inf, -np.inf]
+    elif dtype is np.bool_:
+        data = (raw.astype(np.uint8) * np.uint8(7)).view(np.bool_)
+    reference = data.T[::-2, :, :, ::-1]
+    source = qa.asarray(data).T[::-2, :, :, ::-1]
+    target_shape = (*source.shape[:-1], 2 * source.shape[-1])
+    storage = qa.ones(target_shape, dtype=bool)
+    out = storage[..., ::2]
+    operation = getattr(qa, name)
+    expected = getattr(np, name)(reference)
+    np.testing.assert_array_equal(operation(source), expected)
+    assert operation(source, out=out) is out
+    np.testing.assert_array_equal(out, expected)
+    assert qa.all(storage[..., 1::2])
+
+
+def test_membership_compares_noncanonical_booleans_and_large_integers_on_views():
+    raw = np.array([0, 19, 37, 0, 255, 17], dtype=np.uint8).reshape(2, 3, 1)
+    source = qa.asarray(raw.view(np.bool_)).T[:, ::-1, :]
+    assert True in source
+    assert False in source
+    assert 2 not in source
+    base = 2**53
+    integers = qa.asarray(np.array([base, base + 2, base + 4, base + 6]).reshape(2, 2)).T
+    assert base + 4 in integers
+    assert base + 5 not in integers
+
+
+def test_predicates_tile_transposed_views_with_reversed_rows_and_partial_tiles():
+    raw = np.arange(31 * 37, dtype=np.int64).reshape(31, 37) - 600
+    floats = raw.astype(np.float64)
+    floats[::7, 3] = np.nan
+    floats[:, 19] = -np.inf
+    for value, name in ((raw, "signbit"), (floats, "isfinite"), (floats, "isposinf")):
+        source = qa.asarray(value).T[::-1, ::-1]
+        reference = value.T[::-1, ::-1]
+        np.testing.assert_array_equal(getattr(qa, name)(source), getattr(np, name)(reference))
+
+
 @pytest.mark.parametrize("dtype", [float, int])
 def test_square_matches_numpy_for_nonuniform_strided_values(dtype):
     data = np.array([[-3, 2, 4], [5, -7, 11]], dtype=dtype)

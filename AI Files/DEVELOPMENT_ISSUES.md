@@ -7217,3 +7217,50 @@ Seven of the eight new native comparisons met target. The remaining
 strided int64 search reached 0.894× NumPy. Focused wide int64 extrema along
 rows also remain below target. Across all operations, 14 of 2,041 native
 comparisons missed target. The common benchmark was omitted by request.
+
+### Use typed traversal for predicates and scalar membership
+
+Audit the remaining generic reads in predicates, scalar membership,
+unique and sorting, index normalization, and arithmetic before editing.
+The six numeric predicates shared a loop that redispatched on storage
+dtype for each element in a strided view. For integer and Boolean inputs,
+all outcomes are constant except integer `signbit`. Fill constant Boolean
+outputs directly and compare int64 signs without a float conversion.
+Float predicates classify bits with the existing packed entry and a
+typed portable remainder. Preserve the C-order result layout.
+
+For stepped float and signed integer input, advance by rows. For transposed
+matrices, classify adjacent input values into a tile and write the tile in
+logical order. For fully reversed float spans, classify packed blocks in
+physical order and reverse their Boolean bytes during the copy. On Fluffy
+WSL with GCC 13.3, the initial typed pass reduced stepped 256 × 128 float
+`isnan` from 19.5 to 2.3 µs. Transposed int64 `isfinite` fell from 79.7 to
+0.43 µs. The first transpose tile reduced float `isfinite` from 92.1 to
+13.7 µs. Direct backward classification still took 12.6 µs for reversed
+float `signbit`, motivating reuse of the packed classifier.
+
+Scalar membership dispatches the input dtype once and advances by spans.
+Preserve the float short-circuit order because it determines whether later
+signaling NaNs are examined. Integer and Boolean membership can scan a
+Fortran-contiguous buffer in physical order, normalizing Boolean bytes
+as they are compared.
+
+In final Fluffy WSL fixture repeats, the fully reversed 256 × 128 float
+`signbit` improved from 70.8 to 4.24–4.34 µs. Stepped 4 × 32 × 32
+float `isnan` fell from 10.7 to 1.68 µs, integer `isfinite` from 11.4 to
+0.16 µs, integer `signbit` from 10.4 to 1.19 µs, and absent float
+membership from 9.04 to 1.72–1.77 µs. Absent transposed int64 membership
+in the 256 × 128 layout sweep moved from 70.8 to 4.90 µs. Transposed
+128 × 256 float `isfinite` improved from 93.0 to 14.6–15.0 µs and
+remains below the NumPy target.
+
+The full functional suite passed. All 31,360 differential observations
+matched the previous build, including exact values, exceptions, and
+floating-point flags across four rounding modes. The checks include
+partial transpose tiles, reversed blocks, empty axes, signaling NaNs,
+and Boolean output buffers.
+
+Ten of the 12 new Fluffy WSL native comparisons met the 1.2× target.
+The two misses were the small and large transposed float `isfinite`
+cases. Across all operations, 14 of 2,053 comparisons missed target.
+The common benchmark was omitted by request.
