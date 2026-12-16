@@ -300,6 +300,10 @@ def transpose(value, axes=None):
     cdef nvarray a = _as_array(value)
     if axes is None:
         return a.T
+    if a._ndim == 1:
+        axis = axes[0] if type(axes) in (tuple, list) and len(axes) == 1 else axes
+        if type(axis) is int and axis in (0, -1):
+            return _view_1d_same(a)
     axes = _axes_tuple(axes, a._ndim)
     if len(axes) != a._ndim:
         raise ValueError("axes do not match array dimensions")
