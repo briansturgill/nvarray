@@ -188,16 +188,23 @@ def test_ptp_three_columns_preserves_output_when_overflow_warns():
 
 @pytest.mark.parametrize("operation", [nv.nanmin, nv.nanmax])
 def test_wide_nan_extrema_match_strided_values_and_warn_before_writing(operation):
-    values = np.resize(np.array([-0.0, 0.0, 3.0, -2.0, np.nan]), (5, 33))
+    values = np.resize(np.array([-0.0, 0.0, 3.0, -2.0, np.nan]), (17, 33))
     values[0] = -0.0
     values[0, 1::2] = 0.0
     values[1] = np.inf if operation is nv.nanmin else -np.inf
     values[1, 0] = np.nan
     source = nv.asarray(values)
     strided = nv.asarray(np.repeat(values, 2, axis=1))[:, ::2]
-    output = nv.full(5, 11.0)
+    output = nv.full(17, 11.0)
     assert operation(source, axis=1, out=output) is output
     assert output.tobytes() == operation(strided, axis=1).tobytes()
+
+    # A signaling NaN in the same packed lane must not discard the earlier extremum.
+    values[3] = 1.0
+    values[3, 0] = -10.0 if operation is nv.nanmin else 10.0
+    values.view(np.uint64)[3, 8] = 0x7FF0000000004321
+    padded = nv.asarray(np.repeat(values, 2, axis=1))[:, ::2]
+    assert operation(source, axis=1).tobytes() == operation(padded, axis=1).tobytes()
 
     values[-1] = np.nan
     expected = output.tobytes()

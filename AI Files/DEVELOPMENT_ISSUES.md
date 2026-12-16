@@ -6928,3 +6928,38 @@ George2's 48 × 64 axis-zero repeat moved from 384 to 1.52 µs and its
 reused `nanmin` measured 58.2 µs in the focused run. The wider
 reduction and repeat results are recorded separately from the original
 short-row and vector cases.
+
+### Duplicate the packed last axis and reduce wide ARM64 NaN extrema
+
+When the last axis has one uniform repeat count of two, reuse the
+portable typed duplicate loop already used for vectors. One call handles
+the full packed input. A strided input uses one call per logical row.
+Both routes preserve the numeric payload bits. The 48 × 64 packed
+repeat went from 11.94 to 1.34 µs on Fluffy WSL with GCC 13.3. The
+reversed, stepped view went from 6.76 to 1.00 µs. Uniform repeats of
+three remain on the generic path.
+
+The ARM64 wide last-axis reduction uses four independent NEON
+minimum-number or maximum-number accumulators. These instructions skip
+quiet NaNs. Recover the first zero's sign when the result is zero and
+reuse the ordered scalar reduction if signaling NaNs raise the invalid
+flag or the floating-point mode requires it. Reused output retains the
+warning-before-copy behavior. In alternating Fluffy WSL trials with
+GCC 13.3, 512 × 64 mixed-NaN reused-output `nanmin` went from 23.18 to
+7.05 µs and `nanmax` from 36.97 to 7.15 µs. The corresponding
+NumPy medians were 12.16 and 12.36 µs on the candidate runs. Finite-only
+and signed-zero inputs also improved. The packed and baseline outputs,
+warnings, and floating-point flags matched in 2,592 comparisons across
+widths 31–257, four row counts, and the tested rounding modes.
+
+The 48 × 64 packed repeat also went from 17.95 to 1.67 µs on George2
+with GCC 11.4 and from 18.78 to 2.50 µs on Bill with MSVC 14.51.
+Those sessions used alternating runs against the parent checkout.
+The ARM64 packed kernel does not affect the x86-64 NaN extrema.
+
+Fred Windows exposed a missed signaling-NaN fallback with the inlined
+MSVC loop. Keep the packed loop out of line under MSVC and use the
+existing FPSR accessors to enclose it. The standalone ARM64 smoke
+tests passed on Fred with MSVC and on theburrow with Apple Clang 21.
+On Bill, the unchanged x86 wide-`nanmin` fixture reached 1.19× in the
+full report and 1.22× in a focused repeat, close to the 1.2× target.
