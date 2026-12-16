@@ -2709,7 +2709,7 @@ cdef extern from *:
     #endif
 
     static Py_ssize_t nvarray_vector_libm(const double *source, double *target,
-                                          Py_ssize_t size, int op, bool quiet_log1p = false) {
+                                          Py_ssize_t size, int op, bool quiet_small = false) {
     #if NVARRAY_SYSTEM_VECTOR_MATH
         return op >= 0 && op < nvarray_system_math::trig_start &&
                nvarray_system_math::run(source, nullptr, target, size, 1, op) ? size : 0;
@@ -2753,7 +2753,7 @@ cdef extern from *:
                 return vector_size;
             }
         }
-        if (quiet_log1p) {
+        if (quiet_small && op == 3) {
             // This bounded domain keeps the original scalar-pair choice
             // and raises no exceptions that require a Python warning.
             constexpr uint64_t magnitude = UINT64_C(0x7fffffffffffffff);
@@ -2938,12 +2938,14 @@ cdef extern from *:
                     has_zero |= bits == 0;
                     has_small |= bits && bits < UINT64_C(0x3f50000000000000);
                 }
-                if (has_zero && has_small) return 0;
+                if ((has_zero || quiet_small) && has_small) return 0;
                 scalar_special_pairs = has_zero;
                 vector_screened = true;
             }
         }
     #endif
+        // The caller can omit warning-state management only for the bounded path.
+        if (quiet_small && !vector_screened) return 0;
         for (Py_ssize_t i = 0; !vector_screened && i < size; ++i) {
             uint64_t bits;
             memcpy(&bits, source + i, sizeof(bits));
@@ -3047,10 +3049,10 @@ cdef extern from *:
     #endif
     }
 
-    static bool nvarray_glibc_log1p_small(const double *source, double *target,
-                                         Py_ssize_t size) {
+    static bool nvarray_glibc_libm_small(const double *source, double *target,
+                                        Py_ssize_t size, int op) {
     #if NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64
-        return nvarray_vector_libm(source, target, size, 3, true) != 0;
+        return nvarray_vector_libm(source, target, size, op, true) != 0;
     #else
         return false;
     #endif
@@ -9053,8 +9055,8 @@ cdef extern from *:
         const double *source, double *target, Py_ssize_t size, Py_ssize_t step, int op
     ) noexcept
     int NVARRAY_X64_LIBMVEC
-    bint nvarray_glibc_log1p_small(
-        const double *source, double *target, Py_ssize_t size
+    bint nvarray_glibc_libm_small(
+        const double *source, double *target, Py_ssize_t size, int op
     ) noexcept
     Py_ssize_t nvarray_vector_libm(
         const double *source, double *target, Py_ssize_t size, int op
