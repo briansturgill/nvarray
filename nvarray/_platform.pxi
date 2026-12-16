@@ -6258,6 +6258,9 @@ cdef extern from *:
     static Py_ssize_t nvarray_special_scalar_common(const double *source, double bound,
                                                     double *target, Py_ssize_t count) noexcept {
         constexpr Py_ssize_t block = 128;
+        constexpr uint64_t sign = UINT64_C(0x8000000000000000);
+        constexpr uint64_t normal = UINT64_C(0x0010000000000000);
+        constexpr uint64_t infinity = UINT64_C(0x7ff0000000000000);
         uint64_t bound_bits;
         memcpy(&bound_bits, &bound, sizeof(bound_bits));
         Py_ssize_t start = 0;
@@ -6266,10 +6269,13 @@ cdef extern from *:
             for (Py_ssize_t i = start; i < start + block; ++i) {
                 uint64_t bits;
                 memcpy(&bits, source + i, sizeof(bits));
-                const uint32_t exponent = static_cast<uint32_t>(bits >> 32) & 0x7ff00000;
-                special |= exponent == 0x7ff00000;
-                if (Zero)
-                    special |= (exponent == 0) & ((bits << 1) != 0);
+                if (Zero) {
+                    const uint64_t magnitude = bits & (sign - 1);
+                    special |= (magnitude - normal >= infinity - normal) & (magnitude != 0);
+                } else {
+                    const uint32_t exponent = static_cast<uint32_t>(bits >> 32) & 0x7ff00000;
+                    special |= exponent == 0x7ff00000;
+                }
             }
             if (special) break;
             for (Py_ssize_t i = start; i < start + block; ++i) {
@@ -6278,8 +6284,12 @@ cdef extern from *:
                     // with different ties. Select the original bits instead.
                     uint64_t bits;
                     memcpy(&bits, source + i, sizeof(bits));
-                    const bool negative = (bits >> 63) != 0;
-                    const bool take_source = (bits << 1) == 0 ? !PreferBound : negative != Maximum;
+                    // Include both signed zeros in whichever operand wins ties.
+                    bool take_source;
+                    if (Maximum)
+                        take_source = PreferBound ? bits - 1 < sign - 1 : bits <= sign;
+                    else
+                        take_source = PreferBound ? bits > sign : bits - 1 >= sign - 1;
                     const uint64_t result = take_source ? bits : bound_bits;
                     memcpy(target + i, &result, sizeof(result));
                 } else {
