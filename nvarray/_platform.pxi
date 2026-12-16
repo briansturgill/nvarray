@@ -3141,7 +3141,9 @@ cdef extern from *:
             errno = saved_errno;
         }
         if (!functions[op]) return 0;
-        if ((exponential || op == 8) && size >= 1024 && nvarray_arm64_libm::default_mode()) {
+        const bool repeated_asin = op == 6 && source != target;
+        if ((exponential || op == 8 || repeated_asin) && size >= 1024
+            && nvarray_arm64_libm::default_mode()) {
             const Py_ssize_t period = nvarray_candidate_period(source, size, 256, exponential ? 32 : 2);
             bool replay = period && !memcmp(source, source + period, (size - period) * sizeof(double));
             if (replay && exponential) {
