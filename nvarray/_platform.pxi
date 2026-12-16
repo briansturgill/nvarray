@@ -10115,6 +10115,42 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_ARM64_KERNELS
+    template<bool Square>
+    #if defined(__GNUC__) && !defined(__clang__)
+    __attribute__((optimize("fp-contract=off")))
+    #endif
+    static double nvarray_vecdot_product_tree_neon(const double *left, const double *right,
+                                                 Py_ssize_t size) noexcept {
+    #if defined(__clang__)
+        #pragma clang fp contract(off)
+    #endif
+        if (size > 128) {
+            const Py_ssize_t middle = (size / 2) & ~Py_ssize_t(7);
+            return nvarray_vecdot_product_tree_neon<Square>(left, right, middle) +
+                   nvarray_vecdot_product_tree_neon<Square>(left + middle, right + middle, size - middle);
+        }
+        // Match the leaf and merge order of the contiguous sum of rounded products.
+        const auto zero = vdupq_n_f64(0.0);
+        auto first = zero, second = zero, third = zero, fourth = zero;
+        Py_ssize_t i = 0;
+        for (; size - i >= 8; i += 8) {
+            const auto a = vld1q_f64(left + i);
+            const auto b = vld1q_f64(left + i + 2);
+            const auto c = vld1q_f64(left + i + 4);
+            const auto d = vld1q_f64(left + i + 6);
+            first = vaddq_f64(first, vmulq_f64(a, Square ? a : vld1q_f64(right + i)));
+            second = vaddq_f64(second, vmulq_f64(b, Square ? b : vld1q_f64(right + i + 2)));
+            third = vaddq_f64(third, vmulq_f64(c, Square ? c : vld1q_f64(right + i + 4)));
+            fourth = vaddq_f64(fourth, vmulq_f64(d, Square ? d : vld1q_f64(right + i + 6)));
+        }
+        double total = (vaddvq_f64(first) + vaddvq_f64(second)) +
+                       (vaddvq_f64(third) + vaddvq_f64(fourth));
+        for (; i < size; ++i) total += left[i] * (Square ? left[i] : right[i]);
+        return total;
+    }
+    #endif
+
     static bool nvarray_vecdot_product_tree(const double *left, const double *right,
                                            Py_ssize_t size, double *result) noexcept {
     #if NVARRAY_X64_LIBMVEC
@@ -10129,6 +10165,49 @@ cdef extern from *:
         memcpy(&bits, &total, sizeof(bits));
         if ((bits & exponent) == exponent || (_mm_getcsr() & exceptions)) {
             _mm_setcsr(csr);
+            return false;
+        }
+        *result = total;
+        return true;
+    #elif NVARRAY_ARM64_KERNELS
+        if (size < 128 || !nvarray_arm64_libm::default_mode()) return false;
+        constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
+        // Check for NaNs and infinities at both ends before calculating the tree.
+        const auto finite_ends = [size](const double *values) {
+            const auto limit = vdupq_n_u64(exponent);
+            auto outside = vdupq_n_u64(0);
+            for (int i = 0; i < 8; i += 2) {
+                const auto head = nvarray_arm64_libm::magnitude(vld1q_f64(values + i));
+                const auto tail = nvarray_arm64_libm::magnitude(vld1q_f64(values + size - 8 + i));
+                outside = vorrq_u64(outside, vorrq_u64(vcgeq_u64(head, limit), vcgeq_u64(tail, limit)));
+            }
+            return !nvarray_arm64_libm::any(outside);
+        };
+        if (!finite_ends(left) || (left != right && !finite_ends(right))) return false;
+        constexpr uint64_t exceptional = UINT64_C(1) | UINT64_C(4); // FPSR invalid and overflow.
+        uint64_t before, after;
+    #if NVARRAY_MSVC_ARM64
+        before = static_cast<uint64_t>(_ReadStatusReg(ARM64_FPSR));
+    #else
+        __asm__ volatile ("mrs %0, fpsr" : "=r"(before) :: "memory");
+    #endif
+        if (before & exceptional) return false;
+        const double total = left == right
+            ? nvarray_vecdot_product_tree_neon<true>(left, right, size)
+            : nvarray_vecdot_product_tree_neon<false>(left, right, size);
+        uint64_t bits;
+        memcpy(&bits, &total, sizeof(bits));
+    #if NVARRAY_MSVC_ARM64
+        after = static_cast<uint64_t>(_ReadStatusReg(ARM64_FPSR));
+    #else
+        __asm__ volatile ("mrs %0, fpsr" : "=r"(after) :: "memory");
+    #endif
+        if ((bits & exponent) == exponent || (after & exceptional)) {
+    #if NVARRAY_MSVC_ARM64
+            _WriteStatusReg(ARM64_FPSR, before);
+    #else
+            __asm__ volatile ("msr fpsr, %0" :: "r"(before) : "memory");
+    #endif
             return false;
         }
         *result = total;
