@@ -1,46 +1,209 @@
+cdef extern from *:
+    """
+    template<class Source, int op>
+    static inline unsigned char nvarray_classify_word(const Source *source) noexcept {
+        if (std::is_same<Source, int64_t>::value) return *source < 0;
+        uint64_t bits;
+        memcpy(&bits, source, sizeof(bits));
+        const uint64_t magnitude = bits & UINT64_C(0x7fffffffffffffff);
+        constexpr uint64_t infinity = UINT64_C(0x7ff0000000000000);
+        switch (op) {
+            case 0: return magnitude > infinity;
+            case 1: return magnitude == infinity;
+            case 2: return magnitude < infinity;
+            case 3: return bits >> 63;
+            case 4: return bits == UINT64_C(0xfff0000000000000);
+            default: return bits == infinity;
+        }
+    }
+
+    template<class Source, int op>
+    static void nvarray_predicate_remaining(
+        const Source *__restrict source, unsigned char *__restrict target,
+        Py_ssize_t length, Py_ssize_t step
+    ) noexcept {
+        if (step == 1) {
+            for (Py_ssize_t i = 0; i < length; ++i)
+                target[i] = nvarray_classify_word<Source, op>(source + i);
+        } else if (step == -1) {
+            for (Py_ssize_t i = 0; i < length; ++i)
+                target[i] = nvarray_classify_word<Source, op>(source - i);
+        } else {
+            for (Py_ssize_t i = 0; i < length; ++i)
+                target[i] = nvarray_classify_word<Source, op>(source + i * step);
+        }
+    }
+
+    template<class Source, int op>
+    static void nvarray_predicate_transposed(
+        const Source *data, unsigned char *target, Py_ssize_t rows, Py_ssize_t columns,
+        Py_ssize_t row_step, Py_ssize_t column_step
+    ) noexcept {
+        constexpr Py_ssize_t block = 16;
+        for (Py_ssize_t y = 0; y < rows; y += block) {
+            const Py_ssize_t height = std::min(block, rows - y);
+            for (Py_ssize_t x = 0; x < columns; x += block) {
+                const Py_ssize_t width = std::min(block, columns - x);
+                unsigned char tile[block][block];
+                for (Py_ssize_t j = 0; j < width; ++j) {
+                    const Source *column = data + (x + j) * column_step + y * row_step;
+                    Py_ssize_t done = 0;
+                    if (std::is_same<Source, double>::value && row_step == 1)
+                        done = nvarray_float_predicate(
+                            reinterpret_cast<const double *>(column), tile[j], height, op
+                        );
+                    if (done < height)
+                        nvarray_predicate_remaining<Source, op>(
+                            column + done * row_step, tile[j] + done, height - done, row_step
+                        );
+                }
+                for (Py_ssize_t i = 0; i < height; ++i) {
+                    unsigned char *row = target + (y + i) * columns + x;
+                    for (Py_ssize_t j = 0; j < width; ++j) row[j] = tile[j][i];
+                }
+            }
+        }
+    }
+
+    static void nvarray_signbit_transposed(
+        const int64_t *source, unsigned char *target, Py_ssize_t rows, Py_ssize_t columns,
+        Py_ssize_t row_step, Py_ssize_t column_step
+    ) noexcept {
+        nvarray_predicate_transposed<int64_t, 3>(source, target, rows, columns, row_step, column_step);
+    }
+
+    template<int op>
+    static void nvarray_float_predicate_layout(
+        const double *source, unsigned char *target, Py_ssize_t length,
+        Py_ssize_t step, Py_ssize_t rows, Py_ssize_t column_step
+    ) noexcept {
+        if (rows)
+            nvarray_predicate_transposed<double, op>(source, target, rows, length, step, column_step);
+        else
+            nvarray_predicate_remaining<double, op>(source, target, length, step);
+    }
+
+    static void nvarray_float_predicate_portable(
+        const double *source, unsigned char *target, Py_ssize_t length,
+        Py_ssize_t step, int op, Py_ssize_t rows, Py_ssize_t column_step
+    ) noexcept {
+        switch (op) {
+            case 0: return nvarray_float_predicate_layout<0>(source, target, length, step, rows, column_step);
+            case 1: return nvarray_float_predicate_layout<1>(source, target, length, step, rows, column_step);
+            case 2: return nvarray_float_predicate_layout<2>(source, target, length, step, rows, column_step);
+            case 3: return nvarray_float_predicate_layout<3>(source, target, length, step, rows, column_step);
+            case 4: return nvarray_float_predicate_layout<4>(source, target, length, step, rows, column_step);
+            default: return nvarray_float_predicate_layout<5>(source, target, length, step, rows, column_step);
+        }
+    }
+    """
+    void nvarray_float_predicate_portable(
+        const double *source, unsigned char *target, Py_ssize_t length,
+        Py_ssize_t step, int op, Py_ssize_t rows, Py_ssize_t column_step,
+    ) noexcept
+    void nvarray_signbit_transposed(
+        const int64_t *data, unsigned char *target, Py_ssize_t rows, Py_ssize_t columns,
+        Py_ssize_t row_step, Py_ssize_t column_step,
+    ) noexcept
+
+
 cdef void _float_predicate_bits(
     double *source, unsigned char *target, Py_ssize_t length, Py_ssize_t step, int op
 ) noexcept:
-    cdef Py_ssize_t i, start = 0
-    cdef uint64_t bits, magnitude
+    cdef Py_ssize_t start = 0, width, done
+    cdef double *block_source
+    cdef unsigned char block[256]
     if step == 1:
         start = nvarray_float_predicate(source, target, length, op)
     elif step == -1 and op == 0:
         start = nvarray_reversed_isnan_zero_prefix(source, target, length)
-    if op == 3:
-        for i in range(start, length):
-            memcpy(&bits, source + i * step, sizeof(bits))
-            target[i] = bits >> 63
-    elif op == 0:
-        for i in range(start, length):
-            memcpy(&bits, source + i * step, sizeof(bits))
-            target[i] = (
-                (bits & <uint64_t>0x7FFFFFFFFFFFFFFF) > <uint64_t>0x7FF0000000000000
-            )
-    elif op == 1:
-        for i in range(start, length):
-            memcpy(&bits, source + i * step, sizeof(bits))
-            target[i] = (
-                (bits & <uint64_t>0x7FFFFFFFFFFFFFFF) == <uint64_t>0x7FF0000000000000
-            )
-    elif op == 2:
-        for i in range(start, length):
-            memcpy(&bits, source + i * step, sizeof(bits))
-            target[i] = ((bits >> 52) & 0x7ff) != 0x7ff
-    else:
-        for i in range(start, length):
-            memcpy(&bits, source + i * step, sizeof(bits))
-            magnitude = bits & <uint64_t>0x7FFFFFFFFFFFFFFF
-            target[i] = magnitude == <uint64_t>0x7FF0000000000000 and (
-                (bits >> 63) != 0
-            ) == (op == 4)
+    if step == -1 and length - start >= 256:
+        while start < length:
+            width = min(256, length - start)
+            block_source = source - (start + width - 1)
+            done = nvarray_float_predicate(block_source, block, width, op)
+            if done < width:
+                nvarray_float_predicate_portable(
+                    block_source + done, block + done, width - done, 1, op, 0, 0,
+                )
+            _copy_reversed_bytes(<char*>block + width - 1, <char*>target + start, width, 1)
+            start += width
+        return
+    if start < length:
+        nvarray_float_predicate_portable(
+            source + start * step, target + start, length - start, step, op, 0, 0,
+        )
+
+
+@cython.cdivision(True)
+cdef void _strided_float_predicate_bits(
+    nvarray a, unsigned char *target, Py_ssize_t length, int op,
+) noexcept:
+    cdef double *source = <double*>a._storage.data
+    cdef Py_ssize_t last = a._ndim - 1, offset = a._offset, row, axis, width, rows
+    cdef Py_ssize_t coordinates[4]
+    if _is_reversed_contiguous_unary(a):
+        _float_predicate_bits(source + offset, target, length, -1, op)
+        return
+    if last == 1 and a._steps[0] in (-1, 1) and a._dims[0] >= 16 and a._dims[1] >= 16:
+        nvarray_float_predicate_portable(
+            source + offset, target, a._dims[1], a._steps[0], op, a._dims[0], a._steps[1],
+        )
+        return
+    while last and a._dims[last] == 1:
+        last -= 1
+    width = a._dims[last]
+    rows = length // width
+    for axis in range(last):
+        coordinates[axis] = 0
+    for row in range(rows):
+        _float_predicate_bits(source + offset, target + row * width, width, a._steps[last], op)
+        if row + 1 < rows:
+            offset = _next_strided_row(a, offset, coordinates, last)
+
+
+@cython.cdivision(True)
+cdef void _integer_signbit(
+    nvarray a, unsigned char *target, Py_ssize_t length, bint contiguous,
+) noexcept:
+    cdef int64_t *source = <int64_t*>a._storage.data + a._offset
+    cdef Py_ssize_t i, j, step, width, rows, last = a._ndim - 1, offset = 0
+    cdef Py_ssize_t coordinates[4]
+    if contiguous:
+        for i in range(length):
+            target[i] = source[i] < 0
+        return
+    if a._ndim == 1:
+        step = a._steps[0]
+        for i in range(length):
+            target[i] = source[i * step] < 0
+        return
+    if _is_reversed_contiguous_unary(a):
+        for i in range(length):
+            target[i] = source[-i] < 0
+        return
+    if last == 1 and a._steps[0] in (-1, 1) and a._dims[0] >= 16 and a._dims[1] >= 16:
+        nvarray_signbit_transposed(source, target, a._dims[0], a._dims[1], a._steps[0], a._steps[1])
+        return
+    while last and a._dims[last] == 1:
+        last -= 1
+    width, step = a._dims[last], a._steps[last]
+    rows = length // width
+    for i in range(last):
+        coordinates[i] = 0
+    for i in range(rows):
+        for j in range(width):
+            target[i * width + j] = source[offset + j * step] < 0
+        if i + 1 < rows:
+            offset = _next_strided_row(a, offset, coordinates, last)
 
 
 cdef object _numeric_predicate(object value, int op, nvarray out=None):
     cdef nvarray a, result
-    cdef Py_ssize_t i, offset, length
+    cdef Py_ssize_t i, length
     cdef double x
-    cdef uint64_t bits, magnitude
+    cdef double *source
+    cdef unsigned char *target
     cdef bint negative, nan, infinity, contiguous
     if (
         not NVARRAY_COMMON_KERNELS and out is None and type(value) is nvarray
@@ -60,63 +223,43 @@ cdef object _numeric_predicate(object value, int op, nvarray out=None):
     a = value if out is not None else _as_array(value)
     result = _new_array(a._shape, BOOL, False) if out is None else out
     length = _array_size(a)
-    if (
-        a._storage.kind == FLOAT
-        and (NVARRAY_IEEE_BINARY64 or NVARRAY_DARWIN_ARM64)
-        and sizeof(double) == sizeof(uint64_t)
-    ):
-        # The direct-output caller already checked both layouts.
-        contiguous = out is not None or _is_contiguous(a)
-        if contiguous or a._ndim == 1:
-            _float_predicate_bits(
-                <double*
-                >a._storage.data + a._offset,
-                <unsigned char*
-                >result._storage.data + result._offset,
-                length,
-                1 if contiguous else a._steps[0],
-                op,
-            )
-            return (
-                result
-                if out is not None
-                else _scalar_result(result, _is_scalar_input(value))
-            )
-    for i in range(length):
-        offset = a._linear_offset(i)
-        if a._storage.kind == FLOAT:
-            x = _read_double(a._storage, offset)
-            if (NVARRAY_IEEE_BINARY64 or NVARRAY_DARWIN_ARM64) and sizeof(
-                double
-            ) == sizeof(uint64_t):
-                memcpy(&bits, &x, sizeof(bits))
-                magnitude = bits & <uint64_t>0x7FFFFFFFFFFFFFFF
-                negative = (bits >> 63) != 0
-                nan = magnitude > <uint64_t>0x7FF0000000000000
-                infinity = magnitude == <uint64_t>0x7FF0000000000000
+    if length:
+        target = <unsigned char*>result._storage.data + result._offset
+        if a._storage.kind != FLOAT:
+            if op == 3 and a._storage.kind == INT:
+                _integer_signbit(a, target, length, out is not None or _is_contiguous(a))
             else:
+                memset(target, op == 2, length)
+        elif (NVARRAY_IEEE_BINARY64 or NVARRAY_DARWIN_ARM64) and sizeof(double) == sizeof(uint64_t):
+            # The direct-output caller already checked both layouts.
+            contiguous = out is not None or _is_contiguous(a)
+            if contiguous or a._ndim == 1:
+                _float_predicate_bits(
+                    <double*>a._storage.data + a._offset, target, length,
+                    1 if contiguous else a._steps[0], op,
+                )
+            else:
+                _strided_float_predicate_bits(a, target, length, op)
+        else:
+            source = <double*>a._storage.data
+            for i in range(length):
+                x = source[a._linear_offset(i)]
                 nan = c_isnan(x)
                 infinity = c_isinf(x)
                 negative = c_copysign(1.0, x) < 0
-        else:
-            nan = False
-            infinity = False
-            negative = _read_int(a._storage, offset) < 0
-        if op == 0:
-            _write_int(result._storage, result._offset + i, nan)
-        elif op == 1:
-            _write_int(result._storage, result._offset + i, infinity)
-        elif op == 2:
-            _write_int(result._storage, result._offset + i, not nan and not infinity)
-        elif op == 3:
-            _write_int(result._storage, result._offset + i, negative)
-        elif op == 4:
-            _write_int(result._storage, result._offset + i, infinity and negative)
-        else:
-            _write_int(result._storage, result._offset + i, infinity and not negative)
-    return (
-        result if out is not None else _scalar_result(result, _is_scalar_input(value))
-    )
+                if op == 0:
+                    target[i] = nan
+                elif op == 1:
+                    target[i] = infinity
+                elif op == 2:
+                    target[i] = not nan and not infinity
+                elif op == 3:
+                    target[i] = negative
+                elif op == 4:
+                    target[i] = infinity and negative
+                else:
+                    target[i] = infinity and not negative
+    return result if out is not None else _scalar_result(result, _is_scalar_input(value))
 
 
 cdef inline object _predicate_output(nvarray source, nvarray destination, int op):

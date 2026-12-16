@@ -584,10 +584,11 @@ cdef class nvarray:
                     for i in range(size):
                         found |= (narrow[i] != 0) == integer
                 return found
-            for i in range(size):
-                if _read_int(self._storage, self._linear_offset(i)) == integer:
-                    return True
-            return False
+            if self._storage.kind == INT:
+                return bool(_contains_strided_value(<int64_t*>self._storage.data, self, size, integer))
+            return bool(_contains_strided_value(
+                <unsigned char*>self._storage.data, self, size, <unsigned char>integer,
+            ))
         if self._storage.kind == FLOAT and type(value) in (float, bool):
             scalar = PyFloat_AsDouble(value)
             if self._ndim == 1:
@@ -604,16 +605,16 @@ cdef class nvarray:
                     ] == scalar:
                         return True
                 return False
-            for i in range(self.size):
-                if _read_double(self._storage, self._linear_offset(i)) == scalar:
-                    return True
-            return False
+            size = _array_size(self)
+            return bool(size and _contains_strided_value(
+                <double*>self._storage.data, self, size, scalar,
+            ))
         if isinstance(value, nvarray) or type(value) in (int, float, bool):
             matches = _as_array(_binary(self, value, 10))
-            for i in range(matches.size):
-                if _read_int(matches._storage, matches._linear_offset(i)):
-                    return True
-            return False
+            size = _array_size(matches)
+            return bool(size and _contains_strided_value(
+                <unsigned char*>matches._storage.data, matches, size, <unsigned char>1,
+            ))
         for i in range(self.size):
             if self._get(self._linear_offset(i)) == value:
                 return True
@@ -1893,6 +1894,51 @@ cdef inline Py_ssize_t _next_strided_row(
         offset -= indices[axis] * value._steps[axis]
         indices[axis] = 0
     return offset
+
+
+ctypedef fused _membership_type:
+    double
+    int64_t
+    unsigned char
+
+
+@cython.cdivision(True)
+cdef bint _contains_strided_value(
+    const _membership_type *data, nvarray a, Py_ssize_t size, _membership_type value,
+) noexcept:
+    cdef Py_ssize_t offset = a._offset, last = a._ndim - 1, width, step, rows, i, j
+    cdef Py_ssize_t coordinates[4]
+    cdef _membership_type item
+    cdef bint found = False
+    if _membership_type is not double:
+        if _has_fortran_layout(a):
+            for i in range(size):
+                item = data[offset + i]
+                if _membership_type is not int64_t:
+                    item = item != 0
+                found |= item == value
+            return found
+    if _is_contiguous(a):
+        width, step = size, 1
+    elif _is_reversed_contiguous_unary(a):
+        width, step = size, -1
+    else:
+        while last and a._dims[last] == 1:
+            last -= 1
+        width, step = a._dims[last], a._steps[last]
+    rows = size // width
+    for i in range(last):
+        coordinates[i] = 0
+    for i in range(rows):
+        for j in range(width):
+            item = data[offset + j * step]
+            if _membership_type is not double and _membership_type is not int64_t:
+                item = item != 0
+            if item == value:
+                return True
+        if i + 1 < rows:
+            offset = _next_strided_row(a, offset, coordinates, last)
+    return False
 
 
 cdef inline bint _has_fortran_layout(nvarray value) noexcept:

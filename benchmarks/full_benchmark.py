@@ -312,6 +312,17 @@ def chart(data, *, common=False):
                 operation, small, large = ORDER_LAYOUT_CASES[name]
                 name = f"Order queries: {operation}"
                 inputs = small if size == 3 else large
+            elif name in PREDICATE_LAYOUT_CASES:
+                operation, _, label, layout = PREDICATE_LAYOUT_CASES[name]
+                name = f"Strided predicates: {operation}"
+                if layout == "stepped":
+                    dimensions = "4 × 8 × 4" if size == 3 else "4 × 32 × 32"
+                    layout = "reversed batches, stepped last axis"
+                elif layout == "transposed":
+                    dimensions = "16 × 8" if size == 3 else "128 × 256"
+                else:
+                    dimensions = "8 × 16" if size == 3 else "256 × 128"
+                inputs = f"{dimensions}, {label}, {layout}"
             elif name == "tile.2d":
                 name = "2D tile"
                 inputs = "2 × 3, reps (2, 2)" if size == 3 else "48 × 64, reps (2, 3)"
@@ -536,6 +547,15 @@ ORDER_LAYOUT_CASES = {
     ),
 }
 
+PREDICATE_LAYOUT_CASES = {
+    "isnan.strided": ("isnan", np.float64, "float64", "stepped"),
+    "isfinite.strided_int": ("isfinite", np.int64, "int64", "stepped"),
+    "signbit.strided_int": ("signbit", np.int64, "int64", "stepped"),
+    "contains.strided_float": ("contains", np.float64, "float64, absent value", "stepped"),
+    "isfinite.transposed": ("isfinite", np.float64, "float64", "transposed"),
+    "signbit.reversed_float": ("signbit", np.float64, "float64", "fully reversed"),
+}
+
 SUPPLEMENTAL_CASES = (
     "asarray", "ascontiguousarray", "empty_like", "ones_like", "full",
     "full_like", "eye", "identity", "atleast_1d", "atleast_2d",
@@ -557,6 +577,7 @@ SUPPLEMENTAL_CASES = (
     "isclose", "allclose", "argmin", "argmax",
     "bincount", "searchsorted", "operator.matmul",
     *ORDER_LAYOUT_CASES,
+    *PREDICATE_LAYOUT_CASES,
     "meshgrid", "indices", "vecdot",
     "float64", "int64", "intp", "bool",
     "fmax", "fmin", "fmin.different", "copysign",
@@ -788,6 +809,26 @@ def _supplemental_case(name, size, module):
             reversed_value = value[::-1, ::-1]
             return lambda: operation(reversed_value)
         return lambda: operation(value, axis=1)
+    if name in PREDICATE_LAYOUT_CASES:
+        operation_name, dtype, _, layout = PREDICATE_LAYOUT_CASES[name]
+        if layout == "stepped":
+            shape = (4, 8, 8) if size == 3 else (4, 32, 64)
+        else:
+            shape = (8, 16) if size == 3 else (256, 128)
+        source = ((np.arange(np.prod(shape)) % 101) - 50).astype(dtype).reshape(shape)
+        if operation_name == "isnan":
+            source[::2, ::7, ::3] = np.nan
+        value = qa.asarray(source) if module is qa else source
+        if layout == "stepped":
+            value = value[::-1, :, ::2]
+        elif layout == "transposed":
+            value = value.T
+        else:
+            value = value[::-1, ::-1]
+        if operation_name == "contains":
+            return lambda: 1_000.0 in value
+        operation = getattr(module, operation_name)
+        return lambda: operation(value)
     if name == "tile.2d":
         rows, columns = (2, 3) if size == 3 else (48, 64)
         source = np.arange(rows * columns, dtype=np.int64).reshape(rows, columns)
