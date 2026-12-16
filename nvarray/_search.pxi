@@ -661,7 +661,7 @@ def bincount(value, weights=None, minlength=0):
     Count nonnegative one-dimensional integers, optionally using weights."""
     cdef nvarray a = _as_array(value)
     cdef nvarray w, result
-    cdef Py_ssize_t i, length, output_size = operator.index(minlength), index
+    cdef Py_ssize_t i, length, output_size, index
     cdef int64_t item, minimum, maximum
     cdef int64_t *source
     cdef int64_t *target
@@ -670,7 +670,8 @@ def bincount(value, weights=None, minlength=0):
     cdef int64_t small_counts[64]
     cdef Py_ssize_t small_size = 0, copied
     cdef bint direct_weights = False
-    if _is_scalar_input(value) or a._ndim != 1:
+    output_size = minlength if type(minlength) is int else operator.index(minlength)
+    if (type(value) is not nvarray and _is_scalar_input(value)) or a._ndim != 1:
         raise ValueError("input must be one-dimensional")
     if a._storage.kind == FLOAT and a.size:
         raise TypeError("bincount input must contain integers")
@@ -720,13 +721,14 @@ def bincount(value, weights=None, minlength=0):
                     raise OverflowError("bincount result is too large")
                 if item >= output_size:
                     output_size = item + 1
-        result = _new_array((output_size,), FLOAT if direct_weights and length else INT)
         if direct_weights and length:
+            result = _new_vector((output_size,), output_size, FLOAT, True)
             weight_data = <double*>w._storage.data + w._offset
             weighted_target = <double*>result._storage.data
             for i in range(length):
                 weighted_target[<Py_ssize_t>source[i]] += weight_data[i]
         else:
+            result = _new_array((output_size,), INT)
             target = <int64_t*>result._storage.data
             for i in range(length):
                 target[<Py_ssize_t>source[i]] += 1
