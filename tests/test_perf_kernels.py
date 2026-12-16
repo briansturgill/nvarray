@@ -1902,6 +1902,24 @@ def test_repeated_integer_output_retains_specialized_kernels(name, reverse):
     np.testing.assert_array_equal(np.asarray(out), expected)
 
 
+@pytest.mark.parametrize("defect", [None, 513, 1007])
+def test_periodic_integer_floor_divide_checks_entire_input(defect):
+    numerators = np.resize(np.array([-9, -1, 0, 1, 13], dtype=np.int64), 1024)
+    divisors = np.resize(np.array([3, 1, -2], dtype=np.int64), 1024)
+    if defect is not None:
+        divisors[defect] = 0
+    with np.errstate(divide="ignore"):
+        expected = np.floor_divide(numerators, divisors)
+    left, right = nv.asarray(numerators), nv.asarray(divisors)
+    with warnings.catch_warnings(record=True) as seen:
+        warnings.simplefilter("always")
+        assert nv.floor_divide(left, right, out=left) is left
+    assert len(seen) == (0 if defect is None else 1)
+    if seen:
+        assert "divide by zero" in str(seen[0].message)
+    np.testing.assert_array_equal(left, expected)
+
+
 @pytest.mark.parametrize("length", [0, 15, 16, 63, 64, 65, 127, 128, 129])
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize("special", [None, float("nan"), float("inf"), 0.0])

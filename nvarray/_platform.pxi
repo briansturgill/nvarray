@@ -3580,7 +3580,7 @@ cdef extern from *:
 
     #if !NVARRAY_COMMON_KERNELS
     static Py_ssize_t nvarray_candidate_period(const void *values, Py_ssize_t size,
-                                                Py_ssize_t limit) {
+                                                Py_ssize_t limit, Py_ssize_t suffix = 2) {
         const char *bytes = static_cast<const char *>(values);
         constexpr Py_ssize_t width = sizeof(uint64_t);
     #if NVARRAY_MSVC_X64
@@ -3593,19 +3593,19 @@ cdef extern from *:
         #else
             if (memcmp(bytes, bytes + period * width, 2 * width)) continue;
         #endif
-            return memcmp(bytes + (size - 2) * width, bytes + (size - period - 2) * width,
-                          2 * width) == 0 ? period : 0;
+            return memcmp(bytes + (size - suffix) * width, bytes + (size - period - suffix) * width,
+                          suffix * width) == 0 ? period : 0;
         }
         return 0;
     }
     #endif
 
     static Py_ssize_t nvarray_int64_pair_period(const int64_t *left, const int64_t *right,
-                                               Py_ssize_t size) noexcept {
+                                               Py_ssize_t size, Py_ssize_t suffix = 2) noexcept {
     #if NVARRAY_ARM64_KERNELS || NVARRAY_X64_LIBMVEC
-        const Py_ssize_t a = nvarray_candidate_period(left, size, 16);
+        const Py_ssize_t a = nvarray_candidate_period(left, size, 16, suffix);
         if (!a) return 0;
-        const Py_ssize_t b = nvarray_candidate_period(right, size, 16);
+        const Py_ssize_t b = nvarray_candidate_period(right, size, 16, suffix);
         if (!b || memcmp(left, left + a, (size - a) * sizeof(*left)) ||
             memcmp(right, right + b, (size - b) * sizeof(*right))) return 0;
         Py_ssize_t period = a;
@@ -9853,6 +9853,9 @@ cdef extern from *:
     int nvarray_can_defer_contiguous_divide() noexcept
     Py_ssize_t nvarray_int64_pair_period(
         const int64_t *left, const int64_t *right, Py_ssize_t size
+    ) noexcept
+    Py_ssize_t nvarray_int64_pair_period_with_suffix "nvarray_int64_pair_period"(
+        const int64_t *left, const int64_t *right, Py_ssize_t size, Py_ssize_t suffix
     ) noexcept
     bint nvarray_can_divide_without_warning() noexcept
     int nvarray_divide_without_warning(
