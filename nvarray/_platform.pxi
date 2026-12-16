@@ -1044,12 +1044,10 @@ cdef extern from *:
     template <int op>
     static Py_ssize_t nvarray_double_compare_loop_sse2(const double *left, const double *right,
                                                        unsigned char *out, Py_ssize_t size) {
-        const __m128i select = _mm_setr_epi8(1, 2, 4, 8, 16, 32, 64, (char)128,
-                                             0, 0, 0, 0, 0, 0, 0, 0);
         const __m128i one = _mm_set1_epi8(1);
         Py_ssize_t i = 0;
         for (; i <= size - 8; i += 8) {
-            int mask = 0;
+            __m128 masks[4];
             for (int j = 0; j < 4; ++j) {
                 __m128d a = _mm_loadu_pd(left + i + 2*j);
                 __m128d b = _mm_loadu_pd(right + i + 2*j);
@@ -1060,12 +1058,16 @@ cdef extern from *:
                 else if (op == 11) m = _mm_cmpneq_pd(a, b);
                 else if (op == 12) m = _mm_cmpgt_pd(a, b);
                 else m = _mm_cmpge_pd(a, b);
-                mask |= _mm_movemask_pd(m) << (2*j);
+                masks[j] = _mm_castpd_ps(m);
             }
-            __m128i spread = _mm_set1_epi8((char)mask);
-            __m128i bytes = _mm_and_si128(
-                _mm_cmpeq_epi8(_mm_and_si128(spread, select), select), one);
-            _mm_storel_epi64((__m128i *)(out + i), bytes);
+            // Each double's two 32-bit words contain the same mask.
+            const __m128i lo = _mm_castps_si128(
+                _mm_shuffle_ps(masks[0], masks[1], _MM_SHUFFLE(2, 0, 2, 0)));
+            const __m128i hi = _mm_castps_si128(
+                _mm_shuffle_ps(masks[2], masks[3], _MM_SHUFFLE(2, 0, 2, 0)));
+            const __m128i packed = _mm_packs_epi32(lo, hi);
+            const __m128i bytes = _mm_and_si128(_mm_packs_epi16(packed, packed), one);
+            _mm_storel_epi64(reinterpret_cast<__m128i *>(out + i), bytes);
         }
         return i;
     }
