@@ -2594,6 +2594,17 @@ NumPy in those focused timings.
 
 ### Confirmed misses in the next Windows pass
 
+For native x86-64 double comparisons, retain the existing packed predicates
+and compact their masks in vector registers. Shuffle duplicate 32-bit
+words before packing to Boolean bytes, avoiding a round trip through an
+integer bitmask. Six alternating Bill Windows processes with MSVC 14.51
+put allocating 1,024-element `not_equal` at 981 → 376 ns (2.055× NumPy).
+`less_equal` reached 2.031×, and four other array comparisons reached
+1.86–1.93×. The reused `not_equal` fixture improved from 930 to 420 ns
+(1.62×). All 20,736 differential observations matched the baseline
+across the six comparisons, four rounding modes, signed zeros, subnormal
+values, NaNs, reversed input and strided output.
+
 Classify an initial run of normal float64 values from their exponent bits
 and fill its isfinite output bytes in one write. Use the established
 comparisons from the first block with zeros, subnormals, infinities, or
