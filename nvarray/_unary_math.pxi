@@ -524,7 +524,7 @@ cdef void _strided_absolute(
             if _round_input_type is double:
                 start = nvarray_float_sign_unary(source, target, size, 1)
             elif _round_input_type is int64_t:
-                start = nvarray_integer_unary(source, target, size, 1)
+                start = nvarray_integer_unary(source, target, size, 1, 1)
         for i in range(start, size):
             target[i] = _absolute_value(source[i])
     elif step == 2:
