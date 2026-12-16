@@ -1452,6 +1452,14 @@ warning observations. Reused 512 × 3 `divmod` by 0.3 fell from 18.83 to
 Both 32,769-element controls exceeded 3.1×. Wide-range controls remained
 on the original scalar algorithm.
 
+For native x86-64 contiguous integer `divmod`, a single unsigned 32-bit
+division yields the quotient and remainder when both inputs fit and the
+divisor is positive. Continue with the full signed path at the first
+ineligible value. On George2 (GCC 11.4), allocating 1,024 values fell
+from 13.87 to 3.04 µs (3.35× NumPy) and reused output from 13.99 to
+3.22 µs (3.08×). The 3,000 differential observations cover large values,
+mixed signs, integer overflow, zero divisors and output aliases.
+
 ### Native ARM64 column extrema
 
 Use the packed ARM64 minimum and maximum instructions in row order for
