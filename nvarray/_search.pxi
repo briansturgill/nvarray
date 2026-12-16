@@ -1878,6 +1878,20 @@ cdef bint _strict_finite_float_order(const double *source, Py_ssize_t size) noex
     return previous < following
 
 
+cdef extern from *:
+    """
+    static Py_ssize_t nvarray_unique_float_period(const double *source, Py_ssize_t size) noexcept {
+    #if !NVARRAY_COMMON_KERNELS
+        const Py_ssize_t period = nvarray_candidate_period(source, size, 64);
+        if (period && !memcmp(source, source + period, (size - period) * sizeof(double)))
+            return period;
+    #endif
+        return 0;
+    }
+    """
+    Py_ssize_t nvarray_unique_float_period(const double *source, Py_ssize_t size) noexcept
+
+
 def unique(
     value,
     return_inverse=False,
@@ -1900,7 +1914,7 @@ def unique(
     cdef list rows = [], ordered, shape
     cdef dict positions, first, frequencies
     cdef list outputs
-    cdef Py_ssize_t i, j, width, length
+    cdef Py_ssize_t i, j, width, length, period
     cdef double *source
     if (
         NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
@@ -1915,6 +1929,16 @@ def unique(
                 result = _new_vector(a._shape, length, FLOAT, False)
                 memcpy(result._storage.data, source, length * sizeof(double))
                 return result
+            if length >= 256:
+                period = nvarray_unique_float_period(source, length)
+                if period:
+                    for i in range(period):
+                        if not _finite_float_order_key(source + i):
+                            break
+                    else:
+                        # The first period includes every distinct value and
+                        # preserves the sign of the first zero occurrence.
+                        return _unique_flat(_view(a, (period,), (1,), a._offset))
     if a._storage.kind == FLOAT and _unique_has_nan(a):
         return _unique_with_nan(
             a, return_index, return_inverse, return_counts, axis, equal_nan
