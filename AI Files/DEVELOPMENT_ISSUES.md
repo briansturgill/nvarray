@@ -6004,3 +6004,22 @@ keeping scalar pairs, scalar tails, and their FP flags. In alternating
 All 15,360 exact checks and 244 targeted tests passed. Checking
 the proved period and leaving scalar-heavy blocks on the existing
 path restored the exact-power control timing.
+
+On George2 (Intel Linux, GCC 11.4), reuse the packed AVX2
+float64-to-int64 conversion prefix under the original astype
+FP status handling. The 1,024-value method took about 740 to
+490 ns in focus and reached 1.69× in full, with 26,880 exact
+observations. Early state avoidance lowered focused calls to
+367–383 ns, and wide valid int64 values slowed 17–21% against
+the first change. Both follow-ups were dropped. The 512 × 3
+asarray cast measured 1.53× in full.
+
+On Theburrow (Apple Clang), the packed binary-scale divmod
+and floor-division loop must preserve the scalar rounding
+increment's inexact status on large integral quotients.
+The compiler evaluates that increment before selecting the scalar
+result. Including the same packed increment produced zero mismatches
+in 12,800 exact checks compared with 940 before, including preservation
+of pre-set flags. Official 512 × 3 partial divmod measured 1.179 µs
+up from 1.138 µs, a 6.66× focused ratio. A broader guard substantially
+slowed ordinary and tiny-divisor cases and was discarded.
