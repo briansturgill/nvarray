@@ -1492,7 +1492,10 @@ cdef class nvarray:
 
     def __imod__(self, value):
         self._require_writable()
-        if NVARRAY_ARM64_KERNELS and _inplace_integer_scalar(self, value, 4):
+        if (
+            NVARRAY_ARM64_KERNELS
+            or (NVARRAY_X64_SSE2 and self._storage.kind == INT and type(value) is int)
+        ) and _inplace_integer_scalar(self, value, 4):
             return self
         self._inplace(_binary(self, value, 4))
         return self
