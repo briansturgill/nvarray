@@ -7226,7 +7226,36 @@ cdef extern from *:
                                          Py_ssize_t, Py_ssize_t, Py_ssize_t, Py_ssize_t, int) {}
     #endif
 
+    #if NVARRAY_X64_VARIABLE_SHIFT && !defined(_MSC_VER)
+    __attribute__((target("avx2")))
+    static Py_ssize_t nvarray_count_nonzero_float_avx2(const double *data, Py_ssize_t size) {
+        const auto zero = _mm256_setzero_pd();
+        __m256i counts[4] = {_mm256_setzero_si256(), _mm256_setzero_si256(),
+                             _mm256_setzero_si256(), _mm256_setzero_si256()};
+        Py_ssize_t i = 0;
+        for (; i <= size - 16; i += 16) {
+            for (int lane = 0; lane < 4; ++lane) {
+                const auto values = _mm256_loadu_pd(data + i + 4*lane);
+                const auto equal = _mm256_cmp_pd(values, zero, _CMP_EQ_OQ);
+                counts[lane] = _mm256_sub_epi64(counts[lane], _mm256_castpd_si256(equal));
+            }
+        }
+        const auto totals = _mm256_add_epi64(_mm256_add_epi64(counts[0], counts[1]),
+                                             _mm256_add_epi64(counts[2], counts[3]));
+        const auto halves = _mm_add_epi64(_mm256_castsi256_si128(totals),
+                                           _mm256_extracti128_si256(totals, 1));
+        const auto zeros = _mm_add_epi64(halves, _mm_srli_si128(halves, 8));
+        Py_ssize_t count = i - _mm_cvtsi128_si64(zeros);
+        for (; i < size; ++i) count += data[i] != 0.0;
+        return count;
+    }
+    #endif
+
     static Py_ssize_t nvarray_count_nonzero_float(const double *data, Py_ssize_t size) {
+    #if NVARRAY_X64_VARIABLE_SHIFT && !defined(_MSC_VER)
+        if (size >= 64 && nvarray_avx2_supported())
+            return nvarray_count_nonzero_float_avx2(data, size);
+    #endif
     #if NVARRAY_MSVC_ARM64
         if (!nvarray_arm64_extreme_fpcr_supported()) return -1;
         const float64x2_t zero = vdupq_n_f64(0.0);
