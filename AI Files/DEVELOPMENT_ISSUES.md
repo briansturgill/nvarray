@@ -6693,3 +6693,13 @@ conversion rounds the integer magnitude to even before the exact floating
 scale, preserving Python rounding under all tested modes. On Fluffy the
 11,025 differential records and 872 floating-point mode, status, error
 and bit observations matched the original checkout.
+
+When the portable compiler leaves a contiguous import loop scalar, reuse
+packed SSE2 comparison against zero for float64-to-Boolean on Intel and
+widen four float32 values per NEON load on MSVC ARM64. The 64 × 64 Boolean
+cast moved from 3.25 to 1.12 µs on George2 and 3.10 to 1.17 µs on Bill.
+Fred’s float32 widening moved from 1.15 to 0.95 µs in the broad probe and
+about 1.08 to 0.80 µs in alternating 4,096-value repeats. Each platform
+matched its 11,025 conversion records and passed the native suite and
+benchmark. Fred and George2 also matched 126 focused result-byte and
+floating-point-status observations apiece for these packed changes.
