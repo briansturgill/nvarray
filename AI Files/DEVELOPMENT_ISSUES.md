@@ -1468,6 +1468,21 @@ On George2 (GCC 11.4), SSE2 first moved 1,024-value equality from about
 for equality and 2.11–2.13× for inequality. The 32,768-element controls
 improved from about 17.5 to 8.8–9.2 µs. Pairwise tests covered mismatches
 in the low and high words, strided and reversed views, and block tails.
+The third trial allocated known-size vector outputs directly. On George2
+the 1,024-element `equal` and `not_equal` calls measured 277 and 278 ns,
+reaching 2.13× and 2.16× NumPy.
+
+### Stride-two slice assignment
+
+Check short exact slice steps through the integer C API. For disjoint
+same-dtype assignments, unroll four independent stores when the selected
+destination columns have step two or minus two and the input columns are
+contiguous. Keep the generic path for broadcast values, external backing,
+overlapping storage, and unsupported strides. On Fluffy (GCC 13.3), the
+48 × 64 reversed Boolean assignment fell from 397 to 227 ns (2.09×
+NumPy), and the float64 case from 417 to 227 ns (2.23×). All six wide
+dtype and layout controls reached 2.09–2.43×. The 8 × 12 fixed cases took
+about 91 ns in repeated calls. All 2,100 slice and alias observations matched.
 
 ### Native ARM64 column extrema
 
@@ -1592,6 +1607,16 @@ on Bill (MSVC 14.51). The native 48 × 64 sum fell from 3.91 to 0.98 µs
 (3.73× NumPy), and product reached 3.72×. Both-axis-reversed controls
 remained essentially unchanged.
 
+### Native Boolean sums from float inputs
+
+For contiguous batches of three columns reduced over the middle axis,
+convert each float to truth in the Boolean sum loop. Reuse the existing
+guard for masked floating-point traps so reordering comparisons does not
+change trap behavior. On Bill (MSVC 14.51), the 512 × 4 × 3 function
+fell from 69.08 to 3.50 µs (20.39× NumPy), and the method reached 20.01×.
+The dtype and layout controls stayed within 2%. All 14,400 exact parity
+observations matched.
+
 ### Native reused-output math on Bill
 
 For bounded same-sign divmod on Windows x64, confirm UCRT's scalar
@@ -1606,6 +1631,13 @@ changing evaluation order. On Bill, reused arcsine fell from 10.40 to
 9.69 µs (1.04× NumPy), arccosine from 9.87 to 8.63 µs (1.12×), and
 cosine from 5.33 to 3.96 µs (1.24× after two changes). Each 8,640-case
 bit, warning, errno, and floating status comparison matched.
+
+For reversed UCRT sine, cosine, tangent, and arccosine, prove a repeated
+period before replaying scalar results. On Bill, 48 × 64 cosine fell
+from 10.13 to 2.74 µs (3.84× NumPy). Sine, tangent, and arccosine reached
+4.54×, 4.99×, and 6.91×. All 6,144 exact parity observations matched.
+Distinct reversed cosine and tangent ran 4–5% slower when the period
+test failed.
 
 ### Sparse meshgrid from two contiguous vectors
 
