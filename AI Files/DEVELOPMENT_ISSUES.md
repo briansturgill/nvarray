@@ -7023,3 +7023,51 @@ ceil and floor. Bill's pinned focused calls took 681 and 675 ns. The
 final report measured 1.28× and 1.31× NumPy respectively, with reused
 trunc at 1.33× and rint at 1.90×. The adjustment only compiles into
 the MSVC x64 native build. The broader out-of-line trial was discarded.
+
+### Direct NaN reductions on strided and non-last axes
+
+Audit the NaN reducers by layout and output mode. Packed whole-array
+`nansum` and packed last-axis extrema already have direct kernels.
+Column, transposed, and general-stride extrema still made a sanitized
+copy, a NaN mask, and a selection result. Wide row `nansum` cleaned an
+entire matrix before applying the ordinary sum tree. Keep explicit
+dtype casts and tuple-axis sum handling on their validated paths.
+
+The first portable pass on Fluffy WSL with GCC 13.3 brought 512 × 64
+reused column `nanmin` from about 76 to 26 µs and reused transposed
+last-axis `nanmin` from about 173 to 26 µs. Wide reused row `nansum`
+went from about 11.0 to 4.7 µs. The 43,776 differential records matched
+values, warnings, and sticky exception flags. The remaining contiguous
+column gap led to a tiled portable loop that accumulates neighboring
+columns while preserving reduction order within each slice.
+
+The portable column tile brought Fluffy's reused column `nanmin` to
+16.7 µs. A standalone comparison of fixed tile widths 2, 4, 8, 16,
+and 32 did not close the remaining NumPy gap. The native ARM64 route
+reuses the packed minimum-number and maximum-number operations across
+neighboring physical columns. It restores the sign of the first zero
+when necessary and falls back on signaling NaNs. Paired 512 × 64
+column timings reached 4.90 µs for `nanmin` and 4.89 µs for `nanmax`.
+Transposed axis-zero `nanmin` reused the existing packed row kernel and
+fell from 170.14 to 3.54 µs. Wide reused `nansum` along the last axis
+reached 4.91 µs. Non-unit-stride extrema still use the ordered scalar
+kernel. Standalone ARM64 column checks also passed on macOS and Fred
+Windows.
+
+On George2 with GCC 11.4, the shared SSE2 route screens NaNs before
+comparing adjacent columns and keeps the earlier operand on ties.
+Focused 512 × 64 reused column `nanmin` went from 586 µs in the parent
+to 36.1 µs with the portable tile and 19.2 µs with SSE2. The MSVC x64
+SSE2 trial changed the invalid flag on signaling-NaN extrema, including
+small scalar cases, so it was dropped from that build. Pinned Bill
+trials also showed that direct column `nansum` took about 33 µs versus
+29 µs after cleaning, so the MSVC x64 build uses the existing column
+sum route. The reused row sum still fell from about 40 to 19 µs.
+
+The final builds matched all 43,776 differential records on each of
+Fluffy WSL, George2, and Bill. The full reports now include mixed-NaN
+column extrema and wide row sums with reused outputs. At 512 × 64 the
+full column min/max ratios were 2.51× and 2.46× on Fluffy and 2.17× for
+both on George2. Bill retained the portable column extrema. They took
+50.6 and 35.5 µs, respectively, against NumPy's 30.5 and 30.4 µs in
+that report. The full functional suites passed on all three hosts.

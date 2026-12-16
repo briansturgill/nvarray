@@ -2763,6 +2763,60 @@ cdef extern from *:
         }
         return missing;
     }
+
+    template<bool maximum>
+    #if NVARRAY_MSVC_ARM64
+    __declspec(noinline)
+    #endif
+    static bool nvarray_neon_nan_extreme_columns(
+        const double *source, double *target, Py_ssize_t rows,
+        Py_ssize_t columns, Py_ssize_t row_step
+    ) noexcept {
+        const auto nan = vdupq_n_f64(NAN);
+        bool missing = false;
+        Py_ssize_t col = 0;
+        for (; columns - col >= 8; col += 8) {
+            auto a = nan, b = nan, c = nan, d = nan;
+            for (Py_ssize_t row = 0; row < rows; ++row) {
+                const double *values = source + row * row_step + col;
+                a = nvarray_neon_nan_extreme<maximum>(a, vld1q_f64(values));
+                b = nvarray_neon_nan_extreme<maximum>(b, vld1q_f64(values + 2));
+                c = nvarray_neon_nan_extreme<maximum>(c, vld1q_f64(values + 4));
+                d = nvarray_neon_nan_extreme<maximum>(d, vld1q_f64(values + 6));
+            }
+            vst1q_f64(target + col, a);
+            vst1q_f64(target + col + 2, b);
+            vst1q_f64(target + col + 4, c);
+            vst1q_f64(target + col + 6, d);
+        }
+        for (Py_ssize_t i = 0; i < col; ++i) {
+            if (target[i] == 0) {
+                // Min/max-number can change the sign of a tied zero.
+                for (Py_ssize_t row = 0; row < rows; ++row) {
+                    const double value = source[row * row_step + i];
+                    if (value == 0) {
+                        target[i] = value;
+                        break;
+                    }
+                }
+            } else if (std::isnan(target[i])) {
+                target[i] = NAN;
+                missing = true;
+            }
+        }
+        for (; col < columns; ++col) {
+            double best = NAN;
+            for (Py_ssize_t row = 0; row < rows; ++row) {
+                const double value = source[row * row_step + col];
+                if (!std::isnan(value) &&
+                    (std::isnan(best) || (maximum ? value > best : value < best)))
+                    best = value;
+            }
+            target[col] = best;
+            missing |= std::isnan(best);
+        }
+        return missing;
+    }
     #endif
 
     #if NVARRAY_MSVC_ARM64
@@ -2770,11 +2824,70 @@ cdef extern from *:
     static inline void nvarray_extreme_restore_status(uint64_t status);
     #endif
 
-    static int nvarray_nan_extreme_rows(const double *source, double *target,
-                                         Py_ssize_t rows, Py_ssize_t columns,
-                                         bool maximum) noexcept {
+    #if NVARRAY_X64_SSE2 && NVARRAY_IEEE_BINARY64 && !NVARRAY_MSVC_X64
+    template<bool maximum>
+    static inline __m128d nvarray_x64_nan_extreme(
+        __m128d best, __m128d values, __m128d identity
+    ) noexcept {
+        const auto ordered = _mm_cmpord_pd(values, values);
+        values = _mm_or_pd(_mm_and_pd(ordered, values), _mm_andnot_pd(ordered, identity));
+        // SSE2 selects the second operand on a tie, including signed zeros.
+        return maximum ? _mm_max_pd(values, best) : _mm_min_pd(values, best);
+    }
+
+    template<bool maximum>
+    static bool nvarray_x64_nan_extreme_columns(
+        const double *source, double *target, Py_ssize_t rows,
+        Py_ssize_t columns, Py_ssize_t row_step
+    ) noexcept {
+        const double neutral = maximum ? -INFINITY : INFINITY;
+        const auto identity = _mm_set1_pd(neutral);
+        bool missing = false;
+        Py_ssize_t col = 0;
+        for (; columns - col >= 8; col += 8) {
+            auto a = identity, b = identity, c = identity, d = identity;
+            for (Py_ssize_t row = 0; row < rows; ++row) {
+                const double *values = source + row * row_step + col;
+                a = nvarray_x64_nan_extreme<maximum>(a, _mm_loadu_pd(values), identity);
+                b = nvarray_x64_nan_extreme<maximum>(b, _mm_loadu_pd(values + 2), identity);
+                c = nvarray_x64_nan_extreme<maximum>(c, _mm_loadu_pd(values + 4), identity);
+                d = nvarray_x64_nan_extreme<maximum>(d, _mm_loadu_pd(values + 6), identity);
+            }
+            _mm_storeu_pd(target + col, a);
+            _mm_storeu_pd(target + col + 2, b);
+            _mm_storeu_pd(target + col + 4, c);
+            _mm_storeu_pd(target + col + 6, d);
+        }
+        for (; col < columns; ++col) {
+            double best = neutral;
+            for (Py_ssize_t row = 0; row < rows; ++row) {
+                const double value = source[row * row_step + col];
+                if (!std::isnan(value) && (maximum ? value > best : value < best)) best = value;
+            }
+            target[col] = best;
+        }
+        for (col = 0; col < columns; ++col) {
+            if (target[col] != neutral) continue;
+            bool found = false;
+            for (Py_ssize_t row = 0; row < rows && !found; ++row)
+                found = !std::isnan(source[row * row_step + col]);
+            if (!found) {
+                target[col] = NAN;
+                missing = true;
+            }
+        }
+        return missing;
+    }
+    #endif
+
+    static int nvarray_nan_extreme_matrix(
+        const double *source, double *target, Py_ssize_t rows, Py_ssize_t columns,
+        Py_ssize_t row_step, Py_ssize_t output_step, bool maximum
+    ) noexcept {
     #if NVARRAY_ARM64_KERNELS && NVARRAY_IEEE_BINARY64
-        if (rows < 8 || columns < 32 || !nvarray_arm64_libm::default_mode()) return -1;
+        const bool across_rows = output_step == 0;
+        if ((across_rows ? rows < 8 || columns < 32 : rows < 32 || columns < 8) ||
+                !nvarray_arm64_libm::default_mode()) return -1;
     #if NVARRAY_MSVC_ARM64
         constexpr uint64_t invalid = UINT64_C(1);
         const uint64_t before = nvarray_extreme_read_status();
@@ -2782,9 +2895,18 @@ cdef extern from *:
     #else
         if (fetestexcept(FE_INVALID)) return -1;
     #endif
-        const bool missing = maximum
-            ? nvarray_neon_nan_extreme_rows<true>(source, target, rows, columns)
-            : nvarray_neon_nan_extreme_rows<false>(source, target, rows, columns);
+        bool missing;
+        if (across_rows) {
+            missing = maximum
+                ? nvarray_neon_nan_extreme_rows<true>(source, target, rows, columns)
+                : nvarray_neon_nan_extreme_rows<false>(source, target, rows, columns);
+        } else {
+            if (output_step < 0) source -= columns - 1;
+            missing = maximum
+                ? nvarray_neon_nan_extreme_columns<true>(source, target, rows, columns, row_step)
+                : nvarray_neon_nan_extreme_columns<false>(source, target, rows, columns, row_step);
+            if (output_step < 0) std::reverse(target, target + columns);
+        }
         // A signaling NaN invalidates the speculative extrema.
     #if NVARRAY_MSVC_ARM64
         const uint64_t after = nvarray_extreme_read_status();
@@ -2798,6 +2920,21 @@ cdef extern from *:
             return -1;
         }
     #endif
+        return missing;
+    #elif NVARRAY_X64_SSE2 && NVARRAY_IEEE_BINARY64 && !NVARRAY_MSVC_X64
+        if (output_step == 0 || rows < 32 || columns < 8) return -1;
+        const unsigned before = _mm_getcsr();
+        if ((before & (_MM_MASK_MASK | UINT32_C(0x8041))) != _MM_MASK_MASK) return -1;
+        if (output_step < 0) source -= columns - 1;
+        const bool missing = maximum
+            ? nvarray_x64_nan_extreme_columns<true>(source, target, rows, columns, row_step)
+            : nvarray_x64_nan_extreme_columns<false>(source, target, rows, columns, row_step);
+        const unsigned after = _mm_getcsr();
+        if (after & _MM_EXCEPT_INVALID) {
+            _mm_setcsr(after & ~_MM_EXCEPT_INVALID);
+            return -1;
+        }
+        if (output_step < 0) std::reverse(target, target + columns);
         return missing;
     #else
         return -1;
@@ -11728,9 +11865,9 @@ cdef extern from *:
     int nvarray_norm_extreme(
         const double *source, Py_ssize_t size, bint maximum, double *answer
     ) noexcept
-    int nvarray_nan_extreme_rows(
+    int nvarray_nan_extreme_matrix(
         const double *source, double *target, Py_ssize_t rows, Py_ssize_t columns,
-        bint maximum,
+        Py_ssize_t row_step, Py_ssize_t output_step, bint maximum,
     ) noexcept
     int nvarray_nan_extreme_contiguous(
         const double *source, Py_ssize_t size, bint maximum, double *answer

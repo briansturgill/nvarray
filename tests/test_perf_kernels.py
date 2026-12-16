@@ -120,6 +120,13 @@ def test_nansum_preserves_sum_order_at_kernel_boundaries(length):
     actual = np.float64(nv.nansum(nv.asarray(values)))
     expected = np.float64(nv.sum(nv.asarray(sanitized)))
     assert actual.tobytes() == expected.tobytes()
+    data = np.stack((values, values[::-1]))
+    source = nv.asarray(np.repeat(data, 2, axis=1))[:, ::2]
+    output = nv.empty(2)
+    assert nv.nansum(source, axis=-1, out=output) is output
+    assert output.tobytes() == nv.sum(
+        nv.asarray(np.where(np.isnan(data), 0.0, data)), axis=-1
+    ).tobytes()
 
 
 def test_boolean_column_counts_preserve_overlapping_input():
@@ -187,31 +194,40 @@ def test_ptp_three_columns_preserves_output_when_overflow_warns():
 
 
 @pytest.mark.parametrize("operation", [nv.nanmin, nv.nanmax])
-def test_wide_nan_extrema_match_strided_values_and_warn_before_writing(operation):
+@pytest.mark.parametrize("axis", [0, 1])
+def test_wide_nan_extrema_match_strided_values_and_warn_before_writing(operation, axis):
     values = np.resize(np.array([-0.0, 0.0, 3.0, -2.0, np.nan]), (17, 33))
+    packed = values.T.copy() if axis == 0 else values
+    if axis == 0:
+        values = packed.T
     values[0] = -0.0
     values[0, 1::2] = 0.0
     values[1] = np.inf if operation is nv.nanmin else -np.inf
     values[1, 0] = np.nan
-    source = nv.asarray(values)
+    # Keep the writable source shared with values so the warning case updates it.
+    source = nv.asarray(packed)
     strided = nv.asarray(np.repeat(values, 2, axis=1))[:, ::2]
+    if axis == 0:
+        strided = strided.T
     output = nv.full(17, 11.0)
-    assert operation(source, axis=1, out=output) is output
-    assert output.tobytes() == operation(strided, axis=1).tobytes()
+    assert operation(source, axis=axis, out=output) is output
+    assert output.tobytes() == operation(strided, axis=axis).tobytes()
 
     # A signaling NaN in the same packed lane must not discard the earlier extremum.
     values[3] = 1.0
     values[3, 0] = -10.0 if operation is nv.nanmin else 10.0
     values.view(np.uint64)[3, 8] = 0x7FF0000000004321
     padded = nv.asarray(np.repeat(values, 2, axis=1))[:, ::2]
-    assert operation(source, axis=1).tobytes() == operation(padded, axis=1).tobytes()
+    if axis == 0:
+        padded = padded.T
+    assert operation(source, axis=axis).tobytes() == operation(padded, axis=axis).tobytes()
 
     values[-1] = np.nan
     expected = output.tobytes()
     with warnings.catch_warnings():
         warnings.simplefilter("error", RuntimeWarning)
         with pytest.raises(RuntimeWarning, match="All-NaN slice encountered"):
-            operation(source, axis=1, out=output)
+            operation(source, axis=axis, out=output)
     assert output.tobytes() == expected
 
 
