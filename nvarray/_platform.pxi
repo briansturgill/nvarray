@@ -3214,9 +3214,12 @@ cdef extern from *:
                                           Py_ssize_t size, Py_ssize_t step, int op) {
     #if NVARRAY_MSVC_SCALAR_LIBM || NVARRAY_DARWIN_ARM64 || (NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64 && \
         (defined(__GNUC__) || defined(__clang__)))
-        // Apple's reversed logarithms use scalar libm. Preserve those
-        // result bits while avoiding repeated calls for the same input.
-        if (NVARRAY_DARWIN_ARM64 && (step != -1 || op > 2)) return 0;
+        // Apple uses scalar libm for reversed logarithms and for exp
+        // when the guarded vector calculation has declined.
+        if (NVARRAY_DARWIN_ARM64) {
+            if (step != -1 && (step != 1 || op != 4)) return 0;
+            if (op > 2 && op != 4) return 0;
+        }
         const Py_ssize_t sample = NVARRAY_MSVC_ARM64 && size < 2048 ? 64 : 192;
         if (size < (NVARRAY_MSVC_ARM64 ? 512 : 2048)) return 0;
     #if NVARRAY_MSVC_X64
@@ -3255,7 +3258,7 @@ cdef extern from *:
         if (repeats < 12) return 0;
         Py_ssize_t period = size;
     #if NVARRAY_DARWIN_ARM64
-        const double *first = source - (size - 1);
+        const double *first = step == 1 ? source : source - (size - 1);
         const Py_ssize_t candidate = nvarray_candidate_period(first, size, 256);
         if (candidate && !memcmp(first, first + candidate,
                                  (size - candidate) * sizeof(double))) period = candidate;
