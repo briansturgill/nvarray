@@ -4841,7 +4841,7 @@ cdef extern from *:
     #endif
     }
 
-    static Py_ssize_t nvarray_nonzero_divisors_neon(const double *data, Py_ssize_t size) {
+    static Py_ssize_t nvarray_nonzero_divisor_prefix(const double *data, Py_ssize_t size) {
     #if NVARRAY_IEEE_BINARY64 && (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64)
         const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
         const uint64x2_t zero = vdupq_n_u64(0);
@@ -4855,6 +4855,37 @@ cdef extern from *:
         }
         a = vorrq_u64(vorrq_u64(a, b), vorrq_u64(c, d));
         return (vgetq_lane_u64(a, 0) | vgetq_lane_u64(a, 1)) ? -1 : i;
+    #elif NVARRAY_IEEE_BINARY64 && !NVARRAY_X64_SSE2
+        constexpr Py_ssize_t block = 128;
+        constexpr uint64_t magnitude = UINT64_C(0x7fffffffffffffff);
+        if (size < block * 4) return 0;
+        Py_ssize_t start = 0;
+        bool previous_ambiguous = false;
+        for (; size - start >= block; start += block) {
+            uint64_t shared[4] = {UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX};
+            for (Py_ssize_t i = start; i < start + block; i += 4) {
+                for (int lane = 0; lane < 4; ++lane) {
+                    uint64_t bits;
+                    memcpy(&bits, data + i + lane, sizeof(bits));
+                    shared[lane] &= bits;
+                }
+            }
+            // A magnitude bit set in every lane proves that none is zero.
+            const bool ambiguous = ((shared[0] & shared[1] & shared[2] & shared[3])
+                                    & magnitude) == 0;
+            if (ambiguous) {
+                if (previous_ambiguous) break;
+                unsigned zero = 0;
+                for (Py_ssize_t i = start; i < start + block; ++i) {
+                    uint64_t bits;
+                    memcpy(&bits, data + i, sizeof(bits));
+                    zero |= (bits & magnitude) == 0;
+                }
+                if (zero) return -1;
+            }
+            previous_ambiguous = ambiguous;
+        }
+        return start;
     #else
         return 0;
     #endif
@@ -5490,18 +5521,52 @@ cdef extern from *:
         constexpr Py_ssize_t block = 128;
         constexpr uint32_t exponent = 0x7ff00000;
         Py_ssize_t start = 0;
+        bool previous_ambiguous = false;
+        bool try_block_proof = size >= 32 * block;
         for (; size - start >= block; start += block) {
-            unsigned special = 0;
-            for (Py_ssize_t i = start; i < start + block; ++i) {
-                uint64_t a, b;
-                memcpy(&a, left + i, sizeof(a));
-                memcpy(&b, right + i, sizeof(b));
-                const uint32_t ae = static_cast<uint32_t>(a >> 32) & exponent;
-                const uint32_t be = static_cast<uint32_t>(b >> 32) & exponent;
-                // When both exponents are zero, a sign-aware tie is possible.
-                special |= (ae == exponent) | (be == exponent) | ((ae | be) == 0);
+            bool ambiguous = true;
+            if (try_block_proof) {
+                uint32_t combined_or = 0, combined_and = UINT32_MAX;
+                for (Py_ssize_t i = start; i < start + 2; ++i) {
+                    uint64_t a, b;
+                    memcpy(&a, left + i, sizeof(a));
+                    memcpy(&b, right + i, sizeof(b));
+                    const auto merged = static_cast<uint32_t>((a | b) >> 32);
+                    combined_or |= merged;
+                    combined_and &= merged;
+                }
+                // Skip the block proof if the first two pairs already make it
+                // inconclusive.
+                if ((combined_or & exponent) != exponent && (combined_and & exponent) != 0) {
+                    for (Py_ssize_t i = start + 2; i < start + block; ++i) {
+                        uint64_t a, b;
+                        memcpy(&a, left + i, sizeof(a));
+                        memcpy(&b, right + i, sizeof(b));
+                        const auto merged = static_cast<uint32_t>((a | b) >> 32);
+                        combined_or |= merged;
+                        combined_and &= merged;
+                    }
+                    // An absent exponent bit excludes NaNs and infinities. A
+                    // shared exponent bit excludes a zero-exponent tie in any pair.
+                    ambiguous = (combined_or & exponent) == exponent ||
+                                (combined_and & exponent) == 0;
+                }
+                if (ambiguous && previous_ambiguous) try_block_proof = false;
+                previous_ambiguous = ambiguous;
             }
-            if (special) break;
+            if (ambiguous) {
+                unsigned special = 0;
+                for (Py_ssize_t i = start; i < start + block; ++i) {
+                    uint64_t a, b;
+                    memcpy(&a, left + i, sizeof(a));
+                    memcpy(&b, right + i, sizeof(b));
+                    const uint32_t ae = static_cast<uint32_t>(a >> 32) & exponent;
+                    const uint32_t be = static_cast<uint32_t>(b >> 32) & exponent;
+                    // When both exponents are zero, a sign-aware tie is possible.
+                    special |= (ae == exponent) | (be == exponent) | ((ae | be) == 0);
+                }
+                if (special) break;
+            }
             for (Py_ssize_t i = start; i < start + block; ++i) {
                 const double a = left[i], b = right[i];
                 out[i] = (Maximum ? a > b : a < b) ? a : b;
@@ -6102,7 +6167,7 @@ cdef extern from *:
         Py_ssize_t out_step,
         int op,
     ) noexcept
-    Py_ssize_t nvarray_nonzero_divisors_neon(
+    Py_ssize_t nvarray_nonzero_divisor_prefix(
         const double *data, Py_ssize_t size
     ) noexcept
     Py_ssize_t nvarray_where_float_neon(

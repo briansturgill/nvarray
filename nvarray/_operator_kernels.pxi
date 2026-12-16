@@ -843,7 +843,7 @@ cdef void _strided_bitwise_scalar(
 
 
 cdef bint _nonzero_divisors(double *values, Py_ssize_t size) noexcept:
-    cdef Py_ssize_t i, start = nvarray_nonzero_divisors_neon(values, size)
+    cdef Py_ssize_t i, start = nvarray_nonzero_divisor_prefix(values, size)
     cdef uint64_t zero0 = 0, zero1 = 0, zero2 = 0, zero3 = 0
     if start < 0:
         return False
