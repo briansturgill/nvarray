@@ -6221,3 +6221,29 @@ official focused control from 662.5 to 529.2 ns (1.96×). The
 1,024-value allocating control moved from 465.8 to 376.3 ns
 (2.60×). The small reused case stayed 116.7 to 116.6 ns. All
 74,464 observations and 198 focused tests passed.
+
+On Fluffy (ARM64 Linux, GCC 13.3), the direct int64 add entry can
+reuse the existing explicit packed loop for medium vectors. The
+unbounded trial raised the 65,536-value timing along with systemwide
+timing drift. Keeping the existing wide loop moved the 1,024-value
+allocating check from 243–254 to 201–213 ns in alternating focus.
+The full function and operator reached 2.27× and 2.32×. The
+integrated build matched 759,566 exact values and the candidate
+passed 422 focused tests including modular overflow and reversed
+and aliased inputs.
+
+The final George2 `isnan` trial uses two AVX2 narrowing stages
+and one byte shuffle instead of assembling a mask through scalar
+registers. The exact existing 1,024-value fixture took 228 to
+186–187 ns in alternating runs. Full allocating 1,024 and reused
+512 × 3 both reached 2.37×. All 10,240 exact observations and
+71 targeted tests matched. The same revision reached 2.79×
+allocating and 2.29× reused on Bill.
+
+The native x64 mixed-float `logical_not` classifies zero and
+signaling NaNs with integer operations, keeping the deferred invalid
+flag. On Bill (MSVC 14.51) the 1,024-value focus took 867 to
+455 ns and matched all 9,480 value, flag, warning, and alias records.
+The full row reached 2.57× on Bill and 3.09× on George2 (GCC 11.4).
+Bill's 8,192-value focus reached 2.03× and its existing reuse controls
+stayed within 2.7%.
