@@ -333,12 +333,33 @@ static inline float64x2_t power_log(float64x2_t x, float64x2_t &tail) {
     return result;
 }
 
-static inline float64x2_t power_pair(float64x2_t x, float64x2_t y) {
-    float64x2_t log_tail;
-    const float64x2_t log_x = power_log(x, log_tail);
+static inline float64x2_t power_from_log(float64x2_t log_x, float64x2_t log_tail,
+                                          float64x2_t y) {
     const float64x2_t product = vmulq_f64(y, log_x);
     const float64x2_t product_tail = vfmaq_f64(vnegq_f64(product), y, log_x);
     return exp_pair<true>(product, vfmaq_f64(product_tail, y, log_tail));
+}
+
+static inline float64x2_t power_pair(float64x2_t x, float64x2_t y) {
+    float64x2_t log_tail;
+    const float64x2_t log_x = power_log(x, log_tail);
+    return power_from_log(log_x, log_tail, y);
+}
+
+struct PowerLogCache {
+    float64x2_t logs[64];
+    float64x2_t tails[64];
+    uint64_t ready = 0;
+};
+
+static inline float64x2_t power_cached_pair(float64x2_t x, float64x2_t y,
+                                             PowerLogCache &cache, Py_ssize_t slot) {
+    const uint64_t bit = UINT64_C(1) << slot;
+    if (!(cache.ready & bit)) {
+        cache.logs[slot] = power_log(x, cache.tails[slot]);
+        cache.ready |= bit;
+    }
+    return power_from_log(cache.logs[slot], cache.tails[slot], y);
 }
 
 static inline uint64x2_t outside_power_exponent(float64x2_t y) {
@@ -396,10 +417,12 @@ NVARRAY_ARM64_LIBM_NOINLINE static void power_mixed_block(const double *left, co
     }
 }
 
-template <bool scalar_left, bool scalar_right>
+template <bool scalar_left, bool scalar_right, bool cached = false>
 NVARRAY_ARM64_LIBM_NOINLINE static void run_power(const double *left, const double *right,
-                                                 double *target, Py_ssize_t size) {
-    Py_ssize_t i = 0;
+                                                 double *target, Py_ssize_t size,
+                                                 Py_ssize_t pair_period = 0) {
+    PowerLogCache cache;
+    Py_ssize_t i = 0, slot = 0;
     for (; i <= size - 4; i += 4) {
         const float64x2_t a = power_input<scalar_left>(left, i);
         const float64x2_t b = power_input<scalar_left>(left, i + 2);
@@ -407,20 +430,26 @@ NVARRAY_ARM64_LIBM_NOINLINE static void run_power(const double *left, const doub
         const float64x2_t d = power_input<scalar_right>(right, i + 2);
         const uint64x2_t scalar0 = scalar_power_lanes<scalar_left, scalar_right>(a, c);
         const uint64x2_t scalar1 = scalar_power_lanes<scalar_left, scalar_right>(b, d);
+        const Py_ssize_t second_slot = slot + 1 == pair_period ? 0 : slot + 1;
         if (any(vorrq_u64(scalar0, scalar1))) {
             power_mixed_block<scalar_left, scalar_right>(
                 left + (scalar_left ? 0 : i), right + (scalar_right ? 0 : i), target + i);
+        } else if (cached) {
+            vst1q_f64(target + i, power_cached_pair(a, c, cache, slot));
+            vst1q_f64(target + i + 2, power_cached_pair(b, d, cache, second_slot));
         } else {
             vst1q_f64(target + i, power_pair(a, c));
             vst1q_f64(target + i + 2, power_pair(b, d));
         }
+        if (cached) slot = second_slot + 1 == pair_period ? 0 : second_slot + 1;
     }
     for (; i < size; ++i)
         target[i] = std::pow(left[scalar_left ? 0 : i], right[scalar_right ? 0 : i]);
 }
 
 static bool power(const double *left, const double *right, double *target, Py_ssize_t size,
-                  Py_ssize_t left_step, Py_ssize_t right_step) {
+                  Py_ssize_t left_step, Py_ssize_t right_step,
+                  Py_ssize_t base_period = 0) {
     if (size < 16 || (left_step != 0 && left_step != 1) ||
         (right_step != 0 && right_step != 1) || (left_step == 0 && right_step == 0) ||
         !default_mode()) return false;
@@ -434,8 +463,30 @@ static bool power(const double *left, const double *right, double *target, Py_ss
             !eligible_unary<0>(left, size)) return false;
         run_power<false, true>(left, right, target, size);
     } else {
-        if (!eligible_unary<0>(left, size) || !eligible_power_exponents(right, size)) return false;
-        run_power<false, false>(left, right, target, size);
+        if (!eligible_unary<0>(left, base_period ? base_period : size) ||
+            !eligible_power_exponents(right, size)) return false;
+
+        // Duplicate base bits have already been proved. Retain the original
+        // loop for exact-power mixtures concentrated in short scalar blocks.
+        bool use_cache = false;
+        if (base_period) {
+            for (int i = 0; i < 16; i += 4) {
+                const auto first = scalar_power_lanes<false, false>(
+                    vld1q_f64(left + i), vld1q_f64(right + i));
+                const auto second = scalar_power_lanes<false, false>(
+                    vld1q_f64(left + i + 2), vld1q_f64(right + i + 2));
+                if (!any(vorrq_u64(first, second))) {
+                    use_cache = true;
+                    break;
+                }
+            }
+        }
+        if (use_cache) {
+            const Py_ssize_t pair_period = base_period & 1 ? base_period : base_period / 2;
+            run_power<false, false, true>(left, right, target, size, pair_period);
+        } else {
+            run_power<false, false>(left, right, target, size);
+        }
     }
     return true;
 }

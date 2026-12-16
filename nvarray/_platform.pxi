@@ -3983,7 +3983,19 @@ cdef extern from *:
     static int nvarray_vector_power_float(const double *left, const double *right, double *target,
                                           Py_ssize_t size, Py_ssize_t left_step, Py_ssize_t right_step) {
     #if NVARRAY_ARM64_LIBM
-        return nvarray_arm64_libm::power(left, right, target, size, left_step, right_step);
+        Py_ssize_t verified_period = 0;
+        if (size >= 512 && left_step == 1 && right_step == 1 && left != target && right != target) {
+            const Py_ssize_t base_period = nvarray_candidate_period(left, size, 64);
+            if (base_period && !memcmp(left, left + base_period, (size - base_period) * sizeof(double))) {
+                const auto lo = reinterpret_cast<uintptr_t>(left), out = reinterpret_cast<uintptr_t>(target);
+                const auto hi = reinterpret_cast<uintptr_t>(right);
+                const auto bytes = size * sizeof(double);
+                if ((lo < out ? out - lo : lo - out) >= bytes &&
+                    (hi < out ? out - hi : hi - out) >= bytes)
+                    verified_period = base_period;
+            }
+        }
+        return nvarray_arm64_libm::power(left, right, target, size, left_step, right_step, verified_period);
     #elif NVARRAY_DARWIN_ARM64 || NVARRAY_X64_LIBMVEC
         return size >= 512 && left_step == 1 && right_step == 1 &&
                nvarray_periodic_pow(left, right, target, size);
