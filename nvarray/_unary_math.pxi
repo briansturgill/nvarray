@@ -177,7 +177,10 @@ cdef object _libm_unary(object value, int op, object out=None):
     elif contiguous:
         if (
             not start
-            and (NVARRAY_MSVC_SCALAR_LIBM or op in (3, 5, 7, 9))
+            and (
+                NVARRAY_MSVC_SCALAR_LIBM or op in (3, 5, 7, 9)
+                or (NVARRAY_DARWIN_ARM64 and op == 4)
+            )
             and nvarray_cached_scalar_libm(source, target, length, 1, op)
         ):
             start = length
@@ -208,7 +211,10 @@ cdef object _libm_unary(object value, int op, object out=None):
                     target[i] = _libm_unary_value(source[-i], op)
             elif (
                 NVARRAY_MSVC_SCALAR_LIBM
-                or op not in (0, 1, 2, 3, 5, 7, 9)
+                or (
+                    op not in (0, 1, 2, 3, 5, 7, 9)
+                    and not (NVARRAY_DARWIN_ARM64 and op == 4)
+                )
                 or op in (3, 7)
                 or not nvarray_cached_scalar_libm(source, target, length, -1, op)
             ):
