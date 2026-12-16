@@ -564,6 +564,27 @@ def trunc(value, out=None, *, casting="same_kind"):
     Outputs may expand the broadcast shape.
     """
     cdef nvarray source, destination
+    cdef Py_ssize_t length, i
+    cdef double *data
+    cdef uint64_t bits
+    if (
+        NVARRAY_X64_LIBMVEC and NVARRAY_IEEE_BINARY64
+        and out is None and type(value) is nvarray and casting == "same_kind"
+    ):
+        source = value
+        if source._ndim == 1 and source._storage.kind == FLOAT and source._steps[0] == 1:
+            length = source._dims[0]
+            if 0 < length <= 3:
+                data = <double*>source._storage.data + source._offset
+                for i in range(length):
+                    memcpy(&bits, data + i, sizeof(bits))
+                    if (bits & <uint64_t>0x7FFFFFFFFFFFFFFF) >= <uint64_t>0x7FF0000000000000:
+                        break
+                else:
+                    destination = _new_vector(source._shape, length, FLOAT, False)
+                    for i in range(length):
+                        (<double*>destination._storage.data)[i] = nvarray_libm_trunc(data[i])
+                    return destination
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=False)
 
