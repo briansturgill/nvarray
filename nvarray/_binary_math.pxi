@@ -2421,24 +2421,32 @@ cdef uint64_t _mixed_float_xor_three_columns(
     return signaling
 
 
-cdef void _strided_integer_logical_three_columns(
-    const _bitwise_type *source, unsigned char *out, Py_ssize_t rows,
+cdef inline bint _logical_column_value(const _round_input_type *source) noexcept:
+    cdef uint64_t bits
+    if _round_input_type is double:
+        memcpy(&bits, source, sizeof(bits))
+        return (bits & <uint64_t>0x7FFFFFFFFFFFFFFF) != 0
+    return source[0] != 0
+
+
+cdef void _strided_logical_three_columns(
+    const _round_input_type *source, unsigned char *out, Py_ssize_t rows,
     Py_ssize_t row_step, Py_ssize_t column_step,
     Py_ssize_t output_row_step, Py_ssize_t output_column_step,
     const bint *and_mask, const bint *xor_mask,
 ) noexcept:
     cdef Py_ssize_t row
-    cdef const _bitwise_type *values
+    cdef const _round_input_type *values
     cdef unsigned char *target
     for row in range(rows):
         values = source + row * row_step
         target = out + row * output_row_step
-        target[0] = ((values[0] != 0) & and_mask[0]) ^ xor_mask[0]
+        target[0] = (_logical_column_value(values) & and_mask[0]) ^ xor_mask[0]
         target[output_column_step] = (
-            ((values[column_step] != 0) & and_mask[1]) ^ xor_mask[1]
+            (_logical_column_value(values + column_step) & and_mask[1]) ^ xor_mask[1]
         )
         target[2 * output_column_step] = (
-            ((values[2 * column_step] != 0) & and_mask[2]) ^ xor_mask[2]
+            (_logical_column_value(values + 2 * column_step) & and_mask[2]) ^ xor_mask[2]
         )
 
 
@@ -2453,6 +2461,7 @@ cdef bint _broadcast_repeated_logical_row(
         result._ndim != 2 or result._dims[1] != 3 or source._shape != result._shape
         or not repeated._ndim or repeated._dims[repeated._ndim - 1] != 3
         or _array_size(repeated) != 3
+        or (op == 2 and source._storage.kind == FLOAT)
     ):
         return False
     offset = repeated._offset
@@ -2465,14 +2474,20 @@ cdef bint _broadcast_repeated_logical_row(
         if op == 2 and repeated._storage.kind == FLOAT:
             signaling |= _is_signaling_nan(repeated, offset + i * step)
     out = <unsigned char*>result._storage.data + result._offset
-    if source._storage.kind == INT:
-        _strided_integer_logical_three_columns(
+    if source._storage.kind == FLOAT:
+        _strided_logical_three_columns(
+            <double*>source._storage.data + source._offset,
+            out, result._dims[0], source._steps[0], source._steps[1],
+            result._steps[0], result._steps[1], &and_mask[0], &xor_mask[0],
+        )
+    elif source._storage.kind == INT:
+        _strided_logical_three_columns(
             <int64_t*>source._storage.data + source._offset,
             out, result._dims[0], source._steps[0], source._steps[1],
             result._steps[0], result._steps[1], &and_mask[0], &xor_mask[0],
         )
     else:
-        _strided_integer_logical_three_columns(
+        _strided_logical_three_columns(
             <unsigned char*>source._storage.data + source._offset,
             out, result._dims[0], source._steps[0], source._steps[1],
             result._steps[0], result._steps[1], &and_mask[0], &xor_mask[0],
@@ -2654,9 +2669,12 @@ cdef bint _broadcast_logical_native(
                 raise RuntimeError("could not raise floating-point invalid exception")
             return True
         if (
-            not NVARRAY_COMMON_KERNELS and op == 2 and size >= 96
+            not NVARRAY_COMMON_KERNELS and size >= 96
             and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
-            and _broadcast_repeated_logical_row(integers, floats, result, op)
+            and (
+                _broadcast_repeated_logical_row(integers, floats, result, op)
+                or (op != 2 and _broadcast_repeated_logical_row(floats, integers, result, op))
+            )
         ):
             return True
         if op == 2 and size >= 96 and _broadcast_uniform_truth_xor(
