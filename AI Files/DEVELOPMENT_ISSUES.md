@@ -5325,3 +5325,66 @@ transpose axes reuse the same typed view. On Theburrow, `transpose(0)` took
 108 → 45 ns and `transpose(-1)` took 111 → 46 ns. The default call was
 35 → 34 ns, near the cost of a distinct view. Explicit axis errors, read-only
 views, mutation and metadata matched across 3,888 records.
+
+### Packed native counting, integer arithmetic, and indexing
+
+On George2 (Intel Linux, GCC 11.4), use quiet ordered packed comparisons
+for counting nonzero float64 values. Floating comparisons retain denormal
+handling and count NaNs as nonzero, with the existing status behavior.
+The 1,024-value case fell from 1,064 to 122 ns in focus and reached 4.83×
+NumPy in the full report. All 3,120 checks matched results, errno, and
+floating-point flags. Reversed and non-unit strides keep the scalar count.
+The native x64 packed integer absolute value uses sign selection and
+unsigned wrap for `INT64_MIN`. On George2, focused 1,024-value `abs` took
+447 → 264 ns, operator `abs` took 432 → 246 ns, and wide input reached
+2.30×. The 1,024-value reused output remained at 1.79× and reversed at
+1.96×. All 880 exact comparisons matched.
+
+On Fred Windows (MSVC ARM64), the `add` module call and `+` operator can
+allocate an exact matching integer vector directly and enter the existing
+unsigned arithmetic. Focused 1,024-value times went from 379 to 220 ns and
+347 to 197 ns. The full report yielded 2.19× and 2.33×. All 448 exact
+observations and 180 targeted tests passed. For negation, MSVC's generated
+unsigned loop ran faster than the existing handwritten nested NEON calls.
+Use this selection on MSVC ARM64. The same change increased the focused
+GCC ARM64 run from 145 to 214 ns, so the explicit GNU and Clang loop stays
+in use. The Windows 1,024-value `negative` and unary `-` cases reached
+2.15× and 2.52× in focus, with 248 parity records.
+
+On Fluffy (Linux ARM64, GCC 13.3), the existing packed Boolean operations
+can consume reversed input lanes and write forward output. For 48 × 64
+reversed rows, focused add took 2,083 → 490 ns and multiply 1,996 → 503 ns.
+The native full addition ratios were 3.62× for `add` and 3.75× for `+`,
+with 6,480 exact byte, layout and output-alias records. Scope reversed
+vector dispatch to adjacent columns and a contiguous destination. An
+initial broader dispatch slowed transposed controls.
+
+Directly reading the fields of exact CPython slice objects avoids
+intermediate references and iteration for basic two-dimensional indexing.
+Preserve the original slice-index conversion, unusual-index fallback and
+alias handling. Focused Fluffy 8 × 12 negative-stride assignments improved
+9–22% across float64, int64 and Boolean cases. The full rows measured
+1.25–1.50× and remain below 2.0×. All 3,456 result, error, alias and view
+checks matched.
+
+On Theburrow, sharing the interleaved ordered ARM64 product kernel across
+rows reached 3.82–4.00× NumPy for the 48 × 64 float64 axis-1 cases. Narrow
+axis-0 blocks keep four column-pair accumulators and preserve each column's
+reduction order, including reversed storage. The native report measured
+4.50–6.08× for sum and 3.93–5.11× for product. Using eight column pairs on
+wider axes improved focused 192 × 512 forward product and sum to 1.64–1.65×
+and both reversed cases to 3.74×. All 213,760 exact comparisons and 485
+targeted tests passed after changing the tile size.
+
+On Bill, preserve UCRT's incoming denormal-operand status when applying
+packed reversed rint. A first packed trial matched standard exception
+flags and outputs but added the denormal bit. The retained trial matched
+all 9,568 observations and cut the focused reversed 48 × 64 time from
+6.71 to 1.11 µs. The separate full 512 × 3 reused row stayed at 1.87×.
+Packed x64 zero-product checks improved 1,024-element product from 1,101 to
+410 ns in focus. The full method reached 3.10×. The early-NaN control was
+8.9% slower and all 12,960 differential observations matched. Direct writes
+through the uniform truth-row proof can also use strided destinations after
+validating the source and destination relationship. On Bill, 512 × 3
+reversed integer rows reached 3.33× for OR and 2.32× for AND in the report.
+All 3,600 comparisons matched including partial alias and repeated rows.
