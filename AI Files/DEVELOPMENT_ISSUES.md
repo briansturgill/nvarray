@@ -6199,3 +6199,25 @@ Full `isfinite` and `signbit` reached 2.02× and 2.11×. Full
 `isnan` and `isinf` finished at 1.75× and 1.78× after three trials.
 Use numeric narrowing for the sign-bit lane on hosts without a
 known little-endian byte order.
+
+On Fluffy (ARM64 Linux, GCC 13.3), use a rank-one float64 add
+entry with a separate packed kernel and fresh output. Preserve
+the existing GCC operand order for two quiet NaNs. Restore FPSR
+and fall back through the existing dispatch if invalid or overflow
+is raised. The first joint add/multiply trial changed a paired
+NaN payload in multiplication. The second multi-register trial
+slowed both paths and changed the fallback assembly's NaN order.
+The isolated add variant took 272–287 to 199–203 ns in focus and
+reached 1.94× at 1,024 values in full, up from 1.49×. All 23,040
+exact results, warnings and flags matched on the integrated build
+and 259 targeted tests passed. Enable the operand-ordered
+kernel only on the tested GCC ARM64 compiler path.
+
+On Theburrow (Apple Clang), the 512 × 3 reused sign case slowed
+after the mirrored comparison change even though the normalized
+instructions matched. The hot loop had crossed a 16 KiB instruction
+page boundary. Isolating and aligning the Darwin loop moved the
+official focused control from 662.5 to 529.2 ns (1.96×). The
+1,024-value allocating control moved from 465.8 to 376.3 ns
+(2.60×). The small reused case stayed 116.7 to 116.6 ns. All
+74,464 observations and 198 focused tests passed.
