@@ -7149,6 +7149,24 @@ cdef extern from *:
                                               unsigned char *out, Py_ssize_t size,
                                               Py_ssize_t step) {
     #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+        if (size < 16) {
+            if (size < 8) return 0;
+            const auto select = [&](Py_ssize_t i) {
+                const auto mask = vcgt_u8(vld1_u8(condition + i), vdup_n_u8(0));
+                const Py_ssize_t offset = step == 1 ? i : -i - 7;
+                auto a = vld1_u8(left + offset);
+                auto b = vld1_u8(right + offset);
+                if (step == -1) {
+                    a = vrev64_u8(a);
+                    b = vrev64_u8(b);
+                }
+                vst1_u8(out + i, vbsl_u8(mask, a, b));
+            };
+            select(0);
+            // Both stores stay inside the short run and agree in the overlap.
+            if (size > 8) select(size - 8);
+            return size;
+        }
         const uint8x16_t zero = vdupq_n_u8(0);
         Py_ssize_t i = 0;
         for (; i <= size - 16; i += 16) {
