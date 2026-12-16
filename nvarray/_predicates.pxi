@@ -664,7 +664,7 @@ cdef object _short_float_vecdot(
     ap = <double*>a._storage.data + a._offset
     bp = <double*>b._storage.data + b._offset
     packed_rows = (
-        NVARRAY_DARWIN_ARM64
+        NVARRAY_ARM64_KERNELS
         and n == 3
         and rows >= 16
         and astep == bstep == 1

@@ -8754,7 +8754,7 @@ cdef extern from *:
 
     static bool nvarray_vecdot_three_bounded(const double *left, const double *right,
                                              Py_ssize_t rows) noexcept {
-    #if NVARRAY_DARWIN_ARM64
+    #if NVARRAY_ARM64_KERNELS
         constexpr uint64_t limit = UINT64_C(0x54b249ad2594c37d);
         const auto maximum = vdupq_n_u64(limit);
         const Py_ssize_t size = 3 * rows;
@@ -8779,10 +8779,15 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_ARM64_KERNELS && defined(__GNUC__) && !defined(__clang__)
+    __attribute__((optimize("fp-contract=off")))
+    #endif
     static Py_ssize_t nvarray_vecdot_three_rows(const double *left, const double *right,
                                                double *target, Py_ssize_t rows) noexcept {
-    #if NVARRAY_DARWIN_ARM64
+    #if NVARRAY_ARM64_KERNELS
+    #if defined(__clang__)
         #pragma clang fp contract(off)
+    #endif
         if (!nvarray_arm64_libm::default_mode()) return 0;
         const auto zero = vdupq_n_f64(0.0);
         Py_ssize_t i = 0;
