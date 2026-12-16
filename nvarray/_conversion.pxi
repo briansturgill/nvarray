@@ -379,6 +379,10 @@ cdef _Storage _readonly_array_storage(nvarray value):
     return storage
 
 
+cdef object _frombuffer_entire_length = -1
+cdef object _frombuffer_start = 0
+
+
 def frombuffer(buffer, dtype=float, count=-1, offset=0):
     """Interpret a buffer as a shared array.
 
@@ -398,38 +402,59 @@ def frombuffer(buffer, dtype=float, count=-1, offset=0):
         received = frombuffer(wire)              # read-only
         mutable = frombuffer(bytearray(wire))   # writable
     """
-    cdef _Storage storage = _Storage()
+    cdef _Storage storage = None
     cdef nvarray result
-    cdef int kind = _dtype_code(dtype)
-    cdef Py_ssize_t width = _itemsize(kind)
-    cdef Py_ssize_t items = count if type(count) is int else operator.index(count)
-    cdef Py_ssize_t start = offset if type(offset) is int else operator.index(offset)
-    cdef Py_ssize_t available
+    cdef int kind
+    cdef Py_ssize_t width, items, start, available
     cdef char *data
-    PyObject_GetBuffer(buffer, &storage.buffer, PyBUF_SIMPLE)
-    storage.backing.has_buffer = True
-    available = storage.buffer.len
-    if start < 0 or start > available:
-        raise ValueError(
-            "offset must be non-negative and no greater than buffer length"
-        )
-    available -= start
-    if items < 0:
-        if available % width:
+    if (
+        type(buffer) is bytes and dtype is float
+        and count is _frombuffer_entire_length and offset is _frombuffer_start
+    ):
+        kind = FLOAT
+        available = PyBytes_GET_SIZE(buffer)
+        if available & 7:
             raise ValueError("buffer size must be a multiple of element size")
-        items = available // width
-    elif items > available // width:
-        raise ValueError("buffer is smaller than requested size")
-    data = <char*>storage.buffer.buf
-    if data != NULL:
-        data += start
-    if items and <uintptr_t>data % width:
-        raise ValueError("buffer data must be aligned for the requested dtype")
-    storage.backing.data = data
-    storage.backing.kind = kind
-    storage.backing.readonly = storage.buffer.readonly
+        items = available >> 3
+        data = PyBytes_AS_STRING(buffer)
+        if items and (<uintptr_t>data & 7):
+            raise ValueError("buffer data must be aligned for the requested dtype")
+    else:
+        storage = _Storage()
+        kind = _dtype_code(dtype)
+        width = _itemsize(kind)
+        items = count if type(count) is int else operator.index(count)
+        start = offset if type(offset) is int else operator.index(offset)
+        PyObject_GetBuffer(buffer, &storage.buffer, PyBUF_SIMPLE)
+        storage.backing.has_buffer = True
+        available = storage.buffer.len
+        if start < 0 or start > available:
+            raise ValueError(
+                "offset must be non-negative and no greater than buffer length"
+            )
+        available -= start
+        if items < 0:
+            if available % width:
+                raise ValueError("buffer size must be a multiple of element size")
+            items = available // width
+        elif items > available // width:
+            raise ValueError("buffer is smaller than requested size")
+        data = <char*>storage.buffer.buf
+        if data != NULL:
+            data += start
+        if items and <uintptr_t>data % width:
+            raise ValueError("buffer data must be aligned for the requested dtype")
+        storage.backing.readonly = storage.buffer.readonly
     result = nvarray.__new__(nvarray)
-    result._use_external_storage(storage)
+    if storage is None:
+        result._storage = nvarray_new_immutable_bytes_storage(buffer, data, kind)
+        if result._storage == NULL:
+            raise MemoryError()
+        result._storage_pin.backing = result._storage
+    else:
+        storage.backing.data = data
+        storage.backing.kind = kind
+        result._use_external_storage(storage)
     result._shape = (items,)
     result._strides = (1,)
     result._ndim = 1

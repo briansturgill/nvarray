@@ -67,6 +67,21 @@ cdef extern from *:
         };
     }
 
+    struct nvarray_immutable_bytes_storage {
+        nvarray_storage_data backing;
+        PyObject *owner;
+    };
+
+    static nvarray_storage_data *nvarray_new_immutable_bytes_storage(
+            PyObject *owner, char *data, int kind) noexcept {
+        void *block = PyMem_Malloc(sizeof(nvarray_immutable_bytes_storage));
+        if (block == nullptr) return nullptr;
+        Py_INCREF(owner);
+        return &(new (block) nvarray_immutable_bytes_storage{
+            {data, 1, 0, static_cast<uint8_t>(kind), true, true, true}, owner
+        })->backing;
+    }
+
     static void nvarray_retain_storage_ref(nvarray_storage_data *storage) {
         ++storage->refs;
     }
@@ -74,6 +89,9 @@ cdef extern from *:
     static void nvarray_release_storage_ref(nvarray_storage_data *storage) {
         if (--storage->refs) return;
         if (storage->use_pymem) {
+            // Only immutable bytes use a native pin for external storage.
+            if (storage->has_buffer)
+                Py_DECREF(reinterpret_cast<nvarray_immutable_bytes_storage *>(storage)->owner);
             PyMem_Free(storage);
         } else if (storage->reusable_bytes) {
             auto &spare = nvarray_spare_buffer;
@@ -112,6 +130,7 @@ cdef extern from *:
         void acquire(_StorageData *storage) noexcept
         void release() noexcept
     _StorageData *nvarray_new_owned_storage(size_t bytes, int kind, bint zero_fill) noexcept
+    _StorageData *nvarray_new_immutable_bytes_storage(object owner, char *data, int kind) noexcept
     void nvarray_retain_storage_ref(_StorageData *storage) noexcept
     void nvarray_release_storage_ref(_StorageData *storage) noexcept
 
