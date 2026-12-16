@@ -3763,6 +3763,30 @@ def where(condition, x=_WHERE_MISSING, y=_WHERE_MISSING):
             and c._shape == a._shape == b._shape
         ):
             result = _new_array(a._shape, a._storage.kind, False)
+            if (
+                (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64)
+                and a._dims[0] and a._dims[1] >= 8
+                and (
+                    a._storage.kind == INT
+                    or (a._storage.kind == FLOAT and sizeof(double) == 8)
+                )
+                and c._steps[1] == 1
+                and a._steps[1] == b._steps[1]
+                and (a._steps[1] == 1 or a._steps[1] == -1)
+                and nvarray_where_packed_rows_64(
+                    <char*>a._storage.data + a._offset * 8,
+                    <char*>b._storage.data + b._offset * 8,
+                    <unsigned char*>c._storage.data + c._offset,
+                    result._storage.data,
+                    a._dims[0],
+                    a._dims[1],
+                    a._steps[0],
+                    b._steps[0],
+                    c._steps[0],
+                    a._steps[1],
+                )
+            ):
+                return result
             if a._dims[0] and a._dims[1]:
                 for row in range(a._dims[0]):
                     if a._storage.kind == FLOAT:
