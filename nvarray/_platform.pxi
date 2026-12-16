@@ -8188,6 +8188,31 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_IEEE_BINARY64 && NVARRAY_X64_VARIABLE_SHIFT && !defined(_MSC_VER)
+    template<int Op>
+    __attribute__((target("avx2")))
+    static Py_ssize_t nvarray_pair_extreme_avx2(const double *left, const double *right,
+                                               double *out, Py_ssize_t size) {
+        Py_ssize_t i = 0;
+        for (; i <= size - 16; i += 16) {
+            __m256d a[4], b[4];
+            auto nan = _mm256_setzero_pd();
+            for (int j = 0; j < 4; ++j) {
+                a[j] = _mm256_loadu_pd(left + i + 4*j);
+                b[j] = _mm256_loadu_pd(right + i + 4*j);
+                // The instruction already selects the right operand on a tie or right NaN.
+                nan = _mm256_or_pd(nan, _mm256_cmp_pd(a[j], a[j], _CMP_UNORD_Q));
+            }
+            if (_mm256_movemask_pd(nan)) break;
+            for (int j = 0; j < 4; ++j) {
+                const auto value = Op == 0 ? _mm256_max_pd(a[j], b[j]) : _mm256_min_pd(a[j], b[j]);
+                _mm256_storeu_pd(out + i + 4*j, value);
+            }
+        }
+        return i;
+    }
+    #endif
+
     static Py_ssize_t nvarray_pair_extreme_neon(const double *left, const double *right,
                                                 double *out, Py_ssize_t size,
                                                 int op, int *signaling) {
@@ -8195,8 +8220,21 @@ cdef extern from *:
         return op == 0 ? nvarray_pair_extreme_loop<0>(left, right, out, size, signaling)
                        : nvarray_pair_extreme_loop<1>(left, right, out, size, signaling);
     #elif NVARRAY_X64_SSE2
-        return op == 0 ? nvarray_pair_extreme_loop_sse2<0>(left, right, out, size, signaling)
-                       : nvarray_pair_extreme_loop_sse2<1>(left, right, out, size, signaling);
+        Py_ssize_t start = 0;
+    #if NVARRAY_IEEE_BINARY64 && NVARRAY_X64_VARIABLE_SHIFT && !defined(_MSC_VER)
+        const uint32_t mxcsr_mask = _MM_MASK_MASK | _MM_ROUND_MASK | UINT32_C(0x8040);
+        if (size >= 128 && (_mm_getcsr() & mxcsr_mask) == _MM_MASK_MASK && nvarray_avx2_supported())
+            start = op == 0 ? nvarray_pair_extreme_avx2<0>(left, right, out, size)
+                            : nvarray_pair_extreme_avx2<1>(left, right, out, size);
+    #endif
+        if (start == size) {
+            *signaling = 0;
+            return size;
+        }
+        return start + (op == 0 ? nvarray_pair_extreme_loop_sse2<0>(left + start, right + start,
+                              out + start, size - start, signaling)
+                                : nvarray_pair_extreme_loop_sse2<1>(left + start, right + start,
+                              out + start, size - start, signaling));
     #else
         *signaling = 0;
         return 0;
