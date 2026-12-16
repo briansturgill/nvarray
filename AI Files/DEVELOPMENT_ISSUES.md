@@ -925,10 +925,10 @@ reversed-vector indices, gathering improved on all five machines and
 remained slower than NumPy on that fixture.
 
 The final 391-case common check on Fluffy moved the 4D Fortran float64
-copy from 1,312 to 447 ns and its byte export from 1,561 to 253 ns.
-The 1,024-index scalar scatter fell from 3,647 to 769 ns. On Bill
-Windows, the same scatter fell from 14,194 to 1,846 ns and remained
-at 0.90× NumPy. An additional 3,276 checks on Linux ARM64 covered
+copy from 1,321 to 433 ns and its byte export from 1,598 to 251 ns.
+The 1,024-index scalar scatter fell from 3,841 to 800 ns. On Bill
+Windows, the same scatter fell from 14,853 to 2,322 ns and remained
+at 0.89× NumPy. An additional 3,276 checks on Linux ARM64 covered
 odd tiles, empty and singleton axes, NaN payloads, large index blocks,
 and late out-of-range indices.
 
@@ -945,7 +945,7 @@ reversed-input trial showed no consistent gain. Enabling the existing
 paired-extrema screen on MSVC slowed wide-input cases, so that variant
 was dropped.
 
-In the full common reruns, 1,024-element square root measured 1.27×
+In the first full common reruns, 1,024-element square root measured 1.27×
 NumPy on Bill Windows and 1.43× on Fred Windows. For each machine,
 2,160 differential observations matched the old bits, floating-point
 flags, errno, and warnings across four rounding modes and in-place output.
@@ -964,6 +964,17 @@ the minimum signed value. The repair measured 564 ns on George2 and
 298 ns on Bill. Counts and floating-point flags matched in differential
 checks on both machines and Fluffy, including signaling NaNs and
 subnormals under four rounding modes.
+
+On George2 the count repair exposed a separate slowdown in the
+1,024-element `nonzero` fixture, from 1.39 to 2.52 µs. For dense float
+inputs, scan 32 exponent words together. When every lane is provably
+normal, write consecutive indices in a separate loop. For other blocks,
+use the original comparisons and keep the original coordinate order.
+In an isolated George2 GCC probe, the exponent scan and stores took
+298 ns for 1,024 elements with one zero, versus 727 ns using a
+floating-point comparison before the stores. Fluffy's two isolated
+variants were within about 4% on that fixture, and the exponent scan
+was faster on mixed input.
 
 ## Owned array storage
 
