@@ -3127,7 +3127,7 @@ cdef extern from *:
     #endif
     }
 
-    #if NVARRAY_MSVC_SCALAR_LIBM || NVARRAY_ARM64_LIBM
+    #if NVARRAY_MSVC_SCALAR_LIBM || NVARRAY_ARM64_LIBM || NVARRAY_DARWIN_ARM64
     template <typename T>
     static inline uint64_t nvarray_pow_base_key(const T *base) {
         uint64_t bits;
@@ -3213,9 +3213,9 @@ cdef extern from *:
                                       Py_ssize_t base_row, Py_ssize_t base_col, Py_ssize_t exponent_col,
                                       Py_ssize_t target_row, Py_ssize_t target_col, int float_base,
                                       double (*operation)(double, double)) {
-    #if NVARRAY_MSVC_SCALAR_LIBM || NVARRAY_ARM64_LIBM
+    #if NVARRAY_MSVC_SCALAR_LIBM || NVARRAY_ARM64_LIBM || NVARRAY_DARWIN_ARM64
         if (rows < 128 || cols < 2 || cols > 4) return 0;
-    #if NVARRAY_ARM64_LIBM
+    #if NVARRAY_ARM64_LIBM || NVARRAY_DARWIN_ARM64
         if (!nvarray_arm64_libm::default_mode() || (!NVARRAY_MSVC_SCALAR_LIBM && operation)) return 0;
     #else
         if (!nvarray_default_mxcsr()) return 0;
