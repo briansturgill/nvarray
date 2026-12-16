@@ -2970,13 +2970,15 @@ cdef extern from *:
     #endif
     }
 
-    #if NVARRAY_ARM64_KERNELS || NVARRAY_MSVC_X64
-    static Py_ssize_t nvarray_candidate_period(const double *values, Py_ssize_t size,
+    #if !NVARRAY_COMMON_KERNELS
+    static Py_ssize_t nvarray_candidate_period(const void *values, Py_ssize_t size,
                                                 Py_ssize_t limit) {
+        const char *bytes = static_cast<const char *>(values);
+        constexpr Py_ssize_t width = sizeof(uint64_t);
         for (Py_ssize_t period = 1; period <= limit; ++period) {
-            if (memcmp(values, values + period, 2 * sizeof(double)) == 0)
-                return memcmp(values + size - 2, values + size - period - 2,
-                              2 * sizeof(double)) == 0 ? period : 0;
+            if (memcmp(bytes, bytes + period * width, 2 * width) == 0)
+                return memcmp(bytes + (size - 2) * width, bytes + (size - period - 2) * width,
+                              2 * width) == 0 ? period : 0;
         }
         return 0;
     }
