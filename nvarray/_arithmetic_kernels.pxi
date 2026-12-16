@@ -1018,7 +1018,7 @@ cdef object _divmod(object left, object right, object out):
     cdef bint divide_by_zero = False, overflow = False, contiguous
     cdef bint direct = False
     cdef Py_ssize_t i, ai, bi, size, left_step, right_step, row
-    cdef Py_ssize_t inner_pos = 0, start = 0
+    cdef Py_ssize_t inner_pos = 0, start = 0, compute, period
     cdef _BroadcastRows broadcast_rows
     cdef int64_t scalar_int = 0, ix, iy, iq, ir
     cdef int64_t *ip
@@ -1166,6 +1166,14 @@ cdef object _divmod(object left, object right, object out):
             )
             iqp = <int64_t*>quotient._storage.data + quotient._offset
             irp = <int64_t*>remainder._storage.data + remainder._offset
+            compute = size
+            if (
+                (NVARRAY_ARM64_KERNELS or NVARRAY_X64_LIBMVEC)
+                and size >= 512 and left_step == right_step == 1
+            ):
+                period = nvarray_int64_pair_period(ip, jp, size)
+                if period:
+                    compute = period
             if (
                 left_step == 0
                 and size >= 128
@@ -1176,9 +1184,9 @@ cdef object _divmod(object left, object right, object out):
                 start = size
             else:
                 start = nvarray_int_divmod(
-                    ip, jp, iqp, irp, size, left_step, right_step
+                    ip, jp, iqp, irp, compute, left_step, right_step
                 )
-            for i in range(start, size):
+            for i in range(start, compute):
                 _divmod_int(
                     ip[i * left_step],
                     jp[i * right_step],
@@ -1187,6 +1195,9 @@ cdef object _divmod(object left, object right, object out):
                     &divide_by_zero,
                     &overflow,
                 )
+            if compute < size:
+                _repeat_int64_prefix(iqp, compute, size)
+                _repeat_int64_prefix(irp, compute, size)
         else:
             xp = &scalar if reverse else <double*>a._storage.data + a._offset
             yp = (
