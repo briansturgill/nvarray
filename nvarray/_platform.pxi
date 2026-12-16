@@ -1693,31 +1693,47 @@ cdef extern from *:
         }
     }
 
-    static void nvarray_where_mirrored_bool_rows(
+    template<typename Value>
+    static void nvarray_where_mirrored_rows_loop(
         const unsigned char *source, const unsigned char *condition, unsigned char *__restrict target,
         Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step) noexcept {
+        constexpr Py_ssize_t width = sizeof(Value);
         const Py_ssize_t half = rows / 2;
         for (Py_ssize_t row = 0; row < half; ++row) {
             const Py_ssize_t opposite = rows - 1 - row;
-            const auto *left = source + row * row_step;
-            const auto *right = source + opposite * row_step;
+            const auto *left = source + row * row_step * width;
+            const auto *right = source + opposite * row_step * width;
             const auto *first = condition + row * columns;
             const auto *second = condition + opposite * columns;
-            auto *out = target + row * columns;
-            auto *mirror = target + opposite * columns;
+            auto *out = target + row * columns * width;
+            auto *mirror = target + opposite * columns * width;
             for (Py_ssize_t column = 0; column < columns; ++column) {
-                const Py_ssize_t offset = column * column_step;
-                const auto a = left[offset], b = right[offset];
-                out[column] = first[column] ? a : b;
-                mirror[column] = second[column] ? b : a;
+                const Py_ssize_t offset = column * column_step * width;
+                Value a, b;
+                memcpy(&a, left + offset, width);
+                memcpy(&b, right + offset, width);
+                const Value value = first[column] ? a : b;
+                const Value reversed = second[column] ? b : a;
+                memcpy(out + column * width, &value, width);
+                memcpy(mirror + column * width, &reversed, width);
             }
         }
         if (rows & 1) {
-            const auto *middle = source + half * row_step;
-            auto *out = target + half * columns;
+            const auto *middle = source + half * row_step * width;
+            auto *out = target + half * columns * width;
             for (Py_ssize_t column = 0; column < columns; ++column)
-                out[column] = middle[column * column_step];
+                memcpy(out + column * width, middle + column * column_step * width, width);
         }
+    }
+
+    static void nvarray_where_mirrored_rows(
+        const unsigned char *source, const unsigned char *condition, unsigned char *target,
+        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step,
+        bool wide) noexcept {
+        if (wide)
+            nvarray_where_mirrored_rows_loop<uint64_t>(source, condition, target, rows, columns, row_step, column_step);
+        else
+            nvarray_where_mirrored_rows_loop<unsigned char>(source, condition, target, rows, columns, row_step, column_step);
     }
     """
     int NVARRAY_IEEE_BINARY64
@@ -1772,9 +1788,10 @@ cdef extern from *:
         const unsigned char *source, unsigned char *target,
         Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step, int op,
     ) noexcept
-    void nvarray_where_mirrored_bool_rows(
+    void nvarray_where_mirrored_rows(
         const unsigned char *source, const unsigned char *condition, unsigned char *target,
         Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step,
+        bint wide,
     ) noexcept
     void nvarray_reversed_bool_less(
         const unsigned char *left, const unsigned char *right,
