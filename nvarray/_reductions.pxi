@@ -1355,7 +1355,10 @@ cdef object _arg_extreme(object value, object axis, bint keepdims, bint find_max
             n >= 32
             and NVARRAY_IEEE_BINARY64
             and sizeof(double) == sizeof(uint64_t)
-            and nvarray_arg_extreme_neon(source, n, find_max, &best)
+            and (
+                nvarray_arg_extreme_neon(source, n, find_max, &best)
+                or nvarray_arg_extreme_common(source, n, find_max, &best)
+            )
         ):
             return int(best)
         current = source[0]
