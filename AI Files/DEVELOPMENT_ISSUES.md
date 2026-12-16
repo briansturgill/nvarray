@@ -1472,6 +1472,13 @@ trial accepted the full upper range of finite inputs, recovering the
 speedup on the wide control. Non-power-of-two controls took about 3–7%
 longer and remain on the scalar kernel.
 
+The same screened proof applies on Apple ARM64 under the default FPCR.
+Move the fast-path entry outside the general mixed loop. On Theburrow
+(Apple Clang), 512 × 3 floor divide fell from 7.56 to 2.19 µs (3.84×
+NumPy) and the reversed strided-output case reached 3.86×. Moving the
+entry point recovered a 6–8% nonbinary-divisor slowdown from the first
+trial. All 12,000 exact observations and 589 targeted tests passed.
+
 ### Native ARM64 Linux trunc and arctan
 
 For disjoint contiguous `trunc` outputs, use the existing FRINTZ loop
@@ -1508,6 +1515,38 @@ Reuse the existing exact ARM64 scale implementation on Darwin when the
 scalar divisor is a supported power of two. Partial-output `divmod` by
 two fell from 6.862 to 1.232 µs (6.17× NumPy). All 55,440 result-bit,
 float-status, errno, and warning observations matched.
+
+The native Apple screened scalar extrema reached 2.52–2.53× NumPy in
+the full report. An incomplete combined exponent proves there are no
+NaNs in a block. Route ambiguous blocks through the exact classification
+loop and stop screening after repeated ambiguity. On Theburrow, the
+512 × 3 `minimum` and `maximum` controls both fell from about 823 to
+325 ns, with 51,840 matching bit, status, and warning observations. The
+wide exponent controls remained about 4–5% slower.
+
+### Native reused-output math on Bill
+
+For bounded same-sign divmod on Windows x64, confirm UCRT's scalar
+division or remainder call sets inexact before taking the exact packed
+two-subtraction path. An already-set inexact bit also permits the path.
+On Bill (MSVC 14.51), reuse for 512 × 3 values divided by 0.3 fell from
+22.77 to 4.04 µs (5.47× NumPy). Allocating positive and negative controls
+reached 6.05× and 5.74×. All 14,000 differential observations matched.
+
+Group contiguous UCRT arcsine, cosine, and arccosine evaluations without
+changing evaluation order. On Bill, reused arcsine fell from 10.40 to
+9.69 µs (1.04× NumPy), arccosine from 9.87 to 8.63 µs (1.12×), and
+cosine from 5.33 to 3.96 µs (1.24× after two changes). Each 8,640-case
+bit, warning, errno, and floating status comparison matched.
+
+### Sparse meshgrid from two contiguous vectors
+
+Create the two singleton-dimension views directly for `copy=False`,
+using the source offset and its existing storage permissions. On Bill
+(MSVC 14.51), the 8- and 2-element sparse fixture fell from 870 to 339 ns
+(4.06× NumPy), and the larger case reached 3.98×. The strided and copying
+controls stayed within 1%. All 1,872 observations matched, and focused
+coverage includes offset, read-only, and empty vectors.
 
 ## Owned array storage
 
