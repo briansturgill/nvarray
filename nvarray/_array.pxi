@@ -1265,8 +1265,12 @@ cdef class nvarray:
             if self._ndim == 1:
                 return _view_1d_same(self)
             return self.T
-        if len(axes) == 1 and isinstance(axes[0], (tuple, list)):
-            return transpose(self, axes[0])
+        if len(axes) == 1:
+            axis = axes[0]
+            if self._ndim == 1 and type(axis) is int and axis in (0, -1):
+                return _view_1d_same(self)
+            if isinstance(axis, (tuple, list)):
+                return transpose(self, axis)
         return transpose(self, axes)
 
     def __add__(a, b):
