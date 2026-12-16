@@ -1379,6 +1379,20 @@ cdef extern from *:
     #endif
     }
 
+    static Py_ssize_t nvarray_reversed_bool_arithmetic(const unsigned char *left,
+                                                        const unsigned char *right,
+                                                        unsigned char *out, Py_ssize_t size, int op) {
+    #if NVARRAY_X64_SSE2
+        if (op == 0) return nvarray_bool_binary_sse2<0, true>(left, right, out, size);
+        return nvarray_bool_binary_sse2<2, true>(left, right, out, size);
+    #elif NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+        if (op == 0) return nvarray_bool_binary_neon<0, true>(left, right, out, size);
+        return nvarray_bool_binary_neon<2, true>(left, right, out, size);
+    #else
+        return 0;
+    #endif
+    }
+
     static void nvarray_reversed_bool_less(const uint8_t *left, const uint8_t *right,
                                           uint8_t *out, Py_ssize_t size) {
     #if NVARRAY_X64_SSE2 || NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
@@ -1430,6 +1444,10 @@ cdef extern from *:
         unsigned char *out,
         Py_ssize_t size,
         int op,
+    ) noexcept
+    Py_ssize_t nvarray_reversed_bool_arithmetic(
+        const unsigned char *left, const unsigned char *right,
+        unsigned char *out, Py_ssize_t size, int op,
     ) noexcept
     void nvarray_reversed_bool_less(
         const unsigned char *left, const unsigned char *right,

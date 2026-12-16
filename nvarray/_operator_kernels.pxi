@@ -1432,6 +1432,11 @@ cdef void _broadcast_integer_arithmetic_row(
     else:
         if size >= 16 and astep == 1 and bstep == 1 and out_step == 1:
             start = nvarray_bool_binary(left, right, out, size, op)
+        elif (
+            (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64 or NVARRAY_X64_SSE2)
+            and astep == -1 and bstep == -1 and out_step == 1 and size >= 16
+        ):
+            start = nvarray_reversed_bool_arithmetic(left, right, out, size, op)
         if op == 0:
             for i in range(start, size):
                 out[i * out_step] = _numeric_value(left[i * astep]) | _numeric_value(
