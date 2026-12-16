@@ -3380,7 +3380,7 @@ cdef extern from *:
 
     static Py_ssize_t nvarray_int64_pair_period(const int64_t *left, const int64_t *right,
                                                Py_ssize_t size) noexcept {
-    #if NVARRAY_ARM64_KERNELS
+    #if NVARRAY_ARM64_KERNELS || NVARRAY_X64_LIBMVEC
         const Py_ssize_t a = nvarray_candidate_period(left, size, 16);
         if (!a) return 0;
         const Py_ssize_t b = nvarray_candidate_period(right, size, 16);

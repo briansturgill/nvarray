@@ -356,7 +356,7 @@ cdef void _contiguous_remainder_int(
 ) noexcept:
     cdef Py_ssize_t i, start, period, compute = size, filled, count
     cdef int64_t x, y
-    if NVARRAY_ARM64_KERNELS and size >= 512 and left_step == right_step == 1:
+    if (NVARRAY_ARM64_KERNELS or NVARRAY_X64_LIBMVEC) and size >= 512 and left_step == right_step == 1:
         period = nvarray_int64_pair_period(left, right, size)
         if period:
             compute = period
