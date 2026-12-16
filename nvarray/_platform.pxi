@@ -10088,8 +10088,12 @@ cdef extern from *:
     #endif
     }
 
-    #if NVARRAY_X64_LIBMVEC
+    #if NVARRAY_X64_LIBMVEC || NVARRAY_MSVC_X64
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
     __attribute__((target("avx2,no-fma")))
+    #endif
     static double nvarray_vecdot_product_tree_avx2(const double *left, const double *right,
                                                   Py_ssize_t size) noexcept {
         if (size > 128) {
@@ -10111,6 +10115,9 @@ cdef extern from *:
         double total = ((lane[0] + lane[1]) + (lane[2] + lane[3])) +
                        ((lane[4] + lane[5]) + (lane[6] + lane[7]));
         for (; i < size; ++i) total += left[i] * right[i];
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
         return total;
     }
     #endif
@@ -10153,9 +10160,13 @@ cdef extern from *:
 
     static bool nvarray_vecdot_product_tree(const double *left, const double *right,
                                            Py_ssize_t size, double *result) noexcept {
-    #if NVARRAY_X64_LIBMVEC
-        if (size < 128 || !nvarray_avx2_supported() || !nvarray_system_math::default_fp_mode())
-            return false;
+    #if NVARRAY_X64_LIBMVEC || NVARRAY_MSVC_X64
+        if (size < 128 || !nvarray_avx2_supported()) return false;
+    #if NVARRAY_MSVC_X64
+        if (!nvarray_default_mxcsr()) return false;
+    #else
+        if (!nvarray_system_math::default_fp_mode()) return false;
+    #endif
         const unsigned int csr = _mm_getcsr();
         const unsigned int exceptions = _MM_EXCEPT_INVALID | _MM_EXCEPT_OVERFLOW;
         if (csr & exceptions) return false;

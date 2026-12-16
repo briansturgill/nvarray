@@ -795,7 +795,8 @@ def vecdot(
         if a._dims[0] != b._dims[0]:
             raise ValueError("vector dimensions must match")
         if (
-            (NVARRAY_X64_LIBMVEC or NVARRAY_ARM64_KERNELS) and out is None
+            (NVARRAY_X64_LIBMVEC or NVARRAY_MSVC_X64 or NVARRAY_ARM64_KERNELS)
+            and out is None
             and a._dims[0] >= 128 and a._steps[0] == b._steps[0] == 1
             and a._storage.kind == b._storage.kind == FLOAT
         ):
