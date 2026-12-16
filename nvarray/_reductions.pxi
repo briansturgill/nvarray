@@ -1915,6 +1915,41 @@ cdef inline bint _bounded_integer_row_variance_layout(nvarray a) noexcept:
     )
 
 
+cdef double _squared_deviation_sum(double *source, Py_ssize_t size, double center) noexcept:
+    cdef double squares[128]
+    cdef double difference
+    cdef Py_ssize_t i, middle
+    if size > 128:
+        # Split at the same positions as the sum of the squared deviations.
+        middle = (size // 2) & ~7
+        return _squared_deviation_sum(source, middle, center) + _squared_deviation_sum(
+            source + middle, size - middle, center
+        )
+    for i in range(size):
+        difference = source[i] - center
+        squares[i] = difference * difference
+    return _contiguous_sum_float(squares, size)
+
+
+cdef bint _contiguous_float_variance(
+    double *source, Py_ssize_t size, double *variation
+) except -1:
+    cdef Py_ssize_t i, start, stop
+    cdef double center
+    cdef uint64_t outside
+    cdef uint64_t max_magnitude = 0x54B249AD2594C37D  # 1e100
+    for start in range(0, size, 128):
+        stop = start + min(size - start, 128)
+        outside = 0
+        for i in range(start, stop):
+            outside |= _float_magnitude_bits(source[i]) > max_magnitude
+        if outside:
+            return False
+    center = _contiguous_sum_float(source, size) / size
+    variation[0] = _squared_deviation_sum(source, size, center) / size
+    return True
+
+
 def var(
     value,
     axis=None,
@@ -1949,10 +1984,24 @@ def var(
             False,
         )
 
-    cdef nvarray a = _as_array(value)
+    cdef nvarray a
     cdef Py_ssize_t count, ax
-    cdef double denominator, delta
+    cdef double denominator, delta, variation
     cdef object center, differences, total
+    if (
+        NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+        and type(value) is nvarray and axis is None and keepdims is False and dtype is None
+        and correction is _ARG_MISSING
+        and (ddof is _ARG_MISSING or type(ddof) is int and ddof == 0)
+    ):
+        a = value
+        if a._storage.kind == FLOAT and _is_contiguous(a):
+            count = _array_size(a)
+            if count and _contiguous_float_variance(
+                <double*>a._storage.data + a._offset, count, &variation
+            ):
+                return variation
+    a = _as_array(value)
     if correction is not _ARG_MISSING:
         if ddof is not _ARG_MISSING:
             raise ValueError("ddof and correction cannot both be supplied")
@@ -2083,11 +2132,9 @@ def std(
             False,
         )
 
-    cdef nvarray a, differences
-    cdef Py_ssize_t n, i
-    cdef double *source
-    cdef double *work
-    cdef double center, total
+    cdef nvarray a
+    cdef Py_ssize_t n
+    cdef double variation
     if dtype is not None and _dtype_code(dtype) != FLOAT:
         raise TypeError("standard deviation requires a floating dtype")
     if correction is not _ARG_MISSING:
@@ -2127,17 +2174,8 @@ def std(
         a = value
         if a._ndim == 1 and a._steps[0] == 1 and a._storage.kind == FLOAT:
             n = a._dims[0]
-            source = <double*>a._storage.data + a._offset
-            if n and not _contains_nan(source, n):
-                for i in range(n):
-                    if c_fabs(source[i]) > 1e100:
-                        break
-                else:
-                    center = _contiguous_sum_float(source, n) / n
-                    differences = _new_array((n,), FLOAT, False)
-                    work = <double*>differences._storage.data
-                    for i in range(n):
-                        work[i] = source[i] - center
-                    total = _contiguous_squared_sum(work, n)
-                    return c_sqrt(total / n)
+            if n and _contiguous_float_variance(
+                <double*>a._storage.data + a._offset, n, &variation
+            ):
+                return c_sqrt(variation)
     return sqrt(var(value, axis=axis, ddof=ddof, keepdims=keepdims, dtype=dtype))
