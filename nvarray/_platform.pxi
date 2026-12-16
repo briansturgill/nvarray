@@ -6164,6 +6164,39 @@ cdef extern from *:
         return signaling != 0;
     }
 
+    static Py_ssize_t nvarray_leading_zero_product_prefix(const double *source, Py_ssize_t size,
+                                                            double *result) noexcept {
+    #if NVARRAY_IEEE_BINARY64
+        constexpr uint64_t sign = UINT64_C(0x8000000000000000);
+        constexpr uint64_t minimum = UINT64_C(0x0010000000000000);
+        constexpr uint64_t infinity = UINT64_C(0x7ff0000000000000);
+        uint64_t signs, bits;
+        memcpy(&signs, source, sizeof(signs));
+        if (signs & ~sign) return 0;
+
+        // Multiplying zero by a finite normal or zero only changes its sign.
+        Py_ssize_t start = 1;
+        while (start < size) {
+            const Py_ssize_t end = start + std::min<Py_ssize_t>(64, size - start);
+            uint64_t outside = 0, block_signs = 0;
+            for (Py_ssize_t i = start; i < end; ++i) {
+                memcpy(&bits, source + i, sizeof(bits));
+                const uint64_t magnitude = bits & ~sign;
+                outside |= (magnitude != 0) & (magnitude - minimum >= infinity - minimum);
+                block_signs ^= bits;
+            }
+            if (outside) break;
+            signs ^= block_signs;
+            start = end;
+        }
+        signs &= sign;
+        memcpy(result, &signs, sizeof(signs));
+        return start;
+    #else
+        return 0;
+    #endif
+    }
+
     #if NVARRAY_X64_SSE2
     template<bool Product>
     static void nvarray_axis0_float_rows(const double *source, double *__restrict target,
@@ -8321,6 +8354,9 @@ cdef extern from *:
     bint nvarray_axis0_int64_product(
         const int64_t *source, int64_t *target, Py_ssize_t rows, Py_ssize_t columns,
         Py_ssize_t row_step, Py_ssize_t column_step,
+    ) noexcept
+    Py_ssize_t nvarray_leading_zero_product_prefix(
+        const double *source, Py_ssize_t size, double *result
     ) noexcept
     int nvarray_axis0_reduce(
         const double *source,
