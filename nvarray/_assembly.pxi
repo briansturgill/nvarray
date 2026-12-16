@@ -416,19 +416,47 @@ def concatenate(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
         )
     cdef list items, values, shape, key
     cdef nvarray a, item, result
-    cdef Py_ssize_t ax, i, offset = 0, end, total
+    cdef Py_ssize_t ax, i, offset = 0, end, total, width
+    cdef char *target
     cdef int kind
     cdef bint same_kind = True
     cdef object value
     if (
         type(arrays) in (tuple, list)
         and arrays
-        and type(axis) is int
-        and axis in (0, 1, -1, -2)
+        and (axis is None or (type(axis) is int and axis in (0, 1, -1, -2)))
         and type(arrays[0]) is nvarray
     ):
         a = arrays[0]
-        if a._ndim == 2:
+        if (
+            a._ndim == 1
+            and len(arrays) == 2
+            and (axis is None or axis in (0, -1))
+            and type(arrays[1]) is nvarray
+        ):
+            item = arrays[1]
+            kind = a._storage.kind
+            if (
+                item._ndim == 1
+                and item._storage.kind == kind
+                and item._dims[0] <= PY_SSIZE_T_MAX - a._dims[0]
+            ):
+                total = a._dims[0] + item._dims[0]
+                result = _new_vector((total,), total, kind, False)
+                target = <char*>result._storage.data
+                width = _itemsize(kind)
+                if a._dims[0]:
+                    _copy_strided_bytes(
+                        <char*>a._storage.data + a._offset * width,
+                        target, a._dims[0], a._steps[0], width,
+                    )
+                if item._dims[0]:
+                    _copy_strided_bytes(
+                        <char*>item._storage.data + item._offset * width,
+                        target + a._dims[0] * width, item._dims[0], item._steps[0], width,
+                    )
+                return result
+        if a._ndim == 2 and axis is not None:
             ax = axis if axis >= 0 else axis + 2
             kind = a._storage.kind
             total = 0
