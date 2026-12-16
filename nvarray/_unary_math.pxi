@@ -890,8 +890,11 @@ cdef object _math_unary(object value, int op):
         if a._storage.kind == FLOAT and (
             (a._ndim == 1 and a._steps[0] == 1) or (a._ndim == 2 and _is_contiguous(a))
         ):
-            result = _new_array(a._shape, FLOAT, False)
-            size = _array_size(result)
+            size = _array_size(a)
+            if a._ndim == 2 and a._steps[1] == 1 and a._steps[0] == a._dims[1]:
+                result = _new_packed_matrix_like(a, size)
+            else:
+                result = _new_array(a._shape, FLOAT, False)
             if size:
                 source = <double*>a._storage.data + a._offset
                 target = <double*>result._storage.data

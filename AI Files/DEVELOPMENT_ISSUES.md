@@ -6768,3 +6768,16 @@ report's additional misses were the 1,024-element constructor,
 8 × 3 `astype(copy=False)`, and 1,024-element method reshape. Alternating
 focused runs on the baseline and final builds did not reproduce a
 consistent slowdown for those cases.
+
+### Reuse validated layout when allocating packed square-root output
+
+For fresh packed float64 matrix square roots, reuse the source's validated
+shape and stride tuples and cached dimensions when allocating independent
+output storage. The SIMD loop stays the same. On Fluffy WSL (ARM64 Linux,
+GCC 13.3), alternating trials with the report fixtures reduced the
+8 × 12 contiguous case from 123 to 96 ns and the 48 × 64 case from
+1.090 to 1.061 µs. Reuse and reversed controls stayed near baseline.
+The broader dispatch trial slowed scalar and Python sequence controls.
+The final full report measured 2.19× NumPy for the 8 × 12 contiguous
+fixture and 1.25× for 48 × 64. The functional suite passed 11,774 tests
+with 61 skipped.
