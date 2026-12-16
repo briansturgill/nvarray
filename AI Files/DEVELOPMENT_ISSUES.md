@@ -6160,3 +6160,21 @@ baseline and all 26,928 exact and 643 targeted checks matched.
 Full NumPy timings for both forward rows more than doubled between
 builds, so the alternating focus measurements are the better
 estimate of the changes' effect.
+
+On Theburrow (Apple Clang), the two opposing float64 comparison
+rows can share packed loads for their paired results. Keep the
+existing Boolean helper separate. The first placement slowed its
+transposed control by 12.5%. With the isolated placement, Boolean
+focused controls stayed within 2%, the 48 × 64 reversed float64
+comparison reached 2.53× in full, and transposed-strided reached
+2.88×. All 53,760 exact checks and 79 focused tests passed, and
+two persistent cases cover an odd row count with signaling NaNs.
+
+On George2 (Intel Linux, GCC 11.4), pack 16 `isnan` bytes per AVX2
+iteration with the existing unordered comparison's FP behavior.
+The integer-mask trial produced the same bytes and suppressed the
+invalid flag for signaling NaNs. The retained comparison reduced
+the 1,024-value focus from 397 to 245–247 ns, and 512 × 3 reuse
+from 480–481 to 266–268 ns. Reversed and wide controls stayed
+on their existing loops. All 10,240 exact observations and 71
+focused tests passed.
