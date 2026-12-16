@@ -1890,6 +1890,79 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_COMMON_TRUNC
+    constexpr int nvarray_directed_round_block = 64;
+
+    template<int Step, bool Floor>
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #endif
+    static Py_ssize_t nvarray_directed_round_subunit(const double *source,
+                                                      double *target, Py_ssize_t size) noexcept {
+        constexpr int block_size = nvarray_directed_round_block;
+        constexpr uint64_t sign = UINT64_C(0x8000000000000000);
+        constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
+        constexpr uint64_t one = UINT64_C(0x3ff0000000000000);
+        Py_ssize_t i = 0;
+        for (; i <= size - block_size; i += block_size) {
+            const double *block = source + i * Step;
+            uint64_t first;
+            memcpy(&first, block, sizeof(first));
+            if ((first & ~sign) >= one || !(first & exponent)) break;
+
+            uint64_t combined_or[4] = {};
+            uint64_t combined_and[4] = {UINT64_MAX, UINT64_MAX, UINT64_MAX, UINT64_MAX};
+            for (int j = 0; j < block_size; j += 4) {
+                for (int lane = 0; lane < 4; ++lane) {
+                    uint64_t bits;
+                    memcpy(&bits, block + (j + lane) * Step, sizeof(bits));
+                    combined_or[lane] |= bits;
+                    combined_and[lane] &= bits;
+                }
+            }
+            const uint64_t any = combined_or[0] | combined_or[1] | combined_or[2] | combined_or[3];
+            const uint64_t all = combined_and[0] & combined_and[1] &
+                                 combined_and[2] & combined_and[3];
+            if ((any & exponent) >= one || !(all & exponent)) {
+                // An inconclusive combined exponent can still describe
+                // ordinary fractions from different exponent ranges.
+                unsigned special = 0;
+                for (int j = 0; j < block_size; ++j) {
+                    uint64_t bits;
+                    memcpy(&bits, block + j * Step, sizeof(bits));
+                    const uint64_t e = bits & exponent;
+                    special |= e == 0 || e >= one;
+                }
+                if (special) break;
+            }
+            if (!(any & sign)) {
+                if (Floor) memset(target + i, 0, block_size * sizeof(double));
+                else std::fill_n(target + i, block_size, 1.0);
+            } else if (all & sign) {
+                std::fill_n(target + i, block_size, Floor ? -1.0 : -0.0);
+            } else {
+                for (int j = 0; j < block_size; ++j) {
+                    uint64_t bits;
+                    memcpy(&bits, block + j * Step, sizeof(bits));
+                    const uint64_t direction = (bits >> 63) ^ !Floor;
+                    const uint64_t result = (bits & sign) | ((uint64_t{0} - direction) & one);
+                    memcpy(target + i + j, &result, sizeof(result));
+                }
+            }
+        }
+        return i;
+    }
+    #endif
+
+    #if NVARRAY_COMMON_TRUNC
+    static inline bool nvarray_directed_round_starts_subunit(const double *source) noexcept {
+        uint64_t first;
+        memcpy(&first, source, sizeof(first));
+        const uint64_t exponent = first & UINT64_C(0x7ff0000000000000);
+        return exponent != 0 && exponent < UINT64_C(0x3ff0000000000000);
+    }
+    #endif
+
     static Py_ssize_t nvarray_directed_round_neon(const double *source, double *target,
                                                   Py_ssize_t size, Py_ssize_t step,
                                                   int op) {
@@ -1940,6 +2013,15 @@ cdef extern from *:
         return nvarray_round_loop_sse41<_MM_FROUND_TO_ZERO>(source, target, size, step);
     #elif NVARRAY_COMMON_TRUNC
         if (op == 10 && step == -1) return nvarray_trunc_common<-1>(source, target, size);
+        if (size < nvarray_directed_round_block || !nvarray_directed_round_starts_subunit(source))
+            return 0;
+        if (step == 1) {
+            if (op == 6) return nvarray_directed_round_subunit<1, true>(source, target, size);
+            if (op == 7) return nvarray_directed_round_subunit<1, false>(source, target, size);
+        } else if (step == -1) {
+            if (op == 6) return nvarray_directed_round_subunit<-1, true>(source, target, size);
+            if (op == 7) return nvarray_directed_round_subunit<-1, false>(source, target, size);
+        }
         return 0;
     #else
         return 0;

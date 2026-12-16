@@ -495,6 +495,29 @@ Reused 512 × 3 outputs fell from 2.31–2.72 µs to 0.46–0.57 µs and met
 A portable integer-mask loop was slower than the library calls on
 both the tested ARM64 GCC and x86-64 Clang builds.
 
+### Portable floor and ceil on normal fractions
+
+A common-kernel trial on Bill used integer exponent and sign summaries
+for 64-value blocks. A normal fraction with magnitude below one has a
+directed result of signed zero or signed one. Uniform-sign blocks can
+share a fill, and mixed signs select a result with integer bits. The
+original scalar loop handles exceptional exponents and other magnitudes.
+
+On Bill Windows x86-64 with MSVC 14.51, the medians of six alternating
+baseline and candidate processes moved the 512 × 3 reused-output
+`floor` call from 3,195 to 780 ns and `ceil` from 2,962 to 932 ns.
+NumPy took 822 and 779 ns respectively. Both cases missed the 1.2×
+target. All 10,480 differential observations matched the baseline
+in result bits, warnings, errno and floating-point flags across four
+rounding modes. The probe included reversed input and overlapping output.
+
+The first build also slowed the allocating, mixed-range 1,024-element
+`ceil` fixture from 1,782 to 2,057 ns and 32,768-element wide-exponent
+`ceil` from 59.5 to 66.4 µs. Both fixtures fall back on their first
+block. The follow-up isolates the MSVC helper from the caller's scalar
+loop and screens the first input before dispatch. Repeat the unchanged
+fixtures before retaining the follow-up.
+
 ### Apple Silicon binary64 detection
 
 Apple Clang 21.0.0 omits the floating-word-order and IEC 559

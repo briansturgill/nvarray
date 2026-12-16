@@ -1368,6 +1368,25 @@ def test_trunc_block_boundaries_and_signed_zero(reverse):
     )
 
 
+@pytest.mark.parametrize("name", ["floor", "ceil"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_directed_round_blocks_preserve_signed_zero_and_fallback(name, reverse):
+    fractions = np.linspace(0.25, 0.75, 64)
+    values = np.concatenate((
+        fractions,
+        -fractions,
+        np.where(np.arange(64) % 2, fractions, -fractions),
+        np.array([-0.0, np.nextafter(0.0, 1.0), np.inf, -1.75]),
+    ))
+    source = nv.array(values[::-1].copy())[::-1] if reverse else nv.array(values)
+    operation = getattr(nv, name)
+    expected = getattr(np, name)(values).view(np.uint64)
+    np.testing.assert_array_equal(np.asarray(operation(source)).view(np.uint64), expected)
+    output = nv.empty(source.shape)
+    assert operation(source, out=output) is output
+    np.testing.assert_array_equal(np.asarray(output).view(np.uint64), expected)
+
+
 @pytest.mark.parametrize("name", ["sum", "mean", "cumsum", "cumprod", "nansum"])
 @pytest.mark.parametrize("dtype", [bool, int, float])
 @pytest.mark.parametrize("shape", [(0, 3), (4, 0), (4, 3), (2, 4, 3)])
