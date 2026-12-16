@@ -10754,6 +10754,32 @@ cdef extern from *:
         }
     }
 
+    #if NVARRAY_X64_SSE2
+    struct nvarray_three_columns_sse2 {
+        __m128d values[3];
+    };
+
+    static inline nvarray_three_columns_sse2 nvarray_unpack_three_columns_sse2(
+        __m128d a, __m128d b, __m128d c) noexcept {
+        return {{_mm_shuffle_pd(a, b, 2), _mm_shuffle_pd(a, c, 1), _mm_shuffle_pd(b, c, 2)}};
+    }
+
+    static inline void nvarray_fortran_store_three_pairs_sse2(
+        const uint64_t *input, uint64_t *target, Py_ssize_t rows) noexcept {
+        const auto a = _mm_loadu_si128(reinterpret_cast<const __m128i *>(input));
+        const auto b = _mm_loadu_si128(reinterpret_cast<const __m128i *>(input + 2));
+        const auto c = _mm_loadu_si128(reinterpret_cast<const __m128i *>(input + 4));
+        const auto columns = nvarray_unpack_three_columns_sse2(
+            _mm_castsi128_pd(a), _mm_castsi128_pd(b), _mm_castsi128_pd(c));
+        _mm_storeu_si128(reinterpret_cast<__m128i *>(target),
+            _mm_castpd_si128(columns.values[0]));
+        _mm_storeu_si128(reinterpret_cast<__m128i *>(target + rows),
+            _mm_castpd_si128(columns.values[1]));
+        _mm_storeu_si128(reinterpret_cast<__m128i *>(target + 2 * rows),
+            _mm_castpd_si128(columns.values[2]));
+    }
+    #endif
+
     static void nvarray_fortran_three_columns(const uint64_t *source, uint64_t *target,
                                                  Py_ssize_t rows) noexcept {
         Py_ssize_t i = 0;
@@ -10763,6 +10789,19 @@ cdef extern from *:
             vst1q_u64(target + i, values.val[0]);
             vst1q_u64(target + rows + i, values.val[1]);
             vst1q_u64(target + rows * 2 + i, values.val[2]);
+        }
+    #elif NVARRAY_X64_SSE2
+        if (rows >= 64) {
+            for (; rows - i >= 8; i += 8) {
+                const uint64_t *input = source + 3 * i;
+                uint64_t *output = target + i;
+                nvarray_fortran_store_three_pairs_sse2(input, output, rows);
+                nvarray_fortran_store_three_pairs_sse2(input + 6, output + 2, rows);
+                nvarray_fortran_store_three_pairs_sse2(input + 12, output + 4, rows);
+                nvarray_fortran_store_three_pairs_sse2(input + 18, output + 6, rows);
+            }
+            for (; rows - i >= 2; i += 2)
+                nvarray_fortran_store_three_pairs_sse2(source + 3 * i, target + i, rows);
         }
     #endif
         for (; i < rows; ++i) {
@@ -10807,15 +10846,6 @@ cdef extern from *:
         return i;
     }
     #elif NVARRAY_X64_SSE2
-    struct nvarray_three_columns_sse2 {
-        __m128d values[3];
-    };
-
-    static inline nvarray_three_columns_sse2 nvarray_unpack_three_columns_sse2(
-        __m128d a, __m128d b, __m128d c) noexcept {
-        return {{_mm_shuffle_pd(a, b, 2), _mm_shuffle_pd(a, c, 1), _mm_shuffle_pd(b, c, 2)}};
-    }
-
     template<bool find_max>
     static Py_ssize_t nvarray_arg_three_impl(const double *source, int64_t *target,
                                               Py_ssize_t rows) noexcept {
