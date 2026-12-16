@@ -325,6 +325,31 @@ cdef nvarray _strided_float_2d_arithmetic(nvarray a, nvarray b, int op):
     return result
 
 
+cdef inline nvarray _direct_integer_vector_add(object left, object right):
+    cdef nvarray a, b, result
+    cdef Py_ssize_t size
+    if type(left) is not nvarray or type(right) is not nvarray:
+        return None
+    a, b = <nvarray>left, <nvarray>right
+    if (
+        a._ndim != 1 or b._ndim != 1
+        or a._storage.kind != INT or b._storage.kind != INT
+        or a._steps[0] != 1 or b._steps[0] != 1
+    ):
+        return None
+    size = a._dims[0]
+    if size < 16 or size != b._dims[0]:
+        return None
+    result = _new_vector(a._shape, size, INT, False)
+    nvarray_int64_add(
+        <uint64_t*>a._storage.data + a._offset,
+        <uint64_t*>b._storage.data + b._offset,
+        <uint64_t*>result._storage.data,
+        size,
+    )
+    return result
+
+
 cdef object _binary(object left, object right, int op, object out=None):
     cdef nvarray a = None, b = None, result, scalar_array = None, output = None
     cdef object scalar_value = None

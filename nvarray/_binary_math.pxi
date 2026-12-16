@@ -3098,6 +3098,13 @@ def add(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    if (
+        not NVARRAY_COMMON_KERNELS and out is None
+        and type(casting) is str and casting == "same_kind"
+    ):
+        direct = _direct_integer_vector_add(left, right)
+        if direct is not None:
+            return direct
     if casting != "same_kind":
         _check_input_casting(casting, left, right, floating=False)
 
