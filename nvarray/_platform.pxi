@@ -5270,6 +5270,40 @@ cdef extern from *:
         else nvarray_integer_extreme_pair<false>(left, right, out, size);
     }
 
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+    template<bool Maximum>
+    static void nvarray_disjoint_int_extreme_neon(const int64_t *left, const int64_t *right,
+                                                  int64_t *__restrict out, Py_ssize_t size) {
+        constexpr Py_ssize_t width = 16;
+        Py_ssize_t i = 0;
+        for (; size - i >= width; i += width) {
+            for (Py_ssize_t j = 0; j < width; j += 2) {
+                const auto a = vld1q_s64(left + i + j);
+                const auto b = vld1q_s64(right + i + j);
+                const auto choose_left = Maximum ? vcgtq_s64(a, b) : vcltq_s64(a, b);
+                vst1q_s64(out + i + j, vbslq_s64(choose_left, a, b));
+            }
+        }
+        nvarray_integer_extreme_pair<Maximum>(left + i, right + i, out + i, size - i);
+    }
+    #endif
+
+    static void nvarray_disjoint_int_extreme(const int64_t *left, const int64_t *right,
+                                             int64_t *__restrict out, Py_ssize_t size, int op) {
+        if (left == right) {
+            memcpy(out, left, size * sizeof(int64_t));
+            return;
+        }
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+        if (size >= 16) {
+            if (op == 0) nvarray_disjoint_int_extreme_neon<true>(left, right, out, size);
+            else nvarray_disjoint_int_extreme_neon<false>(left, right, out, size);
+            return;
+        }
+    #endif
+        nvarray_contiguous_int_extreme(left, right, out, size, op);
+    }
+
     static int64_t nvarray_strided_int_extreme(const int64_t *data, Py_ssize_t size,
                                                Py_ssize_t step, int op) {
     #if NVARRAY_ARM_NEON
@@ -9174,6 +9208,9 @@ cdef extern from *:
         const double *source, double *target, Py_ssize_t size
     ) noexcept
     void nvarray_contiguous_int_extreme(
+        const int64_t *left, const int64_t *right, int64_t *out, Py_ssize_t size, int op
+    ) noexcept
+    void nvarray_disjoint_int_extreme(
         const int64_t *left, const int64_t *right, int64_t *out, Py_ssize_t size, int op
     ) noexcept
     int64_t nvarray_strided_int_extreme(
