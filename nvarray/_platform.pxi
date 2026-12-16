@@ -789,6 +789,20 @@ cdef extern from *:
     }
     #endif
 
+    template<int Step, int Size>
+    static inline uint64_t nvarray_or_binary64_block(const double *values) noexcept {
+        static_assert(Size % 4 == 0, "block size must be a multiple of four");
+        uint64_t combined[4] = {};
+        for (int i = 0; i < Size; i += 4) {
+            for (int lane = 0; lane < 4; ++lane) {
+                uint64_t bits;
+                memcpy(&bits, values + (i + lane) * Step, sizeof(bits));
+                combined[lane] |= bits;
+            }
+        }
+        return combined[0] | combined[1] | combined[2] | combined[3];
+    }
+
     #if NVARRAY_COMMON_KERNELS && defined(_MSC_VER)
     __declspec(noinline)
     #endif
@@ -861,18 +875,8 @@ cdef extern from *:
         if ((first & exponent) == exponent) return 0;
         Py_ssize_t start = 0;
         for (; size - start >= block; start += block) {
-            const double *values = source + start;
-            uint64_t combined[4] = {};
-            for (int i = 0; i < block; i += 4) {
-                for (int lane = 0; lane < 4; ++lane) {
-                    uint64_t bits;
-                    memcpy(&bits, values + i + lane, sizeof(bits));
-                    combined[lane] |= bits;
-                }
-            }
             // An incomplete exponent proves every lane is finite.
-            if (((combined[0] | combined[1] | combined[2] | combined[3]) &
-                    exponent) == exponent) break;
+            if ((nvarray_or_binary64_block<1, block>(source + start) & exponent) == exponent) break;
         }
         if (start) memset(target, op == 2, start);
         return start;
@@ -3843,16 +3847,23 @@ cdef extern from *:
     static Py_ssize_t nvarray_sqrt_compiler_vectorized(const double *source, double *target,
                                                        Py_ssize_t size) {
         constexpr Py_ssize_t block = 128;
+        constexpr uint64_t infinity = UINT64_C(0x7ff0000000000000);
         Py_ssize_t i = 0;
+        bool try_combined = true;
         for (; i <= size - block; i += block) {
             const double *values = source + i * step;
-            unsigned exceptional = 0;
-            for (Py_ssize_t j = 0; j < block; ++j) {
-                uint64_t bits;
-                memcpy(&bits, values + j * step, sizeof(bits));
-                exceptional |= bits > UINT64_C(0x7ff0000000000000);
+            // If exponents combine into a false positive, use exact checks
+            // from that block onward.
+            if (try_combined) try_combined = nvarray_or_binary64_block<step, block>(values) <= infinity;
+            if (!try_combined) {
+                unsigned exceptional = 0;
+                for (Py_ssize_t j = 0; j < block; ++j) {
+                    uint64_t bits;
+                    memcpy(&bits, values + j * step, sizeof(bits));
+                    exceptional |= bits > infinity;
+                }
+                if (exceptional) break;
             }
-            if (exceptional) break;
             for (Py_ssize_t j = 0; j < block; ++j)
                 target[i + j] = NVARRAY_COMPILER_SQRT(values[j * step]);
         }

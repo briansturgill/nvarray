@@ -787,6 +787,21 @@ scalar reductions are still below target. A paired-extrema prototype
 using separate high and low integer ordering keys was slower than the
 existing screened float comparison loop on the tested compilers.
 
+### Common square-root domain checks
+
+The bitwise OR of a block proves every value is a nonnegative number
+or positive infinity when it is at most the binary64 infinity bits.
+Use exact lane checks from the first ambiguous block onward. The
+compiler square-root loop, its scalar tail, and the library handling
+for negative values and NaNs retain their original input domains.
+
+For the reversed 48 × 64 fixture, Fluffy GCC fell from 1.88 to
+1.12 µs and Bill WSL Clang from 3.62 to 2.78 µs. Both crossed
+1.2× in focused timings. The same contiguous cases went from
+1.51 to 1.35 µs and 3.32 to 2.91 µs. Theburrow's Apple Clang
+timings stayed near 1.09 µs. Wide inputs can spend a small amount
+of time on the initial OR check before resuming exact screening.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the
