@@ -676,6 +676,25 @@ cdef extern from *:
         return 0;
     #endif
     }
+    static Py_ssize_t nvarray_truncate_to_int_neon(const double *source, int64_t *target,
+                                                    Py_ssize_t size) noexcept {
+    #if NVARRAY_ARM_NEON && (defined(__GNUC__) || defined(__clang__))
+        uint64_t control;
+        __asm__ volatile ("mrs %0, fpcr" : "=r"(control) :: "memory");
+        if (control & UINT64_C(0x9f00)) return 0;
+        Py_ssize_t i = 0;
+        for (; size - i >= 8; i += 8) {
+            for (int j = 0; j < 8; j += 2) {
+                const auto values = vld1q_f64(source + i + j);
+                vst1q_s64(target + i + j, vcvtq_s64_f64(values));
+            }
+        }
+        return i;
+    #else
+        return 0;
+    #endif
+    }
+
     static Py_ssize_t nvarray_square_neon(const double *source, double *target,
                                            Py_ssize_t n) {
     #if NVARRAY_ARM_NEON
@@ -737,6 +756,9 @@ cdef extern from *:
     """
     int nvarray_int_minmax(
         const int64_t *data, Py_ssize_t n, int64_t *minimum, int64_t *maximum
+    ) noexcept
+    Py_ssize_t nvarray_truncate_to_int_neon(
+        const double *source, int64_t *target, Py_ssize_t size
     ) noexcept
     Py_ssize_t nvarray_square_neon(
         const double *source, double *target, Py_ssize_t n
