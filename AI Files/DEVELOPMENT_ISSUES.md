@@ -673,6 +673,16 @@ exponent or a possible zero tie. On 32,768 ordinary values, focused
 George2, and 22.2 to 13.4 µs on Fluffy. The paired loop slowed
 the isolated Fred MSVC case, so use the established MSVC path.
 
+The first signed-zero selector added a separate zero test to every lane.
+Use a single unsigned range comparison for each tie rule. A magnitude
+range check sends nonzero subnormals and exceptional exponents through
+the existing scalar fallback. In the isolated 1,536-element `fmin`
+probe, the change reduced the loop from 3.37 to 2.59 µs with GCC 11.4
+on George2, 2.86 to 1.94 µs with x64 MSVC on Bill, 2.30 to 1.86 µs
+with ARM64 MSVC on Fred, and 0.73 to 0.51 µs with Apple Clang.
+A fused early-exit loop was quicker with MSVC but slower with Apple
+Clang and Fluffy's GCC.
+
 Two portable rounding probes matched the sampled results and exception
 flags in all four rounding modes. Floating-point rounding with a
 large constant and a saved environment took 5.05–15.23 µs for 1,536
