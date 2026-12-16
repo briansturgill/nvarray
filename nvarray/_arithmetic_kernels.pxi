@@ -265,6 +265,49 @@ cdef void _contiguous_integer_true_division(
         )
 
 
+cdef extern from *:
+    """
+    static bool nvarray_bounded_scalar_remainder(const double *source, double divisor,
+                                                 double *target, Py_ssize_t size) noexcept {
+    #if !NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64 && defined(__GLIBC__)
+        uint64_t divisor_bits;
+        memcpy(&divisor_bits, &divisor, sizeof(divisor_bits));
+        constexpr uint64_t sign = UINT64_C(0x8000000000000000);
+        constexpr uint64_t min_normal = UINT64_C(0x0010000000000000);
+        constexpr uint64_t min_divisor = UINT64_C(0x20b0000000000000);
+        constexpr uint64_t max_divisor = UINT64_C(0x5f30000000000000);
+        const uint64_t divisor_magnitude = divisor_bits & ~sign;
+        if (divisor_magnitude < min_divisor || divisor_magnitude > max_divisor)
+            return false;
+        const uint64_t divisor_sign = divisor_bits & sign;
+        const uint64_t bound = divisor_magnitude + UINT64_C(0x0020000000000000);
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            uint64_t bits;
+            memcpy(&bits, source + i, sizeof(bits));
+            const uint64_t magnitude = bits ^ divisor_sign;
+            if (magnitude - min_normal >= bound - min_normal) return false;
+        }
+
+        const double unit = std::fabs(divisor);
+        const double twice = unit * 2.0;
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            double rest = std::fabs(source[i]);
+            // Every nonzero subtrahend is within a factor of two of rest.
+            rest -= rest >= twice ? twice : 0.0;
+            rest -= rest >= unit ? unit : 0.0;
+            target[i] = std::copysign(rest, divisor);
+        }
+        return true;
+    #else
+        return false;
+    #endif
+    }
+    """
+    bint nvarray_bounded_scalar_remainder(
+        const double *source, double divisor, double *target, Py_ssize_t size
+    ) noexcept
+
+
 cdef void _contiguous_remainder_float(
     const double *left,
     const double *right,
@@ -274,6 +317,10 @@ cdef void _contiguous_remainder_float(
     Py_ssize_t right_step,
 ) noexcept:
     cdef Py_ssize_t i
+    if size >= 64 and left_step == 1 and right_step == 0 and (
+        nvarray_bounded_scalar_remainder(left, right[0], out, size)
+    ):
+        return
     if (
         NVARRAY_MSVC_ARM64
         and size >= 32
