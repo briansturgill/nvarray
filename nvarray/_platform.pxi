@@ -3811,8 +3811,12 @@ cdef extern from *:
 
     static bool nvarray_small_float_power_domain(const double *left, const double *right,
                                                   Py_ssize_t size) noexcept {
-    #if NVARRAY_ARM64_KERNELS && NVARRAY_IEEE_BINARY64
+    #if (NVARRAY_ARM64_KERNELS || NVARRAY_X64_LIBMVEC) && NVARRAY_IEEE_BINARY64
+    #if NVARRAY_X64_LIBMVEC
+        if (!nvarray_system_math::default_fp_mode()) return false;
+    #else
         if (!nvarray_arm64_libm::default_mode()) return false;
+    #endif
         constexpr uint64_t low = UINT64_C(0x3f70000000000000);
         constexpr uint64_t base_high = UINT64_C(0x4070000000000000);
         constexpr uint64_t exponent_high = UINT64_C(0x4020000000000000);
