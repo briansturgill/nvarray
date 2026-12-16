@@ -9623,19 +9623,64 @@ cdef extern from *:
                                          Py_ssize_t, Py_ssize_t, Py_ssize_t, Py_ssize_t, int) {}
     #endif
 
-    static bool nvarray_scatter_mask_short_native(
-        const unsigned char *mask, Py_ssize_t size, const char *values,
-        Py_ssize_t count, char *target, Py_ssize_t width, Py_ssize_t step) {
+    static inline Py_ssize_t nvarray_pack_short_bool_mask_neon(
+        const unsigned char *mask, Py_ssize_t size, uint64_t *packed,
+        bool require_little_endian) noexcept {
     #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+    #if !NVARRAY_MSVC_ARM64 && (!defined(__BYTE_ORDER__) || \
+                               __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__)
+        if (require_little_endian) return -1;
+    #endif
         const uint8x16_t one = vdupq_n_u8(1);
         uint8x16_t counts = vdupq_n_u8(0);
-        uint64_t packed[16];
         for (Py_ssize_t i = 0; i < size; i += 16) {
             const auto selected = vandq_u8(vcgtq_u8(vld1q_u8(mask + i), vdupq_n_u8(0)), one);
             counts = vaddq_u8(counts, selected);
             vst1q_u64(packed + i / 8, vreinterpretq_u64_u8(selected));
         }
-        if (vaddvq_u8(counts) != count) return false;
+        return vaddvq_u8(counts);
+    #else
+        return -1;
+    #endif
+    }
+
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+    template<int Width>
+    static void nvarray_gather_reversed_mask_neon(const uint64_t *packed, const char *source,
+                                         char *target, Py_ssize_t groups) {
+        for (Py_ssize_t group = 0; group < groups; ++group) {
+            uint64_t selected = packed[group];
+            while (selected) {
+    #if NVARRAY_MSVC_ARM64
+                unsigned long bit;
+                _BitScanForward64(&bit, selected);
+    #else
+                const unsigned bit = __builtin_ctzll(selected);
+    #endif
+                const Py_ssize_t index = 8 * group + (bit >> 3);
+                memcpy(target, source - index * Width, Width);
+                target += Width;
+                selected &= selected - 1;
+            }
+        }
+    }
+    #endif
+
+    static void nvarray_gather_short_reversed_mask_neon(
+        const uint64_t *packed, const char *source, char *target,
+        Py_ssize_t groups, Py_ssize_t width) noexcept {
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+        if (width == 1) nvarray_gather_reversed_mask_neon<1>(packed, source, target, groups);
+        else nvarray_gather_reversed_mask_neon<8>(packed, source, target, groups);
+    #endif
+    }
+
+    static bool nvarray_scatter_mask_short_native(
+        const unsigned char *mask, Py_ssize_t size, const char *values,
+        Py_ssize_t count, char *target, Py_ssize_t width, Py_ssize_t step) {
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+        uint64_t packed[16];
+        if (nvarray_pack_short_bool_mask_neon(mask, size, packed, false) != count) return false;
         if (width == 1) {
             if (step == 1) nvarray_scatter_mask_neon<1, 1>(packed, values, target, size / 8);
             else nvarray_scatter_mask_neon<1, -1>(packed, values, target, size / 8);
@@ -11441,6 +11486,13 @@ cdef extern from *:
     void nvarray_gather_strided_bool_mask_x64(
         const char *source, const uint16_t *packed, char *target, Py_ssize_t rows,
         Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step, Py_ssize_t width,
+    ) noexcept
+    Py_ssize_t nvarray_pack_short_bool_mask_neon(
+        const unsigned char *mask, Py_ssize_t size, uint64_t *packed, bint require_little_endian
+    ) noexcept
+    void nvarray_gather_short_reversed_mask_neon(
+        const uint64_t *packed, const char *source, char *target,
+        Py_ssize_t groups, Py_ssize_t width
     ) noexcept
     bint nvarray_scatter_mask_short_native(
         const unsigned char *mask, Py_ssize_t size, const char *values,

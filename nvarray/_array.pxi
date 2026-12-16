@@ -614,6 +614,7 @@ cdef class nvarray:
         cdef _BasicIndex basic
         cdef int kind
         cdef tuple child_layout
+        cdef object selected
         if self._ndim == 1 and type(key) is int:
             offset = self._scalar_offset(key)
             kind = self._storage.kind
@@ -627,6 +628,13 @@ cdef class nvarray:
                 return _row_view(self, self._scalar_offset(key))
             if _is_2d_scalar_key(key):
                 return self._get(self._scalar_offset_2d(<tuple>key))
+            if (
+                (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64)
+                and self._steps[1] == -1 and type(key) is nvarray
+            ):
+                selected = _gather_short_reversed_mask_neon(self, <nvarray>key)
+                if selected is not None:
+                    return selected
 
         cdef object direct_memoryview
         if isinstance(key, memoryview):
@@ -692,7 +700,7 @@ cdef class nvarray:
             return _basic_index_view(self, &basic)
         if isinstance(key, (list, nvarray)) or _has_advanced_index(key):
             return _gather(self, key)
-        cdef object selected = self._select(key)
+        selected = self._select(key)
         if isinstance(selected, nvarray):
             return selected
         return self._get(selected)
