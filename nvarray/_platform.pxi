@@ -9083,10 +9083,22 @@ cdef extern from *:
     #endif
     }
 
+    static Py_ssize_t nvarray_pack_bool_mask_rows_x64(
+        const unsigned char *mask, Py_ssize_t rows, Py_ssize_t columns, uint16_t *packed) noexcept {
+        if (columns % 16 == 0) return nvarray_pack_bool_mask_x64(mask, rows * columns, packed);
+        const Py_ssize_t groups = columns / 16 + 1;
+        Py_ssize_t count = 0;
+        for (Py_ssize_t row = 0; row < rows; ++row)
+            count += nvarray_pack_bool_mask_x64(mask + row * columns, columns, packed + row * groups);
+        return count;
+    }
+
     #if NVARRAY_X64_SSE2
     template<int Width, int Step>
-    static void nvarray_gather_flat_mask_bits(
-        const char *source, const uint16_t *packed, char *target, Py_ssize_t size) noexcept {
+    static char *nvarray_gather_mask_bits(
+        const char *source, const uint16_t *packed, char *target,
+        Py_ssize_t size, Py_ssize_t runtime_step) noexcept {
+        const Py_ssize_t step = Step ? Step : runtime_step;
         const Py_ssize_t groups = size / 16 + (size % 16 != 0);
         for (Py_ssize_t group = 0; group < groups; ++group) {
             const Py_ssize_t first = group * 16;
@@ -9098,10 +9110,22 @@ cdef extern from *:
     #else
                 const unsigned lane = __builtin_ctz(bits);
     #endif
-                memcpy(target, source + (first + lane) * Step * Width, Width);
+                memcpy(target, source + (first + lane) * step * Width, Width);
                 target += Width;
                 bits &= bits - 1;
             }
+        }
+        return target;
+    }
+
+    template<int Width>
+    static void nvarray_gather_strided_mask_bits(
+        const char *source, const uint16_t *packed, char *target,
+        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step) noexcept {
+        const Py_ssize_t groups = columns / 16 + (columns % 16 != 0);
+        for (Py_ssize_t row = 0; row < rows; ++row) {
+            target = nvarray_gather_mask_bits<Width, 0>(
+                source + row * row_step * Width, packed + row * groups, target, columns, column_step);
         }
     }
     #endif
@@ -9111,12 +9135,23 @@ cdef extern from *:
         Py_ssize_t size, Py_ssize_t width, int step) noexcept {
     #if NVARRAY_X64_SSE2
         if (width == 1) {
-            if (step == 1) nvarray_gather_flat_mask_bits<1, 1>(source, packed, target, size);
-            else nvarray_gather_flat_mask_bits<1, -1>(source, packed, target, size);
+            if (step == 1) nvarray_gather_mask_bits<1, 1>(source, packed, target, size, 1);
+            else nvarray_gather_mask_bits<1, -1>(source, packed, target, size, -1);
         } else {
-            if (step == 1) nvarray_gather_flat_mask_bits<8, 1>(source, packed, target, size);
-            else nvarray_gather_flat_mask_bits<8, -1>(source, packed, target, size);
+            if (step == 1) nvarray_gather_mask_bits<8, 1>(source, packed, target, size, 1);
+            else nvarray_gather_mask_bits<8, -1>(source, packed, target, size, -1);
         }
+    #endif
+    }
+
+    static void nvarray_gather_strided_bool_mask_x64(
+        const char *source, const uint16_t *packed, char *target, Py_ssize_t rows,
+        Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step, Py_ssize_t width) noexcept {
+    #if NVARRAY_X64_SSE2
+        if (width == 1)
+            nvarray_gather_strided_mask_bits<1>(source, packed, target, rows, columns, row_step, column_step);
+        else
+            nvarray_gather_strided_mask_bits<8>(source, packed, target, rows, columns, row_step, column_step);
     #endif
     }
 
@@ -10875,6 +10910,13 @@ cdef extern from *:
     Py_ssize_t nvarray_count_nonzero_float(const double *data, Py_ssize_t size) noexcept
     Py_ssize_t nvarray_pack_bool_mask_x64(
         const unsigned char *mask, Py_ssize_t size, uint16_t *packed,
+    ) noexcept
+    Py_ssize_t nvarray_pack_bool_mask_rows_x64(
+        const unsigned char *mask, Py_ssize_t rows, Py_ssize_t columns, uint16_t *packed,
+    ) noexcept
+    void nvarray_gather_strided_bool_mask_x64(
+        const char *source, const uint16_t *packed, char *target, Py_ssize_t rows,
+        Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step, Py_ssize_t width,
     ) noexcept
     void nvarray_gather_flat_bool_mask_x64(
         const char *source, const uint16_t *packed, char *target,
