@@ -2642,6 +2642,7 @@ cdef bint _output_arrays_overlap(
 cdef nvarray _direct_unary_destination(object value, object out, int kind):
     """Return a compatible disjoint contiguous destination, or None."""
     cdef nvarray a, output
+    cdef bint packed = False
     if type(value) is not nvarray:
         return None
     if type(out) is not nvarray:
@@ -2649,12 +2650,18 @@ cdef nvarray _direct_unary_destination(object value, object out, int kind):
     if type(out) is not nvarray:
         return None
     a, output = value, out
-    if (
-        output._shape != a._shape
-        or output._storage.kind != kind
-        or not _is_contiguous(a)
-        or not _is_contiguous(output)
-    ):
+    if output._storage.kind != kind:
+        return None
+    if a._ndim == 2 and output._ndim == 2:
+        if a._dims[0] != output._dims[0] or a._dims[1] != output._dims[1]:
+            return None
+        packed = (
+            a._steps[1] == output._steps[1] == 1
+            and a._steps[0] == output._steps[0] == a._dims[1]
+        )
+    elif output._shape != a._shape:
+        return None
+    if not packed and (not _is_contiguous(a) or not _is_contiguous(output)):
         return None
     output._require_writable()
     if (

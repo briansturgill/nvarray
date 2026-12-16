@@ -835,6 +835,20 @@ cdef extern from *:
     }
     #endif
 
+    template<int Step, int Size>
+    static inline uint64_t nvarray_or_binary64_block(const double *values) noexcept {
+        static_assert(Size % 4 == 0, "block size must be a multiple of four");
+        uint64_t combined[4] = {};
+        for (int i = 0; i < Size; i += 4) {
+            for (int lane = 0; lane < 4; ++lane) {
+                uint64_t bits;
+                memcpy(&bits, values + (i + lane) * Step, sizeof(bits));
+                combined[lane] |= bits;
+            }
+        }
+        return combined[0] | combined[1] | combined[2] | combined[3];
+    }
+
     /* Writes 0/1 bytes for float predicates (0 isnan, 1 isinf, 2 isfinite,
        3 signbit, 4 isneginf, 5 isposinf) using quiet compares only. */
     #if NVARRAY_MSVC_ARM64
@@ -850,36 +864,13 @@ cdef extern from *:
     }
 
     static Py_ssize_t nvarray_finite_prefix_neon(const double *source, Py_ssize_t size) noexcept {
-        constexpr Py_ssize_t block = 128;
+        constexpr int block = 128;
         constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
-        if (size < block) return 0;
-        const uint64x2_t preview = vorrq_u64(
-            vreinterpretq_u64_f64(vld1q_f64(source)),
-            vreinterpretq_u64_f64(vld1q_f64(source + 2)));
-        if (((vgetq_lane_u64(preview, 0) | vgetq_lane_u64(preview, 1)) & exponent)
-            == exponent) return 0;
-        const uint64x2_t zero = vdupq_n_u64(0);
+        if (size < block ||
+            (nvarray_or_binary64_block<1, 4>(source) & exponent) == exponent) return 0;
         Py_ssize_t i = 0;
-        for (; size - i >= block; i += block) {
-            uint64x2_t a = zero, b = zero, c = zero, d = zero;
-            const double *values = source + i;
-            for (int j = 0; j < block; j += 16) {
-                const uint64x2_t m0 = vreinterpretq_u64_f64(vld1q_f64(values + j));
-                const uint64x2_t m1 = vreinterpretq_u64_f64(vld1q_f64(values + j + 2));
-                const uint64x2_t m2 = vreinterpretq_u64_f64(vld1q_f64(values + j + 4));
-                const uint64x2_t m3 = vreinterpretq_u64_f64(vld1q_f64(values + j + 6));
-                const uint64x2_t m4 = vreinterpretq_u64_f64(vld1q_f64(values + j + 8));
-                const uint64x2_t m5 = vreinterpretq_u64_f64(vld1q_f64(values + j + 10));
-                const uint64x2_t m6 = vreinterpretq_u64_f64(vld1q_f64(values + j + 12));
-                const uint64x2_t m7 = vreinterpretq_u64_f64(vld1q_f64(values + j + 14));
-                a = vorrq_u64(a, vorrq_u64(m0, m4));
-                b = vorrq_u64(b, vorrq_u64(m1, m5));
-                c = vorrq_u64(c, vorrq_u64(m2, m6));
-                d = vorrq_u64(d, vorrq_u64(m3, m7));
-            }
-            const uint64x2_t combined = vorrq_u64(vorrq_u64(a, b), vorrq_u64(c, d));
-            if (((vgetq_lane_u64(combined, 0) | vgetq_lane_u64(combined, 1)) & exponent)
-                == exponent) break;
+        for (; i <= size - block; i += block) {
+            if ((nvarray_or_binary64_block<1, block>(source + i) & exponent) == exponent) break;
         }
         return i;
     }
@@ -1013,19 +1004,6 @@ cdef extern from *:
     }
     #endif
 
-    template<int Step, int Size>
-    static inline uint64_t nvarray_or_binary64_block(const double *values) noexcept {
-        static_assert(Size % 4 == 0, "block size must be a multiple of four");
-        uint64_t combined[4] = {};
-        for (int i = 0; i < Size; i += 4) {
-            for (int lane = 0; lane < 4; ++lane) {
-                uint64_t bits;
-                memcpy(&bits, values + (i + lane) * Step, sizeof(bits));
-                combined[lane] |= bits;
-            }
-        }
-        return combined[0] | combined[1] | combined[2] | combined[3];
-    }
 
     static Py_ssize_t nvarray_reversed_isnan_zero_prefix(const double *source,
                                                           unsigned char *target,
