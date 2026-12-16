@@ -578,6 +578,19 @@ cdef object _binary(object left, object right, int op, object out=None):
                     _contiguous_integer_multiply(int_left, int_right, int_result, size)
             return result
     if (
+        NVARRAY_X64_LIBMVEC and not options and op == 4
+        and type(left) is nvarray and type(right) is nvarray
+    ):
+        a, b = left, right
+        if (
+            a._ndim == b._ndim == 1
+            and a._storage.kind == b._storage.kind == FLOAT
+            and a._steps[0] == b._steps[0] == 1
+            and 1 <= a._dims[0] <= 8 and a._dims[0] == b._dims[0]
+            and _small_remainder_is_left(a, b, a._dims[0])
+        ):
+            return _copy_array(a)
+    if (
         not options
         and op in (4, 5)
         and type(left) is nvarray

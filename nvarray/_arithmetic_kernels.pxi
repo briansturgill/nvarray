@@ -409,6 +409,27 @@ cdef void _contiguous_remainder_int(
     _repeat_int64_prefix(out, compute, size)
 
 
+cdef inline bint _small_remainder_is_left(nvarray a, nvarray b, Py_ssize_t size) noexcept:
+    cdef const double *left = <double*>a._storage.data + a._offset
+    cdef const double *right = <double*>b._storage.data + b._offset
+    cdef uint64_t lhs, rhs, x, y
+    cdef Py_ssize_t i
+    for i in range(size):
+        memcpy(&lhs, left + i, sizeof(lhs))
+        memcpy(&rhs, right + i, sizeof(rhs))
+        x = lhs & <uint64_t>0x7FFFFFFFFFFFFFFF
+        y = rhs & <uint64_t>0x7FFFFFFFFFFFFFFF
+        # For same-sign normal operands with |x| < |y|, fmod returns x exactly.
+        if (
+            (lhs ^ rhs) >> 63
+            or x < <uint64_t>0x0010000000000000
+            or y >= <uint64_t>0x7FF0000000000000
+            or x >= y
+        ):
+            return False
+    return True
+
+
 cdef inline double _remainder_float(double x, double y) noexcept:
     cdef double result
     if c_isnan(x) or c_isnan(y):
