@@ -13974,7 +13974,8 @@ cdef extern from *:
                                           Py_ssize_t size) noexcept {
         Py_ssize_t i = 0;
         for (; size - i >= 16; i += 16) {
-            if (Step == 1) {
+            // MSVC stores the grouped vectors on the stack and reloads each one twice.
+            if (Step == 1 && !NVARRAY_MSVC_ARM64) {
                 int64x2_t values[8];
                 for (int j = 0; j < 8; ++j) values[j] = vld1q_s64(source + i + 2*j);
                 for (auto &pair : values)
