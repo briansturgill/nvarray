@@ -51,6 +51,16 @@ cdef void _strided_libm_unary(
         for i in range(size):
             target[i] = c_log1p(<double>_numeric_value(source[i * step]))
     elif op == 4:
+        if _comparison_type is double:
+            if NVARRAY_MSVC_X64 and step == 1:
+                for i in range(0, size - size % 4, 4):
+                    target[i] = c_exp(source[i])
+                    target[i + 1] = c_exp(source[i + 1])
+                    target[i + 2] = c_exp(source[i + 2])
+                    target[i + 3] = c_exp(source[i + 3])
+                for i in range(size - size % 4, size):
+                    target[i] = c_exp(source[i])
+                return
         for i in range(size):
             target[i] = c_exp(<double>_numeric_value(source[i * step]))
     elif op == 5:
