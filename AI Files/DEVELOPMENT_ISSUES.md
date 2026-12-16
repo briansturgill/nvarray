@@ -4702,6 +4702,15 @@ forward/reversed and keepdims combinations reached 4.5–4.8×. The stride
 the previous build across four rounding modes, including underflow,
 overflow, signed zeros, NaN payloads and overlapping output.
 
+The same native x86-64 loop can interleave reversed unit-stride float
+axis-1 sums while preserving the sequential order within each row.
+Forward sums retain their original summation tree. On Bill with MSVC
+14.51, six alternating processes put the 48 × 64 reversed case at
+3,971 → 1,107 ns (3.46× NumPy), and the keepdims case reached 3.45×.
+The forward-sum controls were about 5% slower and the product control
+about 4% slower in that build. All 3,264 differential cases matched
+the baseline in bits, flags, warnings, and errno across four modes.
+
 Float absolute-value and negation outputs were still just below target.
 Use explicit NEON integer AND/XOR on IEEE sign bits for contiguous blocks;
 this preserves signed zeros and NaN payloads without performing floating
