@@ -8151,6 +8151,61 @@ def test_count_nonzero_and_any_match_numpy_on_strided_axes():
         np.testing.assert_array_equal(actual_any, expected_any)
 
 
+@pytest.mark.parametrize("dtype", [np.float64, np.int64, np.bool_])
+@pytest.mark.parametrize("shape", [(5, 7), (4, 5, 9), (3, 1, 4, 9), (4, 0, 9)])
+def test_truth_queries_preserve_coordinates_and_axis_counts(dtype, shape):
+    raw = (np.arange(np.prod(shape)) % 7).reshape(shape)
+    if dtype is np.bool_:
+        data = (raw * 31).astype(np.uint8).view(np.bool_)
+    else:
+        data = raw.astype(dtype)
+    source = qa.asarray(data).transpose()[::-2, ...]
+    expected = data.transpose()[::-2, ...]
+    np.testing.assert_array_equal(qa.argwhere(source), np.argwhere(expected))
+    np.testing.assert_array_equal(qa.flatnonzero(source), np.flatnonzero(expected))
+    for selected, reference in zip(qa.nonzero(source), np.nonzero(expected), strict=True):
+        np.testing.assert_array_equal(selected, reference)
+        if expected.ndim > 2:
+            assert selected.strides == (expected.ndim * np.dtype(np.int64).itemsize,)
+    for axis in (None, *range(source.ndim)):
+        np.testing.assert_array_equal(
+            qa.count_nonzero(source, axis=axis, keepdims=True),
+            np.count_nonzero(expected, axis=axis, keepdims=True),
+        )
+        np.testing.assert_array_equal(qa.any(source, axis=axis), np.any(expected, axis=axis))
+
+
+def test_integer_truth_queries_do_not_round_values_through_float():
+    import gc
+
+    fenv, flag_type, exceptions, _, divide_by_zero = _linux_binary64_fenv()
+    saved = flag_type()
+    source = qa.asarray(np.array([[0, 2**63 - 1], [0, 0]], dtype=np.int64))
+    assert fenv.fegetexceptflag(ctypes.byref(saved), exceptions) == 0
+    was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        for operation in (qa.any, qa.argwhere):
+            assert fenv.feclearexcept(exceptions) == 0
+            assert fenv.feraiseexcept(divide_by_zero) == 0
+            result = operation(source)
+            assert fenv.fetestexcept(exceptions) == divide_by_zero
+            expected = True if operation is qa.any else [[0, 1]]
+            np.testing.assert_array_equal(result, expected)
+    finally:
+        if was_enabled:
+            gc.enable()
+        assert fenv.fesetexceptflag(ctypes.byref(saved), exceptions) == 0
+
+
+@pytest.mark.parametrize("dtype", [np.float64, np.int64])
+def test_count_nonzero_packed_columns_across_tiles_and_batches(dtype):
+    data = (np.arange(2 * 13 * 67).reshape(2, 13, 67) % 7).astype(dtype)
+    np.testing.assert_array_equal(
+        qa.count_nonzero(qa.asarray(data), axis=1), np.count_nonzero(data, axis=1),
+    )
+
+
 @pytest.mark.parametrize("name", ["argmin", "argmax"])
 def test_arg_extrema_return_numpy_indices_for_nonuniform_views(name):
     data = np.array([[-4, 7, 2, 9], [3, -8, 11, -2], [6, 5, -12, 1]])
