@@ -4130,6 +4130,19 @@ def divmod(left, right, out=None, *, casting="same_kind"):
     cdef nvarray first, second
     cdef tuple left_shape, right_shape, direct_shape, output_shape
     cdef list completed
+    if (
+        type(left) is nvarray and type(right) is float
+        and type(out) is tuple and len(out) == 2
+        and type(casting) is str and casting == "same_kind"
+        and type(out[0]) is nvarray and type(out[1]) is nvarray
+    ):
+        first, second = out[0], out[1]
+        left_shape = (<nvarray>left)._shape
+        if (
+            first._shape == second._shape == left_shape
+            and first._storage.kind == second._storage.kind == FLOAT
+        ):
+            return _divmod(left, right, out)
     if casting != "same_kind":
         _check_input_casting(casting, left, right)
     _validate_casting(casting)
