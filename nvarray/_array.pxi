@@ -1382,7 +1382,7 @@ cdef class nvarray:
             if direct is not None:
                 return direct
         if NVARRAY_ARM64_KERNELS:
-            direct = _direct_short_float_arithmetic(a, b, 0)
+            direct = _direct_float_vector_arithmetic(a, b, 0)
             if direct is not None:
                 return direct
         return _binary(a, b, 0)
@@ -1394,7 +1394,7 @@ cdef class nvarray:
     def __sub__(a, b):
         """Subtract elements with broadcasting."""
         if NVARRAY_ARM64_KERNELS:
-            direct = _direct_short_float_arithmetic(a, b, 1)
+            direct = _direct_float_vector_arithmetic(a, b, 1)
             if direct is not None:
                 return direct
         return _binary(a, b, 1)
@@ -1406,7 +1406,7 @@ cdef class nvarray:
     def __mul__(a, b):
         """Multiply elements with broadcasting."""
         if NVARRAY_ARM64_KERNELS:
-            direct = _direct_short_float_arithmetic(a, b, 2)
+            direct = _direct_float_vector_arithmetic(a, b, 2)
             if direct is not None:
                 return direct
         if NVARRAY_X64_SSE2:

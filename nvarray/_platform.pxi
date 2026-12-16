@@ -7751,6 +7751,39 @@ cdef extern from *:
         return false;
     }
 
+    #if NVARRAY_ARM64_LIBM && NVARRAY_ARM_NEON && defined(__GNUC__) && !defined(__clang__)
+    #define NVARRAY_GCC_ARM64_ADD 1
+    __attribute__((noinline))
+    #else
+    #define NVARRAY_GCC_ARM64_ADD 0
+    #endif
+    static bool nvarray_add_quiet_neon(const double *left, const double *right,
+                                           double *target, Py_ssize_t size) noexcept {
+    #if NVARRAY_GCC_ARM64_ADD
+        if (!nvarray_arm64_libm::default_mode()) return false;
+        constexpr uint64_t exceptional = FE_INVALID | FE_OVERFLOW;
+        uint64_t before, after;
+        __asm__ volatile ("mrs %0, fpsr" : "=r"(before) :: "memory");
+        if (before & exceptional) return false;
+        Py_ssize_t i = 0;
+        for (; i < size; i += 8) {
+            for (int lane = 0; lane < 8; lane += 2) {
+                const auto a = vld1q_f64(left + i + lane);
+                const auto b = vld1q_f64(right + i + lane);
+                float64x2_t sum;
+                // Preserve the operand order of the existing packed GCC addition.
+                __asm__("fadd %0.2d, %1.2d, %2.2d" : "=w"(sum) : "w"(b), "w"(a));
+                vst1q_f64(target + i + lane, sum);
+            }
+        }
+        __asm__ volatile ("mrs %0, fpsr" : "=r"(after) :: "memory");
+        if (!(after & exceptional)) return true;
+        // The caller can recalculate a fresh result with normal warning handling.
+        __asm__ volatile ("msr fpsr, %0" :: "r"(before) : "memory");
+    #endif
+        return false;
+    }
+
     #if NVARRAY_IEEE_BINARY64 && (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64)
     static inline float64x2_t nvarray_load_strided_pair(const double *data, Py_ssize_t step) {
         if (step == 1) return vld1q_f64(data);
@@ -11181,6 +11214,10 @@ cdef extern from *:
         const double *left, const double *right, double *out, Py_ssize_t size
     ) noexcept
     bint nvarray_subtract_quiet_neon(
+        const double *left, const double *right, double *target, Py_ssize_t size
+    ) noexcept
+    int NVARRAY_GCC_ARM64_ADD
+    bint nvarray_add_quiet_neon(
         const double *left, const double *right, double *target, Py_ssize_t size
     ) noexcept
     Py_ssize_t nvarray_divide_with_zeros_neon(
