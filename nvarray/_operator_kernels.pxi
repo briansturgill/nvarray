@@ -290,24 +290,24 @@ cdef void _integer_scalar_rows(
 cdef void _float_scalar_compare(
     double *source, unsigned char *out, Py_ssize_t size, double scalar, int op
 ) noexcept:
-    cdef Py_ssize_t i
+    cdef Py_ssize_t i, start = nvarray_scalar_double_compare(source, scalar, out, size, op)
     if op == 8:
-        for i in range(size):
+        for i in range(start, size):
             out[i] = source[i] < scalar
     elif op == 9:
-        for i in range(size):
+        for i in range(start, size):
             out[i] = source[i] <= scalar
     elif op == 10:
-        for i in range(size):
+        for i in range(start, size):
             out[i] = source[i] == scalar
     elif op == 11:
-        for i in range(size):
+        for i in range(start, size):
             out[i] = source[i] != scalar
     elif op == 12:
-        for i in range(size):
+        for i in range(start, size):
             out[i] = source[i] > scalar
     else:
-        for i in range(size):
+        for i in range(start, size):
             out[i] = source[i] >= scalar
 
 
