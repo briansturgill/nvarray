@@ -313,7 +313,7 @@ cdef bint _contiguous_int_extreme(
         bp = &bscalar
     out = <int64_t*>result._storage.data
     if astep == bstep == 1:
-        nvarray_contiguous_int_extreme(ap, bp, out, size, op)
+        nvarray_disjoint_int_extreme(ap, bp, out, size, op)
     elif op == 0:
         for i in range(size):
             out[i] = ap[i * astep] if ap[i * astep] > bp[i * bstep] else bp[i * bstep]
@@ -1152,16 +1152,18 @@ cdef object _math_binary(object left, object right, int op):
     if op < 2 and type(left) is nvarray and type(right) is nvarray:
         a, b = left, right
         if (
-            a._ndim == 1
-            and b._ndim == 1
+            a._storage.kind == b._storage.kind == INT
             and a._shape == b._shape
-            and a._storage.kind == b._storage.kind == INT
-            and a._steps[0] == b._steps[0] == 1
+            and (
+                a._steps[0] == b._steps[0] == 1
+                if a._ndim == 1
+                else _is_contiguous(a) and _is_contiguous(b)
+            )
         ):
-            size = a._dims[0]
+            size = a._dims[0] if a._ndim == 1 else _array_size(a)
             result = _new_array(a._shape, INT, False)
             if size:
-                nvarray_contiguous_int_extreme(
+                nvarray_disjoint_int_extreme(
                     <int64_t*
                     >a._storage.data + a._offset,
                     <int64_t*
@@ -1549,6 +1551,39 @@ cdef Py_ssize_t _vector_atan2_scalar_blocks(
     return size
 
 
+cdef object _direct_int_extreme_output(nvarray a, nvarray b, object out, int op):
+    cdef nvarray output
+    cdef const int64_t *left, *right
+    cdef int64_t *target
+    cdef Py_ssize_t size
+    out = _normalize_out(out)
+    if type(out) is not nvarray:
+        return None
+    output = <nvarray>out
+    if (
+        output._storage.kind != INT
+        or a._shape != b._shape
+        or a._shape != output._shape
+        or not _is_contiguous(a)
+        or not _is_contiguous(b)
+        or not _is_contiguous(output)
+    ):
+        return None
+    size = _array_size(a)
+    if not _strided_output_safe(a, output, size) or not _strided_output_safe(b, output, size):
+        return None
+    output._require_writable()
+    if size:
+        left = <int64_t*>a._storage.data + a._offset
+        right = <int64_t*>b._storage.data + b._offset
+        target = <int64_t*>output._storage.data + output._offset
+        if target == left or target == right:
+            nvarray_contiguous_int_extreme(left, right, target, size, op)
+        else:
+            nvarray_disjoint_int_extreme(left, right, target, size, op)
+    return output
+
+
 cdef object _direct_binary_math_output(object left, object right, object out, int op):
     cdef nvarray a, b = None, output
     cdef bint reverse = False
@@ -1572,6 +1607,8 @@ cdef object _direct_binary_math_output(object left, object right, object out, in
     else:
         return None
     if a._storage.kind != FLOAT:
+        if op < 2 and a._storage.kind == INT and b is not None and b._storage.kind == INT:
+            return _direct_int_extreme_output(a, b, out, op)
         return None
     output = _direct_unary_destination(a, out, FLOAT)
     if output is None:

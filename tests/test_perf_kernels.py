@@ -2493,3 +2493,13 @@ def test_darwin_absolute_norm_of_zeros_preserves_status_when_flushing_denormals(
         assert not np.signbit(result)
     finally:
         assert math.fesetenv(ctypes.byref(saved)) == 0
+
+
+@pytest.mark.parametrize("name,step", [("minimum", 1), ("maximum", -1)])
+def test_paired_integer_extrema_preserve_shifted_external_output_aliases(name, step):
+    data = step * np.arange(66, dtype=np.int64)
+    expected = data[:-1].copy()
+    source = nv.frombuffer(memoryview(data[:-1]), dtype=int)
+    output = nv.frombuffer(memoryview(data[1:]), dtype=int)
+    assert getattr(nv, name)(source, output, out=output) is output
+    np.testing.assert_array_equal(np.asarray(output), expected)
