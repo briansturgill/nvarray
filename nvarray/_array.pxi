@@ -694,6 +694,9 @@ cdef class nvarray:
         if self._ndim == 2 and _is_2d_scalar_key(key):
             self._set_scalar(self._scalar_offset_2d(<tuple>key), value)
             return
+        if type(key) is nvarray:
+            _scatter(self, key, value)
+            return
         if self._ndim == 2 and nvarray_simple_2d_slice_steps(key, slice_steps):
             if _assign_simple_2d_slices(self, key, value, slice_steps):
                 return
