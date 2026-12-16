@@ -156,10 +156,6 @@ cdef inline bint _mirrored_2d_add_rows(
 cdef nvarray _integer_2d_arithmetic(nvarray a, nvarray b, int op):
     cdef nvarray result = _new_array(a._shape, a._storage.kind, False)
     cdef Py_ssize_t row, rows = a._dims[0], columns = a._dims[1]
-    cdef Py_ssize_t opposite, row_step
-    cdef unsigned char *source
-    cdef unsigned char *target
-    cdef unsigned char *first
     if not columns:
         return result
     if (
@@ -173,22 +169,15 @@ cdef nvarray _integer_2d_arithmetic(nvarray a, nvarray b, int op):
         )
         return result
     if (
-        not NVARRAY_COMMON_KERNELS and a._storage.kind == BOOL and op in (0, 2)
-        and a._steps[1] == 1 and columns >= 16 and 256 <= rows * columns <= 8192
+        not NVARRAY_COMMON_KERNELS and columns >= 16
+        and a._storage.kind == BOOL and op in (0, 2)
+        and a._steps[1] == 1 and 256 <= rows * columns <= 8192
         and _paired_reversed_rows(a, b, rows)
     ):
-        source = <unsigned char*>a._storage.data + a._offset
-        target = <unsigned char*>result._storage.data
-        row_step = a._steps[0]
-        for row in range((rows + 1) // 2):
-            opposite = rows - row - 1
-            first = target + row * columns
-            _broadcast_integer_arithmetic_row(
-                source + row * row_step, source + opposite * row_step, first,
-                columns, 1, 1, op,
-            )
-            if row < opposite:
-                memcpy(target + opposite * columns, first, <size_t>columns)
+        nvarray_mirrored_bool_rows(
+            <const unsigned char*>a._storage.data + a._offset,
+            <unsigned char*>result._storage.data, rows, columns, a._steps[0], op,
+        )
         return result
     for row in range(a._dims[0]):
         if a._storage.kind == INT:
