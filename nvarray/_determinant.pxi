@@ -671,6 +671,8 @@ class _Linalg:
                 if not size:
                     return 0.0
                 source = <double*>vector._storage.data + vector._offset
+                if nvarray_norm_squared_tree(source, size, &length):
+                    return c_sqrt(length)
                 if _small_float_array_safe(source, size):
                     return c_sqrt(_contiguous_squared_sum(source, size))
         if (
