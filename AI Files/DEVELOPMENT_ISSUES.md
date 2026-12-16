@@ -6516,3 +6516,24 @@ lanes into the packed Boolean output. Reused 512 × 3 signbit moved from
 212.5 to 183.4 ns, and the full comparison reached 2.03×. The full
 1,024-value allocation reached 2.40×. All 36,576 exact checks and 155
 focused tests passed.
+
+On Fred WSL (ARM64 Linux, GCC 13.3), keep int64 true divide in the
+existing FP warning scope and use one pass of packed conversion and
+division. Period matching and a separate nonzero preflight slowed irregular
+or zero-divisor controls. The saved single pass improved the focused
+1,024-value call from 521–625 to 215–236 ns. All 11,200 exact records
+and 230 focused tests matched. The full call reached 4.03× on Fred WSL
+and 3.31× on Fred Windows. The same 11,200 observations matched on Windows.
+
+On Fred WSL, share the validated axis-one take entry with Boolean inputs
+and copy the raw bytes without changing the output or alias path.
+All 19,440 exact checks and 63 targeted tests passed. At 48 × 64, the
+full row reached 1.63× contiguous, 2.12× transposed-strided and 3.00×
+reversed. Fred Windows reached 3.67× contiguous and 7.67× reversed.
+
+On Fluffy (ARM64 Linux, GCC 13.3), reuse the checked glibc ARM64 quotient
+path when scalar floor divide supplies only a quotient destination.
+Focused reused 512 × 3 with divisor 0.3 moved from 4.72–4.86 to
+2.61–2.81 µs. All 12,460 exact checks and 175 focused tests passed, with
+26 skipped. The full medium row reached 2.64×. The eight-row case
+remained near 2.0× and uses the original short route.
