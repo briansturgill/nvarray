@@ -4654,8 +4654,15 @@ cdef extern from *:
                                      Py_ssize_t rows, Py_ssize_t columns,
                                      Py_ssize_t row_step, Py_ssize_t column_step, int op) {
     #if NVARRAY_X64_SSE2
-        if (column_step != 1) return 0;
-        return nvarray_axis0_extreme_sse2(source, target, rows, columns, row_step, op);
+        if (column_step == 1)
+            return nvarray_axis0_extreme_sse2(source, target, rows, columns, row_step, op);
+        const unsigned saved = _mm_getcsr();
+        if ((saved & (_MM_MASK_MASK | UINT32_C(0x8040))) != _MM_MASK_MASK) return 0;
+        const int status = nvarray_axis0_extreme_sse2(source - (columns - 1), target,
+                                                       rows, columns, row_step, op);
+        if (status == 1) std::reverse(target, target + columns);
+        else _mm_setcsr(saved);
+        return status;
     #elif NVARRAY_MSVC_ARM64
         if (!nvarray_arm64_extreme_fpcr_supported()) return 0;
         if (column_step == -1) source -= columns - 1;
