@@ -3298,6 +3298,22 @@ cdef extern from *:
     #elif NVARRAY_MSVC_X64
         return nvarray_repeated_scalar_trig(source, target, size, -1, op);
     #else
+    #if NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64
+        if ((op == 1 || op == 2) && size >= 1024 && !(size & 1) &&
+            nvarray_arm64_libm::default_mode()) {
+            const double *first = source - (size - 1);
+            const Py_ssize_t period = nvarray_candidate_period(first, size, 256);
+            if (period && !memcmp(first, first + period, (size - period) * sizeof(double))) {
+                // Keep the same neighbors and vector lanes as the full reversed pass.
+                Py_ssize_t block = period * (1 + (period & 1));
+                if (block < 16) block *= (16 + block - 1) / block;
+                for (Py_ssize_t i = 0; i < block; ++i) target[i] = source[-i];
+                if (!nvarray_vector_trig(target, nullptr, target, block, op)) return 0;
+                nvarray_repeat_double_period(target, size, block);
+                return 1;
+            }
+        }
+    #endif
         if (!nvarray_copy_reversed_for_vector(source, target, size)) return 0;
         return op == 3 ? nvarray_vector_tan(target, target, size)
                        : nvarray_vector_trig(target, NULL, target, size, op);
