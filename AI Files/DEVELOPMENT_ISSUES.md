@@ -924,6 +924,19 @@ strided mask rows without per-element division reduced the transposed
 reversed-vector indices, gathering improved on all five machines and
 remained slower than NumPy on that fixture.
 
+### MSVC common square root
+
+Call the compiler's contiguous square-root loop only for blocks whose
+binary64 sign bits are clear. Clang and GCC already have their own
+compiler-vectorized path. The first MSVC trial nearly halved contiguous
+square-root times on Bill and Fred. On Bill, the unrestricted version
+matched scalar result bits and exception flags but left `errno` unset
+for negative inputs. The common loop now stops at the first block with
+a sign bit and sends the remaining values through the CRT path. The
+reversed-input trial showed no consistent gain. Enabling the existing
+paired-extrema screen on MSVC slowed wide-input cases, so that variant
+was dropped.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the
