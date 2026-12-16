@@ -691,11 +691,47 @@ cdef extern from *:
         return 0;
     #endif
     }
+    #if NVARRAY_ARM_NEON && (defined(__GNUC__) || defined(__clang__))
+    #include <fenv.h>
+    #endif
+    static int nvarray_square_float_status(const double *__restrict source,
+                                            double *__restrict target,
+                                            Py_ssize_t n) noexcept {
+    #if NVARRAY_ARM_NEON && (defined(__GNUC__) || defined(__clang__))
+        constexpr uint64_t invalid = UINT64_C(1);
+        constexpr uint64_t divide_by_zero = UINT64_C(2);
+        constexpr uint64_t overflow = UINT64_C(4);
+        constexpr uint64_t mask = invalid | divide_by_zero | overflow;
+        constexpr uint64_t trap_enables = UINT64_C(0x9f00);
+        uint64_t control, before, after;
+        __asm__ volatile ("mrs %0, fpcr" : "=r"(control) :: "memory");
+        if (control & trap_enables) return -1;
+        __asm__ volatile ("mrs %0, fpsr" : "=r"(before) :: "memory");
+        if (before & mask)
+            __asm__ volatile ("msr fpsr, %0" :: "r"(before & ~mask) : "memory");
+        // The destination is new or disjoint from the source.
+        for (Py_ssize_t i = 0; i < n; ++i) target[i] = source[i] * source[i];
+        __asm__ volatile ("mrs %0, fpsr" : "=r"(after) :: "memory");
+        if ((before | after) & mask) {
+            // Restore warning flags and keep other sticky flags raised by the loop.
+            const uint64_t restored = (after & ~mask) | (before & mask);
+            __asm__ volatile ("msr fpsr, %0" :: "r"(restored) : "memory");
+        }
+        return ((after & invalid) ? FE_INVALID : 0) |
+               ((after & divide_by_zero) ? FE_DIVBYZERO : 0) |
+               ((after & overflow) ? FE_OVERFLOW : 0);
+    #else
+        return -1;
+    #endif
+    }
     """
     int nvarray_int_minmax(
         const int64_t *data, Py_ssize_t n, int64_t *minimum, int64_t *maximum
     ) noexcept
     Py_ssize_t nvarray_square_neon(
+        const double *source, double *target, Py_ssize_t n
+    ) noexcept
+    int nvarray_square_float_status(
         const double *source, double *target, Py_ssize_t n
     ) noexcept
 

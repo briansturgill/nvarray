@@ -2358,14 +2358,8 @@ cdef void _begin_float_errors(fexcept_t *saved) except *:
         raise RuntimeError("could not clear floating-point exception state")
 
 
-cdef void _finish_float_errors(
-    fexcept_t *saved, int op, bint divide_by_zero, bint invalid
-) except *:
-    cdef int mask = FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW
-    cdef int flags = fetestexcept(mask)
+cdef void _warn_float_errors(int flags, int op, bint divide_by_zero, bint invalid) except *:
     cdef object name
-    if fesetexceptflag(saved, mask) != 0:
-        raise RuntimeError("could not restore floating-point exception state")
     name = (
         "divmod"
         if op == 18
@@ -2385,6 +2379,17 @@ cdef void _finish_float_errors(
         warnings.warn(
             f"invalid value encountered in {name}", RuntimeWarning, stacklevel=2
         )
+
+
+cdef void _finish_float_errors(
+    fexcept_t *saved, int op, bint divide_by_zero, bint invalid
+) except *:
+    cdef int mask = FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW
+    cdef int flags = fetestexcept(mask)
+    if fesetexceptflag(saved, mask) != 0:
+        raise RuntimeError("could not restore floating-point exception state")
+    if flags or divide_by_zero or invalid:
+        _warn_float_errors(flags, op, divide_by_zero, invalid)
 
 
 cdef void _require_distinct_output_elements(nvarray output) except *:
