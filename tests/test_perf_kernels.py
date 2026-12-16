@@ -2142,6 +2142,19 @@ def test_forward_scalar_vector_shift_limits_and_tail(name, count, length):
     np.testing.assert_array_equal(np.asarray(a), getattr(np, name)(values, count))
 
 
+@pytest.mark.parametrize("name", ["left_shift", "right_shift"])
+def test_variable_shift_limits_and_reflected_reversed_tail(name):
+    counts = np.resize(np.array([-1, 0, 1, 63, 64, 2**63 - 1], dtype=np.int64), 35)
+    values = np.resize(np.array([17, -17, -2**63, 2**63 - 1], dtype=np.int64), 35)
+    values_array, counts_array = nv.array(values), nv.array(counts)
+    operation, reference = getattr(nv, name), getattr(np, name)
+    assert operation(values_array, counts_array, out=values_array) is values_array
+    np.testing.assert_array_equal(values_array, reference(values, counts))
+    np.testing.assert_array_equal(
+        operation(-17, counts_array[::-1]), reference(-17, counts[::-1])
+    )
+
+
 @pytest.mark.parametrize("name", ["sin", "cos"])
 @pytest.mark.parametrize("special", [None, -0.0, np.inf, np.nan])
 def test_expanded_vector_trig_range_and_fallback(name, special):

@@ -1193,6 +1193,75 @@ The 32,768-element `rand` case went from 386 to 111 µs. All
 interleaved real, integer, and Boolean draws and reseeds across the
 624-word refill boundary.
 
+### Native adjacent-stride where on Apple Clang
+
+Attempt 1 reused the typed Cython loop already selected by Clang/Linux.
+On Theburrow with Apple Clang 21.0.0, the 48 × 64 int64 fixture with
+contiguous input and reversed row selection fell from 5.02 to 1.45 µs
+and reached 1.64× NumPy. Reversing columns as well took 5.01 → 1.80 µs
+at 1.64×. All 840 bit-exact checks passed for views, dtypes, condition
+layouts and float payloads. Targeted tests passed 109 cases with one
+skip. The float contiguous and Boolean paths kept their existing loops.
+
+Attempt 2 shared the existing packed 64-bit selector with the
+Apple adjacent-stride float and integer cases. Load adjacent pairs
+directly and swap the lanes for a negative step. The 48 × 64 int64
+fixture fell from 1.48 to 0.87 µs with contiguous columns and from 1.83
+to 1.05 µs with reversed columns, reaching 2.77× and 3.13× NumPy.
+Float reversed columns went from 1.84 to 1.11 µs (2.94×).
+The transposed-strided int64 fixture remains at 0.93×. Contiguous
+float cases were 3–4% slower in these repeats and stayed above 2.3×.
+All 840 bit-exact checks and the 109 targeted tests passed again,
+with one skip. The original row exceeded 2×, so no third attempt ran.
+
+### Native small exp on Theburrow
+
+Attempt 1 combined the exact bit screening and signed-zero substitution in
+an ordinary C++ loop that Apple Clang can vectorize. The 8 × 12 native
+contiguous exp fixture fell from 820 to 675 ns, reaching 0.71× NumPy.
+The reversed case fell from 825 to 673 ns, reaching 1.00×. The larger
+cases kept the earlier first-block replay and improved by about 2–3%.
+All 11,856 bit, flag, warning, and errno cases matched. Targeted tests
+passed 67 cases with 33 skips. The remaining time includes the vForce
+attempt and scalar replay on inputs that raise underflow. Some inputs
+return distinct valid vForce bits, so skipping the vector result solely
+because the array is short would change behavior. `rand` ranked lower
+than NumPy by a greater margin after this improvement.
+
+### Native mixed logical XOR on Fred Windows
+
+Reuse the three floating-point truth values when a single float64 row
+broadcasts across a packed integer or Boolean array. Classify the row
+once using the original binary64 bit tests, then write three independent
+comparisons per row. Preserve the final invalid exception for signaling
+NaNs. Other layouts keep the original dispatch.
+
+On Windows ARM64 with MSVC, 11 alternating batches on the fixed native
+512 × 3 int64/float64 output-reuse fixture measured 2,071.7 to 753.6 ns.
+NumPy measured 1,921.0 and 1,957.6 ns in the same runs, giving 0.927×
+before and 2.598× after. The small case and reversed inputs retain
+their prior path. The 512 × 3 float64/int64 fixture remains at 1.29×.
+The 12,096-case differential matched data, errno, and exception flags
+in all rounding modes, including signed zeros, both NaN classes,
+subnormals, in-place Boolean outputs, and strided layouts.
+
+### Native AVX2 variable integer shifts
+
+On George2 (x86-64, GCC 11.4), the portable clamped signed scalar
+right-shift trial fell from 1,011 to 761 ns for 1,024 pairs in an
+isolated kernel. The packed AVX2 kernel took 164 ns. Its logical
+shift clears out-of-range lanes. XOR with the arithmetic sign mask
+around a right shift restores sign extension. Share the kernel with
+scalar-left calls and shuffle each count block for reversed views.
+Use the established loop for the tail and when AVX2 is unavailable.
+
+Repeated public native right shift fell from 1,779 to 401 ns for
+1,024 elements, reaching 2.16× NumPy. Reflected 48 × 64 right shift
+fell from 2.83 to 0.75 µs with contiguous counts and from 3.34 to
+1.16 µs with reversed counts, at 2.36× and 2.89×. The corresponding
+left shifts reached 1.88× and 3.03×. All 664 comparisons matched
+NumPy for boundary counts, aliasing, and supported strides.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the
