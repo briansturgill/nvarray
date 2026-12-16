@@ -842,6 +842,23 @@ Walking strided rows directly reduced that to about 1.4 µs. The usual
 NumPy zero-copy reference call returns the ndarray it receives. Measure
 buffer-to-ndarray creation separately when comparing export overhead.
 
+The final suite passed in native and common builds across seven environments
+on Fluffy, George2, Bill, Fred, and Theburrow. The dedicated
+`python -m benchmarks.indexing_interop` run used 370 matching cases per
+environment. Common 4D first-axis gathers were 4.21–7.41× NumPy on the
+contiguous fixture. Four-dimensional mixed gathers improved by 7.5–11×
+over the prior implementation and still measured 0.40–0.61× NumPy.
+Median basic slice views reached 0.41–0.58× NumPy. On the 4D contiguous
+float64 fixture, copy import took 275–496 ns. Bill's 4D Fortran-layout
+float64 import improved from 53.3 to 3.68 µs and remained at 0.51× NumPy.
+Buffer-to-ndarray export measured 0.96–1.09× NumPy by platform median
+when both runs constructed a memoryview and shared that buffer.
+
+Independent before-and-after comparisons on Linux ARM64 matched 23,880
+indexing cases and 3,024 ndarray conversions, including zero-length axes,
+negative strides, invalid indices, nonnative byte order, NaN payloads,
+and dtype-changing copies.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the
