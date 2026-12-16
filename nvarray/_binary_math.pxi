@@ -1765,19 +1765,23 @@ cdef object _float_scalar_special_output(object left, object right, object out, 
         return _ARG_MISSING
     if a._storage.kind != FLOAT or not _is_contiguous(a):
         return _ARG_MISSING
-    out = _normalize_out(out)
     if out is None:
-        return _ARG_MISSING
-    output = _require_output(out, False)
-    if (
-        output._storage.kind != FLOAT
-        or output._shape != a._shape
-        or not _is_contiguous(output)
-    ):
-        return _ARG_MISSING
-    size = _array_size(a)
-    if not _strided_output_safe(a, output, size):
-        return _ARG_MISSING
+        size = _array_size(a)
+        output = _new_array(a._shape, FLOAT, False)
+    else:
+        out = _normalize_out(out)
+        if out is None:
+            return _ARG_MISSING
+        output = _require_output(out, False)
+        if (
+            output._storage.kind != FLOAT
+            or output._shape != a._shape
+            or not _is_contiguous(output)
+        ):
+            return _ARG_MISSING
+        size = _array_size(a)
+        if not _strided_output_safe(a, output, size):
+            return _ARG_MISSING
     if not size:
         return output
     source = <double*>a._storage.data + a._offset
@@ -2162,11 +2166,12 @@ def copysign(left, right, out=None, *, casting="same_kind"):
 
     if casting != "same_kind":
         _validate_casting(casting)
-    if out is not None:
+    if out is not None or type(left) is float or type(right) is float:
         fast_output = _float_scalar_special_output(left, right, out, 2)
         if fast_output is not _ARG_MISSING:
             return fast_output
-        return _binary_special(left, right, 2, out, casting)
+        if out is not None:
+            return _binary_special(left, right, 2, out, casting)
 
     cdef nvarray a, b, result
     cdef double *first
