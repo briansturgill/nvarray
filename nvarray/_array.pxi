@@ -948,7 +948,7 @@ cdef class nvarray:
         # Every element is written before the result is returned.
         cdef int kind
         cdef nvarray result
-        cdef Py_ssize_t i, offset, row, inner, rows, step
+        cdef Py_ssize_t i, offset, row, inner, rows, step, start
         cdef bint exactly_representable, contiguous
         cdef Py_ssize_t size
         cdef double *source
@@ -1004,7 +1004,8 @@ cdef class nvarray:
             target = <int64_t*>result._storage.data
             if _is_contiguous(self):
                 source = <double*>self._storage.data + self._offset
-                for i in range(size):
+                start = nvarray_truncate_to_int_neon(source, target, size) if size >= 64 else 0
+                for i in range(start, size):
                     target[i] = <int64_t>source[i]
             elif _is_reversed_contiguous_unary(self):
                 source = <double*>self._storage.data + self._offset
