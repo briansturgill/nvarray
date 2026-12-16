@@ -4216,15 +4216,25 @@ def divmod(left, right, out=None, *, casting="same_kind"):
         type(left) is nvarray and type(right) is float
         and type(out) is tuple and len(out) == 2
         and type(casting) is str and casting == "same_kind"
-        and type(out[0]) is nvarray and type(out[1]) is nvarray
     ):
-        first, second = out[0], out[1]
         left_shape = (<nvarray>left)._shape
-        if (
-            first._shape == second._shape == left_shape
-            and first._storage.kind == second._storage.kind == FLOAT
+        if type(out[0]) is nvarray and type(out[1]) is nvarray:
+            first, second = out[0], out[1]
+            if (
+                first._shape == second._shape == left_shape
+                and first._storage.kind == second._storage.kind == FLOAT
+            ):
+                return _divmod(left, right, out)
+        elif (
+            (out[0] is None or type(out[0]) is nvarray)
+            and (out[1] is None or type(out[1]) is nvarray)
         ):
-            return _divmod(left, right, out)
+            first, second = out[0], out[1]
+            if (
+                (first is None or (first._shape == left_shape and first._storage.kind == FLOAT))
+                and (second is None or (second._shape == left_shape and second._storage.kind == FLOAT))
+            ):
+                return _divmod(left, right, out)
     if casting != "same_kind":
         _check_input_casting(casting, left, right)
     _validate_casting(casting)
