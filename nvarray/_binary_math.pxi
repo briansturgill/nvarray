@@ -3595,7 +3595,7 @@ def power(left, right, out=None, *, casting="same_kind"):
     Outputs may expand the broadcast shape.
     """
     if (
-        NVARRAY_ARM64_KERNELS and out is None
+        (NVARRAY_ARM64_KERNELS or NVARRAY_X64_LIBMVEC) and out is None
         and type(casting) is str and casting == "same_kind"
     ):
         direct = _direct_short_float_power(left, right)

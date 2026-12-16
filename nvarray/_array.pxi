@@ -1363,7 +1363,7 @@ cdef class nvarray:
     def __pow__(a, b, modulo):
         if modulo is not None:
             raise TypeError("modular array exponentiation is not supported")
-        if NVARRAY_ARM64_KERNELS:
+        if NVARRAY_ARM64_KERNELS or NVARRAY_X64_LIBMVEC:
             direct = _direct_short_float_power(a, b)
             if direct is not None:
                 return direct
