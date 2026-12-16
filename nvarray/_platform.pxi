@@ -11811,9 +11811,19 @@ cdef extern from *:
         const auto scale = vdupq_n_f64(1.0 / divisor);
         const auto divisor_pair = vdupq_n_f64(divisor);
         const auto signed_zero = vdupq_n_f64(std::copysign(0.0, divisor));
+    #if NVARRAY_DARWIN_ARM64
+        const auto one = vdupq_n_f64(1.0);
+    #endif
         for (Py_ssize_t i = 0; i < end; i += 2) {
             const auto value = vld1q_f64(source + i);
             const auto whole = vrndmq_f64(vmulq_f64(value, scale));
+    #if NVARRAY_DARWIN_ARM64
+            // Apple Clang evaluates the scalar rounding increment before the
+            // selection. Match its inexact flag for large integer quotients.
+            float64x2_t incremented;
+            __asm__ volatile ("fadd %0.2d, %1.2d, %2.2d"
+                : "=w"(incremented) : "w"(whole), "w"(one));
+    #endif
             vst1q_f64(quotient + i, whole);
             if (remainder) {
                 const auto rest = vfmsq_f64(value, whole, divisor_pair);

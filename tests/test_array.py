@@ -3169,6 +3169,43 @@ def test_partial_float_divmod_shares_requested_shifted_output(missing):
     assert tuple(value.tobytes() for value in result) == tuple(value.tobytes() for value in expected)
 
 
+@pytest.mark.parametrize("operation", [qa.divmod, qa.floor_divide])
+@pytest.mark.parametrize("divisor", [2.0, 2.0**-240, -(2.0**-240)])
+@pytest.mark.parametrize("incoming", [0, 0x2, 0x12])
+def test_apple_binary_division_flags_match_scalar(operation, divisor, incoming):
+    import gc
+    import platform
+
+    if sys.platform != "darwin" or platform.machine() != "arm64":
+        pytest.skip("requires Apple ARM64 scalar fmod")
+    values = np.linspace(0.2, 0.8, 64)
+    contiguous = qa.array(values)
+    strided = qa.array(np.repeat(values, 2))[::2]
+    fenv = ctypes.CDLL(None)
+    saved = (ctypes.c_uint64 * 8)()
+    exceptions = 0x9F
+    assert fenv.fegetenv(ctypes.byref(saved)) == 0
+    gc_was_enabled = gc.isenabled()
+    gc.disable()
+
+    def run(source):
+        assert fenv.feclearexcept(exceptions) == 0
+        if incoming:
+            assert fenv.feraiseexcept(incoming) == 0
+        result = operation(source, divisor)
+        flags = fenv.fetestexcept(exceptions)
+        assert flags & incoming == incoming
+        outputs = result if isinstance(result, tuple) else (result,)
+        return tuple(output.tobytes() for output in outputs), flags
+
+    try:
+        assert run(contiguous) == run(strided)
+    finally:
+        assert fenv.fesetenv(ctypes.byref(saved)) == 0
+        if gc_was_enabled:
+            gc.enable()
+
+
 @pytest.mark.parametrize("dtype, decimals", [(int, -1), (bool, 0), (float, 1)])
 def test_round_output_matches_result_dtype(dtype, decimals):
     source = qa.array([4, 18, 29], dtype=dtype)
