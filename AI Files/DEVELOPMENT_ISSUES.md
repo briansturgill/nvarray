@@ -771,8 +771,9 @@ elementwise classifier. Reading the bits leaves signaling NaNs untouched.
 In focused 512 × 3 output reuse, common `isfinite` went from 1.38 to
 0.51 µs on Bill, 0.99 to 0.46 µs on George2, 0.34 to 0.24 µs on
 Theburrow, 0.39 to 0.30 µs on Fluffy, and 1.00 to 0.36 µs on Fred.
-The Windows ARM64 `isnan` and `isinf` cases are close to 1.2×.
-Mixed inputs still spend most of their time in the exact classifier.
+Repeating the final Fred Windows build put `isfinite`, `isnan`, and
+`isinf` at about 1.17× NumPy with a reused output. Mixed inputs still
+spend most of their time in the exact classifier.
 
 For flat float reductions, screen high exponent words on GCC and Clang
 before classifying possible NaNs exactly. MSVC uses the exact scan.
@@ -783,9 +784,14 @@ line mattered on GCC. For common 1,024-element `min`, George2 went from
 1.10 to 0.53 µs, Fluffy from 0.87 to 0.47 µs, and Fred from 1.39
 to 0.87 µs. The corresponding 32,768-element cases fell from 29.7
 to 13.2 µs, 21.8 to 9.0 µs, and 40.2 to 23.4 µs. Bill Windows
-scalar reductions are still below target. A paired-extrema prototype
-using separate high and low integer ordering keys was slower than the
-existing screened float comparison loop on the tested compilers.
+scalar reductions are still below target. In the full reports, common
+1,024-element min and max cleared 1.2× on George2 and Bill WSL.
+A paired-extrema prototype using separate high and low integer ordering
+keys was slower than the existing screened float comparison loop on
+the tested compilers.
+Shortening that loop's block from 128 to 64 elements moved
+`fmin.different` at 1,024 elements from 514 to 530 ns on Theburrow
+and from 803 to 891 ns on George2. Keep the 128-element block.
 
 ### Common square-root domain checks
 
@@ -798,9 +804,11 @@ for negative values and NaNs retain their original input domains.
 For the reversed 48 × 64 fixture, Fluffy GCC fell from 1.88 to
 1.12 µs and Bill WSL Clang from 3.62 to 2.78 µs. Both crossed
 1.2× in focused timings. The same contiguous cases went from
-1.51 to 1.35 µs and 3.32 to 2.91 µs. Theburrow's Apple Clang
-timings stayed near 1.09 µs. Wide inputs can spend a small amount
-of time on the initial OR check before resuming exact screening.
+1.51 to 1.35 µs and 3.32 to 2.91 µs. George2 GCC went from 4.54
+to 2.92 µs contiguous and from 4.07 to 2.96 µs reversed, with both
+remaining below target. Theburrow's Apple Clang timings stayed near
+1.09 µs. Wide inputs can spend a small amount of time on the initial
+OR check before resuming exact screening.
 
 ## Owned array storage
 
