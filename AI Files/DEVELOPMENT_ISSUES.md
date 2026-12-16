@@ -6309,3 +6309,30 @@ the signed-period control from 8.06 to about 1.00 µs. Reversed,
 late-defect, distinct, and reused controls stayed close. All
 7,000 exact results and FP observations and 174 focused tests
 matched, including shared output, NaNs, infinities, and rounding.
+
+On Fluffy (ARM64 Linux, GCC 13.3), reuse the packed matrix
+layout when allocating a short C-order float64 arcsinh result.
+Use the existing bounded provider and retain the ordinary reused
+entry. The direct range-only trial added little, and grouping
+provider calls slowed near-boundary controls. The retained
+allocating variant moved the 8 × 12 focus from 520–529 to
+456–464 ns and reached 1.47× in full, up from 1.29×.
+All 33,600 exact results and FP observations matched on the
+integrated build. The focused suite had 445 passing cases.
+
+On Fred WSL (ARM64 Linux, GCC 13.3), share the existing bounded
+ARM64 scalar-right float64 divmod kernel. Keep the usual glibc
+loop for inputs outside the checked same-sign domain. The first
+placement slowed the late out-of-domain control by 13–15%.
+Check the suffix first to keep that control within 1.7%.
+The 512 × 3 reused full row reached 2.71×, up from 1.52×.
+All 85,680 exact result, alias, warning, and FP status checks
+and 260 targeted tests matched, including odd tails and partial
+outputs.
+
+On Fred Windows (ARM64, MSVC), contiguous 1,024 × 3 tolist
+float64 and int64 rows took 48.97 and 45.19 µs, against 2×
+budgets of 27.68 and 25.26 µs respectively. Flat float boxing
+alone took 28.79–29.30 µs. Flat integer boxing left less than
+0.8 µs for building 1,024 independent Python list rows. No
+additional packing or row-layout variant was retained.
