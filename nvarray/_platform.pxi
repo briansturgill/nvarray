@@ -11435,6 +11435,66 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+    template<bool LeftReverse, bool RightReverse>
+    static void nvarray_stack_last_three(const uint64_t *left, const uint64_t *right,
+                                         uint64_t *target, Py_ssize_t rows) {
+        constexpr int left_step = LeftReverse ? -3 : 3;
+        constexpr int right_step = RightReverse ? -3 : 3;
+        if (!LeftReverse && !RightReverse) {
+            Py_ssize_t i = 0;
+            for (; i + 1 < 3 * rows; i += 2) {
+                const uint64x2x2_t pair = {{vld1q_u64(left + i), vld1q_u64(right + i)}};
+                vst2q_u64(target + 2 * i, pair);
+            }
+            if (i < 3 * rows) {
+                memcpy(target + 2 * i, left + i, 8);
+                memcpy(target + 2 * i + 1, right + i, 8);
+            }
+            return;
+        }
+
+        Py_ssize_t row = 0;
+        for (; row + 1 < rows; row += 2) {
+            const uint64_t *ap = left + row * left_step + (LeftReverse ? -3 : 0);
+            const uint64_t *bp = right + row * right_step + (RightReverse ? -3 : 0);
+            const auto a0 = vld1q_u64(ap), a1 = vld1q_u64(ap + 2), a2 = vld1q_u64(ap + 4);
+            const auto b0 = vld1q_u64(bp), b1 = vld1q_u64(bp + 2), b2 = vld1q_u64(bp + 4);
+            // Rotate the three-lane rows within each reversed six-lane pair.
+            const uint64x2x2_t first = {{LeftReverse ? vextq_u64(a1, a2, 1) : a0,
+                                         RightReverse ? vextq_u64(b1, b2, 1) : b0}};
+            const uint64x2x2_t middle = {{LeftReverse ? vextq_u64(a2, a0, 1) : a1,
+                                          RightReverse ? vextq_u64(b2, b0, 1) : b1}};
+            const uint64x2x2_t last = {{LeftReverse ? vextq_u64(a0, a1, 1) : a2,
+                                        RightReverse ? vextq_u64(b0, b1, 1) : b2}};
+            vst2q_u64(target + 6 * row, first);
+            vst2q_u64(target + 6 * row + 4, middle);
+            vst2q_u64(target + 6 * row + 8, last);
+        }
+        if (row < rows) {
+            for (int col = 0; col < 3; ++col) {
+                memcpy(target + 6 * row + 2 * col, left + left_step * row + col, 8);
+                memcpy(target + 6 * row + 2 * col + 1, right + right_step * row + col, 8);
+            }
+        }
+    }
+    #endif
+
+    static void nvarray_stack_last_three_native(const uint64_t *left, const uint64_t *right,
+                                                uint64_t *target, Py_ssize_t rows,
+                                                Py_ssize_t left_step, Py_ssize_t right_step) {
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+        if (left_step == 3 && right_step == 3)
+            nvarray_stack_last_three<false, false>(left, right, target, rows);
+        else if (left_step == -3 && right_step == 3)
+            nvarray_stack_last_three<true, false>(left, right, target, rows);
+        else if (left_step == 3)
+            nvarray_stack_last_three<false, true>(left, right, target, rows);
+        else
+            nvarray_stack_last_three<true, true>(left, right, target, rows);
+    #endif
+    }
+
     static void nvarray_fortran_three_columns(const uint64_t *source, uint64_t *target,
                                                  Py_ssize_t rows) noexcept {
         Py_ssize_t i = 0;
@@ -11468,6 +11528,10 @@ cdef extern from *:
     """
     void nvarray_copy_fortran_words(
         const char *source, char *target, const Py_ssize_t *shape, int ndim
+    ) noexcept
+    void nvarray_stack_last_three_native(
+        const uint64_t *left, const uint64_t *right, uint64_t *target,
+        Py_ssize_t rows, Py_ssize_t left_step, Py_ssize_t right_step,
     ) noexcept
     void nvarray_fortran_three_columns(
         const uint64_t *source, uint64_t *target, Py_ssize_t rows
