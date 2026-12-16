@@ -1648,6 +1648,44 @@ using the source offset and its existing storage permissions. On Bill
 controls stayed within 1%. All 1,872 observations matched, and focused
 coverage includes offset, read-only, and empty vectors.
 
+### Native ARM64 sign and Boolean indexing
+
+For disjoint `sign` buffers, store the ordinary integer-bit results and
+check each completed block for a possible NaN. Restart the original loop
+at the first ambiguous block. The 512 × 3 row on Fluffy went from 738 to
+429 ns (2.15× NumPy) and measured 2.00× in the full native run. The wide
+512-row control took 704 → 780 ns. In-place and NaN cases were included
+in 7,680 matching observations.
+
+Use the existing NEON Boolean gather on Linux ARM64 as well as Windows.
+On Fred WSL, 48 × 64 reversed int64 Boolean indexing fell from 2.73 to
+1.00 µs (3.75× NumPy). Float64 and Boolean reached 3.77× and 4.54×.
+The 1,872 exact raw-bit, view, and status observations matched.
+
+### Native small integer histograms
+
+Count up to 64 distinct bin indices in four independent local histograms
+while validating the input. For a verified repeated input, count its first
+period and the tail instead. Keep the existing path for weights and for
+values outside the local histogram. On George2 (GCC 11.4), 1,024 repeated
+values fell from 1.75 µs to 317 ns (4.19× NumPy), and random small-bin
+values reached 1.97×. The 32,768-element controls reached 6.03× for the
+repeated input and 2.27× for random small bins. All 12,150 differential
+observations matched.
+
+### Native ARM64 hypot and scalar remainder
+
+On Windows ARM64, the screened UCRT `hypot` path rounds the left square,
+fuses the right square, then takes the square root. Keep the original
+provider for exceptional or out-of-range inputs. On Fred Windows, the
+native reused 512 × 3 row measured 5.37× NumPy and all 11,616 exact
+observations matched in focused runs.
+
+The exact bounded scalar-remainder kernel also applies under the default
+Apple FPCR. Theburrow's reused 512 × 3 row by 0.3 reached 6.30× NumPy
+in the full report, with 23,040 exact focused observations. The mixed-sign
+control stayed within 0.1% and wide controls within 1.6% of baseline.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the
