@@ -3240,6 +3240,22 @@ cdef extern from *:
     }
     #endif
 
+    static Py_ssize_t nvarray_int64_pair_period(const int64_t *left, const int64_t *right,
+                                               Py_ssize_t size) noexcept {
+    #if NVARRAY_ARM64_KERNELS
+        const Py_ssize_t a = nvarray_candidate_period(left, size, 16);
+        if (!a) return 0;
+        const Py_ssize_t b = nvarray_candidate_period(right, size, 16);
+        if (!b || memcmp(left, left + a, (size - a) * sizeof(*left)) ||
+            memcmp(right, right + b, (size - b) * sizeof(*right))) return 0;
+        Py_ssize_t period = a;
+        while (period % b) period += a;
+        return period;
+    #else
+        return 0;
+    #endif
+    }
+
     static Py_ssize_t nvarray_periodic_bounded_pair(const double *left, const double *right,
                                                      Py_ssize_t size) noexcept {
     #if NVARRAY_ARM64_KERNELS || NVARRAY_MSVC_X64
@@ -8263,6 +8279,9 @@ cdef extern from *:
         const int64_t *base, const int64_t *exponent, int64_t *out, Py_ssize_t size
     ) noexcept
     int nvarray_can_defer_contiguous_divide() noexcept
+    Py_ssize_t nvarray_int64_pair_period(
+        const int64_t *left, const int64_t *right, Py_ssize_t size
+    ) noexcept
     bint nvarray_can_divide_without_warning() noexcept
     int nvarray_divide_without_warning(
         const double *left, const double *right, double *out, Py_ssize_t size

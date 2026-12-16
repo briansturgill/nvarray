@@ -331,10 +331,14 @@ cdef void _contiguous_remainder_int(
     Py_ssize_t right_step,
     bint *divide_by_zero,
 ) noexcept:
-    cdef Py_ssize_t i, start = 0
+    cdef Py_ssize_t i, start, period, compute = size, filled, count
     cdef int64_t x, y
-    start = nvarray_int_divmod(left, right, NULL, out, size, left_step, right_step)
-    for i in range(start, size):
+    if NVARRAY_ARM64_KERNELS and size >= 512 and left_step == right_step == 1:
+        period = nvarray_int64_pair_period(left, right, size)
+        if period:
+            compute = period
+    start = nvarray_int_divmod(left, right, NULL, out, compute, left_step, right_step)
+    for i in range(start, compute):
         x = left[i * left_step]
         y = right[i * right_step]
         if y == 0:
@@ -344,6 +348,11 @@ cdef void _contiguous_remainder_int(
             out[i] = 0
         else:
             out[i] = _remainder_int(x, y)
+    filled = compute
+    while filled < size:
+        count = min(filled, size - filled)
+        memcpy(out + filled, out, count * sizeof(int64_t))
+        filled += count
 
 
 cdef inline double _remainder_float(double x, double y) noexcept:
