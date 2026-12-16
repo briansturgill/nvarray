@@ -601,7 +601,7 @@ cdef class nvarray:
             offset = self._scalar_offset(key)
             child_layout = _indexed_child_layout(self)
             return _view(self, child_layout[0], child_layout[1], offset)
-        if self._ndim == 2 and _simple_2d_slices(key):
+        if self._ndim == 2 and nvarray_simple_2d_slices(key):
             return _slice_view_2d(self, key[0], key[1])
         if _basic_index(self, key, &basic):
             if basic.ndim == 0:
@@ -635,7 +635,7 @@ cdef class nvarray:
         if self._ndim == 2 and _is_2d_scalar_key(key):
             self._set_scalar(self._scalar_offset_2d(<tuple>key), value)
             return
-        if self._ndim == 2 and _simple_2d_slices(key):
+        if self._ndim == 2 and nvarray_simple_2d_slices(key):
             if _assign_simple_2d_slices(self, key, value):
                 return
             _slice_view_2d(self, key[0], key[1])._assign(value)
@@ -1883,34 +1883,32 @@ cdef nvarray _basic_index_view(nvarray source, _BasicIndex *layout):
     return result
 
 
-cdef inline bint _simple_2d_slices(object key):
-    cdef object step
-    cdef slice part
-    cdef tuple keys
-    cdef int overflow
-    cdef int64_t stride
-    if (
-        type(key) is not tuple
-        or len(key) != 2
-        or type(key[0]) is not slice
-        or type(key[1]) is not slice
-    ):
-        return False
-    keys = <tuple>key
-    for part in keys:
-        step = part.step
-        if step is None:
-            continue
-        if type(step) is not int:
-            return False
-        stride = PyLong_AsLongLongAndOverflow(step, &overflow)
-        if overflow or stride < -4 or stride > 4:
-            return False
-    return True
-
-
 cdef extern from *:
     """
+    static inline bool nvarray_simple_2d_slices(PyObject *key) noexcept {
+        if (!PyTuple_CheckExact(key) || PyTuple_GET_SIZE(key) != 2) return false;
+        for (Py_ssize_t i = 0; i < 2; ++i) {
+            auto *item = PyTuple_GET_ITEM(key, i);
+            if (!PySlice_Check(item)) return false;
+            auto *step = reinterpret_cast<PySliceObject *>(item)->step;
+            if (step == Py_None) continue;
+            if (!PyLong_CheckExact(step)) return false;
+            int overflow;
+            const auto stride = PyLong_AsLongLongAndOverflow(step, &overflow);
+            if (overflow || stride < -4 || stride > 4) return false;
+        }
+        return true;
+    }
+
+    static inline bool nvarray_simple_slice_bounds(PyObject *key) noexcept {
+        for (Py_ssize_t i = 0; i < 2; ++i) {
+            const auto *part = reinterpret_cast<PySliceObject *>(PyTuple_GET_ITEM(key, i));
+            if ((part->start != Py_None && !PyLong_CheckExact(part->start)) ||
+                (part->stop != Py_None && !PyLong_CheckExact(part->stop))) return false;
+        }
+        return true;
+    }
+
     template<int Width, int ColumnStep>
     static void nvarray_copy_sparse_columns(
             char *target, const char *source, Py_ssize_t rows, Py_ssize_t columns,
@@ -1940,6 +1938,8 @@ cdef extern from *:
         }
     }
     """
+    bint nvarray_simple_2d_slices(object key) noexcept
+    bint nvarray_simple_slice_bounds(tuple key) noexcept
     void nvarray_copy_sparse_two(
         char *target, const char *source, Py_ssize_t rows, Py_ssize_t columns,
         Py_ssize_t target_step, Py_ssize_t source_step, int width, bint reverse
@@ -2034,7 +2034,6 @@ cdef void _copy_disjoint_assignment(
 
 cdef bint _assign_simple_2d_slices(nvarray target, tuple key, object value) except -1:
     cdef nvarray other
-    cdef slice part
     cdef Py_ssize_t start0, stop0, step0, length0, start1, stop1, step1, length1
     if not isinstance(value, nvarray):
         return False
@@ -2047,11 +2046,8 @@ cdef bint _assign_simple_2d_slices(nvarray target, tuple key, object value) exce
         or other._storage.has_buffer
     ):
         return False
-    for part in key:
-        if (part.start is not None and type(part.start) is not int) or (
-            part.stop is not None and type(part.stop) is not int
-        ):
-            return False
+    if not nvarray_simple_slice_bounds(key):
+        return False
     PySlice_GetIndicesEx(key[0], target._dims[0], &start0, &stop0, &step0, &length0)
     PySlice_GetIndicesEx(key[1], target._dims[1], &start1, &stop1, &step1, &length1)
     if length0 != other._dims[0] or length1 != other._dims[1]:
