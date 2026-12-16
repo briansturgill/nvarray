@@ -272,6 +272,14 @@ with signed zeros, subnormal values and quiet or signaling NaNs each
 improved. All 8,640 differential checks matched the earlier result bytes,
 flags, warnings and errno across four rounding modes.
 
+An AND and OR of exponent words can also prove that every magnitude
+in a 64-value block is nonzero and finite. Fill the screened prefix
+once and use the packed classifier for the rest. Alternating unchanged
+Bill builds took the reused 512 × 3 case from 1,290 to 441 ns (3.14×
+NumPy). Mixed zero, subnormal and NaN controls added 0.5–3.7% relative
+to the first vector build, with all four still faster than the original
+scalar path. All 8,640 differential outcomes matched again.
+
 Masking the shift count before the integer left shift also vectorized,
 but took roughly 197 ns versus 177 ns for the existing Clang loop.
 Inspect the built extension as well: Cython's two signed comparisons
