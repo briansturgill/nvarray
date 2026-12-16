@@ -3653,6 +3653,20 @@ cdef extern from *:
         if (size >= 64 && size <= 96 && nvarray_arm64_libm::default_mode())
             return nvarray_vector_trig_zeros<true>(
                 source, target, size, vector_tan, tan, UINT64_C(0x3ff0000000000000));
+        if (size >= 1024 && nvarray_arm64_libm::default_mode()) {
+            const Py_ssize_t period = nvarray_candidate_period(source, size, 256, 32);
+            if (period && !memcmp(source, source + period, (size - period) * sizeof(double))) {
+                // The vector pairs and any scalar zero pairs must repeat together.
+                Py_ssize_t block = period * (1 + (period & 1));
+                if (block < 16) block *= (16 + block - 1) / block;
+                if (nvarray_vector_tan(source, target, block)) {
+                    const Py_ssize_t vector_size = size - (size & 1);
+                    nvarray_repeat_double_period(target, vector_size, block);
+                    if (vector_size < size) target[vector_size] = tan(source[vector_size]);
+                    return 1;
+                }
+            }
+        }
         const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
         const uint64x2_t low = vdupq_n_u64(UINT64_C(0x3f50000000000000));
         const uint64x2_t high = vdupq_n_u64(UINT64_C(0x3ff0000000000000));
