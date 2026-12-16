@@ -1346,6 +1346,16 @@ All 8,064 differential result and status observations matched across
 four rounding modes, including both NaN classes, subnormals, signed
 zeros, reversed views, and both operand orders.
 
+### Bitwise arithmetic on fully reversed arrays
+
+A fully reversed contiguous array can use one backwards unit-stride
+loop. This avoids recalculating its offset for every row. On George2
+(GCC 11.4), the native 48 × 64 reflected XOR fell from 4.14 to
+1.60 µs, reaching 1.90× NumPy in the first trial. The 513 × 65 case
+fell from 42.07 to 16.12 µs. Row-only reversal and stepped columns
+kept their existing paths. Focused checks matched NumPy for integer
+and Boolean arrays across ranks and scalar types.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the
