@@ -400,12 +400,19 @@ cdef void _array_compare(
     int op,
 ) noexcept:
     cdef Py_ssize_t i, start = 0
+    cdef _comparison_type *temporary
     if _comparison_type is double:
         start = nvarray_double_compare(left, right, out, size, op)
     elif _comparison_type is int64_t:
         if size >= 16:
             start = nvarray_int64_compare(left, right, out, size, op)
     else:
+        if not NVARRAY_COMMON_KERNELS and op == 12 and size >= 16:
+            # Greater-than has the packed less-than result with exchanged inputs.
+            temporary = left
+            left = right
+            right = temporary
+            op = 8
         if op == 8 and size >= 16:
             start = nvarray_bool_binary(left, right, out, size, op)
     if op == 8:
@@ -1455,6 +1462,14 @@ cdef void _broadcast_compare_row(
                 right[i * bstep]
             )
     elif op == 12:
+        if _comparison_type is not double and _comparison_type is not int64_t:
+            if (
+                not NVARRAY_COMMON_KERNELS
+                and (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64 or NVARRAY_X64_SSE2)
+                and astep == -1 and bstep == -1 and out_step == 1 and size >= 16
+            ):
+                nvarray_reversed_bool_less(right, left, out, size)
+                return
         for i in range(size):
             out[i * out_step] = _numeric_value(left[i * astep]) > _numeric_value(
                 right[i * bstep]
