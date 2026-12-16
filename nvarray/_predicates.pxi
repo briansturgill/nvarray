@@ -24,9 +24,7 @@ cdef void _float_predicate_bits(
     elif op == 2:
         for i in range(start, length):
             memcpy(&bits, source + i * step, sizeof(bits))
-            target[i] = (
-                (bits & <uint64_t>0x7FFFFFFFFFFFFFFF) < <uint64_t>0x7FF0000000000000
-            )
+            target[i] = ((bits >> 52) & 0x7ff) != 0x7ff
     else:
         for i in range(start, length):
             memcpy(&bits, source + i * step, sizeof(bits))
