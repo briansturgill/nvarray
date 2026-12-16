@@ -1159,6 +1159,22 @@ take one vForce block. All 11,856 differential cases matched bits,
 warnings, errno, and flags, including previously vectorized inputs and
 underflow in a later block.
 
+### Buffered MT19937 draws on GCC x86-64
+
+Share the buffered MT19937 engine with the libstdc++ 11 build on
+x86-64. Use standard C++ loops for the two independent recurrence
+spans and the tempering pass. Match the standard engine's result type
+and retain the library distributions, including for large integer
+ranges. The order and count of consumed draws stay the same.
+
+On George2 (GCC 11.4), the 1,024-element `rand` case went from 12.37
+to 3.64 µs and `uniform` from 12.45 to 3.76 µs, reaching 1.70× and
+2.09× NumPy. `randint` improved from 8.42 to 4.26 µs (2.79×).
+The 32,768-element `rand` case went from 386 to 111 µs. All
+5,275,440 seeded results matched across four rounding modes, including
+interleaved real, integer, and Boolean draws and reseeds across the
+624-word refill boundary.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the
