@@ -676,10 +676,20 @@ class _Linalg:
             and ord is not None
         ):
             vector = value
-            if vector._ndim == 1 and _ordinary_vector_norm(
-                vector, vector._offset, vector._dims[0], vector._steps[0], ord, &length
-            ):
-                return length
+            if vector._ndim == 1:
+                if (
+                    NVARRAY_X64_SSE2 and vector._storage.kind == FLOAT
+                    and vector._steps[0] == 1 and vector._dims[0] >= 64
+                    and (type(ord) is int or type(ord) is float) and ord == 1
+                    and fegetround() == FE_TONEAREST
+                ):
+                    source = <double*>vector._storage.data + vector._offset
+                    if nvarray_norm_abs_sum_x64(source, vector._dims[0], &length) == 1:
+                        return length
+                if _ordinary_vector_norm(
+                    vector, vector._offset, vector._dims[0], vector._steps[0], ord, &length
+                ):
+                    return length
         if ord is not None or isinstance(axis, tuple):
             return _norm_options(value, ord, axis, keepdims)
         if (

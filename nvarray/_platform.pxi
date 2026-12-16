@@ -2156,20 +2156,10 @@ cdef extern from *:
     }
     #endif
 
-    static int nvarray_norm_abs_sum_neon(const double *source, Py_ssize_t size,
-                                         double *answer) {
-    #if NVARRAY_IEEE_BINARY64 && (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64)
-        double upper, total = 0.0, correction = 0.0;
-    #if NVARRAY_ARM_NEON && \
-        defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-        if (!nvarray_norm_abs_sum_bound(source, size, &upper)) return 0;
-    #else
-        if (!nvarray_norm_guard_loop<true>(source, size, true, &upper)) return 0;
-    #endif
-        if (upper == 0.0) {
-            *answer = 0.0;
-            return 1;
-        }
+    static double nvarray_norm_abs_sum_bounded(
+        const double *source, Py_ssize_t size, double upper) noexcept {
+        double total = 0.0, correction = 0.0;
+        if (upper == 0.0) return 0.0;
         Py_ssize_t i = 0;
         const auto ordered = [&](double term) {
             const double next = total + term;
@@ -2192,7 +2182,20 @@ cdef extern from *:
         } else {
             for (; i < size; ++i) ordered(fabs(source[i]));
         }
-        *answer = total + correction;
+        return total + correction;
+    }
+
+    static int nvarray_norm_abs_sum_neon(const double *source, Py_ssize_t size,
+                                         double *answer) {
+    #if NVARRAY_IEEE_BINARY64 && (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64)
+        double upper;
+    #if NVARRAY_ARM_NEON && \
+        defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+        if (!nvarray_norm_abs_sum_bound(source, size, &upper)) return 0;
+    #else
+        if (!nvarray_norm_guard_loop<true>(source, size, true, &upper)) return 0;
+    #endif
+        *answer = nvarray_norm_abs_sum_bounded(source, size, upper);
         return 1;
     #else
         return -1;
@@ -6866,6 +6869,62 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_X64_VARIABLE_SHIFT && NVARRAY_IEEE_BINARY64
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static int nvarray_norm_abs_sum_avx2(
+        const double *source, Py_ssize_t size, double *answer) noexcept {
+        constexpr uint64_t lower = UINT64_C(0x358dee7a4ad4b81f);
+        constexpr uint64_t upper = UINT64_C(0x4a511b0ec57e649a);
+        const auto minimum = _mm256_set1_epi64x(lower);
+        const auto maximum = _mm256_set1_epi64x(upper);
+        const auto magnitude = _mm256_set1_epi64x(INT64_MAX);
+        const auto zero = _mm256_setzero_si256();
+        auto highest = zero;
+        auto outside = zero;
+        Py_ssize_t i = 0;
+        for (; size - i >= 4; i += 4) {
+            const auto bits = _mm256_and_si256(
+                _mm256_castpd_si256(_mm256_loadu_pd(source + i)), magnitude);
+            const auto small = _mm256_andnot_si256(
+                _mm256_cmpeq_epi64(bits, zero), _mm256_cmpgt_epi64(minimum, bits));
+            outside = _mm256_or_si256(outside,
+                _mm256_or_si256(small, _mm256_cmpgt_epi64(bits, maximum)));
+            highest = _mm256_blendv_epi8(highest, bits, _mm256_cmpgt_epi64(bits, highest));
+        }
+        alignas(32) uint64_t maxima[4];
+        _mm256_store_si256(reinterpret_cast<__m256i *>(maxima), highest);
+        const bool within = _mm256_movemask_epi8(outside) == 0;
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+        if (!within) return 0;
+        uint64_t bound = std::max(std::max(maxima[0], maxima[1]), std::max(maxima[2], maxima[3]));
+        for (; i < size; ++i) {
+            uint64_t bits;
+            memcpy(&bits, source + i, sizeof(bits));
+            bits &= UINT64_C(0x7fffffffffffffff);
+            if (bits > upper || (bits && bits < lower)) return 0;
+            bound = std::max(bound, bits);
+        }
+        double largest;
+        memcpy(&largest, &bound, sizeof(largest));
+        *answer = nvarray_norm_abs_sum_bounded(source, size, largest);
+        return 1;
+    }
+    #endif
+
+    static int nvarray_norm_abs_sum_x64(
+        const double *source, Py_ssize_t size, double *answer) noexcept {
+    #if NVARRAY_X64_VARIABLE_SHIFT && NVARRAY_IEEE_BINARY64
+        if (nvarray_avx2_supported()) return nvarray_norm_abs_sum_avx2(source, size, answer);
+    #endif
+        return -1;
+    }
+
     static bool nvarray_decimal_round_supported(
         const double *source, Py_ssize_t size, double scale) noexcept {
     #if NVARRAY_X64_VARIABLE_SHIFT && NVARRAY_IEEE_BINARY64
@@ -10079,6 +10138,7 @@ cdef extern from *:
     int NVARRAY_ARM64_LIBM
     int NVARRAY_ARM64_KERNELS
     int nvarray_norm_guard_neon(const double *source, Py_ssize_t size, bint allow_zero) noexcept
+    int nvarray_norm_abs_sum_x64(const double *source, Py_ssize_t size, double *answer) noexcept
     int nvarray_norm_abs_sum_neon(const double *source, Py_ssize_t size, double *answer) noexcept
     int nvarray_remainder_same_sign(
         const double *left, const double *right, double *target, Py_ssize_t size
