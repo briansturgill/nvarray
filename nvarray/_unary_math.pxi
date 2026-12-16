@@ -866,6 +866,12 @@ cdef void _contiguous_sign_integer(
         target[i] = (source[i] > 0) - (source[i] < 0)
 
 
+cdef inline void _contiguous_rint(double *source, double *target, Py_ssize_t size) noexcept:
+    cdef Py_ssize_t i = nvarray_round_neon(source, target, size, 1)
+    for i in range(i, size):
+        target[i] = nvarray_libm_nearbyint(source[i])
+
+
 cdef object _math_unary(object value, int op):
     cdef nvarray a
     cdef int kind
@@ -956,9 +962,7 @@ cdef object _math_unary(object value, int op):
             if kind == FLOAT:
                 source = <double*>a._storage.data + a._offset
                 target = <double*>result._storage.data
-                i = nvarray_round_neon(source, target, size, 1)
-                for i in range(i, size):
-                    target[i] = nvarray_libm_nearbyint(source[i])
+                _contiguous_rint(source, target, size)
             else:
                 memcpy(
                     result._storage.data,
@@ -1294,7 +1298,7 @@ cdef object _direct_math_unary(object value, object out, int op):
     cdef nvarray a, output = _direct_unary_destination(value, out, FLOAT)
     cdef double *source
     cdef double *target
-    cdef Py_ssize_t i, size
+    cdef Py_ssize_t size
     if output is None:
         return None
     a = value
@@ -1314,9 +1318,7 @@ cdef object _direct_math_unary(object value, object out, int op):
     elif op in (6, 7):
         _floor_ceil(source, target, size, op)
     elif op == 9:
-        i = nvarray_round_neon(source, target, size, 1)
-        for i in range(i, size):
-            target[i] = nvarray_libm_nearbyint(source[i])
+        _contiguous_rint(source, target, size)
     elif op == 10 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
         _contiguous_sign_float(source, target, size)
     elif op == 2:
@@ -1959,6 +1961,8 @@ def rint(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    cdef nvarray a, result
+    cdef Py_ssize_t size
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=True)
 
@@ -1970,7 +1974,25 @@ def rint(value, out=None, *, casting="same_kind"):
             return direct_output
         return _store_result(rint(value), out, casting)
 
-    cdef nvarray a = _as_array(value)
+    if type(value) is nvarray:
+        a = value
+        if a._storage.kind == FLOAT and _is_contiguous(a):
+            size = _array_size(a)
+            if a._ndim == 1:
+                result = _new_vector(a._shape, size, FLOAT, False)
+            elif a._ndim == 2 and a._steps[1] == 1 and a._steps[0] == a._dims[1]:
+                result = _new_packed_matrix_like(a, size)
+            else:
+                result = _new_array(a._shape, FLOAT, False)
+            if size:
+                _contiguous_rint(
+                    <double*>a._storage.data + a._offset,
+                    <double*>result._storage.data,
+                    size,
+                )
+            return result
+
+    a = _as_array(value)
     if a._storage.kind != FLOAT:
         a = a.astype(float)
     result = _math_unary(a, 9)
