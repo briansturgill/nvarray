@@ -2017,7 +2017,8 @@ cdef extern from *:
             return accepted;
         #else
         #if NVARRAY_X64_LIBMVEC
-            if (!right && index <= 8 && size <= 64 && end == size) {
+            const Py_ssize_t short_limit = index <= 2 || index == 4 ? 96 : 64;
+            if (!right && index <= 8 && size <= short_limit && end == size) {
                 // Default controls and the absence of a scalar tail let this
                 // call save and restore the native x87 and SSE status directly.
                 fenv_t x87;
