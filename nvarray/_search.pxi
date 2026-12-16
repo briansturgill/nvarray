@@ -67,6 +67,47 @@ cdef void _count_nonzero_rows(
         target[row] = _count_nonzero_vector(source + row * width, width, 1)
 
 
+cdef extern from *:
+    """
+    static void nvarray_write_dense_nonzero_offsets(
+            const double *data, Py_ssize_t size, int64_t *target,
+            Py_ssize_t count) noexcept {
+        constexpr Py_ssize_t block = 32;
+        constexpr uint32_t exponent = 0x7ff00000;
+        Py_ssize_t i = 0, position = 0;
+        for (; i <= size - block && position <= count - block; i += block) {
+            uint32_t combined_or = 0, combined_and = UINT32_MAX;
+            for (Py_ssize_t lane = 0; lane < block; ++lane) {
+                uint64_t bits;
+                memcpy(&bits, data + i + lane, sizeof(bits));
+                const auto high = static_cast<uint32_t>(bits >> 32);
+                combined_or |= high;
+                combined_and &= high;
+            }
+            // A shared exponent bit and a missing exponent bit together
+            // prove that every value in the block is finite and normal.
+            if ((combined_or & exponent) != exponent && (combined_and & exponent)) {
+                for (Py_ssize_t lane = 0; lane < block; ++lane)
+                    target[position + lane] = i + lane;
+                position += block;
+            } else {
+                for (Py_ssize_t lane = 0; lane < block; ++lane) {
+                    target[position] = i + lane;
+                    position += data[i + lane] != 0.0;
+                }
+            }
+        }
+        for (; i < size && position < count; ++i) {
+            target[position] = i;
+            position += data[i] != 0.0;
+        }
+    }
+    """
+    void nvarray_write_dense_nonzero_offsets(
+        const double *data, Py_ssize_t size, int64_t *target, Py_ssize_t count
+    ) noexcept
+
+
 cdef void _write_nonzero_indices(
     _nonzero_type *data,
     Py_ssize_t n,
@@ -75,6 +116,10 @@ cdef void _write_nonzero_indices(
     Py_ssize_t count,
 ) noexcept:
     cdef Py_ssize_t i, position = 0
+    if _nonzero_type is double:
+        if NVARRAY_IEEE_BINARY64 and step == 1 and n >= 128 and count >= n - n // 8:
+            nvarray_write_dense_nonzero_offsets(data, n, target, count)
+            return
     for i in range(n):
         if position == count:
             break

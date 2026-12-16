@@ -1000,6 +1000,14 @@ def test_contiguous_integer_negation_preserves_signed_limits(inplace):
     np.testing.assert_array_equal(np.asarray(result), np.negative(values))
 
 
+def test_dense_float_nonzero_keeps_order_across_blocks():
+    values = np.full(259, 2.5)
+    values[[0, 31, 32, 127, 128, 256, 258]] = -0.0
+    values[[33, 129, 257]] = np.nan
+    (indices,) = nv.nonzero(nv.array(values))
+    np.testing.assert_array_equal(np.asarray(indices), np.flatnonzero(values))
+
+
 def test_large_sort_preserves_values_and_tie_order():
     exceptional_bits = np.resize(
         np.array(
