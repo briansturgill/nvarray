@@ -37,7 +37,7 @@ from libc.math cimport (
     INFINITY,
     NAN,
 )
-from cpython.bytes cimport PyBytes_AS_STRING, PyBytes_FromStringAndSize
+from cpython.bytes cimport PyBytes_AS_STRING, PyBytes_FromStringAndSize, PyBytes_GET_SIZE
 from cpython.buffer cimport (
     Py_buffer,
     PyObject_GetBuffer,

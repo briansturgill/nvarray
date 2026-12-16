@@ -372,6 +372,26 @@ def test_views_and_exports_keep_backing_when_owner_is_reinitialized(size):
         assert numpy_export[-1] == 17.0
 
 
+@pytest.mark.parametrize("size", [0, 3, 1024])
+def test_frombuffer_bytes_pins_readonly_storage_across_reinitialization(size):
+    expected = np.arange(size, dtype=np.float64)
+    source = qa.frombuffer(expected.tobytes())
+    view = source[::-1]
+    export = memoryview(source)
+    numpy_export = np.asarray(view)
+
+    source.__init__(2)
+    del source
+
+    assert export.readonly
+    assert export.tobytes() == expected.tobytes()
+    assert view.tolist() == expected[::-1].tolist()
+    export.release()
+    del view
+    np.testing.assert_array_equal(numpy_export, expected[::-1])
+    assert not numpy_export.flags.writeable
+
+
 @pytest.mark.parametrize("foreign", [False, True])
 @pytest.mark.parametrize("shape", [(4, 5), (4, 2, 3), (4, 1, 2, 3)])
 @pytest.mark.parametrize("step", [1, -1])
