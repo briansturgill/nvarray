@@ -6451,14 +6451,32 @@ cdef extern from *:
 
     static Py_ssize_t nvarray_reverse_copy_prefix(
         const char *source, char *target, Py_ssize_t size, Py_ssize_t width) noexcept {
+    #if NVARRAY_X64_VARIABLE_SHIFT || NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+        if (size < 128) return 0;
     #if NVARRAY_X64_VARIABLE_SHIFT
-        if (size < 128 || !nvarray_avx2_supported()) return 0;
+        if (!nvarray_avx2_supported()) return 0;
+    #else
+        if (width != 8) return 0;
+    #endif
         const uintptr_t first = reinterpret_cast<uintptr_t>(source - (size - 1) * width);
         const uintptr_t output = reinterpret_cast<uintptr_t>(target);
         const uintptr_t distance = first > output ? first - output : output - first;
         if (distance < static_cast<uintptr_t>(size) * width) return 0;
+    #if NVARRAY_X64_VARIABLE_SHIFT
         if (width == 8) return nvarray_reverse_copy_avx2<8>(source, target, size);
         return nvarray_reverse_copy_avx2<1>(source, target, size);
+    #else
+        const auto *input_bytes = reinterpret_cast<const unsigned char *>(source);
+        auto *output_bytes = reinterpret_cast<unsigned char *>(target);
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            for (int lane = 0; lane < 8; lane += 2) {
+                const auto pair = vld1q_u8(input_bytes - (i + lane + 1) * 8);
+                vst1q_u8(output_bytes + (i + lane) * 8, vextq_u8(pair, pair, 8));
+            }
+        }
+        return i;
+    #endif
     #else
         return 0;
     #endif
