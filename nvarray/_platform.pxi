@@ -9460,6 +9460,26 @@ cdef extern from *:
     }
     #endif
 
+    static void nvarray_concatenate_reversed_3_2(
+            const void *left, const void *right, void *out, Py_ssize_t rows,
+            Py_ssize_t left_step, Py_ssize_t right_step) noexcept {
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+        const auto *a = static_cast<const unsigned char *>(left);
+        const auto *b = static_cast<const unsigned char *>(right);
+        auto *target = static_cast<unsigned char *>(out);
+        for (Py_ssize_t row = 0; row < rows; ++row) {
+            const auto *left_row = a + row * left_step * 8;
+            const auto *right_row = b + row * right_step * 8;
+            const uint8x16_t left_pair = vld1q_u8(left_row - 8);
+            const uint8x16_t right_pair = vld1q_u8(right_row - 8);
+            vst1q_u8(target, vextq_u8(left_pair, left_pair, 8));
+            memcpy(target + 16, left_row - 16, 8);
+            vst1q_u8(target + 24, vextq_u8(right_pair, right_pair, 8));
+            target += 40;
+        }
+    #endif
+    }
+
     static Py_ssize_t nvarray_where_float_neon(const double *left, const double *right,
                                                const unsigned char *condition, double *out,
                                                Py_ssize_t size, Py_ssize_t right_step) {
@@ -11624,6 +11644,10 @@ cdef extern from *:
     ) noexcept
     Py_ssize_t nvarray_nonzero_divisor_prefix(
         const double *data, Py_ssize_t size
+    ) noexcept
+    void nvarray_concatenate_reversed_3_2(
+        const void *left, const void *right, void *out, Py_ssize_t rows,
+        Py_ssize_t left_step, Py_ssize_t right_step,
     ) noexcept
     Py_ssize_t nvarray_where_float_neon(
         const double *left,
