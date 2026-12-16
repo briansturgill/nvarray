@@ -10138,6 +10138,45 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_X64_LIBMVEC
+    __attribute__((target("avx2")))
+    static bool nvarray_norm_magnitude_bounded(const double *source, Py_ssize_t size) noexcept {
+        const auto signless = _mm256_set1_epi64x(INT64_C(0x7fffffffffffffff));
+        const double limit = 1e150;
+        int64_t limit_bits;
+        memcpy(&limit_bits, &limit, sizeof(limit_bits));
+        const auto bound = _mm256_set1_epi64x(limit_bits);
+        Py_ssize_t i = 0;
+        for (; i <= size - 16; i += 16) {
+            auto outside = _mm256_setzero_si256();
+            for (int j = 0; j < 4; ++j) {
+                const auto bits = _mm256_loadu_si256(
+                    reinterpret_cast<const __m256i *>(source + i + 4*j));
+                const auto magnitude = _mm256_and_si256(bits, signless);
+                outside = _mm256_or_si256(outside, _mm256_cmpgt_epi64(magnitude, bound));
+            }
+            if (_mm256_movemask_epi8(outside)) return false;
+        }
+        for (; i < size; ++i) {
+            uint64_t bits;
+            memcpy(&bits, source + i, sizeof(bits));
+            if ((bits & UINT64_C(0x7fffffffffffffff)) > static_cast<uint64_t>(limit_bits))
+                return false;
+        }
+        return true;
+    }
+    #endif
+
+    static bool nvarray_norm_squared_tree(const double *source, Py_ssize_t size,
+                                           double *result) noexcept {
+    #if NVARRAY_X64_LIBMVEC
+        if (size >= 128 && nvarray_avx2_supported() && nvarray_system_math::default_fp_mode() &&
+            nvarray_norm_magnitude_bounded(source, size))
+            return nvarray_vecdot_product_tree(source, source, size, result);
+    #endif
+        return false;
+    }
+
     #if (NVARRAY_ARM64_KERNELS || NVARRAY_X64_SSE2) && defined(__GNUC__) && !defined(__clang__)
     __attribute__((optimize("fp-contract=off")))
     #endif
@@ -10358,6 +10397,9 @@ cdef extern from *:
     ) noexcept
     bint nvarray_vecdot_product_tree(
         const double *left, const double *right, Py_ssize_t size, double *result
+    ) noexcept
+    bint nvarray_norm_squared_tree(
+        const double *source, Py_ssize_t size, double *result,
     ) noexcept
     Py_ssize_t nvarray_vecdot_three_rows(
         const double *left, const double *right, double *target, Py_ssize_t rows
