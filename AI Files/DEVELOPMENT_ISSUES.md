@@ -4322,6 +4322,21 @@ and preserve separate difference/product rounding. Shared row kernels can handle
 sum/mean, arg extrema, NaN extrema, and NaN sums while leaving empty axes,
 conversions, unusual layouts, and long summations on the established paths.
 
+Reuse one stack row for the floating conversion and squared deviations of
+contiguous 2D int64 `std` at the default correction. Keep the established
+sum tree and separate difference rounding. For 17–128 columns, restricting
+magnitudes to 2^45 makes the initial conversions and row sums exact. Use
+the established path for other magnitudes, directed rounding and modes
+with enabled traps.
+
+On Bill with MSVC 14.51, the first broader trial reduced the 48 × 64
+keepdims case from 14.16 to 4.50 µs, but 172 wide-input checks differed
+in flags or result bits. The bounded nearest-rounding variant measured
+14.14 → 6.00 µs in six alternating processes, at 3.76× NumPy. The
+separate strided-output case improved from 15.27 to 7.01 µs. All 2,112
+result, flag, warning, and errno observations matched, including values
+at and outside the bound, reversed arrays, outputs, and directed modes.
+
 Stacking matching native arrays can copy blocks directly into the inserted axis
 of the final destination. Iterate over inputs outside the native block loop,
 validate shape/dtype/overlap first, and normalize Boolean values. This avoids

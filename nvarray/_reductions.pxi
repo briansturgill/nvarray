@@ -1819,6 +1819,37 @@ def var(
 
 
 @cython.cdivision(True)
+cdef nvarray _std_contiguous_integer_rows(nvarray source, bint keepdims):
+    cdef Py_ssize_t i, j, rows = source._dims[0], columns = source._dims[1]
+    cdef int64_t *values = <int64_t*>source._storage.data + source._offset
+    cdef tuple shape
+    cdef nvarray result
+    cdef double *output
+    cdef double work[128]
+    cdef double center
+    cdef volatile double difference
+    cdef uint64_t limit = <uint64_t>1 << 45
+    # Integer conversions and sums of up to 128 bounded values are exact.
+    for i in range(rows * columns):
+        if <uint64_t>values[i] + limit > 2 * limit:
+            return None
+    shape = (rows,)
+    if keepdims:
+        shape += (1,)
+    result = _new_array(shape, FLOAT, False)
+    output = <double*>result._storage.data
+    for i in range(rows):
+        for j in range(columns):
+            work[j] = <double>values[i * columns + j]
+        center = _contiguous_sum_float(work, columns) / columns
+        for j in range(columns):
+            difference = work[j] - center
+            work[j] = difference * difference
+        output[i] = c_sqrt(_contiguous_sum_float(work, columns) / columns)
+    return result
+
+
+@cython.cdivision(True)
 def std(
     value,
     axis=None,
@@ -1866,6 +1897,25 @@ def std(
         ddof = correction
     if ddof is _ARG_MISSING:
         ddof = 0
+    if (
+        dtype is None
+        and type(value) is nvarray
+        and type(ddof) is int
+        and ddof == 0
+        and type(axis) is int
+        and axis in (-1, 1)
+    ):
+        a = value
+        if a._ndim == 2 and a._storage.kind == INT and _is_contiguous(a):
+            n = a._dims[1]
+            if (
+                17 <= n <= 128
+                and fegetround() == FE_TONEAREST
+                and nvarray_can_reorder_float_columns(True, n, 1, n)
+            ):
+                direct_rows = _std_contiguous_integer_rows(a, keepdims)
+                if direct_rows is not None:
+                    return direct_rows
     direct_rows = _short_row_reduce(value, axis, keepdims, dtype, None, 8, ddof)
     if direct_rows is not _ARG_MISSING:
         return direct_rows
