@@ -292,6 +292,22 @@ cdef object _direct_real_output(object value, object out, int op):
     return output
 
 
+cdef inline nvarray _square_new_contiguous(nvarray source):
+    cdef Py_ssize_t length
+    cdef nvarray result
+    if source._ndim == 1:
+        length = source._dims[0]
+        result = _new_vector(source._shape, length, FLOAT, False)
+    else:
+        length = _array_size(source)
+        result = _new_array(source._shape, FLOAT, False)
+    _square_packed(
+        <double*>source._storage.data + source._offset,
+        <double*>result._storage.data, length,
+    )
+    return result
+
+
 def square(value, out=None, *, casting="same_kind"):
     """Return elementwise squares.
 
@@ -299,6 +315,12 @@ def square(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    cdef nvarray a
+    if out is None and type(value) is nvarray and type(casting) is str and casting == "same_kind":
+        a = <nvarray>value
+        if a._storage.kind == FLOAT and _is_contiguous(a):
+            return _square_new_contiguous(a)
+
     if casting in ("no", "equiv") and _operand_kind(value) == BOOL:
         raise TypeError("Boolean squares require integer promotion")
     if casting != "same_kind":
@@ -312,18 +334,9 @@ def square(value, out=None, *, casting="same_kind"):
             return direct_output
         return _store_result(square(value), out, casting)
 
-    cdef nvarray a = _as_array(value)
-    cdef nvarray direct
-    cdef Py_ssize_t length
-    cdef double *source
-    cdef double *target
+    a = _as_array(value)
     if type(value) is nvarray and a._storage.kind == FLOAT and _is_contiguous(a):
-        length = a._dims[0] if a._ndim == 1 else _array_size(a)
-        direct = _new_array(a._shape, FLOAT, False)
-        source = <double*>a._storage.data + a._offset
-        target = <double*>direct._storage.data
-        _square_packed(source, target, length)
-        return direct
+        return _square_new_contiguous(a)
     if a._storage.kind == BOOL:
         a = a.astype(int)
     result = multiply(a, a)
