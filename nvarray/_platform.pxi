@@ -3506,7 +3506,8 @@ cdef extern from *:
         }
         const uint64_t high_bits = op == 4 ? UINT64_C(0x3fefae147ae147ae)
                                            : UINT64_C(0x4000000000000000);
-        if (op == 2 && size >= 64 && size <= 96 && nvarray_arm64_libm::default_mode())
+        if ((op == 1 || op == 2) && size >= 64 && size <= 96 &&
+            nvarray_arm64_libm::default_mode())
             return nvarray_vector_trig_zeros<true>(
                 left, target, size, unary[index], scalar_fn, high_bits);
         const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
