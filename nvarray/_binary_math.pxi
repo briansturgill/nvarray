@@ -3160,10 +3160,12 @@ cdef object _direct_unsafe_add_output(
         return None
     size = _array_size(a)
     source = <double*>a._storage.data + a._offset
+    target = <int64_t*>output._storage.data + output._offset
+    if nvarray_unsafe_add_truncate(source, scalar, target, size):
+        return output
     for i in range(size):
         if _float_magnitude_bits(source[i]) > limit:
             return None
-    target = <int64_t*>output._storage.data + output._offset
     for i in range(size):
         target[i] = <int64_t>(source[i] + scalar)
     return output

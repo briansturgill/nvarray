@@ -10352,8 +10352,8 @@ cdef extern from *:
     #if NVARRAY_X64_LIBMVEC
     __attribute__((target("avx2")))
     #endif
-    static bool nvarray_norm_magnitude_bounded(const double *source, Py_ssize_t size) noexcept {
-        const double limit = 1e150;
+    static bool nvarray_float_magnitude_bounded(const double *source, Py_ssize_t size,
+                                                 double limit) noexcept {
         int64_t limit_bits;
         memcpy(&limit_bits, &limit, sizeof(limit_bits));
         Py_ssize_t i = 0;
@@ -10399,15 +10399,44 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_X64_LIBMVEC
+    __attribute__((target("avx2")))
+    static void nvarray_add_truncate_avx2(const double *source, double scalar,
+                                           int64_t *target, Py_ssize_t size) noexcept {
+        const auto offset = _mm256_set1_pd(scalar);
+        Py_ssize_t i = 0;
+        for (; i <= size - 4; i += 4) {
+            const auto values = _mm256_add_pd(_mm256_loadu_pd(source + i), offset);
+            const auto integers = _mm256_cvtepi32_epi64(_mm256_cvttpd_epi32(values));
+            _mm256_storeu_si256(reinterpret_cast<__m256i *>(target + i), integers);
+        }
+        for (; i < size; ++i) target[i] = static_cast<int64_t>(source[i] + scalar);
+    }
+    #endif
+
+    static bool nvarray_unsafe_add_truncate(const double *source, double scalar,
+                                             int64_t *target, Py_ssize_t size) noexcept {
+    #if NVARRAY_X64_LIBMVEC
+        // With both operands below 2^30, every sum fits a signed 32-bit lane.
+        constexpr double bound = 1073741823.0;
+        if (size >= 64 && std::fabs(scalar) <= bound && nvarray_avx2_supported() &&
+            nvarray_system_math::default_fp_mode() && nvarray_float_magnitude_bounded(source, size, bound)) {
+            nvarray_add_truncate_avx2(source, scalar, target, size);
+            return true;
+        }
+    #endif
+        return false;
+    }
+
     static bool nvarray_norm_squared_tree(const double *source, Py_ssize_t size,
                                            double *result) noexcept {
     #if NVARRAY_X64_LIBMVEC
         if (size >= 128 && nvarray_avx2_supported() && nvarray_system_math::default_fp_mode() &&
-            nvarray_norm_magnitude_bounded(source, size))
+            nvarray_float_magnitude_bounded(source, size, 1e150))
             return nvarray_vecdot_product_tree(source, source, size, result);
     #elif NVARRAY_ARM64_KERNELS
         if (size >= 128 && nvarray_arm64_libm::default_mode() &&
-            nvarray_norm_magnitude_bounded(source, size))
+            nvarray_float_magnitude_bounded(source, size, 1e150))
             return nvarray_vecdot_product_tree(source, source, size, result);
     #endif
         return false;
@@ -10636,6 +10665,9 @@ cdef extern from *:
     ) noexcept
     bint nvarray_vecdot_product_tree_reversed(
         const double *left, const double *right, Py_ssize_t size, double *result
+    ) noexcept
+    bint nvarray_unsafe_add_truncate(
+        const double *source, double scalar, int64_t *target, Py_ssize_t size,
     ) noexcept
     bint nvarray_norm_squared_tree(
         const double *source, Py_ssize_t size, double *result,
