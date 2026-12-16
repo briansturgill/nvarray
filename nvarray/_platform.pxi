@@ -10133,6 +10133,22 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_X64_VARIABLE_SHIFT && !defined(_MSC_VER)
+    __attribute__((target("avx2")))
+    static Py_ssize_t nvarray_int64_absolute_avx2(const int64_t *source, int64_t *target,
+                                                 Py_ssize_t size) noexcept {
+        const auto zero = _mm256_setzero_si256();
+        Py_ssize_t i = 0;
+        for (; i <= size - 4; i += 4) {
+            const auto value = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(source + i));
+            const auto sign = _mm256_cmpgt_epi64(zero, value);
+            const auto magnitude = _mm256_sub_epi64(_mm256_xor_si256(value, sign), sign);
+            _mm256_storeu_si256(reinterpret_cast<__m256i *>(target + i), magnitude);
+        }
+        return i;
+    }
+    #endif
+
     static Py_ssize_t nvarray_integer_unary(const int64_t *source, int64_t *target,
                                             Py_ssize_t size, int op, int step) noexcept {
     #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
@@ -10151,6 +10167,10 @@ cdef extern from *:
         }
         return i;
     #else
+    #if NVARRAY_X64_VARIABLE_SHIFT && !defined(_MSC_VER)
+        if (op == 1 && size >= 32 && nvarray_avx2_supported())
+            return nvarray_int64_absolute_avx2(source, target, size);
+    #endif
     #if NVARRAY_X64_SSE2
         if (op == 2)
             return step == 1 ? nvarray_invert_sse2<1>(source, target, size)
