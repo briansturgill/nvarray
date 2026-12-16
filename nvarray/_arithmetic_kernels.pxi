@@ -366,13 +366,16 @@ cdef void _contiguous_integer_true_division(
 
 cdef extern from *:
     """
-    #if !NVARRAY_COMMON_KERNELS && NVARRAY_X64_SSE2 && defined(__GLIBC__)
+    #if NVARRAY_DARWIN_ARM64 || (!NVARRAY_COMMON_KERNELS && NVARRAY_X64_SSE2 && defined(__GLIBC__))
     __attribute__((noinline))
     #endif
     static bool nvarray_bounded_scalar_divmod(const double *source, double divisor,
                                              double *target, double *quotient,
                                              Py_ssize_t size) noexcept {
-    #if !NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64 && defined(__GLIBC__)
+    #if !NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64 && (defined(__GLIBC__) || NVARRAY_DARWIN_ARM64)
+    #if NVARRAY_DARWIN_ARM64
+        if (!nvarray_arm64_libm::default_mode()) return false;
+    #endif
         if (quotient) {
     #if NVARRAY_X64_SSE2
             if ((_mm_getcsr() & _MM_MASK_MASK) != _MM_MASK_MASK) return false;
