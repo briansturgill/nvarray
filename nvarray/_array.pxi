@@ -634,7 +634,7 @@ cdef class nvarray:
         return self._get(selected)
 
     def __setitem__(self, key, value):
-        cdef Py_ssize_t offset
+        cdef Py_ssize_t offset, slice_steps[2]
         cdef _BasicIndex basic
         cdef int kind
         if self._storage.readonly:
@@ -654,8 +654,8 @@ cdef class nvarray:
         if self._ndim == 2 and _is_2d_scalar_key(key):
             self._set_scalar(self._scalar_offset_2d(<tuple>key), value)
             return
-        if self._ndim == 2 and nvarray_simple_2d_slices(key):
-            if _assign_simple_2d_slices(self, key, value):
+        if self._ndim == 2 and nvarray_simple_2d_slice_steps(key, slice_steps):
+            if _assign_simple_2d_slices(self, key, value, slice_steps):
                 return
             _slice_view_2d(self, key[0], key[1])._assign(value)
             return
@@ -1985,28 +1985,58 @@ cdef nvarray _basic_index_view(nvarray source, _BasicIndex *layout):
 
 cdef extern from *:
     """
-    static inline bool nvarray_simple_2d_slices(PyObject *key) noexcept {
+    static inline bool nvarray_simple_2d_slice_steps(PyObject *key, Py_ssize_t *steps) noexcept {
         if (!PyTuple_CheckExact(key) || PyTuple_GET_SIZE(key) != 2) return false;
         for (Py_ssize_t i = 0; i < 2; ++i) {
             auto *item = PyTuple_GET_ITEM(key, i);
             if (!PySlice_Check(item)) return false;
             auto *step = reinterpret_cast<PySliceObject *>(item)->step;
-            if (step == Py_None) continue;
+            if (step == Py_None) {
+                steps[i] = 1;
+                continue;
+            }
             if (!PyLong_CheckExact(step)) return false;
             int overflow;
             const auto stride = PyLong_AsLongLongAndOverflow(step, &overflow);
             if (overflow || stride < -4 || stride > 4) return false;
+            steps[i] = static_cast<Py_ssize_t>(stride);
         }
         return true;
     }
 
-    static inline bool nvarray_simple_slice_bounds(PyObject *key) noexcept {
-        for (Py_ssize_t i = 0; i < 2; ++i) {
-            const auto *part = reinterpret_cast<PySliceObject *>(PyTuple_GET_ITEM(key, i));
-            if ((part->start != Py_None && !PyLong_CheckExact(part->start)) ||
-                (part->stop != Py_None && !PyLong_CheckExact(part->stop))) return false;
+    static inline bool nvarray_simple_2d_slices(PyObject *key) noexcept {
+        Py_ssize_t steps[2];
+        return nvarray_simple_2d_slice_steps(key, steps);
+    }
+
+    static inline Py_ssize_t nvarray_exact_slice_bound(PyObject *value) noexcept {
+        int overflow;
+        const auto bound = PyLong_AsLongLongAndOverflow(value, &overflow);
+        if (overflow < 0 || bound < PY_SSIZE_T_MIN) return PY_SSIZE_T_MIN;
+        if (overflow > 0 || bound > PY_SSIZE_T_MAX) return PY_SSIZE_T_MAX;
+        return static_cast<Py_ssize_t>(bound);
+    }
+
+    static inline Py_ssize_t nvarray_exact_slice_extent(
+        PyObject *key, Py_ssize_t length, Py_ssize_t step, Py_ssize_t *first
+    ) noexcept {
+        const auto *part = reinterpret_cast<PySliceObject *>(key);
+        if (!step || (part->start != Py_None && !PyLong_CheckExact(part->start)) ||
+            (part->stop != Py_None && !PyLong_CheckExact(part->stop))) return -1;
+        if (part->stop == Py_None && step > 0) {
+            const auto start = part->start == Py_None ? 0 : nvarray_exact_slice_bound(part->start);
+            *first = start < 0 ? std::max<Py_ssize_t>(0, start + length) : std::min(start, length);
+            const auto remaining = length - *first;
+            return remaining ? 1 + (remaining - 1) / step : 0;
         }
-        return true;
+        if (part->start == Py_None && part->stop == Py_None) {
+            *first = length - 1;
+            return length ? 1 + (length - 1) / -step : 0;
+        }
+        *first = part->start == Py_None ? (step < 0 ? PY_SSIZE_T_MAX : 0) :
+            nvarray_exact_slice_bound(part->start);
+        auto stop = part->stop == Py_None ? PY_SSIZE_T_MIN : nvarray_exact_slice_bound(part->stop);
+        return PySlice_AdjustIndices(length, first, &stop, step);
     }
 
     template<int Width, int ColumnStep>
@@ -2054,7 +2084,10 @@ cdef extern from *:
     }
     """
     bint nvarray_simple_2d_slices(object key) noexcept
-    bint nvarray_simple_slice_bounds(tuple key) noexcept
+    bint nvarray_simple_2d_slice_steps(object key, Py_ssize_t *steps) noexcept
+    Py_ssize_t nvarray_exact_slice_extent(
+        object key, Py_ssize_t length, Py_ssize_t step, Py_ssize_t *first
+    ) noexcept
     void nvarray_copy_sparse_two(
         char *target, const char *source, Py_ssize_t rows, Py_ssize_t columns,
         Py_ssize_t target_step, Py_ssize_t source_step, int width, bint reverse
@@ -2164,9 +2197,11 @@ cdef void _copy_disjoint_assignment(
             coordinates[axis] = 0
 
 
-cdef bint _assign_simple_2d_slices(nvarray target, tuple key, object value) except -1:
+cdef bint _assign_simple_2d_slices(
+    nvarray target, tuple key, object value, Py_ssize_t *steps
+) except -1:
     cdef nvarray other
-    cdef Py_ssize_t start0, stop0, step0, length0, start1, stop1, step1, length1
+    cdef Py_ssize_t start0, length0, start1, length1
     if not isinstance(value, nvarray):
         return False
     other = value
@@ -2178,10 +2213,10 @@ cdef bint _assign_simple_2d_slices(nvarray target, tuple key, object value) exce
         or other._storage.has_buffer
     ):
         return False
-    if not nvarray_simple_slice_bounds(key):
+    length0 = nvarray_exact_slice_extent(key[0], target._dims[0], steps[0], &start0)
+    if length0 < 0:
         return False
-    PySlice_GetIndicesEx(key[0], target._dims[0], &start0, &stop0, &step0, &length0)
-    PySlice_GetIndicesEx(key[1], target._dims[1], &start1, &stop1, &step1, &length1)
+    length1 = nvarray_exact_slice_extent(key[1], target._dims[1], steps[1], &start1)
     if length0 != other._dims[0] or length1 != other._dims[1]:
         return False
     if length0 and length1:
@@ -2190,8 +2225,8 @@ cdef bint _assign_simple_2d_slices(nvarray target, tuple key, object value) exce
             target._offset + start0 * target._steps[0] + start1 * target._steps[1],
             length0,
             length1,
-            step0 * target._steps[0],
-            step1 * target._steps[1],
+            steps[0] * target._steps[0],
+            steps[1] * target._steps[1],
             other,
             _itemsize(target._storage.kind),
         )
