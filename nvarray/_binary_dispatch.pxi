@@ -88,33 +88,42 @@ cdef nvarray _strided_2d_comparison(nvarray a, nvarray b, int op):
     return result
 
 
-cdef inline bint _mirrored_2d_add_rows(
-    nvarray a, nvarray b, Py_ssize_t rows, Py_ssize_t columns
+cdef inline bint _paired_reversed_rows(
+    nvarray a, nvarray b, Py_ssize_t rows
 ) noexcept:
     return (
-        256 <= rows * columns <= 8192
-        and rows >= 2
+        rows >= 2
         and a._storage is b._storage
-        and a._steps[1] == b._steps[1] in (-1, 1)
-        and a._steps[0] == columns * a._steps[1]
+        and a._steps[1] == b._steps[1]
         and b._steps[0] == -a._steps[0]
         and b._offset == a._offset + (rows - 1) * a._steps[0]
     )
 
 
+cdef inline bint _mirrored_2d_add_rows(
+    nvarray a, nvarray b, Py_ssize_t rows, Py_ssize_t columns
+) noexcept:
+    return (
+        256 <= rows * columns <= 8192
+        and a._steps[1] in (-1, 1)
+        and a._steps[0] == columns * a._steps[1]
+        and _paired_reversed_rows(a, b, rows)
+    )
+
+
 cdef nvarray _integer_2d_arithmetic(nvarray a, nvarray b, int op):
     cdef nvarray result = _new_array(a._shape, a._storage.kind, False)
-    cdef Py_ssize_t row
-    if not a._dims[1]:
+    cdef Py_ssize_t row, rows = a._dims[0], columns = a._dims[1]
+    if not columns:
         return result
     if (
         not NVARRAY_COMMON_KERNELS and op == 0 and a._storage.kind == INT
-        and _mirrored_2d_add_rows(a, b, a._dims[0], a._dims[1])
+        and 16 <= rows * columns <= 8192 and _paired_reversed_rows(a, b, rows)
     ):
         nvarray_mirrored_int64_add(
             <uint64_t*>a._storage.data + a._offset,
             <uint64_t*>result._storage.data,
-            a._dims[0], a._dims[1], a._steps[1],
+            rows, columns, a._steps[0], a._steps[1],
         )
         return result
     for row in range(a._dims[0]):
