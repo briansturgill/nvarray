@@ -7096,6 +7096,63 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_X64_VARIABLE_SHIFT
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static bool nvarray_add_contiguous_avx2(const double *left, const double *right,
+                                             double *out, Py_ssize_t size) noexcept {
+        constexpr unsigned exceptions = _MM_EXCEPT_INVALID | _MM_EXCEPT_OVERFLOW;
+        const unsigned before = _mm_getcsr();
+        auto unordered = _mm256_setzero_pd();
+        for (Py_ssize_t i = 0; i < size; i += 4) {
+            const auto values = _mm256_add_pd(_mm256_loadu_pd(left + i),
+                                               _mm256_loadu_pd(right + i));
+            unordered = _mm256_or_pd(unordered, _mm256_cmp_pd(values, values, _CMP_UNORD_Q));
+            _mm256_storeu_pd(out + i, values);
+        }
+        const bool has_nan = _mm256_movemask_pd(unordered) != 0;
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+        if (has_nan || (_mm_getcsr() & exceptions)) {
+            // Reapply the original operation to preserve NaN payloads and warnings.
+            _mm_setcsr(before);
+            return false;
+        }
+        return true;
+    }
+    #endif
+
+    static bool nvarray_add_contiguous_edges(const double *left, const double *right,
+                                              Py_ssize_t size) noexcept {
+    #if NVARRAY_X64_VARIABLE_SHIFT
+        constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
+        const auto mask = _mm_set1_epi64x(exponent);
+        const auto finite = [&](const double *data) {
+            const auto first = _mm_and_si128(_mm_castpd_si128(_mm_loadu_pd(data)), mask);
+            const auto last = _mm_and_si128(_mm_castpd_si128(_mm_loadu_pd(data + size - 2)), mask);
+            const auto special = _mm_or_si128(_mm_cmpeq_epi32(first, mask), _mm_cmpeq_epi32(last, mask));
+            // Each exponent occupies the upper 32 bits of its 64-bit lane.
+            return (_mm_movemask_ps(_mm_castsi128_ps(special)) & 0xa) == 0;
+        };
+        return finite(left) && finite(right);
+    #else
+        return false;
+    #endif
+    }
+
+    static bool nvarray_add_contiguous_x64(const double *left, const double *right,
+                                            double *out, Py_ssize_t size) noexcept {
+    #if NVARRAY_X64_VARIABLE_SHIFT
+        if (nvarray_avx2_supported() && nvarray_can_divide_without_warning())
+            return nvarray_add_contiguous_avx2(left, right, out, size);
+    #endif
+        return false;
+    }
+
     static int nvarray_can_reorder_float_columns(int simple_operation, Py_ssize_t row_step,
                                                   Py_ssize_t column_step, Py_ssize_t columns) {
     #if NVARRAY_X64_SSE2 || NVARRAY_MSVC_ARM64
@@ -10150,6 +10207,12 @@ cdef extern from *:
     ) noexcept
     Py_ssize_t nvarray_int64_pair_period_with_suffix "nvarray_int64_pair_period"(
         const int64_t *left, const int64_t *right, Py_ssize_t size, Py_ssize_t suffix
+    ) noexcept
+    bint nvarray_add_contiguous_edges(
+        const double *left, const double *right, Py_ssize_t size
+    ) noexcept
+    bint nvarray_add_contiguous_x64(
+        const double *left, const double *right, double *out, Py_ssize_t size
     ) noexcept
     bint nvarray_can_divide_without_warning() noexcept
     int nvarray_divide_without_warning(
