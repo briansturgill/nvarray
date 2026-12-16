@@ -3727,6 +3727,61 @@ cdef extern from *:
         return 1;
     }
 
+    #if NVARRAY_ARM_NEON && NVARRAY_IEEE_BINARY64 && (NVARRAY_ARM64_LIBM || NVARRAY_DARWIN_ARM64)
+    template<bool Minimum>
+    static int nvarray_axis0_extreme_arm64(const double *source, double *target,
+                                           Py_ssize_t rows, Py_ssize_t columns,
+                                           Py_ssize_t row_step, Py_ssize_t column_step) {
+        if (column_step == -1) source -= columns - 1;
+        uint64_t saved_flags;
+        __asm__ volatile ("mrs %0, fpsr" : "=r"(saved_flags) :: "memory");
+        memcpy(target, source, columns * sizeof(double));
+
+        for (Py_ssize_t row = 1; row < rows; ++row) {
+            const double *p = source + row * row_step;
+            Py_ssize_t i = 0;
+            for (; columns - i >= 2; i += 2) {
+                const auto previous = vld1q_f64(target + i);
+                const auto value = vld1q_f64(p + i);
+                const auto extreme = Minimum ? vminq_f64(previous, value)
+                                             : vmaxq_f64(previous, value);
+                vst1q_f64(target + i, extreme);
+            }
+            if (i < columns) {
+                // For odd widths, the last pair shares one already processed column.
+                const auto previous = vld1q_f64(target + i - 1);
+                const auto value = vld1q_f64(p + i - 1);
+                const auto extreme = Minimum ? vminq_f64(previous, value)
+                                             : vmaxq_f64(previous, value);
+                vst1q_f64(target + i - 1, extreme);
+            }
+        }
+
+        constexpr uint64_t magnitude = UINT64_C(0x7fffffffffffffff);
+        constexpr uint64_t infinity = UINT64_C(0x7ff0000000000000);
+        for (Py_ssize_t i = 0; i < columns; ++i) {
+            uint64_t bits;
+            memcpy(&bits, target + i, sizeof(bits));
+            if ((bits & magnitude) > infinity) {
+                __asm__ volatile ("msr fpsr, %0" :: "r"(saved_flags) : "memory");
+                return 2;
+            }
+            if ((bits & magnitude) == 0) {
+                // Minimum and maximum retain the first zero's sign.
+                for (Py_ssize_t row = 0; row < rows; ++row) {
+                    double value = source[row * row_step + i];
+                    if (value == 0.0) {
+                        target[i] = value;
+                        break;
+                    }
+                }
+            }
+        }
+        if (column_step == -1) std::reverse(target, target + columns);
+        return 1;
+    }
+    #endif
+
     // GCC on ARM64 can generate a slower inner loop when it inlines this
     // helper into the reduction dispatcher.
     #if defined(__aarch64__) && defined(__GNUC__) && !defined(__clang__)
@@ -3767,6 +3822,12 @@ cdef extern from *:
         }
         return (vgetq_lane_u64(nan, 0) | vgetq_lane_u64(nan, 1)) ? 2 : 1;
     #else
+    #if NVARRAY_ARM_NEON && NVARRAY_IEEE_BINARY64 && (NVARRAY_ARM64_LIBM || NVARRAY_DARWIN_ARM64)
+        if (rows >= 8 && columns >= 16 && nvarray_arm64_libm::default_mode())
+            return op == 1
+                ? nvarray_axis0_extreme_arm64<true>(source, target, rows, columns, row_step, column_step)
+                : nvarray_axis0_extreme_arm64<false>(source, target, rows, columns, row_step, column_step);
+    #endif
         return op == 1
             ? nvarray_axis0_extreme_common<true>(source, target, rows, columns, row_step, column_step)
             : nvarray_axis0_extreme_common<false>(source, target, rows, columns, row_step, column_step);
