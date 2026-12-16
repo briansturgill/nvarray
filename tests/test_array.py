@@ -5693,7 +5693,8 @@ def test_sign_disjoint_output_preserves_nan_after_packed_prefix():
 
 @pytest.mark.parametrize("reuse_output", [False, True])
 @pytest.mark.parametrize(
-    ("size", "position"), [(35, 0), (35, 15), (35, 16), (35, 31), (35, 32), (133, 128)]
+    ("size", "position"),
+    [(35, 0), (35, 15), (35, 16), (35, 31), (35, 32), (133, 128), (2049, 511), (2049, 1535)],
 )
 def test_sqrt_reversed_exceptional_bits_flags_and_rounding(size, position, reuse_output):
     fenv, flag_type, exceptions, modes, _ = _linux_binary64_fenv()

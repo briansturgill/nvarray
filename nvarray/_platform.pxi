@@ -7401,6 +7401,7 @@ cdef extern from *:
     #endif
 
     #if NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64
+    template <int step>
     static Py_ssize_t nvarray_sqrt_deferred_checks(const double *source, double *target,
                                                   Py_ssize_t size) noexcept {
         constexpr uint64_t infinity = UINT64_C(0x7ff0000000000000);
@@ -7410,7 +7411,7 @@ cdef extern from *:
         for (; packed - i >= 128;) {
             const Py_ssize_t end = i + std::min(chunk, packed - i);
             uint64_t first;
-            memcpy(&first, source + i, sizeof(first));
+            memcpy(&first, source + i * step, sizeof(first));
             if (first > infinity) break;
 
             uint64_t flags;
@@ -7418,8 +7419,12 @@ cdef extern from *:
             constexpr uint64_t invalid = 1;
             if (flags & invalid) break;
             for (Py_ssize_t j = i; j < end; j += 8)
-                for (int lane = 0; lane < 8; lane += 2)
-                    vst1q_f64(target + j + lane, vsqrtq_f64(vld1q_f64(source + j + lane)));
+                for (int lane = 0; lane < 8; lane += 2) {
+                    const Py_ssize_t index = j + lane;
+                    float64x2_t values = vld1q_f64(source + index * step + (step == -1 ? -1 : 0));
+                    if (step == -1) values = vextq_f64(values, values, 1);
+                    vst1q_f64(target + index, vsqrtq_f64(values));
+                }
             uint64_t after;
             __asm__ volatile ("mrs %0, fpsr" : "=r"(after) :: "memory");
             if (after & invalid) {
@@ -7473,7 +7478,17 @@ cdef extern from *:
         Py_ssize_t i = 0;
     #if NVARRAY_AARCH64_GLIBC_239
         if (step == 1 && size >= 128 && source != target && nvarray_arm64_libm::default_mode())
-            i = nvarray_sqrt_deferred_checks(source, target, size);
+            i = nvarray_sqrt_deferred_checks<1>(source, target, size);
+        if (step == -1 && size >= 128) {
+            // An exceptional batch can be replayed only if its input survives.
+            const auto source_start = reinterpret_cast<uintptr_t>(source - (size - 1));
+            const auto source_end = reinterpret_cast<uintptr_t>(source + 1);
+            const auto target_start = reinterpret_cast<uintptr_t>(target);
+            const auto target_end = reinterpret_cast<uintptr_t>(target + size);
+            if ((target_start >= source_end || target_end <= source_start) &&
+                    nvarray_arm64_libm::default_mode())
+                i = nvarray_sqrt_deferred_checks<-1>(source, target, size);
+        }
     #endif
         for (; i <= size - 16; i += 16) {
             float64x2_t values[8];
