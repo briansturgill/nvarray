@@ -644,7 +644,7 @@ cdef extern from *:
     #endif
     static int nvarray_int_minmax(const int64_t *data, Py_ssize_t n,
                                   int64_t *minimum, int64_t *maximum) {
-    #if NVARRAY_ARM_NEON
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
         int64x2_t lo[4], hi[4];
         Py_ssize_t i = 0;
         for (int j = 0; j < 4; ++j) lo[j] = hi[j] = vdupq_n_s64(data[0]);
