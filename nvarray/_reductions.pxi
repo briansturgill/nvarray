@@ -284,6 +284,7 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
     cdef double acc, x
     cdef double *float_data
     cdef int64_t *int_data
+    cdef int64_t *int_result
     cdef unsigned char *bool_data
     cdef int64_t iacc, ix
     cdef uint64_t product
@@ -641,6 +642,24 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
         )
         == 1
     ):
+        return result
+    if (
+        op in (1, 2)
+        and kind == INT
+        and ndim == 2
+        and ax == 1
+        and n >= 16
+        and size
+        and a._steps[1] in (-1, 1)
+        and not NVARRAY_COMMON_KERNELS
+    ):
+        # Integer extrema are unchanged by visiting each row in storage order.
+        offset = a._offset if a._steps[1] == 1 else a._offset - n + 1
+        step = a._steps[0]
+        int_data = <int64_t*>a._storage.data + offset
+        int_result = <int64_t*>result._storage.data
+        for i in range(size):
+            int_result[i] = nvarray_strided_int_extreme(int_data + i * step, n, 1, op)
         return result
     if (
         op in (1, 2)
