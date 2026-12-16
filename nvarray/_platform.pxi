@@ -6280,6 +6280,62 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_ARM64_KERNELS
+    template<int Step>
+    static bool nvarray_mirrored_add_row_impl(const double *left, const double *right,
+                                              double *out, double *mirror, Py_ssize_t size) {
+        constexpr uint64_t magnitude = UINT64_C(0x7fffffffffffffff);
+        constexpr uint64_t infinity = UINT64_C(0x7ff0000000000000);
+        const auto absolute = vdupq_n_u64(magnitude);
+        const auto limit = vdupq_n_u64(infinity);
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            float64x2_t a[4], b[4];
+            uint64x2_t ambiguous = vdupq_n_u64(0);
+            for (int j = 0; j < 4; ++j) {
+                const Py_ssize_t index = (i + 2 * j) * Step;
+                a[j] = vld1q_f64(Step == 1 ? left + index : left + index - 1);
+                b[j] = vld1q_f64(Step == 1 ? right + index : right + index - 1);
+                if (Step == -1) {
+                    a[j] = vextq_f64(a[j], a[j], 1);
+                    b[j] = vextq_f64(b[j], b[j], 1);
+                }
+                const auto anan = vcgtq_u64(vandq_u64(vreinterpretq_u64_f64(a[j]), absolute), limit);
+                const auto bnan = vcgtq_u64(vandq_u64(vreinterpretq_u64_f64(b[j]), absolute), limit);
+                ambiguous = vorrq_u64(ambiguous, vandq_u64(anan, bnan));
+            }
+            if (nvarray_arm64_libm::any(ambiguous)) return false;
+            for (int j = 0; j < 4; ++j) {
+                const auto sum = vaddq_f64(a[j], b[j]);
+                vst1q_f64(out + i + 2 * j, sum);
+                vst1q_f64(mirror + i + 2 * j, sum);
+            }
+        }
+        for (; i < size; ++i) {
+            const double x = left[i * Step], y = right[i * Step];
+            uint64_t a, b;
+            memcpy(&a, &x, sizeof(a));
+            memcpy(&b, &y, sizeof(b));
+            if ((a & magnitude) > infinity && (b & magnitude) > infinity) return false;
+            const double sum = x + y;
+            out[i] = sum;
+            mirror[i] = sum;
+        }
+        return true;
+    }
+    #endif
+
+    static bool nvarray_mirrored_add_row(const double *left, const double *right,
+                                         double *out, double *mirror, Py_ssize_t size,
+                                         Py_ssize_t step) {
+    #if NVARRAY_ARM64_KERNELS
+        return step == 1 ? nvarray_mirrored_add_row_impl<1>(left, right, out, mirror, size)
+                         : nvarray_mirrored_add_row_impl<-1>(left, right, out, mirror, size);
+    #else
+        return false;
+    #endif
+    }
+
     static Py_ssize_t nvarray_arithmetic_strided_neon(
             const double *left, const double *right, double *out, Py_ssize_t size,
             Py_ssize_t left_step, Py_ssize_t right_step, Py_ssize_t out_step, int op) {
@@ -7866,6 +7922,10 @@ cdef extern from *:
     ) noexcept
     Py_ssize_t nvarray_nonzero_strided_neon(
         const double *data, Py_ssize_t size, Py_ssize_t step
+    ) noexcept
+    bint nvarray_mirrored_add_row(
+        const double *left, const double *right, double *out, double *mirror,
+        Py_ssize_t size, Py_ssize_t step
     ) noexcept
     Py_ssize_t nvarray_arithmetic_strided_neon(
         const double *left,

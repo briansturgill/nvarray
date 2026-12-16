@@ -256,10 +256,33 @@ cdef nvarray _strided_float_2d_arithmetic(nvarray a, nvarray b, int op):
     cdef double *bp
     cdef double *out
     cdef fexcept_t saved
+    cdef bint reflected = False
     if not rows or not columns:
         return result
     _begin_float_errors(&saved)
-    if op == 0:
+    if (
+        NVARRAY_ARM64_KERNELS
+        and op == 0
+        and 256 <= rows * columns <= 8192
+        and rows >= 2
+        and a._storage == b._storage
+        and a._steps[1] == b._steps[1] in (-1, 1)
+        and a._steps[0] == columns * a._steps[1]
+        and b._steps[0] == -a._steps[0]
+        and b._offset == a._offset + (rows - 1) * a._steps[0]
+        and nvarray_can_defer_contiguous_divide()
+    ):
+        # Two input NaNs can select different payloads when operands are reversed.
+        reflected = True
+        for row in range(rows // 2 + rows % 2):
+            if not nvarray_mirrored_add_row(
+                left + row * a._steps[0], right + row * b._steps[0],
+                target + row * columns, target + (rows - 1 - row) * columns,
+                columns, a._steps[1],
+            ):
+                reflected = False
+                break
+    if op == 0 and not reflected:
         for row in range(rows):
             ap = left + row * a._steps[0]
             bp = right + row * b._steps[0]
