@@ -2462,7 +2462,7 @@ cdef extern from *:
     #endif
 
     static Py_ssize_t nvarray_vector_libm(const double *source, double *target,
-                                          Py_ssize_t size, int op) {
+                                          Py_ssize_t size, int op, bool quiet_log1p = false) {
     #if NVARRAY_SYSTEM_VECTOR_MATH
         return op >= 0 && op < nvarray_system_math::trig_start &&
                nvarray_system_math::run(source, nullptr, target, size, 1, op) ? size : 0;
@@ -2493,6 +2493,46 @@ cdef extern from *:
             errno = saved_errno;
         }
         if (!functions[op]) return 0;
+        if (quiet_log1p) {
+            // This bounded domain keeps the original scalar-pair choice
+            // and raises no exceptions that require a Python warning.
+            constexpr uint64_t magnitude = UINT64_C(0x7fffffffffffffff);
+            constexpr uint64_t low = UINT64_C(0x3ef0000000000000);
+            constexpr uint64_t high = UINT64_C(0x3fec000000000000);
+            constexpr uint64_t negative_half = UINT64_C(0xbfe0000000000000);
+            if (size > 96 || size % 2 || !nvarray_arm64_libm::default_mode()) return 0;
+            const auto zero = vdupq_n_u64(0);
+            const auto mask = vdupq_n_u64(magnitude);
+            const auto smallest = vdupq_n_u64(low);
+            const auto span = vdupq_n_u64(high - low);
+            const auto split = vdupq_n_u64(negative_half);
+            const auto invalid = [=](uint64x2_t values, uint64x2_t zeros) {
+                return vbicq_u64(vcgtq_u64(vsubq_u64(values, smallest), span), zeros);
+            };
+            const auto last = vandq_u64(vreinterpretq_u64_f64(vld1q_f64(source + size - 2)), mask);
+            if (nvarray_arm64_libm::any(invalid(last, vceqq_u64(last, zero)))) return 0;
+            uint64_t scalar_pairs = 0;
+            auto outside = zero;
+            for (Py_ssize_t i = 0; i < size; i += 2) {
+                const auto bits = vreinterpretq_u64_f64(vld1q_f64(source + i));
+                const auto values = vandq_u64(bits, mask);
+                const auto zeros = vceqq_u64(values, zero);
+                outside = vorrq_u64(outside, invalid(values, zeros));
+                const auto scalar = vorrq_u64(zeros, vcgtq_u64(bits, split));
+                scalar_pairs |= uint64_t(nvarray_arm64_libm::any(scalar)) << (i / 2);
+            }
+            if (nvarray_arm64_libm::any(outside)) return 0;
+            const vector_fn kernel = functions[op];
+            for (Py_ssize_t i = 0; i < size; i += 2, scalar_pairs >>= 1) {
+                if (scalar_pairs & 1) {
+                    target[i] = log1p(source[i]);
+                    target[i + 1] = log1p(source[i + 1]);
+                } else {
+                    vst1q_f64(target + i, kernel(vld1q_f64(source + i)));
+                }
+            }
+            return size;
+        }
         bool vector_screened = false;
         bool scalar_special_pairs = false;
     #if defined(__GNUC__) || defined(__clang__)
@@ -2749,6 +2789,15 @@ cdef extern from *:
 
     #if NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64 && \
         (defined(__GNUC__) || defined(__clang__))
+    static bool nvarray_glibc_log1p_small(const double *source, double *target,
+                                         Py_ssize_t size) {
+    #if NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64
+        return nvarray_vector_libm(source, target, size, 3, true) != 0;
+    #else
+        return false;
+    #endif
+    }
+
     static int nvarray_vector_trig_zeros(
             const double *source, double *target, Py_ssize_t size,
             __typeof__(&_ZGVnN2v_tan) fn, double (*scalar_fn)(double), uint64_t high_bits) {
@@ -7779,6 +7828,9 @@ cdef extern from *:
         const double *source, double *target, Py_ssize_t size, Py_ssize_t step, int op
     ) noexcept
     int NVARRAY_X64_LIBMVEC
+    bint nvarray_glibc_log1p_small(
+        const double *source, double *target, Py_ssize_t size
+    ) noexcept
     Py_ssize_t nvarray_vector_libm(
         const double *source, double *target, Py_ssize_t size, int op
     ) noexcept

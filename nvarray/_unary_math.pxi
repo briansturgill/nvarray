@@ -156,6 +156,12 @@ cdef object _libm_unary(object value, int op, object out=None):
     if op != 10 and contiguous:
         source = <double*>a._storage.data + a._offset
         target = <double*>result._storage.data + result._offset
+        if (
+            NVARRAY_AARCH64_GLIBC_239 and op == 3 and type(value) is nvarray
+            and 16 <= length <= 96 and length % 2 == 0
+            and nvarray_glibc_log1p_small(source, target, length)
+        ):
+            return result
         vector_attempted = (
             type(value) is nvarray and length >= 16 and (
                 NVARRAY_DARWIN_ARM64
