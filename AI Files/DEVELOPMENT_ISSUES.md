@@ -7170,3 +7170,50 @@ All ten new truth-query comparisons met the 1.2× target in the Fluffy
 WSL native full report, ranging from 1.51× to 11.73× NumPy. Across all
 operations, 15 of 2,033 comparisons fell below target. The common
 benchmark was omitted by request.
+
+### Dispatch order queries once per input dtype
+
+The next audit checked order searches, extrema, gather and scatter,
+and generic arithmetic. The largest confirmed costs in this pass were
+`searchsorted` and the general `argmin` and `argmax` scans. Each source
+or query has one storage dtype. `searchsorted` used to redispatch both
+arrays for each comparison, reload the query, and compare the Python
+`side` option inside the search. Use typed inputs and advance the query
+layout by rows. Integral inputs compare exactly as int64, interpreting
+noncanonical Boolean bytes as truth values. Two different input arrays
+still follow the existing promotion rules when one is float64.
+
+On Fluffy WSL with GCC 13.3, strided `searchsorted` with 4,096 int64
+values and 1,024 queries went from 86.3 to 46.2 µs in the first typed
+trial. A portable eight-query prototype processed independent searches
+in 6.2 µs in isolation, versus 46.4 µs for a branch-per-comparison loop.
+Verify source ordering before using the batched interval search. Float
+batches also screen the source and query block by bits. Blocks with special
+values and searches on unsorted sources use the original probe order to
+preserve results and flags.
+
+Use typed spans for the index reducers and track each slice's base
+offset. The first typed trial brought 256 × 128 reversed float64
+`argmin` from 107.6 to 19.7 µs. For contiguous spans, reuse the existing
+screened float extrema helpers and the packed integer value reducer,
+searching in logical order for the first tie. A Boolean scan can stop
+at the first true value for `argmax` or the first false value for `argmin`.
+In adjacent Boolean rows, a byte search can locate the first zero on
+forward rows or locate the first reversed block containing a zero.
+Strided float fallback scans preserve the original NaN comparisons.
+
+The first float batch was gated by the existing ordered-merge mode helper,
+which disables that path on Fluffy WSL. Bit screening makes the additional
+gate unnecessary for the batch. With it removed, the 4,096-value strided
+float search moved from 95.7 to 16.4–21.4 µs in two focused repeats. The
+same int64 search moved from 86.6 to 12.6 µs, with NumPy around 11.0 µs.
+For 256 × 128 float64 inputs, reversed `argmin` moved from 109.7 to
+10.0–10.2 µs and packed last-axis `argmax` went from 27.9 to 6.7–7.8 µs.
+The full functional suite passed. All 38,656 differential observations
+matched the previous build, including indices, error messages and
+floating-point flags in four rounding modes.
+
+Seven of the eight new native comparisons met target. The remaining
+strided int64 search reached 0.894× NumPy. Focused wide int64 extrema along
+rows also remain below target. Across all operations, 14 of 2,041 native
+comparisons missed target. The common benchmark was omitted by request.
