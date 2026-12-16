@@ -5864,3 +5864,71 @@ with 87,120 focused result and FP observations matching. On the same
 machine, a pinned bytearray export shortened the default writable
 frombuffer full case to about 80 ns (1.75×). The 773 focused checks
 covered resizing, shared mutation and export lifetime.
+
+On Bill (Intel Windows, MSVC 14.51), scalar prepend and append can enter
+the native first-order diff loop directly and keep the existing later
+passes. The 512 × 3 order-two case took 14.406 to 4.135 µs in focus and
+reached 6.71× in full, with 20,491 exact observations. Use one bounded
+integer row pass for variance and standard deviation, falling back for
+wide values. All 38,916 differential observations matched. At 48 × 64,
+the full axis-one cases reached 4.47–5.18× for variance and 4.53–4.99×
+for standard deviation. Explicit contiguous vector norms of order one
+and two reached 2.69× and 2.01× at 512 values. The retained fast paths
+preserved 14,364 focused observations. A shared norm helper had slowed
+the order-two control by 22% and was discarded.
+
+On George2 (Intel Linux, GCC 11.4), use a screened contiguous AVX2
+addition before general broadcasting. The 1,024-value fixture took
+670 to 275 ns in alternating measurements and reached 2.52× in full.
+The original inline placement changed an odd-length NaN payload;
+isolating the fast dispatch matched all 38,400 observations and
+shortened the late-NaN case. The reversed path measured about 6%
+slower in focus. For fmin and fmax, preserve the original lane
+selection for NaNs and signed zeros. Full 1,024-value fmin and fmax
+reached 2.06× and 2.07×, with 76,800 combined observations matching.
+
+On George2 (Intel Linux, GCC 11.4), native x87 and SSE status handling
+removed the general floating-environment calls on the same short
+libmvec path at 96 values. A short contiguous AVX2 range check shortened
+exp from roughly 534 to 511 ns after the first change, and log from
+548 to 515 ns. The two allocating rows remain near 1.7× in focused
+repeats. Both log2 and log10 retained the existing provider and lane
+handling. A separate full-array preflight reduced the cost of late
+rejection and slowed the regular log case by 19 ns, so it was dropped.
+All 105,600 observations of bits, status, errno, and warnings matched
+each trial.
+
+On Fred WSL (ARM64, GCC 13.3), evaluate a verified doubled period for
+long expm1 arrays so adjacent glibc libmvec lane partners and zero-pair
+scalar choices stay the same. The full 48 × 64 rows reached 5.32×
+contiguous and 4.64× reversed. All 25,344 focused observations and 361
+targeted tests passed. The separate 8 × 12 expm1 case remains below
+2× after three attempts.
+
+On Fred Windows (ARM64, MSVC), use packed native minimum and maximum
+with a replay for signed-zero and invalid lanes. The 1,024-element
+focus took 340 to 251 ns for minimum and 339 to 250 ns for maximum,
+with 48,000 exact observations and 155 targeted tests passing.
+A late-NaN control improved and the three-element control was
+7–8 ns slower. Full reached 1.97× for minimum and 2.00× for maximum.
+
+On Fluffy (Linux ARM64, GCC 13.3), native checked packed truncation
+shortened contiguous float64-to-int64 astype at 1,024 values
+from 268 to 178 ns and reached 2.08× in full. All 19,656 result and
+FP observations matched. Two further Cython entry shortcuts failed
+to improve the 512 × 3 asarray conversion. Fusing the existing
+checked float64 scalar add and unsafe output truncation took 966
+to 447 ns and reached 2.36× at 512 × 3 and 3.77× at 8 × 3 in full,
+with 9,408 results and flags matching. Packed decimal scaling and
+rounding took 1,482 to 965 ns in 512 × 3 focus and reached 2.18×
+in full. All 10,264 exact observations matched, and alternating
+zero-decimal controls stayed within 221–228 ns.
+
+On Theburrow (Apple Clang), validated reuse for scalar-right paired
+divmod reached 2.30× at 8 × 3 and 2.95× at 512 × 3 with 88,384
+exact observations. Direct rank-two explicit transpose axes
+reached 2.22× at both benchmark sizes and matched 2,376 layout,
+lifetime, and error observations. The isolated portable repeat-by-two
+loop reached 3.80× at 1,024 values, with all 38,880 focused observations
+matching. Keeping the loop out of line restored the general repeat
+counts that slowed with the first implementation.
