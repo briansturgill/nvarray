@@ -369,8 +369,11 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
                 product *= <uint64_t>int_data[i * step]
         else:
             bool_data = <unsigned char*>a._storage.data + a._offset
-            for i in range(n):
-                product *= bool_data[i * step] != 0
+            if not NVARRAY_COMMON_KERNELS:
+                product = _all_integer(bool_data, n, step)
+            else:
+                for i in range(n):
+                    product *= bool_data[i * step] != 0
         return int(<int64_t>product)
     if axis is None:
         ax = -1
@@ -490,8 +493,11 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
                         product *= <uint64_t>int_data[k * step]
                 else:
                     bool_data = <unsigned char*>a._storage.data + offset
-                    for k in range(n):
-                        product *= bool_data[k * step] != 0
+                    if not NVARRAY_COMMON_KERNELS:
+                        product = _all_integer(bool_data, n, step)
+                    else:
+                        for k in range(n):
+                            product *= bool_data[k * step] != 0
             elif ax < 0:
                 for k in range(n):
                     j = a._linear_offset(k)
