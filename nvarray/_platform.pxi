@@ -4967,6 +4967,56 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_X64_SSE2
+    template<int Step>
+    static void nvarray_axis1_float_products(const double *source, double *target,
+                                             Py_ssize_t rows, Py_ssize_t columns,
+                                             Py_ssize_t row_step) noexcept {
+        Py_ssize_t i = 0;
+        for (; i <= rows - 4; i += 4) {
+            const double *a = source + i * row_step;
+            const double *b = a + row_step;
+            const double *c = b + row_step;
+            const double *d = c + row_step;
+            // Interleave independent rows without changing any row's fold.
+            double first = 1.0, second = 1.0, third = 1.0, fourth = 1.0;
+            for (Py_ssize_t j = 0; j < columns; ++j) {
+                first *= a[j * Step];
+                second *= b[j * Step];
+                third *= c[j * Step];
+                fourth *= d[j * Step];
+            }
+            target[i] = first;
+            target[i + 1] = second;
+            target[i + 2] = third;
+            target[i + 3] = fourth;
+        }
+        for (; i < rows; ++i) {
+            const double *values = source + i * row_step;
+            double product = 1.0;
+            for (Py_ssize_t j = 0; j < columns; ++j) product *= values[j * Step];
+            target[i] = product;
+        }
+    }
+    #endif
+
+    static int nvarray_axis1_float_product(const double *source, double *target,
+                                           Py_ssize_t rows, Py_ssize_t columns,
+                                           Py_ssize_t row_step, Py_ssize_t column_step) noexcept {
+    #if NVARRAY_X64_SSE2
+        if (rows < 4 || columns < 8 ||
+            (column_step != 1 && column_step != -1) ||
+            (_mm_getcsr() & _MM_MASK_MASK) != _MM_MASK_MASK) return 0;
+        if (column_step == 1)
+            nvarray_axis1_float_products<1>(source, target, rows, columns, row_step);
+        else
+            nvarray_axis1_float_products<-1>(source, target, rows, columns, row_step);
+        return 1;
+    #else
+        return 0;
+    #endif
+    }
+
     static int nvarray_axis0_int64_mean(const int64_t *source, double *target,
                                        Py_ssize_t rows, Py_ssize_t columns,
                                        Py_ssize_t row_step, Py_ssize_t column_step) {
@@ -6588,6 +6638,10 @@ cdef extern from *:
     Py_ssize_t nvarray_contains_nan_neon(const double *data, Py_ssize_t size) noexcept
     Py_ssize_t nvarray_clip_scalar_neon(
         const double *source, double *target, Py_ssize_t size, double low, double high
+    ) noexcept
+    int nvarray_axis1_float_product(
+        const double *source, double *target, Py_ssize_t rows, Py_ssize_t columns,
+        Py_ssize_t row_step, Py_ssize_t column_step
     ) noexcept
     int nvarray_axis0_reduce(
         const double *source,
