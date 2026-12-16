@@ -5533,6 +5533,16 @@ cdef extern from *:
         const unsigned char *a = (const unsigned char *)left;
         const unsigned char *b = (const unsigned char *)right;
         unsigned char *dst = (unsigned char *)out;
+    #if defined(__clang__) && defined(__APPLE__)
+        if (left_step == right_step && condition_step == 1) {
+            // Select the source before loading one element at the shared stride.
+            for (Py_ssize_t i = 0; i < size; ++i) {
+                const unsigned char *source = condition[i] ? a : b;
+                memcpy(dst + i * 8, source + i * left_step * 8, 8);
+            }
+            return size;
+        }
+    #endif
         Py_ssize_t i = 0;
         for (; i <= size - 2; i += 2) {
             uint64_t a0, a1, b0, b1;
