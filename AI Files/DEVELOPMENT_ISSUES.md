@@ -514,9 +514,16 @@ rounding modes. The probe included reversed input and overlapping output.
 The first build also slowed the allocating, mixed-range 1,024-element
 `ceil` fixture from 1,782 to 2,057 ns and 32,768-element wide-exponent
 `ceil` from 59.5 to 66.4 µs. Both fixtures fall back on their first
-block. The follow-up isolates the MSVC helper from the caller's scalar
-loop and screens the first input before dispatch. Repeat the unchanged
-fixtures before retaining the follow-up.
+block. Keep the MSVC block processor out of the caller's scalar loop
+and screen the first input before dispatch.
+
+Against the verified common build at 13c4706, six alternating Bill
+processes per build put reused-output `floor` at 3,198 → 676 ns
+(1.23× NumPy) and `ceil` at 3,044 → 970 ns (0.81×). Allocating
+1,024-element `floor` stayed near 1,925 ns and `ceil` improved from
+2,282 to 2,085 ns. The 32,768-element wide-exponent `ceil` control
+remained near 61.8 µs. All four focused signed-zero and block-boundary
+tests passed, and the 10,480 differential observations still matched.
 
 ### Apple Silicon binary64 detection
 
