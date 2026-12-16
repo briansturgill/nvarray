@@ -119,13 +119,15 @@ cdef object _libm_unary(object value, int op, object out=None):
     cdef int flags
     cdef fexcept_t saved
     cdef object name
-    cdef bint packed_arcsinh = (
-        NVARRAY_AARCH64_GLIBC_239 and op == 7 and out is None
-        and type(value) is nvarray and a._storage.kind == FLOAT
-        and 16 <= length <= 96 and a._ndim == 2
+    cdef bint packed_result = (
+        out is None and a._ndim == 2 and a._storage.kind == FLOAT
         and a._steps[1] == 1 and a._steps[0] == a._dims[1]
     )
-    if packed_arcsinh:
+    cdef bint packed_arcsinh = (
+        NVARRAY_AARCH64_GLIBC_239 and op == 7 and packed_result
+        and type(value) is nvarray and 16 <= length <= 96
+    )
+    if packed_result:
         result = _new_packed_matrix_like(a, length)
     else:
         result = _new_array(a._shape, FLOAT, False) if out is None else out
@@ -156,7 +158,9 @@ cdef object _libm_unary(object value, int op, object out=None):
             for i in range(length):
                 target[i] = _libm_unary_value(source[i], op)
             return result
-    contiguous = a._storage.kind == FLOAT and (out is not None or _is_contiguous(a))
+    contiguous = a._storage.kind == FLOAT and (
+        out is not None or packed_result or _is_contiguous(a)
+    )
     if (
         (NVARRAY_ARM64_KERNELS or NVARRAY_X64_SSE2) and op == 10
         and out is None and contiguous and type(value) is nvarray
