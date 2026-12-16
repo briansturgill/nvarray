@@ -1217,9 +1217,12 @@ def repeat(value, repeats, axis=None):
 
     Repeat elements along an axis, or in flattened order if axis is None."""
     cdef nvarray a = _as_array(value)
-    cdef nvarray result
+    cdef nvarray result, native_counts = None, count_storage
     cdef Py_ssize_t ax, i, j, count, total = 0, end, length, offset
-    cdef list counts, dimensions, key, source_key
+    cdef list dimensions, key, source_key
+    cdef Py_ssize_t count_length, count_step = 1, width
+    cdef int64_t *counts
+    cdef int64_t raw_count
     cdef object count_value
     cdef double *float_source
     cdef double *float_target
@@ -1300,30 +1303,49 @@ def repeat(value, repeats, axis=None):
         ax = 0
     else:
         ax = _axis_index(axis, a._ndim)
+    width = a._dims[ax]
     if isinstance(repeats, nvarray):
-        if repeats.ndim != 1 or repeats.dtype not in (int, bool):
+        native_counts = repeats
+        if native_counts._ndim != 1 or native_counts._storage.kind not in (INT, BOOL):
             raise TypeError("repeats must be integers")
-        counts = repeats.tolist()
-    elif isinstance(repeats, (tuple, list)):
-        counts = list(repeats)
-    elif hasattr(repeats, "tolist") and getattr(repeats, "ndim", 0) == 1:
-        counts = repeats.tolist()
+        count_length = native_counts._dims[0]
+    elif isinstance(repeats, (tuple, list)) or getattr(repeats, "ndim", 0) == 1:
+        count_length = len(repeats)
     else:
-        counts = [operator.index(repeats)]
-    if len(counts) == 1:
-        counts *= a._dims[ax]
-    if len(counts) != a._dims[ax]:
+        repeats = (operator.index(repeats),)
+        count_length = 1
+    if count_length != 1 and count_length != width:
         raise ValueError("repeats do not match the axis length")
-    for count_value in counts:
-        if type(count_value) is not int:
-            counts = [operator.index(count) for count in counts]
-            break
-    for count in counts:
-        if count < 0:
-            raise ValueError("repeats may not be negative")
-        if count > PY_SSIZE_T_MAX - total:
-            raise OverflowError("array is too large")
-        total += count
+    count_storage = _new_array((min(count_length, width),), INT, False)
+    counts = <int64_t*>count_storage._storage.data
+    with cython.cdivision(True):
+        for i in range(min(count_length, width)):
+            if native_counts is None:
+                count_value = repeats[i]
+                if type(count_value) is int:
+                    count = count_value
+                else:
+                    count = operator.index(count_value)
+            else:
+                raw_count = _read_int(
+                    native_counts._storage, native_counts._offset + i * native_counts._steps[0]
+                )
+                if raw_count < 0:
+                    raise ValueError("repeats may not be negative")
+                if raw_count > PY_SSIZE_T_MAX:
+                    raise OverflowError("array is too large")
+                count = <Py_ssize_t>raw_count
+            if count < 0:
+                raise ValueError("repeats may not be negative")
+            if count > PY_SSIZE_T_MAX - total:
+                raise OverflowError("array is too large")
+            counts[i] = count
+            total += count
+        if count_length == 1:
+            count_step = 0
+            if width and total > PY_SSIZE_T_MAX // width:
+                raise OverflowError("array is too large")
+            total *= width
     dimensions = list(a._shape)
     dimensions[ax] = total
     result = _new_array(tuple(dimensions), a._storage.kind, False)
@@ -1333,8 +1355,8 @@ def repeat(value, repeats, axis=None):
         if a._storage.kind == FLOAT:
             float_source = <double*>a._storage.data
             float_target = <double*>result._storage.data
-            for i in range(len(counts)):
-                count = counts[i]
+            for i in range(width):
+                count = counts[i * count_step]
                 if count:
                     float_value = float_source[offset + i * a._steps[0]]
                     j = 0
@@ -1350,8 +1372,8 @@ def repeat(value, repeats, axis=None):
         elif a._storage.kind == INT:
             int_source = <int64_t*>a._storage.data
             int_target = <int64_t*>result._storage.data
-            for i in range(len(counts)):
-                count = counts[i]
+            for i in range(width):
+                count = counts[i * count_step]
                 if count:
                     int_value = int_source[offset + i * a._steps[0]]
                     j = 0
@@ -1367,8 +1389,8 @@ def repeat(value, repeats, axis=None):
         else:
             bool_source = <unsigned char*>a._storage.data
             bool_target = <unsigned char*>result._storage.data
-            for i in range(len(counts)):
-                count = counts[i]
+            for i in range(width):
+                count = counts[i * count_step]
                 if count:
                     bool_value = bool_source[offset + i * a._steps[0]] != 0
                     j = 0
@@ -1382,8 +1404,8 @@ def repeat(value, repeats, axis=None):
                         bool_target += 1
                 end += count
         return result
-    for i in range(len(counts)):
-        count = counts[i]
+    for i in range(width):
+        count = counts[i * count_step]
         if count:
             key = [slice(None)] * a._ndim
             source_key = list(key)

@@ -667,7 +667,7 @@ def test_numpy_float_to_integer_import_preserves_conversion_errors(value, error)
             qa.array(source, dtype=int)
 
 
-def test_numpy_copy_handles_misalignment_noncanonical_booleans_and_subclasses():
+def test_numpy_copy_handles_misalignment_and_noncanonical_booleans():
     source = np.ndarray((3, 4, 5), dtype=np.float64, buffer=bytearray(481), offset=1)
     source[:] = np.arange(60).reshape(source.shape)
     with pytest.raises(ValueError, match="requires a copy"):
@@ -678,11 +678,26 @@ def test_numpy_copy_handles_misalignment_noncanonical_booleans_and_subclasses():
         np.asarray(qa.array(raw.view(np.bool_)[::-1])).view(np.uint8), [1, 1, 1, 0]
     )
 
-    class OverrideToList(np.ndarray):
-        def tolist(self):
-            return [99] * len(self)
+def test_copy_numeric_memoryview_and_shaped_scalar():
+    source = np.arange(24, dtype=np.float32).reshape(2, 3, 4)[:, :, ::-1]
+    copied = qa.asarray(memoryview(source), dtype=float, copy=True)
+    np.testing.assert_array_equal(copied, source)
+    assert not np.shares_memory(np.asarray(copied), source)
+    assert qa.array(np.array(3, dtype=np.int32)) == 3
+    assert qa.array(np.array(3, dtype=np.int32)).__class__ is int
 
-    assert qa.array(np.arange(3).view(OverrideToList)).tolist() == [99, 99, 99]
+
+def test_copy_half_precision_buffer_preserves_signed_zero_and_subnormal_values():
+    source = np.array([0x8000, 0x0001, 0x3C00, 0xBE00], dtype=np.uint16).view(np.float16)
+    for view in (source, source[::-1], source.astype(source.dtype.newbyteorder("S"))):
+        copied = np.asarray(qa.array(memoryview(view)))
+        np.testing.assert_array_equal(copied.view(np.uint64), view.astype(np.float64).view(np.uint64))
+
+
+def test_repeat_reads_strided_integer_counts():
+    counts = np.array([2, -9, 1, -9, 0], dtype=np.int64)[::-2]
+    for source in (counts, qa.asarray(counts), memoryview(counts)):
+        np.testing.assert_array_equal(qa.repeat([3, 5, 7], source), [5, 7, 7])
 
 
 @pytest.mark.parametrize("shape", [(13, 15), (5, 4, 9), (3, 4, 5, 7)])

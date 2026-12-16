@@ -533,7 +533,7 @@ def _supplemental_case(name, size, module):
                 "method.tolistoftuples", "method.tolistoftuples.int"):
         is_int = name.endswith(".int")
         source = np.arange(size * 3, dtype=np.int64 if is_int else np.float64).reshape(size, 3)
-        value = qa.array(source.tolist(), dtype=int if is_int else float) if module is qa else source
+        value = qa.array(source, dtype=int if is_int else float) if module is qa else source
         if name.startswith("method.tolist.rows"):
             return value.tolist
         if module is qa:
@@ -567,7 +567,7 @@ def _supplemental_case(name, size, module):
             data = bytes(8) + data
             return lambda: module.frombuffer(data, count=size, offset=8)
         return lambda: module.frombuffer(data)
-    value = qa.array(source.tolist()) if module is qa else source
+    value = qa.array(source) if module is qa else source
     if name in ("round.decimals", "around.decimals"):
         return lambda: getattr(module, name.split(".")[0])(value, decimals=2)
     if name in ("interp", "interp.unordered", "interp.periodic"):
@@ -654,19 +654,19 @@ def _supplemental_case(name, size, module):
         return lambda: getattr(module, name)((value, value))
     if name == "fmin.different":
         other_source = source[::-1].copy()
-        other = qa.array(other_source.tolist()) if module is qa else other_source
+        other = qa.array(other_source) if module is qa else other_source
         return lambda: module.fmin(value, other)
     if name in ("array_equal", "array_equiv", "isclose", "allclose"):
         other_source = source.copy()
         other_source[::4] = np.nextafter(other_source[::4], np.inf)
         other_source[1::4] += 0.25
-        other = qa.array(other_source.tolist()) if module is qa else other_source
+        other = qa.array(other_source) if module is qa else other_source
         return lambda: getattr(module, name)(value, other)
     if name in ("outer", "inner", "fmax", "fmin", "copysign"):
         other_source = (np.arange(size) * 7 % 13 - 2).astype(float)
         if name == "outer":
             other_source = other_source[:3]
-        other = qa.array(other_source.tolist()) if module is qa else other_source
+        other = qa.array(other_source) if module is qa else other_source
         return lambda: getattr(module, name)(value, other)
     if name == "random.rand":
         return lambda: module.random.rand(size)

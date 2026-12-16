@@ -2,6 +2,11 @@
 
 ## Kernel selection
 
+Keep `tolist()` and `tolistoftuples()` as public Python interoperability
+methods. Library internals must use buffers, typed storage, or direct
+element access. Ask the maintainer before adding an internal call to
+either export method. Tests and benchmarks may exercise the public exports.
+
 Use the broadest implementation that preserves correctness and meets the applicable performance target. Start by improving and benchmarking the shared portable kernel, including what the compiler can achieve through auto-vectorization. Evaluate portable improvements separately from specialization work.
 
 When the portable kernel leaves a measured gap, choose which scope to try first based on the source of the potential gain.

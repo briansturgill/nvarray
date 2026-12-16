@@ -6703,3 +6703,35 @@ about 1.08 to 0.80 µs in alternating 4,096-value repeats. Each platform
 matched its 11,025 conversion records and passed the native suite and
 benchmark. Fred and George2 also matched 126 focused result-byte and
 floating-point-status observations apiece for these packed changes.
+
+### Fault report for internal Python list export calls
+
+The earlier `asarray` audit stopped at selected typed NumPy import paths.
+It did not account for the generic `array` fallback, `repeat` counts,
+representation, or the portable pickle fallback. The resulting report
+incorrectly implied broader coverage. The generic array fallback could
+export an entire shaped input as boxed Python values, flatten that result
+again, then convert each value to the destination dtype. The declared
+shape already provided the allocation size. The test of a custom
+NumPy subclass also encoded the unwanted import behavior by requiring
+values returned by an export method instead of the stored array data.
+
+Array import now uses the buffer or reads a shaped source directly into
+its final allocation. It no longer treats Python export methods as an
+input protocol. Repetition reads counts into sized native storage.
+Representation formats the elements directly. The non-binary64 pickle
+fallback serializes a flat tuple with the shape, and ordinary pickle
+continues to use bytes. Public Python export methods remain available.
+Benchmark setup imports typed data directly, and the dedicated export
+benchmarks explicitly exercise the public methods. The production-source
+audit checks all references to both public export names, including
+attribute access that does not call the method immediately.
+
+Fluffy WSL (ARM64 Linux, GCC 13.3) passed 11,770 functional tests and the
+full native benchmark. Alternating 4,096-value copies reduced float32
+memoryview import from 116–120 µs to 0.70–0.76 µs and float16 ndarray
+import from about 115 µs to 3.70–3.89 µs. All 63,488 finite binary16 bit
+patterns matched NumPy in forward, reversed and byte-swapped views. Direct
+integer reads returned the 512-element variable-count repeat fixtures to
+3.5–3.6 µs. The 64 × 64 boxed integer sequence fixture took 136–137 µs,
+compared with 125–129 µs previously, while avoiding the flattened list.
