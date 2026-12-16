@@ -1025,11 +1025,22 @@ cdef extern from *:
     }
 
     #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-    static inline uint8x8_t nvarray_load_sign_bytes(const double *source, uint8x8_t positions) {
+    static inline uint8x16x4_t nvarray_load_predicate_words(const double *source) {
         uint8x16x4_t bytes;
         for (int j = 0; j < 4; ++j)
             bytes.val[j] = vreinterpretq_u8_f64(vld1q_f64(source + 2*j));
-        return vqtbl4_u8(bytes, positions);
+        return bytes;
+    }
+
+    static inline uint8x8_t nvarray_load_sign_bytes(const double *source, uint8x8_t positions) {
+        return vqtbl4_u8(nvarray_load_predicate_words(source), positions);
+    }
+
+    static inline uint8x16_t nvarray_finite_byte_masks(const double *source, uint8x16_t positions) {
+        const auto bytes = vqtbl4q_u8(nvarray_load_predicate_words(source), positions);
+        const auto high = vreinterpretq_u16_u8(bytes);
+        // Shifting drops the sign, leaving infinity and NaN at or above the bound.
+        return vreinterpretq_u8_u16(vcltq_u16(vshlq_n_u16(high, 1), vdupq_n_u16(0xffe0)));
     }
     #endif
 
@@ -1050,6 +1061,16 @@ cdef extern from *:
                 const auto bytes = vcombine_u8(nvarray_load_sign_bytes(source + i, positions),
                                                 nvarray_load_sign_bytes(source + i + 8, positions));
                 vst1q_u8(target + i, vshrq_n_u8(bytes, 7));
+            }
+        }
+        if (op == 2 && size - i >= 128) {
+            constexpr uint8_t offsets[] = {6, 7, 14, 15, 22, 23, 30, 31, 38, 39, 46, 47, 54, 55, 62, 63};
+            const auto positions = vld1q_u8(offsets);
+            const auto one = vdupq_n_u8(1);
+            for (; i <= size - 16; i += 16) {
+                const auto lo = nvarray_finite_byte_masks(source + i, positions);
+                const auto hi = nvarray_finite_byte_masks(source + i + 8, positions);
+                vst1q_u8(target + i, vandq_u8(vuzp1q_u8(lo, hi), one));
             }
         }
     #endif
