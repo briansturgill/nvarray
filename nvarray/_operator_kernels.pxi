@@ -189,21 +189,13 @@ cdef extern from *:
     Py_ssize_t nvarray_inplace_square_uint64(uint64_t *data, Py_ssize_t size) noexcept
 
 
-cdef inline void _square_inplace_integer(nvarray a, Py_ssize_t size) noexcept:
-    cdef uint64_t *data = <uint64_t*>a._storage.data + a._offset
-    cdef Py_ssize_t i, start = 0
-    if size >= 64:
-        start = nvarray_inplace_square_uint64(data, size)
-    for i in range(start, size):
-        data[i] *= data[i]
-
-
 cdef bint _inplace_integer_scalar(nvarray a, object value, int op) except -1:
-    cdef Py_ssize_t size
+    cdef Py_ssize_t i, size, start = 0
     cdef int64_t scalar
     cdef int64_t *data
+    cdef uint64_t *unsigned_data
     cdef volatile double scalar_float
-    cdef bint divide_by_zero = False, overflow = False
+    cdef bint divide_by_zero = False
     if (
         a._storage.kind != INT
         or not _is_contiguous(a)
@@ -212,8 +204,6 @@ cdef bint _inplace_integer_scalar(nvarray a, object value, int op) except -1:
         return False
     scalar = PyLong_AsLongLong(value)
     if op == 4 and scalar == 0:
-        return False
-    if op == 14 and (scalar <= 0 or (scalar & (scalar - 1))):
         return False
     scalar_float = <double>scalar
     size = _array_size(a)
@@ -226,16 +216,35 @@ cdef bint _inplace_integer_scalar(nvarray a, object value, int op) except -1:
         if scalar < 0:
             raise ValueError("integers to negative powers are not supported")
         if scalar == 2:
-            _square_inplace_integer(a, size)
+            unsigned_data = <uint64_t*>data
+            if size >= 64:
+                start = nvarray_inplace_square_uint64(unsigned_data, size)
+            for i in range(start, size):
+                unsigned_data[i] *= unsigned_data[i]
         else:
             _contiguous_power_int(data, &scalar, data, size, 1, 0)
-    elif op == 14:
-        _repeated_integer_floor_divide(data, scalar, data, size, 1, 1, &divide_by_zero, &overflow)
     elif op in (6, 7, 15):
         _scalar_bitwise(data, data, size, scalar, op)
     else:
         _contiguous_scalar_shift(data, data, size, scalar, op, False)
     return True
+
+
+cdef inline bint _inplace_integer_floor_divide(nvarray a, object value) except -1:
+    cdef bint overflow = False
+    cdef int64_t divisor
+    cdef int64_t *data
+    if (
+        a._storage.kind != INT
+        or not _is_contiguous(a)
+        or type(value) not in (int, bool)
+    ):
+        return False
+    divisor = PyLong_AsLongLong(value)
+    if divisor <= 0:
+        return False
+    data = <int64_t*>a._storage.data + a._offset
+    return _floor_divide_by_power_of_two(data, divisor, data, _array_size(a), 1, 1, &overflow)
 
 
 cdef void _float_scalar_loop(
