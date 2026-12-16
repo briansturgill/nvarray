@@ -2264,25 +2264,41 @@ cdef extern from *:
                                           Py_ssize_t size, Py_ssize_t step, int op);
 
     #if NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64
-    static bool nvarray_atan_nonzero_range(const double *source, Py_ssize_t size) noexcept {
+    template<bool PositiveNormal>
+    static bool nvarray_libm_nonzero_range(const double *source, Py_ssize_t size) noexcept {
         constexpr uint64_t magnitude = UINT64_C(0x7fffffffffffffff);
+        constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
         constexpr uint64_t high = UINT64_C(0x4090000000000000);
-        constexpr Py_ssize_t block = 64;
+        constexpr uint64_t upper_mask = PositiveNormal ? UINT64_MAX : magnitude;
+        constexpr uint64_t shared_mask = PositiveNormal ? exponent : magnitude;
+        constexpr uint64_t low = PositiveNormal ? UINT64_C(0x0010000000000000) : 1;
+        constexpr Py_ssize_t block = 128;
+        uint64_t first, last;
+        memcpy(&first, source, sizeof(first));
+        memcpy(&last, source + size - 1, sizeof(last));
+        if ((first & upper_mask) - low > high - low ||
+            (last & upper_mask) - low > high - low) return false;
         Py_ssize_t i = 0;
         for (; size - i >= block; i += block) {
-            uint64x2_t any = vdupq_n_u64(0), all = vdupq_n_u64(magnitude);
-            for (int j = 0; j < block; j += 2) {
-                const uint64x2_t bits = vreinterpretq_u64_f64(vld1q_f64(source + i + j));
-                any = vorrq_u64(any, bits);
-                all = vandq_u64(all, bits);
+            uint64x2_t any0 = vdupq_n_u64(0), any1 = any0;
+            uint64x2_t all0 = vdupq_n_u64(shared_mask), all1 = all0;
+            for (int j = 0; j < block; j += 4) {
+                const uint64x2_t a = vreinterpretq_u64_f64(vld1q_f64(source + i + j));
+                const uint64x2_t b = vreinterpretq_u64_f64(vld1q_f64(source + i + j + 2));
+                any0 = vorrq_u64(any0, a);
+                any1 = vorrq_u64(any1, b);
+                all0 = vandq_u64(all0, a);
+                all1 = vandq_u64(all1, b);
             }
-            if (((vgetq_lane_u64(any, 0) | vgetq_lane_u64(any, 1)) & magnitude) > high ||
+            const uint64x2_t any = vorrq_u64(any0, any1);
+            const uint64x2_t all = vandq_u64(all0, all1);
+            if (((vgetq_lane_u64(any, 0) | vgetq_lane_u64(any, 1)) & upper_mask) > high ||
                 !vgetq_lane_u64(all, 0) || !vgetq_lane_u64(all, 1)) return false;
         }
         for (; i < size; ++i) {
             uint64_t bits;
             memcpy(&bits, source + i, sizeof(bits));
-            if ((bits & magnitude) - 1 >= high) return false;
+            if ((bits & upper_mask) - low > high - low) return false;
         }
         return true;
     }
@@ -2323,7 +2339,9 @@ cdef extern from *:
         bool vector_screened = false;
         bool scalar_special_pairs = false;
     #if defined(__GNUC__) || defined(__clang__)
-        if (op == 3 || op == 4 || op == 5) {
+        if (op == 3 && size >= 128 && nvarray_arm64_libm::default_mode())
+            vector_screened = nvarray_libm_nonzero_range<true>(source, size);
+        if ((op == 3 || op == 4 || op == 5) && !vector_screened) {
             uint64_t fpcr;
             __asm__ volatile ("mrs %0, fpcr" : "=r"(fpcr));
             if (!(fpcr & (UINT64_C(0x1f) << 8 | UINT64_C(1) << 15 |
@@ -2424,8 +2442,8 @@ cdef extern from *:
                 vector_screened = true;
             }
         }
-        if (op == 8 && size >= 64 && nvarray_arm64_libm::default_mode())
-            vector_screened = nvarray_atan_nonzero_range(source, size);
+        if (op == 8 && size >= 128 && nvarray_arm64_libm::default_mode())
+            vector_screened = nvarray_libm_nonzero_range<false>(source, size);
         if (op == 8 && !vector_screened) {
             uint64_t fpcr;
             __asm__ volatile ("mrs %0, fpcr" : "=r"(fpcr));
@@ -2498,16 +2516,16 @@ cdef extern from *:
             }
         }
         Py_ssize_t i = 0;
-        if (op == 8 && !scalar_special_pairs) {
-            const vector_fn atan_pairs = functions[8];
+        if ((op == 3 || op == 8) && !scalar_special_pairs) {
+            const vector_fn unrolled = functions[op];
             for (; i <= size - 8; i += 8) {
-                vst1q_f64(target + i, atan_pairs(vld1q_f64(source + i)));
-                vst1q_f64(target + i + 2, atan_pairs(vld1q_f64(source + i + 2)));
-                vst1q_f64(target + i + 4, atan_pairs(vld1q_f64(source + i + 4)));
-                vst1q_f64(target + i + 6, atan_pairs(vld1q_f64(source + i + 6)));
+                vst1q_f64(target + i, unrolled(vld1q_f64(source + i)));
+                vst1q_f64(target + i + 2, unrolled(vld1q_f64(source + i + 2)));
+                vst1q_f64(target + i + 4, unrolled(vld1q_f64(source + i + 4)));
+                vst1q_f64(target + i + 6, unrolled(vld1q_f64(source + i + 6)));
             }
             for (; i <= size - 2; i += 2)
-                vst1q_f64(target + i, atan_pairs(vld1q_f64(source + i)));
+                vst1q_f64(target + i, unrolled(vld1q_f64(source + i)));
             return i;
         }
         for (; i <= size - 2; i += 2) {
