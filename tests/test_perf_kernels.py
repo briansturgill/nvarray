@@ -933,7 +933,7 @@ def test_vectorized_scalar_extrema_nan_fallback_output(name, position):
     assert source.tobytes() == reversed_output[::-1].tobytes()
 
 
-@pytest.mark.parametrize("name", ["fmax", "fmin"])
+@pytest.mark.parametrize("name", ["maximum", "minimum", "fmax", "fmin"])
 @pytest.mark.parametrize("length", [65, 259, 4225])
 def test_pair_extrema_nan_payloads_with_inplace_output(name, length):
     left = np.linspace(-1.0, 1.0, length)
@@ -2027,6 +2027,10 @@ def test_arm64_vector_libm_values_and_status(name, values, other, exact):
         env = ctypes.CDLL("ucrtbase.dll")
         get_errno = env._errno
         modes = (0, 256, 512, 768)
+    elif machine == "arm64" and system == "Darwin":
+        env = ctypes.CDLL(None)
+        get_errno = env.__error
+        modes = (0, 0x400000, 0x800000, 0xC00000)
     elif machine == "aarch64" and system == "Linux" and name == "power":
         env = ctypes.CDLL(None)
         get_errno = env.__errno_location
@@ -2279,6 +2283,20 @@ def test_expanded_vector_trig_range_and_fallback(name, special):
         out = nv.zeros(len(values))
         assert getattr(nv, name)(a, out=out) is out
         np.testing.assert_allclose(np.asarray(out), expected, rtol=2e-14, atol=2e-16)
+
+
+def test_cos_near_half_pi_with_signed_zeros_and_reversed_input():
+    half_pi = np.pi / 2
+    values = np.resize(
+        np.array([-0.0, 0.0, half_pi, np.nextafter(half_pi, 0), np.nextafter(half_pi, 2)]),
+        131,
+    )
+    source = nv.array(values[::-1].copy())[::-1]
+    scalar = nv.array(np.repeat(values, 2))[::2]
+    actual = np.asarray(nv.cos(source))
+    reference = np.asarray(nv.cos(scalar))
+    np.testing.assert_array_max_ulp(actual, reference, maxulp=4)
+    np.testing.assert_array_equal(actual[values == 0], 1.0)
 
 
 @pytest.mark.parametrize("dtype", [bool, int, float])
