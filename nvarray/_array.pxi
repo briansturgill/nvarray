@@ -1912,6 +1912,12 @@ cdef void _copy_strided_to_contiguous(
     cdef Py_ssize_t rows = size // inner
     cdef Py_ssize_t row, axis, offset = value._offset
     cdef Py_ssize_t indices[4]
+    if size >= 16 and (value._steps[last] == -1 or inner == 1):
+        if _is_reversed_contiguous_unary(value):
+            _copy_reversed_bytes(
+                <char*>value._storage.data + offset * width, target, size, width,
+            )
+            return
     if (
         width == 8 and size >= 128 and last > 0 and inner >= 2
         and value._dims[0] >= 2 and value._steps[0] == 1

@@ -2877,6 +2877,15 @@ cdef extern from *:
         }
         return i;
     }
+    #if defined(_MSC_VER) && !defined(__clang__)
+    // Keep directed-rounding loops independent of the callers' layout.
+    template<int rounding>
+    __declspec(noinline) static Py_ssize_t nvarray_directed_round_sse41_msvc(
+        const double *source, double *target, Py_ssize_t size, Py_ssize_t step
+    ) {
+        return nvarray_round_loop_sse41<rounding>(source, target, size, step);
+    }
+    #endif
     #else
     #define NVARRAY_X64_SSE41_ROUND 0
     #endif
@@ -3176,10 +3185,17 @@ cdef extern from *:
         return nvarray_directed_round_loop<10, -1>(source, target, size);
     #elif NVARRAY_X64_SSE41_ROUND
         if ((step != 1 && step != -1) || !nvarray_sse41_round_supported()) return 0;
+    #if defined(_MSC_VER) && !defined(__clang__)
+        if (op == 6)
+            return nvarray_directed_round_sse41_msvc<_MM_FROUND_TO_NEG_INF>(source, target, size, step);
+        if (op == 7)
+            return nvarray_directed_round_sse41_msvc<_MM_FROUND_TO_POS_INF>(source, target, size, step);
+    #else
         if (op == 6)
             return nvarray_round_loop_sse41<_MM_FROUND_TO_NEG_INF>(source, target, size, step);
         if (op == 7)
             return nvarray_round_loop_sse41<_MM_FROUND_TO_POS_INF>(source, target, size, step);
+    #endif
         return nvarray_round_loop_sse41<_MM_FROUND_TO_ZERO>(source, target, size, step);
     #elif NVARRAY_COMMON_ROUND_BITS
         if (op == 10 && step == -1) return nvarray_round_common<-1>(source, target, size);

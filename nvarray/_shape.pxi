@@ -522,6 +522,9 @@ cdef void _copy_rolled_flat_span(
     cdef Py_ssize_t inner = a._dims[last], step = a._steps[last]
     cdef Py_ssize_t chunk, offset
     cdef char *source = <char*>a._storage.data
+    if count and _is_reversed_contiguous_unary(a):
+        _copy_normalized_span(source + (a._offset - start) * width, target, count, -1, width)
+        return
     while count:
         chunk = min(count, inner - start % inner)
         offset = a._linear_offset(start)
@@ -1190,6 +1193,8 @@ cdef inline void _copy_normalized_span(
     if width == 1:
         for i in range(length):
             target[i] = source[i * step] != 0
+    elif step == -1 and length >= 16:
+        _copy_reversed_bytes(source, target, length, width)
     else:
         _copy_strided_bytes(source, target, length, step, width)
 
@@ -1267,33 +1272,55 @@ cdef extern from *:
     """
     #include <cstring>
 
-    #if defined(_MSC_VER)
-    __declspec(noinline)
-    #elif defined(__GNUC__) || defined(__clang__)
-    __attribute__((noinline))
-    #endif
-    static void nvarray_repeat_twice(const char *source, char *target, Py_ssize_t size,
-                                     Py_ssize_t offset, Py_ssize_t step, bool boolean) noexcept {
-        if (boolean) {
-            for (Py_ssize_t i = 0; i < size; ++i) {
-                const char value = source[offset + i * step] != 0;
-                target[2 * i] = value;
-                target[2 * i + 1] = value;
-            }
-        } else {
-            for (Py_ssize_t i = 0; i < size; ++i) {
-                uint64_t word;
-                std::memcpy(&word, source + 8 * (offset + i * step), sizeof(word));
-                std::memcpy(target, &word, sizeof(word));
-                std::memcpy(target + sizeof(word), &word, sizeof(word));
-                target += 2 * sizeof(word);
-            }
+    template<int fixed_count>
+    static inline void nvarray_repeat_numeric_words(
+        const char *source, char *target, Py_ssize_t size, Py_ssize_t step, Py_ssize_t count
+    ) noexcept {
+        if (fixed_count) count = fixed_count;
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            uint64_t word;
+            std::memcpy(&word, source + 8 * (i * step), sizeof(word));
+            for (Py_ssize_t slot = 0; slot < count; ++slot)
+                std::memcpy(target + slot * sizeof(word), &word, sizeof(word));
+            target += count * sizeof(word);
+        }
+    }
+
+    static void nvarray_repeat_uniform_words(
+        const char *source, char *target, Py_ssize_t size, Py_ssize_t step, Py_ssize_t count
+    ) noexcept {
+        switch (count) {
+            case 2:
+                nvarray_repeat_numeric_words<2>(source, target, size, step, count);
+                break;
+            case 3:
+                nvarray_repeat_numeric_words<3>(source, target, size, step, count);
+                break;
+            case 4:
+                nvarray_repeat_numeric_words<4>(source, target, size, step, count);
+                break;
+            default:
+                nvarray_repeat_numeric_words<0>(source, target, size, step, count);
+                break;
+        }
+    }
+
+    static void nvarray_repeat_boolean_twice(
+        const char *source, char *target, Py_ssize_t size, Py_ssize_t step
+    ) noexcept {
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            const char value = source[i * step] != 0;
+            target[2 * i] = value;
+            target[2 * i + 1] = value;
         }
     }
     """
-    void nvarray_repeat_twice(
+    void nvarray_repeat_uniform_words(
         const char *source, char *target, Py_ssize_t size,
-        Py_ssize_t offset, Py_ssize_t step, bint boolean,
+        Py_ssize_t step, Py_ssize_t count,
+    ) noexcept
+    void nvarray_repeat_boolean_twice(
+        const char *source, char *target, Py_ssize_t size, Py_ssize_t step,
     ) noexcept
 
 
@@ -1313,8 +1340,8 @@ cdef void _repeat_axis_blocks(
                 axis + 1, repeated_axis, counts, count_step, width, contiguous,
             )
         return
-    if axis == a._ndim - 1 and count_step == 0 and counts[0] == 2:
-        nvarray_repeat_twice(source, target, a._dims[axis], 0, a._steps[axis], False)
+    if axis == a._ndim - 1 and count_step == 0:
+        nvarray_repeat_uniform_words(source, target, a._dims[axis], a._steps[axis], counts[0])
         return
     for i in range(a._dims[axis]):
         count = counts[i * count_step]
@@ -1340,7 +1367,7 @@ def repeat(value, repeats, axis=None):
     cdef list dimensions, key, source_key
     cdef Py_ssize_t count_length, count_step = 1, width
     cdef int64_t *counts
-    cdef int64_t raw_count
+    cdef int64_t raw_count, single_count = 0
     cdef object count_value
     cdef double *float_source
     cdef double *float_target
@@ -1363,58 +1390,37 @@ def repeat(value, repeats, axis=None):
         length = a._dims[0]
         if count > PY_SSIZE_T_MAX // length:
             raise OverflowError("array is too large")
+        if count == 1 and a._storage.kind != BOOL:
+            return _copy_array(a)
         result = _new_array((length * count,), a._storage.kind, False)
         if count == 0:
             return result
         offset = a._offset
-        if count == 2:
-            nvarray_repeat_twice(
-                <const char*>a._storage.data, <char*>result._storage.data,
-                length, offset, a._steps[0], a._storage.kind == BOOL,
+        if a._storage.kind != BOOL:
+            nvarray_repeat_uniform_words(
+                <const char*>a._storage.data + offset * 8, <char*>result._storage.data,
+                length, a._steps[0], count,
             )
             return result
-        if a._storage.kind == FLOAT:
-            float_source = <double*>a._storage.data
-            float_target = <double*>result._storage.data
-            for i in range(length):
-                float_value = float_source[offset + i * a._steps[0]]
-                j = 0
-                while j + 2 <= count:
-                    float_target[0] = float_value
-                    float_target[1] = float_value
-                    float_target += 2
-                    j += 2
-                if j < count:
-                    float_target[0] = float_value
-                    float_target += 1
-        elif a._storage.kind == INT:
-            int_source = <int64_t*>a._storage.data
-            int_target = <int64_t*>result._storage.data
-            for i in range(length):
-                int_value = int_source[offset + i * a._steps[0]]
-                j = 0
-                while j + 2 <= count:
-                    int_target[0] = int_value
-                    int_target[1] = int_value
-                    int_target += 2
-                    j += 2
-                if j < count:
-                    int_target[0] = int_value
-                    int_target += 1
-        else:
-            bool_source = <unsigned char*>a._storage.data
-            bool_target = <unsigned char*>result._storage.data
-            for i in range(length):
-                bool_value = bool_source[offset + i * a._steps[0]] != 0
-                j = 0
-                while j + 2 <= count:
-                    bool_target[0] = bool_value
-                    bool_target[1] = bool_value
-                    bool_target += 2
-                    j += 2
-                if j < count:
-                    bool_target[0] = bool_value
-                    bool_target += 1
+        if count == 2:
+            nvarray_repeat_boolean_twice(
+                <const char*>a._storage.data + offset, <char*>result._storage.data,
+                length, a._steps[0],
+            )
+            return result
+        bool_source = <unsigned char*>a._storage.data
+        bool_target = <unsigned char*>result._storage.data
+        for i in range(length):
+            bool_value = bool_source[offset + i * a._steps[0]] != 0
+            j = 0
+            while j + 2 <= count:
+                bool_target[0] = bool_value
+                bool_target[1] = bool_value
+                bool_target += 2
+                j += 2
+            if j < count:
+                bool_target[0] = bool_value
+                bool_target += 1
         return result
     if axis is None:
         a = a.ravel()
@@ -1434,8 +1440,11 @@ def repeat(value, repeats, axis=None):
         count_length = 1
     if count_length != 1 and count_length != width:
         raise ValueError("repeats do not match the axis length")
-    count_storage = _new_array((min(count_length, width),), INT, False)
-    counts = <int64_t*>count_storage._storage.data
+    if count_length == 1:
+        counts = &single_count
+    else:
+        count_storage = _new_array((min(count_length, width),), INT, False)
+        counts = <int64_t*>count_storage._storage.data
     with cython.cdivision(True):
         for i in range(min(count_length, width)):
             if native_counts is None:
@@ -1464,12 +1473,20 @@ def repeat(value, repeats, axis=None):
             if width and total > PY_SSIZE_T_MAX // width:
                 raise OverflowError("array is too large")
             total *= width
+    if type(a) is nvarray and a._storage.kind != BOOL and single_count == 1:
+        return _copy_array(a)
     dimensions = list(a._shape)
     dimensions[ax] = total
     result = _new_array(tuple(dimensions), a._storage.kind, False)
     end = 0
     if a._ndim == 1:
         offset = a._offset
+        if count_step == 0 and total and a._storage.kind != BOOL:
+            nvarray_repeat_uniform_words(
+                <const char*>a._storage.data + offset * 8, <char*>result._storage.data,
+                width, a._steps[0], single_count,
+            )
+            return result
         if a._storage.kind == FLOAT:
             float_source = <double*>a._storage.data
             float_target = <double*>result._storage.data
@@ -1524,18 +1541,18 @@ def repeat(value, repeats, axis=None):
         return result
     if type(a) is nvarray and a._storage.kind != BOOL:
         if _array_size(result):
-            if ax == a._ndim - 1 and count_step == 0 and counts[0] == 2 and _is_contiguous(a):
-                nvarray_repeat_twice(
-                    <char*>a._storage.data, <char*>result._storage.data,
-                    _array_size(a), a._offset, 1, False,
+            if ax == a._ndim - 1 and count_step == 0 and _is_contiguous(a):
+                nvarray_repeat_uniform_words(
+                    <char*>a._storage.data + a._offset * 8, <char*>result._storage.data,
+                    _array_size(a), 1, single_count,
                 )
-            else:
-                length = _itemsize(a._storage.kind)
-                _repeat_axis_blocks(
-                    a, result, <char*>a._storage.data + a._offset * length,
-                    <char*>result._storage.data, 0, ax, counts, count_step, length,
-                    _is_contiguous(a),
-                )
+                return result
+            length = _itemsize(a._storage.kind)
+            _repeat_axis_blocks(
+                a, result, <char*>a._storage.data + a._offset * length,
+                <char*>result._storage.data, 0, ax, counts, count_step, length,
+                _is_contiguous(a),
+            )
         return result
     for i in range(width):
         count = counts[i * count_step]

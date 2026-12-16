@@ -6963,3 +6963,63 @@ existing FPSR accessors to enclose it. The standalone ARM64 smoke
 tests passed on Fred with MSVC and on theburrow with Apple Clang 21.
 On Bill, the unchanged x86 wide-`nanmin` fixture reached 1.19× in the
 full report and 1.22× in a focused repeat, close to the 1.2× target.
+
+### Reuse reverse-copy spans and uniform numeric repeat loops
+
+The five native reports grouped recurring misses into identity/copy=False
+dispatch, view and iteration overhead, platform math, and isolated arithmetic
+or counting cases. The copy and layout audit also found gaps outside the
+miss list. Fully reversed matrices still traversed rows in copy, export,
+NumPy import, flat roll, and parts of stack. Uniform numeric repeat counts
+other than two still used per-element copying. The older Fred Windows
+report's five invert aliases predate the measured direct NEON fix.
+
+The first Fluffy WSL trial with GCC 13.3 routed fully reversed copies through
+the existing reverse-copy helper, preserving the separate Boolean
+normalization rules. Reversed 512 × 3 copy moved from 2.05 to 0.18 µs
+and NumPy import from 2.20 to 0.35 µs. The 48 × 64 packed three-copy
+repeat moved from 17.28 to 1.38 µs. An additional trial skipped the NaN
+scan and boxing pass in binary64 same-dtype `astype`. The result bytes
+matched, but the trial dropped FE_INVALID on signaling NaNs. Keep the
+existing cast behavior while sharing the faster copy.
+
+Apply span copies in the first stack dispatch as well as its fallback.
+For same-dtype numeric inputs, axis zero copies each reversed input into
+its final slab. When a stack row follows one source axis, use that axis's
+stride instead of resolving a logical offset for each element. Respect
+the existing disjoint-output check and normalize Boolean rows as before.
+
+Uniform numeric repeats of one use the ordinary copy, and two, three,
+and four use fixed-size typed stores. Larger uniform counts use the same
+typed loop with a runtime count. A scalar or singleton count no longer
+requires temporary array storage. Variable counts retain their
+existing validation and ordering.
+
+On Bill with MSVC 14.51, the alternating 48 × 64 packed times moved from
+14.43 to 0.98 µs for one copy, 29.72 to 3.37 µs for three and 30.79 to
+2.96 µs for four. Fully reversed 512 × 3 copies moved from 2.23 to
+0.36 µs, NumPy input copies from 6.56 to 0.63 µs and stacking two
+matrices from 74.41 to 1.61 µs.
+
+Final paired Fluffy timings for 48 × 64 packed repeats were 8.22 to
+0.52 µs for one copy, 17.74 to 1.35 µs for three and 18.89 to 2.27 µs
+for four. Fully reversed 512 × 3 stack moved from 10.59 to 0.84 µs and
+fully reversed 48 × 64 flat roll moved from 1.19 to 0.76 µs. On George2
+with GCC 11.4, reversed 512 × 3 stack moved from 49.99 to 1.15 µs and
+packed 48 × 64 triple repeat from 27.30 to 3.62 µs. The Fluffy checks
+matched 161,832 copy, repeat, import and related layout cases, 31,680
+stack cases, and same-dtype cast results and floating-point status across
+four rounding modes. Full functional suites passed on all three hosts.
+
+Bill's first final build also moved the inlined SSE4.1 rounding loops.
+The observed inner-loop instructions matched the parent build after
+relocation, but pinned timings reproduced a roughly 100–130 ns cost
+increase on the 512 × 3 reused ceil and floor fixtures. Keeping the
+shared SSE4.1 rounding loop out of line recovered most of that time,
+but the full report's reused trunc slipped from 1.26× to 1.11× NumPy.
+
+The retained adjustment uses an out-of-line wrapper only for MSVC x64
+ceil and floor. Bill's pinned focused calls took 681 and 675 ns. The
+final report measured 1.28× and 1.31× NumPy respectively, with reused
+trunc at 1.33× and rint at 1.90×. The adjustment only compiles into
+the MSVC x64 native build. The broader out-of-line trial was discarded.
