@@ -1401,6 +1401,14 @@ def test_two_dimensional_strided_boolean_arithmetic_normalizes(operation):
     assert getattr(qa, operation)(left, right).tobytes() == expected.tobytes()
 
 
+@pytest.mark.parametrize("operation", ["add", "multiply"])
+def test_mirrored_boolean_arithmetic_normalizes_odd_middle_row(operation):
+    raw = np.resize(np.array([0, 2, 0, 128, 255], dtype=np.uint8), (17, 17))
+    values = _typed_buffer_view(raw.view(np.bool_), dtype=bool)
+    expected = getattr(np, operation)(raw != 0, raw[::-1] != 0)
+    assert getattr(qa, operation)(values, values[::-1]).tobytes() == expected.tobytes()
+
+
 def test_two_dimensional_strided_comparison_signaling_nan_flags():
     import gc
     import platform
