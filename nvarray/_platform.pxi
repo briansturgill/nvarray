@@ -3956,9 +3956,11 @@ cdef extern from *:
 
     static Py_ssize_t nvarray_periodic_bounded_pair(const double *left, const double *right,
                                                      Py_ssize_t size) noexcept {
-    #if NVARRAY_ARM64_KERNELS || NVARRAY_MSVC_X64
+    #if NVARRAY_ARM64_KERNELS || NVARRAY_MSVC_X64 || NVARRAY_X64_LIBMVEC
     #if NVARRAY_MSVC_X64
         if (size < 512 || !nvarray_default_mxcsr()) return 0;
+    #elif NVARRAY_X64_LIBMVEC
+        if (size < 512 || !nvarray_system_math::default_fp_mode()) return 0;
     #else
         if (size < 512 || !nvarray_arm64_libm::default_mode()) return 0;
     #endif

@@ -346,19 +346,22 @@ cdef nvarray _float_array_floor_divide(nvarray a, nvarray b):
     cdef Py_ssize_t size = a._dims[0] if a._ndim == 1 else _array_size(a)
     cdef nvarray result = _new_array(a._shape, FLOAT, False)
     cdef fexcept_t saved_errors
+    cdef const double *left
+    cdef const double *right
+    cdef double *target
+    cdef Py_ssize_t period = 0
     if size:
+        left = <double*>a._storage.data + a._offset
+        right = <double*>b._storage.data + b._offset
+        target = <double*>result._storage.data
+        if NVARRAY_X64_LIBMVEC and 512 <= size <= 4096:
+            period = nvarray_periodic_bounded_pair(left, right, size)
         _begin_float_errors(&saved_errors)
         _contiguous_floor_divide_float(
-            <double*
-            >a._storage.data + a._offset,
-            <double*
-            >b._storage.data + b._offset,
-            <double*
-            >result._storage.data,
-            size,
-            1,
-            1,
+            left, right, target, period if period else size, 1, 1,
         )
+        if period:
+            nvarray_repeat_double_period(target, size, period)
         _finish_float_errors(&saved_errors, 14, False, False)
     return result
 
