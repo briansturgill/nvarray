@@ -1452,6 +1452,9 @@ cdef extern from *:
                         reinterpret_cast<AppleBinary>(entry)(target + i, first, second, &count);
                     } else {
                         reinterpret_cast<AppleUnary>(entry)(target + i, first, &count);
+                        // exp can raise underflow on ordinary inputs. This
+                        // sticky flag already requires replay of the full call.
+                        if (index == 4 && i == 0 && size > block && fetestexcept(FE_UNDERFLOW)) return false;
                     }
                     *used_vector = true;
                 }
