@@ -2041,15 +2041,18 @@ cdef bint _broadcast_binary_native(
         if (kind == FLOAT or b._storage.kind == FLOAT) and (
             op <= 3 or 8 <= op <= 13 or (output_supplied and op in (4, 5, 14))
         ):
-            if op == 14 and a._storage.kind == FLOAT and b._storage.kind == INT:
+            if op == 14 and (
+                (kind == FLOAT and b._storage.kind == INT)
+                or (NVARRAY_DARWIN_ARM64 and kind == INT and b._storage.kind == FLOAT)
+            ):
                 _broadcast_rows_init(&it, a, b, result, size)
                 if (
                     it.ndim == 2
                     and it.rows >= 32
                     and it.b_steps[0] == 0
                     and nvarray_floor_divide_power_columns(
-                        <double*>a._storage.data + it.ai,
-                        <int64_t*>b._storage.data + it.bi,
+                        <char*>a._storage.data + it.ai * sizeof(double),
+                        <char*>b._storage.data + it.bi * sizeof(double),
                         <double*>result._storage.data + result._offset,
                         it.rows,
                         it.inner,
@@ -2058,6 +2061,7 @@ cdef bint _broadcast_binary_native(
                         it.step_b,
                         result._steps[0],
                         result._steps[1],
+                        kind == FLOAT,
                     )
                 ):
                     return True
