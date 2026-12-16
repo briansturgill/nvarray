@@ -1460,22 +1460,27 @@ cdef extern from *:
         }
 
         template<int Step>
-        static bool apple_stage_exp(const double *source, double *packed, bool *scalar,
-                                    int count, int *scalar_count) {
+        static bool apple_stage_unary(const double *source, double *packed, bool *scalar,
+                                      int count, int index, int *scalar_count) {
+            const bool positive = index <= 2;
+            const uint64_t range_mask = positive ? UINT64_MAX : INT64_MAX;
+            const uint64_t exact_mask = index == 2 ? UINT64_C(0x000fffffffffffff) : range_mask;
+            const uint64_t exact = index <= 1 ? one : 0;
+            const uint64_t span = ops[index].upper - lower;
             unsigned bad = 0;
-            int zeros = 0;
+            int scalar_lanes = 0;
             for (int j = 0; j < count; ++j) {
                 uint64_t bits;
                 memcpy(&bits, source + j * Step, sizeof(bits));
-                const uint64_t magnitude = bits & INT64_MAX;
-                const bool zero = magnitude == 0;
-                bad |= (magnitude - lower > two - lower) & !zero;
-                zeros += zero;
-                scalar[j] = zero;
-                if (zero) bits = UINT64_C(0x3fe0000000000000); // 0.5 for the vector call
+                const uint64_t ranged = bits & range_mask;
+                bad |= (ranged - lower > span) & (positive | (ranged != 0));
+                const bool use_scalar = (bits & exact_mask) == exact;
+                scalar_lanes += use_scalar;
+                scalar[j] = use_scalar;
+                if (use_scalar) bits = UINT64_C(0x3fe0000000000000); // 0.5 for the vector call
                 memcpy(packed + j, &bits, sizeof(bits));
             }
-            *scalar_count = zeros;
+            *scalar_count = scalar_lanes;
             return bad == 0;
         }
 
@@ -1488,10 +1493,10 @@ cdef extern from *:
             for (Py_ssize_t i = 0; i < size;) {
                 const int count = static_cast<int>(std::min<Py_ssize_t>(block, size - i));
                 int scalar_count = 0;
-                if (index == 4) {
+                if (!right) {
                     const bool eligible = step == 1
-                        ? apple_stage_exp<1>(left + i, a, scalar, count, &scalar_count)
-                        : apple_stage_exp<-1>(left - i, a, scalar, count, &scalar_count);
+                        ? apple_stage_unary<1>(left + i, a, scalar, count, index, &scalar_count)
+                        : apple_stage_unary<-1>(left - i, a, scalar, count, index, &scalar_count);
                     if (!eligible) return false;
                 } else {
                     for (int j = 0; j < count; ++j) {
