@@ -683,6 +683,13 @@ with ARM64 MSVC on Fred, and 0.73 to 0.51 µs with Apple Clang.
 A fused early-exit loop was quicker with MSVC but slower with Apple
 Clang and Fluffy's GCC.
 
+A fused integer-key reduction for 1,024 floats took 535 ns versus
+377 ns for the separate NaN screen and floating-point reduction on
+Fluffy. On George2 it took 1.54 µs versus 0.93 µs. A cheaper
+exponent-only screen helped George2 in the isolated probe (469 ns),
+but still needs the original NaN classification for special exponents.
+The fused reduction stayed out of the shared path.
+
 Two portable rounding probes matched the sampled results and exception
 flags in all four rounding modes. Floating-point rounding with a
 large constant and a saved environment took 5.05–15.23 µs for 1,536
@@ -709,15 +716,20 @@ on Fluffy, using the previous sort after the bounded attempt.
 ### Portable bounded float sorting
 
 The one-dimensional float counting sort and stable argsort use binary64
-bits and integer counts. Their finite integral domain needs no ARM64
-instructions or operating-system calls. Try the shared path on every
-binary64 build. Check the first and last values before allocating the
+bits and integer counts. Enable the shared path on every binary64
+build. Check the first and last values before allocating the
 argsort buckets. Fractional values, negative zero, NaNs, and out-of-range
 values still use the existing stable comparison sort.
 
 On Fluffy with GCC 13.3, the isolated 1,024-element repeated-value
 fixture took 1.64 µs for the bucket argsort and 1.65 µs for the bucket
 sort, compared with 9.10 µs for stable index sorting.
+
+Repeating the unchanged public benchmarks on Fluffy reduced sort
+from 11.98 to 1.68 µs and argsort from 10.55 to 1.85 µs. On Theburrow,
+sort fell from 16.38 to 1.33 µs and argsort from 15.91 to 1.67 µs.
+The same Mac reruns put the two common zero-bound extrema at
+1.15× NumPy, below 1.2×.
 
 ## Owned array storage
 
