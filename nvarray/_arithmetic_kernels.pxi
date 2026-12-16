@@ -171,10 +171,15 @@ cdef inline double _floor_divide_float(double x, double y) noexcept:
 
 cdef extern from *:
     """
+    #if !NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64 && defined(__GLIBC__) && defined(__x86_64__)
+    #define NVARRAY_GLIBC_COLUMN_REMAINDER 1
+    #else
+    #define NVARRAY_GLIBC_COLUMN_REMAINDER 0
+    #endif
     #if NVARRAY_DARWIN_ARM64 || (!NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64 && \
         defined(__GLIBC__) && defined(__x86_64__))
-    template<class Source, class Divisor>
-    static bool nvarray_floor_divide_power_columns_impl(
+    template<class Source, class Divisor, bool Remainder = false>
+    static bool nvarray_binary_scale_columns_impl(
         const Source *source, const Divisor *divisors, double *target,
         Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t source_row,
         Py_ssize_t source_col, Py_ssize_t divisor_col, Py_ssize_t target_row,
@@ -223,8 +228,14 @@ cdef extern from *:
         // The platform floor operations used here leave inexact untouched.
         for (Py_ssize_t i = 0; i < rows; ++i) {
             for (Py_ssize_t j = 0; j < columns; ++j) {
-                target[i * target_row + j * target_col] =
-                    nvarray_libm_floor(source[i * source_row + j * source_col] * scale[j]);
+                const double value = source[i * source_row + j * source_col];
+                const double quotient = nvarray_libm_floor(value * scale[j]);
+                double result = quotient;
+                if (Remainder) {
+                    const double rest = value - quotient * static_cast<double>(divisors[j * divisor_col]);
+                    result = rest == 0.0 ? 0.0 : rest;
+                }
+                target[i * target_row + j * target_col] = result;
             }
         }
         return true;
@@ -234,21 +245,27 @@ cdef extern from *:
     #if defined(__GNUC__) || defined(__clang__)
     __attribute__((noinline))
     #endif
-    static bool nvarray_floor_divide_power_columns(
+    static bool nvarray_binary_scale_columns(
         const void *source, const void *divisors, double *target,
         Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t source_row,
         Py_ssize_t source_col, Py_ssize_t divisor_col, Py_ssize_t target_row,
-        Py_ssize_t target_col, bool float_source) noexcept {
+        Py_ssize_t target_col, bool float_source, bool remainder) noexcept {
+    #if NVARRAY_GLIBC_COLUMN_REMAINDER
+        if (remainder)
+            return nvarray_binary_scale_columns_impl<double, int64_t, true>(
+                static_cast<const double *>(source), static_cast<const int64_t *>(divisors),
+                target, rows, columns, source_row, source_col, divisor_col, target_row, target_col);
+    #endif
     #if NVARRAY_DARWIN_ARM64
         if (!nvarray_arm64_libm::default_mode()) return false;
         if (!float_source)
-            return nvarray_floor_divide_power_columns_impl(
+            return nvarray_binary_scale_columns_impl(
                 static_cast<const int64_t *>(source), static_cast<const double *>(divisors),
                 target, rows, columns, source_row, source_col, divisor_col, target_row, target_col);
     #endif
     #if NVARRAY_DARWIN_ARM64 || (!NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64 && \
         defined(__GLIBC__) && defined(__x86_64__))
-        return nvarray_floor_divide_power_columns_impl(
+        return nvarray_binary_scale_columns_impl(
             static_cast<const double *>(source), static_cast<const int64_t *>(divisors),
             target, rows, columns, source_row, source_col, divisor_col, target_row, target_col);
     #else
@@ -256,11 +273,12 @@ cdef extern from *:
     #endif
     }
     """
-    bint nvarray_floor_divide_power_columns(
+    int NVARRAY_GLIBC_COLUMN_REMAINDER
+    bint nvarray_binary_scale_columns(
         const void *source, const void *divisors, double *target,
         Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t source_row,
         Py_ssize_t source_col, Py_ssize_t divisor_col, Py_ssize_t target_row,
-        Py_ssize_t target_col, bint float_source
+        Py_ssize_t target_col, bint float_source, bint remainder
     ) noexcept
 
 
