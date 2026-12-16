@@ -762,6 +762,31 @@ The final 1,024-element native divide and true-divide comparisons
 reached 1.33× and 1.34× NumPy on George2, 1.38× and 1.35× on Bill
 Windows, and 1.34× and 1.28× on Bill WSL.
 
+### Common float predicates and flat extrema
+
+For contiguous binary64 predicates, the bitwise OR of a block can prove
+that every exponent is incomplete. Fill the output for the entire
+confirmed finite prefix once. An ambiguous block resumes the existing
+elementwise classifier. Reading the bits leaves signaling NaNs untouched.
+In focused 512 × 3 output reuse, common `isfinite` went from 1.38 to
+0.51 µs on Bill, 0.99 to 0.46 µs on George2, 0.34 to 0.24 µs on
+Theburrow, 0.39 to 0.30 µs on Fluffy, and 1.00 to 0.36 µs on Fred.
+The Windows ARM64 `isnan` and `isinf` cases are close to 1.2×.
+Mixed inputs still spend most of their time in the exact classifier.
+
+For flat float reductions, screen high exponent words on GCC and Clang
+before classifying possible NaNs exactly. MSVC uses the exact scan.
+Once the input is clear of NaNs, sixteen independent accumulators
+shorten the dependency chain. Check the original order when the result
+is zero so the first zero retains its sign. Keeping this loop out of
+line mattered on GCC. For common 1,024-element `min`, George2 went from
+1.10 to 0.53 µs, Fluffy from 0.87 to 0.47 µs, and Fred from 1.39
+to 0.87 µs. The corresponding 32,768-element cases fell from 29.7
+to 13.2 µs, 21.8 to 9.0 µs, and 40.2 to 23.4 µs. Bill Windows
+scalar reductions are still below target. A paired-extrema prototype
+using separate high and low integer ordering keys was slower than the
+existing screened float comparison loop on the tested compilers.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the

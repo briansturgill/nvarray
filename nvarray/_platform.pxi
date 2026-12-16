@@ -789,6 +789,9 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_COMMON_KERNELS && defined(_MSC_VER)
+    __declspec(noinline)
+    #endif
     static Py_ssize_t nvarray_float_predicate(const double *source, unsigned char *target,
                                               Py_ssize_t size, int op) {
     #if NVARRAY_DARWIN_ARM64 || (NVARRAY_IEEE_BINARY64 && \
@@ -848,10 +851,103 @@ cdef extern from *:
             _mm_storel_epi64((__m128i *)(target + i), bytes);
         }
         return i;
+    #elif NVARRAY_IEEE_BINARY64
+        if (op == 3) return 0;
+        constexpr Py_ssize_t block = 128;
+        constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
+        if (size < block) return 0;
+        uint64_t first;
+        memcpy(&first, source, sizeof(first));
+        if ((first & exponent) == exponent) return 0;
+        Py_ssize_t start = 0;
+        for (; size - start >= block; start += block) {
+            const double *values = source + start;
+            uint64_t combined[4] = {};
+            for (int i = 0; i < block; i += 4) {
+                for (int lane = 0; lane < 4; ++lane) {
+                    uint64_t bits;
+                    memcpy(&bits, values + i + lane, sizeof(bits));
+                    combined[lane] |= bits;
+                }
+            }
+            // An incomplete exponent proves every lane is finite.
+            if (((combined[0] | combined[1] | combined[2] | combined[3]) &
+                    exponent) == exponent) break;
+        }
+        if (start) memset(target, op == 2, start);
+        return start;
     #else
         return 0;
     #endif
     }
+    static Py_ssize_t nvarray_nan_free_exponent_prefix(const double *source,
+                                                       Py_ssize_t size) noexcept {
+    #if NVARRAY_IEEE_BINARY64 && !defined(_MSC_VER)
+        constexpr int block = 128;
+        constexpr uint32_t exponent = 0x7ff00000;
+        Py_ssize_t start = 0;
+        for (; size - start >= block; start += block) {
+            const double *values = source + start;
+            unsigned exceptional = 0;
+            for (int i = 0; i < block; ++i) {
+                uint64_t bits;
+                memcpy(&bits, values + i, sizeof(bits));
+                exceptional |= (static_cast<uint32_t>(bits >> 32) & exponent) == exponent;
+            }
+            if (exceptional) break;
+        }
+        return start;
+    #else
+        return 0;
+    #endif
+    }
+
+    template<bool Minimum>
+    static double nvarray_float_extreme_lanes(const double *source, Py_ssize_t size) noexcept {
+        constexpr int lanes = 16;
+        double extrema[lanes];
+        memcpy(extrema, source, sizeof(extrema));
+        Py_ssize_t i = lanes;
+        for (; size - i >= lanes; i += lanes) {
+            const double *values = source + i;
+            for (int lane = 0; lane < lanes; ++lane)
+                extrema[lane] = Minimum ? std::min(extrema[lane], values[lane])
+                                         : std::max(extrema[lane], values[lane]);
+        }
+        double result = extrema[0];
+        for (int lane = 1; lane < lanes; ++lane)
+            result = Minimum ? std::min(result, extrema[lane]) : std::max(result, extrema[lane]);
+        for (; i < size; ++i)
+            result = Minimum ? std::min(result, source[i]) : std::max(result, source[i]);
+        // Combining lanes can choose a later zero. Return the first sign.
+        if (result == 0.0) {
+            for (i = 0; i < size; ++i)
+                if (source[i] == 0.0) return source[i];
+        }
+        return result;
+    }
+
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #elif defined(__GNUC__) || defined(__clang__)
+    __attribute__((noinline))
+    #endif
+    static bool nvarray_contiguous_float_extreme(const double *source,
+                                                 Py_ssize_t size, int op,
+                                                 double *result) noexcept {
+        const Py_ssize_t start = nvarray_nan_free_exponent_prefix(source, size);
+        unsigned nan = 0;
+        for (Py_ssize_t i = start; i < size; ++i) {
+            uint64_t bits;
+            memcpy(&bits, source + i, sizeof(bits));
+            nan |= (bits & UINT64_C(0x7fffffffffffffff)) > UINT64_C(0x7ff0000000000000);
+        }
+        if (nan) return false;
+        *result = op == 1 ? nvarray_float_extreme_lanes<true>(source, size)
+                          : nvarray_float_extreme_lanes<false>(source, size);
+        return true;
+    }
+
     /* Writes 0/1 bytes for double comparisons (ops 8 <, 9 <=, 10 ==, 11 !=,
        12 >, 13 >=). CMPPD signaling behavior matches the scalar operators. */
     #if NVARRAY_X64_SSE2
@@ -1027,6 +1123,9 @@ cdef extern from *:
     int NVARRAY_MSVC_SCALAR_LIBM
     Py_ssize_t nvarray_float_predicate(
         const double *source, unsigned char *target, Py_ssize_t size, int op
+    ) noexcept
+    bint nvarray_contiguous_float_extreme(
+        const double *source, Py_ssize_t size, int op, double *result
     ) noexcept
     Py_ssize_t nvarray_double_compare(
         const double *left,

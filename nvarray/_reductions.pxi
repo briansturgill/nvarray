@@ -574,13 +574,16 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
                 extreme_status = nvarray_extreme_neon(
                     <double*>a._storage.data + a._offset, n, op, &acc
                 )
-                if extreme_status == 0 and not _contains_float_nan(
-                    <double*>a._storage.data + a._offset, n
-                ):
-                    acc = _contiguous_extreme(
-                        <double*>a._storage.data + a._offset, n, op
-                    )
-                    extreme_status = 1
+                if extreme_status == 0:
+                    if n >= 64:
+                        extreme_status = nvarray_contiguous_float_extreme(
+                            <double*>a._storage.data + a._offset, n, op, &acc
+                        )
+                    elif not _contains_float_nan(<double*>a._storage.data + a._offset, n):
+                        acc = _contiguous_extreme(
+                            <double*>a._storage.data + a._offset, n, op
+                        )
+                        extreme_status = 1
                 if extreme_status == 1:
                     if scalar_output:
                         return acc

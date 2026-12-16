@@ -29,19 +29,31 @@ def test_zero_buffer_reuse_clears_values_and_keeps_live_views():
     assert exported[-1] == 17
 
 
-def test_isfinite_normal_prefix_and_exceptional_tail():
-    data = np.linspace(0.2, 0.8, 83)
-    data.view(np.uint64)[64:70] = [
+@pytest.mark.parametrize("name", ["isfinite", "isnan", "isinf", "isneginf", "isposinf"])
+def test_float_predicate_normal_prefix_and_exceptional_tail(name):
+    data = np.linspace(0.2, 0.8, 259)
+    data.view(np.uint64)[192:199] = [
         0,
         0x8000000000000000,
         1,
         0x7FF0000000000000,
+        0xFFF0000000000000,
         0x7FF0000000000001,
         0xFFF8000000000001,
     ]
-    out = nv.empty(85, dtype=bool)[1:-1]
-    assert nv.isfinite(nv.array(data), out=out) is out
-    np.testing.assert_array_equal(out, np.isfinite(data))
+    out = nv.empty(261, dtype=bool)[1:-1]
+    assert getattr(nv, name)(nv.array(data), out=out) is out
+    np.testing.assert_array_equal(out, getattr(np, name)(data))
+
+
+@pytest.mark.parametrize("name,fill", [("min", 1.0), ("max", -1.0)])
+@pytest.mark.parametrize("first", [0.0, -0.0], ids=["positive", "negative"])
+def test_flat_float_extreme_preserves_first_zero(name, fill, first):
+    data = np.full(259, fill)
+    data[17], data[32] = first, -first
+    result = getattr(nv.array(data), name)()
+    assert result == 0.0
+    assert np.signbit(result) == np.signbit(first)
 
 
 @pytest.mark.parametrize(
