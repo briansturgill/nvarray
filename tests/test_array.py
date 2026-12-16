@@ -7926,6 +7926,16 @@ def test_axis_transform_helpers_match_numpy_and_share_views():
     assert matrix[1, 0] == -103
 
 
+@pytest.mark.parametrize("shape", [(129,), (3, 43), (2, 4, 8, 16)])
+def test_default_float_variance_preserves_sum_order(shape):
+    values = np.resize(
+        np.array([1e20, 1.0, -1e20, -1e-20, 0.0, 2.0, -0.0]), math.prod(shape)
+    ).reshape(shape)
+    source = qa.array(values)
+    expected = qa.var(source, keepdims=True)
+    assert np.float64(qa.var(source)).tobytes() == expected.tobytes()
+
+
 @pytest.mark.parametrize("name", ["std", "var"])
 def test_std_and_var_match_numpy_for_nonuniform_strided_views(name):
     data = np.array([
