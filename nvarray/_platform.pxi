@@ -6528,34 +6528,67 @@ cdef extern from *:
 
     #if NVARRAY_ARM64_KERNELS
     template<int Step>
+    static inline float64x2_t nvarray_mirrored_add_load(const double *source, Py_ssize_t index) {
+        if (Step == 1) return vld1q_f64(source + index);
+        const auto pair = vld1q_f64(source - index - 1);
+        return vextq_f64(pair, pair, 1);
+    }
+
+    static inline uint64x2_t nvarray_mirrored_add_ambiguous(float64x2_t left, float64x2_t right,
+                                                          uint64x2_t exponent) {
+        const auto shared = vandq_u64(vreinterpretq_u64_f64(left), vreinterpretq_u64_f64(right));
+        return vceqq_u64(vandq_u64(shared, exponent), exponent);
+    }
+
+    static inline uint64x2_t nvarray_mirrored_add_paired_nan(float64x2_t left, float64x2_t right,
+                                                           uint64x2_t magnitude, uint64x2_t infinity) {
+        const auto a = vandq_u64(vreinterpretq_u64_f64(left), magnitude);
+        const auto b = vandq_u64(vreinterpretq_u64_f64(right), magnitude);
+        return vandq_u64(vcgtq_u64(a, infinity), vcgtq_u64(b, infinity));
+    }
+
+    template<int Step>
     static bool nvarray_mirrored_add_row_impl(const double *left, const double *right,
                                               double *out, double *mirror, Py_ssize_t size) {
         constexpr uint64_t magnitude = UINT64_C(0x7fffffffffffffff);
         constexpr uint64_t infinity = UINT64_C(0x7ff0000000000000);
-        const auto absolute = vdupq_n_u64(magnitude);
-        const auto limit = vdupq_n_u64(infinity);
+        const auto exponent = vdupq_n_u64(infinity);
         Py_ssize_t i = 0;
         for (; i <= size - 8; i += 8) {
-            float64x2_t a[4], b[4];
-            uint64x2_t ambiguous = vdupq_n_u64(0);
-            for (int j = 0; j < 4; ++j) {
-                const Py_ssize_t index = (i + 2 * j) * Step;
-                a[j] = vld1q_f64(Step == 1 ? left + index : left + index - 1);
-                b[j] = vld1q_f64(Step == 1 ? right + index : right + index - 1);
-                if (Step == -1) {
-                    a[j] = vextq_f64(a[j], a[j], 1);
-                    b[j] = vextq_f64(b[j], b[j], 1);
-                }
-                const auto anan = vcgtq_u64(vandq_u64(vreinterpretq_u64_f64(a[j]), absolute), limit);
-                const auto bnan = vcgtq_u64(vandq_u64(vreinterpretq_u64_f64(b[j]), absolute), limit);
-                ambiguous = vorrq_u64(ambiguous, vandq_u64(anan, bnan));
+            const auto a0 = nvarray_mirrored_add_load<Step>(left, i);
+            const auto a1 = nvarray_mirrored_add_load<Step>(left, i + 2);
+            const auto a2 = nvarray_mirrored_add_load<Step>(left, i + 4);
+            const auto a3 = nvarray_mirrored_add_load<Step>(left, i + 6);
+            const auto b0 = nvarray_mirrored_add_load<Step>(right, i);
+            const auto b1 = nvarray_mirrored_add_load<Step>(right, i + 2);
+            const auto b2 = nvarray_mirrored_add_load<Step>(right, i + 4);
+            const auto b3 = nvarray_mirrored_add_load<Step>(right, i + 6);
+            const auto ambiguous = vorrq_u64(
+                vorrq_u64(nvarray_mirrored_add_ambiguous(a0, b0, exponent),
+                         nvarray_mirrored_add_ambiguous(a1, b1, exponent)),
+                vorrq_u64(nvarray_mirrored_add_ambiguous(a2, b2, exponent),
+                         nvarray_mirrored_add_ambiguous(a3, b3, exponent)));
+            if (nvarray_arm64_libm::any(ambiguous)) {
+                const auto absolute = vdupq_n_u64(magnitude);
+                const auto paired = vorrq_u64(
+                    vorrq_u64(nvarray_mirrored_add_paired_nan(a0, b0, absolute, exponent),
+                             nvarray_mirrored_add_paired_nan(a1, b1, absolute, exponent)),
+                    vorrq_u64(nvarray_mirrored_add_paired_nan(a2, b2, absolute, exponent),
+                             nvarray_mirrored_add_paired_nan(a3, b3, absolute, exponent)));
+                if (nvarray_arm64_libm::any(paired)) return false;
             }
-            if (nvarray_arm64_libm::any(ambiguous)) return false;
-            for (int j = 0; j < 4; ++j) {
-                const auto sum = vaddq_f64(a[j], b[j]);
-                vst1q_f64(out + i + 2 * j, sum);
-                vst1q_f64(mirror + i + 2 * j, sum);
-            }
+            const auto s0 = vaddq_f64(a0, b0);
+            const auto s1 = vaddq_f64(a1, b1);
+            const auto s2 = vaddq_f64(a2, b2);
+            const auto s3 = vaddq_f64(a3, b3);
+            vst1q_f64(out + i, s0);
+            vst1q_f64(out + i + 2, s1);
+            vst1q_f64(out + i + 4, s2);
+            vst1q_f64(out + i + 6, s3);
+            vst1q_f64(mirror + i, s0);
+            vst1q_f64(mirror + i + 2, s1);
+            vst1q_f64(mirror + i + 4, s2);
+            vst1q_f64(mirror + i + 6, s3);
         }
         for (; i < size; ++i) {
             const double x = left[i * Step], y = right[i * Step];
