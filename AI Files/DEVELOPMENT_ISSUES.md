@@ -6050,3 +6050,34 @@ existing alias handling for array values. In alternating direct
 cases matched across ranks and raw Boolean bytes. Full reversed
 rows reached 1.75×, forward integer and Boolean 1.88× and
 forward float64 2.00×.
+
+On George2 (Intel Linux, GCC 11.4), pack native multiplication
+after reserving the existing contiguous output. The 1,024-value
+function focus took roughly 570 to 358 ns, and the full row
+reached 2.54×. Checking the end blocks before attempting the
+kernel restored the late paired-NaN case to baseline. Speculative
+early allocation and full preflight trials had both substantially
+slowed that control. All 33,600 exact observations and 185
+targeted tests matched the retained variant.
+
+On Fred Windows (ARM64, MSVC), load full reverse-copy blocks
+through adjacent paired loads before storing the output. The
+512 × 3 plus 256 × 3 focus took 1,158 to 660 ns int64 and 1,124
+to 592 ns float64. Both reached 2.29× in full, with 1,728 exact
+result and alias checks and 248 targeted tests passing. The
+same WSL rows reached 1.70× and 1.75× respectively by float
+and integer dtype. The short sinh WSL range check kept
+the existing glibc provider, lowered the 8 × 12 focus from
+314 to 282 ns, and reached 1.50× in full. All 63,360
+observations and 442 targeted tests matched.
+
+On Theburrow (Apple Clang), use the existing bytearray
+buffer pin with a validated explicit count and offset.
+Full reached 2.22× for count eight and 2.17× for count 512,
+with 4,803 exact observations and 35 targeted tests matching.
+Default and other buffer controls stayed within about 1 ns.
+The existing ARM64 quiet truncation path can run on Darwin
+with signaling-NaN replay. Reused 8 × 3 trunc reached 2.52×
+in full, and reused 512 × 3 reached 1.77×. All 46,624
+observations and 180 focused tests matched. Two new tests
+cover the signaling-NaN replay.
