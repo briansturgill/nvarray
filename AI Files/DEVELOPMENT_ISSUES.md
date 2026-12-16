@@ -1432,6 +1432,52 @@ wide-range fallback took about 2–3% longer. All 10,080 result, flag,
 errno and warning observations matched across four rounding modes and
 output aliasing in the differential probe.
 
+### Native ARM64 column extrema
+
+Use the packed ARM64 minimum and maximum instructions in row order for
+wide axis-0 float64 reductions. Screen the result for NaNs and restore
+the incoming floating-point status before restarting with the scalar
+path. If an extremum is zero, recover the sign of the first zero in its
+column. The FPCR guard retains the existing kernel for unusual modes.
+
+On Fluffy (GCC 13.3), 48 × 64 `amin` fell from 2,057 to 859 ns
+(2.86× NumPy) and `amax` from 2,183 to 808 ns (2.81×). Both reversed
+cases exceeded 3.1× and the 65-column controls improved. The 512 × 64
+contiguous controls fell from about 20 to 6.3 µs and remained below 2×.
+All 1,728 bit, flag, and warning observations matched, including signed
+zero, subnormal, NaN, odd widths, and strided output.
+
+### Native ARM64 Linux trunc and arctan
+
+For disjoint contiguous `trunc` outputs, use the existing FRINTZ loop
+under the default ARM64 floating-point controls. Read FPSR directly and
+restore it before falling back when a signaling NaN raises invalid. On
+Fred WSL (GCC 13.3), a packed scan and fill regressed, then direct FPSR
+verification reduced the reused 512 × 3 row from 227 to 189 ns. Direct
+dispatch and an eight-value block reduced it again to 174 ns (1.80×
+NumPy). Each accepted revision matched 6,864 differential observations.
+
+For glibc vector `arctan`, bounded finite nonzero input guarantees
+inexact in the selected range. The native range check avoids a second
+pass for status in that case. The reused row fell from 2.909 to 2.639 µs
+on Fred WSL (1.59× NumPy), with 4,368 bit and status observations
+matching. The raw libmvec call took 2.318 µs against a 2.102 µs target
+for the whole call.
+
+### Native Apple vecdot and binary-scale divmod
+
+On Theburrow (Apple Clang), two lanes holding independent three-column
+dot products preserve each row's multiply and add order. Keep the range
+check and prohibit fused multiply-add so bits and flags stay the same.
+The reused 512 × 3 row fell from 3.139 to 1.017 µs (3.12× NumPy), with
+all 6,552 differential observations matching. The `axes` and `keepdims`
+case reached 2.85×.
+
+Reuse the existing exact ARM64 scale implementation on Darwin when the
+scalar divisor is a supported power of two. Partial-output `divmod` by
+two fell from 6.862 to 1.232 µs (6.17× NumPy). All 55,440 result-bit,
+float-status, errno, and warning observations matched.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the
