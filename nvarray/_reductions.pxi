@@ -450,7 +450,10 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
             and size >= 2
             and (
                 a._steps[1] == 1
-                or ((NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64) and a._steps[1] == -1)
+                or (
+                    (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64 or NVARRAY_X64_SSE2)
+                    and a._steps[1] == -1
+                )
             )
             and a._steps[0] != 1
             and nvarray_axis0_reduce(
@@ -557,7 +560,10 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
         and size >= 2
         and (
             a._steps[1] == 1
-            or ((NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64) and a._steps[1] == -1)
+            or (
+                (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64 or NVARRAY_X64_SSE2)
+                and a._steps[1] == -1
+            )
         )
         and a._steps[0] != 1
         and nvarray_axis0_reduce(

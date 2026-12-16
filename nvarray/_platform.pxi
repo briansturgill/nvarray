@@ -6600,6 +6600,7 @@ cdef extern from *:
     #elif NVARRAY_X64_SSE2
         if (rows < 4 || columns < 8 ||
             (_mm_getcsr() & _MM_MASK_MASK) != _MM_MASK_MASK) return 0;
+        if (column_step == -1) source -= columns - 1;
         if (multiply)
             nvarray_axis0_float_rows<true>(source, target, rows, columns, row_step);
         else
@@ -6611,6 +6612,7 @@ cdef extern from *:
             memcpy(&bits, target + col, sizeof(bits));
             if ((bits & UINT64_C(0x7fffffffffffffff)) > UINT64_C(0x7ff0000000000000)) return 0;
         }
+        if (column_step == -1) std::reverse(target, target + columns);
         return 1;
     #else
         return 0;
