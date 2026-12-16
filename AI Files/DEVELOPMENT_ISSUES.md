@@ -6654,3 +6654,14 @@ values moved from 205.0 to 196.3 ns and three values from 105.0 to
 94.8 ns. The full allocating rows reached 2.15× and 2.53×. All 68,160
 fresh-output checks matched, including singleton strides. Both changes
 passed 324 targeted tests each and the full native suite.
+
+On Fred Windows (ARM64, MSVC 14.51), keep the direct NEON load, invert,
+and store sequence for forward integer inversion. MSVC placed the eight
+grouped vectors from `944aad4` in a 128-byte stack array and reloaded
+each vector for inversion and again for output. With the prior loop
+restored in an otherwise identical build, the official allocating
+1,024-value `invert` moved from 885 to 184 ns, the `~` operator moved
+from 907 to 170 ns, and reused 512 × 3 `invert` moved from 1,388 to
+235 ns. Reversed and strided controls were stable, and the isolated
+restored build passed 10,973 functional tests. The fix selects direct
+pair processing specifically for Windows ARM64 builds using MSVC.
