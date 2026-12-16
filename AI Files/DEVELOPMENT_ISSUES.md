@@ -1447,6 +1447,20 @@ contiguous controls fell from about 20 to 6.3 µs and remained below 2×.
 All 1,728 bit, flag, and warning observations matched, including signed
 zero, subnormal, NaN, odd widths, and strided output.
 
+### Native integer power-of-two column divisors
+
+For glibc x86-64 mixed float64/int64 floor division, resolve reused
+positive power-of-two divisors once per broadcast column. Bound the
+source so division by the largest supported power of two stays normal,
+and use glibc floor on the exact product. Keep the original path for
+any ineligible column or element. George2 with GCC 11.4 measured
+20.56 → 5.44 µs (3.80× NumPy) for the 512 × 3 contiguous fixture and
+20.12 → 5.69 µs (3.21×) for reversed input and strided output. All
+13,440 bit, status, errno, and warning observations matched. The third
+trial accepted the full upper range of finite inputs, recovering the
+speedup on the wide control. Non-power-of-two controls took about 3–7%
+longer and remain on the scalar kernel.
+
 ### Native ARM64 Linux trunc and arctan
 
 For disjoint contiguous `trunc` outputs, use the existing FRINTZ loop
@@ -1463,6 +1477,12 @@ pass for status in that case. The reused row fell from 2.909 to 2.639 µs
 on Fred WSL (1.59× NumPy), with 4,368 bit and status observations
 matching. The raw libmvec call took 2.318 µs against a 2.102 µs target
 for the whole call.
+
+The same screen proved safe for positive normal `log1p` inputs and
+reduced the reused-output row from 3.784 to 3.238 µs on Fred WSL.
+Two timing batches measured 2.04× and 2.00×. Early range checks recovered
+the special-input control performance to within about 1.5% of baseline.
+All 4,368 differential checks matched.
 
 ### Native Apple vecdot and binary-scale divmod
 
