@@ -753,7 +753,10 @@ def vecdot(
     if casting != "same_kind":
         _validate_casting(casting)
     cdef nvarray a = _as_array(left), b = _as_array(right)
-    cdef Py_ssize_t ax1, ax2
+    cdef Py_ssize_t ax1, ax2, size
+    cdef const double *ap
+    cdef const double *bp
+    cdef double total
     cdef object product, result, output_axis = -1
     if _is_scalar_input(left) or _is_scalar_input(right):
         raise ValueError("vecdot requires arrays of at least one dimension")
@@ -791,6 +794,16 @@ def vecdot(
     ):
         if a._dims[0] != b._dims[0]:
             raise ValueError("vector dimensions must match")
+        if (
+            NVARRAY_X64_LIBMVEC and out is None
+            and a._dims[0] >= 128 and a._steps[0] == b._steps[0] == 1
+            and a._storage.kind == b._storage.kind == FLOAT
+        ):
+            size = a._dims[0]
+            ap = <double*>a._storage.data + a._offset
+            bp = <double*>b._storage.data + b._offset
+            if nvarray_vecdot_product_tree(ap, bp, size, &total):
+                return total
         result = _short_float_vecdot(a, b, 0, 0, False, -1, out, casting)
         if result is not _ARG_MISSING:
             return result
