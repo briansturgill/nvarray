@@ -5647,6 +5647,28 @@ cdef extern from *:
     }
     #undef NVARRAY_COMPILER_SQRT
 
+    #if NVARRAY_X64_SSE41_ROUND && NVARRAY_X64_VARIABLE_SHIFT
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static Py_ssize_t nvarray_rint_avx2(const double *source, double *target,
+                                       Py_ssize_t size) noexcept {
+        Py_ssize_t i = 0;
+        for (; i <= size - 4; i += 4) {
+            const auto values = _mm256_loadu_pd(source + i);
+            if (_mm256_movemask_pd(_mm256_cmp_pd(values, values, _CMP_UNORD_Q))) break;
+            _mm256_storeu_pd(target + i,
+                _mm256_round_pd(values, _MM_FROUND_CUR_DIRECTION | _MM_FROUND_NO_EXC));
+        }
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+        return i;
+    }
+    #endif
+
     static Py_ssize_t nvarray_round_neon(const double *source, double *target, Py_ssize_t size) {
     #if NVARRAY_MSVC_ARM64
         if (!nvarray_arm64_extreme_fpcr_supported()) return 0;
@@ -5662,6 +5684,10 @@ cdef extern from *:
         return i;
     #elif NVARRAY_X64_SSE41_ROUND
         if (!nvarray_sse41_round_supported()) return 0;
+    #if NVARRAY_X64_VARIABLE_SHIFT
+        if (size >= 128 && (_mm_getcsr() & _MM_MASK_MASK) == _MM_MASK_MASK && nvarray_avx2_supported())
+            return nvarray_rint_avx2(source, target, size);
+    #endif
         return nvarray_round_loop_sse41<_MM_FROUND_CUR_DIRECTION>(source, target, size, 1);
     #elif NVARRAY_COMMON_ROUND_BITS
         if (size >= 64 && fegetround() == FE_TONEAREST)
