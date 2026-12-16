@@ -1366,7 +1366,7 @@ cdef void _broadcast_compare_row(
     elif op == 8:
         if _comparison_type is not double and _comparison_type is not int64_t:
             if (
-                (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64)
+                (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64 or NVARRAY_X64_SSE2)
                 and astep == -1 and bstep == -1 and out_step == 1 and size >= 16
             ):
                 nvarray_reversed_bool_less(left, right, out, size)

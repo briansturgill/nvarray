@@ -1307,15 +1307,16 @@ cdef extern from *:
     }
 
     #if NVARRAY_X64_SSE2
-    template <int op>
+    template <int op, bool Reversed = false>
     static Py_ssize_t nvarray_bool_binary_sse2(const unsigned char *left, const unsigned char *right,
                                               unsigned char *out, Py_ssize_t size) {
         const __m128i zero = _mm_setzero_si128();
         const __m128i one = _mm_set1_epi8(1);
         Py_ssize_t i = 0;
         for (; i <= size - 16; i += 16) {
-            const __m128i a = _mm_loadu_si128(reinterpret_cast<const __m128i *>(left + i));
-            const __m128i b = _mm_loadu_si128(reinterpret_cast<const __m128i *>(right + i));
+            const Py_ssize_t offset = Reversed ? -i - 15 : i;
+            const __m128i a = _mm_loadu_si128(reinterpret_cast<const __m128i *>(left + offset));
+            const __m128i b = _mm_loadu_si128(reinterpret_cast<const __m128i *>(right + offset));
             __m128i result;
             if (op == 0) {
                 result = _mm_andnot_si128(_mm_cmpeq_epi8(_mm_or_si128(a, b), zero), one);
@@ -1324,6 +1325,13 @@ cdef extern from *:
             } else {
                 result = _mm_andnot_si128(_mm_cmpeq_epi8(b, zero),
                                           _mm_and_si128(_mm_cmpeq_epi8(a, zero), one));
+            }
+            if (Reversed) {
+                constexpr int reverse_words = _MM_SHUFFLE(0, 1, 2, 3);
+                result = _mm_or_si128(_mm_slli_epi16(result, 8), _mm_srli_epi16(result, 8));
+                result = _mm_shufflelo_epi16(result, reverse_words);
+                result = _mm_shufflehi_epi16(result, reverse_words);
+                result = _mm_shuffle_epi32(result, _MM_SHUFFLE(1, 0, 3, 2));
             }
             _mm_storeu_si128(reinterpret_cast<__m128i *>(out + i), result);
         }
@@ -1373,8 +1381,12 @@ cdef extern from *:
 
     static void nvarray_reversed_bool_less(const uint8_t *left, const uint8_t *right,
                                           uint8_t *out, Py_ssize_t size) {
-    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+    #if NVARRAY_X64_SSE2 || NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+    #if NVARRAY_X64_SSE2
+        Py_ssize_t i = nvarray_bool_binary_sse2<8, true>(left, right, out, size);
+    #else
         Py_ssize_t i = nvarray_bool_binary_neon<8, true>(left, right, out, size);
+    #endif
         for (; i < size; ++i) out[i] = left[-i] == 0 && right[-i] != 0;
     #endif
     }
