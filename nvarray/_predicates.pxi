@@ -805,6 +805,16 @@ def vecdot(
             bp = <double*>b._storage.data + b._offset
             if nvarray_vecdot_product_tree(ap, bp, size, &total):
                 return total
+        elif (
+            NVARRAY_MSVC_X64 and out is None and a._dims[0] >= 128
+            and a._steps[0] == b._steps[0] == -1
+            and a._storage.kind == b._storage.kind == FLOAT
+        ):
+            size = a._dims[0]
+            ap = <double*>a._storage.data + a._offset
+            bp = <double*>b._storage.data + b._offset
+            if nvarray_vecdot_product_tree_reversed(ap, bp, size, &total):
+                return total
         result = _short_float_vecdot(a, b, 0, 0, False, -1, out, casting)
         if result is not _ARG_MISSING:
             return result

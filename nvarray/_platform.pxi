@@ -10097,6 +10097,7 @@ cdef extern from *:
     }
 
     #if NVARRAY_X64_LIBMVEC || NVARRAY_MSVC_X64
+    template<int Step>
     #if defined(_MSC_VER)
     __declspec(noinline)
     #else
@@ -10106,27 +10107,61 @@ cdef extern from *:
                                                   Py_ssize_t size) noexcept {
         if (size > 128) {
             const Py_ssize_t middle = (size / 2) & ~Py_ssize_t(7);
-            return nvarray_vecdot_product_tree_avx2(left, right, middle) +
-                   nvarray_vecdot_product_tree_avx2(left + middle, right + middle, size - middle);
+            return nvarray_vecdot_product_tree_avx2<Step>(left, right, middle) +
+                   nvarray_vecdot_product_tree_avx2<Step>(left + middle * Step,
+                                                           right + middle * Step,
+                                                           size - middle);
         }
         auto first = _mm256_setzero_pd(), second = first;
         Py_ssize_t i = 0;
         for (; size - i >= 8; i += 8) {
-            first = _mm256_add_pd(first, _mm256_mul_pd(
-                _mm256_loadu_pd(left + i), _mm256_loadu_pd(right + i)));
-            second = _mm256_add_pd(second, _mm256_mul_pd(
-                _mm256_loadu_pd(left + i + 4), _mm256_loadu_pd(right + i + 4)));
+            const Py_ssize_t offset = Step == 1 ? i : -i - 3;
+            auto low = _mm256_mul_pd(_mm256_loadu_pd(left + offset),
+                                     _mm256_loadu_pd(right + offset));
+            auto high = _mm256_mul_pd(_mm256_loadu_pd(left + offset + 4 * Step),
+                                      _mm256_loadu_pd(right + offset + 4 * Step));
+            if (Step == -1) {
+                constexpr int reverse = _MM_SHUFFLE(0, 1, 2, 3);
+                low = _mm256_permute4x64_pd(low, reverse);
+                high = _mm256_permute4x64_pd(high, reverse);
+            }
+            first = _mm256_add_pd(first, low);
+            second = _mm256_add_pd(second, high);
         }
         alignas(32) double lane[8];
         _mm256_store_pd(lane, first);
         _mm256_store_pd(lane + 4, second);
         double total = ((lane[0] + lane[1]) + (lane[2] + lane[3])) +
                        ((lane[4] + lane[5]) + (lane[6] + lane[7]));
-        for (; i < size; ++i) total += left[i] * right[i];
+        for (; i < size; ++i) total += left[i * Step] * right[i * Step];
     #if defined(_MSC_VER)
         _mm256_zeroupper();
     #endif
         return total;
+    }
+
+    template<int Step>
+    static bool nvarray_vecdot_product_tree_x64(const double *left, const double *right,
+                                               Py_ssize_t size, double *result) noexcept {
+        if (size < 128 || !nvarray_avx2_supported()) return false;
+    #if NVARRAY_MSVC_X64
+        if (!nvarray_default_mxcsr()) return false;
+    #else
+        if (!nvarray_system_math::default_fp_mode()) return false;
+    #endif
+        const unsigned int csr = _mm_getcsr();
+        const unsigned int exceptions = _MM_EXCEPT_INVALID | _MM_EXCEPT_OVERFLOW;
+        if (csr & exceptions) return false;
+        const double total = nvarray_vecdot_product_tree_avx2<Step>(left, right, size);
+        constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
+        uint64_t bits;
+        memcpy(&bits, &total, sizeof(bits));
+        if ((bits & exponent) == exponent || (_mm_getcsr() & exceptions)) {
+            _mm_setcsr(csr);
+            return false;
+        }
+        *result = total;
+        return true;
     }
     #endif
 
@@ -10169,25 +10204,7 @@ cdef extern from *:
     static bool nvarray_vecdot_product_tree(const double *left, const double *right,
                                            Py_ssize_t size, double *result) noexcept {
     #if NVARRAY_X64_LIBMVEC || NVARRAY_MSVC_X64
-        if (size < 128 || !nvarray_avx2_supported()) return false;
-    #if NVARRAY_MSVC_X64
-        if (!nvarray_default_mxcsr()) return false;
-    #else
-        if (!nvarray_system_math::default_fp_mode()) return false;
-    #endif
-        const unsigned int csr = _mm_getcsr();
-        const unsigned int exceptions = _MM_EXCEPT_INVALID | _MM_EXCEPT_OVERFLOW;
-        if (csr & exceptions) return false;
-        const double total = nvarray_vecdot_product_tree_avx2(left, right, size);
-        constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
-        uint64_t bits;
-        memcpy(&bits, &total, sizeof(bits));
-        if ((bits & exponent) == exponent || (_mm_getcsr() & exceptions)) {
-            _mm_setcsr(csr);
-            return false;
-        }
-        *result = total;
-        return true;
+        return nvarray_vecdot_product_tree_x64<1>(left, right, size, result);
     #elif NVARRAY_ARM64_KERNELS
         if (size < 128 || !nvarray_arm64_libm::default_mode()) return false;
         constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
@@ -10230,6 +10247,15 @@ cdef extern from *:
         }
         *result = total;
         return true;
+    #else
+        return false;
+    #endif
+    }
+
+    static bool nvarray_vecdot_product_tree_reversed(const double *left, const double *right,
+                                                    Py_ssize_t size, double *result) noexcept {
+    #if NVARRAY_MSVC_X64
+        return nvarray_vecdot_product_tree_x64<-1>(left, right, size, result);
     #else
         return false;
     #endif
@@ -10519,6 +10545,9 @@ cdef extern from *:
         const double *left, const double *right, Py_ssize_t rows
     ) noexcept
     bint nvarray_vecdot_product_tree(
+        const double *left, const double *right, Py_ssize_t size, double *result
+    ) noexcept
+    bint nvarray_vecdot_product_tree_reversed(
         const double *left, const double *right, Py_ssize_t size, double *result
     ) noexcept
     bint nvarray_norm_squared_tree(
