@@ -1291,6 +1291,16 @@ engine words. The 1,024-element native rand case fell from 5.80 to
 four rounding modes with interleaved integer, Boolean, and real draws.
 The 15 random API tests passed. The original row met 2× on the first attempt.
 
+### Native random.rand on Bill
+
+Use buffered MT19937 refills with the exact MSVC STL 202604L distribution
+mapping on Windows x64. The buffered engine retains draw order as it
+crosses a refill boundary. On Bill with MSVC 14.51, six alternating
+processes put `rand(1024)` at 8,011 → 5,155 ns (1.47× NumPy),
+`uniform` at 8,045 → 5,390 ns (1.78×) and `randint` at 7,876 →
+3,498 ns (5.92×). All 6,553,280 seeded values and recorded floating-point
+status matched across four rounding modes.
+
 ### Native Apple vForce unary screening
 
 For the native cos row, attempt 1 extended the staged exp bit screen
