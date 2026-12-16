@@ -713,7 +713,7 @@ cdef void _strided_scalar_bitwise(
     int64_t scalar,
     int op,
 ) noexcept:
-    cdef Py_ssize_t i
+    cdef Py_ssize_t i, start = 0
     if step == 1:
         if op == 6:
             for i in range(size):
@@ -735,14 +735,17 @@ cdef void _strided_scalar_bitwise(
             for i in range(size):
                 out[i] = _numeric_value(source[i * 2]) ^ scalar
     elif step == -1:
+        if _bitwise_type is int64_t and _bitwise_result_type is int64_t:
+            if size >= 32:
+                start = nvarray_reversed_int_bitwise(source, out, size, scalar, op)
         if op == 6:
-            for i in range(size):
+            for i in range(start, size):
                 out[i] = _numeric_value(source[-i]) & scalar
         elif op == 7:
-            for i in range(size):
+            for i in range(start, size):
                 out[i] = _numeric_value(source[-i]) | scalar
         else:
-            for i in range(size):
+            for i in range(start, size):
                 out[i] = _numeric_value(source[-i]) ^ scalar
     elif op == 6:
         for i in range(size):

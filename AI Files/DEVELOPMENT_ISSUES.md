@@ -1356,6 +1356,12 @@ fell from 42.07 to 16.12 µs. Row-only reversal and stepped columns
 kept their existing paths. Focused checks matched NumPy for integer
 and Boolean arrays across ranks and scalar types.
 
+The second trial used a packed x86-64 load and swapped the two
+64-bit lanes before applying the scalar operation. The repeated
+48 × 64 fully reversed call fell from 1.64 to 1.26 µs, reaching
+2.33× NumPy. The 513 × 65 case fell from 16.20 to 13.27 µs.
+All bitwise view checks matched the previous output.
+
 ### Identity calls and Python list export on Fluffy
 
 Three native identity-conversion trials covered out-of-line conversion,
