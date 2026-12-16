@@ -5443,3 +5443,71 @@ provider alone. Calculating `atan` of the quotient changed 261 of the
 1,536 result values, so the scalar path was retained. The lazy reverse
 iterator trial saved about 3 ns of setup and left the scored short
 `list(reversed(array))` within timing variance.
+
+### Verification of native norm, predicates, indexing, and residue paths
+
+On George2 (Intel Linux, GCC 11.4), the default contiguous float64 norm
+can use the existing native x64 rounded-product sum tree after a packed
+proof of the original 1e150 magnitude bound. The 1,024-value report row
+reached 3.84× NumPy, with focused time 1,154 → 301 ns. All 11,880 warning,
+errno, status and value records matched. Reversed arrays and inputs outside
+the range preserve their original fallback. Contiguous 16,384- and
+262,144-value controls improved and remain below NumPy's speed.
+
+For reversed glibc `log`, `log10` and `log2`, a fully verified bitwise
+period of positive normal inputs permits replaying each result from the
+same scalar provider under default MXCSR. The focused 48 × 64 rows took
+18.49 → 2.31 µs for `log`, 27.49 → 2.85 µs for `log10`, and
+20.07 → 2.56 µs for `log2`. Distinct or late-period mismatches keep their
+original arithmetic. All 33,000 value, payload, errno, warning and status
+records matched. The separate sorted `unique` probe was a different
+fixture from the repeated-value `unique` full row, which stayed at 1.07×.
+
+On Fluffy (Linux ARM64, GCC 13.3), cache a column's existing ordered norm
+until a Jacobi rotation writes that column. For the batched 8 × 8
+fixture, focused largest, smallest and nuclear norms improved from
+10.51 to 9.31 µs, 10.39 to 9.48 µs, and 10.22 to 9.66 µs, respectively.
+All 7,200 exact records matched. Staging the pair products separately
+helped larger matrices and regressed 8 × 8 random controls. Caching
+inverses with simplified normalization changed the raw parity digest.
+The three ranked 8 × 8 rows remain below 2.0× after these trials.
+
+For reused unary outputs, verify packed 2D layout from already validated
+native dimensions and steps. On ARM64, the existing compiler-vectorized
+bit union calculates the same finite prefix with less overhead than
+handwritten grouped NEON loads. Fluffy's 512 × 3 focused times were
+248 → 194 ns for `isfinite`, 241 → 191 ns for `isnan` and 239 → 188 ns for
+`isinf`. All 19,440 exact cases matched, including mixed IEEE bit patterns
+and aliasing across externally backed buffers. The focused larger cases
+remain below 2.0× after three attempts.
+
+On Bill (Intel Windows, MSVC), put exact rank-three and rank-four integer
+tuple indexing inside the existing basic parser, after the lower-rank
+call sites. Numeric reads improved 12–16% and writes 13–16%. The final
+trial left 2D float controls within 1%, and all 92,452 values and error
+records matched. A packed bitwise sign extraction improved the focused
+512 × 3 reused `signbit` case from 489 to 445 ns. Full reuse was 1.54×.
+A separate uniform-sign screen gave inconsistent additional gains.
+
+On Fred WSL, the bounded ARM64 float remainder calculation reuses the
+same subtraction and fallback as the existing exact platform path.
+The 1,024-value full `mod` and `remainder` rows reached 3.60× and 3.61×.
+Reused output reached 2.53× in focus. All 80,352 value and floating-state
+checks matched, with small functions about 1–2% slower and rejected wide
+controls 0.5–4.0% slower. On Fred Windows, explicit groups of native
+integer `abs` instructions were faster than the compiler-vectorized
+unsigned formula. The 1,024-value focused function took 326 → 191 ns and
+the operator 305 → 171 ns. Reused output remained at 1.47×. All 248 exact
+values and overlaps matched.
+
+On Theburrow, short verified divisor periods permit reuse in reflected
+int64 `divmod` and floor division for contiguous or fully reversed
+matrices. Screen an input suffix before the full comparison so a late
+period mismatch stays close to the original loop cost. The full 48 × 64
+`divmod` rows reached 2.97× and 3.14×, with 9,072 exact comparisons.
+For float64 `vecdot`, reuse the original product sum tree with separate
+rounded multiply and addition. Screen input endpoints for common early
+or late exceptions, and restore FPSR before replay if the packed path
+encounters an exceptional result. The full 1,024-value row reached 3.38×.
+The 16,384-value distinct control reached 1.06× in focus. All 46,080 exact
+observations and 162 focused tests passed.
