@@ -317,7 +317,7 @@ def divide(left, right, out=None, *, casting="same_kind"):
     Outputs may expand the broadcast shape.
     """
     if (
-        NVARRAY_ARM64_KERNELS and out is None
+        (NVARRAY_ARM64_KERNELS or NVARRAY_X64_SSE2) and out is None
         and type(casting) is str and casting == "same_kind"
     ):
         direct_vector = _direct_float_vector_divide(left, right)
