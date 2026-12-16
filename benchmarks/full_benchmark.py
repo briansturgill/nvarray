@@ -318,8 +318,12 @@ def chart(data, *, common=False):
                 if layout == "stepped":
                     dimensions = "4 × 8 × 4" if size == 3 else "4 × 32 × 32"
                     layout = "reversed batches, stepped last axis"
-                elif layout == "transposed":
+                elif layout in ("transposed", "transposed_keep"):
                     dimensions = "16 × 8" if size == 3 else "128 × 256"
+                    layout = (
+                        "transposed, column-major output" if layout == "transposed_keep"
+                        else "transposed, row-major output"
+                    )
                 else:
                     dimensions = "8 × 16" if size == 3 else "256 × 128"
                 inputs = f"{dimensions}, {label}, {layout}"
@@ -553,6 +557,10 @@ PREDICATE_LAYOUT_CASES = {
     "signbit.strided_int": ("signbit", np.int64, "int64", "stepped"),
     "contains.strided_float": ("contains", np.float64, "float64, absent value", "stepped"),
     "isfinite.transposed": ("isfinite", np.float64, "float64", "transposed"),
+    **{
+        f"{operation}.transposed_keep": (operation, np.float64, "float64", "transposed_keep")
+        for operation in ("isnan", "isinf", "isfinite", "signbit", "isneginf", "isposinf")
+    },
     "signbit.reversed_float": ("signbit", np.float64, "float64", "fully reversed"),
 }
 
@@ -768,7 +776,7 @@ def _supplemental_case(name, size, module):
         value = qa.array(source) if module is qa else source
         if layout == "reversed":
             value = value[::-1, ::-1]
-        elif layout == "transposed":
+        elif layout in ("transposed", "transposed_keep"):
             value = value.T
         output = module.empty(rows * columns if axis is None else value.shape)
         operation = getattr(module, operation_name)
@@ -817,7 +825,10 @@ def _supplemental_case(name, size, module):
             shape = (8, 16) if size == 3 else (256, 128)
         source = ((np.arange(np.prod(shape)) % 101) - 50).astype(dtype).reshape(shape)
         if operation_name == "isnan":
-            source[::2, ::7, ::3] = np.nan
+            if layout == "stepped":
+                source[::2, ::7, ::3] = np.nan
+            else:
+                source[::7, ::3] = np.nan
         value = qa.asarray(source) if module is qa else source
         if layout == "stepped":
             value = value[::-1, :, ::2]
@@ -828,6 +839,10 @@ def _supplemental_case(name, size, module):
         if operation_name == "contains":
             return lambda: 1_000.0 in value
         operation = getattr(module, operation_name)
+        if layout == "transposed_keep" and (module is qa or isinstance(operation, np.ufunc)):
+            return lambda: operation(value, order="K")
+        if layout == "transposed" and module is np:
+            return lambda: operation(value, order="C")
         return lambda: operation(value)
     if name == "tile.2d":
         rows, columns = (2, 3) if size == 3 else (48, 64)

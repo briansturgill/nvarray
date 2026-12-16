@@ -198,13 +198,13 @@ cdef void _integer_signbit(
             offset = _next_strided_row(a, offset, coordinates, last)
 
 
-cdef object _numeric_predicate(object value, int op, nvarray out=None):
+cdef object _numeric_predicate(object value, int op, nvarray out=None, bint keep_order=False):
     cdef nvarray a, result
     cdef Py_ssize_t i, length
     cdef double x
     cdef double *source
     cdef unsigned char *target
-    cdef bint negative, nan, infinity, contiguous
+    cdef bint negative, nan, infinity, contiguous, fortran = False
     if (
         not NVARRAY_COMMON_KERNELS and out is None and type(value) is nvarray
         and (NVARRAY_IEEE_BINARY64 or NVARRAY_DARWIN_ARM64)
@@ -221,18 +221,26 @@ cdef object _numeric_predicate(object value, int op, nvarray out=None):
                 )
             return result
     a = value if out is not None else _as_array(value)
-    result = _new_array(a._shape, BOOL, False) if out is None else out
+    if out is None:
+        fortran = keep_order and a._ndim > 1 and not _is_contiguous(a) and _has_fortran_layout(a)
+        if fortran:
+            result = _new_array(a._shape[::-1], BOOL, False)
+            result = _view(result, a._shape, result._strides[::-1], 0)
+        else:
+            result = _new_array(a._shape, BOOL, False)
+    else:
+        result = out
     length = _array_size(a)
     if length:
         target = <unsigned char*>result._storage.data + result._offset
         if a._storage.kind != FLOAT:
             if op == 3 and a._storage.kind == INT:
-                _integer_signbit(a, target, length, out is not None or _is_contiguous(a))
+                _integer_signbit(a, target, length, fortran or out is not None or _is_contiguous(a))
             else:
                 memset(target, op == 2, length)
         elif (NVARRAY_IEEE_BINARY64 or NVARRAY_DARWIN_ARM64) and sizeof(double) == sizeof(uint64_t):
             # The direct-output caller already checked both layouts.
-            contiguous = out is not None or _is_contiguous(a)
+            contiguous = fortran or out is not None or _is_contiguous(a)
             if contiguous or a._ndim == 1:
                 _float_predicate_bits(
                     <double*>a._storage.data + a._offset, target, length,
@@ -243,7 +251,7 @@ cdef object _numeric_predicate(object value, int op, nvarray out=None):
         else:
             source = <double*>a._storage.data
             for i in range(length):
-                x = source[a._linear_offset(i)]
+                x = source[a._offset + i if fortran else a._linear_offset(i)]
                 nan = c_isnan(x)
                 infinity = c_isinf(x)
                 negative = c_copysign(1.0, x) < 0
@@ -280,28 +288,48 @@ cdef inline object _predicate_output(nvarray source, nvarray destination, int op
     return _numeric_predicate(source, op, destination)
 
 
-def isnan(value, out=None, *, casting="same_kind"):
+cdef inline bint _predicate_keep_order(object order) except -1:
+    if not isinstance(order, str):
+        raise TypeError("order must be a string")
+    if order == "C":
+        return False
+    if order == "K":
+        return True
+    raise ValueError("order must be 'C' or 'K'")
+
+
+cdef inline object _apply_predicate(
+    object value, object out, object casting, int op, bint keep_order,
+):
+    cdef nvarray direct_output
+    if out is not None:
+        direct_output = _direct_unary_destination(value, out, BOOL)
+        if direct_output is not None:
+            return _predicate_output(<nvarray>value, direct_output, op)
+        return _store_result(_numeric_predicate(value, op, None, keep_order), out, casting)
+    return _numeric_predicate(value, op, None, keep_order)
+
+
+def isnan(value, out=None, *, casting="same_kind", order="C"):
     """Test elementwise for NaN.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves
+    column-major layout for column-major contiguous inputs and allocates
+    row-major results otherwise. A supplied `out` sets the result layout.
     """
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=False)
 
     if casting != "same_kind":
         _validate_casting(casting)
-    if out is not None:
-        direct_output = _direct_unary_destination(value, out, BOOL)
-        if direct_output is not None:
-            return _predicate_output(<nvarray>value, <nvarray>direct_output, 0)
-        return _store_result(isnan(value), out, casting)
-
-    return _numeric_predicate(value, 0)
+    return _apply_predicate(value, out, casting, 0, _predicate_keep_order(order))
 
 
-def isinf(value, out=None, *, casting="same_kind"):
+def isinf(value, out=None, *, casting="same_kind", order="C"):
     """Test elements for infinite values.
 
     Test elementwise for positive or negative infinity.
@@ -309,91 +337,81 @@ def isinf(value, out=None, *, casting="same_kind"):
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves
+    column-major layout for column-major contiguous inputs and allocates
+    row-major results otherwise. A supplied `out` sets the result layout.
     """
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=False)
 
     if casting != "same_kind":
         _validate_casting(casting)
-    if out is not None:
-        direct_output = _direct_unary_destination(value, out, BOOL)
-        if direct_output is not None:
-            return _predicate_output(<nvarray>value, <nvarray>direct_output, 1)
-        return _store_result(isinf(value), out, casting)
-
-    return _numeric_predicate(value, 1)
+    return _apply_predicate(value, out, casting, 1, _predicate_keep_order(order))
 
 
-def isfinite(value, out=None, *, casting="same_kind"):
+def isfinite(value, out=None, *, casting="same_kind", order="C"):
     """Test elementwise for finite values.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves
+    column-major layout for column-major contiguous inputs and allocates
+    row-major results otherwise. A supplied `out` sets the result layout.
     """
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=False)
 
     if casting != "same_kind":
         _validate_casting(casting)
-    if out is not None:
-        direct_output = _direct_unary_destination(value, out, BOOL)
-        if direct_output is not None:
-            return _predicate_output(<nvarray>value, <nvarray>direct_output, 2)
-        return _store_result(isfinite(value), out, casting)
-
-    return _numeric_predicate(value, 2)
+    return _apply_predicate(value, out, casting, 2, _predicate_keep_order(order))
 
 
-def signbit(value, out=None, *, casting="same_kind"):
+def signbit(value, out=None, *, casting="same_kind", order="C"):
     """Test the sign bit of each element.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves
+    column-major layout for column-major contiguous inputs and allocates
+    row-major results otherwise. A supplied `out` sets the result layout.
     """
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=False)
 
     if casting != "same_kind":
         _validate_casting(casting)
-    if out is not None:
-        direct_output = _direct_unary_destination(value, out, BOOL)
-        if direct_output is not None:
-            return _predicate_output(<nvarray>value, <nvarray>direct_output, 3)
-        return _store_result(signbit(value), out, casting)
-
-    return _numeric_predicate(value, 3)
+    return _apply_predicate(value, out, casting, 3, _predicate_keep_order(order))
 
 
-def isneginf(value, out=None):
+def isneginf(value, out=None, *, order="C"):
     """Test elementwise for negative infinity.
 
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves
+    column-major layout for column-major contiguous inputs and allocates
+    row-major results otherwise. A supplied `out` sets the result layout.
     """
-    if out is not None:
-        direct_output = _direct_unary_destination(value, out, BOOL)
-        if direct_output is not None:
-            return _predicate_output(<nvarray>value, <nvarray>direct_output, 4)
-        return _store_result(isneginf(value), out, "unsafe")
-
-    return _numeric_predicate(value, 4)
+    return _apply_predicate(value, out, "unsafe", 4, _predicate_keep_order(order))
 
 
-def isposinf(value, out=None):
+def isposinf(value, out=None, *, order="C"):
     """Test elementwise for positive infinity.
 
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
-    """
-    if out is not None:
-        direct_output = _direct_unary_destination(value, out, BOOL)
-        if direct_output is not None:
-            return _predicate_output(<nvarray>value, <nvarray>direct_output, 5)
-        return _store_result(isposinf(value), out, "unsafe")
 
-    return _numeric_predicate(value, 5)
+    `order="C"` allocates a row-major result. `order="K"` preserves
+    column-major layout for column-major contiguous inputs and allocates
+    row-major results otherwise. A supplied `out` sets the result layout.
+    """
+    return _apply_predicate(value, out, "unsafe", 5, _predicate_keep_order(order))
 
 
 cdef void _square_packed(const double *source, double *target, Py_ssize_t length) except *:
