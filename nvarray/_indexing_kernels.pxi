@@ -704,12 +704,46 @@ cdef nvarray _gather_bool_mask_neon(
     return result
 
 
+cdef nvarray _gather_flat_bool_mask_x64(
+    nvarray source, const unsigned char *mask, Py_ssize_t size, int step,
+):
+    cdef uint16_t local_packed[256]
+    cdef uint16_t *packed = local_packed
+    cdef int kind = source._storage.kind
+    cdef Py_ssize_t width = _itemsize(kind), selected
+    cdef Py_ssize_t groups = size // 16 + (size % 16 != 0)
+    cdef char *values = <char*>source._storage.data + source._offset * width
+    cdef char *target
+    cdef nvarray result
+    if groups > 256:
+        packed = <uint16_t*>PyMem_Malloc(groups * sizeof(uint16_t))
+        if packed == NULL:
+            return None
+    try:
+        # Count and gather from the same packed snapshot of the Boolean mask.
+        selected = nvarray_pack_bool_mask_x64(mask, size, packed)
+        result = _new_vector((selected,), selected, kind, False)
+        target = <char*>result._storage.data
+        if selected == size:
+            if step == 1:
+                memcpy(target, values, size * width)
+            else:
+                _copy_reversed_bytes(values, target, size, width)
+        elif selected:
+            nvarray_gather_flat_bool_mask_x64(values, packed, target, size, width, step)
+        return result
+    finally:
+        if packed != local_packed:
+            PyMem_Free(packed)
+
+
 cdef object _gather_bool_mask(nvarray source, object key):
     cdef nvarray mask, result
     cdef Py_ssize_t i, j, n, offset, row_offset, count = 0, position = 0
     cdef Py_ssize_t last, inner, rows
     cdef Py_ssize_t coordinates[4]
     cdef bint source_contiguous
+    cdef int step
     cdef unsigned char *mask_data
     cdef int64_t *wide_source
     cdef int64_t *wide_target
@@ -725,6 +759,12 @@ cdef object _gather_bool_mask(nvarray source, object key):
     mask_data = <unsigned char*>mask._storage.data + mask._offset
     n = _array_size(source)
     source_contiguous = _is_contiguous(source)
+    if NVARRAY_X64_SSE2 and n >= 32:
+        step = 1 if source_contiguous else (-1 if _is_reversed_contiguous_unary(source) else 0)
+        if step:
+            result = _gather_flat_bool_mask_x64(source, mask_data, n, step)
+            if result is not None:
+                return result
     if (
         (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64)
         and (
