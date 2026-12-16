@@ -5469,6 +5469,21 @@ cdef extern from *:
         return signaling != 0;
     }
 
+    #if NVARRAY_X64_SSE2
+    template<bool Product>
+    static void nvarray_axis0_float_rows(const double *source, double *__restrict target,
+                                        Py_ssize_t rows, Py_ssize_t columns,
+                                        Py_ssize_t row_step) noexcept {
+        std::fill_n(target, columns, Product ? 1.0 : 0.0);
+        for (Py_ssize_t row = 0; row < rows; ++row) {
+            const double *values = source + row * row_step;
+            for (Py_ssize_t column = 0; column < columns; ++column)
+                target[column] = Product ? target[column] * values[column]
+                                         : target[column] + values[column];
+        }
+    }
+    #endif
+
     static int nvarray_axis0_reduce(const double *source, double *target,
                                    Py_ssize_t rows, Py_ssize_t columns,
                                    Py_ssize_t row_step, int multiply) {
@@ -5502,6 +5517,21 @@ cdef extern from *:
                     acc += source[row * row_step + column];
             }
             target[column] = acc;
+        }
+        return 1;
+    #elif NVARRAY_X64_SSE2
+        if (rows < 4 || columns < 8 ||
+            (_mm_getcsr() & _MM_MASK_MASK) != _MM_MASK_MASK) return 0;
+        if (multiply)
+            nvarray_axis0_float_rows<true>(source, target, rows, columns, row_step);
+        else
+            nvarray_axis0_float_rows<false>(source, target, rows, columns, row_step);
+        // Let the scalar fold select NaN payloads when a column produced a
+        // NaN. The output is independent and floating-point traps are masked.
+        for (Py_ssize_t col = 0; col < columns; ++col) {
+            uint64_t bits;
+            memcpy(&bits, target + col, sizeof(bits));
+            if ((bits & UINT64_C(0x7fffffffffffffff)) > UINT64_C(0x7ff0000000000000)) return 0;
         }
         return 1;
     #else
