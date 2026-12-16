@@ -2650,7 +2650,7 @@ cdef extern from *:
 
     static bool nvarray_trunc_quiet_prefix(const double *source, double *target,
                                          Py_ssize_t size) noexcept {
-    #if NVARRAY_ARM64_LIBM && NVARRAY_ARM_NEON
+    #if NVARRAY_ARM64_KERNELS && NVARRAY_ARM_NEON
         if (size < 16 || size % 4 || source == target ||
             !nvarray_arm64_libm::default_mode()) return false;
         constexpr uint64_t invalid = 1;

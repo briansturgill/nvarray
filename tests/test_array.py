@@ -5637,6 +5637,39 @@ def test_sqrt_reversed_exceptional_bits_flags_and_rounding(size, position, reuse
         assert fenv.fesetexceptflag(ctypes.byref(saved), exceptions) == 0
 
 
+@pytest.mark.parametrize("reuse", [False, True])
+def test_apple_trunc_replays_signaling_nan_warning(reuse):
+    import gc
+    import platform
+
+    if sys.platform != "darwin" or platform.machine() != "arm64":
+        pytest.skip("requires the Apple ARM64 truncation path")
+    bits = np.full(64, 0xBFD0000000000000, dtype=np.uint64)
+    bits[57] = 0xFFF0000000001234
+    source = qa.array(bits.view(np.float64))
+    out = qa.empty_like(source) if reuse else None
+    fenv = ctypes.CDLL(None)
+    saved = (ctypes.c_uint64 * 8)()
+    assert fenv.fegetenv(ctypes.byref(saved)) == 0
+    gc_was_enabled = gc.isenabled()
+    gc.disable()
+    try:
+        with pytest.warns(RuntimeWarning, match="invalid value encountered in trunc"):
+            assert fenv.feclearexcept(0x9F) == 0
+            assert fenv.feraiseexcept(0x2) == 0
+            result = qa.trunc(source, out=out)
+            assert fenv.fetestexcept(0x9F) == 0x2
+    finally:
+        assert fenv.fesetenv(ctypes.byref(saved)) == 0
+        if gc_was_enabled:
+            gc.enable()
+    expected = np.full(64, 0x8000000000000000, dtype=np.uint64)
+    expected[57] = 0xFFF8000000001234
+    assert result.tobytes() == expected.tobytes()
+    if reuse:
+        assert result is out
+
+
 @pytest.mark.parametrize("name", ["floor", "ceil", "trunc"])
 @pytest.mark.parametrize("size", [3, 4, 5, 17])
 @pytest.mark.parametrize("layout", ["contiguous", "reversed"])
