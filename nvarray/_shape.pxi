@@ -1400,6 +1400,7 @@ cdef nvarray _take_short_columns(
     cdef nvarray source, output, index_array = None
     cdef Py_ssize_t rows, count, j, n
     cdef int64_t raw, offsets[64]
+    cdef const int64_t *index_values = NULL
     cdef int overflow, mode_code
     cdef object index
     if (
@@ -1420,6 +1421,8 @@ cdef nvarray _take_short_columns(
         return None
     if not 1 <= count <= 64:
         return None
+    if index_array is not None:
+        index_values = <const int64_t*>index_array._storage.data + index_array._offset
     if mode == "raise":
         mode_code = 0
     elif mode == "wrap":
@@ -1449,10 +1452,8 @@ cdef nvarray _take_short_columns(
         ):
             return None
     for j in range(count):
-        if index_array is not None:
-            raw = _read_int(
-                index_array._storage, index_array._offset + j * index_array._steps[0]
-            )
+        if index_values != NULL:
+            raw = index_values[j * index_array._steps[0]]
         else:
             index = indices[j]
             if type(index) is not int:
@@ -1471,7 +1472,18 @@ cdef nvarray _take_short_columns(
                 raw += n
         offsets[j] = raw * source._steps[1]
     if out is None:
-        output = _new_array((rows, count), source._storage.kind, False)
+        if source._storage.kind == BOOL and count == 3 and rows <= PY_SSIZE_T_MAX // 3:
+            output = nvarray.__new__(nvarray)
+            output._shape = (source._shape[0], 3)
+            output._strides = (3, 1)
+            output._ndim = 2
+            output._dims[0] = rows
+            output._dims[1] = 3
+            output._steps[0] = 3
+            output._steps[1] = 1
+            output._allocate_owned_storage(rows * 3, BOOL, False)
+        else:
+            output = _new_array((rows, count), source._storage.kind, False)
     if source._storage.kind == BOOL:
         _copy_bool_columns(
             <const char*>source._storage.data, <char*>output._storage.data,
