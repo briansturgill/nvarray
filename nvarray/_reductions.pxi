@@ -1129,7 +1129,6 @@ cdef object _sum_mean_options(
     # new output, three contiguous columns, and floating-point traps masked.
     fuse_float_truth = (
         kind == BOOL
-        and not is_mean
         and out is None
         and type(a) is nvarray
         and a._storage.kind == FLOAT
