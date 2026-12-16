@@ -2821,7 +2821,36 @@ cdef object _direct_logical_array_output(object left, object right, object out, 
         output._require_writable()
     if not _direct_output_layout(output):
         _require_distinct_output_elements(output)
+    if (
+        not NVARRAY_COMMON_KERNELS and op == 2 and size >= 128
+        and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+        and a._storage.kind == b._storage.kind == FLOAT
+        and a._steps[a._ndim - 1] == b._steps[b._ndim - 1] == -1
+        and a._shape == b._shape == output._shape and _is_contiguous(output)
+        and _is_reversed_contiguous_unary(a) and _is_reversed_contiguous_unary(b)
+    ):
+        _logical_float_xor_reversed(
+            <double*>a._storage.data + (a._offset - (size - 1)),
+            <double*>b._storage.data + (b._offset - (size - 1)),
+            <unsigned char*>output._storage.data + output._offset, size,
+        )
+        return output
     return output if _broadcast_logical_native(a, b, output, size, op, True) else None
+
+
+cdef void _logical_float_xor_reversed(
+    double *left, double *right, unsigned char *out, Py_ssize_t size,
+) except *:
+    cdef int vector_signaling = 0
+    cdef Py_ssize_t i = nvarray_logical_xor_reversed(left, right, out, size, &vector_signaling)
+    cdef uint64_t a, b, signaling = vector_signaling
+    for i in range(i, size):
+        a = _float_magnitude_bits(left[i])
+        b = _float_magnitude_bits(right[i])
+        out[size - i - 1] = (a != 0) != (b != 0)
+        signaling |= _logical_signaling_bits(a) | _logical_signaling_bits(b)
+    if signaling and feraiseexcept(FE_INVALID) != 0:
+        raise RuntimeError("could not raise floating-point invalid exception")
 
 
 def logical_and(left, right, out=None, *, casting="same_kind"):
