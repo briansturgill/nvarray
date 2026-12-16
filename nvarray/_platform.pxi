@@ -974,7 +974,13 @@ cdef extern from *:
                                                  : vshrq_n_u32(lo, 31);
                 const uint32x4_t second = op == 2 ? vcltq_u32(vandq_u32(hi, exponent), exponent)
                                                   : vshrq_n_u32(hi, 31);
-                const auto halves = vuzp1q_u16(vreinterpretq_u16_u32(first), vreinterpretq_u16_u32(second));
+            #if NVARRAY_MSVC_ARM64 || (defined(__BYTE_ORDER__) && \
+                __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+                const uint16x8_t halves = vuzp1q_u16(
+                    vreinterpretq_u16_u32(first), vreinterpretq_u16_u32(second));
+            #else
+                const uint16x8_t halves = vcombine_u16(vmovn_u32(first), vmovn_u32(second));
+            #endif
                 const uint8x8_t bytes = vmovn_u16(halves);
                 vst1_u8(target + i, op == 2 ? vand_u8(bytes, vdup_n_u8(1)) : bytes);
             }
