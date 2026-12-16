@@ -262,6 +262,49 @@ cdef void _assembly_cast_row(
             )
 
 
+cdef bint _concatenate_flat_casts(
+    object arrays, nvarray result, int kind, Py_ssize_t width, bint allow_reuse,
+) except -1:
+    cdef nvarray item, previous = None
+    cdef Py_ssize_t step, count, converted
+    cdef Py_ssize_t target_offset = result._offset, prior_offset = 0
+    cdef char *target = <char*>result._storage.data
+    for item in arrays:
+        if not _is_contiguous(item) and not _is_reversed_contiguous_unary(item):
+            return False
+    for item in arrays:
+        count = _array_size(item)
+        if not count:
+            continue
+        if previous is item:
+            memcpy(target + target_offset * width, target + prior_offset * width,
+                   count * width)
+        else:
+            step = 1 if _is_contiguous(item) else -1
+            converted = 0
+            if count >= 64 and kind == INT and item._storage.kind == FLOAT:
+                converted = nvarray_cast_int64_prefix(
+                    <double*>item._storage.data + item._offset,
+                    <int64_t*>result._storage.data + target_offset,
+                    count,
+                    step,
+                )
+            if converted < count:
+                _assembly_cast_row(
+                    item,
+                    result,
+                    item._offset + converted * step,
+                    target_offset + converted,
+                    count - converted,
+                    step,
+                )
+            if allow_reuse and count >= 64:
+                previous = item
+                prior_offset = target_offset
+        target_offset += count
+    return True
+
+
 cdef object _concatenate_native_options(
     object arrays, object axis, object out, object dtype, object casting
 ):
@@ -335,31 +378,32 @@ cdef object _concatenate_native_options(
         if fegetexceptflag(&saved, FE_INVALID) != 0 or feclearexcept(FE_INVALID) != 0:
             raise RuntimeError("could not save floating-point exception state")
     width = _itemsize(kind)
-    for item in arrays:
-        if ax == 0 and _is_contiguous(item):
-            count = _array_size(item)
-            _assembly_cast_row(
-                item,
-                result,
-                item._offset,
-                result._offset + start * a._dims[1],
-                count,
-                1,
-            )
-        else:
-            for row in range(item._dims[0]):
-                target_offset = result._offset + (
-                    (start + row) * columns if ax == 0 else row * total + start
-                )
+    if ax != 0 or not _concatenate_flat_casts(arrays, result, kind, width, output is None):
+        for item in arrays:
+            if ax == 0 and _is_contiguous(item):
+                count = _array_size(item)
                 _assembly_cast_row(
                     item,
                     result,
-                    item._offset + row * item._steps[0],
-                    target_offset,
-                    item._dims[1],
-                    item._steps[1],
+                    item._offset,
+                    result._offset + start * a._dims[1],
+                    count,
+                    1,
                 )
-        start += item._dims[ax]
+            else:
+                for row in range(item._dims[0]):
+                    target_offset = result._offset + (
+                        (start + row) * columns if ax == 0 else row * total + start
+                    )
+                    _assembly_cast_row(
+                        item,
+                        result,
+                        item._offset + row * item._steps[0],
+                        target_offset,
+                        item._dims[1],
+                        item._steps[1],
+                    )
+            start += item._dims[ax]
     if converting_float:
         invalid = fetestexcept(FE_INVALID)
         if fesetexceptflag(&saved, FE_INVALID) != 0:

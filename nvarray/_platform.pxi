@@ -4124,6 +4124,47 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_X64_VARIABLE_SHIFT && NVARRAY_IEEE_BINARY64
+    template<bool Reverse>
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static Py_ssize_t nvarray_cast_int64_avx2(
+        const double *source, int64_t *target, Py_ssize_t count) noexcept {
+        const auto magnitude = _mm256_set1_epi64x(INT64_MAX);
+        // Packed truncation produces signed int32 values before sign extension.
+        const auto limit = _mm256_set1_epi64x(INT64_C(0x41dfffffffffffff));
+        Py_ssize_t i = 0;
+        for (; count - i >= 4; i += 4) {
+            auto values = _mm256_loadu_pd(Reverse ? source - i - 3 : source + i);
+            const auto absolute = _mm256_and_si256(_mm256_castpd_si256(values), magnitude);
+            if (_mm256_movemask_pd(_mm256_castsi256_pd(_mm256_cmpgt_epi64(absolute, limit))))
+                break;
+            if (Reverse) values = _mm256_permute4x64_pd(values, _MM_SHUFFLE(0, 1, 2, 3));
+            _mm256_storeu_si256(reinterpret_cast<__m256i *>(target + i),
+                _mm256_cvtepi32_epi64(_mm256_cvttpd_epi32(values)));
+        }
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+        return i;
+    }
+    #endif
+
+    static Py_ssize_t nvarray_cast_int64_prefix(
+        const double *source, int64_t *target, Py_ssize_t count, Py_ssize_t step) noexcept {
+    #if NVARRAY_X64_VARIABLE_SHIFT && NVARRAY_IEEE_BINARY64
+        constexpr unsigned int controls = _MM_MASK_MASK | UINT32_C(0x8040);
+        if (count < 64 || (_mm_getcsr() & controls) != _MM_MASK_MASK ||
+            !nvarray_avx2_supported()) return 0;
+        if (step == 1) return nvarray_cast_int64_avx2<false>(source, target, count);
+        if (step == -1) return nvarray_cast_int64_avx2<true>(source, target, count);
+    #endif
+        return 0;
+    }
+
     static Py_ssize_t nvarray_int64_compare(const int64_t *left, const int64_t *right,
                                             unsigned char *out, Py_ssize_t size, int op) {
     #if NVARRAY_MSVC_ARM64
@@ -8782,6 +8823,9 @@ cdef extern from *:
     ) noexcept
     int nvarray_nan_extreme_contiguous(
         const double *source, Py_ssize_t size, bint maximum, double *answer
+    ) noexcept
+    Py_ssize_t nvarray_cast_int64_prefix(
+        const double *source, int64_t *target, Py_ssize_t count, Py_ssize_t step
     ) noexcept
     double nvarray_libm_floor(double value) noexcept
     double nvarray_libm_ceil(double value) noexcept
