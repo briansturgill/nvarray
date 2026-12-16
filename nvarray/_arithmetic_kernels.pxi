@@ -558,6 +558,7 @@ cdef void _contiguous_power_float(
     Py_ssize_t right_step,
 ) noexcept:
     cdef Py_ssize_t i
+    cdef double exponent
     cdef int mode = _scalar_power_mode(right[0]) if right_step == 0 else 0
     if mode == 1:
         for i in range(size):
@@ -567,6 +568,15 @@ cdef void _contiguous_power_float(
             out[i] = left[i * left_step]
     elif mode:
         nvarray_scalar_power_arithmetic(left, out, size, left_step, mode)
+    elif NVARRAY_MSVC_X64 and left_step == 1 and right_step == 0 and size >= 8:
+        exponent = right[0]
+        for i in range(0, size - size % 4, 4):
+            out[i] = c_pow(left[i], exponent)
+            out[i + 1] = c_pow(left[i + 1], exponent)
+            out[i + 2] = c_pow(left[i + 2], exponent)
+            out[i + 3] = c_pow(left[i + 3], exponent)
+        for i in range(size - size % 4, size):
+            out[i] = c_pow(left[i], exponent)
     else:
         if not nvarray_vector_power_float(
             left, right, out, size, left_step, right_step
