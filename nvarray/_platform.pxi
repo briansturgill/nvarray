@@ -10644,9 +10644,31 @@ cdef extern from *:
         }
     #endif
         if (op == 1) {
+    #if NVARRAY_MSVC_ARM64
+            for (; size - i >= 8; i += 8) {
+                const auto a = vld1q_s64(source + i);
+                const auto b = vld1q_s64(source + i + 2);
+                const auto c = vld1q_s64(source + i + 4);
+                const auto d = vld1q_s64(source + i + 6);
+                const auto magnitude_a = vabsq_s64(a);
+                const auto magnitude_b = vabsq_s64(b);
+                const auto magnitude_c = vabsq_s64(c);
+                const auto magnitude_d = vabsq_s64(d);
+                vst1q_s64(target + i, magnitude_a);
+                vst1q_s64(target + i + 2, magnitude_b);
+                vst1q_s64(target + i + 4, magnitude_c);
+                vst1q_s64(target + i + 6, magnitude_d);
+            }
+            for (; size - i >= 2; i += 2) {
+                const auto values = vld1q_s64(source + i);
+                const auto magnitude = vabsq_s64(values);
+                vst1q_s64(target + i, magnitude);
+            }
+    #else
             for (; i <= size - 8; i += 8)
                 for (int j = 0; j < 8; j += 2)
                     vst1q_s64(target + i + j, vabsq_s64(vld1q_s64(source + i + j)));
+    #endif
         }
         return i;
     #else
