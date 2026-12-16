@@ -3675,6 +3675,28 @@ cdef extern from *:
     }
     #endif
 
+    static bool nvarray_small_float_power_domain(const double *left, const double *right,
+                                                  Py_ssize_t size) noexcept {
+    #if NVARRAY_ARM64_KERNELS && NVARRAY_IEEE_BINARY64
+        if (!nvarray_arm64_libm::default_mode()) return false;
+        constexpr uint64_t low = UINT64_C(0x3f70000000000000);
+        constexpr uint64_t base_high = UINT64_C(0x4070000000000000);
+        constexpr uint64_t exponent_high = UINT64_C(0x4020000000000000);
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            uint64_t base, exponent;
+            memcpy(&base, left + i, sizeof(base));
+            memcpy(&exponent, right + i, sizeof(exponent));
+            exponent &= UINT64_C(0x7fffffffffffffff);
+            // Bases in [2^-8, 2^8] and bounded exponents yield finite normal results.
+            if (base - low > base_high - low ||
+                (exponent && exponent - low > exponent_high - low)) return false;
+        }
+        return true;
+    #else
+        return false;
+    #endif
+    }
+
     static int nvarray_vector_power_float(const double *left, const double *right, double *target,
                                           Py_ssize_t size, Py_ssize_t left_step, Py_ssize_t right_step) {
     #if NVARRAY_ARM64_LIBM
@@ -9387,6 +9409,9 @@ cdef extern from *:
     ) noexcept
     void nvarray_repeat_double_period(
         double *target, Py_ssize_t size, Py_ssize_t period
+    ) noexcept
+    bint nvarray_small_float_power_domain(
+        const double *left, const double *right, Py_ssize_t size,
     ) noexcept
     int nvarray_vector_power_float(
         const double *left,
