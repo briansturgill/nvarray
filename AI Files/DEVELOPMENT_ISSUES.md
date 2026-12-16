@@ -6286,3 +6286,26 @@ odd middle row once. The 48 × 64 source focus took 1,404 to
 Full reached 2.88× and 3.29×. All 16,896 exact observations
 and 411 targeted tests passed, including noncanonical Boolean
 bytes in transposed views.
+
+On Theburrow (Apple Clang), pack 16 Boolean NaN/infinity results
+per iteration through the existing integer classifier. The
+1,024-value focus moved from 228–229 to 215–216 ns. Early-special
+and mixed inputs improved about 8%, wide mixed by 7–9%, and
+finite, reversed, and late-special controls stayed within about
+1%. All 36,576 exact observations and 155 targeted tests passed.
+The alternate split-word load slowed the official case to 255 ns.
+The table narrowing trial showed no gain independent of timing
+drift. Full 1,024 `isnan` and `isinf` both reached 1.83×.
+Reused 512 × 3 `isnan` reached 2.04×.
+
+On George2 (Intel Linux, GCC 11.4), verify the bounded periods
+of two matching contiguous float64 inputs, evaluate one joint
+period with the existing floor loop, and copy the period's results.
+Apply the proof at the fresh-output entry to preserve the existing
+contiguous and reused kernels. The first two placements slowed
+late-defect or distinct inputs by 6–13%. The narrower third trial
+moved 1,024 known values from 7.87–7.88 to 4.10–4.17 µs and
+the signed-period control from 8.06 to about 1.00 µs. Reversed,
+late-defect, distinct, and reused controls stayed close. All
+7,000 exact results and FP observations and 174 focused tests
+matched, including shared output, NaNs, infinities, and rounding.
