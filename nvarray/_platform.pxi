@@ -694,14 +694,15 @@ cdef extern from *:
     #if NVARRAY_ARM_NEON && (defined(__GNUC__) || defined(__clang__))
     #include <fenv.h>
     #endif
-    static int nvarray_square_float_status(const double *__restrict source,
+    template<bool Square>
+    static int nvarray_product_float_status(const double *__restrict source,
                                             double *__restrict target,
-                                            Py_ssize_t n) noexcept {
+                                            Py_ssize_t n, double factor) noexcept {
     #if NVARRAY_ARM_NEON && (defined(__GNUC__) || defined(__clang__))
         constexpr uint64_t invalid = UINT64_C(1);
         constexpr uint64_t divide_by_zero = UINT64_C(2);
         constexpr uint64_t overflow = UINT64_C(4);
-        constexpr uint64_t mask = invalid | divide_by_zero | overflow;
+        constexpr uint64_t mask = Square ? invalid | divide_by_zero | overflow : overflow;
         constexpr uint64_t trap_enables = UINT64_C(0x9f00);
         uint64_t control, before, after;
         __asm__ volatile ("mrs %0, fpcr" : "=r"(control) :: "memory");
@@ -710,19 +711,27 @@ cdef extern from *:
         if (before & mask)
             __asm__ volatile ("msr fpsr, %0" :: "r"(before & ~mask) : "memory");
         // The destination is new or disjoint from the source.
-        for (Py_ssize_t i = 0; i < n; ++i) target[i] = source[i] * source[i];
+        for (Py_ssize_t i = 0; i < n; ++i) target[i] = source[i] * (Square ? source[i] : factor);
         __asm__ volatile ("mrs %0, fpsr" : "=r"(after) :: "memory");
         if ((before | after) & mask) {
             // Restore warning flags and keep other sticky flags raised by the loop.
             const uint64_t restored = (after & ~mask) | (before & mask);
             __asm__ volatile ("msr fpsr, %0" :: "r"(restored) : "memory");
         }
-        return ((after & invalid) ? FE_INVALID : 0) |
-               ((after & divide_by_zero) ? FE_DIVBYZERO : 0) |
-               ((after & overflow) ? FE_OVERFLOW : 0);
+        return ((after & mask & invalid) ? FE_INVALID : 0) |
+               ((after & mask & divide_by_zero) ? FE_DIVBYZERO : 0) |
+               ((after & mask & overflow) ? FE_OVERFLOW : 0);
     #else
         return -1;
     #endif
+    }
+    static int nvarray_square_float_status(const double *source, double *target,
+                                            Py_ssize_t n) noexcept {
+        return nvarray_product_float_status<true>(source, target, n, 0.0);
+    }
+    static int nvarray_scale_float_status(const double *source, double *target,
+                                           Py_ssize_t n, double factor) noexcept {
+        return nvarray_product_float_status<false>(source, target, n, factor);
     }
     """
     int nvarray_int_minmax(
@@ -733,6 +742,9 @@ cdef extern from *:
     ) noexcept
     int nvarray_square_float_status(
         const double *source, double *target, Py_ssize_t n
+    ) noexcept
+    int nvarray_scale_float_status(
+        const double *source, double *target, Py_ssize_t n, double factor
     ) noexcept
 
 
