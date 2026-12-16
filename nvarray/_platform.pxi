@@ -1712,6 +1712,27 @@ cdef extern from *:
             return bad == 0;
         }
 
+    #if NVARRAY_DARWIN_ARM64
+        static bool apple_ordinary_atan2(const double *left, const double *right, int count) {
+            constexpr int index = trig_start + 4;
+            const auto magnitude = vdupq_n_u64(INT64_MAX);
+            const auto minimum = vdupq_n_u64(lower);
+            const auto span = vdupq_n_u64(ops[index].upper - lower);
+            auto outside = vdupq_n_u64(0);
+            int j = 0;
+            for (; j + 1 < count; j += 2) {
+                const auto a = vandq_u64(vreinterpretq_u64_f64(vld1q_f64(left + j)), magnitude);
+                const auto b = vandq_u64(vreinterpretq_u64_f64(vld1q_f64(right + j)), magnitude);
+                outside = vorrq_u64(outside, vorrq_u64(vcgtq_u64(vsubq_u64(a, minimum), span),
+                                                       vcgtq_u64(vsubq_u64(b, minimum), span)));
+            }
+            if (vgetq_lane_u64(outside, 0) | vgetq_lane_u64(outside, 1)) return false;
+            if (j == count) return true;
+            return eligible_tail(left + j, index) && !scalar_lane(left + j, index) &&
+                   eligible_tail(right + j, index) && !scalar_lane(right + j, index);
+        }
+    #endif
+
         static bool apple_blocks(const double *left, const double *right, double *target,
                                  Py_ssize_t size, Py_ssize_t step, int index, void *entry,
                                  bool *used_vector) {
@@ -1733,14 +1754,22 @@ cdef extern from *:
                         : apple_stage_unary<-1>(left - i, a, scalar, count, index, &scalar_count);
                     if (!eligible) return false;
                 } else {
-                    for (int j = 0; j < count; ++j) {
-                        const double *x = left + (i + j) * step;
-                        const double *y = right ? right + i + j : nullptr;
-                        if (!eligible_tail(x, index) || (y && !eligible_tail(y, index))) return false;
-                        scalar[j] = scalar_lane(x, index) || (y && scalar_lane(y, index));
-                        scalar_count += scalar[j];
-                        a[j] = scalar[j] ? 0.5 : *x;
-                        if (y) b[j] = scalar[j] ? 0.5 : *y;
+                #if NVARRAY_DARWIN_ARM64
+                    const bool needs_staging = step != 1 || index != trig_start + 4 ||
+                        !apple_ordinary_atan2(left + i, right + i, count);
+                #else
+                    const bool needs_staging = true;
+                #endif
+                    if (needs_staging) {
+                        for (int j = 0; j < count; ++j) {
+                            const double *x = left + (i + j) * step;
+                            const double *y = right + i + j;
+                            if (!eligible_tail(x, index) || !eligible_tail(y, index)) return false;
+                            scalar[j] = scalar_lane(x, index) || scalar_lane(y, index);
+                            scalar_count += scalar[j];
+                            a[j] = scalar[j] ? 0.5 : *x;
+                            b[j] = scalar[j] ? 0.5 : *y;
+                        }
                     }
                 }
                 if (scalar_count != count) {
