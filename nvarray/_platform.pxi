@@ -710,33 +710,60 @@ cdef extern from *:
         return 0;
     #endif
     }
-    #if NVARRAY_ARM_NEON && (defined(__GNUC__) || defined(__clang__))
+    #if NVARRAY_MSVC_ARM64
+    #include <intrin.h>
+    #include <arm64intr.h>
+    #endif
+    #if NVARRAY_MSVC_ARM64 || (NVARRAY_ARM_NEON && (defined(__GNUC__) || defined(__clang__)))
     #include <fenv.h>
     #endif
     template<bool Square>
     static int nvarray_product_float_status(const double *__restrict source,
                                             double *__restrict target,
                                             Py_ssize_t n, double factor) noexcept {
-    #if NVARRAY_ARM_NEON && (defined(__GNUC__) || defined(__clang__))
+    #if NVARRAY_MSVC_ARM64 || (NVARRAY_ARM_NEON && (defined(__GNUC__) || defined(__clang__)))
+    #if NVARRAY_MSVC_ARM64
+        if (Square) return -1;
+    #endif
         constexpr uint64_t invalid = UINT64_C(1);
         constexpr uint64_t divide_by_zero = UINT64_C(2);
         constexpr uint64_t overflow = UINT64_C(4);
         constexpr uint64_t mask = Square ? invalid | divide_by_zero | overflow : overflow;
         constexpr uint64_t trap_enables = UINT64_C(0x9f00);
         uint64_t control, before, after;
+    #if NVARRAY_MSVC_ARM64
+        control = static_cast<uint64_t>(_ReadStatusReg(ARM64_FPCR));
+        if (control & trap_enables) return -1;
+        before = static_cast<uint64_t>(_ReadStatusReg(ARM64_FPSR));
+        if (before & mask) _WriteStatusReg(ARM64_FPSR, before & ~mask);
+    #else
         __asm__ volatile ("mrs %0, fpcr" : "=r"(control) :: "memory");
         if (control & trap_enables) return -1;
         __asm__ volatile ("mrs %0, fpsr" : "=r"(before) :: "memory");
         if (before & mask)
             __asm__ volatile ("msr fpsr, %0" :: "r"(before & ~mask) : "memory");
+    #endif
         // The destination is new or disjoint from the source.
         Py_ssize_t i = Square && n >= 64 ? nvarray_square_neon(source, target, n) : 0;
+    #if NVARRAY_MSVC_ARM64
+        const auto scale = vdupq_n_f64(factor);
+        for (; i + 2 <= n; i += 2)
+            vst1q_f64(target + i, vmulq_f64(vld1q_f64(source + i), scale));
+    #endif
         for (; i < n; ++i) target[i] = source[i] * (Square ? source[i] : factor);
+    #if NVARRAY_MSVC_ARM64
+        after = static_cast<uint64_t>(_ReadStatusReg(ARM64_FPSR));
+    #else
         __asm__ volatile ("mrs %0, fpsr" : "=r"(after) :: "memory");
+    #endif
         if ((before | after) & mask) {
             // Restore warning flags and keep other sticky flags raised by the loop.
             const uint64_t restored = (after & ~mask) | (before & mask);
+    #if NVARRAY_MSVC_ARM64
+            _WriteStatusReg(ARM64_FPSR, restored);
+    #else
             __asm__ volatile ("msr fpsr, %0" :: "r"(restored) : "memory");
+    #endif
         }
         return ((after & mask & invalid) ? FE_INVALID : 0) |
                ((after & mask & divide_by_zero) ? FE_DIVBYZERO : 0) |
