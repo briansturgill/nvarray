@@ -998,6 +998,31 @@ four rounding modes. The first trial on AArch64 GCC and Apple Clang
 slowed the 512 × 3 case from 0.40 to 0.71 µs and 0.30 to 0.69 µs.
 Keep the compiler's rounding loop for those AArch64 builds.
 
+### Portable contiguous floating argmin and argmax
+
+Screen complete 64-value blocks with a bitwise AND and OR of the
+binary64 values. A shared exponent bit excludes exponent zero from
+the block, and a missing exponent bit excludes infinities and NaNs.
+Use the existing exact classifier on ambiguous blocks and the tail.
+The existing 16-lane value reducer and an unrolled equality scan then
+find the first index. A zero ties with either sign. Use the original
+logical-order loop if the exact screen encounters a NaN or subnormal.
+
+On Fred Windows ARM64 (MSVC 14.51), focused common-build repeats on the
+1,024-element increasing fixture measured 4.04 to 0.57 µs for argmin and
+3.41 to 0.74 µs for argmax, reaching 2.09× and 1.60× NumPy. For 1,024
+random values, the corresponding times were 3.74 to 0.71 µs and 3.73
+to 0.65 µs. For 32,768 random values, both fell from about 116 to
+17–18 µs and remained near NumPy parity. A trailing NaN added about
+0.27 µs to the earlier 1,024-element timings because the screen reaches
+the final block before restarting with the original loop.
+
+A one-NaN-check scalar loop reached only about 0.39× NumPy on the
+1,024-element fixture and changed the floating-point observations.
+The screened version matched 44,800 baseline index, exception-flag,
+and errno observations on Fred across four rounding modes, including
+both NaN classes, subnormals, signed zeros, ties, and block boundaries.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the
