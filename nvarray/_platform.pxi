@@ -5773,7 +5773,7 @@ cdef extern from *:
     #endif
     }
 
-    #if NVARRAY_MSVC_ARM64
+    #if NVARRAY_MSVC_ARM64 || (NVARRAY_ARM_NEON && NVARRAY_IEEE_BINARY64)
     template <bool pair>
     static Py_ssize_t nvarray_logical_xor_quiet(const double *left, const double *right,
                                                 unsigned char *out, Py_ssize_t size, int scalar) {
@@ -5875,6 +5875,19 @@ cdef extern from *:
     static Py_ssize_t nvarray_logical_xor_neon(const double *left, const double *right,
                                                unsigned char *out, Py_ssize_t size,
                                                int *signaling, bool deferred) {
+    #if NVARRAY_ARM_NEON && NVARRAY_IEEE_BINARY64 && !NVARRAY_MSVC_ARM64 && \
+        (defined(__GNUC__) || defined(__clang__))
+        if (size >= 16) {
+            constexpr uint64_t nondefault_mode = UINT64_C(0x9f00) | UINT64_C(0xf) << 22 | UINT64_C(3);
+            uint64_t fpcr;
+            __asm__ volatile ("mrs %0, fpcr" : "=r"(fpcr));
+            if (!(fpcr & nondefault_mode)) {
+                // NEON compares record signaling NaNs in the sticky invalid flag.
+                *signaling = 0;
+                return nvarray_logical_xor_quiet<true>(left, right, out, size, 0);
+            }
+        }
+    #endif
         if (deferred) {
     #if NVARRAY_X64_VARIABLE_SHIFT && NVARRAY_IEEE_BINARY64
             if (size >= 128 && nvarray_avx2_supported())
