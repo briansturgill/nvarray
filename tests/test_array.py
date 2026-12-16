@@ -7698,6 +7698,23 @@ def test_concatenate_short_rows_preserves_bits_and_strides(dtype, columns, step)
     assert actual.tobytes() == expected.tobytes()
 
 
+@pytest.mark.parametrize("dtype", [float, int])
+def test_concatenate_reversed_rows_preserves_raw_tail(dtype):
+    patterns = np.array(
+        [0x7FF0000000001234, 0xFFF8000000004321, 0, 1 << 63, 0x42],
+        dtype=np.uint64,
+    )
+    data = np.resize(patterns, (86, 3)).view(np.float64 if dtype is float else np.int64)
+    original = _typed_buffer_view(data, dtype=dtype)
+    left, right = original[:43][::-1, ::-1], original[43:][::-1, ::-1]
+    expected = np.concatenate((data[:43][::-1, ::-1], data[43:][::-1, ::-1]))
+
+    assert qa.concatenate((left, right)).tobytes() == expected.tobytes()
+    output = qa.empty(data.shape, dtype=dtype)
+    assert qa.concatenate((left, right), out=output) is output
+    assert output.tobytes() == expected.tobytes()
+
+
 @pytest.mark.parametrize("length", [0, 1, 15, 16, 17, 31, 32, 33])
 @pytest.mark.parametrize("reverse", [False, True])
 def test_concatenate_normalizes_noncanonical_boolean_blocks(length, reverse):
