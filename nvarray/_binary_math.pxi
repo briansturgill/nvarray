@@ -91,7 +91,7 @@ cdef void _float_extreme_row(
     Py_ssize_t bstep,
     int op,
 ) except *:
-    cdef Py_ssize_t start = 0
+    cdef Py_ssize_t start = 0, common_start = -1
     cdef uint64_t signaling = 0
     cdef int vector_signaling = 0
     if astep == 1 and bstep == 1:
@@ -100,7 +100,20 @@ cdef void _float_extreme_row(
         start = nvarray_scalar_extreme_neon(
             ap, bp, out, size, astep, bstep, op, &vector_signaling
         )
-    if start < size:
+        if not start and astep == 1 and bstep == 0:
+            common_start = nvarray_quiet_scalar_common_prefix(ap, bp[0], out, size, op, True)
+        elif not start and astep == 0 and bstep == 1:
+            common_start = nvarray_quiet_scalar_common_prefix(bp, ap[0], out, size, op, False)
+    if 0 <= common_start < size:
+        if astep == 1:
+            signaling = _float_extreme_loop(
+                ap + common_start, bp, out + common_start, size - common_start, 1, 0, op
+            )
+        else:
+            signaling = _float_extreme_loop(
+                ap, bp + common_start, out + common_start, size - common_start, 0, 1, op
+            )
+    elif common_start < 0 and start < size:
         # Literal strides expose the invariant scalar and contiguous loads.
         if astep == 1 and bstep == 1:
             signaling = _float_extreme_contiguous(
@@ -1813,6 +1826,7 @@ cdef object _binary_special(
                 )
             )
         if op in (0, 1):
+            start = nvarray_fextreme_pair_common_prefix(a_data, b_data, out_data, length, op)
             while length - start >= 8:
                 processed = nvarray_fextreme_pair_neon(
                     a_data + start,

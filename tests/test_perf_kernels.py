@@ -899,11 +899,15 @@ def test_vectorized_scalar_extrema_nan_fallback_output(name, position):
 
 
 @pytest.mark.parametrize("name", ["fmax", "fmin"])
-def test_pair_extrema_nan_payloads_with_inplace_output(name):
-    left = np.linspace(-1.0, 1.0, 65)
+@pytest.mark.parametrize("length", [65, 259])
+def test_pair_extrema_nan_payloads_with_inplace_output(name, length):
+    left = np.linspace(-1.0, 1.0, length)
     right = -left
-    left.view(np.uint64)[13:15] = [0x7FF8000000000011, 0x7FF0000000000022]
-    right.view(np.uint64)[13:15] = [0x7FF8000000000033, 0x7FF8000000000044]
+    position = length - 5
+    left.view(np.uint64)[position:position + 2] = [0x7FF8000000000011, 0x7FF0000000000022]
+    right.view(np.uint64)[position:position + 2] = [0x7FF8000000000033, 0x7FF8000000000044]
+    left[-1] = -0.0
+    right[-1] = 0.0
     operation = getattr(nv, name)
     reference_left = nv.array(np.repeat(left, 2))[::2]
     reference_right = nv.array(np.repeat(right, 2))[::2]

@@ -662,6 +662,17 @@ row-by-row screening. An upper-word-first zero-divisor probe also
 lost on Bill Windows, and its second scan added overhead when a zero
 appeared on every tested compiler.
 
+Reuse the scalar-bound loop for quiet minimum and maximum with the
+original operand orientation. MSVC ARM64 can lower the comparison
+against zero to a min/max instruction with different ties. Compare
+sign and magnitude bits after screening the zero-bound block, and
+select the exact original bits. For two varying operands, a separate
+portable `fmin`/`fmax` loop stops at a block containing an exceptional
+exponent or a possible zero tie. On 32,768 ordinary values, focused
+`fmin` fell from 38.4 to 13.8 µs on Theburrow, 39.1 to 21.7 µs on
+George2, and 22.2 to 13.4 µs on Fluffy. The paired loop slowed
+the isolated Fred MSVC case, so use the established MSVC path.
+
 Two portable rounding probes matched the sampled results and exception
 flags in all four rounding modes. Floating-point rounding with a
 large constant and a saved environment took 5.05–15.23 µs for 1,536
