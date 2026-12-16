@@ -501,6 +501,67 @@ def test_inline_storage_survives_numpy_buffer_round_trip(dtype):
     assert surviving_export.tolist() == [dtype(1), dtype(1), dtype(1)]
 
 
+@pytest.mark.parametrize("shape", [(7,), (5, 7), (4, 5, 7), (3, 4, 5, 7)])
+@pytest.mark.parametrize("dtype", [float, int, bool])
+@pytest.mark.parametrize("layout", ["C", "strided", "read-only", "broadcast", "empty"])
+def test_numpy_ndarray_interchange_all_dimensions(shape, dtype, layout):
+    values = np.arange(math.prod(shape)).reshape(shape)
+    source = (values % 3 != 0) if dtype is bool else values.astype(dtype)
+    if layout == "strided":
+        source = source.T[(slice(None, None, -2),) * source.ndim]
+    elif layout == "read-only":
+        source.setflags(write=False)
+    elif layout == "broadcast":
+        source = np.broadcast_to(source[:1], shape)
+    elif layout == "empty":
+        source = source[:0]
+
+    shared = qa.asarray(source, copy=False)
+    assert shared.shape == source.shape
+    assert shared.strides == source.strides
+    assert shared.readonly == (not source.flags.writeable)
+    copied = qa.array(source)
+    forced = qa.asarray(source, copy=True)
+    assert not copied.readonly
+    assert not forced.readonly
+    assert copied.dtype is dtype
+    assert forced.dtype is dtype
+    assert np.asarray(copied).flags.c_contiguous
+    assert np.asarray(forced).flags.c_contiguous
+    exported = np.asarray(shared, copy=False)
+    np.testing.assert_array_equal(exported, source)
+    np.testing.assert_array_equal(np.asarray(copied), source)
+    np.testing.assert_array_equal(np.asarray(forced), source)
+    if source.size:
+        assert np.shares_memory(exported, source)
+        assert not np.shares_memory(np.asarray(copied), source)
+        assert not np.shares_memory(np.asarray(forced), source)
+        if source.flags.writeable:
+            exported.flat[0] = dtype(0)
+            assert source.flat[0] == dtype(0)
+            key = (0,) * source.ndim
+            shared[key] = dtype(1)
+            assert source.flat[0] == exported.flat[0] == dtype(1)
+
+
+def test_numpy_copy_handles_misalignment_noncanonical_booleans_and_subclasses():
+    source = np.ndarray((3, 4, 5), dtype=np.float64, buffer=bytearray(481), offset=1)
+    source[:] = np.arange(60).reshape(source.shape)
+    with pytest.raises(ValueError, match="requires a copy"):
+        qa.asarray(source, copy=False)
+    np.testing.assert_array_equal(np.asarray(qa.array(source[::-1])), source[::-1])
+    raw = np.array([0, 2, 255, 1], dtype=np.uint8)
+    np.testing.assert_array_equal(
+        np.asarray(qa.array(raw.view(np.bool_)[::-1])).view(np.uint8), [1, 1, 1, 0]
+    )
+
+    class OverrideToList(np.ndarray):
+        def tolist(self):
+            return [99] * len(self)
+
+    assert qa.array(np.arange(3).view(OverrideToList)).tolist() == [99, 99, 99]
+
+
 def test_reused_storage_releases_exporters_and_resets_owned_state():
     for _ in range(24):
         source = np.array([1.0, 2.0, 3.0])
@@ -819,6 +880,80 @@ def test_invalid_indices_rejected_for_reads_and_writes(key):
             action(array, key)
 
 
+@pytest.mark.parametrize("shape", [(7,), (5, 7), (4, 5, 7), (3, 4, 5, 7)])
+@pytest.mark.parametrize("dtype", [float, int, bool])
+def test_basic_and_integer_indexing_on_reversed_transposed_imports(shape, dtype):
+    raw = np.arange(math.prod(shape)).reshape(shape)
+    raw = (raw % 3 == 0) if dtype is bool else raw.astype(dtype)
+    reference = raw.copy().T[(slice(None, None, -1),) * raw.ndim]
+    source = qa.asarray(raw.T[(slice(None, None, -1),) * raw.ndim], copy=False)
+    size = source.ndim
+    marker = dtype(1 if dtype is bool else -17)
+    for key in [
+        (0,) * size,
+        (-1,) * size,
+        (slice(1, 5, 2),) * size,
+        (-1, Ellipsis, None) if size > 1 else (None, slice(None, None, -1)),
+        (slice(-2, -1), Ellipsis, slice(None, None, -1)) if size > 1 else Ellipsis,
+    ]:
+        given = source[key]
+        expected = reference[key]
+        if isinstance(expected, np.ndarray):
+            assert given.strides == expected.strides
+        else:
+            assert type(given) is dtype
+        np.testing.assert_array_equal(np.asarray(given), expected)
+        source[key] = marker
+        reference[key] = marker
+        np.testing.assert_array_equal(np.asarray(source), reference)
+
+    for reference_key in [
+        (np.array([0, -1, 0]),) + (slice(None),) * (size - 1),
+        (np.array([0, -1, 0]),) * size,
+    ]:
+        key = tuple(qa.asarray(k) if isinstance(k, np.ndarray) else k for k in reference_key)
+        selection = source[key]
+        np.testing.assert_array_equal(np.asarray(selection), reference[reference_key])
+        assert not np.shares_memory(np.asarray(selection), np.asarray(source))
+        source[key] = dtype(0)
+        reference[reference_key] = dtype(0)
+        np.testing.assert_array_equal(np.asarray(source), reference)
+
+
+def test_integer_scatter_validates_before_writing_and_snapshots_aliased_indices():
+    reference = np.tile(np.arange(6), (40, 1))
+    reference[:8, 0] = np.arange(8)[::-1]
+    expected = reference.copy()
+    target = qa.asarray(reference)
+    indices = target[:, 0]
+    expected[expected[:, 0].copy()] = 4
+    target[indices] = 4
+    np.testing.assert_array_equal(reference, expected)
+
+    before = reference.copy()
+    with pytest.raises(IndexError):
+        target[qa.array([0, 1, 2]), qa.array([0, 1, 6])] = 9
+    np.testing.assert_array_equal(reference, before)
+
+
+@pytest.mark.parametrize("dtype", [float, int, bool])
+def test_broadcast_mixed_scatter_keeps_order_and_snapshots_values(dtype):
+    source = np.arange(120).reshape(4, 5, 6)
+    source = source % 4 == 0 if dtype is bool else source.astype(dtype)
+    expected = source.copy()
+    actual = qa.asarray(source, copy=False)
+    first = np.array([[0], [-1], [0]], dtype=np.int64)
+    last = np.array([[1, 3, -1]], dtype=np.int64)
+    key = first, slice(None, None, -2), last
+    nvkey = qa.asarray(first), key[1], qa.asarray(last)
+    values = expected[:3, :3, :3]
+    selected = actual[nvkey]
+    np.testing.assert_array_equal(np.asarray(selected), expected[key])
+    actual[nvkey] = actual[:3, :3, :3]
+    expected[key] = values.copy()
+    np.testing.assert_array_equal(source, expected)
+
+
 def test_unsupported_numpy_index_forms_are_rejected():
     actual = qa.array(np.arange(12).reshape(3, 4))
     for key in (True, False, np.array([0, 2])):
@@ -826,6 +961,14 @@ def test_unsupported_numpy_index_forms_are_rejected():
             _ = actual[key]
         with pytest.raises((IndexError, TypeError)):
             actual[key] = 1
+
+
+def test_released_memoryview_cannot_index_an_array():
+    source = qa.zeros((2, 3))
+    key = memoryview(np.array([0, 1], dtype=np.int64))
+    key.release()
+    with pytest.raises(ValueError, match="released memoryview"):
+        _ = source[key]
 
 
 @pytest.mark.parametrize("dtype", [float, int, bool])

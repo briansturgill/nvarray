@@ -1,6 +1,6 @@
 from libc.stdint cimport int64_t, uint64_t, uint32_t, uintptr_t, INT64_MIN
 from libc.stdlib cimport calloc, free, malloc
-from libc.string cimport memcpy, memmove, memset
+from libc.string cimport memcpy, memmove, memset, strcmp
 from libcpp.algorithm cimport sort as cpp_sort, unique as cpp_unique
 from libc.math cimport (
     acos,
@@ -63,7 +63,9 @@ from cpython.long cimport (
 from cpython.float cimport PyFloat_AsDouble, PyFloat_AS_DOUBLE, PyFloat_CheckExact
 from cpython.list cimport PyList_New
 from cpython.iterobject cimport PySeqIter_New
+from cpython.mem cimport PyMem_Malloc, PyMem_Free
 from cpython.number cimport PyNumber_Index
+from cpython.object cimport Py_TYPE
 from cpython.pyport cimport PY_SSIZE_T_MAX
 from cpython.ref cimport PyObject, Py_INCREF, Py_DECREF
 from cpython.slice cimport PySlice_GetIndicesEx

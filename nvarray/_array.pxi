@@ -207,7 +207,7 @@ cdef class nvarray:
         readonly = self._storage.readonly
         if readonly and (flags & PyBUF_WRITABLE):
             raise BufferError("array buffer is read-only")
-        export = <_ExportedBuffer*>malloc(sizeof(_ExportedBuffer))
+        export = <_ExportedBuffer*>PyMem_Malloc(sizeof(_ExportedBuffer))
         if export == NULL:
             raise MemoryError()
         for i in range(self._ndim):
@@ -215,7 +215,7 @@ cdef class nvarray:
                 self._steps[i] > PY_SSIZE_T_MAX // width
                 or self._steps[i] < (-PY_SSIZE_T_MAX - 1) // width
             ):
-                free(export)
+                PyMem_Free(export)
                 raise BufferError("array stride is too large to export")
             export.shape[i] = self._dims[i]
             export.strides[i] = self._steps[i] * width
@@ -248,7 +248,7 @@ cdef class nvarray:
                 )
                 or ((flags & PyBUF_STRIDES) != PyBUF_STRIDES and not c_contiguous)
             ):
-                free(export)
+                PyMem_Free(export)
                 raise BufferError("requested buffer layout is not contiguous")
         export.backing = self._storage_pin.backing
         if export.backing != NULL:
@@ -294,7 +294,7 @@ cdef class nvarray:
                 nvarray_release_storage_ref(export.backing)
             else:
                 Py_DECREF(<object>export.storage)
-            free(export)
+            PyMem_Free(export)
             view.internal = NULL
 
     def __float__(self):
@@ -428,6 +428,9 @@ cdef class nvarray:
         return self._offset + row * self._steps[0] + column * self._steps[1]
 
     cdef inline void _set_scalar(self, Py_ssize_t offset, object value) except *:
+        if self._storage.kind == FLOAT and PyFloat_CheckExact(value):
+            (<double*>self._storage.data)[offset] = PyFloat_AS_DOUBLE(value)
+            return
         self._set(offset, value)
 
     def __len__(self):
@@ -525,6 +528,7 @@ cdef class nvarray:
 
     def __getitem__(self, key):
         cdef Py_ssize_t offset
+        cdef _BasicIndex basic
         cdef int kind
         cdef tuple child_layout
         if self._ndim == 1 and type(key) is int:
@@ -599,6 +603,10 @@ cdef class nvarray:
             return _view(self, child_layout[0], child_layout[1], offset)
         if self._ndim == 2 and _simple_2d_slices(key):
             return _slice_view_2d(self, key[0], key[1])
+        if _basic_index(self, key, &basic):
+            if basic.ndim == 0:
+                return self._get(basic.offset)
+            return _basic_index_view(self, &basic)
         if isinstance(key, (list, nvarray)) or _has_advanced_index(key):
             return _gather(self, key)
         cdef object selected = self._select(key)
@@ -608,6 +616,7 @@ cdef class nvarray:
 
     def __setitem__(self, key, value):
         cdef Py_ssize_t offset
+        cdef _BasicIndex basic
         cdef int kind
         if self._storage.readonly:
             self._require_writable()
@@ -630,6 +639,20 @@ cdef class nvarray:
             if _assign_simple_2d_slices(self, key, value):
                 return
             _slice_view_2d(self, key[0], key[1])._assign(value)
+            return
+        if type(key) is int and self._ndim > 1:
+            offset = self._scalar_offset(key)
+            if self._ndim == 2:
+                _row_view(self, offset)._assign(value)
+            else:
+                child_layout = _indexed_child_layout(self)
+                _view(self, child_layout[0], child_layout[1], offset)._assign(value)
+            return
+        if _basic_index(self, key, &basic):
+            if basic.ndim == 0:
+                self._set_scalar(basic.offset, value)
+            else:
+                _basic_index_view(self, &basic)._assign(value)
             return
         if (
             self._ndim == 2
@@ -743,12 +766,11 @@ cdef class nvarray:
                         size * width,
                     )
                     return
-                if (
-                    self._storage != other._storage
-                    and not self._storage.has_buffer
-                    and not other._storage.has_buffer
-                ):
-                    if self._ndim == 2:
+                if not _strided_storage_overlaps_output(other, self, size):
+                    if self._ndim == 2 and (
+                        self._storage.kind != BOOL
+                        or (not self._storage.has_buffer and not other._storage.has_buffer)
+                    ):
                         _copy_disjoint_2d(
                             self._storage.data,
                             self._offset,
@@ -760,14 +782,7 @@ cdef class nvarray:
                             width,
                         )
                         return
-                    for i in range(size):
-                        memcpy(
-                            <char*
-                            >self._storage.data + self._linear_offset(i) * width,
-                            <char*
-                            >other._storage.data + other._linear_offset(i) * width,
-                            width,
-                        )
+                    _copy_disjoint_assignment(self, other, width, size)
                     return
             if (
                 self._ndim == 3
@@ -822,6 +837,8 @@ cdef class nvarray:
             other = array(value, dtype=self.dtype)
             self._assign(other)
         else:
+            if _fill_exact_index_value(self, value):
+                return
             for i in range(size):
                 self._set(self._linear_offset(i), value)
 
@@ -1676,6 +1693,125 @@ cdef inline bint _is_2d_scalar_key(object key) noexcept:
     )
 
 
+cdef struct _BasicIndex:
+    Py_ssize_t ndim
+    Py_ssize_t offset
+    Py_ssize_t dims[4]
+    Py_ssize_t steps[4]
+
+
+@cython.overflowcheck(True)
+cdef inline Py_ssize_t _index_slice_stride(Py_ssize_t stride, Py_ssize_t step) except? -1:
+    return stride * step
+
+
+cdef bint _basic_index(nvarray source, object key, _BasicIndex *layout) except -1:
+    cdef tuple keys
+    cdef object part, step_object
+    cdef slice section
+    cdef Py_ssize_t i, axis = 0, output = 0, consumed = 0, scalar = 0
+    cdef Py_ssize_t inserted = 0, ellipsis = -1, stop_axis, start, stop, step
+    if type(key) is tuple:
+        keys = key
+        if len(keys) > 5:
+            return False
+    elif type(key) is slice or key is None or key is Ellipsis:
+        keys = (key,)
+    else:
+        return False
+    # Validate the key before reading it. The general selector handles objects
+    # with __index__ hooks and preserves their evaluation and exception order.
+    for i in range(len(keys)):
+        part = keys[i]
+        if type(part) is int:
+            scalar += 1
+            consumed += 1
+        elif type(part) is slice:
+            section = part
+            step_object = section.step
+            if (
+                (section.start is not None and type(section.start) is not int)
+                or (section.stop is not None and type(section.stop) is not int)
+                or (
+                    step_object is not None
+                    and (
+                        type(step_object) is not int
+                        or step_object < -PY_SSIZE_T_MAX
+                        or step_object > PY_SSIZE_T_MAX
+                    )
+                )
+            ):
+                return False
+            consumed += 1
+        elif part is None:
+            inserted += 1
+        elif part is Ellipsis and ellipsis == -1:
+            ellipsis = i
+        else:
+            return False
+    if consumed > source._ndim or source._ndim - scalar + inserted > 4:
+        return False
+    layout.offset = source._offset
+    for i in range(len(keys)):
+        part = keys[i]
+        if type(part) is int:
+            layout.offset += _checked_scalar_index(part, source._dims[axis]) * source._steps[axis]
+            axis += 1
+        elif type(part) is slice:
+            PySlice_GetIndicesEx(
+                part, source._dims[axis], &start, &stop, &step, &layout.dims[output]
+            )
+            layout.steps[output] = _index_slice_stride(source._steps[axis], step)
+            layout.offset += start * source._steps[axis]
+            output += 1
+            axis += 1
+        elif part is None:
+            layout.dims[output] = 1
+            layout.steps[output] = 0
+            output += 1
+        else:
+            stop_axis = axis + source._ndim - consumed
+            while axis < stop_axis:
+                layout.dims[output] = source._dims[axis]
+                layout.steps[output] = source._steps[axis]
+                output += 1
+                axis += 1
+    while axis < source._ndim:
+        layout.dims[output] = source._dims[axis]
+        layout.steps[output] = source._steps[axis]
+        output += 1
+        axis += 1
+    layout.ndim = output
+    return True
+
+
+cdef inline tuple _layout_tuple(Py_ssize_t *values, Py_ssize_t ndim):
+    if ndim == 1:
+        return (values[0],)
+    if ndim == 2:
+        return (values[0], values[1])
+    if ndim == 3:
+        return (values[0], values[1], values[2])
+    return (values[0], values[1], values[2], values[3])
+
+
+cdef inline int _set_index_layout(nvarray result, _BasicIndex *layout) except -1:
+    result._shape = _layout_tuple(layout.dims, layout.ndim)
+    result._strides = _layout_tuple(layout.steps, layout.ndim)
+    result._ndim = layout.ndim
+    result._offset = layout.offset
+    memcpy(result._dims, layout.dims, layout.ndim * sizeof(Py_ssize_t))
+    memcpy(result._steps, layout.steps, layout.ndim * sizeof(Py_ssize_t))
+    return 0
+
+
+cdef nvarray _basic_index_view(nvarray source, _BasicIndex *layout):
+    cdef nvarray result = nvarray.__new__(nvarray)
+    result._share_storage(source)
+    _set_index_layout(result, layout)
+    return result
+
+
 cdef inline bint _simple_2d_slices(object key):
     cdef object step
     cdef slice part
@@ -1734,6 +1870,42 @@ cdef void _copy_disjoint_2d(
                 (<char*>data)[dst + y * column_step] = (<char*>other._storage.data)[
                     src + y * other._steps[1]
                 ]
+
+
+cdef void _copy_disjoint_assignment(
+    nvarray target, nvarray source, Py_ssize_t width, Py_ssize_t size
+) noexcept:
+    cdef Py_ssize_t axis, column, row
+    cdef Py_ssize_t last = target._ndim - 1
+    cdef Py_ssize_t inner = target._dims[last]
+    cdef Py_ssize_t rows = size // inner
+    cdef Py_ssize_t source_step = source._steps[last]
+    cdef Py_ssize_t target_step = target._steps[last]
+    cdef Py_ssize_t coordinates[4]
+    cdef char *src = <char*>source._storage.data + source._offset * width
+    cdef char *dst = <char*>target._storage.data + target._offset * width
+    for axis in range(last):
+        coordinates[axis] = 0
+    for row in range(rows):
+        if width == 1:
+            for column in range(inner):
+                dst[column * target_step] = src[column * source_step] != 0
+        elif target_step == 1:
+            _copy_strided_bytes(src, dst, inner, source_step, 8)
+        else:
+            for column in range(inner):
+                memcpy(dst + column * target_step * 8, src + column * source_step * 8, 8)
+        if row + 1 == rows:
+            break
+        for axis in range(last - 1, -1, -1):
+            if coordinates[axis] + 1 < target._dims[axis]:
+                coordinates[axis] += 1
+                src += source._steps[axis] * width
+                dst += target._steps[axis] * width
+                break
+            src -= coordinates[axis] * source._steps[axis] * width
+            dst -= coordinates[axis] * target._steps[axis] * width
+            coordinates[axis] = 0
 
 
 cdef bint _assign_simple_2d_slices(nvarray target, tuple key, object value) except -1:
