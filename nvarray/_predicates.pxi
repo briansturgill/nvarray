@@ -609,6 +609,8 @@ cdef object _short_float_vecdot(
     cdef double *target
     cdef double total
     cdef volatile double product
+    cdef bint packed_rows
+    cdef Py_ssize_t start = 0
     if (
         not NVARRAY_IEEE_BINARY64
         or sizeof(double) != sizeof(uint64_t)
@@ -643,19 +645,30 @@ cdef object _short_float_vecdot(
         dimensions = prefix[:position] + (1,) + prefix[position:]
     ap = <double*>a._storage.data + a._offset
     bp = <double*>b._storage.data + b._offset
-    for i in range(rows):
-        for k in range(n):
-            if (
-                _float_magnitude_bits(ap[i * arow + k * astep])
-                >
-                <uint64_t
-                >0x54B249AD2594C37D
-                or _float_magnitude_bits(bp[i * brow + k * bstep])
-                >
-                <uint64_t
-                >0x54B249AD2594C37D
-            ):
-                return _ARG_MISSING
+    packed_rows = (
+        NVARRAY_DARWIN_ARM64
+        and n == 3
+        and rows >= 16
+        and astep == bstep == 1
+        and arow == brow == 3
+    )
+    if packed_rows:
+        if not nvarray_vecdot_three_bounded(ap, bp, rows):
+            return _ARG_MISSING
+    else:
+        for i in range(rows):
+            for k in range(n):
+                if (
+                    _float_magnitude_bits(ap[i * arow + k * astep])
+                    >
+                    <uint64_t
+                    >0x54B249AD2594C37D
+                    or _float_magnitude_bits(bp[i * brow + k * bstep])
+                    >
+                    <uint64_t
+                    >0x54B249AD2594C37D
+                ):
+                    return _ARG_MISSING
     if out is not None:
         out = _normalize_out(out)
         if out is not None:
@@ -679,7 +692,9 @@ cdef object _short_float_vecdot(
     else:
         result = _new_array(dimensions if dimensions else (1,), FLOAT, False)
     target = <double*>result._storage.data + result._offset
-    for i in range(rows):
+    if packed_rows:
+        start = nvarray_vecdot_three_rows(ap, bp, target, rows)
+    for i in range(start, rows):
         total = 0.0
         for k in range(n):
             product = ap[i * arow + k * astep] * bp[i * brow + k * bstep]

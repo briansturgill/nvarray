@@ -7908,6 +7908,54 @@ cdef extern from *:
         return nvarray_divmod_same_sign(left, right, quotient, remainder, size, scalar_right);
     }
 
+    static bool nvarray_vecdot_three_bounded(const double *left, const double *right,
+                                             Py_ssize_t rows) noexcept {
+    #if NVARRAY_DARWIN_ARM64
+        constexpr uint64_t limit = UINT64_C(0x54b249ad2594c37d);
+        const auto maximum = vdupq_n_u64(limit);
+        const Py_ssize_t size = 3 * rows;
+        Py_ssize_t i = 0;
+        auto bad = vdupq_n_u64(0);
+        for (; i <= size - 2; i += 2) {
+            const auto a = nvarray_arm64_libm::magnitude(vld1q_f64(left + i));
+            const auto b = nvarray_arm64_libm::magnitude(vld1q_f64(right + i));
+            bad = vorrq_u64(bad, vorrq_u64(vcgtq_u64(a, maximum), vcgtq_u64(b, maximum)));
+            if ((i & 63) == 62 && nvarray_arm64_libm::any(bad)) return false;
+        }
+        if (nvarray_arm64_libm::any(bad)) return false;
+        if (i < size) {
+            uint64_t a, b;
+            memcpy(&a, left + i, sizeof(a));
+            memcpy(&b, right + i, sizeof(b));
+            if ((a & INT64_MAX) > limit || (b & INT64_MAX) > limit) return false;
+        }
+        return true;
+    #else
+        return false;
+    #endif
+    }
+
+    static Py_ssize_t nvarray_vecdot_three_rows(const double *left, const double *right,
+                                               double *target, Py_ssize_t rows) noexcept {
+    #if NVARRAY_DARWIN_ARM64
+        #pragma clang fp contract(off)
+        if (!nvarray_arm64_libm::default_mode()) return 0;
+        const auto zero = vdupq_n_f64(0.0);
+        Py_ssize_t i = 0;
+        for (; i <= rows - 2; i += 2) {
+            const auto a = vld3q_f64(left + 3 * i);
+            const auto b = vld3q_f64(right + 3 * i);
+            auto total = zero;
+            for (int k = 0; k < 3; ++k)
+                total = vaddq_f64(total, vmulq_f64(a.val[k], b.val[k]));
+            vst1q_f64(target + i, total);
+        }
+        return i;
+    #else
+        return 0;
+    #endif
+    }
+
     static bool nvarray_ptp_three_rows(const double *source, double *target,
                                        Py_ssize_t rows) noexcept {
     #if NVARRAY_ARM64_KERNELS
@@ -8073,6 +8121,12 @@ cdef extern from *:
         double *remainder,
         Py_ssize_t size,
         bint scalar_right,
+    ) noexcept
+    bint nvarray_vecdot_three_bounded(
+        const double *left, const double *right, Py_ssize_t rows
+    ) noexcept
+    Py_ssize_t nvarray_vecdot_three_rows(
+        const double *left, const double *right, double *target, Py_ssize_t rows
     ) noexcept
     bint nvarray_ptp_three_rows(
         const double *source, double *target, Py_ssize_t rows
