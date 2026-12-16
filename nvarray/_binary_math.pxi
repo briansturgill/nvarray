@@ -4317,13 +4317,17 @@ def where(condition, x=_WHERE_MISSING, y=_WHERE_MISSING):
     With only a condition, return its nonzero coordinates.
     """
     cdef nvarray c, a, b, result, selected
-    cdef tuple shape
+    cdef tuple shape, coordinates
     cdef int kind
     cdef Py_ssize_t i, offset, size, astep, bstep, cstep, row, start
     cdef double scalar
     cdef bint row_broadcast, column_broadcast
     cdef _BroadcastRows values, conditions
     if x is _WHERE_MISSING and y is _WHERE_MISSING:
+        if type(condition) is nvarray and (<nvarray>condition)._dims[0] < 32:
+            coordinates = _small_where_nonzero(<nvarray>condition)
+            if coordinates is not None:
+                return coordinates
         return nonzero(condition)
     if x is _WHERE_MISSING or y is _WHERE_MISSING:
         raise ValueError("either both or neither of x and y must be provided")
