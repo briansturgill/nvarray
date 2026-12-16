@@ -757,6 +757,35 @@ cdef nvarray _gather_packed_bool_mask_x64(
             PyMem_Free(packed)
 
 
+cdef inline nvarray _gather_short_reversed_mask_neon(nvarray source, nvarray mask):
+    cdef uint64_t packed[16]
+    cdef Py_ssize_t size, count, width
+    cdef int kind
+    cdef nvarray result
+    if (
+        mask._storage.kind != BOOL or mask._shape != source._shape
+        or source._steps[0] != -source._dims[1] or not _is_contiguous(mask)
+    ):
+        return None
+    size = source._dims[0] * source._dims[1]
+    if not 16 <= size <= 128 or size % 16:
+        return None
+    count = nvarray_pack_short_bool_mask_neon(
+        <unsigned char*>mask._storage.data + mask._offset, size, packed, True,
+    )
+    if count < 0:
+        return None
+    kind = source._storage.kind
+    width = _itemsize(kind)
+    result = _new_vector((count,), count, kind, False)
+    if count:
+        nvarray_gather_short_reversed_mask_neon(
+            packed, <char*>source._storage.data + source._offset * width,
+            <char*>result._storage.data, size // 8, width,
+        )
+    return result
+
+
 cdef object _gather_bool_mask(nvarray source, object key):
     cdef nvarray mask, result
     cdef Py_ssize_t i, j, n, offset, row_offset, count = 0, position = 0
