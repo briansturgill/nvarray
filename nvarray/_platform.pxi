@@ -5716,7 +5716,7 @@ cdef extern from *:
     }
 
     #if NVARRAY_X64_VARIABLE_SHIFT && NVARRAY_IEEE_BINARY64
-    template<bool Deferred>
+    template<bool Deferred, bool Reverse = false>
     #if defined(_MSC_VER)
     __declspec(noinline)
     #else
@@ -5730,8 +5730,9 @@ cdef extern from *:
         const auto infinity = _mm256_set1_epi64x(INT64_C(0x7ff0000000000000));
         const auto quiet_nan = _mm256_set1_epi64x(INT64_C(0x7ff8000000000000));
         const auto zero = _mm256_setzero_si256();
-        const auto select = _mm_setr_epi8(1, 2, 4, 8, 16, 32, 64, (char)128,
-                                          0, 0, 0, 0, 0, 0, 0, 0);
+        const auto select = Reverse
+            ? _mm_setr_epi8((char)128, 64, 32, 16, 8, 4, 2, 1, 0, 0, 0, 0, 0, 0, 0, 0)
+            : _mm_setr_epi8(1, 2, 4, 8, 16, 32, 64, (char)128, 0, 0, 0, 0, 0, 0, 0, 0);
         const auto one = _mm_set1_epi8(1);
         auto invalid = zero;
         Py_ssize_t i = 0;
@@ -5765,7 +5766,7 @@ cdef extern from *:
             const auto spread = _mm_set1_epi8(static_cast<char>(mask));
             const auto bytes = _mm_and_si128(
                 _mm_cmpeq_epi8(_mm_and_si128(spread, select), select), one);
-            _mm_storel_epi64(reinterpret_cast<__m128i *>(out + i), bytes);
+            _mm_storel_epi64(reinterpret_cast<__m128i *>(out + (Reverse ? size - i - 8 : i)), bytes);
         }
         *signaling = _mm256_movemask_epi8(invalid) != 0;
     #if defined(_MSC_VER)
@@ -5774,6 +5775,16 @@ cdef extern from *:
         return i;
     }
     #endif
+
+    static Py_ssize_t nvarray_logical_xor_reversed(
+            const double *left, const double *right, unsigned char *out, Py_ssize_t size,
+            int *signaling) noexcept {
+    #if NVARRAY_X64_VARIABLE_SHIFT && NVARRAY_IEEE_BINARY64
+        if (size >= 128 && nvarray_avx2_supported())
+            return nvarray_logical_xor_avx2<true, true>(left, right, out, size, signaling);
+    #endif
+        return 0;
+    }
 
     static Py_ssize_t nvarray_logical_xor_neon(const double *left, const double *right,
                                                unsigned char *out, Py_ssize_t size,
@@ -9605,6 +9616,10 @@ cdef extern from *:
         unsigned char *out,
         Py_ssize_t size,
         int *signaling,
+    ) noexcept
+    Py_ssize_t nvarray_logical_xor_reversed(
+        const double *left, const double *right, unsigned char *out,
+        Py_ssize_t size, int *signaling
     ) noexcept
     Py_ssize_t nvarray_logical_xor_neon(
         const double *left,
