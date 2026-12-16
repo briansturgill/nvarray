@@ -9316,6 +9316,13 @@ cdef extern from *:
 
     #if NVARRAY_MSVC_ARM64
     template <int op>
+    static inline void nvarray_extreme_ordered_left(float64x2_t a, float64x2_t b,
+                                                    double *out) {
+        const uint64x2_t select = op == 0 ? vcgtq_f64(a, b) : vcltq_f64(a, b);
+        vst1q_f64(out, vbslq_f64(select, a, b));
+    }
+
+    template <int op>
     static inline void nvarray_extreme_quiet(float64x2_t a, float64x2_t b, double *out) {
         // Self-equality recognizes NaNs and raises invalid for signaling NaNs.
         const uint64x2_t ordered = vceqq_f64(a, a);
@@ -9323,6 +9330,65 @@ cdef extern from *:
         const float64x2_t y = vreinterpretq_f64_u64(vandq_u64(vreinterpretq_u64_f64(b), ordered));
         const uint64x2_t select = op == 0 ? vcgtq_f64(x, y) : vcltq_f64(x, y);
         vst1q_f64(out, vbslq_f64(vornq_u64(select, ordered), a, b));
+    }
+
+    template <int op>
+    static inline uint64x2_t nvarray_extreme_value_bits(
+            const double *left, const double *right, double *out) {
+        const auto a = vld1q_f64(left);
+        const auto b = vld1q_f64(right);
+        const auto value = op == 0 ? vmaxq_f64(a, b) : vminq_f64(a, b);
+        vst1q_f64(out, value);
+        return vreinterpretq_u64_f64(value);
+    }
+
+    template <int op>
+    static Py_ssize_t nvarray_extreme_value_prefix(
+            const double *left, const double *right, double *out, Py_ssize_t size) {
+        const auto output = reinterpret_cast<uintptr_t>(out);
+        const auto bytes = size * sizeof(double);
+        const auto disjoint = [=](const double *source) {
+            const auto input = reinterpret_cast<uintptr_t>(source);
+            return (input < output ? output - input : input - output) >= bytes;
+        };
+        if (!disjoint(left) || !disjoint(right)) return 0;
+
+        constexpr uint64_t magnitude = UINT64_C(0x7fffffffffffffff);
+        constexpr uint64_t low = UINT64_C(0x3fa0000000000000);
+        constexpr uint64_t high = UINT64_C(0x4020000000000000);
+        uint64_t first, second;
+        memcpy(&first, left, sizeof(first));
+        memcpy(&second, right, sizeof(second));
+        if ((first & magnitude) - low > high - low ||
+            (second & magnitude) - low > high - low) return 0;
+
+        constexpr uint64_t invalid = 1;
+        uint64_t previous = static_cast<uint64_t>(_ReadStatusReg(ARM64_FPSR));
+        if (previous & invalid) return 0;
+        const auto all = vdupq_n_u64(UINT64_MAX);
+        const auto mask = vdupq_n_u64(magnitude);
+        const Py_ssize_t end = size - size % 8;
+        Py_ssize_t start = 0;
+        for (; start < end;) {
+            const Py_ssize_t stop = std::min(start + 128, end);
+            auto a = all, b = all, c = all, d = all;
+            for (Py_ssize_t i = start; i < stop; i += 8) {
+                a = vandq_u64(a, nvarray_extreme_value_bits<op>(left + i, right + i, out + i));
+                b = vandq_u64(b, nvarray_extreme_value_bits<op>(left + i + 2, right + i + 2, out + i + 2));
+                c = vandq_u64(c, nvarray_extreme_value_bits<op>(left + i + 4, right + i + 4, out + i + 4));
+                d = vandq_u64(d, nvarray_extreme_value_bits<op>(left + i + 6, right + i + 6, out + i + 6));
+            }
+            const auto bits = vandq_u64(vandq_u64(vandq_u64(a, b), vandq_u64(c, d)), mask);
+            const uint64_t status = static_cast<uint64_t>(_ReadStatusReg(ARM64_FPSR));
+            // Replay blocks whose zeros or signaling NaNs may need different bits.
+            if ((status & invalid) || !vgetq_lane_u64(bits, 0) || !vgetq_lane_u64(bits, 1)) {
+                _WriteStatusReg(ARM64_FPSR, previous);
+                break;
+            }
+            start = stop;
+            previous = status;
+        }
+        return start;
     }
     #endif
 
@@ -9383,6 +9449,29 @@ cdef extern from *:
         Py_ssize_t i = 0;
     #if NVARRAY_MSVC_ARM64
         if (size >= 16 && nvarray_arm64_extreme_fpcr_supported()) {
+            if (512 <= size && size <= 2048)
+                i = nvarray_extreme_value_prefix<op>(left, right, out, size);
+            if (size >= 128) {
+                // Ordered left operands can use the strict comparison directly.
+                const auto magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
+                const auto infinity = vdupq_n_u64(UINT64_C(0x7ff0000000000000));
+                for (; i <= size - 8; i += 8) {
+                    const auto a0 = vld1q_f64(left + i);
+                    const auto a1 = vld1q_f64(left + i + 2);
+                    const auto a2 = vld1q_f64(left + i + 4);
+                    const auto a3 = vld1q_f64(left + i + 6);
+                    const auto first = vorrq_u64(
+                        vreinterpretq_u64_f64(a0), vreinterpretq_u64_f64(a1));
+                    const auto second = vorrq_u64(
+                        vreinterpretq_u64_f64(a2), vreinterpretq_u64_f64(a3));
+                    const auto bits = vandq_u64(vorrq_u64(first, second), magnitude);
+                    if (nvarray_arm64_libm::any(vcgtq_u64(bits, infinity))) break;
+                    nvarray_extreme_ordered_left<op>(a0, vld1q_f64(right + i), out + i);
+                    nvarray_extreme_ordered_left<op>(a1, vld1q_f64(right + i + 2), out + i + 2);
+                    nvarray_extreme_ordered_left<op>(a2, vld1q_f64(right + i + 4), out + i + 4);
+                    nvarray_extreme_ordered_left<op>(a3, vld1q_f64(right + i + 6), out + i + 6);
+                }
+            }
             for (; i <= size - 8; i += 8) {
                 nvarray_extreme_quiet<op>(vld1q_f64(left + i), vld1q_f64(right + i), out + i);
                 nvarray_extreme_quiet<op>(vld1q_f64(left + i + 2), vld1q_f64(right + i + 2), out + i + 2);

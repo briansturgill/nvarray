@@ -6865,9 +6865,15 @@ def test_extrema_block_nan_screen_matches_strided(operation, special, right_nan)
 
 
 @pytest.mark.parametrize("name", ["minimum", "maximum"])
-def test_extrema_contiguous_blocks_preserve_operand_bits(name):
-    left = np.resize(np.array([0, 1.5, -0.0, -2.0]), 513)
-    right = np.resize(np.array([-0.0, 0.5, 0, -3.0]), 513)
+@pytest.mark.parametrize("sparse_specials", [False, True])
+def test_extrema_contiguous_blocks_preserve_operand_bits(name, sparse_specials):
+    if sparse_specials:
+        left = np.linspace(0.125, 2.0, 513)
+        right = np.linspace(0.5, 2.5, 513)
+        left[384], right[384] = -0.0, 0.0
+    else:
+        left = np.resize(np.array([0, 1.5, -0.0, -2.0]), 513)
+        right = np.resize(np.array([-0.0, 0.5, 0, -3.0]), 513)
     left.view(np.uint64)[[128, 255, 256, 512]] = [
         0x7FF8000000001234, 0xFFF0000000005678, 1, 0x7FF0000000000000,
     ]
