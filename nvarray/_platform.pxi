@@ -1754,6 +1754,49 @@ cdef extern from *:
         }
 
     #if NVARRAY_DARWIN_ARM64
+        constexpr int apple_sparse_scalar_limit = 2;
+
+        // Return 0 for dense scalar staging, or -1 for an out-of-domain block.
+        template<int Step>
+        static int apple_sparse_unary(const double *source, double *packed, int count, int index,
+                                      unsigned char *lanes, int *scalar_count) {
+            const auto magnitude = vdupq_n_u64(INT64_MAX);
+            const auto minimum = vdupq_n_u64(lower);
+            const auto span = vdupq_n_u64(ops[index].upper - lower);
+            int found = 0;
+            int j = 0;
+            for (; j + 7 < count; j += 8) {
+                auto outside = vdupq_n_u64(0);
+                for (int k = 0; k < 8; k += 2) {
+                    const auto input = vld1q_f64(Step == 1 ? source + j + k : source - j - k - 1);
+                    const auto value = vandq_u64(vreinterpretq_u64_f64(input), magnitude);
+                    if (Step == -1) vst1q_f64(packed + j + k, vextq_f64(input, input, 1));
+                    outside = vorrq_u64(outside,
+                        vcgtq_u64(vsubq_u64(value, minimum), span));
+                }
+                if (vgetq_lane_u64(outside, 0) | vgetq_lane_u64(outside, 1)) {
+                    for (int k = 0; k < 8; ++k) {
+                        const double *lane = source + (j + k) * Step;
+                        if (!eligible_tail(lane, index)) return -1;
+                        if (!scalar_lane(lane, index)) continue;
+                        if (found == apple_sparse_scalar_limit) return 0;
+                        lanes[found++] = static_cast<unsigned char>(j + k);
+                    }
+                }
+            }
+            for (; j < count; ++j) {
+                const double *lane = source + j * Step;
+                if (!eligible_tail(lane, index)) return -1;
+                if (Step == -1) memcpy(packed + j, lane, sizeof(double));
+                if (scalar_lane(lane, index)) {
+                    if (found == apple_sparse_scalar_limit) return 0;
+                    lanes[found++] = static_cast<unsigned char>(j);
+                }
+            }
+            *scalar_count = found;
+            return 1;
+        }
+
         static bool apple_ordinary_atan2(const double *left, const double *right, int count) {
             constexpr int index = trig_start + 4;
             const auto magnitude = vdupq_n_u64(INT64_MAX);
@@ -1785,15 +1828,38 @@ cdef extern from *:
         #endif
             double a[block], b[block];
             AppleScalarMask scalar[block];
+        #if NVARRAY_DARWIN_ARM64
+            unsigned char sparse_lanes[apple_sparse_scalar_limit];
+        #endif
             for (Py_ssize_t i = 0; i < size;) {
                 const int count = short_exp && i == 0
                     ? 8 : static_cast<int>(std::min<Py_ssize_t>(block, size - i));
                 int scalar_count = 0;
+            #if NVARRAY_DARWIN_ARM64
+                bool sparse = false;
+            #endif
                 if (!right) {
-                    const bool eligible = step == 1
-                        ? apple_stage_unary<1>(left + i, a, scalar, count, index, &scalar_count)
-                        : apple_stage_unary<-1>(left - i, a, scalar, count, index, &scalar_count);
-                    if (!eligible) return false;
+                #if NVARRAY_DARWIN_ARM64
+                    if (index > 2 && count >= 64) {
+                        const int status = step == 1
+                            ? apple_sparse_unary<1>(left + i, a, count, index, sparse_lanes, &scalar_count)
+                            : apple_sparse_unary<-1>(left - i, a, count, index, sparse_lanes, &scalar_count);
+                        if (status < 0) return false;
+                        sparse = status > 0;
+                    }
+                    if (sparse) {
+                        if (scalar_count) {
+                            if (step == 1) memcpy(a, left + i, count * sizeof(double));
+                            for (int j = 0; j < scalar_count; ++j) a[sparse_lanes[j]] = 0.5;
+                        }
+                    } else
+                #endif
+                    {
+                        const bool eligible = step == 1
+                            ? apple_stage_unary<1>(left + i, a, scalar, count, index, &scalar_count)
+                            : apple_stage_unary<-1>(left - i, a, scalar, count, index, &scalar_count);
+                        if (!eligible) return false;
+                    }
                 } else {
                 #if NVARRAY_DARWIN_ARM64
                     const bool needs_staging = step != 1 || index != trig_start + 4 ||
@@ -1828,6 +1894,14 @@ cdef extern from *:
                     }
                     *used_vector = true;
                 }
+            #if NVARRAY_DARWIN_ARM64
+                if (sparse) {
+                    for (int j = 0; j < scalar_count; ++j) {
+                        const int lane = sparse_lanes[j];
+                        target[i + lane] = ops[index].scalar(left[(i + lane) * step]);
+                    }
+                } else
+            #endif
                 if (scalar_count)
                     for (int j = 0; j < count; ++j)
                         if (scalar[j])
