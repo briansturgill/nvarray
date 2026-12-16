@@ -7701,6 +7701,19 @@ def test_square_matches_numpy_for_nonuniform_strided_values(dtype):
     np.testing.assert_array_equal(actual.tolist(), expected)
 
 
+@pytest.mark.parametrize("shape", [(3,), (2, 0), (2, 3, 4), (2, 1, 3, 4)])
+def test_default_flip_shares_storage_and_reverses_every_stride(shape):
+    data = np.arange(math.prod(shape)).reshape(shape)[::-1]
+    source = qa.array(data)[::-1]
+    result = qa.flip(source)
+    assert result.shape == shape
+    assert result.strides == tuple(-stride for stride in source.strides)
+    np.testing.assert_array_equal(result, np.flip(np.asarray(source)))
+    if source.size:
+        result[(0,) * source.ndim] = -41
+        assert source[(-1,) * source.ndim] == -41
+
+
 def test_axis_transform_helpers_match_numpy_and_share_views():
     data = np.arange(24).reshape(2, 3, 4) * 2 - 11
     source = qa.array(data)
