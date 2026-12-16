@@ -2832,6 +2832,19 @@ def logical_xor(left, right, out=None, *, casting="same_kind"):
     return _logical_binary(left, right, 2, out)
 
 
+cdef void _logical_packed_not(nvarray a, nvarray output, Py_ssize_t size) except *:
+    cdef unsigned char *target
+    if not size:
+        return
+    target = <unsigned char*>output._storage.data + output._offset
+    if a._storage.kind == FLOAT:
+        _logical_float_not(<double*>a._storage.data + a._offset, target, size)
+    elif a._storage.kind == INT:
+        _logical_integer_not(<int64_t*>a._storage.data + a._offset, target, size)
+    else:
+        _logical_integer_not(<unsigned char*>a._storage.data + a._offset, target, size)
+
+
 def logical_not(value, out=None, *, casting="same_kind"):
     """Compute elementwise logical NOT.
 
@@ -2839,6 +2852,9 @@ def logical_not(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    cdef nvarray a, result, output = None
+    cdef Py_ssize_t i, offset, size, inner, row, step
+    cdef bint signaling = False
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=False)
 
@@ -2846,16 +2862,19 @@ def logical_not(value, out=None, *, casting="same_kind"):
         _validate_casting(casting)
     if out is not None:
         out = _normalize_out(out)
+        if type(out) is nvarray and type(value) is nvarray:
+            a = <nvarray>value
+            output = _direct_unary_destination(a, out, BOOL)
+            if output is not None:
+                _logical_packed_not(a, output, _array_size(a))
+                return output
         if out is not None and (
             _is_scalar_input(value)
             or _output_fallback(out, _as_array(value)._shape, BOOL, casting)
         ):
             return _store_result(logical_not(value), out, casting)
 
-    cdef nvarray a = _as_array(value)
-    cdef nvarray result, output = None
-    cdef Py_ssize_t i, offset, size, inner, row, step
-    cdef bint signaling = False
+    a = _as_array(value)
     size = _array_size(a)
     if out is not None:
         output = _validated_output(out, a._shape, BOOL, _is_scalar_input(value))
@@ -2864,31 +2883,7 @@ def logical_not(value, out=None, *, casting="same_kind"):
     else:
         result = _new_array(a._shape, BOOL, False)
     if _is_contiguous(a) and _is_contiguous(result):
-        if size:
-            if a._storage.kind == FLOAT:
-                _logical_float_not(
-                    <double*
-                    >a._storage.data + a._offset,
-                    <unsigned char*
-                    >result._storage.data + result._offset,
-                    size,
-                )
-            elif a._storage.kind == INT:
-                _logical_integer_not(
-                    <int64_t*
-                    >a._storage.data + a._offset,
-                    <unsigned char*
-                    >result._storage.data + result._offset,
-                    size,
-                )
-            else:
-                _logical_integer_not(
-                    <unsigned char*
-                    >a._storage.data + a._offset,
-                    <unsigned char*
-                    >result._storage.data + result._offset,
-                    size,
-                )
+        _logical_packed_not(a, result, size)
         if output is not None:
             return _copy_output(result, output)
         return _scalar_result(result, _is_scalar_input(value))
