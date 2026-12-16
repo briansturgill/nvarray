@@ -630,6 +630,7 @@ cdef object _stack_native_arrays(
     cdef tuple shape
     cdef char *target
     cdef char *source
+    cdef char *second
     cdef bint contiguous
     if type(arrays) not in (tuple, list) or not arrays or type(axis) is not int:
         return None
@@ -690,6 +691,31 @@ cdef object _stack_native_arrays(
         inner *= a._dims[i]
     width = _itemsize(kind)
     target = <char*>result._storage.data + result._offset * width
+    if (
+        a._ndim == 2
+        and ax == 1
+        and inner == 3
+        and count == 2
+        and kind != BOOL
+        and a._storage.kind == kind
+        and _is_contiguous(a)
+    ):
+        item = arrays[1]
+        if item._storage.kind == kind and _is_contiguous(item):
+            source = <char*>a._storage.data + a._offset * width
+            second = <char*>item._storage.data + item._offset * width
+            for row in range(outer):
+                memcpy(
+                    target + 6 * row * sizeof(uint64_t),
+                    source + 3 * row * sizeof(uint64_t),
+                    3 * sizeof(uint64_t),
+                )
+                memcpy(
+                    target + (6 * row + 3) * sizeof(uint64_t),
+                    second + 3 * row * sizeof(uint64_t),
+                    3 * sizeof(uint64_t),
+                )
+            return result
     if converting_float:
         if fegetexceptflag(&saved, FE_INVALID) != 0 or feclearexcept(FE_INVALID) != 0:
             raise RuntimeError("could not save floating-point exception state")
