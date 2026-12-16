@@ -1985,6 +1985,7 @@ def var(
         )
 
     cdef nvarray a
+    cdef nvarray direct_variance = None
     cdef Py_ssize_t count, ax
     cdef double denominator, delta, variation
     cdef object center, differences, total
@@ -2016,13 +2017,16 @@ def var(
         _dtype_code(dtype)
     if (
         dtype is None and type(value) is nvarray
-        and type(axis) is int and axis in (-1, 1)
+        and type(axis) is int and axis in (-2, -1, 0, 1)
         and (ddof is _ARG_MISSING or type(ddof) is int and ddof == 0)
         and type(keepdims) is bool and _bounded_integer_row_variance_layout(a)
     ):
-        direct_rows = _bounded_integer_row_variance(a, keepdims, False)
-        if direct_rows is not None:
-            return direct_rows
+        if axis in (-1, 1):
+            direct_variance = _bounded_integer_row_variance(a, keepdims, False)
+        elif a._dims[0] >= 8:
+            direct_variance = _bounded_integer_column_variance(a, keepdims, False)
+        if direct_variance is not None:
+            return direct_variance
     if dtype is None and a._storage.kind != FLOAT:
         a = a.astype(float)
     direct_rows = _short_row_reduce(a, axis, keepdims, dtype, None, 7, delta)
@@ -2042,14 +2046,45 @@ def var(
     return result if dtype is None else asarray(result, dtype=dtype)
 
 
+cdef inline bint _bounded_integer_variance_values(
+    nvarray source, uint64_t limit, bint check_ends=False,
+) noexcept:
+    cdef Py_ssize_t i, rows = source._dims[0], columns = source._dims[1]
+    cdef Py_ssize_t row_step = source._steps[0], column_step = source._steps[1]
+    cdef Py_ssize_t size = rows * columns
+    cdef int64_t *physical_start = <int64_t*>source._storage.data + source._offset
+    cdef Py_ssize_t tail_start = size - 16 if size >= 16 else 0
+    cdef int packed_range
+    if size:
+        if row_step < 0:
+            physical_start += (rows - 1) * row_step
+        if column_step < 0:
+            physical_start -= columns - 1
+    if check_ends and size >= 32:
+        for i in range(16):
+            if (
+                <uint64_t>physical_start[i] + limit > 2 * limit
+                or <uint64_t>physical_start[tail_start + i] + limit > 2 * limit
+            ):
+                return False
+    packed_range = nvarray_int64_in_range(physical_start, size, -<int64_t>limit, <int64_t>limit)
+    if packed_range == 0:
+        return False
+    if packed_range < 0:
+        for i in range(tail_start, size):
+            if <uint64_t>physical_start[i] + limit > 2 * limit:
+                return False
+        for i in range(tail_start):
+            if <uint64_t>physical_start[i] + limit > 2 * limit:
+                return False
+    return True
+
+
 @cython.cdivision(True)
 cdef nvarray _bounded_integer_row_variance(nvarray source, bint keepdims, bint square_root):
     cdef Py_ssize_t i, j, rows = source._dims[0], columns = source._dims[1]
     cdef Py_ssize_t row_step = source._steps[0], column_step = source._steps[1]
-    cdef Py_ssize_t size = rows * columns
     cdef int64_t *values = <int64_t*>source._storage.data + source._offset
-    cdef int64_t *physical_start = values
-    cdef Py_ssize_t tail_start = size - 16 if size >= 16 else 0
     cdef int64_t *current
     cdef tuple shape
     cdef nvarray result
@@ -2057,24 +2092,9 @@ cdef nvarray _bounded_integer_row_variance(nvarray source, bint keepdims, bint s
     cdef double work[128]
     cdef double center, variation
     cdef volatile double difference
-    cdef int packed_range
-    cdef uint64_t limit = <uint64_t>1 << 45
-    if size:
-        if row_step < 0:
-            physical_start += (rows - 1) * row_step
-        if column_step < 0:
-            physical_start -= columns - 1
     # Integer conversions and sums of up to 128 bounded values are exact.
-    packed_range = nvarray_int64_in_range(physical_start, size, -<int64_t>limit, <int64_t>limit)
-    if packed_range == 0:
+    if not _bounded_integer_variance_values(source, <uint64_t>1 << 45):
         return None
-    if packed_range < 0:
-        for i in range(tail_start, size):
-            if <uint64_t>physical_start[i] + limit > 2 * limit:
-                return None
-        for i in range(tail_start):
-            if <uint64_t>physical_start[i] + limit > 2 * limit:
-                return None
     shape = (rows,)
     if keepdims:
         shape += (1,)
@@ -2094,6 +2114,55 @@ cdef nvarray _bounded_integer_row_variance(nvarray source, bint keepdims, bint s
             work[j] = difference * difference
         variation = _contiguous_sum_float(work, columns) / columns
         output[i] = c_sqrt(variation) if square_root else variation
+    return result
+
+
+@cython.cdivision(True)
+cdef nvarray _bounded_integer_column_variance(
+    nvarray source, bint keepdims, bint square_root,
+):
+    cdef Py_ssize_t i, j, rows = source._dims[0], columns = source._dims[1]
+    cdef Py_ssize_t row_step = source._steps[0], column_step = source._steps[1]
+    cdef const int64_t *values = <const int64_t*>source._storage.data + source._offset
+    cdef const int64_t *current
+    cdef double centers[128]
+    cdef double totals[128]
+    cdef volatile double squares[128]
+    cdef double difference, variation
+    cdef tuple shape
+    cdef nvarray result
+    cdef double *output
+    # The column fold keeps the original row order and needs only exact casts.
+    if not _bounded_integer_variance_values(source, <uint64_t>1 << 53, True):
+        return None
+    if column_step == -1:
+        values -= columns - 1
+    memset(centers, 0, columns * sizeof(double))
+    memset(totals, 0, columns * sizeof(double))
+    for i in range(rows):
+        current = values + i * row_step
+        for j in range(columns):
+            centers[j] += <double>current[j]
+    for j in range(columns):
+        centers[j] /= rows
+    for i in range(rows):
+        current = values + i * row_step
+        for j in range(columns):
+            difference = <double>current[j] - centers[j]
+            squares[j] = difference * difference
+        # Preserve the rounding of the squared deviations before the row fold.
+        for j in range(columns):
+            totals[j] += squares[j]
+    shape = (columns,)
+    if keepdims:
+        shape = (1,) + shape
+    result = _new_array(shape, FLOAT, False)
+    output = <double*>result._storage.data
+    for j in range(columns):
+        variation = totals[j] / rows
+        output[j if column_step == 1 else columns - j - 1] = (
+            c_sqrt(variation) if square_root else variation
+        )
     return result
 
 
@@ -2133,6 +2202,7 @@ def std(
         )
 
     cdef nvarray a
+    cdef nvarray direct_variance = None
     cdef Py_ssize_t n
     cdef double variation
     if dtype is not None and _dtype_code(dtype) != FLOAT:
@@ -2149,16 +2219,16 @@ def std(
         and type(ddof) is int
         and ddof == 0
         and type(axis) is int
-        and axis in (-1, 1)
+        and axis in (-2, -1, 0, 1)
     ):
         a = value
-        if (
-            _bounded_integer_row_variance_layout(a)
-            and (type(keepdims) is bool or _is_contiguous(a))
-        ):
-            direct_rows = _bounded_integer_row_variance(a, keepdims, True)
-            if direct_rows is not None:
-                return direct_rows
+        if _bounded_integer_row_variance_layout(a):
+            if axis in (-1, 1) and (type(keepdims) is bool or _is_contiguous(a)):
+                direct_variance = _bounded_integer_row_variance(a, keepdims, True)
+            elif axis in (-2, 0) and type(keepdims) is bool and a._dims[0] >= 8:
+                direct_variance = _bounded_integer_column_variance(a, keepdims, True)
+            if direct_variance is not None:
+                return direct_variance
     direct_rows = _short_row_reduce(value, axis, keepdims, dtype, None, 8, ddof)
     if direct_rows is not _ARG_MISSING:
         return direct_rows
