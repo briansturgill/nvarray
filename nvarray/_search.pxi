@@ -608,7 +608,7 @@ def bincount(value, weights=None, minlength=0):
     cdef double *weight_data
     cdef double *weighted_target
     cdef int64_t small_counts[64]
-    cdef Py_ssize_t small_size, copied
+    cdef Py_ssize_t small_size = 0, copied
     cdef bint direct_weights = False
     if _is_scalar_input(value) or a._ndim != 1:
         raise ValueError("input must be one-dimensional")
