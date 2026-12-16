@@ -5932,3 +5932,29 @@ lifetime, and error observations. The isolated portable repeat-by-two
 loop reached 3.80× at 1,024 values, with all 38,880 focused observations
 matching. Keeping the loop out of line restored the general repeat
 counts that slowed with the first implementation.
+
+On Bill (Intel Windows, MSVC 14.51), snapshot flat numeric and Boolean
+selection masks as packed bits and copy selected raw lanes in order.
+The first reversed-only dispatch slowed forward controls and the
+wide fallback. The retained bidirectional kernel matched all 17,138
+focused observations through four ranks, including shared inputs and
+noncanonical Boolean bytes. Full 48 × 64 mask selection reached 4.67×
+Boolean and 5.36× numeric reversed, and 7.15–7.20× contiguous.
+Direct dispatch of short paired fmin and fmax reached 2.58× in
+full with all 9,232 exact observations matching.
+
+On Theburrow (Apple Clang), allocate the missing scalar divmod member
+inside the existing paired operation. In the full report the 8 × 3
+partial-output case reached 2.08× and 512 × 3 reached 6.89×. All
+78,408 exact observations and 558 targeted cases passed, including
+checks for overlapping partial outputs. An attempt to lower the
+binary scaling cutoff dropped FE_INEXACT for 48 wide-ratio cases
+and was discarded. The saved paired-output control remained above 2×.
+
+On Fluffy (Linux ARM64, CPython 3.15), direct construction of
+1,024 three-item int64 lists took 69.61 µs when interleaving box
+creation with row creation, and 70.70 µs when allocating rows first.
+The existing path took 69.84 µs. Building rows through Py_BuildValue
+took 93.52 µs. Allocating the nested lists with None leaves alone
+took 37.13 µs, against 37.76 µs for the entire call at 2×.
+No conversion change was retained for those rows.
