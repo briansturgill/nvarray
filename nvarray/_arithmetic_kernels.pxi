@@ -236,6 +236,10 @@ cdef void _contiguous_floor_divide_float(
     Py_ssize_t right_step,
 ) noexcept:
     cdef Py_ssize_t i, start = 0
+    if size >= 64 and left_step == 1 and right_step == 0 and (
+        nvarray_bounded_scalar_divmod(left, right[0], NULL, out, size & ~1)
+    ):
+        start = size & ~1
     if (
         (NVARRAY_ARM64_LIBM or NVARRAY_DARWIN_ARM64 or NVARRAY_MSVC_X64)
         and size >= 32
@@ -325,9 +329,20 @@ cdef void _contiguous_integer_true_division(
 
 cdef extern from *:
     """
-    static bool nvarray_bounded_scalar_remainder(const double *source, double divisor,
-                                                 double *target, Py_ssize_t size) noexcept {
+    #if !NVARRAY_COMMON_KERNELS && NVARRAY_X64_SSE2 && defined(__GLIBC__)
+    __attribute__((noinline))
+    #endif
+    static bool nvarray_bounded_scalar_divmod(const double *source, double divisor,
+                                             double *target, double *quotient,
+                                             Py_ssize_t size) noexcept {
     #if !NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64 && defined(__GLIBC__)
+        if (quotient) {
+    #if NVARRAY_X64_SSE2
+            if ((_mm_getcsr() & _MM_MASK_MASK) != _MM_MASK_MASK) return false;
+    #else
+            return false;
+    #endif
+        }
         uint64_t divisor_bits;
         memcpy(&divisor_bits, &divisor, sizeof(divisor_bits));
         constexpr uint64_t sign = UINT64_C(0x8000000000000000);
@@ -348,6 +363,41 @@ cdef extern from *:
 
         const double unit = std::fabs(divisor);
         const double twice = unit * 2.0;
+    #if NVARRAY_X64_SSE2
+        if (quotient) {
+            const auto zero = _mm_setzero_pd();
+            const auto one = _mm_set1_pd(1.0);
+            const auto half = _mm_set1_pd(0.5);
+            const auto signed_bit = _mm_set1_pd(-0.0);
+            const auto y = _mm_set1_pd(divisor);
+            const auto unit_pair = _mm_set1_pd(unit);
+            const auto twice_pair = _mm_set1_pd(twice);
+            const auto sign = _mm_and_pd(y, signed_bit);
+            for (Py_ssize_t i = 0; i < size; i += 2) {
+                const auto x = _mm_loadu_pd(source + i);
+                auto rest = _mm_andnot_pd(signed_bit, x);
+                rest = _mm_sub_pd(rest, _mm_and_pd(_mm_cmpge_pd(rest, twice_pair), twice_pair));
+                rest = _mm_sub_pd(rest, _mm_and_pd(_mm_cmpge_pd(rest, unit_pair), unit_pair));
+                rest = _mm_or_pd(_mm_andnot_pd(signed_bit, rest), sign);
+                const auto div = _mm_div_pd(_mm_sub_pd(x, rest), y);
+                // Division is nonnegative and at most four. A nonintegral
+                // quotient requires inexact in the preceding arithmetic.
+                const auto floor = _mm_cvtepi32_pd(_mm_cvttpd_epi32(div));
+                const auto increment = _mm_and_pd(_mm_cmpgt_pd(_mm_sub_pd(div, floor), half), one);
+                auto whole = _mm_add_pd(floor, increment);
+                const auto zero_div = _mm_cmpeq_pd(div, zero);
+                if (_mm_movemask_pd(zero_div)) {
+                    // Match the scalar signed-zero expression and its flags.
+                    const auto divided = _mm_div_pd(_mm_and_pd(zero_div, x), y);
+                    const auto signed_zero = _mm_and_pd(divided, signed_bit);
+                    whole = _mm_or_pd(_mm_andnot_pd(zero_div, whole), _mm_and_pd(zero_div, signed_zero));
+                }
+                _mm_storeu_pd(quotient + i, whole);
+                if (target) _mm_storeu_pd(target + i, rest);
+            }
+            return true;
+        }
+    #endif
         for (Py_ssize_t i = 0; i < size; ++i) {
             double rest = std::fabs(source[i]);
             // Every nonzero subtrahend is within a factor of two of rest.
@@ -361,8 +411,8 @@ cdef extern from *:
     #endif
     }
     """
-    bint nvarray_bounded_scalar_remainder(
-        const double *source, double divisor, double *target, Py_ssize_t size
+    bint nvarray_bounded_scalar_divmod(
+        const double *source, double divisor, double *target, double *quotient, Py_ssize_t size
     ) noexcept
 
 
@@ -376,7 +426,7 @@ cdef void _contiguous_remainder_float(
 ) noexcept:
     cdef Py_ssize_t i
     if size >= 64 and left_step == 1 and right_step == 0 and (
-        nvarray_bounded_scalar_remainder(left, right[0], out, size)
+        nvarray_bounded_scalar_divmod(left, right[0], out, NULL, size)
     ):
         return
     if (
@@ -976,6 +1026,10 @@ cdef object _divmod(object left, object right, object out):
                 and (right_step == 0 or NVARRAY_MSVC_ARM64)
             ):
                 start = nvarray_float_division(xp, yp, qp, rp, size, right_step == 0)
+            if not start and size >= 64 and left_step == 1 and right_step == 0 and (
+                nvarray_bounded_scalar_divmod(xp, yp[0], rp, qp, size & ~1)
+            ):
+                start = size & ~1
             for i in range(start, size):
                 _divmod_float(xp[i * left_step], yp[i * right_step], qp + i, rp + i)
     elif (
