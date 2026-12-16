@@ -3401,7 +3401,7 @@ cdef extern from *:
     }
 
 
-    #if NVARRAY_DARWIN_ARM64
+    #if NVARRAY_DARWIN_ARM64 || NVARRAY_X64_LIBMVEC
     static int nvarray_periodic_pow(const double *left, const double *right,
                                     double *target, Py_ssize_t size) {
         const Py_ssize_t lp = nvarray_candidate_period(left, size, 64);
@@ -3413,8 +3413,12 @@ cdef extern from *:
         if (period > size / 2 ||
             memcmp(left, left + lp, (size - lp) * sizeof(double)) ||
             memcmp(right, right + rp, (size - rp) * sizeof(double))) return 0;
-        if (!nvarray_arm64_libm::default_mode() ||
-            nvarray_system_math::overlaps(left, target, size) ||
+    #if NVARRAY_X64_LIBMVEC
+        if (!nvarray_system_math::default_fp_mode()) return 0;
+    #else
+        if (!nvarray_arm64_libm::default_mode()) return 0;
+    #endif
+        if (nvarray_system_math::overlaps(left, target, size) ||
             nvarray_system_math::overlaps(right, target, size)) return 0;
 
         // Positive bases between 2^-8 and 2^8 and bounded exponents
@@ -3435,6 +3439,10 @@ cdef extern from *:
             bits &= UINT64_C(0x7fffffffffffffff);
             if (bits && bits - exponent_min > exponent_max - exponent_min) return 0;
         }
+    #if NVARRAY_X64_LIBMVEC
+        for (Py_ssize_t i = 0; i < period; ++i)
+            target[i] = std::pow(left[i], right[i]);
+    #else
         const bool inexact = fetestexcept(FE_INEXACT) != 0;
         for (Py_ssize_t column = 0; column < rp; ++column) {
             const double exponent = right[column];
@@ -3446,8 +3454,8 @@ cdef extern from *:
                     target[i] = std::pow(left[i], exponent);
             }
         }
-        for (Py_ssize_t i = period; i < size; i += period)
-            memcpy(target + i, target, std::min(period, size - i) * sizeof(double));
+    #endif
+        nvarray_repeat_double_period(target, size, period);
         return 1;
     }
     #endif
@@ -3481,7 +3489,7 @@ cdef extern from *:
                                           Py_ssize_t size, Py_ssize_t left_step, Py_ssize_t right_step) {
     #if NVARRAY_ARM64_LIBM
         return nvarray_arm64_libm::power(left, right, target, size, left_step, right_step);
-    #elif NVARRAY_DARWIN_ARM64
+    #elif NVARRAY_DARWIN_ARM64 || NVARRAY_X64_LIBMVEC
         return size >= 512 && left_step == 1 && right_step == 1 &&
                nvarray_periodic_pow(left, right, target, size);
     #elif NVARRAY_MSVC_X64
