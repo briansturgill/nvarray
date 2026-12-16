@@ -711,7 +711,7 @@ cdef nvarray _gather_packed_bool_mask_x64(
     cdef uint16_t *packed = local_packed
     cdef int kind = source._storage.kind
     cdef Py_ssize_t width = _itemsize(kind), selected
-    cdef Py_ssize_t rows = 1, columns = size, groups
+    cdef Py_ssize_t rows = 1, columns = size, groups, zero_prefix = 0
     cdef char *values = <char*>source._storage.data + source._offset * width
     cdef char *target
     cdef nvarray result
@@ -720,15 +720,24 @@ cdef nvarray _gather_packed_bool_mask_x64(
         columns = source._dims[1]
     groups = rows * (columns // 16 + (columns % 16 != 0))
     if groups > 256:
+        if step:
+            zero_prefix = nvarray_skip_zero_mask_prefix_x64(mask, size)
+            if zero_prefix == size:
+                return _new_vector((0,), 0, kind, False)
         packed = <uint16_t*>PyMem_Malloc(groups * sizeof(uint16_t))
         if packed == NULL:
             return None
+        if zero_prefix:
+            memset(packed, 0, (zero_prefix // 16) * sizeof(uint16_t))
     try:
         # Count and gather from the same packed snapshot of the Boolean mask.
         selected = (
-            nvarray_pack_bool_mask_x64(mask, size, packed) if step
+            nvarray_pack_bool_mask_x64(mask + zero_prefix, size - zero_prefix, packed + zero_prefix // 16)
+            if step
             else nvarray_pack_bool_mask_rows_x64(mask, rows, columns, packed)
         )
+        if not selected:
+            return _new_vector((0,), 0, kind, False)
         result = _new_vector((selected,), selected, kind, False)
         target = <char*>result._storage.data
         if selected == size and step:
@@ -736,9 +745,9 @@ cdef nvarray _gather_packed_bool_mask_x64(
                 memcpy(target, values, size * width)
             else:
                 _copy_reversed_bytes(values, target, size, width)
-        elif selected and step:
+        elif step:
             nvarray_gather_flat_bool_mask_x64(values, packed, target, size, width, step)
-        elif selected:
+        else:
             nvarray_gather_strided_bool_mask_x64(
                 values, packed, target, rows, columns, source._steps[0], source._steps[1], width,
             )
