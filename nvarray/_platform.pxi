@@ -2915,6 +2915,40 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_X64_SSE2 && (defined(__GNUC__) || defined(__clang__))
+    #define NVARRAY_X64_VARIABLE_SHIFT 1
+    #include <immintrin.h>
+
+    template<int Step, bool Reflected, bool Right>
+    __attribute__((target("avx2")))
+    static Py_ssize_t nvarray_variable_shift_avx2(const int64_t *values, const int64_t *counts,
+                                                   int64_t *out, Py_ssize_t size, int64_t scalar) {
+        const __m256i repeated = _mm256_set1_epi64x(scalar);
+        const __m256i zero = _mm256_setzero_si256();
+        Py_ssize_t i = 0;
+        for (; size - i >= 4; i += 4) {
+            const __m256i x = Reflected ? repeated
+                : _mm256_loadu_si256(reinterpret_cast<const __m256i *>(values + i));
+            __m256i shifts = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(
+                Step == 1 ? counts + i : counts - i - 3));
+            if (Step == -1) shifts = _mm256_permute4x64_epi64(shifts, _MM_SHUFFLE(0, 1, 2, 3));
+            __m256i result;
+            if (Right) {
+                const __m256i sign = _mm256_cmpgt_epi64(zero, x);
+                // Counts outside [0, 63] shift away every bit. Restore the sign.
+                result = _mm256_xor_si256(
+                    _mm256_srlv_epi64(_mm256_xor_si256(x, sign), shifts), sign);
+            } else {
+                result = _mm256_sllv_epi64(x, shifts);
+            }
+            _mm256_storeu_si256(reinterpret_cast<__m256i *>(out + i), result);
+        }
+        return i;
+    }
+    #else
+    #define NVARRAY_X64_VARIABLE_SHIFT 0
+    #endif
+
     static Py_ssize_t nvarray_shift_neon(const int64_t *left, const int64_t *right,
                                          int64_t *out, Py_ssize_t size, int op) {
     #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
@@ -2937,6 +2971,10 @@ cdef extern from *:
             }
         }
         return i;
+    #elif NVARRAY_X64_VARIABLE_SHIFT
+        if (size < 32 || !__builtin_cpu_supports("avx2")) return 0;
+        return op == 16 ? nvarray_variable_shift_avx2<1, false, false>(left, right, out, size, 0)
+                        : nvarray_variable_shift_avx2<1, false, true>(left, right, out, size, 0);
     #else
         return 0;
     #endif
@@ -2977,6 +3015,17 @@ cdef extern from *:
         if (step == -1)
             return op == 16 ? nvarray_reflected_shift_loop<-1, true>(counts, out, size, scalar)
                             : nvarray_reflected_shift_loop<-1, false>(counts, out, size, scalar);
+        return 0;
+    #elif NVARRAY_X64_VARIABLE_SHIFT
+        if (size < 32 || !__builtin_cpu_supports("avx2")) return 0;
+        if (step == 1)
+            return op == 16
+                ? nvarray_variable_shift_avx2<1, true, false>(nullptr, counts, out, size, scalar)
+                : nvarray_variable_shift_avx2<1, true, true>(nullptr, counts, out, size, scalar);
+        if (step == -1)
+            return op == 16
+                ? nvarray_variable_shift_avx2<-1, true, false>(nullptr, counts, out, size, scalar)
+                : nvarray_variable_shift_avx2<-1, true, true>(nullptr, counts, out, size, scalar);
         return 0;
     #else
         return 0;
