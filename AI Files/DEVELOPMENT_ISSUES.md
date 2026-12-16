@@ -5256,3 +5256,72 @@ log1p, transpose, astype(copy=False), negative-stride assignment, divide,
 sign output and 8 × 8 singular-value norm cases. Those ratios can cross
 the threshold between full runs. The reversed row sum measured 1.19×
 and retains sequential float accumulation for that stride.
+
+### Native benchmark follow-up on Intel and ARM64
+
+On George2 (Intel Linux, GCC 11.4), the short flat `take` path validates
+integer indices while gathering. The `wrap` and `clip` cases handle
+negative and out-of-range indices without making an intermediate index
+array. The full runs measured 3.10× and 3.14× NumPy respectively after
+4,704 differential checks, including large signed integers and output errors.
+For 512 × 3 mixed float64/int64 floor division, integral power-of-two
+columns can use exact exponent scaling with the existing IEEE behavior and
+fall back for arbitrary divisors. The full native ratios were 3.81–4.11×.
+
+For short float64-to-int64 conversions, the native cast can scan raw
+magnitudes before converting when the input is contiguous, fully reversed,
+or a single strided vector. The scan excludes magnitudes at or above 2^63,
+including infinities and NaNs, which continue through invalid-state handling.
+On George2, contiguous 8 × 3 `asarray` took 316 → 195 ns,
+`ascontiguousarray` 343 → 188 ns, and `astype` 261 → 147 ns. Reversed
+8 × 3 calls reached 2.12–2.33× NumPy. Strided 8 × 3 inputs retained the
+fallback. The 10,800 comparison records matched for result bytes, warnings,
+errno and floating-point flags over four rounding modes.
+
+On Bill (Intel Windows, MSVC), shared AVX2 1D int64 floor division measured
+3.53× and 48 × 64 axis-0 integer extrema 4.50–6.22× in full native runs.
+For axis-0 integer mean, bounded partial sums are safe when every source
+integer and intermediate sum is exactly representable in double. A focused
+run measured 6.38× for contiguous and 6.32–6.42× for reversed layouts, with
+5,376 parity records. Reusing known packed matrix layouts improved allocation
+and copy about 17% at 8 × 3 and 10% at 512 × 3 on Bill. This applies to true
+copies, while the labeled `copy=False` rows use identity conversion.
+
+The first AVX2 integer invert trial improved allocation and slowed the
+existing reusable direct-output path by 34%. The retained trial leaves
+that path intact and packs allocations, improving the focused 1,024-element
+case from 886 to 372 ns. Bill's native full report measured 2.69–2.87× for
+integer invert and 2.65× for reused 512 × 3 output. All 4,224 parity records
+matched. A large reused random control showed a 5.7% slower median across
+overlapping timing runs, while allocation improved by 56%.
+
+On Fred (ARM64 Windows and WSL, MSVC and GCC respectively), native ceil
+and floor reuse packed rounding, with scalar handling for exceptional values.
+Windows full ceil reached 2.21× and WSL full ceil 1.83×. Reusing verified
+periods in ordinary integer remainder reached 2.75× on Windows and 3.39× on
+WSL. A broadcast row with uniform truth values also permits a direct fill or
+unary truth conversion. The focused Windows 512 × 3 mixed logical case took
+1,636 → 248 ns, with 12,960 parity checks across inputs and output layouts.
+
+On Theburrow (Apple ARM64, Clang), screening ordinary paired `atan2` inputs
+in place allows the existing vForce call to process both complete vectors
+without temporary staging. The 1,024-element allocating case took
+5.215 → 3.197 µs in focus and measured 2.12× in the full benchmark. The focused
+reuse case reached 2.08×, while the full 512 × 3 row was 1.01×. The candidate
+matched 118,800 exact records and passed 125 focused tests. Paired arithmetic
+for ordinary array remainder measured 5.07× in the full benchmark. For
+products starting with signed zero, a bit scan accumulates signs across
+finite normal and zero inputs and restarts scalar multiplication at an
+exceptional block. The full Mac product measured 4.59× at module level and
+3.46× as a method. On Fluffy (Linux ARM64, GCC 13.3), the same method reached
+3.42×.
+
+On Fluffy, direct views for rank-one shape identity and rank-two shapes
+with an inferred singleton reduced focused call times from 512 to 90 ns
+and from 628 to 120 ns, respectively. The original two-explicit-dimension
+method benchmark remained around 120 ns in focus. An additional multiply
+check made the ordinary row slower and was dropped. Exact one-dimensional
+transpose axes reuse the same typed view. On Theburrow, `transpose(0)` took
+108 → 45 ns and `transpose(-1)` took 111 → 46 ns. The default call was
+35 → 34 ns, near the cost of a distinct view. Explicit axis errors, read-only
+views, mutation and metadata matched across 3,888 records.
