@@ -1535,13 +1535,23 @@ cdef class nvarray:
         cdef Py_ssize_t width = _itemsize(self._storage.kind)
         cdef object result
         cdef Py_ssize_t i, j, position
+        cdef Py_ssize_t transposed_shape[2]
         cdef char *source
         cdef char *target
         cdef bint c_order = type(order) is str and order == "C"
         if not c_order and order not in ("C", "F", "A"):
             raise ValueError("order must be C, F, or A")
         if not c_order and order == "A":
-            order = "F" if _is_contiguous(self.transpose()) else "C"
+            if type(order) is str and type(self) is nvarray:
+                if size and _has_fortran_layout(self):
+                    if size > PY_SSIZE_T_MAX // width:
+                        raise OverflowError("array is too large")
+                    return PyBytes_FromStringAndSize(
+                        <char*>self._storage.data + self._offset * width, size * width,
+                    )
+                c_order = True
+            else:
+                order = "F" if _is_contiguous(self.transpose()) else "C"
         if not c_order and order == "F" and self._ndim == 2:
             if size > PY_SSIZE_T_MAX // width:
                 raise OverflowError("array is too large")
@@ -1557,6 +1567,19 @@ cdef class nvarray:
                 nvarray_fortran_three_columns(
                     <uint64_t*>(source + self._offset * 8), <uint64_t*>target,
                     self._dims[0],
+                )
+                return result
+            if size and _has_fortran_layout(self):
+                memcpy(target, source + self._offset * width, size * width)
+                return result
+            if (
+                width == 8 and size >= 128 and self._dims[0] >= 2 and self._dims[1] >= 2
+                and self._steps[1] == 1 and self._steps[0] == self._dims[1]
+            ):
+                transposed_shape[0] = self._dims[1]
+                transposed_shape[1] = self._dims[0]
+                nvarray_copy_fortran_words(
+                    source + self._offset * 8, target, transposed_shape, 2,
                 )
                 return result
             position = 0
@@ -1580,6 +1603,12 @@ cdef class nvarray:
                         position += 1
             return result
         if not c_order and order == "F" and self._ndim > 1:
+            if size and type(self) is nvarray and _has_fortran_layout(self):
+                if size > PY_SSIZE_T_MAX // width:
+                    raise OverflowError("array is too large")
+                return PyBytes_FromStringAndSize(
+                    <char*>self._storage.data + self._offset * width, size * width,
+                )
             return self.transpose().tobytes(order="C")
         if size == 0:
             return b""
