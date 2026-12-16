@@ -6470,10 +6470,16 @@ cdef extern from *:
         auto *output_bytes = reinterpret_cast<unsigned char *>(target);
         Py_ssize_t i = 0;
         for (; i <= size - 8; i += 8) {
-            for (int lane = 0; lane < 8; lane += 2) {
-                const auto pair = vld1q_u8(input_bytes - (i + lane + 1) * 8);
-                vst1q_u8(output_bytes + (i + lane) * 8, vextq_u8(pair, pair, 8));
-            }
+            const auto *block = input_bytes - (i + 7) * 8;
+            auto *out = output_bytes + i * 8;
+            const auto first_pair = vld1q_u8(block);
+            const auto second_pair = vld1q_u8(block + 16);
+            const auto third_pair = vld1q_u8(block + 32);
+            const auto fourth_pair = vld1q_u8(block + 48);
+            vst1q_u8(out, vextq_u8(fourth_pair, fourth_pair, 8));
+            vst1q_u8(out + 16, vextq_u8(third_pair, third_pair, 8));
+            vst1q_u8(out + 32, vextq_u8(second_pair, second_pair, 8));
+            vst1q_u8(out + 48, vextq_u8(first_pair, first_pair, 8));
         }
         return i;
     #endif
