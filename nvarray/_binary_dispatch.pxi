@@ -142,6 +142,37 @@ cdef inline bint _paired_reversed_rows(
     )
 
 
+cdef void _mirrored_float_ordered_rows(
+    double *source, unsigned char *target, Py_ssize_t rows, Py_ssize_t columns,
+    Py_ssize_t row_step, Py_ssize_t column_step, bint greater,
+) noexcept:
+    cdef Py_ssize_t row, column, opposite, offset
+    cdef double *left
+    cdef double *right
+    cdef double x, y
+    cdef unsigned char *less_output
+    cdef unsigned char *greater_output
+    for row in range(rows // 2):
+        opposite = rows - row - 1
+        left = source + row * row_step
+        right = source + opposite * row_step
+        less_output = target + (opposite if greater else row) * columns
+        greater_output = target + (row if greater else opposite) * columns
+        for column in range(columns):
+            offset = column * column_step
+            x = left[offset]
+            y = right[offset]
+            less_output[column] = x < y
+            greater_output[column] = y < x
+    if rows & 1:
+        # A self-comparison can still raise invalid for a NaN.
+        left = source + (rows // 2) * row_step
+        _broadcast_compare_row(
+            left, left, target + (rows // 2) * columns,
+            columns, column_step, column_step, 12 if greater else 8,
+        )
+
+
 cdef inline nvarray _allocating_2d_comparison(nvarray a, nvarray b, int op):
     cdef Py_ssize_t rows = a._dims[0], columns = a._dims[1]
     cdef nvarray result
@@ -154,6 +185,17 @@ cdef inline nvarray _allocating_2d_comparison(nvarray a, nvarray b, int op):
         result = _new_array(a._shape, BOOL, False)
         nvarray_mirrored_int64_ordered_rows(
             <const int64_t*>a._storage.data + a._offset,
+            <unsigned char*>result._storage.data,
+            rows, columns, a._steps[0], a._steps[1], op == 12,
+        )
+        return result
+    if (
+        a._storage.kind == FLOAT and op in (8, 12) and a._steps[1] != 1
+        and rows * columns >= 256 and _paired_reversed_rows(a, b, rows)
+    ):
+        result = _new_array(a._shape, BOOL, False)
+        _mirrored_float_ordered_rows(
+            <double*>a._storage.data + a._offset,
             <unsigned char*>result._storage.data,
             rows, columns, a._steps[0], a._steps[1], op == 12,
         )
