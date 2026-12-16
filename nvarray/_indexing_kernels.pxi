@@ -704,33 +704,44 @@ cdef nvarray _gather_bool_mask_neon(
     return result
 
 
-cdef nvarray _gather_flat_bool_mask_x64(
+cdef nvarray _gather_packed_bool_mask_x64(
     nvarray source, const unsigned char *mask, Py_ssize_t size, int step,
 ):
     cdef uint16_t local_packed[256]
     cdef uint16_t *packed = local_packed
     cdef int kind = source._storage.kind
     cdef Py_ssize_t width = _itemsize(kind), selected
-    cdef Py_ssize_t groups = size // 16 + (size % 16 != 0)
+    cdef Py_ssize_t rows = 1, columns = size, groups
     cdef char *values = <char*>source._storage.data + source._offset * width
     cdef char *target
     cdef nvarray result
+    if not step:
+        rows = source._dims[0]
+        columns = source._dims[1]
+    groups = rows * (columns // 16 + (columns % 16 != 0))
     if groups > 256:
         packed = <uint16_t*>PyMem_Malloc(groups * sizeof(uint16_t))
         if packed == NULL:
             return None
     try:
         # Count and gather from the same packed snapshot of the Boolean mask.
-        selected = nvarray_pack_bool_mask_x64(mask, size, packed)
+        selected = (
+            nvarray_pack_bool_mask_x64(mask, size, packed) if step
+            else nvarray_pack_bool_mask_rows_x64(mask, rows, columns, packed)
+        )
         result = _new_vector((selected,), selected, kind, False)
         target = <char*>result._storage.data
-        if selected == size:
+        if selected == size and step:
             if step == 1:
                 memcpy(target, values, size * width)
             else:
                 _copy_reversed_bytes(values, target, size, width)
-        elif selected:
+        elif selected and step:
             nvarray_gather_flat_bool_mask_x64(values, packed, target, size, width, step)
+        elif selected:
+            nvarray_gather_strided_bool_mask_x64(
+                values, packed, target, rows, columns, source._steps[0], source._steps[1], width,
+            )
         return result
     finally:
         if packed != local_packed:
@@ -761,8 +772,8 @@ cdef object _gather_bool_mask(nvarray source, object key):
     source_contiguous = _is_contiguous(source)
     if NVARRAY_X64_SSE2 and n >= 32:
         step = 1 if source_contiguous else (-1 if _is_reversed_contiguous_unary(source) else 0)
-        if step:
-            result = _gather_flat_bool_mask_x64(source, mask_data, n, step)
+        if step or (source._ndim == 2 and source._dims[1] >= 16):
+            result = _gather_packed_bool_mask_x64(source, mask_data, n, step)
             if result is not None:
                 return result
     if (
