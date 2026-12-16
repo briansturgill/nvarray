@@ -1113,7 +1113,7 @@ cdef object _divmod(object left, object right, object out):
             ):
                 start = size & ~1
             if (
-                NVARRAY_ARM64_KERNELS
+                (NVARRAY_ARM64_KERNELS or NVARRAY_MSVC_X64)
                 and not start
                 and not options
                 and size >= 512
