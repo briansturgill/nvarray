@@ -39,14 +39,35 @@ cdef void _strided_libm_unary(
         if op == 10 and step == -1:
             i = nvarray_directed_round_neon(source, target, size, step, op)
         elif NVARRAY_MSVC_X64 and step == 1:
+            if op == 0:
+                _grouped_scalar_libm(source, target, size, c_log)
+                return
+            if op == 1:
+                _grouped_scalar_libm(source, target, size, c_log10)
+                return
             if op == 2:
                 _grouped_scalar_libm(source, target, size, c_log2)
                 return
             if op == 3:
                 _grouped_scalar_libm(source, target, size, c_log1p)
                 return
+            if op == 4:
+                _grouped_scalar_libm(source, target, size, c_exp)
+                return
+            if op == 5:
+                _grouped_scalar_libm(source, target, size, c_expm1)
+                return
+            if op == 6:
+                _grouped_scalar_libm(source, target, size, c_asin)
+                return
             if op == 7:
                 _grouped_scalar_libm(source, target, size, c_asinh)
+                return
+            if op == 8:
+                _grouped_scalar_libm(source, target, size, c_atan)
+                return
+            if op == 9:
+                _grouped_scalar_libm(source, target, size, c_sinh)
                 return
     if op == 0:
         for i in range(size):
@@ -61,32 +82,12 @@ cdef void _strided_libm_unary(
         for i in range(size):
             target[i] = c_log1p(<double>_numeric_value(source[i * step]))
     elif op == 4:
-        if _comparison_type is double:
-            if NVARRAY_MSVC_X64 and step == 1:
-                for i in range(0, size - size % 4, 4):
-                    target[i] = c_exp(source[i])
-                    target[i + 1] = c_exp(source[i + 1])
-                    target[i + 2] = c_exp(source[i + 2])
-                    target[i + 3] = c_exp(source[i + 3])
-                for i in range(size - size % 4, size):
-                    target[i] = c_exp(source[i])
-                return
         for i in range(size):
             target[i] = c_exp(<double>_numeric_value(source[i * step]))
     elif op == 5:
         for i in range(size):
             target[i] = c_expm1(<double>_numeric_value(source[i * step]))
     elif op == 6:
-        if _comparison_type is double:
-            if NVARRAY_MSVC_X64 and step == 1:
-                for i in range(0, size - size % 4, 4):
-                    target[i] = c_asin(source[i])
-                    target[i + 1] = c_asin(source[i + 1])
-                    target[i + 2] = c_asin(source[i + 2])
-                    target[i + 3] = c_asin(source[i + 3])
-                for i in range(size - size % 4, size):
-                    target[i] = c_asin(source[i])
-                return
         for i in range(size):
             target[i] = c_asin(<double>_numeric_value(source[i * step]))
     elif op == 7:
@@ -1220,7 +1221,10 @@ cdef object _direct_math_unary(object value, object out, int op):
         _contiguous_sqrt_float(source, target, size)
     elif op == 1:
         if not nvarray_vector_trig(source, NULL, target, size, op):
-            _strided_math_unary(source, target, size, 1, op)
+            if NVARRAY_MSVC_X64:
+                _grouped_scalar_libm(source, target, size, c_sin)
+            else:
+                _strided_math_unary(source, target, size, 1, op)
     elif op in (6, 7):
         _floor_ceil(source, target, size, op)
     elif op == 9:
