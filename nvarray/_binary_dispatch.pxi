@@ -1,6 +1,10 @@
 cdef inline nvarray _contiguous_array_comparison(nvarray a, nvarray b, int op):
     cdef Py_ssize_t size = a._dims[0] if a._ndim == 1 else _array_size(a)
-    cdef nvarray result = _new_array(a._shape, BOOL, False)
+    cdef nvarray result = (
+        _new_vector(a._shape, size, BOOL, False)
+        if a._ndim == 1
+        else _new_array(a._shape, BOOL, False)
+    )
     if a._storage.kind == FLOAT:
         _array_compare(
             <double*
