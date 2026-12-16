@@ -1230,6 +1230,15 @@ cdef object _sum_mean_options(
             )
     else:
         result = _new_array(shape if shape else (1,), kind)
+    if (
+        size and not is_mean and kind == INT and a._ndim == 2 and axes == (1,)
+        and nvarray_axis1_integer_sum(
+            <int64_t*>a._storage.data + a._offset,
+            <int64_t*>result._storage.data + result._offset,
+            a._dims[0], a._dims[1], a._steps[0], a._steps[1], False,
+        )
+    ):
+        size = 0
     if size and axes == (a._ndim - 1,) and _is_contiguous(a) and kind in (FLOAT, INT):
         count = a._dims[a._ndim - 1]
         output_size = size // count

@@ -7561,6 +7561,19 @@ cdef extern from *:
             memcpy(target + row, &total, sizeof(total));
         }
         return 1;
+    #elif !NVARRAY_COMMON_KERNELS
+        if (is_bool || columns < 16 || (column_step != 1 && column_step != -1))
+            return 0;
+        const auto *first = static_cast<const uint64_t *>(source);
+        if (column_step == -1) first -= columns - 1;
+        for (Py_ssize_t row = 0; row < rows; ++row) {
+            const auto *values = first + row * row_step;
+            uint64_t total = 0;
+            for (Py_ssize_t column = 0; column < columns; ++column)
+                total += values[column];
+            memcpy(target + row, &total, sizeof(total));
+        }
+        return 1;
     #else
         return 0;
     #endif
