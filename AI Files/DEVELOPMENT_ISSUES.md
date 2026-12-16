@@ -6858,3 +6858,39 @@ sums.
 George2's paired matrix tile moved from 1,099 to 4.43 µs, and its
 reused Boolean row sum moved from 18.38 to 7.60 µs. The full functional
 suites passed on Fluffy WSL, George2, and Bill.
+
+### Typed roll spans and ordered NaN-aware summation
+
+Copy logical spans for explicit-axis and strided flat `roll`. An
+unchanged contiguous suffix can move as a unit, and the last axis
+needs at most two typed copies. This removes element boxing and avoids
+calculating flat coordinates for every result value. Boolean spans
+still normalize nonzero bytes and numeric spans retain their exact
+stored bits. The full runner now includes two-axis matrix rolls.
+
+For contiguous binary64 `nansum` with default dtype and no selected
+axis, replace NaNs with zero in the same accumulator tree used by
+ordinary `sum`. The existing screening still selects the ordinary
+sum for finite inputs. Arrays with NaNs on this path require no
+sanitized full-size copy.
+
+Alternating Fluffy WSL trials moved the 48 × 64 two-axis roll from
+63.98 to 1.16 µs, and the strided flattened roll from 24.47 to 1.05 µs.
+For 1,024 values containing NaNs, `nansum` moved from 519 to 327 ns.
+The ordinary sum and finite-only `nansum` controls stayed near their
+baseline times. All 2,250 roll comparisons and 240 ordinary and
+NaN-aware sum comparisons matched, including exact result bits and
+floating-point status across the tested rounding modes.
+
+On Bill, the final paired matrix roll fell from 156 to 1.71 µs and the
+1,024-value mixed-NaN sum from 1.39 to 0.95 µs. The first trial moved
+ordinary sum to the same C++ helper and slowed the 1,024-value x86
+control. Keeping the established ordinary sum implementation restored
+that control to its baseline range.
+
+In the final paired runs, George2 moved from 164.47 to 1.60 µs for
+the matrix roll and from 837 to 513 ns for the mixed-NaN sum. Its
+ordinary 1,024-value sum control moved from 241 to 259 ns despite
+identical accumulator instructions apart from relocation. Fluffy and
+Bill ordinary-sum controls were within 5 ns of baseline. The final
+functional and native benchmark suites passed on all three systems.

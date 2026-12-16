@@ -515,13 +515,59 @@ def fliplr(value):
     return flip(a, axis=1)
 
 
+cdef void _copy_rolled_flat_span(
+    nvarray a, char *target, Py_ssize_t start, Py_ssize_t count, Py_ssize_t width
+) noexcept:
+    cdef Py_ssize_t last = a._ndim - 1
+    cdef Py_ssize_t inner = a._dims[last], step = a._steps[last]
+    cdef Py_ssize_t chunk, offset
+    cdef char *source = <char*>a._storage.data
+    while count:
+        chunk = min(count, inner - start % inner)
+        offset = a._linear_offset(start)
+        _copy_normalized_span(source + offset * width, target, chunk, step, width)
+        target += chunk * width
+        start += chunk
+        count -= chunk
+
+
+cdef void _roll_axis(
+    nvarray a, nvarray result, char *source, char *target, Py_ssize_t axis,
+    Py_ssize_t *shifts, Py_ssize_t last_shifted, bint contiguous, Py_ssize_t width,
+) noexcept:
+    cdef Py_ssize_t length = a._dims[axis], step = a._steps[axis]
+    cdef Py_ssize_t amount = shifts[axis], left = length - amount
+    cdef Py_ssize_t inner = result._steps[axis]
+    cdef Py_ssize_t stride = inner * width
+    cdef Py_ssize_t i, index
+    if contiguous and axis >= last_shifted:
+        if amount:
+            _copy_normalized_span(source + left * stride, target, amount * inner, 1, width)
+        _copy_normalized_span(source, target + amount * stride, left * inner, 1, width)
+    elif axis == a._ndim - 1:
+        if amount:
+            _copy_normalized_span(source + left * step * width, target, amount, step, width)
+        _copy_normalized_span(source, target + amount * width, left, step, width)
+    else:
+        index = left if amount else 0
+        for i in range(length):
+            _roll_axis(
+                a, result, source + index * step * width, target + i * stride,
+                axis + 1, shifts, last_shifted, contiguous, width,
+            )
+            index += 1
+            if index == length:
+                index = 0
+
+
 def roll(value, shift, axis=None):
     """Roll elements, copying in logical C order."""
     cdef nvarray a = _as_array(value)
     cdef nvarray result = _new_array(a._shape, a._storage.kind, False)
     cdef Py_ssize_t size = _array_size(a)
-    cdef Py_ssize_t i, j, linear, coord, source, ax, amount
-    cdef Py_ssize_t width
+    cdef Py_ssize_t i, ax, amount, last_shifted = -1
+    cdef Py_ssize_t offsets[4]
+    cdef Py_ssize_t width = _itemsize(a._storage.kind)
     cdef char *source_data
     cdef char *target_data
     cdef list shifts = [0] * a._ndim
@@ -532,7 +578,6 @@ def roll(value, shift, axis=None):
         if size:
             amount %= size
             if a._storage.kind != BOOL and _is_contiguous(a):
-                width = _itemsize(a._storage.kind)
                 source_data = <char*>a._storage.data + a._offset * width
                 target_data = <char*>result._storage.data
                 memcpy(
@@ -542,8 +587,22 @@ def roll(value, shift, axis=None):
                     target_data + amount * width, source_data, (size - amount) * width
                 )
                 return result
-            for i in range(size):
-                result._set(i, a._get(a._linear_offset((i - amount) % size)))
+            target_data = <char*>result._storage.data
+            if a._ndim == 1 or _is_contiguous(a):
+                source_data = <char*>a._storage.data + a._offset * width
+                offsets[0] = a._steps[0] if a._ndim == 1 else 1
+                if amount:
+                    _copy_normalized_span(
+                        source_data + (size - amount) * offsets[0] * width,
+                        target_data, amount, offsets[0], width,
+                    )
+                _copy_normalized_span(
+                    source_data, target_data + amount * width,
+                    size - amount, offsets[0], width,
+                )
+            else:
+                _copy_rolled_flat_span(a, target_data, size - amount, amount, width)
+                _copy_rolled_flat_span(a, target_data + amount * width, 0, size - amount, width)
         return result
     axes = axis if isinstance(axis, (tuple, list)) else (axis,)
     amounts = shift if isinstance(shift, (tuple, list)) else (shift,)
@@ -564,14 +623,15 @@ def roll(value, shift, axis=None):
             shifts[ax] = (shifts[ax] + operator.index(shift_value)) % a._dims[ax]
         else:
             operator.index(shift_value)
-    for i in range(size):
-        linear = i
-        source = a._offset
-        for j in range(a._ndim - 1, -1, -1):
-            coord = linear % a._dims[j]
-            linear //= a._dims[j]
-            source += ((coord - <Py_ssize_t>shifts[j]) % a._dims[j]) * a._steps[j]
-        result._set(i, a._get(source))
+    if size:
+        for i in range(a._ndim):
+            offsets[i] = shifts[i]
+            if offsets[i]:
+                last_shifted = i
+        _roll_axis(
+            a, result, <char*>a._storage.data + a._offset * width,
+            <char*>result._storage.data, 0, offsets, last_shifted, _is_contiguous(a), width,
+        )
     return result
 
 
@@ -1123,7 +1183,7 @@ def trace(value, offset=0, axis1=0, axis2=1, *, dtype=None, out=None):
     return _reduce(diagonal(value, offset, axis1, axis2), -1, False, 0)
 
 
-cdef inline void _copy_tile_span(
+cdef inline void _copy_normalized_span(
     char *source, char *target, Py_ssize_t length, Py_ssize_t step, Py_ssize_t width
 ) noexcept:
     cdef Py_ssize_t i
@@ -1147,7 +1207,7 @@ cdef void _tile_axis(
         count = a._dims[source_axis]
         step = a._steps[source_axis]
     if axis == result._ndim - 1:
-        _copy_tile_span(source, target, count, step, width)
+        _copy_normalized_span(source, target, count, step, width)
     else:
         for i in range(count):
             _tile_axis(
@@ -1178,7 +1238,7 @@ def tile(value, reps):
         width = _itemsize(a._storage.kind)
         source = <char*>a._storage.data + a._offset * width
         target = <char*>result._storage.data
-        _copy_tile_span(source, target, length, a._steps[0], width)
+        _copy_normalized_span(source, target, length, a._steps[0], width)
         _repeat_written_prefix(target, length * width, length * count * width)
         return result
     repeats = list(reps) if isinstance(reps, (tuple, list)) else [reps]
