@@ -2360,6 +2360,46 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_IEEE_BINARY64 && (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64)
+    template<int Op, int Step>
+    static inline float64x2_t nvarray_directed_round_pair(const double *source, Py_ssize_t i) {
+        float64x2_t values;
+        if (Step == 1) {
+            values = vld1q_f64(source + i);
+        } else {
+            values = vld1q_f64(source - i - 1);
+            values = vextq_f64(values, values, 1);
+        }
+        if (Op == 6) return vrndmq_f64(values);
+        if (Op == 7) return vrndpq_f64(values);
+        return vrndq_f64(values);
+    }
+
+    template<int Op, int Step>
+    static Py_ssize_t nvarray_directed_round_loop(const double *source, double *target,
+                                                 Py_ssize_t size) {
+        Py_ssize_t i = 0;
+        for (; size - i >= 8; i += 8) {
+            const auto a = nvarray_directed_round_pair<Op, Step>(source, i);
+            const auto b = nvarray_directed_round_pair<Op, Step>(source, i + 2);
+            const auto c = nvarray_directed_round_pair<Op, Step>(source, i + 4);
+            const auto d = nvarray_directed_round_pair<Op, Step>(source, i + 6);
+            vst1q_f64(target + i, a);
+            vst1q_f64(target + i + 2, b);
+            vst1q_f64(target + i + 4, c);
+            vst1q_f64(target + i + 6, d);
+        }
+        if (size - i >= 4) {
+            const auto a = nvarray_directed_round_pair<Op, Step>(source, i);
+            const auto b = nvarray_directed_round_pair<Op, Step>(source, i + 2);
+            vst1q_f64(target + i, a);
+            vst1q_f64(target + i + 2, b);
+            i += 4;
+        }
+        return i;
+    }
+    #endif
+
     static Py_ssize_t nvarray_directed_round_neon(const double *source, double *target,
                                                   Py_ssize_t size, Py_ssize_t step,
                                                   int op) {
@@ -2375,32 +2415,14 @@ cdef extern from *:
         if ((step != 1 && step != -1) ||
             (fpcr & (UINT64_C(0x1f) << 8 | UINT64_C(1) << 15 |
                      UINT64_C(3) << 24 | UINT64_C(3)))) return 0;
-        Py_ssize_t i = 0;
-        for (; i <= size - 4; i += 4) {
-            float64x2_t a, b;
-            if (step == 1) {
-                a = vld1q_f64(source + i);
-                b = vld1q_f64(source + i + 2);
-            } else {
-                a = vld1q_f64(source - i - 1);
-                b = vld1q_f64(source - i - 3);
-                a = vextq_f64(a, a, 1);
-                b = vextq_f64(b, b, 1);
-            }
-            if (op == 6) {
-                a = vrndmq_f64(a);
-                b = vrndmq_f64(b);
-            } else if (op == 7) {
-                a = vrndpq_f64(a);
-                b = vrndpq_f64(b);
-            } else {
-                a = vrndq_f64(a);
-                b = vrndq_f64(b);
-            }
-            vst1q_f64(target + i, a);
-            vst1q_f64(target + i + 2, b);
+        if (step == 1) {
+            if (op == 6) return nvarray_directed_round_loop<6, 1>(source, target, size);
+            if (op == 7) return nvarray_directed_round_loop<7, 1>(source, target, size);
+            return nvarray_directed_round_loop<10, 1>(source, target, size);
         }
-        return i;
+        if (op == 6) return nvarray_directed_round_loop<6, -1>(source, target, size);
+        if (op == 7) return nvarray_directed_round_loop<7, -1>(source, target, size);
+        return nvarray_directed_round_loop<10, -1>(source, target, size);
     #elif NVARRAY_X64_SSE41_ROUND
         if ((step != 1 && step != -1) || !nvarray_sse41_round_supported()) return 0;
         if (op == 6)
