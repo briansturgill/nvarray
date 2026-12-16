@@ -11950,10 +11950,60 @@ cdef extern from *:
 
 cdef extern from *:
     """
+    #if NVARRAY_X64_LIBMVEC
+    __attribute__((target("avx2")))
+    static Py_ssize_t nvarray_divmod_binary_scale_avx2(const double *source, double divisor,
+                                                     double *quotient, double *remainder,
+                                                     Py_ssize_t size) noexcept {
+        constexpr int64_t low_word = INT64_C(0x37f0000000000000);  // 2^-128
+        constexpr int64_t high_word = INT64_C(0x41f0000000000000); // 2^32
+        const auto low = _mm256_set1_epi64x(low_word), high = _mm256_set1_epi64x(high_word);
+        const auto absolute = _mm256_set1_epi64x(INT64_MAX);
+        const auto zero = _mm256_setzero_si256();
+        const Py_ssize_t end = size & ~Py_ssize_t(3);
+        auto outside = zero;
+        for (Py_ssize_t i = 0; i < end; i += 4) {
+            const auto value = _mm256_castpd_si256(_mm256_loadu_pd(source + i));
+            const auto magnitude = _mm256_and_si256(value, absolute);
+            const auto below = _mm256_andnot_si256(_mm256_cmpeq_epi64(magnitude, zero),
+                                                  _mm256_cmpgt_epi64(low, magnitude));
+            outside = _mm256_or_si256(outside,
+                _mm256_or_si256(below, _mm256_cmpgt_epi64(magnitude, high)));
+        }
+        if (_mm256_movemask_epi8(outside)) return 0;
+
+        // Both scales are powers of two. The bounds keep nonzero scales
+        // normal and quotients below 2^53, so their integer adjustment is exact.
+        const auto scale = _mm256_set1_pd(1.0 / divisor);
+        const auto divisor_vector = _mm256_set1_pd(divisor);
+        const auto signed_zero = _mm256_set1_pd(std::copysign(0.0, divisor));
+        for (Py_ssize_t i = 0; i < end; i += 4) {
+            const auto value = _mm256_loadu_pd(source + i);
+            const auto whole = _mm256_round_pd(_mm256_mul_pd(value, scale),
+                                                _MM_FROUND_TO_NEG_INF | _MM_FROUND_NO_EXC);
+            _mm256_storeu_pd(quotient + i, whole);
+            if (remainder) {
+                const auto rest = _mm256_sub_pd(value, _mm256_mul_pd(whole, divisor_vector));
+                const auto is_zero = _mm256_cmp_pd(rest, _mm256_setzero_pd(), _CMP_EQ_OQ);
+                _mm256_storeu_pd(remainder + i, _mm256_blendv_pd(rest, signed_zero, is_zero));
+            }
+        }
+        return end;
+    }
+    #endif
+
     static Py_ssize_t nvarray_divmod_binary_scale(const double *source, double divisor,
                                                 double *quotient, double *remainder,
                                                 Py_ssize_t size) noexcept {
-    #if NVARRAY_ARM64_KERNELS || (NVARRAY_MSVC_X64 && NVARRAY_X64_SSE41_ROUND)
+    #if NVARRAY_X64_LIBMVEC
+        if (size < 24 || !nvarray_avx2_supported() || !nvarray_system_math::default_fp_mode()) return 0;
+        uint64_t bits;
+        memcpy(&bits, &divisor, sizeof(bits));
+        bits &= UINT64_C(0x7fffffffffffffff);
+        if ((bits & UINT64_C(0x000fffffffffffff)) ||
+            bits < UINT64_C(0x3ef0000000000000) || bits > UINT64_C(0x40f0000000000000)) return 0;
+        return nvarray_divmod_binary_scale_avx2(source, divisor, quotient, remainder, size);
+    #elif NVARRAY_ARM64_KERNELS || (NVARRAY_MSVC_X64 && NVARRAY_X64_SSE41_ROUND)
     #if NVARRAY_ARM64_KERNELS
         if (size < 32 || !nvarray_arm64_libm::default_mode()) return 0;
     #else
