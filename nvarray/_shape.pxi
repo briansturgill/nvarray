@@ -1255,6 +1255,57 @@ def repeat(value, repeats, axis=None):
     return result
 
 
+cdef bint _take_short_columns_output(
+    object value, object indices, object axis, object mode, object out
+) except -1:
+    cdef nvarray source, output
+    cdef Py_ssize_t rows, count, j, n
+    cdef int64_t raw, offsets[4]
+    cdef int overflow
+    cdef object index
+    if (
+        type(value) is not nvarray
+        or type(out) is not nvarray
+        or type(axis) is not int
+        or axis not in (1, -1)
+        or type(mode) is not str
+        or mode != "raise"
+        or type(indices) not in (list, tuple)
+    ):
+        return False
+    source, output = value, out
+    if source._ndim != 2 or output._ndim != 2:
+        return False
+    rows, count = source._dims[0], len(indices)
+    if (
+        not rows
+        or not 1 <= count <= 4
+        or output._dims[0] != rows
+        or output._dims[1] != count
+        or source._storage.kind not in (INT, FLOAT)
+        or output._storage.kind != source._storage.kind
+        or output._storage.readonly
+        or not _is_contiguous(output)
+        or _strided_storage_overlaps_output(source, output, rows * count)
+    ):
+        return False
+    n = source._dims[1]
+    for j in range(count):
+        index = indices[j]
+        if type(index) is not int:
+            return False
+        raw = PyLong_AsLongLongAndOverflow(index, &overflow)
+        if overflow or raw < -n or raw >= n:
+            return False
+        offsets[j] = (raw + n if raw < 0 else raw) * source._steps[1]
+    _copy_wide_columns(
+        <const char*>source._storage.data,
+        <char*>output._storage.data + output._offset * sizeof(int64_t),
+        rows, count, source._offset, source._steps[0], offsets,
+    )
+    return True
+
+
 def take(value, indices, axis=None, mode="raise", *, out=None):
     """Gather elements along an axis.
 
@@ -1264,6 +1315,8 @@ def take(value, indices, axis=None, mode="raise", *, out=None):
     shape; dtype conversion is permitted. Indices are validated before writing.
     """
     if out is not None:
+        if _take_short_columns_output(value, indices, axis, mode, out):
+            return out
         return _store_result(
             take(value, indices, axis=axis, mode=mode), out, "unsafe", False
         )
