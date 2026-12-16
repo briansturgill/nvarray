@@ -293,6 +293,17 @@ cdef tuple _axes_tuple(object axes, Py_ssize_t ndim):
     return tuple(normalized)
 
 
+cdef inline nvarray _transpose_2d_view(nvarray source, bint swap_axes):
+    if not swap_axes:
+        return _view(source, source._shape, source._strides, source._offset)
+    return _view(
+        source,
+        (source._shape[1], source._shape[0]),
+        (source._strides[1], source._strides[0]),
+        source._offset,
+    )
+
+
 def transpose(value, axes=None):
     """Return a view with reordered axes.
 
@@ -304,20 +315,20 @@ def transpose(value, axes=None):
         axis = axes[0] if type(axes) in (tuple, list) and len(axes) == 1 else axes
         if type(axis) is int and axis in (0, -1):
             return _view_1d_same(a)
+    if a._ndim == 2 and type(axes) is tuple and len(axes) == 2:
+        first_axis, second_axis = axes
+        if type(first_axis) is int and type(second_axis) is int:
+            if first_axis in (0, -2) and second_axis in (1, -1):
+                return _transpose_2d_view(a, False)
+            if first_axis in (1, -1) and second_axis in (0, -2):
+                return _transpose_2d_view(a, True)
     axes = _axes_tuple(axes, a._ndim)
     if len(axes) != a._ndim:
         raise ValueError("axes do not match array dimensions")
     if a._ndim == 1:
         return _view_1d_same(a)
     if a._ndim == 2:
-        if axes[0] == 0:
-            return _view(a, a._shape, a._strides, a._offset)
-        return _view(
-            a,
-            (a._shape[1], a._shape[0]),
-            (a._strides[1], a._strides[0]),
-            a._offset,
-        )
+        return _transpose_2d_view(a, axes[0] != 0)
     dimensions, strides = [], []
     for i in axes:
         dimensions.append(a._shape[i])
