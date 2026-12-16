@@ -5590,6 +5590,20 @@ def test_sign_in_place_preserves_nan_bits_and_flags_across_blocks(signaling):
     assert source.tobytes() == values.tobytes()
 
 
+def test_sign_disjoint_output_preserves_nan_after_packed_prefix():
+    inputs = np.full(1024, 0x4004000000000000, dtype=np.uint64)
+    inputs[643] = 0xFFF8000000004321
+    inputs[644] = 0x8000000000000000
+    source = qa.array(inputs.view(np.float64))
+    out = qa.empty_like(source)
+    expected = np.full(1024, 0x3FF0000000000000, dtype=np.uint64)
+    expected[643] = inputs[643]
+    expected[644] = 0
+    assert qa.sign(source, out=out) is out
+    assert out.tobytes() == expected.tobytes()
+    assert source.tobytes() == inputs.tobytes()
+
+
 @pytest.mark.parametrize("reuse_output", [False, True])
 @pytest.mark.parametrize(
     ("size", "position"), [(35, 0), (35, 15), (35, 16), (35, 31), (35, 32), (133, 128)]

@@ -10522,36 +10522,63 @@ cdef extern from *:
 
     static Py_ssize_t nvarray_sign_neon(const double *source, double *target,
                                        Py_ssize_t size, int *signaling) {
-    #if NVARRAY_IEEE_BINARY64 && ((NVARRAY_ARM_NEON && !NVARRAY_DARWIN_ARM64) || NVARRAY_MSVC_ARM64)
-        const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
-        const uint64x2_t infinity = vdupq_n_u64(UINT64_C(0x7ff0000000000000));
-        const uint64x2_t quiet = vdupq_n_u64(UINT64_C(0x0008000000000000));
+    #if NVARRAY_IEEE_BINARY64 && (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64)
         const uint64x2_t sign = vdupq_n_u64(UINT64_C(0x8000000000000000));
         const uint64x2_t one = vdupq_n_u64(UINT64_C(0x3ff0000000000000));
+    #if !NVARRAY_DARWIN_ARM64
         const uint64x2_t zero = vdupq_n_u64(0);
-        uint64x2_t invalid = zero;
+    #endif
         Py_ssize_t i = 0;
         if (size >= 512 && source != target) {
-            constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
             uint64_t first, last;
             memcpy(&first, source, sizeof(first));
             memcpy(&last, source + size - 1, sizeof(last));
-            if (((first | last) & exponent) != exponent) {
+    #if NVARRAY_DARWIN_ARM64
+            constexpr uint64_t shifted_infinity = UINT64_C(0xffe0000000000000);
+            const auto limit = vdupq_n_u64(shifted_infinity);
+            const bool ordinary = (first << 1) <= shifted_infinity && (last << 1) <= shifted_infinity;
+    #else
+            constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
+            const bool ordinary = ((first | last) & exponent) != exponent;
+    #endif
+            if (ordinary) {
                 constexpr Py_ssize_t block = 128;
                 for (; size - i >= block; i += block) {
+    #if NVARRAY_DARWIN_ARM64
+                    auto largest_words = vdupq_n_u32(0);
+    #else
                     auto any = zero;
+    #endif
                     for (Py_ssize_t j = 0; j < block; j += 2) {
                         const auto bits = vreinterpretq_u64_f64(vld1q_f64(source + i + j));
-                        const auto zeros = vceqzq_u64(vshlq_n_u64(bits, 1));
+                        const auto shifted = vshlq_n_u64(bits, 1);
+                        const auto zeros = vceqzq_u64(shifted);
                         const auto value = vbicq_u64(vorrq_u64(one, vandq_u64(bits, sign)), zeros);
                         vst1q_f64(target + i + j, vreinterpretq_f64_u64(value));
+    #if NVARRAY_DARWIN_ARM64
+                        largest_words = vmaxq_u32(largest_words, vreinterpretq_u32_u64(shifted));
+    #else
                         any = vorrq_u64(any, bits);
+    #endif
                     }
+    #if NVARRAY_DARWIN_ARM64
+                    // The separate words give a magnitude upper bound for both lanes.
+                    // Recheck the block if that bound could contain a NaN.
+                    if (nvarray_arm64_libm::any(vcgtq_u64(vreinterpretq_u64_u32(largest_words), limit))) break;
+    #else
                     const uint64_t highest = vgetq_lane_u64(any, 0) | vgetq_lane_u64(any, 1);
                     if ((highest & exponent) == exponent) break;
+    #endif
                 }
             }
         }
+    #if NVARRAY_DARWIN_ARM64
+        *signaling = 0;
+    #else
+        const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
+        const uint64x2_t infinity = vdupq_n_u64(UINT64_C(0x7ff0000000000000));
+        const uint64x2_t quiet = vdupq_n_u64(UINT64_C(0x0008000000000000));
+        uint64x2_t invalid = zero;
         for (; i <= size - 2; i += 2) {
             uint64x2_t bits = vreinterpretq_u64_f64(vld1q_f64(source + i));
             uint64x2_t mag = vandq_u64(bits, magnitude);
@@ -10562,6 +10589,7 @@ cdef extern from *:
             vst1q_f64(target + i, vreinterpretq_f64_u64(vbslq_u64(nan, bits, value)));
         }
         *signaling = (vgetq_lane_u64(invalid, 0) | vgetq_lane_u64(invalid, 1)) != 0;
+    #endif
         return i;
     #elif NVARRAY_X64_SSE2
     #if NVARRAY_X64_VARIABLE_SHIFT
