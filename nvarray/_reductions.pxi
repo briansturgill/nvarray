@@ -1760,7 +1760,7 @@ def ptp(value, axis=None, keepdims=False, out=None):
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
     """
-    if NVARRAY_ARM64_KERNELS:
+    if NVARRAY_IEEE_BINARY64:
         direct_rows = _short_row_reduce(value, axis, keepdims, None, out, _ROW_PTP)
         if direct_rows is not _ARG_MISSING:
             return direct_rows

@@ -13725,6 +13725,30 @@ cdef extern from *:
                         std::min(std::min(row[0], row[1]), row[2]);
         }
         return true;
+    #elif NVARRAY_IEEE_BINARY64
+        if (fegetround() != FE_TONEAREST) return false;
+    #if defined(__GLIBC__)
+        if (fegetexcept() & FE_INEXACT) return false;
+    #endif
+        constexpr uint64_t signless = UINT64_C(0x7fffffffffffffff);
+        constexpr uint64_t largest = UINT64_C(0x7fdfffffffffffff);
+        // Keep tiny differences and exceptional inputs on the regular path.
+        constexpr uint64_t smallest = UINT64_C(0x0360000000000000); // 2^-969
+        unsigned outside = 0;
+        for (Py_ssize_t i = 0; i < rows * 3; ++i) {
+            uint64_t bits;
+            memcpy(&bits, source + i, sizeof(bits));
+            const uint64_t magnitude = bits & signless;
+            outside |= magnitude > largest || (magnitude && magnitude < smallest);
+        }
+        if (outside) return false;
+        for (Py_ssize_t i = 0; i < rows; ++i) {
+            const double *row = source + i * 3;
+            const double high = std::max(std::max(row[0], row[1]), row[2]);
+            const double low = std::min(std::min(row[0], row[1]), row[2]);
+            target[i] = high - low;
+        }
+        return true;
     #else
         return false;
     #endif

@@ -118,6 +118,17 @@ def test_ptp_three_columns_preserves_output_when_overflow_warns():
     assert out.tolist() == [7.0] * 33
 
 
+def test_ptp_three_columns_preserves_overlapping_input():
+    values = np.arange(24, dtype=np.float64).reshape(8, 3)
+    values[:, 2] *= 3
+    expected = np.ptp(values, axis=1)
+    source = nv.asarray(values)
+    out = nv.asarray(values.reshape(-1)[3:11])
+
+    assert nv.ptp(source, axis=1, out=out) is out
+    np.testing.assert_array_equal(out, expected)
+
+
 @pytest.mark.parametrize("float_rows", [False, True])
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize("with_nan", [False, True])

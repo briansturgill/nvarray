@@ -6781,3 +6781,26 @@ The broader dispatch trial slowed scalar and Python sequence controls.
 The final full report measured 2.19× NumPy for the 8 × 12 contiguous
 fixture and 1.25× for 48 × 64. The functional suite passed 11,774 tests
 with 61 skipped.
+
+
+### Portable direct-output range for three-column float64 rows
+
+Use the existing short-row dispatch and output validation for contiguous
+three-column `ptp` on binary64 builds. The portable C++ loop screens the
+entire input before it writes the output, then calculates both extrema
+together per row. Nonfinite, very small, and large inputs retain the general
+path, as do overlapping output buffers. The existing ARM64 kernel keeps its
+instruction selection. The tests cover a reused output that shares a NumPy
+buffer with the input.
+
+In alternating focused runs, Bill (Windows x86-64, MSVC) moved from
+14.06 to 2.00 µs for the 512 × 3 reused-output fixture and from 1.22 to
+0.30 µs for 8 × 3. George2 (Linux x86-64, GCC 11.4) matched 1,056
+differential observations across rounding modes, existing exception flags,
+NaN payloads, signed zeros, extreme magnitudes, and fresh and reused output.
+
+George2's 512 × 3 reused-output fixture moved from 5.80 to 2.53 µs in
+the paired runs. The full native measurements for that row were 1.88 µs
+on Bill (16.64× NumPy), 2.49 µs on George2 (14.74×), and 0.81 µs on
+Fluffy WSL (20.07×). The full functional suites passed on all three
+systems.
