@@ -1782,6 +1782,27 @@ cdef extern from *:
             if (!accepted) errno = saved_errno;
             return accepted;
         #else
+        #if NVARRAY_X64_LIBMVEC
+            if (!right && index <= 5 && size <= 64 && end == size) {
+                // Default controls and the absence of a scalar tail let this
+                // call save and restore the native x87 and SSE status directly.
+                fenv_t x87;
+                const unsigned int csr = _mm_getcsr();
+                __asm__ volatile ("fnstenv %0" : "=m"(x87) :: "memory");
+                __asm__ volatile ("fnclex" ::: "memory");
+                _mm_setcsr(csr & ~_MM_EXCEPT_MASK);
+                const bool done = blocks<false>(left, nullptr, target, end, step, index, entry);
+                unsigned short flags;
+                __asm__ volatile ("fnstsw %0" : "=am"(flags) :: "memory");
+                const unsigned int raised = _mm_getcsr() | flags;
+                const bool accepted = done && errno == saved_errno &&
+                    !(raised & (FE_ALL_EXCEPT & ~FE_INEXACT));
+                __asm__ volatile ("fldenv %0" :: "m"(x87) : "memory");
+                _mm_setcsr(csr | (accepted ? raised & FE_INEXACT : 0));
+                if (!accepted) errno = saved_errno;
+                return accepted;
+            }
+        #endif
             fenv_t saved;
             if (feholdexcept(&saved)) return false;
         #if NVARRAY_X64_LIBMVEC
