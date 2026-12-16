@@ -1388,6 +1388,22 @@ a focused contiguous export from 85.43 to 83.23 µs but slowed the
 alone took 46.69 µs, exceeding the roughly 44 µs target for the full
 nested export. Keep the existing list conversion.
 
+### Native glibc scalar remainder on bounded ratios
+
+With finite, same-sign normal inputs and a magnitude ratio below four,
+remove up to two exact multiples of the divisor using Sterbenz's lemma.
+Select the subtrahend before subtracting and set the result sign from the
+divisor, including exact zero. Keep scalar libm outside this screened
+range. The path is enabled for native glibc builds, where the screened
+scalar remainder leaves the same floating-point flags.
+
+On George2 (GCC 11.4), 512 × 3 output-reuse remainder by 0.3 went from
+14.81 to 2.61 µs (4.62× NumPy). The 32,768-element case went from 310.39
+to 50.26 µs. Negative same-sign inputs gave comparable gains. The
+wide-range fallback took about 2–3% longer. All 10,080 result, flag,
+errno and warning observations matched across four rounding modes and
+output aliasing in the differential probe.
+
 ## Owned array storage
 
 On Linux ARM64 with GCC 13.3, CPython 3.15.2 and NumPy 2.5.5, embedding the
