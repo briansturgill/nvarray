@@ -8798,13 +8798,50 @@ cdef extern from *:
         }
         return i;
     }
+    #elif NVARRAY_X64_SSE2
+    template<bool find_max>
+    static Py_ssize_t nvarray_arg_three_impl(const double *source, int64_t *target,
+                                              Py_ssize_t rows) noexcept {
+        const auto exponent = _mm_set1_epi64x(INT64_C(0x7ff0000000000000));
+        const auto one = _mm_set1_epi64x(1);
+        const auto two = _mm_set1_epi64x(2);
+        const auto nonfinite = [exponent](__m128d value) {
+            return _mm_cmpeq_epi32(_mm_and_si128(_mm_castpd_si128(value), exponent), exponent);
+        };
+        Py_ssize_t i = 0;
+        for (; i <= rows - 2; i += 2) {
+            const auto *input = source + 3 * i;
+            const auto a = _mm_loadu_pd(input);
+            const auto b = _mm_loadu_pd(input + 2);
+            const auto c = _mm_loadu_pd(input + 4);
+            // Check both rows before comparing, leaving NaN selection to the scalar loop.
+            const auto possible = _mm_or_si128(nonfinite(a), _mm_or_si128(nonfinite(b), nonfinite(c)));
+            if (_mm_movemask_pd(_mm_castsi128_pd(possible))) break;
+            const auto first = _mm_shuffle_pd(a, b, 2);
+            const auto second = _mm_shuffle_pd(a, c, 1);
+            const auto third = _mm_shuffle_pd(b, c, 2);
+            const auto choose_second = find_max ? _mm_cmpgt_pd(second, first)
+                                                 : _mm_cmplt_pd(second, first);
+            const auto best = _mm_or_pd(_mm_and_pd(choose_second, second),
+                                         _mm_andnot_pd(choose_second, first));
+            const auto choose_third = _mm_castpd_si128(find_max ? _mm_cmpgt_pd(third, best)
+                                                                 : _mm_cmplt_pd(third, best));
+            const auto indices = _mm_or_si128(_mm_and_si128(choose_third, two),
+                _mm_andnot_si128(choose_third, _mm_and_si128(_mm_castpd_si128(choose_second), one)));
+            _mm_storeu_si128(reinterpret_cast<__m128i *>(target + i), indices);
+        }
+        return i;
+    }
     #endif
     static Py_ssize_t nvarray_arg_three_rows(const double *source, int64_t *target,
                                                Py_ssize_t rows, int find_max) noexcept {
     #if NVARRAY_MSVC_ARM64
         if (!nvarray_arm64_extreme_fpcr_supported()) return 0;
+    #elif NVARRAY_X64_SSE2
+        if (rows < 16 || (_mm_getcsr() & (_MM_MASK_MASK | UINT32_C(0x8040))) != _MM_MASK_MASK)
+            return 0;
     #endif
-    #if NVARRAY_IEEE_BINARY64 && (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64)
+    #if NVARRAY_IEEE_BINARY64 && (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64 || NVARRAY_X64_SSE2)
         return find_max ? nvarray_arg_three_impl<true>(source, target, rows)
                         : nvarray_arg_three_impl<false>(source, target, rows);
     #else
