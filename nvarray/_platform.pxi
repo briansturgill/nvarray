@@ -3381,13 +3381,13 @@ cdef extern from *:
     #endif
     }
 
-    template<bool NotEqual>
+    template<int Op>
     #if defined(_MSC_VER)
     __declspec(noinline)
     #else
     __attribute__((target("avx2")))
     #endif
-    static Py_ssize_t nvarray_int64_equality_avx2(const int64_t *left, const int64_t *right,
+    static Py_ssize_t nvarray_int64_compare_avx2(const int64_t *left, const int64_t *right,
                                                   unsigned char *out, Py_ssize_t size) {
         const __m128i one = _mm_set1_epi8(1);
         Py_ssize_t i = 0;
@@ -3396,7 +3396,12 @@ cdef extern from *:
             for (int j = 0; j < 4; ++j) {
                 const auto a = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(left + i + 4*j));
                 const auto b = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(right + i + 4*j));
-                match[j] = _mm256_castsi256_ps(_mm256_cmpeq_epi64(a, b));
+                if (Op == 10 || Op == 11)
+                    match[j] = _mm256_castsi256_ps(_mm256_cmpeq_epi64(a, b));
+                else if (Op == 8 || Op == 13)
+                    match[j] = _mm256_castsi256_ps(_mm256_cmpgt_epi64(b, a));
+                else
+                    match[j] = _mm256_castsi256_ps(_mm256_cmpgt_epi64(a, b));
             }
             const auto first = _mm256_castps_si256(_mm256_shuffle_ps(match[0], match[1], _MM_SHUFFLE(2, 0, 2, 0)));
             const auto second = _mm256_castps_si256(_mm256_shuffle_ps(match[2], match[3], _MM_SHUFFLE(2, 0, 2, 0)));
@@ -3406,7 +3411,7 @@ cdef extern from *:
             const auto bytes = _mm256_packs_epi16(words, words);
             auto packed = _mm_and_si128(_mm_unpacklo_epi32(
                 _mm256_castsi256_si128(bytes), _mm256_extracti128_si256(bytes, 1)), one);
-            if (NotEqual) packed = _mm_xor_si128(packed, one);
+            if (Op == 9 || Op == 11 || Op == 13) packed = _mm_xor_si128(packed, one);
             _mm_storeu_si128(reinterpret_cast<__m128i *>(out + i), packed);
         }
     #if defined(_MSC_VER)
@@ -3464,12 +3469,19 @@ cdef extern from *:
             default: return nvarray_int64_compare_loop<13>(left, right, out, size);
         }
     #elif NVARRAY_X64_SSE2
-        if (op != 10 && op != 11) return 0;
     #if defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__)
-        if (size >= 64 && nvarray_avx2_supported())
-            return op == 10 ? nvarray_int64_equality_avx2<false>(left, right, out, size)
-                            : nvarray_int64_equality_avx2<true>(left, right, out, size);
+        if (size >= 64 && nvarray_avx2_supported()) {
+            switch (op) {
+                case 8: return nvarray_int64_compare_avx2<8>(left, right, out, size);
+                case 9: return nvarray_int64_compare_avx2<9>(left, right, out, size);
+                case 10: return nvarray_int64_compare_avx2<10>(left, right, out, size);
+                case 11: return nvarray_int64_compare_avx2<11>(left, right, out, size);
+                case 12: return nvarray_int64_compare_avx2<12>(left, right, out, size);
+                default: return nvarray_int64_compare_avx2<13>(left, right, out, size);
+            }
+        }
     #endif
+        if (op != 10 && op != 11) return 0;
         const __m128i one = _mm_set1_epi8(1);
         Py_ssize_t i = 0;
         for (; i <= size - 8; i += 8) {
