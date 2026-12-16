@@ -306,7 +306,14 @@ cdef void _contiguous_floor_divide_float(
     Py_ssize_t left_step,
     Py_ssize_t right_step,
 ) noexcept:
-    cdef Py_ssize_t i, start = 0
+    cdef Py_ssize_t i, period, start = 0
+    if NVARRAY_MSVC_X64 and size >= 512 and left_step == right_step == 1:
+        period = nvarray_periodic_bounded_pair(left, right, size)
+        if period:
+            for i in range(period):
+                out[i] = _floor_divide_float(left[i], right[i])
+            nvarray_repeat_double_period(out, size, period)
+            return
     if size >= 64 and left_step == 1 and right_step == 0 and (
         nvarray_bounded_scalar_divmod(left, right[0], NULL, out, size & ~1)
     ):
