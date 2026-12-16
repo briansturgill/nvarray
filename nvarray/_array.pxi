@@ -2002,12 +2002,30 @@ cdef extern from *:
             else nvarray_copy_sparse_columns<8, 2>(target, source, rows, columns, target_step, source_step);
         }
     }
+
+    template<int Width>
+    static void nvarray_copy_reverse_values(char *__restrict target, const char *source,
+                                             Py_ssize_t size) noexcept {
+        for (Py_ssize_t i = 0; i < size; ++i)
+            memcpy(target + i * Width, source + (size - 1 - i) * Width, Width);
+    }
+
+    static void nvarray_copy_reverse_flat(char *target, const char *source,
+                                           Py_ssize_t size, int width) noexcept {
+        if (width == 1)
+            nvarray_copy_reverse_values<1>(target, source, size);
+        else
+            nvarray_copy_reverse_values<8>(target, source, size);
+    }
     """
     bint nvarray_simple_2d_slices(object key) noexcept
     bint nvarray_simple_slice_bounds(tuple key) noexcept
     void nvarray_copy_sparse_two(
         char *target, const char *source, Py_ssize_t rows, Py_ssize_t columns,
         Py_ssize_t target_step, Py_ssize_t source_step, int width, bint reverse
+    ) noexcept
+    void nvarray_copy_reverse_flat(
+        char *target, const char *source, Py_ssize_t size, int width
     ) noexcept
 
 
@@ -2022,6 +2040,7 @@ cdef void _copy_disjoint_2d(
     Py_ssize_t width,
 ) noexcept:
     cdef Py_ssize_t x, y, src, dst
+    cdef Py_ssize_t size = rows * columns
     if (
         (columns <= 1 or column_step == 1)
         and (rows <= 1 or row_step == columns)
@@ -2033,6 +2052,19 @@ cdef void _copy_disjoint_2d(
             <char*
             >other._storage.data + other._offset * width,
             rows * columns * width,
+        )
+        return
+    if (
+        not NVARRAY_COMMON_KERNELS and size >= 32
+        and (columns <= 1 or column_step == -1)
+        and (rows <= 1 or row_step == -columns)
+        and _is_contiguous(other)
+    ):
+        nvarray_copy_reverse_flat(
+            <char*>data + (offset - (size - 1)) * width,
+            <char*>other._storage.data + other._offset * width,
+            size,
+            <int>width,
         )
         return
     if other._steps[1] == 1 and (column_step == 2 or column_step == -2):
