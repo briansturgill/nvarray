@@ -2916,7 +2916,8 @@ cdef extern from *:
             "_ZGVnN2v_expm1"
         };
         if (size < 16 || op < 0 || op > 9) return 0;
-        const bool short_exponential = quiet_small && (op == 4 || op == 5);
+        const bool exponential = op == 4 || op == 5;
+        const bool short_exponential = quiet_small && exponential;
         if (short_exponential) {
             if (size > 96 || size % 2 || !nvarray_arm64_libm::default_mode()) return 0;
         } else if (fegetround() != FE_TONEAREST) return 0;
@@ -2931,10 +2932,10 @@ cdef extern from *:
             errno = saved_errno;
         }
         if (!functions[op]) return 0;
-        if ((op == 5 || op == 8) && size >= 1024 && nvarray_arm64_libm::default_mode()) {
-            const Py_ssize_t period = nvarray_candidate_period(source, size, 256, op == 5 ? 32 : 2);
+        if ((exponential || op == 8) && size >= 1024 && nvarray_arm64_libm::default_mode()) {
+            const Py_ssize_t period = nvarray_candidate_period(source, size, 256, exponential ? 32 : 2);
             bool replay = period && !memcmp(source, source + period, (size - period) * sizeof(double));
-            if (replay && op == 5) {
+            if (replay && exponential) {
                 constexpr uint64_t low = UINT64_C(0x3f50000000000000);
                 constexpr uint64_t high = UINT64_C(0x4040000000000000);
                 constexpr uint64_t magnitude = UINT64_C(0x7fffffffffffffff);
