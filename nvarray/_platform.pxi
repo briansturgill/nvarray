@@ -3880,7 +3880,9 @@ cdef extern from *:
         // Let MSVC vectorize the regular loop while retaining the CRT sqrt semantics.
         if (step == 1) {
             for (Py_ssize_t i = 0; i < size; ++i) target[i] = std::sqrt(source[i]);
-        } else if (step == -1) {
+            return size;
+        }
+        if (step == -1) {
             Py_ssize_t i = 0;
             for (; i <= size - 8; i += 8) {
                 for (int j = 0; j < 8; j += 2) {
@@ -3889,10 +3891,22 @@ cdef extern from *:
                 }
             }
             for (; i < size; ++i) target[i] = std::sqrt(source[-i]);
-        } else {
-            return 0;
+            return size;
         }
-        return size;
+        return 0;
+    #elif defined(_MSC_VER) && NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64
+        if (step != 1) return 0;
+        constexpr Py_ssize_t block = 128;
+        constexpr uint64_t sign = UINT64_C(0x8000000000000000);
+        Py_ssize_t start = 0;
+        for (; start <= size - block; start += block) {
+            // The compiler's packed square root does not set errno for a
+            // negative operand. Leave that block and the remainder to the CRT.
+            if (nvarray_or_binary64_block<1, block>(source + start) & sign) break;
+            for (Py_ssize_t j = start; j < start + block; ++j)
+                target[j] = std::sqrt(source[j]);
+        }
+        return start;
     #elif NVARRAY_ARM_NEON && NVARRAY_IEEE_BINARY64
         const uint64x2_t zero = vdupq_n_u64(0);
         Py_ssize_t i = 0;

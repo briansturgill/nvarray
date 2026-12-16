@@ -1,5 +1,6 @@
 """Check optimized kernels across alias, dtype, and NaN boundaries."""
 
+import sys
 import warnings
 
 import numpy as np
@@ -941,6 +942,53 @@ def test_contiguous_division_keeps_negative_zero_at_block_boundaries(position):
     with pytest.warns(RuntimeWarning, match="divide by zero"):
         assert nv.divide(left, right, out=right) is right
     assert np.asarray(right).tobytes() == reference.tobytes()
+
+
+@pytest.mark.parametrize("inplace", [False, True])
+def test_windows_contiguous_sqrt_matches_strided_crt_results(inplace):
+    import ctypes
+
+    from nvarray import _core
+
+    if sys.platform != "win32" or not _core._common_kernels:
+        pytest.skip("uses the common Windows CRT square-root path")
+    crt = ctypes.CDLL("ucrtbase.dll")
+    crt._errno.restype = ctypes.POINTER(ctypes.c_int)
+    errno = crt._errno()
+    old_errno = errno[0]
+    old_flags = ctypes.c_uint()
+    assert crt.fegetexceptflag(ctypes.byref(old_flags), 31) == 0
+    bits = np.linspace(0.01, 3.0, 521).view(np.uint64)
+    bits[[0, 31, 63, 127, 385, 511, 512, 520]] = [
+        0, 1, 0x7FF0000000000017, 0x7FF8000000000019,
+        0xBFF0000000000000, 0xFFF0000000000000,
+        0x8000000000000000, 0x8000000000000001,
+    ]
+    data = bits.view(np.float64)
+    reference = nv.array(np.repeat(data, 2))[::2]
+    source = nv.array(data)
+    try:
+        with warnings.catch_warnings(record=True) as expected:
+            warnings.simplefilter("always", RuntimeWarning)
+            errno[0] = 0
+            assert crt.feclearexcept(31) == 0
+            want = nv.sqrt(reference)
+            expected_errno = errno[0]
+            expected_flags = crt.fetestexcept(31)
+        with warnings.catch_warnings(record=True) as actual:
+            warnings.simplefilter("always", RuntimeWarning)
+            errno[0] = 0
+            assert crt.feclearexcept(31) == 0
+            got = nv.sqrt(source, out=source if inplace else None)
+            actual_errno = errno[0]
+            actual_flags = crt.fetestexcept(31)
+    finally:
+        crt.fesetexceptflag(ctypes.byref(old_flags), 31)
+        errno[0] = old_errno
+    assert actual_errno == expected_errno
+    assert actual_flags == expected_flags
+    assert [str(w.message) for w in actual] == [str(w.message) for w in expected]
+    assert got.tobytes() == want.tobytes()
 
 
 def test_large_sort_preserves_values_and_tie_order():
