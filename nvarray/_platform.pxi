@@ -1382,6 +1382,7 @@ cdef extern from *:
     int NVARRAY_IEEE_BINARY64
     int NVARRAY_DARWIN_ARM64
     int NVARRAY_MSVC_X64
+    int NVARRAY_X64_SSE2
     int NVARRAY_ARM_NEON
     int NVARRAY_MSVC_ARM64
     int NVARRAY_MSVC_SCALAR_LIBM
@@ -8893,6 +8894,15 @@ cdef extern from *:
         return i;
     }
     #elif NVARRAY_X64_SSE2
+    struct nvarray_three_columns_sse2 {
+        __m128d values[3];
+    };
+
+    static inline nvarray_three_columns_sse2 nvarray_unpack_three_columns_sse2(
+        __m128d a, __m128d b, __m128d c) noexcept {
+        return {{_mm_shuffle_pd(a, b, 2), _mm_shuffle_pd(a, c, 1), _mm_shuffle_pd(b, c, 2)}};
+    }
+
     template<bool find_max>
     static Py_ssize_t nvarray_arg_three_impl(const double *source, int64_t *target,
                                               Py_ssize_t rows) noexcept {
@@ -8911,9 +8921,10 @@ cdef extern from *:
             // Check both rows before comparing, leaving NaN selection to the scalar loop.
             const auto possible = _mm_or_si128(nonfinite(a), _mm_or_si128(nonfinite(b), nonfinite(c)));
             if (_mm_movemask_pd(_mm_castsi128_pd(possible))) break;
-            const auto first = _mm_shuffle_pd(a, b, 2);
-            const auto second = _mm_shuffle_pd(a, c, 1);
-            const auto third = _mm_shuffle_pd(b, c, 2);
+            const auto columns = nvarray_unpack_three_columns_sse2(a, b, c);
+            const auto first = columns.values[0];
+            const auto second = columns.values[1];
+            const auto third = columns.values[2];
             const auto choose_second = find_max ? _mm_cmpgt_pd(second, first)
                                                  : _mm_cmplt_pd(second, first);
             const auto best = _mm_or_pd(_mm_and_pd(choose_second, second),
@@ -9274,12 +9285,32 @@ cdef extern from *:
             if ((a & INT64_MAX) > limit || (b & INT64_MAX) > limit) return false;
         }
         return true;
+    #elif NVARRAY_X64_SSE2
+        static constexpr uint64_t limit = UINT64_C(0x54b249ad2594c37d);
+        constexpr int block = 64;
+        const auto bounded = [left, right](Py_ssize_t start, Py_ssize_t end) {
+            for (Py_ssize_t i = start; i < end; ++i) {
+                uint64_t a, b;
+                memcpy(&a, left + i, sizeof(a));
+                memcpy(&b, right + i, sizeof(b));
+                if ((a & INT64_MAX) > limit || (b & INT64_MAX) > limit) return false;
+            }
+            return true;
+        };
+        const Py_ssize_t size = 3 * rows;
+        Py_ssize_t i = 0;
+        for (; i <= size - block; i += block) {
+            auto bits = nvarray_or_binary64_block<1, block>(left + i);
+            if (left != right) bits |= nvarray_or_binary64_block<1, block>(right + i);
+            if ((bits & INT64_MAX) > limit && !bounded(i, i + block)) return false;
+        }
+        return bounded(i, size);
     #else
         return false;
     #endif
     }
 
-    #if NVARRAY_ARM64_KERNELS && defined(__GNUC__) && !defined(__clang__)
+    #if (NVARRAY_ARM64_KERNELS || NVARRAY_X64_SSE2) && defined(__GNUC__) && !defined(__clang__)
     __attribute__((optimize("fp-contract=off")))
     #endif
     static Py_ssize_t nvarray_vecdot_three_rows(const double *left, const double *right,
@@ -9298,6 +9329,26 @@ cdef extern from *:
             for (int k = 0; k < 3; ++k)
                 total = vaddq_f64(total, vmulq_f64(a.val[k], b.val[k]));
             vst1q_f64(target + i, total);
+        }
+        return i;
+    #elif NVARRAY_X64_SSE2
+    #if defined(__clang__)
+        #pragma clang fp contract(off)
+    #endif
+        if ((_mm_getcsr() & (_MM_MASK_MASK | _MM_ROUND_MASK | UINT32_C(0x8040))) != _MM_MASK_MASK)
+            return 0;
+        Py_ssize_t i = 0;
+        for (; i <= rows - 2; i += 2) {
+            const auto *a = left + 3 * i;
+            const auto *b = right + 3 * i;
+            const auto x = nvarray_unpack_three_columns_sse2(
+                _mm_loadu_pd(a), _mm_loadu_pd(a + 2), _mm_loadu_pd(a + 4));
+            const auto y = left == right ? x : nvarray_unpack_three_columns_sse2(
+                _mm_loadu_pd(b), _mm_loadu_pd(b + 2), _mm_loadu_pd(b + 4));
+            auto total = _mm_setzero_pd();
+            for (int k = 0; k < 3; ++k)
+                total = _mm_add_pd(total, _mm_mul_pd(x.values[k], y.values[k]));
+            _mm_storeu_pd(target + i, total);
         }
         return i;
     #else
