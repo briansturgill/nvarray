@@ -171,37 +171,47 @@ cdef inline double _floor_divide_float(double x, double y) noexcept:
 
 cdef extern from *:
     """
-    #if defined(__GNUC__) || defined(__clang__)
-    __attribute__((noinline))
-    #endif
-    static bool nvarray_floor_divide_power_columns(
-        const double *source, const int64_t *divisors, double *target,
+    #if NVARRAY_DARWIN_ARM64 || (!NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64 && \
+        defined(__GLIBC__) && defined(__x86_64__))
+    template<class Source, class Divisor>
+    static bool nvarray_floor_divide_power_columns_impl(
+        const Source *source, const Divisor *divisors, double *target,
         Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t source_row,
         Py_ssize_t source_col, Py_ssize_t divisor_col, Py_ssize_t target_row,
         Py_ssize_t target_col) noexcept {
-    #if NVARRAY_DARWIN_ARM64 || (!NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64 && \
-        defined(__GLIBC__) && defined(__x86_64__))
-    #if NVARRAY_DARWIN_ARM64
-        if (!nvarray_arm64_libm::default_mode()) return false;
-    #endif
         double scale[16];
         if (columns > 16) return false;
         for (Py_ssize_t j = 0; j < columns; ++j) {
-            const int64_t divisor = divisors[j * divisor_col];
-            if (divisor <= 0 || (divisor & (divisor - 1))) return false;
+            const Divisor divisor = divisors[j * divisor_col];
+            if (std::is_same<Divisor, double>::value) {
+                uint64_t bits;
+                memcpy(&bits, &divisor, sizeof(bits));
+                if (bits < UINT64_C(0x3ff0000000000000) ||
+                    bits > UINT64_C(0x43d0000000000000) ||
+                    (bits & UINT64_C(0x000fffffffffffff))) return false;
+            } else {
+                const int64_t integer = static_cast<int64_t>(divisor);
+                if (integer <= 0 || (integer & (integer - 1))) return false;
+            }
             scale[j] = 1.0 / static_cast<double>(divisor);
         }
 
         constexpr uint64_t min_normal_input = UINT64_C(0x20b0000000000000);
         constexpr uint64_t max_normal_input = UINT64_C(0x7fefffffffffffff);
-        const auto valid_row = [&](const double *row) {
+        const auto valid_row = [&](const Source *row) {
             unsigned outside = 0;
             for (Py_ssize_t j = 0; j < columns; ++j) {
-                uint64_t bits;
-                memcpy(&bits, row + j * source_col, sizeof(bits));
-                const uint64_t magnitude = bits & UINT64_C(0x7fffffffffffffff);
-                outside |= magnitude != 0 &&
-                    magnitude - min_normal_input > max_normal_input - min_normal_input;
+                if (std::is_same<Source, double>::value) {
+                    uint64_t bits;
+                    memcpy(&bits, row + j * source_col, sizeof(bits));
+                    const uint64_t magnitude = bits & UINT64_C(0x7fffffffffffffff);
+                    outside |= magnitude != 0 &&
+                        magnitude - min_normal_input > max_normal_input - min_normal_input;
+                } else {
+                    constexpr int64_t exact = INT64_C(1) << 53;
+                    const int64_t value = static_cast<int64_t>(row[j * source_col]);
+                    outside |= value < -exact || value > exact;
+                }
             }
             return !outside;
         };
@@ -218,16 +228,39 @@ cdef extern from *:
             }
         }
         return true;
+    }
+    #endif
+
+    #if defined(__GNUC__) || defined(__clang__)
+    __attribute__((noinline))
+    #endif
+    static bool nvarray_floor_divide_power_columns(
+        const void *source, const void *divisors, double *target,
+        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t source_row,
+        Py_ssize_t source_col, Py_ssize_t divisor_col, Py_ssize_t target_row,
+        Py_ssize_t target_col, bool float_source) noexcept {
+    #if NVARRAY_DARWIN_ARM64
+        if (!nvarray_arm64_libm::default_mode()) return false;
+        if (!float_source)
+            return nvarray_floor_divide_power_columns_impl(
+                static_cast<const int64_t *>(source), static_cast<const double *>(divisors),
+                target, rows, columns, source_row, source_col, divisor_col, target_row, target_col);
+    #endif
+    #if NVARRAY_DARWIN_ARM64 || (!NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64 && \
+        defined(__GLIBC__) && defined(__x86_64__))
+        return nvarray_floor_divide_power_columns_impl(
+            static_cast<const double *>(source), static_cast<const int64_t *>(divisors),
+            target, rows, columns, source_row, source_col, divisor_col, target_row, target_col);
     #else
         return false;
     #endif
     }
     """
     bint nvarray_floor_divide_power_columns(
-        const double *source, const int64_t *divisors, double *target,
+        const void *source, const void *divisors, double *target,
         Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t source_row,
         Py_ssize_t source_col, Py_ssize_t divisor_col, Py_ssize_t target_row,
-        Py_ssize_t target_col
+        Py_ssize_t target_col, bint float_source
     ) noexcept
 
 
