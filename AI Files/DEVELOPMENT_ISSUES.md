@@ -16,6 +16,52 @@ reads it from there for distribution metadata.
   small arrays, allow up to 5% more time than NumPy.
 - Aim for parity on `tobytes` and the `tolist*` family.
 
+## Scalar default and vector math opt-in
+
+Select scalar platform routines for transcendental functions by default.
+`NVARRAY_VECTOR_MATH=1` at import enables the existing native vector paths,
+with their existing domain, layout, and floating-point checks. Gate vector
+dispatch before any writes or provider calls so reversed views, tails, and
+`out=` calls reuse the same scalar routines when the option is off. Scalar
+period caches can still reuse results from the same platform routine.
+
+`set_vector_math` changes the process default. The `vector_math` context
+manager uses a Python context variable. Each affected public operation holds
+its selected mode in a native thread-local scope, so nested dispatch and
+output fallbacks keep the entry mode even if input conversion calls Python.
+On Fluffy with GCC 13.3, alternating focused runs showed 12–20 ns additional
+time on three-element `sin`, `exp`, `log10`, and `power` calls. At 1,024
+elements, scalar `exp` took 2.28 µs before and 2.32 µs after, and vector
+`exp` took 1.77 µs before and 1.82 µs after.
+
+The consistency probe matched across layouts in default mode on Linux
+ARM64 and x86-64, Windows ARM64 and x86-64, and macOS ARM64. Opt-in
+reproduced the previous probe results on all five platforms. On Fluffy
+(Linux ARM64, GCC 13.3, CPython 3.15.2, NumPy 2.5.5), the full benchmark's
+1,024-element allocating cases moved from 397 to 3,678 ns for `sin`,
+1,723 to 2,321 ns for `exp`, and 1,409 to 2,840 ns for `log` when changing
+the default from vector dispatch to scalar. The three scalar cases ran at
+1.06×, 1.37×, and 1.30× NumPy respectively. With the option enabled on the
+same build, those cases took 394, 1,693, and 1,427 ns.
+
+### Repeated scalar log10
+
+On Fluffy (Linux ARM64, GCC 13.3), the scalar `log10` and `log1p` calls
+on the official 1,024-element inputs measured 5.16 and 4.85 µs, versus
+5.34 and 5.06 µs for NumPy, in 13 alternating batches per case. The
+single-loop, four-call and eight-call portable prototypes did not vectorize
+and unrolling did not reliably improve scalar libm throughput.
+
+Allow the existing verified scalar-result cache on large contiguous
+`log10` inputs in default mode, as on the reversed path. The repeated
+48 × 64 fixture improved from 15.95 to 5.41 µs, compared with 16.59 µs
+for NumPy. The unique 48 × 64 control took 14.97 before and 15.10 µs after,
+and 1,024-element `log10` took 5.16 before and 5.22 µs after. Distinct
+values still use scalar libm, and repeated `log1p` already uses the cache.
+All 864 result, floating-point status, errno, and warning records in each
+mode matched the previous build across four rounding modes and three
+layouts, including output aliasing and exceptional inputs.
+
 ## Scalar float indexing conversion
 
 A native C loop on Linux ARM64 measured 2.03 ns for `PyFloat_AsDouble`

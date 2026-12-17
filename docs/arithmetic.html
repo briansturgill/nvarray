@@ -331,6 +331,13 @@ quieted NaN.</p>
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
 Outputs may expand the broadcast shape.</p></div>
 </dd>
+<dt id="nvarray.arithmetic.get_vector_math"><code class="name flex">
+<span>def <span class="ident">get_vector_math</span></span>(<span>)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return the vector math setting for this context.</p>
+<p>The setting is used when the build and operation have an eligible kernel.</p></div>
+</dd>
 <dt id="nvarray.arithmetic.hypot"><code class="name flex">
 <span>def <span class="ident">hypot</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
 </code></dt>
@@ -524,6 +531,14 @@ extreme magnitudes. <code>out</code> must match the shape and dtype of the resul
 <p><code>out</code> reuses a writable destination. Its shape must match the result.
 Reduction outputs permit dtype conversion.</p></div>
 </dd>
+<dt id="nvarray.arithmetic.set_vector_math"><code class="name flex">
+<span>def <span class="ident">set_vector_math</span></span>(<span>enabled)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Set the process-wide vector math default.</p>
+<p>Pass a bool. The change takes effect for subsequent operations.
+A context set by <code><a title="nvarray.arithmetic.vector_math" href="#nvarray.arithmetic.vector_math">vector_math()</a></code> overrides the default within that context.</p></div>
+</dd>
 <dt id="nvarray.arithmetic.sign"><code class="name flex">
 <span>def <span class="ident">sign</span></span>(<span>value, out=None, *, casting='same_kind')</span>
 </code></dt>
@@ -621,6 +636,14 @@ A supplied <code>out</code> sets the result layout.</p></div>
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
 Outputs may expand the broadcast shape.</p></div>
 </dd>
+<dt id="nvarray.arithmetic.vector_math"><code class="name flex">
+<span>def <span class="ident">vector_math</span></span>(<span>enabled)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Temporarily set vector math for this context.</p>
+<p>Pass a bool. Use the result as a context manager to override the
+process-wide default until the block exits.</p></div>
+</dd>
 </dl>
 </section>
 <section>
@@ -663,6 +686,7 @@ Outputs may expand the broadcast shape.</p></div>
 <li><code><a title="nvarray.arithmetic.floor_divide" href="#nvarray.arithmetic.floor_divide">floor_divide</a></code></li>
 <li><code><a title="nvarray.arithmetic.fmax" href="#nvarray.arithmetic.fmax">fmax</a></code></li>
 <li><code><a title="nvarray.arithmetic.fmin" href="#nvarray.arithmetic.fmin">fmin</a></code></li>
+<li><code><a title="nvarray.arithmetic.get_vector_math" href="#nvarray.arithmetic.get_vector_math">get_vector_math</a></code></li>
 <li><code><a title="nvarray.arithmetic.hypot" href="#nvarray.arithmetic.hypot">hypot</a></code></li>
 <li><code><a title="nvarray.arithmetic.interp" href="#nvarray.arithmetic.interp">interp</a></code></li>
 <li><code><a title="nvarray.arithmetic.log" href="#nvarray.arithmetic.log">log</a></code></li>
@@ -682,6 +706,7 @@ Outputs may expand the broadcast shape.</p></div>
 <li><code><a title="nvarray.arithmetic.remainder" href="#nvarray.arithmetic.remainder">remainder</a></code></li>
 <li><code><a title="nvarray.arithmetic.rint" href="#nvarray.arithmetic.rint">rint</a></code></li>
 <li><code><a title="nvarray.arithmetic.round" href="#nvarray.arithmetic.round">round</a></code></li>
+<li><code><a title="nvarray.arithmetic.set_vector_math" href="#nvarray.arithmetic.set_vector_math">set_vector_math</a></code></li>
 <li><code><a title="nvarray.arithmetic.sign" href="#nvarray.arithmetic.sign">sign</a></code></li>
 <li><code><a title="nvarray.arithmetic.sin" href="#nvarray.arithmetic.sin">sin</a></code></li>
 <li><code><a title="nvarray.arithmetic.sinh" href="#nvarray.arithmetic.sinh">sinh</a></code></li>
@@ -691,6 +716,7 @@ Outputs may expand the broadcast shape.</p></div>
 <li><code><a title="nvarray.arithmetic.tan" href="#nvarray.arithmetic.tan">tan</a></code></li>
 <li><code><a title="nvarray.arithmetic.true_divide" href="#nvarray.arithmetic.true_divide">true_divide</a></code></li>
 <li><code><a title="nvarray.arithmetic.trunc" href="#nvarray.arithmetic.trunc">trunc</a></code></li>
+<li><code><a title="nvarray.arithmetic.vector_math" href="#nvarray.arithmetic.vector_math">vector_math</a></code></li>
 </ul>
 </li>
 </ul>

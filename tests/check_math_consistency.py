@@ -51,9 +51,11 @@ def compare_layouts(backend, dtype, operation):
 
 def main():
     mode = "common" if _core._common_kernels else "native"
+    vector_enabled = not _core._common_kernels and nvarray.get_vector_math()
+    math_mode = "vector opt-in" if vector_enabled else "scalar"
     print(
         f"{socket.gethostname()} {platform.system()} {platform.machine()} "
-        f"Python {platform.python_version()} NumPy {np.__version__} nvarray {mode}"
+        f"Python {platform.python_version()} NumPy {np.__version__} nvarray {mode}, {math_mode}"
     )
     print("Differences / values compared")
     print("backend,dtype,operation,repeat,tail,singleton,strided,inf-neighbor")

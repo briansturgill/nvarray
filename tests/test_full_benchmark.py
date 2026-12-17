@@ -5,7 +5,12 @@ import numpy as np
 import pytest
 
 import nvarray as qa
-from benchmarks.full_benchmark import SUPPLEMENTAL_CASES, _supplemental_case, run_benchmark
+from benchmarks.full_benchmark import (
+    SUPPLEMENTAL_CASES,
+    VECTOR_MATH_SETTINGS,
+    _supplemental_case,
+    run_benchmark,
+)
 from lin_math import Geom, Mat3, Vec3
 from nvarray import _core
 
@@ -425,7 +430,7 @@ def test_small_benchmark_inputs_exercise_distinct_results():
 
 
 def test_benchmark_inventory_covers_public_native_callables():
-    names = set(SUPPLEMENTAL_CASES) | {case.values[0] for case in _cases()}
+    names = set(SUPPLEMENTAL_CASES) | set(VECTOR_MATH_SETTINGS) | {case.values[0] for case in _cases()}
     covered = {id(getattr(qa, name)) for name in names if hasattr(qa, name)}
     missing = []
     for name in qa.__all__:
