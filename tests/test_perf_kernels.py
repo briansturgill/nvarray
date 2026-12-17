@@ -2781,6 +2781,36 @@ def test_arg_extreme_adjacent_rows_preserve_first_zero_and_nan(operation, fill):
     np.testing.assert_array_equal(f(source[:, ::-1], axis=1), [25, 17, 4])
 
 
+@pytest.mark.parametrize("operation,fill", [("argmax", -1.0), ("argmin", 1.0)])
+def test_arg_extrema_wide_rows_preserve_first_tie_during_replay(operation, fill):
+    values = np.full((2, 8, 65), fill)
+    values[..., 6] = -0.0
+    values[..., 39] = 0.0
+    arg_extreme = getattr(nv, operation)
+    source = nv.asarray(values)
+    np.testing.assert_array_equal(arg_extreme(source, axis=-1), 6)
+
+    values[0, 4, 13] = np.nan
+    values[0, 4, 47] = np.nan
+    expected = np.full((2, 8), 6)
+    expected[0, 4] = 13
+    np.testing.assert_array_equal(arg_extreme(source, axis=-1), expected)
+
+
+def test_stepped_integer_sqrt_writes_only_the_output_lanes():
+    values = np.arange(1, 2 * 4 * 16 + 1, dtype=np.int64).reshape(2, 4, 16)
+    values[0, 1, 10] = -1
+    values[1, 2, 4] = (1 << 54) + 5
+    source = nv.asarray(values)[::-1, :, ::2]
+    storage = nv.full(values.shape, -3.0)
+    output = storage[:, :, ::2]
+    with np.errstate(invalid="ignore"):
+        expected = np.sqrt(values[::-1, :, ::2].astype(np.float64))
+    assert nv.sqrt(source, out=output) is output
+    np.testing.assert_array_equal(output, expected)
+    np.testing.assert_array_equal(storage[:, :, 1::2], -3.0)
+
+
 @pytest.mark.parametrize("operation", ["sin", "sqrt"])
 def test_transcendental_strided_output_with_borrowed_boolean_bytes(operation):
     raw = np.arange(120, dtype=np.uint8).reshape(2, 3, 4, 5)

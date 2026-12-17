@@ -1895,7 +1895,12 @@ cdef inline void _fextreme_contiguous(
 ) noexcept:
     cdef Py_ssize_t i, start = 0, processed
     if op in (0, 1):
-        start = nvarray_fextreme_pair_common_prefix(lhs, rhs, out, length, op)
+        if NVARRAY_COMMON_KERNELS and length >= 128 and out != lhs and out != rhs:
+            start = nvarray_common_fextreme(lhs, rhs, out, length, op == 0)
+        if start < length:
+            start += nvarray_fextreme_pair_common_prefix(
+                lhs + start, rhs + start, out + start, length - start, op,
+            )
         while length - start >= 8:
             processed = nvarray_fextreme_pair_neon(
                 lhs + start, rhs + start, out + start, length - start, op,

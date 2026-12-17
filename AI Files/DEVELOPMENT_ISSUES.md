@@ -8010,3 +8010,87 @@ Three unchanged-build repeats put the common reversed `isnan` and
 `isinf` cases near NumPy parity. The narrow-exponent reversed
 `isfinite` case took about 3.88 µs with the direct prefix fill,
 compared with 4.48 µs before.
+
+### Follow-up on row arg extrema, stepped sqrt, and packed float loops
+
+On Fluffy WSL (GCC 13.3, AArch64), the unchanged common build took
+22.07 µs for argmax over 256 × 128 float64 rows. A standalone grouped
+min/max prototype took 9.7–10.8 µs when NaN detection ran alongside
+the reduction and 22.9 µs with a separate special-value pass. The
+grouped path still searches in logical order for the first tie. It
+restores the floating-point environment and retries the original
+traversal for NaNs, including signaling NaNs. Non-default denormal
+or NaN modes retain the original traversal.
+
+For stepped int64 sqrt, grouping scalar conversions and using
+the compiler sqrt builtin took about 11 µs in short standalone
+rows, similar to the scalar loop. Coalescing pitched spans and
+using NEON conversion and square root on exactly the selected
+input lanes gave 8.19 µs in the full-size focused native fixture,
+compared with approximately 14–15 µs before. A negative input
+stops the vector prefix before the affected block, and the
+original scalar call retains the platform's negative-domain
+behavior. Coalescing only crosses an axis if both buffers keep
+the same pitch.
+
+A portable divide probe interleaving divisor checks and quotient
+blocks took 13.0–13.4 µs, compared with 14.5 µs for its two-pass
+reference. The packed allocation path on common AArch64 can
+instead try the quotient loop without a divisor pass and replay
+through the existing checked path if hardware reports invalid,
+divide-by-zero or overflow. This is limited to fresh output and
+floating-point modes where a speculative operation cannot trap.
+
+The standalone predicate prototypes did not improve on the
+existing 64-bit magnitude comparison by shifting away the sign
+or separately testing the high and low words. On George2
+(GCC 11.4) an exact exponent screen and a constant output fill
+took 9.72 µs on 32,768 finite values with varied magnitudes,
+compared with 18.89 µs when packing every result. Screening every
+block in the NaN-heavy case took 24.70 µs versus 16.39 µs for
+direct classification. Screen just the confirmed finite prefix
+and fall through to full comparison after an ambiguous block.
+
+In the first integrated common run, grouped row argmax took
+9.69 µs versus 22.07 µs before, and reversed argmin took 6.47 µs
+versus 18.46 µs. Large column-major divide took 8.51 µs versus
+11.53 µs, and coalescing the stepped integer sqrt spans reduced
+the common result from 14.57 µs to 10.75 µs. Native stepped sqrt
+fell from 16.04 µs to 8.19 µs. The exact finite prefix reduced the
+common column-major isinf median from 4.98 µs to 3.99 µs, with
+matching times on the tested NaN-heavy input. The ARM table-based
+Boolean packing prototype failed to improve the existing isnan
+loop on varied data, so the NaN classifier is unchanged.
+
+An initial fmin/fmax trial used a grouped numeric result and
+fixed the quiet-NaN payload after the fact. It matched result
+bytes but a wider floating-point status check found that GCC's
+original common loop sets invalid for some quiet-NaN lanes.
+The location of the NaN in the full vector or scalar tail
+matters. Scan in blocks and replay from the first block containing a
+NaN, preserving the completed finite prefix and retaining the original
+traversal's flags and payloads.
+For the 32,768-element positive fixture, common fmax fell from
+12.54 to 8.51 µs. With quiet NaNs every 71 elements, it held at
+about 22.2 µs. The 1,024-element NaN-heavy fmax fixture took 0.86
+µs versus 0.82 µs before, reflecting the cost of replaying the
+first block.
+
+The final common repeats used medians over three unchanged-build
+runs. Common row argmax took 9.17 µs (NumPy 12.58 µs), reversed
+argmin 6.85 µs (NumPy 21.82 µs), and fmax/fmin on 1,024 values
+0.389/0.390 µs (NumPy 0.466/0.471 µs). The corresponding old
+fmax/fmin times were 0.557/0.559 µs. Column-major divide took
+8.54 µs (NumPy 9.32 µs), and stepped integer sqrt took 11.44 µs
+(NumPy 11.49 µs). The finite column-major isinf fixture took
+4.24 µs (NumPy 3.83 µs). Those last three common cases remain
+below 1.2×. The full native stepped sqrt fixture reached 1.41×.
+
+The final native and common builds each passed 12,088 tests
+with 65 skips. Each matched its prior build in 3,168 comparisons
+of bytes, layout, warnings, and flags. The common build also
+matched 210 floating-point control and status comparisons and
+648 quiet-NaN comparisons across operand positions and tails.
+The final full reports met 2,178 native targets and 2,087 common
+targets out of 2,231. The native full report's small column-major
+square outlier repeated at 0.227 µs (NumPy 0.355 µs).

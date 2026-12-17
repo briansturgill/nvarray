@@ -527,6 +527,10 @@ cdef bint _try_packed_float_divide(
     double *left, double *right, double *target, Py_ssize_t size,
 ) except -1:
     cdef fexcept_t saved
+    if NVARRAY_COMMON_KERNELS and size >= 4096 and nvarray_common_packed_divide(
+        left, right, target, size,
+    ):
+        return True
     if size >= 32:
         if (
             nvarray_can_divide_without_warning()

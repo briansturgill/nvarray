@@ -1231,11 +1231,24 @@ cdef void _transcendental_output_rows(
     cdef Py_ssize_t inner = a._dims[last], source_step = a._steps[last]
     cdef Py_ssize_t target_step = result._steps[last]
     cdef Py_ssize_t source_offset = a._offset, target_offset = result._offset
-    cdef Py_ssize_t rows = size // inner, row, i
+    cdef Py_ssize_t rows, row, i, start
     cdef Py_ssize_t source_coordinates[4]
     cdef Py_ssize_t target_coordinates[4]
     cdef const _round_input_type *src
     cdef double *dst
+    cdef bint vector_int_sqrt = False
+    if _round_input_type is int64_t:
+        if op == 5 and source_step == 2 and target_step == 2:
+            vector_int_sqrt = NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64
+            # Extend the inner span only while both buffers keep the same pitch.
+            while (
+                last > 0
+                and a._steps[last - 1] == inner * source_step
+                and result._steps[last - 1] == inner * target_step
+            ):
+                last -= 1
+                inner *= a._dims[last]
+    rows = size // inner
     for i in range(last):
         source_coordinates[i] = target_coordinates[i] = 0
     for row in range(rows):
@@ -1249,7 +1262,11 @@ cdef void _transcendental_output_rows(
                     # Keep the constant arguments used for Boolean sine.
                     dst[i * target_step] = c_sin(1.0) if src[i * source_step] else c_sin(0.0)
         else:
-            for i in range(inner):
+            start = 0
+            if _round_input_type is int64_t:
+                if vector_int_sqrt:
+                    start = nvarray_int64_sqrt_step_two(src, dst, inner)
+            for i in range(start, inner):
                 dst[i * target_step] = c_sqrt(<double>_numeric_value(src[i * source_step]))
         if row + 1 < rows:
             source_offset = _next_strided_row(a, source_offset, source_coordinates, last)
