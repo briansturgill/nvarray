@@ -354,6 +354,73 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_COMPILER_NAN_EXTREMA
+    template<bool maximum>
+    static Py_ssize_t nvarray_grouped_arg_row(
+        const double *source, Py_ssize_t size, bool reversed
+    ) noexcept {
+        constexpr int lanes = 8;
+        double best[lanes];
+        std::fill_n(best, lanes, maximum ? -INFINITY : INFINITY);
+        unsigned any_nan = 0;
+        const auto update = [&any_nan](double value, double &current) {
+            any_nan |= std::isnan(value);
+            current = maximum ? std::fmax(current, value) : std::fmin(current, value);
+        };
+        Py_ssize_t i = 0;
+        for (; size - i >= lanes; i += lanes)
+            for (int lane = 0; lane < lanes; ++lane)
+                update(source[i + lane], best[lane]);
+        double extreme = maximum ? *std::max_element(best, best + lanes)
+                                 : *std::min_element(best, best + lanes);
+        for (; i < size; ++i) update(source[i], extreme);
+        if (any_nan) return -1;
+
+        const double *start = reversed ? source + size - 1 : source;
+        const Py_ssize_t step = reversed ? -1 : 1;
+        for (i = 0; size - i >= 16; i += 16) {
+            unsigned any_match = 0;
+            for (int lane = 0; lane < 16; ++lane)
+                any_match |= start[(i + lane) * step] == extreme;
+            if (any_match) break;
+        }
+        for (; i < size; ++i)
+            if (start[i * step] == extreme) return i;
+        return -1;
+    }
+
+    template<bool maximum>
+    __attribute__((noinline)) static bool nvarray_grouped_arg_rows(
+        const double *source, int64_t *target, Py_ssize_t rows, Py_ssize_t width,
+        bool reversed
+    ) noexcept {
+        for (Py_ssize_t row = 0; row < rows; ++row) {
+            const auto index = nvarray_grouped_arg_row<maximum>(source + row * width, width, reversed);
+            if (index < 0) return false;
+            target[row] = index;
+        }
+        return true;
+    }
+    #endif
+
+    static bool nvarray_common_arg_rows(
+        const double *source, int64_t *target, Py_ssize_t rows, Py_ssize_t width,
+        bool maximum, bool reversed
+    ) noexcept {
+    #if NVARRAY_COMPILER_NAN_EXTREMA
+        // The original traversal owns all NaN cases, including their flags.
+        fenv_t saved;
+        if (!nvarray_nan_extreme_default_mode() || feholdexcept(&saved)) return false;
+        const bool usable = maximum
+            ? nvarray_grouped_arg_rows<true>(source, target, rows, width, reversed)
+            : nvarray_grouped_arg_rows<false>(source, target, rows, width, reversed);
+        fesetenv(&saved);
+        return usable;
+    #else
+        return false;
+    #endif
+    }
+
     """
     double nvarray_nansum_float(const double *data, Py_ssize_t size) noexcept
     double nvarray_nansum_float_strided(
@@ -366,6 +433,11 @@ cdef extern from *:
     int nvarray_nan_rows_portable(
         const double *source, double *target, Py_ssize_t rows, Py_ssize_t columns,
         Py_ssize_t row_step, Py_ssize_t step, bint maximum,
+    ) noexcept
+    int NVARRAY_COMPILER_NAN_EXTREMA
+    bint nvarray_common_arg_rows(
+        const double *source, int64_t *target, Py_ssize_t rows, Py_ssize_t width,
+        bint maximum, bint reversed,
     ) noexcept
 
 cdef double _contiguous_squared_sum(double *data, Py_ssize_t n) noexcept:
@@ -2004,12 +2076,18 @@ cdef inline bint _arg_extreme_adjacent(
     cdef const _extreme_type *forward
     cdef _extreme_type extreme
     cdef Py_ssize_t physical, k
+    cdef int64_t grouped
     if size < 32 or step not in (-1, 1):
         return False
     forward = data if step == 1 else data - (size - 1)
     if _extreme_type is double:
         if not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t):
             return False
+        if NVARRAY_COMPILER_NAN_EXTREMA and size >= 1024 and nvarray_common_arg_rows(
+            <const double*>forward, &grouped, 1, size, find_max, step < 0,
+        ):
+            result[0] = grouped
+            return True
         if not nvarray_arg_extreme_neon(forward, size, find_max, &physical):
             return nvarray_arg_extreme_common(forward, size, find_max, step < 0, result)
         if step == 1:
@@ -2038,6 +2116,14 @@ cdef Py_ssize_t _arg_extreme_layout(
     cdef Py_ssize_t last = a._ndim - 1
     cdef _extreme_type current
     if ax >= 0:
+        if _extreme_type is double and NVARRAY_COMPILER_NAN_EXTREMA:
+            if (
+                ax == last and n >= 64 and length >= 8 and _is_contiguous(a)
+                and nvarray_common_arg_rows(
+                    <const double*>data + offset, target, length, n, find_max, False,
+                )
+            ):
+                return target[length - 1]
         step = a._steps[ax]
         for i in range(a._ndim):
             coordinates[i] = 0

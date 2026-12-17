@@ -1442,6 +1442,8 @@ cdef extern from *:
                                                 Py_ssize_t size) noexcept;
     #endif
 
+    static Py_ssize_t nvarray_nan_free_exponent_prefix(const double *source, Py_ssize_t size) noexcept;
+
     #if NVARRAY_COMMON_KERNELS && defined(_MSC_VER)
     __declspec(noinline)
     #endif
@@ -1521,6 +1523,11 @@ cdef extern from *:
             // An incomplete exponent proves every lane is finite.
             if ((nvarray_or_binary64_block<1, block>(source + start) & exponent) == exponent) break;
         }
+        // The OR proof can be ambiguous for ordinary values with varied
+        // exponents. Infinity tests can still fill the prefix by checking
+        // the exponent field of each lane, without packing comparison masks.
+        if (op == 1 && size - start >= 4096)
+            start += nvarray_nan_free_exponent_prefix(source + start, size - start);
         if (start) memset(target, op == 2, start);
         return start;
     #else
@@ -7879,6 +7886,35 @@ cdef extern from *:
     }
     #endif
 
+    static Py_ssize_t nvarray_int64_sqrt_step_two(
+        const int64_t *src, double *out, Py_ssize_t size
+    ) noexcept {
+        Py_ssize_t i = 0;
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+        const auto load = [](const int64_t *p) {
+            return vld1q_lane_s64(p + 2, vld1q_dup_s64(p), 1);
+        };
+        const auto store = [](double *p, int64x2_t input) {
+            const auto roots = vsqrtq_f64(vcvtq_f64_s64(input));
+            vst1q_lane_f64(p, roots, 0);
+            vst1q_lane_f64(p + 2, roots, 1);
+        };
+        for (; size - i >= 8; i += 8) {
+            const int64_t *values = src + i * 2;
+            const auto a = load(values), b = load(values + 4);
+            const auto c = load(values + 8), d = load(values + 12);
+            const auto sign = vorrq_s64(vorrq_s64(a, b), vorrq_s64(c, d));
+            if ((vgetq_lane_s64(sign, 0) | vgetq_lane_s64(sign, 1)) < 0) break;
+            double *target = out + i * 2;
+            store(target, a);
+            store(target + 4, b);
+            store(target + 8, c);
+            store(target + 12, d);
+        }
+    #endif
+        return i;
+    }
+
     #if NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64
     template <int step>
     static Py_ssize_t nvarray_sqrt_deferred_checks(const double *source, double *target,
@@ -8614,6 +8650,41 @@ cdef extern from *:
         return nvarray_divide_deferred_neon(left, right, out, size, 7);
     #else
         return 0;
+    #endif
+    }
+
+    #if NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64 && defined(__aarch64__) && \
+        (defined(__GNUC__) || defined(__clang__))
+    static bool nvarray_common_binary64_mode() noexcept {
+        constexpr uint64_t unsupported_mode = UINT64_C(0x1f) << 8 | UINT64_C(1) << 15 |
+                                               UINT64_C(3) << 24 | UINT64_C(3);
+        uint64_t control;
+        __asm__ volatile ("mrs %0, fpcr" : "=r"(control));
+        return (control & unsupported_mode) == 0;
+    }
+    #endif
+
+    static bool nvarray_common_packed_divide(
+        const double *left, const double *right, double *__restrict out, Py_ssize_t size
+    ) noexcept {
+    #if NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64 && defined(__aarch64__) && \
+        (defined(__GNUC__) || defined(__clang__))
+        // The result is fresh storage. Retry through the checked dispatcher
+        // if the divides produce an exception that can require a warning.
+        constexpr uint64_t rejected = 7;
+        uint64_t before, after;
+        if (!nvarray_common_binary64_mode()) return false;
+        __asm__ volatile ("mrs %0, fpsr" : "=r"(before) :: "memory");
+        if (before & rejected) return false;
+        for (Py_ssize_t i = 0; i < size; ++i) out[i] = left[i] / right[i];
+        __asm__ volatile ("mrs %0, fpsr" : "=r"(after) :: "memory");
+        if (after & rejected) {
+            __asm__ volatile ("msr fpsr, %0" :: "r"(before) : "memory");
+            return false;
+        }
+        return true;
+    #else
+        return false;
     #endif
     }
 
@@ -11528,6 +11599,52 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64 && defined(__aarch64__) && \
+        defined(__GNUC__) && !defined(__clang__)
+    template<bool maximum>
+    static bool nvarray_common_fextreme_loop(
+        const double *left, const double *right, double *__restrict out, Py_ssize_t size
+    ) noexcept {
+        unsigned unordered = 0;
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            const double a = left[i], b = right[i];
+            unordered |= std::isnan(a) | std::isnan(b);
+            out[i] = maximum ? std::fmax(a, b) : std::fmin(a, b);
+        }
+        return unordered == 0;
+    }
+    #endif
+
+    static Py_ssize_t nvarray_common_fextreme(
+        const double *left, const double *right, double *out, Py_ssize_t size, bool maximum
+    ) noexcept {
+    #if NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64 && defined(__aarch64__) && \
+        defined(__GNUC__) && !defined(__clang__)
+        if (!nvarray_common_binary64_mode()) return 0;
+        constexpr uint64_t invalid = 1;
+        constexpr Py_ssize_t block = 128;
+        uint64_t before;
+        __asm__ volatile ("mrs %0, fpsr" : "=r"(before) :: "memory");
+        if (before & invalid) return 0;
+        Py_ssize_t i = 0;
+        while (i < size) {
+            const Py_ssize_t width = std::min(block, size - i);
+            const bool usable = maximum
+                ? nvarray_common_fextreme_loop<true>(left + i, right + i, out + i, width)
+                : nvarray_common_fextreme_loop<false>(left + i, right + i, out + i, width);
+            if (!usable) {
+                // Resume at the start of this block to retain NaN payloads and flags.
+                __asm__ volatile ("msr fpsr, %0" :: "r"(before) : "memory");
+                break;
+            }
+            i += width;
+        }
+        return i;
+    #else
+        return 0;
+    #endif
+    }
+
     #if NVARRAY_X64_VARIABLE_SHIFT && NVARRAY_IEEE_BINARY64
     template<int op>
     #if defined(_MSC_VER)
@@ -12341,6 +12458,9 @@ cdef extern from *:
     Py_ssize_t nvarray_sqrt_neon(
         const double *source, double *target, Py_ssize_t size, Py_ssize_t step
     ) noexcept
+    Py_ssize_t nvarray_int64_sqrt_step_two(
+        const int64_t *src, double *out, Py_ssize_t size,
+    ) noexcept
     Py_ssize_t nvarray_integer_add_neon(
         const uint64_t *left, const uint64_t *right, uint64_t *target, Py_ssize_t size
     ) noexcept
@@ -12401,6 +12521,9 @@ cdef extern from *:
     bint nvarray_can_divide_without_warning() noexcept
     int nvarray_divide_without_warning(
         const double *left, const double *right, double *out, Py_ssize_t size
+    ) noexcept
+    bint nvarray_common_packed_divide(
+        const double *left, const double *right, double *out, Py_ssize_t size,
     ) noexcept
     int nvarray_can_reorder_float_columns(
         bint simple_operation,
@@ -12649,6 +12772,9 @@ cdef extern from *:
     ) noexcept
     Py_ssize_t nvarray_fextreme_pair_common_prefix(
         const double *left, const double *right, double *out, Py_ssize_t size, int op
+    ) noexcept
+    Py_ssize_t nvarray_common_fextreme(
+        const double *left, const double *right, double *out, Py_ssize_t size, bint maximum,
     ) noexcept
     Py_ssize_t nvarray_fextreme_pair_neon(
         const double *left,
