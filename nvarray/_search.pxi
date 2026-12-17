@@ -1616,20 +1616,25 @@ def interp(x, xp, fp, left=None, right=None, period=None):
     return _scalar_result(result, _is_scalar_input(x))
 
 
+@cython.cdivision(True)
 cdef object _sort_axis(
     object value, object axis, object kind, bint return_indices, bint descending=False
 ):
     cdef nvarray a = _as_array(value), result, indices
     cdef Py_ssize_t ax, n, size, rows, row, j, k, linear, coord, source, target, original
-    cdef Py_ssize_t width
-    cdef int direction
-    cdef int64_t *positions
+    cdef Py_ssize_t width, source_step, target_step
+    cdef int direction, storage_kind
+    cdef bint integer_values, boolean_values
+    cdef int64_t *positions = NULL
     cdef int64_t *integer_source
     cdef int64_t *integer_target
     cdef unsigned char *bool_source
     cdef unsigned char *bool_target
     cdef double *float_source
     cdef double *float_target
+    cdef const char *source_bytes
+    cdef char *target_bytes
+    cdef nvarray_sort_scratch scratch
     if kind is not None and kind not in ("mergesort", "stable"):
         raise ValueError("unsupported sort kind")
     if axis is None:
@@ -1650,7 +1655,12 @@ cdef object _sort_axis(
     rows = size // n
     if not rows:
         return result
-    width = _itemsize(a._storage.kind)
+    storage_kind = a._storage.kind
+    width = _itemsize(storage_kind)
+    source_step = a._steps[ax]
+    target_step = result._steps[ax]
+    integer_values = not return_indices and storage_kind == INT and n >= 32
+    boolean_values = not return_indices and storage_kind == BOOL and n > 16
     if a._ndim == 1:
         if (
             not descending
@@ -1681,6 +1691,18 @@ cdef object _sort_axis(
                 )
             ):
                 return result
+        if integer_values:
+            nvarray_sort_integer_values(
+                <int64_t*>a._storage.data + a._offset, source_step, n,
+                <int64_t*>result._storage.data, 1, NULL, descending, scratch,
+            )
+            return result
+        if boolean_values:
+            nvarray_sort_boolean_values(
+                <unsigned char*>a._storage.data + a._offset, source_step, n,
+                <unsigned char*>result._storage.data, 1, descending,
+            )
+            return result
         if return_indices:
             positions = <int64_t*>result._storage.data
             if (
@@ -1702,6 +1724,7 @@ cdef object _sort_axis(
             a._storage.kind,
             positions,
             descending,
+            scratch,
         )
         if return_indices:
             return result
@@ -1763,8 +1786,9 @@ cdef object _sort_axis(
                         <unsigned char*>a._storage.data
                     )[source + positions[k] * a._steps[1]] != 0
         return result
-    indices = _new_array((n,), INT, False)
-    positions = <int64_t*>indices._storage.data
+    if not boolean_values and (not integer_values or target_step != 1):
+        indices = _new_array((n,), INT, False)
+        positions = <int64_t*>indices._storage.data
     for row in range(rows):
         linear = row
         source = a._offset
@@ -1776,30 +1800,39 @@ cdef object _sort_axis(
             linear //= a._dims[j]
             source += coord * a._steps[j]
             target += coord * result._steps[j]
-        nvarray_sort_indices(
-            <char*>a._storage.data + source * width,
-            a._steps[ax],
-            n,
-            a._storage.kind,
-            positions,
-            descending,
-        )
-        for k in range(n):
-            original = <Py_ssize_t>positions[k]
+        source_bytes = <char*>a._storage.data + source * width
+        if integer_values:
+            nvarray_sort_integer_values(
+                <const int64_t*>source_bytes, source_step, n,
+                <int64_t*>result._storage.data + target, target_step,
+                positions, descending, scratch,
+            )
+        elif boolean_values:
+            nvarray_sort_boolean_values(
+                <const unsigned char*>source_bytes, source_step, n,
+                <unsigned char*>result._storage.data + target, target_step, descending,
+            )
+        else:
+            nvarray_sort_indices(
+                source_bytes, source_step, n, storage_kind, positions, descending, scratch,
+            )
             if return_indices:
-                _write_int(result._storage, target + k * result._steps[ax], original)
-            elif a._storage.kind == FLOAT:
-                _write_double(
-                    result._storage,
-                    target + k * result._steps[ax],
-                    _read_double(a._storage, source + original * a._steps[ax]),
-                )
+                integer_target = <int64_t*>result._storage.data + target
+                for k in range(n):
+                    integer_target[k * target_step] = positions[k]
+            elif storage_kind == BOOL:
+                bool_target = <unsigned char*>result._storage.data + target
+                for k in range(n):
+                    bool_target[k * target_step] = source_bytes[positions[k] * source_step] != 0
             else:
-                _write_int(
-                    result._storage,
-                    target + k * result._steps[ax],
-                    _read_int(a._storage, source + original * a._steps[ax]),
-                )
+                target_bytes = <char*>result._storage.data + target * width
+                for k in range(n):
+                    original = <Py_ssize_t>positions[k]
+                    memcpy(
+                        target_bytes + k * target_step * width,
+                        source_bytes + original * source_step * width,
+                        sizeof(int64_t),
+                    )
     return result
 
 

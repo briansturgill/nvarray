@@ -459,6 +459,7 @@ cdef extern from *:
     #include <algorithm>
     #include <cmath>
     #include <cstdint>
+    #include <new>
     #include <vector>
     template <int kind>
     static inline bool nvarray_sort_less(const void *source, Py_ssize_t stride,
@@ -563,9 +564,10 @@ cdef extern from *:
         if (descending) nvarray_stable_sort_indices<kind, true>(source, stride, count, out);
         else nvarray_stable_sort_indices<kind, false>(source, stride, count, out);
     }
-    static bool nvarray_bucket_sort_integer_indices(const int64_t *source, Py_ssize_t stride,
-                                                     Py_ssize_t count, int64_t *out,
-                                                     bool descending) {
+    template <bool indices>
+    static bool nvarray_bucket_sort_integer(const int64_t *source, Py_ssize_t stride,
+                                            Py_ssize_t count, int64_t *out,
+                                            Py_ssize_t output_stride, bool descending) {
         constexpr uint64_t capacity = 256;
         int64_t low = source[0], high = low;
         for (Py_ssize_t i = 1; i < count; ++i) {
@@ -578,30 +580,137 @@ cdef extern from *:
         }
         const auto base = static_cast<uint64_t>(low);
         const auto width = static_cast<uint64_t>(high) - base + 1;
-        Py_ssize_t offsets[capacity] = {};
-        std::vector<unsigned char> buckets(count);
+        Py_ssize_t offsets[capacity];
+        std::fill_n(offsets, width, Py_ssize_t{0});
+        unsigned char local_buckets[capacity];
+        unsigned char *buckets = local_buckets;
+        std::vector<unsigned char> heap_buckets;
+        if (indices && count > static_cast<Py_ssize_t>(capacity)) {
+            heap_buckets.resize(count);
+            buckets = heap_buckets.data();
+        }
         for (Py_ssize_t i = 0; i < count; ++i) {
             const auto bucket = static_cast<uint64_t>(source[i * stride]) - base;
             if (bucket >= width) return false;
-            buckets[i] = static_cast<unsigned char>(bucket);
+            if (indices) buckets[i] = static_cast<unsigned char>(bucket);
             ++offsets[bucket];
         }
-        Py_ssize_t prefix = 0;
+        Py_ssize_t position = 0;
         for (uint64_t i = 0; i < width; ++i) {
             const auto bucket = descending ? width - 1 - i : i;
             const Py_ssize_t occurrences = offsets[bucket];
-            offsets[bucket] = prefix;
-            prefix += occurrences;
+            if (indices) {
+                offsets[bucket] = position;
+                position += occurrences;
+            } else {
+                const int64_t value = low + static_cast<int64_t>(bucket);
+                for (Py_ssize_t j = 0; j < occurrences; ++j)
+                    out[position++ * output_stride] = value;
+            }
         }
-        // Visit input indices in logical order to preserve ties.
-        for (Py_ssize_t i = 0; i < count; ++i)
-            out[offsets[buckets[i]]++] = i;
+        if (indices) {
+            // Visit input indices in logical order to preserve ties.
+            for (Py_ssize_t i = 0; i < count; ++i)
+                out[offsets[buckets[i]]++] = i;
+        }
         return true;
     }
+    struct nvarray_sort_scratch {
+        std::vector<int64_t> values;
+        std::vector<int64_t> positions;
+    };
+
+    template <bool indices>
+    static bool nvarray_radix_sort_integer(const int64_t *source, Py_ssize_t stride,
+            Py_ssize_t count, int64_t *out, Py_ssize_t output_stride, bool descending,
+            nvarray_sort_scratch &scratch) noexcept {
+        if (count < 256) return false;
+        const auto length = static_cast<size_t>(count);
+        if (length > scratch.values.max_size() / 2 ||
+            (indices && length > scratch.positions.max_size() / 2)) return false;
+        try {
+            scratch.values.resize(length * 2);
+            if (indices) scratch.positions.resize(length * 2);
+        } catch (const std::bad_alloc &) {
+            return false;
+        }
+        int64_t *from = scratch.values.data(), *to = from + count;
+        int64_t *from_positions = indices ? scratch.positions.data() : nullptr;
+        int64_t *to_positions = indices ? from_positions + count : nullptr;
+        constexpr uint64_t sign_bit = uint64_t{1} << 63;
+        const uint64_t mask = descending ? ~sign_bit : sign_bit;
+        for (Py_ssize_t i = 0; i < count; ++i) {
+            from[i] = source[i * stride];
+            if (indices) from_positions[i] = i;
+        }
+        for (unsigned shift = 0; shift < 64; shift += 8) {
+            Py_ssize_t offsets[256] = {};
+            const auto bucket = [mask, shift](int64_t value) {
+                return ((static_cast<uint64_t>(value) ^ mask) >> shift) & 255;
+            };
+            for (Py_ssize_t i = 0; i < count; ++i) ++offsets[bucket(from[i])];
+            Py_ssize_t prefix = 0;
+            for (auto &offset : offsets) {
+                const auto occurrences = offset;
+                offset = prefix;
+                prefix += occurrences;
+            }
+            // Scatter in input order so each byte pass preserves ties.
+            for (Py_ssize_t i = 0; i < count; ++i) {
+                const auto at = offsets[bucket(from[i])]++;
+                to[at] = from[i];
+                if (indices) to_positions[at] = from_positions[i];
+            }
+            std::swap(from, to);
+            if (indices) std::swap(from_positions, to_positions);
+        }
+        const auto *ordered = indices ? from_positions : from;
+        for (Py_ssize_t i = 0; i < count; ++i) out[i * output_stride] = ordered[i];
+        return true;
+    }
+
+    static void nvarray_sort_integer_values(const int64_t *source, Py_ssize_t stride,
+            Py_ssize_t count, int64_t *out, Py_ssize_t output_stride,
+            int64_t *work, bool descending, nvarray_sort_scratch &scratch) noexcept {
+        if (nvarray_bucket_sort_integer<false>(source, stride, count, out,
+                                              output_stride, descending))
+            return;
+        if (nvarray_radix_sort_integer<false>(source, stride, count, out,
+                                             output_stride, descending, scratch))
+            return;
+        int64_t *values = output_stride == 1 ? out : work;
+        for (Py_ssize_t i = 0; i < count; ++i) values[i] = source[i * stride];
+        if (descending)
+            std::sort(values, values + count, [](int64_t a, int64_t b) { return a > b; });
+        else
+            std::sort(values, values + count);
+        if (output_stride != 1)
+            for (Py_ssize_t i = 0; i < count; ++i) out[i * output_stride] = values[i];
+    }
+    static void nvarray_sort_boolean_values(const unsigned char *source, Py_ssize_t stride,
+            Py_ssize_t count, unsigned char *out, Py_ssize_t output_stride,
+            bool descending) noexcept {
+        Py_ssize_t first = 0;
+        for (Py_ssize_t i = 0; i < count; ++i)
+            first += (source[i * stride] != 0) == descending;
+        for (Py_ssize_t i = 0; i < first; ++i) out[i * output_stride] = descending;
+        for (Py_ssize_t i = first; i < count; ++i) out[i * output_stride] = !descending;
+    }
     static void nvarray_sort_indices(const void *source, Py_ssize_t stride,
-                                     Py_ssize_t count, int kind, int64_t *out, bool descending) {
+            Py_ssize_t count, int kind, int64_t *out, bool descending,
+            nvarray_sort_scratch &scratch) {
         if (count <= 16) {
             nvarray_small_sort_indices(source, stride, count, kind, out, descending);
+            return;
+        }
+        if (kind == 2) {
+            const auto *values = static_cast<const unsigned char *>(source);
+            Py_ssize_t front = 0, back = count;
+            for (Py_ssize_t i = 0; i < count; ++i) {
+                if ((values[i * stride] != 0) == descending) out[front++] = i;
+                else out[--back] = i;
+            }
+            std::reverse(out + back, out + count);
             return;
         }
         int direction = nvarray_sort_direction(source, stride, count, kind);
@@ -610,13 +719,18 @@ cdef extern from *:
                 out[i] = direction == 1 ? i : count - i - 1;
             return;
         }
-        if (kind == 1 && count >= 128 &&
-            nvarray_bucket_sort_integer_indices(static_cast<const int64_t *>(source),
-                                                 stride, count, out, descending))
-            return;
-        if (kind == 0) nvarray_sort_indices_ordered<0>(source, stride, count, out, descending);
-        else if (kind == 1) nvarray_sort_indices_ordered<1>(source, stride, count, out, descending);
-        else nvarray_sort_indices_ordered<2>(source, stride, count, out, descending);
+        if (kind == 1) {
+            const auto *values = static_cast<const int64_t *>(source);
+            if (count >= 32 && nvarray_bucket_sort_integer<true>(
+                    values, stride, count, out, 1, descending))
+                return;
+            if (nvarray_radix_sort_integer<true>(
+                    values, stride, count, out, 1, descending, scratch))
+                return;
+            nvarray_sort_indices_ordered<1>(source, stride, count, out, descending);
+        } else {
+            nvarray_sort_indices_ordered<0>(source, stride, count, out, descending);
+        }
     }
     template <int kind>
     static void nvarray_stable_sort_rows(const void *source, Py_ssize_t row_stride,
@@ -658,6 +772,8 @@ cdef extern from *:
         const double *source, void *target, Py_ssize_t rows,
         Py_ssize_t row_step, Py_ssize_t column_step, bint descending, bint indices,
     ) noexcept
+    cppclass nvarray_sort_scratch:
+        nvarray_sort_scratch() noexcept
     void nvarray_sort_indices(
         const void *source,
         Py_ssize_t stride,
@@ -665,7 +781,17 @@ cdef extern from *:
         int kind,
         int64_t *out,
         bint descending,
+        nvarray_sort_scratch &scratch,
     ) except +
+    void nvarray_sort_integer_values(
+        const int64_t *source, Py_ssize_t stride, Py_ssize_t count, int64_t *out,
+        Py_ssize_t output_stride, int64_t *work, bint descending,
+        nvarray_sort_scratch &scratch,
+    ) noexcept
+    void nvarray_sort_boolean_values(
+        const unsigned char *source, Py_ssize_t stride, Py_ssize_t count,
+        unsigned char *out, Py_ssize_t output_stride, bint descending,
+    ) noexcept
     void nvarray_sort_rows(
         const void *source,
         Py_ssize_t row_stride,

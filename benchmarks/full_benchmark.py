@@ -318,6 +318,12 @@ def chart(data, *, common=False, started_at=None):
                 dimensions = "16 × 8" if size == 3 else "128 × 256"
                 name = f"Column-major output: {operation}"
                 inputs = f"{dimensions}, {np.dtype(dtype).name}, transposed"
+            elif name in SORT_LAYOUT_CASES:
+                operation, distribution, description = SORT_LAYOUT_CASES[name]
+                name = operation
+                length = 16 if size == 3 else 256 if distribution == "wide" else 64
+                dimensions = f"{length} × 64"
+                inputs = f"{dimensions}, {description}, strided axis 0"
             elif name in TYPED_INDEX_CASES:
                 operation, description = TYPED_INDEX_CASES[name]
                 name = f"Typed indices: {operation}"
@@ -590,6 +596,15 @@ COLUMN_MAJOR_CASES = {
     "add.column_major_int": ("add", np.int64, 2),
 }
 
+SORT_LAYOUT_CASES = {
+    "sort.narrow_columns": ("sort", "narrow", "int64, 13 distinct keys"),
+    "argsort.narrow_columns": ("argsort", "narrow", "int64, 13 distinct keys"),
+    "sort.wide_columns": ("sort", "wide", "int64, wide range"),
+    "argsort.wide_columns": ("argsort", "wide", "int64, wide range"),
+    "sort.boolean_columns": ("sort", "bool", "bool"),
+    "argsort.boolean_columns": ("argsort", "bool", "bool"),
+}
+
 TYPED_INDEX_CASES = {
     "take.stepped_indices": ("take", "reversed float64 vector, stepped int64 indices"),
     "take.sparse_reversed_source": ("take", "65,536-element reversed float64 vector"),
@@ -640,6 +655,7 @@ SUPPLEMENTAL_CASES = (
     "bincount", "searchsorted", "operator.matmul",
     *ORDER_LAYOUT_CASES,
     *COLUMN_MAJOR_CASES,
+    *SORT_LAYOUT_CASES,
     *TYPED_INDEX_CASES,
     *STRIDED_ARRAY_CASES,
     *PREDICATE_LAYOUT_CASES,
@@ -874,6 +890,17 @@ def _supplemental_case(name, size, module):
             reversed_value = value[::-1, ::-1]
             return lambda: operation(reversed_value)
         return lambda: operation(value, axis=1)
+    if name in SORT_LAYOUT_CASES:
+        operation, distribution, _ = SORT_LAYOUT_CASES[name]
+        length = 16 if size == 3 else 256 if distribution == "wide" else 64
+        rng = np.random.default_rng(550)
+        limits = {"narrow": (-6, 7), "wide": (-(2**60), 2**60), "bool": (0, 2)}
+        low, high = limits[distribution]
+        data = rng.integers(low, high, (length, 128), dtype=np.int64)
+        if distribution == "bool":
+            data = data.astype(np.bool_)
+        value = (qa.asarray(data) if module is qa else data)[::-1, ::2]
+        return lambda: getattr(module, operation)(value, axis=0, kind="stable")
     if name in STRIDED_ARRAY_CASES:
         side = 16 if size == 3 else 64
         rng = np.random.default_rng(451)
