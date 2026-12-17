@@ -79,87 +79,111 @@ Boolean results can therefore be stored in integer or floating-point outputs.</p
 <p>Test whether broadcastable arrays have equal elements.</p></div>
 </dd>
 <dt id="nvarray.logic.bitwise_and"><code class="name flex">
-<span>def <span class="ident">bitwise_and</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">bitwise_and</span></span>(<span>left, right, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute elementwise bitwise AND.</p>
 <p>Compute elementwise integer or Boolean bitwise AND.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+same-shaped column-major contiguous operands or a column-major array
+paired with a Python scalar. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.logic.bitwise_invert"><code class="name flex">
-<span>def <span class="ident">bitwise_invert</span></span>(<span>value, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">bitwise_invert</span></span>(<span>value, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Invert integer bits or Boolean values elementwise.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+a column-major contiguous input. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.logic.bitwise_not"><code class="name flex">
-<span>def <span class="ident">bitwise_not</span></span>(<span>value, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">bitwise_not</span></span>(<span>value, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Invert integer bits or Boolean values elementwise.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+a column-major contiguous input. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.logic.bitwise_or"><code class="name flex">
-<span>def <span class="ident">bitwise_or</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">bitwise_or</span></span>(<span>left, right, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute elementwise integer or Boolean bitwise OR.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+same-shaped column-major contiguous operands or a column-major array
+paired with a Python scalar. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.logic.bitwise_xor"><code class="name flex">
-<span>def <span class="ident">bitwise_xor</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">bitwise_xor</span></span>(<span>left, right, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute elementwise bitwise XOR.</p>
 <p>Compute elementwise integer or Boolean bitwise XOR.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+same-shaped column-major contiguous operands or a column-major array
+paired with a Python scalar. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.logic.equal"><code class="name flex">
-<span>def <span class="ident">equal</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">equal</span></span>(<span>left, right, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compare elements for equality.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+same-shaped column-major contiguous operands or a column-major array
+paired with a Python scalar. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.logic.greater"><code class="name flex">
-<span>def <span class="ident">greater</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">greater</span></span>(<span>left, right, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compare elements with greater-than.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+same-shaped column-major contiguous operands or a column-major array
+paired with a Python scalar. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.logic.greater_equal"><code class="name flex">
-<span>def <span class="ident">greater_equal</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">greater_equal</span></span>(<span>left, right, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compare elements with greater-than-or-equal.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+same-shaped column-major contiguous operands or a column-major array
+paired with a Python scalar. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.logic.invert"><code class="name flex">
-<span>def <span class="ident">invert</span></span>(<span>value, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">invert</span></span>(<span>value, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Invert integer bits or Boolean values elementwise.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+a column-major contiguous input. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.logic.isclose"><code class="name flex">
 <span>def <span class="ident">isclose</span></span>(<span>left, right, rtol=1e-05, atol=1e-08, equal_nan=False)</span>
@@ -244,67 +268,87 @@ conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
 Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.logic.less"><code class="name flex">
-<span>def <span class="ident">less</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">less</span></span>(<span>left, right, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compare elements with less-than.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+same-shaped column-major contiguous operands or a column-major array
+paired with a Python scalar. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.logic.less_equal"><code class="name flex">
-<span>def <span class="ident">less_equal</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">less_equal</span></span>(<span>left, right, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compare elements with less-than-or-equal.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+same-shaped column-major contiguous operands or a column-major array
+paired with a Python scalar. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.logic.logical_and"><code class="name flex">
-<span>def <span class="ident">logical_and</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">logical_and</span></span>(<span>left, right, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute elementwise logical AND.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+same-shaped column-major contiguous operands or a column-major array
+paired with a Python scalar. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.logic.logical_not"><code class="name flex">
-<span>def <span class="ident">logical_not</span></span>(<span>value, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">logical_not</span></span>(<span>value, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute elementwise logical NOT.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+a column-major contiguous input. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.logic.logical_or"><code class="name flex">
-<span>def <span class="ident">logical_or</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">logical_or</span></span>(<span>left, right, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute elementwise logical OR.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+same-shaped column-major contiguous operands or a column-major array
+paired with a Python scalar. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.logic.logical_xor"><code class="name flex">
-<span>def <span class="ident">logical_xor</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">logical_xor</span></span>(<span>left, right, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute elementwise logical XOR.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+same-shaped column-major contiguous operands or a column-major array
+paired with a Python scalar. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.logic.not_equal"><code class="name flex">
-<span>def <span class="ident">not_equal</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">not_equal</span></span>(<span>left, right, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compare elements for inequality.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+same-shaped column-major contiguous operands or a column-major array
+paired with a Python scalar. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.logic.right_shift"><code class="name flex">
 <span>def <span class="ident">right_shift</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>

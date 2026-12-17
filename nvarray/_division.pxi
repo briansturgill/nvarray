@@ -303,7 +303,7 @@ cdef void _divide_broadcast_output(
         _broadcast_rows_next(&rows)
 
 
-def divide(left, right, out=None, *, casting="same_kind"):
+def divide(left, right, out=None, *, casting="same_kind", order="C"):
     """Divide elements, producing floating-point values.
 
     Divide elementwise, producing floats; `true_divide` is an alias.
@@ -315,7 +315,16 @@ def divide(left, right, out=None, *, casting="same_kind"):
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves layout for
+    same-shaped column-major contiguous operands or a column-major array
+    paired with a Python scalar. Other inputs use row-major allocation.
+    A supplied `out` sets the result layout.
     """
+    if type(order) is not str or order != "C":
+        ordered = _try_column_major_binary(divide, left, right, out, casting, order)
+        if ordered is not None:
+            return ordered
     if (
         (NVARRAY_ARM64_KERNELS or NVARRAY_X64_SSE2) and out is None
         and type(casting) is str and casting == "same_kind"

@@ -1461,14 +1461,15 @@ def test_mirrored_boolean_arithmetic_normalizes_odd_middle_row(operation, transp
 
 
 @pytest.mark.parametrize("operation", [qa.less, qa.greater])
-def test_mirrored_float_comparison_preserves_odd_row_flags(operation):
+@pytest.mark.parametrize("nan_bits", [0x7FF0000000001234, 0x7FF8000000001234])
+def test_mirrored_float_comparison_preserves_odd_row_flags(operation, nan_bits):
     import gc
     import platform
 
     if sys.platform not in ("darwin", "linux") or platform.machine() not in ("arm64", "aarch64"):
         pytest.skip("floating-point exception flags are specific to ARM64")
     bits = np.full((17, 17), 0x3FF0000000000000, dtype=np.uint64)
-    bits[8, 6] = 0x7FF0000000001234
+    bits[8, 6] = nan_bits
     values = bits.view(np.float64)
     left = qa.array(values)[:, ::-1]
     independent = qa.array(values)[::-1, ::-1]
@@ -8128,6 +8129,73 @@ def test_numeric_predicate_order_k_uses_row_major_for_general_strides():
         qa.isfinite(data, order="F")
     with pytest.raises(TypeError, match="order"):
         qa.isfinite(data, order=None)
+
+
+@pytest.mark.parametrize("name", [
+    "add", "subtract", "multiply", "divide", "less", "less_equal", "equal",
+    "not_equal", "greater", "greater_equal", "logical_and", "logical_or", "logical_xor",
+    "bitwise_and", "bitwise_or", "bitwise_xor",
+])
+@pytest.mark.parametrize("dtype", [np.int64, np.bool_, np.float64])
+def test_column_major_binary_output_order(name, dtype):
+    if dtype is np.float64 and name.startswith("bitwise_") or dtype is np.bool_ and name == "subtract":
+        pytest.skip("operation does not support this dtype")
+    left_data = np.arange(-70, 38).reshape(3, 4, 9).astype(dtype)[1:].T
+    right_data = ((np.arange(72) % 5) + 1).reshape(2, 4, 9).astype(dtype).T
+    left, right = qa.asarray(left_data), qa.asarray(right_data)
+    operation, reference = getattr(qa, name), getattr(np, name)
+    expected = reference(left_data, right_data)
+    for arguments in ((left, right), (left_data, right_data), (left, right_data)):
+        actual = operation(*arguments, order="K")
+        assert np.asarray(actual).flags.f_contiguous
+        np.testing.assert_array_equal(actual, expected)
+    default = operation(left, right)
+    assert np.asarray(default).flags.c_contiguous
+    np.testing.assert_array_equal(default, expected)
+    out = qa.empty(left.shape, dtype=default.dtype)
+    assert operation(left, right, out=(out,), order="K") is out
+    np.testing.assert_array_equal(out, expected)
+    result = operation(left, right, out=(None,), order="K")
+    assert np.asarray(result).flags.f_contiguous
+    np.testing.assert_array_equal(result, expected)
+
+
+@pytest.mark.parametrize("name", ["absolute", "negative", "square", "sqrt", "floor", "invert", "logical_not"])
+def test_column_major_unary_output_order(name):
+    dtype = np.int64 if name == "invert" else np.float64
+    data = (np.arange(5 * 11).reshape(5, 11) % 16).astype(dtype).T
+    source = qa.asarray(data)
+    operation = getattr(qa, name)
+    expected = getattr(np, name)(data)
+    for value in (source, data):
+        result = operation(value, order="K")
+        assert np.asarray(result).flags.f_contiguous
+        np.testing.assert_array_equal(result, expected)
+        assert not np.shares_memory(np.asarray(result), data)
+    assert np.asarray(operation(source)).flags.c_contiguous
+    destination = qa.empty(data.shape[::-1], dtype=operation(source).dtype).T
+    assert operation(source, out=destination, order="K") is destination
+    np.testing.assert_array_equal(destination, expected)
+
+
+def test_elementwise_order_k_handles_scalars_broadcasting_and_errors():
+    data = np.arange(50, dtype=np.float64).reshape(5, 10).T
+    a = qa.asarray(data)
+    for left, right, expected in ((a, 2, data - 2), (2, a, 2 - data)):
+        result = qa.subtract(left, right, order="K", casting="no")
+        assert np.asarray(result).flags.f_contiguous
+        np.testing.assert_array_equal(result, expected)
+    assert qa.add(2, 3, order="K") == 5
+    broadcast = qa.add(a, qa.ones(5), order="K")
+    assert np.asarray(broadcast).flags.c_contiguous
+    np.testing.assert_array_equal(broadcast, data + 1)
+    assert np.asarray(qa.sqrt(a[::2, ::-1], order="K")).flags.c_contiguous
+    with pytest.raises(ValueError, match="order"):
+        qa.logical_or(a, a, order="F")
+    with pytest.raises(TypeError, match="order"):
+        qa.divide(a, a, order=None)
+    with pytest.raises(TypeError, match="casting"):
+        qa.add(a, qa.asarray(data.astype(np.int64)), order="K", casting="no")
 
 
 @pytest.mark.parametrize("dtype", [float, int])

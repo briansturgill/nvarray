@@ -7292,3 +7292,47 @@ matched between `C` and `K` for all six predicates across four rounding
 modes. Eight of the 12 new column-major benchmark cases met target.
 Across all operations, 18 of 2,065 native comparisons missed target.
 The common benchmark was omitted by request.
+
+### Reuse packed operations for column-major elementwise output
+
+Extend the opt-in predicate layout to the basic arithmetic, comparison,
+logical, and bitwise calls and the measured unary operations. Use packed
+views for matching column-major contiguous operands or for a compatible
+array paired with a Python scalar. Reverse the result axes as a shared
+view. Use the existing `asarray` route for an exact NumPy ndarray so a
+column-major input reaches the layout check without a row-major copy.
+Default allocation, broadcasting fallbacks, and caller-provided outputs
+keep their existing semantics.
+
+The initial native trials showed that output layout removes most of the
+gap but leaves some operations near NumPy parity. On Fluffy WSL, the
+256 × 128 float add went from about 42.2 to 8.35 µs against NumPy's
+8.89 µs for the same output layout. Float logical AND moved from about
+43.9 to 10.2 µs against NumPy's 16.1 µs. On George2 with GCC 11.4, the
+same layout brought float less-than from about 90.6 to 11.4 µs, with
+NumPy at about 9.4 µs in that trial.
+
+The ARM64 functional suite exposed a compiler-sensitive comparison on
+the middle row of mirrored float inputs. Both operands refer to the
+same value. An actual ordered comparison has to execute so that quiet
+and signaling NaNs raise invalid. Use independent volatile reads for
+that row. The packed layout tests exercise the existing warning and
+floating-point semantics across both layout choices.
+
+The initial view-based path left all 24 new small Fluffy WSL comparisons
+below target. Allocate directly in column-major order for same-dtype
+comparisons, integer arithmetic and bitwise operations, small float
+add/subtract/multiply, and logical NOT. Reuse the typed kernels and avoid
+the temporary input and output views on those paths. In the final full
+benchmark, small float add reached 272 ns versus NumPy's 369 ns and
+small less-than reached 244 ns versus 360 ns. Fourteen of 24 small cases
+met target. For large cases, logical AND took about 10 µs versus 16 µs
+and float addition took 8.67 µs versus 9.21 µs. George2 large float
+less-than took 11.22 µs versus NumPy's 9.17 µs.
+
+Both full functional suites passed. All 12,736 compiled comparisons on
+each host matched results, exceptions, warnings, and floating-point flags
+under four rounding modes. Both native full runs reached target on 18 of
+the 48 new column-major comparisons. Across all operations, Fluffy WSL
+had 51 and George2 had 56 of 2,113 comparisons below target. The common
+benchmarks were omitted by request.

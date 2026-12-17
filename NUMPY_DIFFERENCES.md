@@ -30,6 +30,14 @@
   row-major results. Pass `order="K"` to preserve the layout of a
   column-major contiguous input. Other input layouts produce row-major
   results. When supplied, `out` determines the result layout.
+- `order="K"` also applies to `absolute`, `negative`, `square`, `sqrt`,
+  `floor`, `invert`, `add`, `subtract`, `multiply`, `divide`, the six
+  comparisons, `logical_not`, `logical_and`, `logical_or`, `logical_xor`,
+  `bitwise_and`, `bitwise_or`, and `bitwise_xor`.
+  These calls use column-major allocation for compatible nvarrays or NumPy
+  ndarrays. Binary calls require matching column-major shapes or a
+  column-major array paired with a Python scalar. All other inputs use the
+  default row-major allocation. A supplied `out` determines the layout.
 
 ## Writing results with `out=`
 

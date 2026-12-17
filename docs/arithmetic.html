@@ -70,33 +70,40 @@ from scalar results depending on array size and other elements.</p>
 <h2 class="section-title" id="header-functions">Functions</h2>
 <dl>
 <dt id="nvarray.arithmetic.abs"><code class="name flex">
-<span>def <span class="ident">abs</span></span>(<span>value, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">abs</span></span>(<span>value, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Return elementwise absolute values.</p>
 <p>Return elementwise absolute values; <code><a title="nvarray.arithmetic.absolute" href="#nvarray.arithmetic.absolute">abs()</a></code> is an alias.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+a column-major contiguous input. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.absolute"><code class="name flex">
-<span>def <span class="ident">absolute</span></span>(<span>value, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">absolute</span></span>(<span>value, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Return elementwise absolute values.</p>
 <p>Return elementwise absolute values; <code><a title="nvarray.arithmetic.absolute" href="#nvarray.arithmetic.absolute">abs()</a></code> is an alias.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+a column-major contiguous input. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.add"><code class="name flex">
-<span>def <span class="ident">add</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">add</span></span>(<span>left, right, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Add elements, broadcasting operands.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+same-shaped column-major contiguous operands or a column-major array
+paired with a Python scalar. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.arccos"><code class="name flex">
 <span>def <span class="ident">arccos</span></span>(<span>value, out=None, *, casting='same_kind')</span>
@@ -228,7 +235,7 @@ Outputs may expand the broadcast shape.</p></div>
 match every other dimension. With n=0, return the input unchanged.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.divide"><code class="name flex">
-<span>def <span class="ident">divide</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">divide</span></span>(<span>left, right, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Divide elements, producing floating-point values.</p>
@@ -237,7 +244,10 @@ match every other dimension. With n=0, return the input unchanged.</p></div>
 broadcast shape.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+same-shaped column-major contiguous operands or a column-major array
+paired with a Python scalar. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.divmod"><code class="name flex">
 <span>def <span class="ident">divmod</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
@@ -278,13 +288,15 @@ conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
 Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.floor"><code class="name flex">
-<span>def <span class="ident">floor</span></span>(<span>value, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">floor</span></span>(<span>value, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Round elements toward negative infinity.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+a column-major contiguous input. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.floor_divide"><code class="name flex">
 <span>def <span class="ident">floor_divide</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
@@ -408,22 +420,27 @@ conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
 Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.multiply"><code class="name flex">
-<span>def <span class="ident">multiply</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">multiply</span></span>(<span>left, right, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Multiply elements, broadcasting operands.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+same-shaped column-major contiguous operands or a column-major array
+paired with a Python scalar. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.negative"><code class="name flex">
-<span>def <span class="ident">negative</span></span>(<span>value, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">negative</span></span>(<span>value, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Negate elements; Boolean inputs are unsupported.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+a column-major contiguous input. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.positive"><code class="name flex">
 <span>def <span class="ident">positive</span></span>(<span>value, out=None, *, casting='same_kind')</span>
@@ -537,31 +554,38 @@ conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
 Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.sqrt"><code class="name flex">
-<span>def <span class="ident">sqrt</span></span>(<span>value, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">sqrt</span></span>(<span>value, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute square roots elementwise.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+a column-major contiguous input. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.square"><code class="name flex">
-<span>def <span class="ident">square</span></span>(<span>value, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">square</span></span>(<span>value, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Return elementwise squares.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+a column-major contiguous input. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.subtract"><code class="name flex">
-<span>def <span class="ident">subtract</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">subtract</span></span>(<span>left, right, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Subtract elements, broadcasting operands.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+same-shaped column-major contiguous operands or a column-major array
+paired with a Python scalar. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.tan"><code class="name flex">
 <span>def <span class="ident">tan</span></span>(<span>value, out=None, *, casting='same_kind')</span>
@@ -574,7 +598,7 @@ conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
 Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.true_divide"><code class="name flex">
-<span>def <span class="ident">true_divide</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">true_divide</span></span>(<span>left, right, out=None, *, casting='same_kind', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Divide elements, producing floating-point values.</p>
@@ -583,7 +607,10 @@ Outputs may expand the broadcast shape.</p></div>
 broadcast shape.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-Outputs may expand the broadcast shape.</p></div>
+Outputs may expand the broadcast shape.</p><p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
+same-shaped column-major contiguous operands or a column-major array
+paired with a Python scalar. Other inputs use row-major allocation.
+A supplied <code>out</code> sets the result layout.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.trunc"><code class="name flex">
 <span>def <span class="ident">trunc</span></span>(<span>value, out=None, *, casting='same_kind')</span>

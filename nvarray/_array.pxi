@@ -2648,6 +2648,18 @@ cdef inline nvarray _new_vector(
     return result
 
 
+cdef inline nvarray _new_column_major_result(nvarray source, int dtype):
+    cdef nvarray result = nvarray.__new__(nvarray)
+    cdef Py_ssize_t strides[4]
+    cdef Py_ssize_t axis, size = 1
+    for axis in range(source._ndim):
+        strides[axis] = size
+        size *= source._dims[axis]
+    _set_view_layout(result, source._shape, _layout_tuple(strides, source._ndim), 0)
+    result._allocate_owned_storage(size, dtype, False)
+    return result
+
+
 cdef nvarray _new_array(tuple shape, int dtype, bint zero_fill=True):
     cdef nvarray result
     cdef Py_ssize_t length

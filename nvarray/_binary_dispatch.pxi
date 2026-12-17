@@ -1,10 +1,14 @@
-cdef inline nvarray _contiguous_array_comparison(nvarray a, nvarray b, int op):
+cdef inline nvarray _contiguous_array_comparison(
+    nvarray a, nvarray b, int op, bint fortran=False,
+):
     cdef Py_ssize_t size = a._dims[0] if a._ndim == 1 else _array_size(a)
-    cdef nvarray result = (
-        _new_vector(a._shape, size, BOOL, False)
-        if a._ndim == 1
-        else _new_array(a._shape, BOOL, False)
-    )
+    cdef nvarray result
+    if fortran:
+        result = _new_column_major_result(a, BOOL)
+    elif a._ndim == 1:
+        result = _new_vector(a._shape, size, BOOL, False)
+    else:
+        result = _new_array(a._shape, BOOL, False)
     if a._storage.kind == FLOAT:
         _array_compare(
             <double*
@@ -150,6 +154,7 @@ cdef void _mirrored_float_ordered_rows(
     cdef double *left
     cdef double *right
     cdef double x, y
+    cdef volatile double middle_value
     cdef unsigned char *less_output
     cdef unsigned char *greater_output
     for row in range(rows // 2):
@@ -165,12 +170,13 @@ cdef void _mirrored_float_ordered_rows(
             less_output[column] = x < y
             greater_output[column] = y < x
     if rows & 1:
-        # A self-comparison can still raise invalid for a NaN.
         left = source + (rows // 2) * row_step
-        _broadcast_compare_row(
-            left, left, target + (rows // 2) * columns,
-            columns, column_step, column_step, 12 if greater else 8,
-        )
+        less_output = target + (rows // 2) * columns
+        for column in range(columns):
+            # The comparison must execute even when both operands are equal.
+            middle_value = left[column * column_step]
+            x, y = middle_value, middle_value
+            less_output[column] = x < y
 
 
 cdef inline nvarray _allocating_2d_comparison(nvarray a, nvarray b, int op):
@@ -271,9 +277,13 @@ cdef nvarray _integer_2d_arithmetic(nvarray a, nvarray b, int op):
     return result
 
 
-cdef nvarray _contiguous_integer_bitwise(nvarray a, nvarray b, int op):
+cdef nvarray _contiguous_integer_bitwise(
+    nvarray a, nvarray b, int op, bint fortran=False,
+):
     cdef Py_ssize_t size = a._dims[0] if a._ndim == 1 else _array_size(a)
-    cdef nvarray result = _new_array(a._shape, a._storage.kind, False)
+    cdef nvarray result = (
+        _new_column_major_result(a, a._storage.kind) if fortran else _new_array(a._shape, a._storage.kind, False)
+    )
     if op in (16, 17):
         if size:
             _contiguous_shift(
@@ -380,8 +390,12 @@ cdef inline void _contiguous_integer_multiply(
         target[i] = left[i] * right[i]
 
 
-cdef nvarray _contiguous_integer_arithmetic(nvarray a, nvarray b, int op):
-    cdef nvarray result = _new_array(a._shape, INT, False)
+cdef nvarray _contiguous_integer_arithmetic(
+    nvarray a, nvarray b, int op, bint fortran=False,
+):
+    cdef nvarray result = (
+        _new_column_major_result(a, INT) if fortran else _new_array(a._shape, INT, False)
+    )
     cdef Py_ssize_t i, size = _array_size(a)
     cdef uint64_t *left = <uint64_t*>a._storage.data + a._offset
     cdef uint64_t *right = <uint64_t*>b._storage.data + b._offset
