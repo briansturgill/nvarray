@@ -836,6 +836,8 @@ def inner(left, right):
     n = a._dims[a._ndim - 1]
     if n != b._dims[b._ndim - 1]:
         raise ValueError("inner dimensions must match")
+    if a._ndim == b._ndim == 1 and a._storage.kind == b._storage.kind == BOOL:
+        return _dot_vectors(a, b)
     if (
         a._ndim == 1
         and b._ndim == 1
@@ -868,16 +870,18 @@ def inner(left, right):
             if n:
                 ao = a._linear_offset(i * n)
                 bo = b._linear_offset(j * n)
+                if kind == BOOL:
+                    (<unsigned char*>result._storage.data)[i * columns + j] = _boolean_dot(
+                        <unsigned char*>a._storage.data + ao,
+                        <unsigned char*>b._storage.data + bo,
+                        n, a._steps[a._ndim - 1], b._steps[b._ndim - 1],
+                    )
+                    continue
                 for k in range(n):
                     if kind == FLOAT:
                         total += _read_double(
                             a._storage, ao + k * a._steps[a._ndim - 1]
                         ) * _read_double(b._storage, bo + k * b._steps[b._ndim - 1])
-                    elif kind == BOOL:
-                        integer_total |= <uint64_t>(
-                            _read_int(a._storage, ao + k * a._steps[a._ndim - 1])
-                            and _read_int(b._storage, bo + k * b._steps[b._ndim - 1])
-                        )
                     else:
                         integer_total += (
                             <uint64_t
@@ -1088,6 +1092,8 @@ def vecdot(
     ):
         if a._dims[0] != b._dims[0]:
             raise ValueError("vector dimensions must match")
+        if out is None and a._storage.kind == b._storage.kind == BOOL:
+            return _dot_vectors(a, b)
         if (
             (NVARRAY_X64_LIBMVEC or NVARRAY_MSVC_X64 or NVARRAY_ARM64_KERNELS)
             and out is None

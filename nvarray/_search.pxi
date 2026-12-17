@@ -1725,6 +1725,7 @@ cdef object _sort_axis(
             positions,
             descending,
             scratch,
+            NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t),
         )
         if return_indices:
             return result
@@ -1815,6 +1816,7 @@ cdef object _sort_axis(
         else:
             nvarray_sort_indices(
                 source_bytes, source_step, n, storage_kind, positions, descending, scratch,
+                NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t),
             )
             if return_indices:
                 integer_target = <int64_t*>result._storage.data + target

@@ -620,8 +620,8 @@ cdef extern from *:
         std::vector<int64_t> positions;
     };
 
-    template <bool indices>
-    static bool nvarray_radix_sort_integer(const int64_t *source, Py_ssize_t stride,
+    template <bool indices, bool floating = false>
+    static bool nvarray_radix_sort(const void *source, Py_ssize_t stride,
             Py_ssize_t count, int64_t *out, Py_ssize_t output_stride, bool descending,
             nvarray_sort_scratch &scratch) noexcept {
         if (count < 256) return false;
@@ -638,9 +638,23 @@ cdef extern from *:
         int64_t *from_positions = indices ? scratch.positions.data() : nullptr;
         int64_t *to_positions = indices ? from_positions + count : nullptr;
         constexpr uint64_t sign_bit = uint64_t{1} << 63;
+        constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
         const uint64_t mask = descending ? ~sign_bit : sign_bit;
         for (Py_ssize_t i = 0; i < count; ++i) {
-            from[i] = source[i * stride];
+            if (floating) {
+                uint64_t bits;
+                memcpy(&bits, static_cast<const double *>(source) + i * stride, sizeof(bits));
+                const uint64_t magnitude = bits & ~sign_bit;
+                // Leave NaN comparisons and subnormal handling to the float comparator.
+                if (magnitude > exponent || (magnitude != 0 && magnitude < (UINT64_C(1) << 52)))
+                    return false;
+                // Both zero signs compare equal. Retain their original order through indices.
+                if (magnitude == 0) bits = 0;
+                else if (bits & sign_bit) bits ^= ~sign_bit;
+                memcpy(from + i, &bits, sizeof(bits));
+            } else {
+                from[i] = static_cast<const int64_t *>(source)[i * stride];
+            }
             if (indices) from_positions[i] = i;
         }
         for (unsigned shift = 0; shift < 64; shift += 8) {
@@ -675,7 +689,7 @@ cdef extern from *:
         if (nvarray_bucket_sort_integer<false>(source, stride, count, out,
                                               output_stride, descending))
             return;
-        if (nvarray_radix_sort_integer<false>(source, stride, count, out,
+        if (nvarray_radix_sort<false>(source, stride, count, out,
                                              output_stride, descending, scratch))
             return;
         int64_t *values = output_stride == 1 ? out : work;
@@ -698,7 +712,7 @@ cdef extern from *:
     }
     static void nvarray_sort_indices(const void *source, Py_ssize_t stride,
             Py_ssize_t count, int kind, int64_t *out, bool descending,
-            nvarray_sort_scratch &scratch) {
+            nvarray_sort_scratch &scratch, bool float_radix) {
         if (count <= 16) {
             nvarray_small_sort_indices(source, stride, count, kind, out, descending);
             return;
@@ -724,11 +738,14 @@ cdef extern from *:
             if (count >= 32 && nvarray_bucket_sort_integer<true>(
                     values, stride, count, out, 1, descending))
                 return;
-            if (nvarray_radix_sort_integer<true>(
+            if (nvarray_radix_sort<true>(
                     values, stride, count, out, 1, descending, scratch))
                 return;
             nvarray_sort_indices_ordered<1>(source, stride, count, out, descending);
         } else {
+            if (float_radix && nvarray_radix_sort<true, true>(
+                    source, stride, count, out, 1, descending, scratch))
+                return;
             nvarray_sort_indices_ordered<0>(source, stride, count, out, descending);
         }
     }
@@ -782,6 +799,7 @@ cdef extern from *:
         int64_t *out,
         bint descending,
         nvarray_sort_scratch &scratch,
+        bint float_radix,
     ) except +
     void nvarray_sort_integer_values(
         const int64_t *source, Py_ssize_t stride, Py_ssize_t count, int64_t *out,

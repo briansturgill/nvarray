@@ -321,9 +321,13 @@ def chart(data, *, common=False, started_at=None):
             elif name in SORT_LAYOUT_CASES:
                 operation, distribution, description = SORT_LAYOUT_CASES[name]
                 name = operation
-                length = 16 if size == 3 else 256 if distribution == "wide" else 64
+                length = _sort_layout_length(distribution, size)
                 dimensions = f"{length} × 64"
                 inputs = f"{dimensions}, {description}, strided axis 0"
+            elif name in BOOLEAN_CONTRACTION_CASES:
+                name, description = BOOLEAN_CONTRACTION_CASES[name]
+                dimensions = "64" if size == 3 else "4,096"
+                inputs = f"{dimensions} values per vector, {description}"
             elif name in TYPED_INDEX_CASES:
                 operation, description = TYPED_INDEX_CASES[name]
                 name = f"Typed indices: {operation}"
@@ -603,7 +607,23 @@ SORT_LAYOUT_CASES = {
     "argsort.wide_columns": ("argsort", "wide", "int64, wide range"),
     "sort.boolean_columns": ("sort", "bool", "bool"),
     "argsort.boolean_columns": ("argsort", "bool", "bool"),
+    "sort.float_columns": ("sort", "float", "finite float64"),
+    "argsort.float_columns": ("argsort", "float", "finite float64"),
 }
+
+BOOLEAN_CONTRACTION_CASES = {
+    "dot.boolean_early": ("dot", "stepped bool vectors, first pair true"),
+    "dot.boolean_disjoint": ("dot", "stepped bool vectors, no shared true value"),
+    "vecdot.boolean_early": ("vecdot", "stepped bool vectors, first pair true"),
+    "inner.boolean_rows": ("inner", "8 × 8 Boolean inner products"),
+}
+
+
+def _sort_layout_length(distribution, size):
+    if size == 3:
+        return 16
+    return 256 if distribution in ("wide", "float") else 64
+
 
 TYPED_INDEX_CASES = {
     "take.stepped_indices": ("take", "reversed float64 vector, stepped int64 indices"),
@@ -656,6 +676,7 @@ SUPPLEMENTAL_CASES = (
     *ORDER_LAYOUT_CASES,
     *COLUMN_MAJOR_CASES,
     *SORT_LAYOUT_CASES,
+    *BOOLEAN_CONTRACTION_CASES,
     *TYPED_INDEX_CASES,
     *STRIDED_ARRAY_CASES,
     *PREDICATE_LAYOUT_CASES,
@@ -892,15 +913,33 @@ def _supplemental_case(name, size, module):
         return lambda: operation(value, axis=1)
     if name in SORT_LAYOUT_CASES:
         operation, distribution, _ = SORT_LAYOUT_CASES[name]
-        length = 16 if size == 3 else 256 if distribution == "wide" else 64
+        length = _sort_layout_length(distribution, size)
         rng = np.random.default_rng(550)
         limits = {"narrow": (-6, 7), "wide": (-(2**60), 2**60), "bool": (0, 2)}
-        low, high = limits[distribution]
-        data = rng.integers(low, high, (length, 128), dtype=np.int64)
-        if distribution == "bool":
-            data = data.astype(np.bool_)
+        if distribution == "float":
+            data = rng.standard_normal((length, 128))
+        else:
+            low, high = limits[distribution]
+            data = rng.integers(low, high, (length, 128), dtype=np.int64)
+            if distribution == "bool":
+                data = data.astype(np.bool_)
         value = (qa.asarray(data) if module is qa else data)[::-1, ::2]
         return lambda: getattr(module, operation)(value, axis=0, kind="stable")
+    if name in BOOLEAN_CONTRACTION_CASES:
+        operation, _ = BOOLEAN_CONTRACTION_CASES[name]
+        length = 64 if size == 3 else 4096
+        shape = (8, 2 * length) if operation == "inner" else (2 * length,)
+        rng = np.random.default_rng(712)
+        left = rng.integers(0, 2, shape, dtype=np.uint8).astype(np.bool_)
+        right = rng.integers(0, 2, shape, dtype=np.uint8).astype(np.bool_)
+        if name == "dot.boolean_disjoint":
+            right = ~left
+        elif operation != "inner":
+            left[0] = right[0] = True
+        a, b = (qa.asarray(left), qa.asarray(right)) if module is qa else (left, right)
+        call = getattr(module, operation)
+        a, b = a[..., ::2], b[..., ::2]
+        return lambda: call(a, b)
     if name in STRIDED_ARRAY_CASES:
         side = 16 if size == 3 else 64
         rng = np.random.default_rng(451)
