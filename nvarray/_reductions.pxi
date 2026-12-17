@@ -170,8 +170,8 @@ cdef extern from *:
                          : nvarray_nansum_ordered<true>(data, size, step);
     }
 
-    template<int op>
-    static bool nvarray_nan_columns_ordered(
+    template<int op, bool grouped = false>
+    static bool nvarray_nan_columns_loop(
         const double *source, double *__restrict target,
         Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step
     ) noexcept {
@@ -181,17 +181,35 @@ cdef extern from *:
         for (Py_ssize_t start = 0; start < columns; start += tile) {
             const Py_ssize_t width = std::min(tile, columns - start);
             double best[tile];
-            std::fill_n(best, width, identity);
+            std::fill_n(best, width, grouped ? NAN : identity);
             for (Py_ssize_t row = 0; row < rows; ++row) {
                 const double *values = source + row * row_step + start;
                 for (Py_ssize_t col = 0; col < width; ++col) {
-                    const double value = std::isnan(values[col]) ? identity : values[col];
-                    if (op == 6) best[col] += value;
-                    else if (op == 5 ? value > best[col] : value < best[col]) best[col] = value;
+                    if (grouped) {
+                        best[col] = op == 5 ? std::fmax(best[col], values[col])
+                                            : std::fmin(best[col], values[col]);
+                    } else {
+                        const double value = std::isnan(values[col]) ? identity : values[col];
+                        if (op == 6) best[col] += value;
+                        else if (op == 5 ? value > best[col] : value < best[col]) best[col] = value;
+                    }
                 }
             }
             for (Py_ssize_t col = 0; col < width; ++col) {
-                if (op != 6 && best[col] == identity) {
+                if (grouped) {
+                    if (std::isnan(best[col])) {
+                        best[col] = NAN;
+                        missing = true;
+                    } else if (best[col] == 0.0) {
+                        for (Py_ssize_t row = 0; row < rows; ++row) {
+                            const double value = source[row * row_step + start + col];
+                            if (!std::isnan(value) && value == 0.0) {
+                                best[col] = value;
+                                break;
+                            }
+                        }
+                    }
+                } else if (op != 6 && best[col] == identity) {
                     // The identity can also be a valid infinity. Check only these slices.
                     bool found = false;
                     for (Py_ssize_t row = 0; row < rows && !found; ++row)
@@ -207,18 +225,133 @@ cdef extern from *:
         return missing;
     }
 
+    #if NVARRAY_COMMON_KERNELS && defined(__aarch64__) && defined(__GNUC__) && \
+        !defined(__clang__) && NVARRAY_IEEE_BINARY64
+    #define NVARRAY_COMPILER_NAN_EXTREMA 1
+    static bool nvarray_nan_extreme_default_mode() noexcept {
+        uint64_t control;
+        __asm__ volatile ("mrs %0, fpcr" : "=r"(control));
+        // Non-default NaN and denormal modes can alter both the result and FPSR.
+        constexpr uint64_t mask = UINT64_C(3) << 24 | UINT64_C(3) |
+                                  UINT64_C(0x1f) << 8 | UINT64_C(1) << 15;
+        return (control & mask) == 0;
+    }
+
+    __attribute__((noinline)) static bool nvarray_nan_columns_grouped(
+        const double *source, double *target, Py_ssize_t rows, Py_ssize_t columns,
+        Py_ssize_t row_step, int op
+    ) noexcept {
+        return op == 5 ? nvarray_nan_columns_loop<5, true>(source, target, rows, columns, row_step)
+                       : nvarray_nan_columns_loop<4, true>(source, target, rows, columns, row_step);
+    }
+    #else
+    #define NVARRAY_COMPILER_NAN_EXTREMA 0
+    #endif
+
     static bool nvarray_nan_columns(const double *source, double *target,
         Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step,
         Py_ssize_t column_step, int op
     ) noexcept {
         if (column_step == -1) source -= columns - 1;
+    #if NVARRAY_COMPILER_NAN_EXTREMA
+        if (op != 6 && rows >= 32 && nvarray_nan_extreme_default_mode()) {
+            fenv_t saved;
+            if (feholdexcept(&saved) == 0) {
+                const bool missing = nvarray_nan_columns_grouped(
+                    source, target, rows, columns, row_step, op);
+                const bool replay = fetestexcept(FE_INVALID) != 0;
+                fesetenv(&saved);
+                if (!replay) {
+                    if (column_step == -1) std::reverse(target, target + columns);
+                    return missing;
+                }
+            }
+        }
+    #endif
         const bool missing = op == 6
-            ? nvarray_nan_columns_ordered<6>(source, target, rows, columns, row_step)
+            ? nvarray_nan_columns_loop<6>(source, target, rows, columns, row_step)
             : op == 5
-                ? nvarray_nan_columns_ordered<5>(source, target, rows, columns, row_step)
-                : nvarray_nan_columns_ordered<4>(source, target, rows, columns, row_step);
+                ? nvarray_nan_columns_loop<5>(source, target, rows, columns, row_step)
+                : nvarray_nan_columns_loop<4>(source, target, rows, columns, row_step);
         if (column_step == -1) std::reverse(target, target + columns);
         return missing;
+    }
+
+    #if NVARRAY_COMPILER_NAN_EXTREMA
+    template<bool maximum, int fixed_step>
+    static bool nvarray_nan_rows(
+        const double *source, double *__restrict target, Py_ssize_t rows,
+        Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step
+    ) noexcept {
+        constexpr int lanes = 8;
+        const Py_ssize_t step = fixed_step ? fixed_step : column_step;
+        bool missing = false;
+        const auto combine = [](double a, double b) {
+            return maximum ? std::fmax(a, b) : std::fmin(a, b);
+        };
+        for (Py_ssize_t row = 0; row < rows; ++row) {
+            const double *values = source + row * row_step;
+            double best[lanes];
+            std::fill_n(best, lanes, NAN);
+            Py_ssize_t col = 0;
+            for (; columns - col >= lanes; col += lanes) {
+                for (int lane = 0; lane < lanes; ++lane)
+                    best[lane] = combine(best[lane], values[(col + lane) * step]);
+            }
+            double result = combine(combine(combine(best[0], best[1]), combine(best[2], best[3])),
+                                    combine(combine(best[4], best[5]), combine(best[6], best[7])));
+            for (; col < columns; ++col) result = combine(result, values[col * step]);
+            if (std::isnan(result)) {
+                result = NAN;
+                missing = true;
+            } else if (result == 0.0) {
+                // Grouping can change the sign of a zero tie.
+                for (col = 0; col < columns; ++col) {
+                    const double value = values[col * step];
+                    if (!std::isnan(value) && value == 0.0) {
+                        result = value;
+                        break;
+                    }
+                }
+            }
+            target[row] = result;
+        }
+        return missing;
+    }
+
+    template<bool maximum>
+    __attribute__((noinline)) static bool nvarray_nan_rows_layout(
+        const double *source, double *target, Py_ssize_t rows, Py_ssize_t columns,
+        Py_ssize_t row_step, Py_ssize_t step
+    ) noexcept {
+        switch (step) {
+            case 1: return nvarray_nan_rows<maximum, 1>(source, target, rows, columns, row_step, step);
+            case -1: return nvarray_nan_rows<maximum, -1>(source, target, rows, columns, row_step, step);
+            case 2: return nvarray_nan_rows<maximum, 2>(source, target, rows, columns, row_step, step);
+            default: return nvarray_nan_rows<maximum, 0>(source, target, rows, columns, row_step, step);
+        }
+    }
+
+    #endif
+
+    static int nvarray_nan_rows_portable(
+        const double *source, double *target, Py_ssize_t rows, Py_ssize_t columns,
+        Py_ssize_t row_step, Py_ssize_t step, bool maximum
+    ) noexcept {
+    #if NVARRAY_COMPILER_NAN_EXTREMA
+        // GCC lowers fmin/fmax to FMINNM/FMAXNM on AArch64. Replay in logical
+        // order when a signaling NaN invalidates the grouped reduction.
+        fenv_t saved;
+        if (!nvarray_nan_extreme_default_mode() || feholdexcept(&saved)) return -1;
+        const bool missing = maximum
+            ? nvarray_nan_rows_layout<true>(source, target, rows, columns, row_step, step)
+            : nvarray_nan_rows_layout<false>(source, target, rows, columns, row_step, step);
+        const bool replay = fetestexcept(FE_INVALID) != 0;
+        fesetenv(&saved);
+        return replay ? -1 : static_cast<int>(missing);
+    #else
+        return -1;
+    #endif
     }
 
     """
@@ -229,6 +362,10 @@ cdef extern from *:
     bint nvarray_nan_columns(
         const double *source, double *target, Py_ssize_t rows, Py_ssize_t columns,
         Py_ssize_t row_step, Py_ssize_t column_step, int op,
+    ) noexcept
+    int nvarray_nan_rows_portable(
+        const double *source, double *target, Py_ssize_t rows, Py_ssize_t columns,
+        Py_ssize_t row_step, Py_ssize_t step, bint maximum,
     ) noexcept
 
 cdef double _contiguous_squared_sum(double *data, Py_ssize_t n) noexcept:
@@ -1243,8 +1380,12 @@ cdef object _short_row_reduce(
         for i in range(rows):
             target[i] = nvarray_nansum_float(source + i * n, n)
         return result
-    if NVARRAY_ARM64_KERNELS and op in (4, 5):
-        status = nvarray_nan_extreme_matrix(source, target, rows, n, n, 1, 0, op == 5)
+    if NVARRAY_IEEE_BINARY64 and rows >= 8 and n >= 32 and op in (4, 5):
+        status = -1
+        if NVARRAY_ARM64_KERNELS:
+            status = nvarray_nan_extreme_matrix(source, target, rows, n, n, 1, 0, op == 5)
+        else:
+            status = nvarray_nan_rows_portable(source, target, rows, n, n, 1, op == 5)
         if status >= 0:
             if status:
                 warnings.warn("All-NaN slice encountered", RuntimeWarning, stacklevel=2)
@@ -2211,12 +2352,18 @@ cdef object _nan_reduce_axis(nvarray a, Py_ssize_t axis, bint keepdims, int op):
             warnings.warn("All-NaN slice encountered", RuntimeWarning, stacklevel=2)
         return result
     if (
-        NVARRAY_ARM64_KERNELS and op != 6 and a._ndim == 2 and n >= 32
+        NVARRAY_IEEE_BINARY64 and op != 6 and a._ndim == 2 and n >= 32
         and rows >= 8 and step in (-2, -1, 1, 2)
     ):
-        status = nvarray_nan_extreme_matrix(
-            source + a._offset, target, rows, n, a._steps[1 - axis], step, 0, op == 5,
-        )
+        status = -1
+        if NVARRAY_ARM64_KERNELS:
+            status = nvarray_nan_extreme_matrix(
+                source + a._offset, target, rows, n, a._steps[1 - axis], step, 0, op == 5,
+            )
+        else:
+            status = nvarray_nan_rows_portable(
+                source + a._offset, target, rows, n, a._steps[1 - axis], step, op == 5,
+            )
         if status >= 0:
             if status:
                 warnings.warn("All-NaN slice encountered", RuntimeWarning, stacklevel=2)

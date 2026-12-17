@@ -1777,7 +1777,7 @@ def test_memoryview_row_index_unaligned_empty_and_invalid():
 @pytest.mark.parametrize(
     "name", ["isnan", "isinf", "isfinite", "signbit", "isneginf", "isposinf"]
 )
-@pytest.mark.parametrize("length", [0, 1, 7, 8, 9, 15, 16, 31, 32, 33, 129])
+@pytest.mark.parametrize("length", [0, 1, 7, 8, 9, 15, 16, 31, 32, 33, 129, 257])
 def test_predicate_vector_bits_and_tail(name, length):
     bits = np.resize(
         np.array(
@@ -1804,6 +1804,8 @@ def test_predicate_vector_bits_and_tail(name, length):
         expected = getattr(np, name)(values)
         actual = getattr(nv, name)(a)
         np.testing.assert_array_equal(np.asarray(actual), expected)
+        reversed_result = getattr(nv, name)(a[::-1])
+        np.testing.assert_array_equal(np.asarray(reversed_result), expected[::-1])
         storage = nv.zeros(length + 2, dtype=bool)
         out = storage[1:-1]
         assert getattr(nv, name)(a, out=out) is out
