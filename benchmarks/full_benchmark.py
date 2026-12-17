@@ -352,6 +352,11 @@ def chart(data, *, common=False, started_at=None):
                 name = f"Output reuse: {STRIDED_TRANSCENDENTAL_OUTPUT_CASES[name]}"
                 dimensions = "4 × 4 × 8" if size == 3 else "4 × 512 × 8"
                 inputs = f"{dimensions}, stepped int64 input and float64 output"
+            elif name in STRIDED_UNARY_OUTPUT_CASES:
+                operation, dtype, _ = STRIDED_UNARY_OUTPUT_CASES[name]
+                name = f"Output reuse: {operation}"
+                dimensions = "4 × 4 × 8" if size == 3 else "4 × 512 × 8"
+                inputs = f"{dimensions}, reversed {np.dtype(dtype).name} input and stepped output"
             elif name in BOOLEAN_COUNT_CASES:
                 operation, layout, _ = BOOLEAN_COUNT_CASES[name]
                 name = operation.replace("_", " ")
@@ -677,6 +682,14 @@ STRIDED_TRANSCENDENTAL_OUTPUT_CASES = {
     "sqrt.stepped_out": "sqrt",
 }
 
+STRIDED_UNARY_OUTPUT_CASES = {
+    "negative.strided_out": ("negative", np.float64, float),
+    "absolute.strided_out": ("absolute", np.int64, int),
+    "invert.strided_out": ("invert", np.int64, int),
+    "invert.strided_bool_out": ("invert", np.bool_, bool),
+    "positive.strided_out": ("positive", np.float64, float),
+}
+
 BOOLEAN_COUNT_CASES = {
     "squared_length.packed_bool": ("squared_length", "packed", 1),
     "squared_length.stepped_bool": ("squared_length", "stepped", -2),
@@ -759,6 +772,7 @@ SUPPLEMENTAL_CASES = (
     *STRIDED_ARRAY_CASES,
     *STRIDED_QUERY_CASES,
     *STRIDED_TRANSCENDENTAL_OUTPUT_CASES,
+    *STRIDED_UNARY_OUTPUT_CASES,
     *BOOLEAN_COUNT_CASES,
     *TYPED_AXIS_REDUCTION_CASES,
     *TYPED_CONTRACTION_CASES,
@@ -1071,6 +1085,14 @@ def _supplemental_case(name, size, module):
         value = (qa.asarray(data) if module is qa else data)[::-1, :, ::2]
         output = module.empty(shape)[:, :, ::2]
         operation = getattr(module, STRIDED_TRANSCENDENTAL_OUTPUT_CASES[name])
+        return lambda: operation(value, out=output)
+    if name in STRIDED_UNARY_OUTPUT_CASES:
+        operation_name, dtype, native_dtype = STRIDED_UNARY_OUTPUT_CASES[name]
+        shape = (4, 4 if size == 3 else 512, 16)
+        data = ((np.arange(np.prod(shape)).reshape(shape) % 128) - 50).astype(dtype)
+        value = (qa.asarray(data) if module is qa else data)[::-1, :, ::-2]
+        output = module.empty(shape, dtype=native_dtype if module is qa else dtype)[:, :, ::2]
+        operation = getattr(module, operation_name)
         return lambda: operation(value, out=output)
     if name in BOOLEAN_COUNT_CASES:
         length = 128 if size == 3 else 16384

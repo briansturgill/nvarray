@@ -322,7 +322,7 @@ def divide(left, right, out=None, *, casting="same_kind", order="C"):
     A supplied `out` sets the result layout.
     """
     if type(order) is not str or order != "C":
-        ordered = _try_column_major_binary(divide, left, right, out, casting, order)
+        ordered = _try_column_major_binary(divide, left, right, out, casting, order, 3)
         if ordered is not None:
             return ordered
     if (

@@ -2780,6 +2780,60 @@ cdef bint _broadcast_logical_native(
     return True
 
 
+cdef void _packed_logical_binary(
+    nvarray a, nvarray b, nvarray result, Py_ssize_t size, int op,
+) except *:
+    if size:
+        if (
+            op == 2
+            and a is b
+            and (
+                a._storage.kind != FLOAT
+                or (
+                    NVARRAY_IEEE_BINARY64
+                    and sizeof(double) == sizeof(uint64_t)
+                    and not _contains_nan(
+                        <double*>a._storage.data + a._offset, size
+                    )
+                )
+            )
+        ):
+            memset(<unsigned char*>result._storage.data + result._offset, 0, size)
+        elif a._storage.kind == FLOAT:
+            _logical_float_binary(
+                <double*
+                >a._storage.data + a._offset,
+                <double*
+                >b._storage.data + b._offset,
+                <unsigned char*
+                >result._storage.data + result._offset,
+                size,
+                op,
+            )
+        elif a._storage.kind == INT:
+            _logical_integer_binary(
+                <int64_t*
+                >a._storage.data + a._offset,
+                <int64_t*
+                >b._storage.data + b._offset,
+                <unsigned char*
+                >result._storage.data + result._offset,
+                size,
+                op,
+            )
+        else:
+            _logical_integer_binary(
+                <unsigned char*
+                >a._storage.data + a._offset,
+                <unsigned char*
+                >b._storage.data + b._offset,
+                <unsigned char*
+                >result._storage.data + result._offset,
+                size,
+                op,
+            )
+
+
 cdef object _logical_binary(object left, object right, int op, object out=None):
     cdef nvarray a = _as_array(left), b = _as_array(right)
     cdef nvarray result, output
@@ -2811,55 +2865,7 @@ cdef object _logical_binary(object left, object right, int op, object out=None):
             result = output
         else:
             result = _new_array(shape, BOOL, False)
-        if size:
-            if (
-                op == 2
-                and a is b
-                and (
-                    a._storage.kind != FLOAT
-                    or (
-                        NVARRAY_IEEE_BINARY64
-                        and sizeof(double) == sizeof(uint64_t)
-                        and not _contains_nan(
-                            <double*>a._storage.data + a._offset, size
-                        )
-                    )
-                )
-            ):
-                memset(<unsigned char*>result._storage.data + result._offset, 0, size)
-            elif a._storage.kind == FLOAT:
-                _logical_float_binary(
-                    <double*
-                    >a._storage.data + a._offset,
-                    <double*
-                    >b._storage.data + b._offset,
-                    <unsigned char*
-                    >result._storage.data + result._offset,
-                    size,
-                    op,
-                )
-            elif a._storage.kind == INT:
-                _logical_integer_binary(
-                    <int64_t*
-                    >a._storage.data + a._offset,
-                    <int64_t*
-                    >b._storage.data + b._offset,
-                    <unsigned char*
-                    >result._storage.data + result._offset,
-                    size,
-                    op,
-                )
-            else:
-                _logical_integer_binary(
-                    <unsigned char*
-                    >a._storage.data + a._offset,
-                    <unsigned char*
-                    >b._storage.data + b._offset,
-                    <unsigned char*
-                    >result._storage.data + result._offset,
-                    size,
-                    op,
-                )
+        _packed_logical_binary(a, b, result, size, op)
         if options:
             return _copy_output(result, output)
         return _scalar_result(
@@ -2986,7 +2992,7 @@ def logical_and(left, right, out=None, *, casting="same_kind", order="C"):
     A supplied `out` sets the result layout.
     """
     if type(order) is not str or order != "C":
-        ordered = _try_column_major_binary(logical_and, left, right, out, casting, order)
+        ordered = _try_column_major_binary(logical_and, left, right, out, casting, order, -1, 0)
         if ordered is not None:
             return ordered
     if casting != "same_kind":
@@ -3037,7 +3043,7 @@ def logical_or(left, right, out=None, *, casting="same_kind", order="C"):
     A supplied `out` sets the result layout.
     """
     if type(order) is not str or order != "C":
-        ordered = _try_column_major_binary(logical_or, left, right, out, casting, order)
+        ordered = _try_column_major_binary(logical_or, left, right, out, casting, order, -1, 1)
         if ordered is not None:
             return ordered
     if casting != "same_kind":
@@ -3086,7 +3092,7 @@ def logical_xor(left, right, out=None, *, casting="same_kind", order="C"):
     A supplied `out` sets the result layout.
     """
     if type(order) is not str or order != "C":
-        ordered = _try_column_major_binary(logical_xor, left, right, out, casting, order)
+        ordered = _try_column_major_binary(logical_xor, left, right, out, casting, order, -1, 2)
         if ordered is not None:
             return ordered
     if casting != "same_kind":
@@ -3147,7 +3153,7 @@ def logical_not(value, out=None, *, casting="same_kind", order="C"):
     A supplied `out` sets the result layout.
     """
     if type(order) is not str or order != "C":
-        ordered = _try_column_major_unary(logical_not, value, out, casting, order, True)
+        ordered = _try_column_major_unary(logical_not, value, out, casting, order, 7)
         if ordered is not None:
             return ordered
     cdef nvarray a, result, output = None

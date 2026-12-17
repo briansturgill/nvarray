@@ -2890,3 +2890,26 @@ def test_multidimensional_unique_preserves_first_zero_and_result_shapes(axis):
     for left, right in zip(actual, expected):
         np.testing.assert_array_equal(left, right)
     np.testing.assert_array_equal(np.signbit(np.asarray(actual[0])), np.signbit(expected[0]))
+
+
+@pytest.mark.parametrize("name,dtype", [
+    ("negative", np.float64), ("positive", np.float64),
+    ("absolute", np.int64), ("invert", np.int64), ("invert", np.bool_),
+])
+def test_typed_unary_writes_strided_output(name, dtype):
+    data = (np.arange(168, dtype=np.int64) % 19 - 9).reshape(2, 3, 4, 7).astype(dtype)
+    if dtype is np.int64:
+        data.flat[0] = np.iinfo(np.int64).min
+    expected = data.copy()
+    source_slice = np.s_[::-1, :, ::-1, ::-2]
+    output_slice = np.s_[:, ::-1, :, ::2]
+    getattr(np, name)(expected[source_slice].copy(), out=expected[output_slice])
+    array = nv.asarray(data)
+    separate = nv.asarray(data.copy())
+    output = separate[output_slice]
+    assert getattr(nv, name)(array[source_slice], out=output) is output
+    np.testing.assert_array_equal(separate, expected)
+
+    output = array[output_slice]
+    assert getattr(nv, name)(array[source_slice], out=output) is output
+    np.testing.assert_array_equal(array, expected)
