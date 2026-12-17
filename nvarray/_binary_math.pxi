@@ -2973,13 +2973,22 @@ cdef void _logical_float_xor_reversed(
         raise RuntimeError("could not raise floating-point invalid exception")
 
 
-def logical_and(left, right, out=None, *, casting="same_kind"):
+def logical_and(left, right, out=None, *, casting="same_kind", order="C"):
     """Compute elementwise logical AND.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves layout for
+    same-shaped column-major contiguous operands or a column-major array
+    paired with a Python scalar. Other inputs use row-major allocation.
+    A supplied `out` sets the result layout.
     """
+    if type(order) is not str or order != "C":
+        ordered = _try_column_major_binary(logical_and, left, right, out, casting, order)
+        if ordered is not None:
+            return ordered
     if casting != "same_kind":
         _check_input_casting(casting, left, right, floating=False)
 
@@ -3015,13 +3024,22 @@ def logical_and(left, right, out=None, *, casting="same_kind"):
     return _logical_binary(left, right, 0, out)
 
 
-def logical_or(left, right, out=None, *, casting="same_kind"):
+def logical_or(left, right, out=None, *, casting="same_kind", order="C"):
     """Compute elementwise logical OR.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves layout for
+    same-shaped column-major contiguous operands or a column-major array
+    paired with a Python scalar. Other inputs use row-major allocation.
+    A supplied `out` sets the result layout.
     """
+    if type(order) is not str or order != "C":
+        ordered = _try_column_major_binary(logical_or, left, right, out, casting, order)
+        if ordered is not None:
+            return ordered
     if casting != "same_kind":
         _check_input_casting(casting, left, right, floating=False)
 
@@ -3055,13 +3073,22 @@ def logical_or(left, right, out=None, *, casting="same_kind"):
     return _logical_binary(left, right, 1, out)
 
 
-def logical_xor(left, right, out=None, *, casting="same_kind"):
+def logical_xor(left, right, out=None, *, casting="same_kind", order="C"):
     """Compute elementwise logical XOR.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves layout for
+    same-shaped column-major contiguous operands or a column-major array
+    paired with a Python scalar. Other inputs use row-major allocation.
+    A supplied `out` sets the result layout.
     """
+    if type(order) is not str or order != "C":
+        ordered = _try_column_major_binary(logical_xor, left, right, out, casting, order)
+        if ordered is not None:
+            return ordered
     if casting != "same_kind":
         _check_input_casting(casting, left, right, floating=False)
 
@@ -3108,13 +3135,21 @@ cdef void _logical_packed_not(nvarray a, nvarray output, Py_ssize_t size) except
         _logical_integer_not(<unsigned char*>a._storage.data + a._offset, target, size)
 
 
-def logical_not(value, out=None, *, casting="same_kind"):
+def logical_not(value, out=None, *, casting="same_kind", order="C"):
     """Compute elementwise logical NOT.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves layout for
+    a column-major contiguous input. Other inputs use row-major allocation.
+    A supplied `out` sets the result layout.
     """
+    if type(order) is not str or order != "C":
+        ordered = _try_column_major_unary(logical_not, value, out, casting, order, True)
+        if ordered is not None:
+            return ordered
     cdef nvarray a, result, output = None
     cdef Py_ssize_t i, offset, size, inner, row, step
     cdef bint signaling = False
@@ -3465,13 +3500,22 @@ cdef inline nvarray _direct_float_vector_add(object left, object right):
     return result
 
 
-def add(left, right, out=None, *, casting="same_kind"):
+def add(left, right, out=None, *, casting="same_kind", order="C"):
     """Add elements, broadcasting operands.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves layout for
+    same-shaped column-major contiguous operands or a column-major array
+    paired with a Python scalar. Other inputs use row-major allocation.
+    A supplied `out` sets the result layout.
     """
+    if type(order) is not str or order != "C":
+        ordered = _try_column_major_binary(add, left, right, out, casting, order, 0)
+        if ordered is not None:
+            return ordered
     if (
         not NVARRAY_COMMON_KERNELS and out is None
         and type(casting) is str and casting == "same_kind"
@@ -3519,13 +3563,22 @@ def add(left, right, out=None, *, casting="same_kind"):
     return _binary(left, right, 0, out)
 
 
-def subtract(left, right, out=None, *, casting="same_kind"):
+def subtract(left, right, out=None, *, casting="same_kind", order="C"):
     """Subtract elements, broadcasting operands.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves layout for
+    same-shaped column-major contiguous operands or a column-major array
+    paired with a Python scalar. Other inputs use row-major allocation.
+    A supplied `out` sets the result layout.
     """
+    if type(order) is not str or order != "C":
+        ordered = _try_column_major_binary(subtract, left, right, out, casting, order, 1)
+        if ordered is not None:
+            return ordered
     if (
         NVARRAY_ARM64_KERNELS and out is None
         and type(casting) is str and casting == "same_kind"
@@ -3561,13 +3614,22 @@ def subtract(left, right, out=None, *, casting="same_kind"):
     return _binary(left, right, 1, out)
 
 
-def multiply(left, right, out=None, *, casting="same_kind"):
+def multiply(left, right, out=None, *, casting="same_kind", order="C"):
     """Multiply elements, broadcasting operands.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves layout for
+    same-shaped column-major contiguous operands or a column-major array
+    paired with a Python scalar. Other inputs use row-major allocation.
+    A supplied `out` sets the result layout.
     """
+    if type(order) is not str or order != "C":
+        ordered = _try_column_major_binary(multiply, left, right, out, casting, order, 2)
+        if ordered is not None:
+            return ordered
     if (
         NVARRAY_ARM64_KERNELS and out is None
         and type(casting) is str and casting == "same_kind"
@@ -3834,7 +3896,7 @@ def power(left, right, out=None, *, casting="same_kind"):
 pow = power
 
 
-def bitwise_and(left, right, out=None, *, casting="same_kind"):
+def bitwise_and(left, right, out=None, *, casting="same_kind", order="C"):
     """Compute elementwise bitwise AND.
 
     Compute elementwise integer or Boolean bitwise AND.
@@ -3842,7 +3904,16 @@ def bitwise_and(left, right, out=None, *, casting="same_kind"):
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves layout for
+    same-shaped column-major contiguous operands or a column-major array
+    paired with a Python scalar. Other inputs use row-major allocation.
+    A supplied `out` sets the result layout.
     """
+    if type(order) is not str or order != "C":
+        ordered = _try_column_major_binary(bitwise_and, left, right, out, casting, order, 6)
+        if ordered is not None:
+            return ordered
     if casting != "same_kind":
         _check_input_casting(casting, left, right, floating=False)
 
@@ -3868,13 +3939,22 @@ def bitwise_and(left, right, out=None, *, casting="same_kind"):
     return _binary(left, right, 6, out)
 
 
-def bitwise_or(left, right, out=None, *, casting="same_kind"):
+def bitwise_or(left, right, out=None, *, casting="same_kind", order="C"):
     """Compute elementwise integer or Boolean bitwise OR.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves layout for
+    same-shaped column-major contiguous operands or a column-major array
+    paired with a Python scalar. Other inputs use row-major allocation.
+    A supplied `out` sets the result layout.
     """
+    if type(order) is not str or order != "C":
+        ordered = _try_column_major_binary(bitwise_or, left, right, out, casting, order, 7)
+        if ordered is not None:
+            return ordered
     if casting != "same_kind":
         _check_input_casting(casting, left, right, floating=False)
 
@@ -3900,7 +3980,7 @@ def bitwise_or(left, right, out=None, *, casting="same_kind"):
     return _binary(left, right, 7, out)
 
 
-def bitwise_xor(left, right, out=None, *, casting="same_kind"):
+def bitwise_xor(left, right, out=None, *, casting="same_kind", order="C"):
     """Compute elementwise bitwise XOR.
 
     Compute elementwise integer or Boolean bitwise XOR.
@@ -3908,7 +3988,16 @@ def bitwise_xor(left, right, out=None, *, casting="same_kind"):
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves layout for
+    same-shaped column-major contiguous operands or a column-major array
+    paired with a Python scalar. Other inputs use row-major allocation.
+    A supplied `out` sets the result layout.
     """
+    if type(order) is not str or order != "C":
+        ordered = _try_column_major_binary(bitwise_xor, left, right, out, casting, order, 15)
+        if ordered is not None:
+            return ordered
     if casting != "same_kind":
         _check_input_casting(casting, left, right, floating=False)
 
@@ -4082,13 +4171,22 @@ def right_shift(left, right, out=None, *, casting="same_kind"):
     return _binary(left, right, 17, out)
 
 
-def less(left, right, out=None, *, casting="same_kind"):
+def less(left, right, out=None, *, casting="same_kind", order="C"):
     """Compare elements with less-than.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves layout for
+    same-shaped column-major contiguous operands or a column-major array
+    paired with a Python scalar. Other inputs use row-major allocation.
+    A supplied `out` sets the result layout.
     """
+    if type(order) is not str or order != "C":
+        ordered = _try_column_major_binary(less, left, right, out, casting, order, 8)
+        if ordered is not None:
+            return ordered
     if casting != "same_kind":
         _check_input_casting(casting, left, right, floating=False)
 
@@ -4117,13 +4215,22 @@ def less(left, right, out=None, *, casting="same_kind"):
     return _binary(left, right, 8, out)
 
 
-def less_equal(left, right, out=None, *, casting="same_kind"):
+def less_equal(left, right, out=None, *, casting="same_kind", order="C"):
     """Compare elements with less-than-or-equal.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves layout for
+    same-shaped column-major contiguous operands or a column-major array
+    paired with a Python scalar. Other inputs use row-major allocation.
+    A supplied `out` sets the result layout.
     """
+    if type(order) is not str or order != "C":
+        ordered = _try_column_major_binary(less_equal, left, right, out, casting, order, 9)
+        if ordered is not None:
+            return ordered
     if casting != "same_kind":
         _check_input_casting(casting, left, right, floating=False)
 
@@ -4152,13 +4259,22 @@ def less_equal(left, right, out=None, *, casting="same_kind"):
     return _binary(left, right, 9, out)
 
 
-def equal(left, right, out=None, *, casting="same_kind"):
+def equal(left, right, out=None, *, casting="same_kind", order="C"):
     """Compare elements for equality.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves layout for
+    same-shaped column-major contiguous operands or a column-major array
+    paired with a Python scalar. Other inputs use row-major allocation.
+    A supplied `out` sets the result layout.
     """
+    if type(order) is not str or order != "C":
+        ordered = _try_column_major_binary(equal, left, right, out, casting, order, 10)
+        if ordered is not None:
+            return ordered
     if casting != "same_kind":
         _check_input_casting(casting, left, right, floating=False)
 
@@ -4187,13 +4303,22 @@ def equal(left, right, out=None, *, casting="same_kind"):
     return _binary(left, right, 10, out)
 
 
-def not_equal(left, right, out=None, *, casting="same_kind"):
+def not_equal(left, right, out=None, *, casting="same_kind", order="C"):
     """Compare elements for inequality.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves layout for
+    same-shaped column-major contiguous operands or a column-major array
+    paired with a Python scalar. Other inputs use row-major allocation.
+    A supplied `out` sets the result layout.
     """
+    if type(order) is not str or order != "C":
+        ordered = _try_column_major_binary(not_equal, left, right, out, casting, order, 11)
+        if ordered is not None:
+            return ordered
     if casting != "same_kind":
         _check_input_casting(casting, left, right, floating=False)
 
@@ -4222,13 +4347,22 @@ def not_equal(left, right, out=None, *, casting="same_kind"):
     return _binary(left, right, 11, out)
 
 
-def greater(left, right, out=None, *, casting="same_kind"):
+def greater(left, right, out=None, *, casting="same_kind", order="C"):
     """Compare elements with greater-than.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves layout for
+    same-shaped column-major contiguous operands or a column-major array
+    paired with a Python scalar. Other inputs use row-major allocation.
+    A supplied `out` sets the result layout.
     """
+    if type(order) is not str or order != "C":
+        ordered = _try_column_major_binary(greater, left, right, out, casting, order, 12)
+        if ordered is not None:
+            return ordered
     if casting != "same_kind":
         _check_input_casting(casting, left, right, floating=False)
 
@@ -4257,13 +4391,22 @@ def greater(left, right, out=None, *, casting="same_kind"):
     return _binary(left, right, 12, out)
 
 
-def greater_equal(left, right, out=None, *, casting="same_kind"):
+def greater_equal(left, right, out=None, *, casting="same_kind", order="C"):
     """Compare elements with greater-than-or-equal.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves layout for
+    same-shaped column-major contiguous operands or a column-major array
+    paired with a Python scalar. Other inputs use row-major allocation.
+    A supplied `out` sets the result layout.
     """
+    if type(order) is not str or order != "C":
+        ordered = _try_column_major_binary(greater_equal, left, right, out, casting, order, 13)
+        if ordered is not None:
+            return ordered
     if casting != "same_kind":
         _check_input_casting(casting, left, right, floating=False)
 

@@ -312,6 +312,11 @@ def chart(data, *, common=False):
                 operation, small, large = ORDER_LAYOUT_CASES[name]
                 name = f"Order queries: {operation}"
                 inputs = small if size == 3 else large
+            elif name in COLUMN_MAJOR_CASES:
+                operation, dtype, _ = COLUMN_MAJOR_CASES[name]
+                dimensions = "16 × 8" if size == 3 else "128 × 256"
+                name = f"Column-major output: {operation}"
+                inputs = f"{dimensions}, {np.dtype(dtype).name}, transposed"
             elif name in PREDICATE_LAYOUT_CASES:
                 operation, _, label, layout = PREDICATE_LAYOUT_CASES[name]
                 name = f"Strided predicates: {operation}"
@@ -551,6 +556,26 @@ ORDER_LAYOUT_CASES = {
     ),
 }
 
+COLUMN_MAJOR_CASES = {
+    **{
+        f"{name}.column_major": (name, np.float64, 2)
+        for name in (
+            "add", "subtract", "multiply", "divide", "less", "less_equal", "equal",
+            "not_equal", "greater", "greater_equal", "logical_and", "logical_or", "logical_xor",
+        )
+    },
+    **{
+        f"{name}.column_major": (name, np.float64, 1)
+        for name in ("absolute", "negative", "square", "sqrt", "floor", "logical_not")
+    },
+    **{
+        f"{name}.column_major": (name, np.int64, 2)
+        for name in ("bitwise_and", "bitwise_or", "bitwise_xor")
+    },
+    "invert.column_major": ("invert", np.int64, 1),
+    "add.column_major_int": ("add", np.int64, 2),
+}
+
 PREDICATE_LAYOUT_CASES = {
     "isnan.strided": ("isnan", np.float64, "float64", "stepped"),
     "isfinite.strided_int": ("isfinite", np.int64, "int64", "stepped"),
@@ -585,6 +610,7 @@ SUPPLEMENTAL_CASES = (
     "isclose", "allclose", "argmin", "argmax",
     "bincount", "searchsorted", "operator.matmul",
     *ORDER_LAYOUT_CASES,
+    *COLUMN_MAJOR_CASES,
     *PREDICATE_LAYOUT_CASES,
     "meshgrid", "indices", "vecdot",
     "float64", "int64", "intp", "bool",
@@ -817,6 +843,19 @@ def _supplemental_case(name, size, module):
             reversed_value = value[::-1, ::-1]
             return lambda: operation(reversed_value)
         return lambda: operation(value, axis=1)
+    if name in COLUMN_MAJOR_CASES:
+        operation_name, dtype, count = COLUMN_MAJOR_CASES[name]
+        shape = (8, 16) if size == 3 else (256, 128)
+        rng = np.random.default_rng(9021)
+        sources = [rng.uniform(0.1, 0.9, shape) for _ in range(count)]
+        if dtype is np.int64:
+            sources = [(source * 1600 - 800).astype(dtype) for source in sources]
+        elif operation_name.startswith("logical_"):
+            for source in sources:
+                source[::5, ::3] = 0
+        values = tuple((qa.asarray(source) if module is qa else source).T for source in sources)
+        operation = getattr(module, operation_name)
+        return lambda: operation(*values, order="K")
     if name in PREDICATE_LAYOUT_CASES:
         operation_name, dtype, _, layout = PREDICATE_LAYOUT_CASES[name]
         if layout == "stepped":

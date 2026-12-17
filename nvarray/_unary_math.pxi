@@ -1338,7 +1338,7 @@ cdef object _direct_math_unary(object value, object out, int op):
     return output
 
 
-def abs(value, out=None, *, casting="same_kind"):
+def abs(value, out=None, *, casting="same_kind", order="C"):
     """Return elementwise absolute values.
 
     Return elementwise absolute values; `absolute` is an alias.
@@ -1346,7 +1346,15 @@ def abs(value, out=None, *, casting="same_kind"):
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves layout for
+    a column-major contiguous input. Other inputs use row-major allocation.
+    A supplied `out` sets the result layout.
     """
+    if type(order) is not str or order != "C":
+        ordered = _try_column_major_unary(abs, value, out, casting, order)
+        if ordered is not None:
+            return ordered
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=False)
 
@@ -1374,13 +1382,21 @@ def abs(value, out=None, *, casting="same_kind"):
 absolute = abs
 
 
-def negative(value, out=None, *, casting="same_kind"):
+def negative(value, out=None, *, casting="same_kind", order="C"):
     """Negate elements; Boolean inputs are unsupported.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves layout for
+    a column-major contiguous input. Other inputs use row-major allocation.
+    A supplied `out` sets the result layout.
     """
+    if type(order) is not str or order != "C":
+        ordered = _try_column_major_unary(negative, value, out, casting, order)
+        if ordered is not None:
+            return ordered
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=False)
 
@@ -1434,13 +1450,21 @@ def positive(value, out=None, *, casting="same_kind"):
     return _unary(value, 3, out)
 
 
-def invert(value, out=None, *, casting="same_kind"):
+def invert(value, out=None, *, casting="same_kind", order="C"):
     """Invert integer bits or Boolean values elementwise.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves layout for
+    a column-major contiguous input. Other inputs use row-major allocation.
+    A supplied `out` sets the result layout.
     """
+    if type(order) is not str or order != "C":
+        ordered = _try_column_major_unary(invert, value, out, casting, order)
+        if ordered is not None:
+            return ordered
     cdef nvarray source, destination
     cdef const int64_t *data
     cdef int64_t *target
@@ -1598,13 +1622,21 @@ def arccos(value, out=None, *, casting="same_kind"):
     return _math_unary(value, 4)
 
 
-def sqrt(value, out=None, *, casting="same_kind"):
+def sqrt(value, out=None, *, casting="same_kind", order="C"):
     """Compute square roots elementwise.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves layout for
+    a column-major contiguous input. Other inputs use row-major allocation.
+    A supplied `out` sets the result layout.
     """
+    if type(order) is not str or order != "C":
+        ordered = _try_column_major_unary(sqrt, value, out, casting, order)
+        if ordered is not None:
+            return ordered
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=True)
 
@@ -1651,13 +1683,21 @@ cdef nvarray _fresh_directed_rounding(object value, int op):
     return result
 
 
-def floor(value, out=None, *, casting="same_kind"):
+def floor(value, out=None, *, casting="same_kind", order="C"):
     """Round elements toward negative infinity.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves layout for
+    a column-major contiguous input. Other inputs use row-major allocation.
+    A supplied `out` sets the result layout.
     """
+    if type(order) is not str or order != "C":
+        ordered = _try_column_major_unary(floor, value, out, casting, order)
+        if ordered is not None:
+            return ordered
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=False)
 

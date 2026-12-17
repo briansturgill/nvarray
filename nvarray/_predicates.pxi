@@ -222,7 +222,7 @@ cdef object _numeric_predicate(object value, int op, nvarray out=None, bint keep
             return result
     a = value if out is not None else _as_array(value)
     if out is None:
-        fortran = keep_order and a._ndim > 1 and not _is_contiguous(a) and _has_fortran_layout(a)
+        fortran = keep_order and _prefers_column_major(a)
         if fortran:
             result = _new_array(a._shape[::-1], BOOL, False)
             result = _view(result, a._shape, result._strides[::-1], 0)
@@ -288,7 +288,7 @@ cdef inline object _predicate_output(nvarray source, nvarray destination, int op
     return _numeric_predicate(source, op, destination)
 
 
-cdef inline bint _predicate_keep_order(object order) except -1:
+cdef inline bint _keep_elementwise_order(object order) except -1:
     if not isinstance(order, str):
         raise TypeError("order must be a string")
     if order == "C":
@@ -296,6 +296,81 @@ cdef inline bint _predicate_keep_order(object order) except -1:
     if order == "K":
         return True
     raise ValueError("order must be 'C' or 'K'")
+
+
+cdef inline nvarray _column_major_operand(object value):
+    if type(value) is nvarray:
+        return <nvarray>value
+    if _is_exact_numpy_ndarray(value):
+        return asarray(value)
+    return None
+
+
+cdef inline bint _prefers_column_major(nvarray a) noexcept:
+    return a._ndim > 1 and not _is_contiguous(a) and _has_fortran_layout(a)
+
+
+cdef nvarray _try_column_major_unary(object function, object value, object out,
+                                     object casting, object order, bint logical_not_op=False):
+    cdef nvarray a, result
+    if not _keep_elementwise_order(order) or _normalize_out(out) is not None:
+        return None
+    a = _column_major_operand(value)
+    if a is None or not _prefers_column_major(a):
+        return None
+    if logical_not_op and type(casting) is str and casting == "same_kind":
+        result = _new_column_major_result(a, BOOL)
+        _logical_packed_not(a, result, _array_size(a))
+        return result
+    result = function(a.T, casting=casting)
+    return result.T
+
+
+cdef nvarray _try_column_major_binary(object function, object left, object right,
+                                      object out, object casting, object order, int op=-1):
+    cdef nvarray a, b, result
+    cdef int kind
+    cdef Py_ssize_t size
+    cdef fexcept_t saved
+    if not _keep_elementwise_order(order) or _normalize_out(out) is not None:
+        return None
+    a = _column_major_operand(left)
+    b = _column_major_operand(right)
+    if a is not None and b is not None:
+        if a._shape != b._shape or not _prefers_column_major(a) or not _has_fortran_layout(b):
+            return None
+        if op >= 0 and type(casting) is str and casting == "same_kind" and a._storage.kind == b._storage.kind:
+            kind = a._storage.kind
+            if 8 <= op <= 13:
+                return _contiguous_array_comparison(a, b, op, True)
+            if op < 3:
+                if kind == INT:
+                    return _contiguous_integer_arithmetic(a, b, op, True)
+                size = _array_size(a)
+                if kind == FLOAT and 0 < size <= 256:
+                    result = _new_column_major_result(a, FLOAT)
+                    _begin_float_errors(&saved)
+                    _broadcast_float_row(
+                        <double*>a._storage.data + a._offset,
+                        <double*>b._storage.data + b._offset,
+                        <double*>result._storage.data, size, 1, 1, op,
+                    )
+                    _finish_float_errors(&saved, op, False, False)
+                    return result
+            if op in (6, 7, 15) and kind != FLOAT:
+                return _contiguous_integer_bitwise(a, b, op, True)
+        result = function(a.T, b.T, casting=casting)
+    elif a is not None and type(right) in (bool, int, float):
+        if not _prefers_column_major(a):
+            return None
+        result = function(a.T, right, casting=casting)
+    elif b is not None and type(left) in (bool, int, float):
+        if not _prefers_column_major(b):
+            return None
+        result = function(left, b.T, casting=casting)
+    else:
+        return None
+    return result.T
 
 
 cdef inline object _apply_predicate(
@@ -326,7 +401,7 @@ def isnan(value, out=None, *, casting="same_kind", order="C"):
 
     if casting != "same_kind":
         _validate_casting(casting)
-    return _apply_predicate(value, out, casting, 0, _predicate_keep_order(order))
+    return _apply_predicate(value, out, casting, 0, _keep_elementwise_order(order))
 
 
 def isinf(value, out=None, *, casting="same_kind", order="C"):
@@ -347,7 +422,7 @@ def isinf(value, out=None, *, casting="same_kind", order="C"):
 
     if casting != "same_kind":
         _validate_casting(casting)
-    return _apply_predicate(value, out, casting, 1, _predicate_keep_order(order))
+    return _apply_predicate(value, out, casting, 1, _keep_elementwise_order(order))
 
 
 def isfinite(value, out=None, *, casting="same_kind", order="C"):
@@ -366,7 +441,7 @@ def isfinite(value, out=None, *, casting="same_kind", order="C"):
 
     if casting != "same_kind":
         _validate_casting(casting)
-    return _apply_predicate(value, out, casting, 2, _predicate_keep_order(order))
+    return _apply_predicate(value, out, casting, 2, _keep_elementwise_order(order))
 
 
 def signbit(value, out=None, *, casting="same_kind", order="C"):
@@ -385,7 +460,7 @@ def signbit(value, out=None, *, casting="same_kind", order="C"):
 
     if casting != "same_kind":
         _validate_casting(casting)
-    return _apply_predicate(value, out, casting, 3, _predicate_keep_order(order))
+    return _apply_predicate(value, out, casting, 3, _keep_elementwise_order(order))
 
 
 def isneginf(value, out=None, *, order="C"):
@@ -398,7 +473,7 @@ def isneginf(value, out=None, *, order="C"):
     column-major layout for column-major contiguous inputs and allocates
     row-major results otherwise. A supplied `out` sets the result layout.
     """
-    return _apply_predicate(value, out, "unsafe", 4, _predicate_keep_order(order))
+    return _apply_predicate(value, out, "unsafe", 4, _keep_elementwise_order(order))
 
 
 def isposinf(value, out=None, *, order="C"):
@@ -411,7 +486,7 @@ def isposinf(value, out=None, *, order="C"):
     column-major layout for column-major contiguous inputs and allocates
     row-major results otherwise. A supplied `out` sets the result layout.
     """
-    return _apply_predicate(value, out, "unsafe", 5, _predicate_keep_order(order))
+    return _apply_predicate(value, out, "unsafe", 5, _keep_elementwise_order(order))
 
 
 cdef void _square_packed(const double *source, double *target, Py_ssize_t length) except *:
@@ -486,13 +561,21 @@ cdef inline nvarray _square_new_contiguous(nvarray source):
     return result
 
 
-def square(value, out=None, *, casting="same_kind"):
+def square(value, out=None, *, casting="same_kind", order="C"):
     """Return elementwise squares.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
+
+    `order="C"` allocates a row-major result. `order="K"` preserves layout for
+    a column-major contiguous input. Other inputs use row-major allocation.
+    A supplied `out` sets the result layout.
     """
+    if type(order) is not str or order != "C":
+        ordered = _try_column_major_unary(square, value, out, casting, order)
+        if ordered is not None:
+            return ordered
     cdef nvarray a
     if out is None and type(value) is nvarray and type(casting) is str and casting == "same_kind":
         a = <nvarray>value
