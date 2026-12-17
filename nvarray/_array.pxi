@@ -945,6 +945,15 @@ cdef class nvarray:
                                     dst + z * self._steps[2]
                                 ] = (<unsigned char*>other._storage.data)[src + z * s2]
                 return
+            if self._storage.kind == other._storage.kind:
+                if size:
+                    if _strided_storage_overlaps_output(other, self, size):
+                        other = _copy_array(other)
+                    _copy_disjoint_assignment(
+                        self, other, _itemsize(self._storage.kind), size,
+                        self._storage.kind == FLOAT and _assignment_has_signaling_nan(other),
+                    )
+                return
             # Copy first so overlapping views behave like NumPy assignments.
             value = [
                 other._get(_fast_broadcast_offset(other, self, i)) for i in range(size)
@@ -2368,40 +2377,80 @@ cdef void _copy_disjoint_2d(
                 ]
 
 
-cdef void _copy_disjoint_assignment(
-    nvarray target, nvarray source, Py_ssize_t width, Py_ssize_t size
-) noexcept:
-    cdef Py_ssize_t axis, column, row
-    cdef Py_ssize_t last = target._ndim - 1
-    cdef Py_ssize_t inner = target._dims[last]
-    cdef Py_ssize_t rows = size // inner
-    cdef Py_ssize_t source_step = source._steps[last]
-    cdef Py_ssize_t target_step = target._steps[last]
+@cython.cdivision(True)
+cdef bint _assignment_has_signaling_nan(nvarray source) noexcept:
+    cdef Py_ssize_t last = source._ndim - 1, inner = source._dims[last]
+    cdef Py_ssize_t rows = _array_size(source) // inner
+    cdef Py_ssize_t axis, row, i, offset = source._offset, step = source._steps[last]
     cdef Py_ssize_t coordinates[4]
-    cdef char *src = <char*>source._storage.data + source._offset * width
-    cdef char *dst = <char*>target._storage.data + target._offset * width
+    cdef const double *data = <double*>source._storage.data
+    cdef uint64_t magnitude, found = 0
+    cdef uint64_t first = <uint64_t>0x7FF0000000000001
+    cdef uint64_t span = <uint64_t>0x0007FFFFFFFFFFFE
+    if not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t):
+        return True
     for axis in range(last):
         coordinates[axis] = 0
     for row in range(rows):
-        if width == 1:
-            for column in range(inner):
-                dst[column * target_step] = src[column * source_step] != 0
-        elif target_step == 1:
-            _copy_strided_bytes(src, dst, inner, source_step, 8)
+        for i in range(inner):
+            magnitude = _float_magnitude_bits(data[offset + i * step])
+            found |= magnitude - first <= span
+        if found:
+            return True
+        if row + 1 < rows:
+            offset = _next_strided_row(source, offset, coordinates, last)
+    return False
+
+
+@cython.cdivision(True)
+cdef void _copy_disjoint_assignment(
+    nvarray target, nvarray source, Py_ssize_t width, Py_ssize_t size,
+    bint check_float_values=False,
+) noexcept:
+    cdef _BroadcastRows it
+    cdef Py_ssize_t column, row, block, block_rows, block_count
+    cdef Py_ssize_t inner_bytes, source_row_bytes, target_row_bytes
+    cdef char *source_data = <char*>source._storage.data
+    cdef char *target_data = <char*>target._storage.data
+    cdef char *src
+    cdef char *dst
+    cdef volatile bint conversion_check
+    _broadcast_rows_init(&it, source, target, target, size)
+    if not check_float_values and width == 8 and it.ndim > 1 and it.step_a == it.step_b == 1:
+        # Visit a whole block of packed rows before advancing the outer cursor.
+        block = it.ndim - 2
+        block_rows = it.dims[block]
+        block_count = it.rows // block_rows
+        inner_bytes = it.inner * 8
+        source_row_bytes = it.a_steps[block] * 8
+        target_row_bytes = it.b_steps[block] * 8
+        it.ndim -= 1
+        for row in range(block_count):
+            src = source_data + it.ai * 8
+            dst = target_data + it.bi * 8
+            for column in range(block_rows):
+                memcpy(dst + column * target_row_bytes, src + column * source_row_bytes, inner_bytes)
+            if row + 1 < block_count:
+                _broadcast_rows_next(&it)
+        return
+    for row in range(it.rows):
+        src = source_data + it.ai * width
+        dst = target_data + it.bi * width
+        if check_float_values:
+            for column in range(it.inner):
+                # Match the error-sentinel comparison in the original Python float conversion.
+                conversion_check = (<double*>src)[column * it.step_a] == -1.0
+                memcpy(dst + column * it.step_b * 8, src + column * it.step_a * 8, 8)
+        elif width == 1:
+            for column in range(it.inner):
+                dst[column * it.step_b] = src[column * it.step_a] != 0
+        elif it.step_b == 1:
+            _copy_strided_bytes(src, dst, it.inner, it.step_a, 8)
         else:
-            for column in range(inner):
-                memcpy(dst + column * target_step * 8, src + column * source_step * 8, 8)
-        if row + 1 == rows:
-            break
-        for axis in range(last - 1, -1, -1):
-            if coordinates[axis] + 1 < target._dims[axis]:
-                coordinates[axis] += 1
-                src += source._steps[axis] * width
-                dst += target._steps[axis] * width
-                break
-            src -= coordinates[axis] * source._steps[axis] * width
-            dst -= coordinates[axis] * target._steps[axis] * width
-            coordinates[axis] = 0
+            for column in range(it.inner):
+                memcpy(dst + column * it.step_b * 8, src + column * it.step_a * 8, 8)
+        if row + 1 < it.rows:
+            _broadcast_rows_next(&it)
 
 
 cdef bint _assign_simple_2d_slices(

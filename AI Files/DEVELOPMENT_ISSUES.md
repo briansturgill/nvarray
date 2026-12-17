@@ -7811,3 +7811,46 @@ build, below the 1.2× target. Common row `argmax` still trailed
 NumPy. The functional suite passed 12,069 tests with 65 skips.
 Across the full reports, native met 2,151 of 2,203 targets with
 52 misses, and common met 2,039 with 164 misses.
+
+### Keep broadcast assignment and multidimensional uniqueness in typed storage
+
+The audit found that the general same-dtype assignment fallback
+boxed every source element to take a snapshot, even for disjoint
+broadcasts. Use the existing broadcast row cursor and copy from the
+source buffer when disjoint. For overlap, copy the logical source
+once and reuse its typed snapshot for all broadcasts. Advance the
+outer cursor once per block when source and destination both have
+packed rows. Retain Boolean byte normalization where the previous
+fallback normalized it.
+
+The first typed assignment trial preserved signaling-NaN bytes but
+omitted the invalid flag from the Python float conversion's comparison
+against its error sentinel. Check source bits for signaling NaNs
+before writing. For that input, keep the comparison at each element
+in logical assignment order while copying the original bytes.
+
+Multidimensional `unique` options used Python tuples and dictionaries
+for ordinary data. Reuse the typed vector grouping path for flattened
+inputs and the typed row sorter for axis-zero inputs. The row path
+also handles NaN-containing data. Record group boundaries once and
+emit values, first indices, inverse indices, and counts directly
+from typed buffers. Preserve the inverse index shape and the first
+representations of ties such as signed zero.
+
+On Fluffy WSL with GCC 13.3 and NumPy 2.5.5, the focused large
+overlapping assignment fell from 103.08 to 3.43 µs (NumPy 5.20 µs).
+The four-dimensional broadcast assignment fell from 872.36 to 26.11 µs
+(NumPy 52.61 µs). With 4,096 strided int64 elements, flattened
+`unique` with all options fell from 569.57 to 25.47 µs (NumPy
+115.82 µs). Axis-zero `unique` fell from 314.27 to 9.51 µs (NumPy
+122.27 µs). All 2,880 before-and-after checks matched result bytes,
+shapes, strides, exceptions, warnings, and floating-point flags.
+The functional suite passed 12,074 tests with 65 skips.
+
+Six of the eight added cases met target in both full reports.
+Overlapping stepped assignment reached NumPy parity across three
+isolated repeats on each unchanged build. Native met 2,152 of 2,211
+targets, with 59 misses. Common met 2,035, with 176 misses.
+The common full snapshot put three 512 × 3 standard-deviation
+fixtures at 12.90–13.61 µs. Isolated repeats with the same common
+extension and fixtures gave 4.72–4.99 µs.

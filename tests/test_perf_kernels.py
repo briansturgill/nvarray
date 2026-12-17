@@ -2864,3 +2864,29 @@ def test_tiled_float_contraction_writes_partial_tile_to_strided_output(operation
     else:
         out = nv.inner(a, b)
     np.testing.assert_array_equal(out, expected)
+
+
+@pytest.mark.parametrize("dtype", [np.int64, np.float64, np.bool_])
+def test_broadcast_assignment_snapshots_a_borrowed_source(dtype):
+    data = (np.arange(120).reshape(2, 3, 4, 5) % 7).astype(dtype)
+    expected = data.copy()
+    source = nv.asarray(data[0, ::-1, 1:2, ::-1])
+    target = nv.asarray(data)
+    expected[:, :, ::2, :] = expected[0, ::-1, 1:2, ::-1].copy()
+    target[:, :, ::2, :] = source
+    np.testing.assert_array_equal(target, expected)
+
+
+@pytest.mark.parametrize("axis", [None, 0])
+def test_multidimensional_unique_preserves_first_zero_and_result_shapes(axis):
+    values = np.array([-0.0, 0.0, 7.0, -2.0, 1.0, -0.0]).reshape(1, 2, 3)
+    data = np.repeat(values, 5, axis=0)
+    data[2, 0, 0] = 0.0
+    data[3, 0, 2] = 8.0
+    source = nv.asarray(data)[::2, :, ::-1]
+    options = dict(axis=axis, return_index=True, return_inverse=True, return_counts=True)
+    actual = nv.unique(source, **options)
+    expected = np.unique(data[::2, :, ::-1], **options)
+    for left, right in zip(actual, expected):
+        np.testing.assert_array_equal(left, right)
+    np.testing.assert_array_equal(np.signbit(np.asarray(actual[0])), np.signbit(expected[0]))

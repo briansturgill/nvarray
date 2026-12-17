@@ -2133,14 +2133,18 @@ cdef object _unique_matrix_axis0(
     bint return_counts,
     bint has_nan=False,
 ):
-    cdef Py_ssize_t n = a._dims[0], width = a._dims[1], i, j, count = 0
+    cdef Py_ssize_t n = a._dims[0], width = a._dims[1], i, count = 0
     cdef Py_ssize_t position, offset, row_step = a._steps[0], col_step = a._steps[1]
     cdef int kind = a._storage.kind
     cdef nvarray indices = _new_array((n,), INT, False)
     cdef nvarray result, first = None, inverse = None, counts = None
     cdef int64_t *order = <int64_t*>indices._storage.data
+    cdef int64_t *first_positions = NULL
+    cdef int64_t *inverse_positions = NULL
     cdef int64_t *frequency = NULL
+    cdef Py_ssize_t itemsize = _itemsize(kind)
     cdef const char *source
+    cdef char *target
     cdef bint sorted_pairs = False
     cdef list outputs
     if n:
@@ -2170,35 +2174,31 @@ cdef object _unique_matrix_axis0(
     result = _new_array((count, width), kind, False)
     if return_index:
         first = _new_array((count,), INT, False)
+        first_positions = <int64_t*>first._storage.data
     if return_inverse:
         inverse = _new_array((n,), INT, False)
+        inverse_positions = <int64_t*>inverse._storage.data
     if return_counts:
         counts = _new_array((count,), INT)
         frequency = <int64_t*>counts._storage.data
+    target = <char*>result._storage.data
     count = 0
     for i in range(n):
         position = <Py_ssize_t>order[i]
         if position < 0:
             position = -1 - position
             offset = a._offset + position * row_step
-            for j in range(width):
-                if kind == FLOAT:
-                    _write_double(
-                        result._storage,
-                        count * width + j,
-                        _read_double(a._storage, offset + j * col_step),
-                    )
-                else:
-                    _write_int(
-                        result._storage,
-                        count * width + j,
-                        _read_int(a._storage, offset + j * col_step),
-                    )
+            if width:
+                _copy_normalized_span(
+                    <char*>a._storage.data + offset * itemsize, target,
+                    width, col_step, itemsize,
+                )
+                target += width * itemsize
             if return_index:
-                _write_int(first._storage, count, position)
+                first_positions[count] = position
             count += 1
         if return_inverse:
-            _write_int(inverse._storage, position, count - 1)
+            inverse_positions[position] = count - 1
         if return_counts:
             frequency[count - 1] += 1
     outputs = [result]
@@ -2275,6 +2275,26 @@ cdef tuple _unique_vector_counts(nvarray a):
     return result, counts
 
 
+cdef Py_ssize_t _mark_unique_vector_groups(
+    const _numeric_input *source, Py_ssize_t step, Py_ssize_t size,
+    int64_t *order, bint equal_nan,
+) noexcept:
+    cdef Py_ssize_t i, count = 0
+    cdef _numeric_input value, previous = 0
+    cdef bint new_value
+    for i in range(size):
+        value = _numeric_value(source[order[i] * step])
+        new_value = i == 0 or value != previous
+        if _numeric_input is double:
+            if i and new_value and equal_nan and c_isnan(value) and c_isnan(previous):
+                new_value = False
+        if new_value:
+            previous = value
+            order[i] = -1 - order[i]
+            count += 1
+    return count
+
+
 cdef tuple _unique_vector_options(
     nvarray a,
     bint return_index,
@@ -2282,66 +2302,51 @@ cdef tuple _unique_vector_options(
     bint return_counts,
     bint equal_nan=True,
 ):
-    cdef Py_ssize_t n = a._dims[0], i, position, offset, count = 0
+    cdef Py_ssize_t n = a._dims[0], i, position, count, step = a._steps[0]
     cdef int kind = a._storage.kind
     cdef nvarray indices = _sort_axis(a, -1, None, True)
     cdef nvarray result, first = None, inverse = None, counts = None
     cdef int64_t *order = <int64_t*>indices._storage.data
-    cdef int64_t integer, previous_integer = 0
-    cdef double value, previous_value = 0
-    cdef bint new_value
+    cdef Py_ssize_t width = _itemsize(kind)
+    cdef char *source = <char*>a._storage.data + a._offset * width
+    cdef char *target
+    cdef int64_t *first_positions = NULL
+    cdef int64_t *inverse_positions = NULL
+    cdef int64_t *frequency = NULL
     cdef list outputs
-    for i in range(n):
-        offset = a._offset + <Py_ssize_t>order[i] * a._steps[0]
-        if kind == FLOAT:
-            value = _read_double(a._storage, offset)
-            if i == 0 or (
-                value != previous_value
-                and not (equal_nan and c_isnan(value) and c_isnan(previous_value))
-            ):
-                count += 1
-                previous_value = value
-        else:
-            integer = _read_int(a._storage, offset)
-            if i == 0 or integer != previous_integer:
-                count += 1
-                previous_integer = integer
+    if kind == FLOAT:
+        count = _mark_unique_vector_groups(<const double*>source, step, n, order, equal_nan)
+    elif kind == INT:
+        count = _mark_unique_vector_groups(<const int64_t*>source, step, n, order, equal_nan)
+    else:
+        count = _mark_unique_vector_groups(<const unsigned char*>source, step, n, order, equal_nan)
     result = _new_array((count,), kind, False)
+    target = <char*>result._storage.data
     if return_index:
         first = _new_array((count,), INT, False)
+        first_positions = <int64_t*>first._storage.data
     if return_inverse:
         inverse = _new_array((n,), INT, False)
+        inverse_positions = <int64_t*>inverse._storage.data
     if return_counts:
         counts = _new_array((count,), INT)
+        frequency = <int64_t*>counts._storage.data
     count = 0
     for i in range(n):
         position = <Py_ssize_t>order[i]
-        offset = a._offset + position * a._steps[0]
-        if kind == FLOAT:
-            value = _read_double(a._storage, offset)
-            new_value = i == 0 or (
-                value != previous_value
-                and not (equal_nan and c_isnan(value) and c_isnan(previous_value))
-            )
-            if new_value:
-                _write_double(result._storage, count, value)
-                previous_value = value
-        else:
-            integer = _read_int(a._storage, offset)
-            new_value = i == 0 or integer != previous_integer
-            if new_value:
-                _write_int(result._storage, count, integer)
-                previous_integer = integer
-        if new_value:
+        if position < 0:
+            position = -1 - position
+            if width == 8:
+                memcpy(target + count * 8, source + position * step * 8, 8)
+            else:
+                target[count] = source[position * step] != 0
             if return_index:
-                _write_int(first._storage, count, position)
+                first_positions[count] = position
             count += 1
         if return_inverse:
-            _write_int(inverse._storage, position, count - 1)
+            inverse_positions[position] = count - 1
         if return_counts:
-            _write_int(
-                counts._storage, count - 1, _read_int(counts._storage, count - 1) + 1
-            )
+            frequency[count - 1] += 1
     outputs = [result]
     if return_index:
         outputs.append(first)
@@ -2404,6 +2409,27 @@ cdef object _unique_float_nan_values(nvarray a, bint equal_nan, bint return_coun
     return (result, counts) if return_counts else result
 
 
+cdef object _unique_axis0_rows(
+    nvarray a, bint return_index, bint return_inverse, bint return_counts, bint has_nan,
+):
+    cdef nvarray matrix = a, values
+    cdef Py_ssize_t width
+    cdef object output
+    if a._ndim > 2:
+        width = _shape_size(a._shape[1:])
+        if not _is_contiguous(a):
+            matrix = _copy_array(a)
+        matrix = _view(matrix, (a._dims[0], width), (width, 1), matrix._offset)
+    output = _unique_matrix_axis0(matrix, return_index, return_inverse, return_counts, has_nan)
+    if a._ndim == 2:
+        return output
+    if isinstance(output, tuple):
+        values = output[0]
+        return (values.reshape((values._dims[0],) + a._shape[1:]),) + output[1:]
+    values = output
+    return values.reshape((values._dims[0],) + a._shape[1:])
+
+
 cdef object _unique_with_nan(
     nvarray a,
     bint return_index,
@@ -2412,7 +2438,7 @@ cdef object _unique_with_nan(
     object axis,
     bint equal_nan,
 ):
-    cdef nvarray flat, matrix, values
+    cdef nvarray flat
     cdef list outputs
     cdef Py_ssize_t inverse_position = 1 + return_index
     if axis is None or (axis == 0 and a._ndim == 1):
@@ -2427,16 +2453,7 @@ cdef object _unique_with_nan(
         if return_inverse and axis is None and a._ndim > 1:
             outputs[inverse_position] = outputs[inverse_position].reshape(a._shape)
     elif axis == 0:
-        matrix = (
-            a if a._ndim == 2 else a.reshape((a._dims[0], _shape_size(a._shape[1:])))
-        )
-        output = _unique_matrix_axis0(
-            matrix, return_index, return_inverse, return_counts, True
-        )
-        outputs = list(output) if isinstance(output, tuple) else [output]
-        if a._ndim > 2:
-            values = outputs[0]
-            outputs[0] = values.reshape((values._dims[0],) + a._shape[1:])
+        return _unique_axis0_rows(a, return_index, return_inverse, return_counts, True)
     else:
         raise NotImplementedError("unique supports axis=None or axis=0")
     return tuple(outputs) if len(outputs) > 1 else outputs[0]
@@ -2525,11 +2542,9 @@ def unique(
     distinct when axis=0, matching NumPy.
     """
     cdef nvarray a = _as_array(value)
-    cdef nvarray result, inverse, first_indices, counts
-    cdef list rows = [], ordered, shape
-    cdef dict positions, first, frequencies
+    cdef nvarray result, flat
     cdef list outputs
-    cdef Py_ssize_t i, j, width, length, period
+    cdef Py_ssize_t i, length, period
     cdef double *source
     if (
         NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
@@ -2583,57 +2598,21 @@ def unique(
         return _unique_vector_counts(a)
     if axis is None and a._ndim == 1 and (return_index or return_counts):
         return _unique_vector_options(a, return_index, return_inverse, return_counts)
-    if axis == 0 and a._ndim == 2:
-        return _unique_matrix_axis0(a, return_index, return_inverse, return_counts)
-    if axis is None:
-        width = 1
-        for i in range(a.size):
-            rows.append((a._get(a._linear_offset(i)),))
-    elif axis == 0:
-        width = _shape_size(a._shape[1:])
-        for i in range(a._shape[0]):
-            rows.append(
-                tuple(a._get(a._linear_offset(i * width + j)) for j in range(width))
-            )
-    else:
+    if axis == 0 and a._ndim > 1:
+        return _unique_axis0_rows(a, return_index, return_inverse, return_counts, False)
+    if axis is not None and axis != 0:
         raise NotImplementedError("unique supports axis=None or axis=0")
-    if a._storage.kind == FLOAT and builtins.any(
-        math.isnan(element) for row in rows for element in row
-    ):
-        raise NotImplementedError("unique with NaN values is not yet supported")
-    ordered = sorted(set(rows))
-    shape = [len(ordered)] if axis is None else [len(ordered)] + list(a._shape[1:])
-    result = _new_array(tuple(shape), a._storage.kind)
-    for i in range(len(ordered)):
-        for j in range(width):
-            result._set(i * width + j, ordered[i][j])
-    outputs = [result]
-    positions = {row: i for i, row in enumerate(ordered)}
-    if return_index or return_counts:
-        first = {}
-        frequencies = {}
-        for i in range(len(rows)):
-            if rows[i] not in first:
-                first[rows[i]] = i
-                frequencies[rows[i]] = 0
-            frequencies[rows[i]] += 1
-        if return_index:
-            first_indices = _new_array((len(ordered),), INT, False)
-            for i in range(len(ordered)):
-                _write_int(first_indices._storage, i, first[ordered[i]])
-            outputs.append(first_indices)
-    if return_inverse:
-        shape = list(a._shape) if axis is None else [a._shape[0]]
-        inverse = _new_array(tuple(shape), INT)
-        for i in range(len(rows)):
-            _write_int(inverse._storage, i, positions[rows[i]])
-        outputs.append(inverse)
-    if return_counts:
-        counts = _new_array((len(ordered),), INT, False)
-        for i in range(len(ordered)):
-            _write_int(counts._storage, i, frequencies[ordered[i]])
-        outputs.append(counts)
-    return tuple(outputs) if len(outputs) > 1 else result
+    if a._ndim == 1:
+        flat = a
+    elif _is_contiguous(a):
+        flat = _view(a, (_array_size(a),), (1,), a._offset)
+    else:
+        flat = _copy_array(a, True)
+    outputs = list(_unique_vector_options(flat, return_index, return_inverse, return_counts))
+    if return_inverse and a._ndim > 1:
+        i = 1 + bool(return_index)
+        outputs[i] = outputs[i].reshape(a._shape)
+    return tuple(outputs) if len(outputs) > 1 else outputs[0]
 
 
 @cython.cdivision(True)
