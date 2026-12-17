@@ -365,6 +365,10 @@ def chart(data, *, common=False, started_at=None):
                 name, dtype = TYPED_CONTRACTION_CASES[name]
                 rows = 4 if size == 3 else 32
                 inputs = f"{rows} × 4 × 128 and 16 vectors, {np.dtype(dtype).name}, stepped inputs"
+            elif name in TYPED_VIEW_CASES:
+                name, dimensions = TYPED_VIEW_CASES[name]
+                rows = 8 if size == 3 else 128
+                inputs = dimensions.format(rows=rows)
             elif name in PREDICATE_LAYOUT_CASES:
                 operation, _, label, layout = PREDICATE_LAYOUT_CASES[name]
                 name = f"Strided predicates: {operation}"
@@ -693,6 +697,13 @@ TYPED_CONTRACTION_CASES = {
     for dtype in (np.float64, np.int64)
 }
 
+TYPED_VIEW_CASES = {
+    "assignment.overlapping": ("Overlapping slice assignment", "{rows} × 31, stepped int64"),
+    "assignment.broadcast": ("Broadcast assignment", "4 × {rows} × 32 × 2, stepped float64"),
+    "unique.nd_flat": ("unique: multidimensional input", "{rows} × 8 × 4, strided int64, all options"),
+    "unique.nd_rows": ("unique: multidimensional rows", "{rows} × 8 × 4, strided int64, all options"),
+}
+
 STRIDED_ARRAY_CASES = {
     "ravel_multi_index.broadcast": ("ravel multi index", "broadcast, per-axis modes"),
     "clip.integer_broadcast": ("clip", "int64, broadcast array bounds"),
@@ -751,6 +762,7 @@ SUPPLEMENTAL_CASES = (
     *BOOLEAN_COUNT_CASES,
     *TYPED_AXIS_REDUCTION_CASES,
     *TYPED_CONTRACTION_CASES,
+    *TYPED_VIEW_CASES,
     *PREDICATE_LAYOUT_CASES,
     "meshgrid", "indices", "vecdot",
     "float64", "int64", "intp", "bool",
@@ -1088,6 +1100,30 @@ def _supplemental_case(name, size, module):
             right = right.T
         operation = getattr(module, operation_name)
         return lambda: operation(left, right)
+    if name in TYPED_VIEW_CASES:
+        rows = 8 if size == 3 else 128
+        if name == "assignment.overlapping":
+            data = np.arange(rows * 64, dtype=np.int64).reshape(rows, 64)
+            value = qa.asarray(data) if module is qa else data
+            destination, source = value[:, 2::2], value[:, :-2:2]
+        elif name == "assignment.broadcast":
+            data = np.arange(64, dtype=np.float64).reshape(1, 32, 2)
+            value = module.zeros((4, rows, 64, 2))
+            destination = value[:, :, ::2, :]
+            source = qa.asarray(data) if module is qa else data
+        else:
+            data = np.random.default_rng(902).integers(-6, 7, (rows, 8, 8), dtype=np.int64)
+            value = (qa.asarray(data) if module is qa else data)[::-1, :, ::-2]
+            axis = 0 if name == "unique.nd_rows" else None
+            return lambda: module.unique(
+                value, axis=axis, return_index=True, return_inverse=True, return_counts=True,
+            )
+
+        def assign_view():
+            destination[...] = source
+            return value
+
+        return assign_view
     if name in TYPED_INDEX_CASES:
         count = 32 if size == 3 else 1024
         rng = np.random.default_rng(553)
@@ -1231,7 +1267,12 @@ def benchmark_supplemental():
             numpy_run = _supplemental_case(name, size, np)
             if name not in ("empty_like", "random.rand", "random.uniform",
                             "random.randint", "random.seed"):
-                np.testing.assert_allclose(nvarray_run(), numpy_run())
+                actual, expected = nvarray_run(), numpy_run()
+                if isinstance(actual, tuple) and isinstance(expected, tuple):
+                    for actual_part, expected_part in zip(actual, expected, strict=True):
+                        np.testing.assert_allclose(actual_part, expected_part)
+                else:
+                    np.testing.assert_allclose(actual, expected)
             for backend, run in (("numpy", numpy_run), ("nvarray", nvarray_run)):
                 seconds = statistics.median(timeit.repeat(run, number=200, repeat=5)) / 200
                 results.append({
