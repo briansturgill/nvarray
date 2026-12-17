@@ -934,6 +934,56 @@ def test_bincount_stepped_indices_and_weights_preserve_accumulation_order():
     )
 
 
+@pytest.mark.parametrize("dtype", [np.float64, np.int64, np.bool_])
+def test_strided_interp_keeps_query_shape_and_dtype_semantics(dtype):
+    data = np.arange(-48, 48).reshape(2, 4, 3, 4)
+    if dtype is np.float64:
+        data = data.astype(dtype) / 24
+        data[0, 0, 0, 3] = np.nan
+        data[1, 3, 2, 3] = -0.0
+    elif dtype is np.bool_:
+        data = ((data.astype(np.uint8) % 2) * 128).view(np.bool_)
+    key = (slice(None, None, -1), slice(None, None, 2), slice(None), slice(None, None, -2))
+    queries = nv.asarray(data)[key]
+    xp, fp = [-2, 0, 1, 3], [4, -0.0, 5, 1]
+    result = nv.interp(queries, xp, fp, left=-9, right=17)
+    values = data[key]
+    if dtype is np.bool_:
+        values = values.view(np.uint8) != 0
+    np.testing.assert_array_equal(result, np.interp(values, xp, fp, left=-9, right=17))
+
+
+def test_interp_on_both_sides_of_finite_sample_points():
+    points = np.linspace(-4., 4., 128)
+    values = np.cos(points)
+    queries = np.stack(
+        (np.nextafter(points, -np.inf), points, np.nextafter(points, np.inf)),
+        axis=1,
+    )
+    actual = nv.interp(nv.asarray(queries)[::-1], points, values)
+    expected = np.interp(queries[::-1], points, values)
+    np.testing.assert_allclose(actual, expected, rtol=1e-13, atol=1e-15)
+    np.testing.assert_array_equal(np.asarray(actual)[:, 1], values[::-1])
+
+
+@pytest.mark.parametrize("dtype", [np.float64, np.int64, np.bool_])
+def test_isclose_broadcasts_homogeneous_strided_inputs(dtype):
+    data = np.arange(96).reshape(2, 4, 3, 4)
+    if dtype is np.float64:
+        data = data.astype(dtype) / 8
+        data[1, 0, 0, 3] = np.nan
+    elif dtype is np.bool_:
+        data = ((data.astype(np.uint8) % 3) * 64).view(np.bool_)
+    key = (slice(None, None, -1), slice(None, None, 2), slice(None), slice(None, None, -2))
+    a = nv.asarray(data)[key]
+    values = data[key]
+    if dtype is np.bool_:
+        values = values.view(np.uint8) != 0
+    close = np.isclose(values, values[0, :, :, :1], equal_nan=True)
+    np.testing.assert_array_equal(nv.isclose(a, a[0, :, :, :1], equal_nan=True), close)
+    assert nv.allclose(a, a[0, :, :, :1], equal_nan=True) == bool(close.all())
+
+
 def test_periodic_interpolation_and_invalid_samples():
     options = {"period": 360}
     np.testing.assert_allclose(

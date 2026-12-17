@@ -1407,6 +1407,124 @@ cdef extern from *:
 
 
 @cython.cdivision(True)
+cdef void _interp_queries(
+    nvarray queries, const _numeric_input *data, Py_ssize_t count,
+    const double *p, const double *f, double *target,
+    Py_ssize_t n, Py_ssize_t pstep, Py_ssize_t fstep,
+    double left_value, double right_value,
+) noexcept:
+    cdef Py_ssize_t row, j, width, step, rows, offset = queries._offset
+    cdef Py_ssize_t positions[4]
+    cdef Py_ssize_t low, high, mid, half, index, previous = 0
+    cdef double t, p0, p1, f0, f1, slope, y, grid_step, estimate
+    cdef bint uniform_grid = False, ordered_table = False, grid_checked = False
+    if not count:
+        return
+    if _is_contiguous(queries):
+        width, step = count, 1
+    else:
+        width = queries._dims[queries._ndim - 1]
+        step = queries._steps[queries._ndim - 1]
+    rows = count // width
+    for j in range(queries._ndim - 1):
+        positions[j] = 0
+    for row in range(rows):
+        for j in range(width):
+            t = <double>_numeric_value(data[offset + j * step])
+            if n == 1:
+                p0 = p[0]
+                y = left_value if t < p0 else right_value if t > p0 else f[0]
+            elif c_isnan(t):
+                y = t
+            elif t < p[0]:
+                y = left_value
+            elif t > p[(n - 1) * pstep]:
+                y = right_value
+            else:
+                if (
+                    previous + 1 < n
+                    and t >= p[(previous + 1) * pstep]
+                    and (previous + 2 == n or t < p[(previous + 2) * pstep])
+                ):
+                    index = previous + 1
+                elif t >= p[previous * pstep] and (
+                    previous == n - 1 or t < p[(previous + 1) * pstep]
+                ):
+                    index = previous
+                else:
+                    if not grid_checked:
+                        grid_checked = True
+                        if n >= 64 and count >= 64 and pstep == 1:
+                            grid_step = p[1] - p[0]
+                            if (
+                                grid_step > 0
+                                and not c_isinf(grid_step)
+                                and not c_isinf(p[0])
+                                and not c_isinf(p[n - 1])
+                            ):
+                                uniform_grid = True
+                                for mid in range(1, n):
+                                    if p[mid] - p[mid - 1] != grid_step:
+                                        uniform_grid = False
+                                        break
+                            if not uniform_grid and NVARRAY_IEEE_BINARY64:
+                                ordered_table = _strict_finite_float_order(p, n)
+                    if uniform_grid:
+                        estimate = (t - p[0]) / grid_step
+                        if estimate >= n - 1:
+                            index = n - 1
+                        elif estimate <= 0:
+                            index = 0
+                        else:
+                            index = <Py_ssize_t>estimate
+                        while index > 0 and t < p[index]:
+                            index -= 1
+                        while index + 1 < n and t >= p[index + 1]:
+                            index += 1
+                    elif ordered_table:
+                        # The boundary checks already established p[0] <= t.
+                        low, high = 0, n
+                        while high > 1:
+                            half = high // 2
+                            low += half & -<Py_ssize_t>(p[low + half] <= t)
+                            high -= half
+                        index = low
+                    else:
+                        low, high = 0, n
+                        while low < high:
+                            mid = low + (high - low) // 2
+                            if p[mid * pstep] <= t:
+                                low = mid + 1
+                            else:
+                                high = mid
+                        index = low - 1
+                if index >= 0:
+                    previous = index
+                if index < 0:
+                    y = left_value
+                elif index == n - 1:
+                    y = f[index * fstep]
+                else:
+                    p0 = p[index * pstep]
+                    f0 = f[index * fstep]
+                    if t == p0:
+                        y = f0
+                    else:
+                        p1 = p[(index + 1) * pstep]
+                        f1 = f[(index + 1) * fstep]
+                        slope = (f1 - f0) / (p1 - p0)
+                        y = slope * (t - p0) + f0
+                        if c_isnan(y):
+                            y = slope * (t - p1) + f1
+                            if c_isnan(y) and f0 == f1:
+                                y = f0
+            target[j] = y
+        target += width
+        if row + 1 < rows:
+            offset = _next_strided_row(queries, offset, positions, queries._ndim - 1)
+
+
+@cython.cdivision(True)
 def interp(x, xp, fp, left=None, right=None, period=None):
     """Interpolate values from one-dimensional samples.
 
@@ -1419,10 +1537,8 @@ def interp(x, xp, fp, left=None, right=None, period=None):
     `right`. Complex values are not supported.
     """
     cdef nvarray points, values, queries, result, order, padded_points, padded_values
-    cdef Py_ssize_t n, count, i, low, high, mid, index, previous = 0, pstep, fstep
-    cdef double t, p0, p1, f0, f1, slope, y, left_value, right_value, cycle
-    cdef double grid_step, estimate
-    cdef bint uniform_grid = False, grid_checked = False
+    cdef Py_ssize_t n, count, i, index, pstep, fstep
+    cdef double left_value, right_value, cycle
     cdef double *p
     cdef double *f
     cdef double *query_data = NULL
@@ -1521,96 +1637,21 @@ def interp(x, xp, fp, left=None, right=None, period=None):
     ):
         return result
     _begin_float_errors(&saved_errors)
-    for i in range(count):
-        if query_data != NULL:
-            t = query_data[i * queries._steps[0]]
-        else:
-            t = _read_double(
-                queries._storage,
-                (
-                    queries._offset + i * queries._steps[0]
-                    if queries._ndim == 1
-                    else queries._linear_offset(i)
-                ),
-            )
-        if n == 1:
-            p0 = p[0]
-            y = left_value if t < p0 else right_value if t > p0 else f[0]
-        elif c_isnan(t):
-            y = t
-        elif t < p[0]:
-            y = left_value
-        elif t > p[(n - 1) * pstep]:
-            y = right_value
-        else:
-            if (
-                previous + 1 < n
-                and t >= p[(previous + 1) * pstep]
-                and (previous + 2 == n or t < p[(previous + 2) * pstep])
-            ):
-                index = previous + 1
-            elif t >= p[previous * pstep] and (
-                previous == n - 1 or t < p[(previous + 1) * pstep]
-            ):
-                index = previous
-            else:
-                if not grid_checked:
-                    grid_checked = True
-                    if n >= 64 and count >= 64 and pstep == 1:
-                        grid_step = p[1] - p[0]
-                        if (
-                            grid_step > 0
-                            and not c_isinf(grid_step)
-                            and not c_isinf(p[0])
-                            and not c_isinf(p[n - 1])
-                        ):
-                            uniform_grid = True
-                            for mid in range(1, n):
-                                if p[mid] - p[mid - 1] != grid_step:
-                                    uniform_grid = False
-                                    break
-                if uniform_grid:
-                    estimate = (t - p[0]) / grid_step
-                    if estimate >= n - 1:
-                        index = n - 1
-                    elif estimate <= 0:
-                        index = 0
-                    else:
-                        index = <Py_ssize_t>estimate
-                    while index > 0 and t < p[index]:
-                        index -= 1
-                    while index + 1 < n and t >= p[index + 1]:
-                        index += 1
-                else:
-                    low, high = 0, n
-                    while low < high:
-                        mid = low + (high - low) // 2
-                        if p[mid * pstep] <= t:
-                            low = mid + 1
-                        else:
-                            high = mid
-                    index = low - 1
-            if index >= 0:
-                previous = index
-            if index < 0:
-                y = left_value
-            elif index == n - 1:
-                y = f[index * fstep]
-            else:
-                p0 = p[index * pstep]
-                f0 = f[index * fstep]
-                if t == p0:
-                    y = f0
-                else:
-                    p1 = p[(index + 1) * pstep]
-                    f1 = f[(index + 1) * fstep]
-                    slope = (f1 - f0) / (p1 - p0)
-                    y = slope * (t - p0) + f0
-                    if c_isnan(y):
-                        y = slope * (t - p1) + f1
-                        if c_isnan(y) and f0 == f1:
-                            y = f0
-        output[i] = y
+    if queries._storage.kind == FLOAT:
+        _interp_queries(
+            queries, <double*>queries._storage.data, count, p, f, output,
+            n, pstep, fstep, left_value, right_value,
+        )
+    elif queries._storage.kind == INT:
+        _interp_queries(
+            queries, <int64_t*>queries._storage.data, count, p, f, output,
+            n, pstep, fstep, left_value, right_value,
+        )
+    else:
+        _interp_queries(
+            queries, <unsigned char*>queries._storage.data, count, p, f, output,
+            n, pstep, fstep, left_value, right_value,
+        )
     if fesetexceptflag(&saved_errors, error_mask) != 0:
         raise RuntimeError("could not restore floating-point exception state")
     return _scalar_result(result, _is_scalar_input(x))

@@ -338,6 +338,11 @@ def chart(data, *, common=False, started_at=None):
                 name = operation
                 dimensions = "16 × 16" if size == 3 else "64 × 64"
                 inputs = f"{dimensions}, {description}"
+            elif name in STRIDED_QUERY_CASES:
+                operation, detail = STRIDED_QUERY_CASES[name]
+                name = operation
+                dimensions = "16 × 16" if size == 3 else "128 × 128"
+                inputs = f"{dimensions}, {detail}"
             elif name in PREDICATE_LAYOUT_CASES:
                 operation, _, label, layout = PREDICATE_LAYOUT_CASES[name]
                 name = f"Strided predicates: {operation}"
@@ -640,6 +645,14 @@ STRIDED_ARRAY_CASES = {
     "bincount.stepped_weights": ("bincount", "flattened, stepped float64 weights"),
 }
 
+STRIDED_QUERY_CASES = {
+    "isclose.strided_broadcast": ("isclose", "strided float64, broadcast column"),
+    "isclose.strided_broadcast_int": ("isclose", "strided int64, broadcast column"),
+    "allclose.strided_broadcast": ("allclose", "strided float64, broadcast column"),
+    "interp.strided_short_samples": ("interp", "strided float64 queries, 2 samples"),
+    "interp.strided_long_samples": ("interp", "strided float64 queries, 128 samples"),
+}
+
 PREDICATE_LAYOUT_CASES = {
     "isnan.strided": ("isnan", np.float64, "float64", "stepped"),
     "isfinite.strided_int": ("isfinite", np.int64, "int64", "stepped"),
@@ -679,6 +692,7 @@ SUPPLEMENTAL_CASES = (
     *BOOLEAN_CONTRACTION_CASES,
     *TYPED_INDEX_CASES,
     *STRIDED_ARRAY_CASES,
+    *STRIDED_QUERY_CASES,
     *PREDICATE_LAYOUT_CASES,
     "meshgrid", "indices", "vecdot",
     "float64", "int64", "intp", "bool",
@@ -940,6 +954,23 @@ def _supplemental_case(name, size, module):
         call = getattr(module, operation)
         a, b = a[..., ::2], b[..., ::2]
         return lambda: call(a, b)
+    if name in STRIDED_QUERY_CASES:
+        operation, _ = STRIDED_QUERY_CASES[name]
+        side = 16 if size == 3 else 128
+        rng = np.random.default_rng(221)
+        data = rng.standard_normal((side, side * 2))
+        if name.endswith("_int"):
+            data = (data * 16).astype(np.int64)
+        value = (qa.asarray(data) if module is qa else data)[::-1, ::2]
+        if operation == "interp":
+            count = 2 if name == "interp.strided_short_samples" else 128
+            points = np.linspace(-4., 4., count)
+            samples = rng.standard_normal(count)
+            xp, fp = (qa.asarray(points), qa.asarray(samples)) if module is qa else (points, samples)
+            return lambda: module.interp(value, xp, fp)
+        bound = value[:, :1]
+        call = getattr(module, operation)
+        return lambda: call(value, bound)
     if name in STRIDED_ARRAY_CASES:
         side = 16 if size == 3 else 64
         rng = np.random.default_rng(451)

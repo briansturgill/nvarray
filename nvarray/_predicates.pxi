@@ -682,6 +682,27 @@ cdef inline bint _close_double(
     return c_fabs(x - y) <= absolute + rel * c_fabs(y)
 
 
+cdef void _isclose_rows(
+    nvarray a, nvarray b, nvarray result, Py_ssize_t length,
+    const _numeric_input *left, const _numeric_input *right,
+    double rel, double absolute, bint equal_nan,
+) noexcept:
+    cdef _BroadcastRows rows
+    cdef Py_ssize_t i, row
+    cdef unsigned char *target = <unsigned char*>result._storage.data
+    _broadcast_rows_init(&rows, a, b, result, length)
+    for row in range(rows.rows):
+        for i in range(rows.inner):
+            target[i] = _close_double(
+                <double>_numeric_value(left[rows.ai + i * rows.step_a]),
+                <double>_numeric_value(right[rows.bi + i * rows.step_b]),
+                rel, absolute, <bint>equal_nan,
+            )
+        target += rows.inner
+        if row + 1 < rows.rows:
+            _broadcast_rows_next(&rows)
+
+
 def isclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=False):
     """Compare elements using numeric tolerances.
 
@@ -722,6 +743,22 @@ def isclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=False):
         target = <unsigned char*>result._storage.data
         for i in range(length):
             target[i] = _close_double(ap[i], bp[i], rel, absolute, equal_nan)
+    elif a._storage.kind == b._storage.kind and type(equal_nan) is bool:
+        if a._storage.kind == FLOAT:
+            _isclose_rows(
+                a, b, result, length, <double*>a._storage.data, <double*>b._storage.data,
+                rel, absolute, <bint>equal_nan,
+            )
+        elif a._storage.kind == INT:
+            _isclose_rows(
+                a, b, result, length, <int64_t*>a._storage.data, <int64_t*>b._storage.data,
+                rel, absolute, <bint>equal_nan,
+            )
+        else:
+            _isclose_rows(
+                a, b, result, length, <unsigned char*>a._storage.data,
+                <unsigned char*>b._storage.data, rel, absolute, <bint>equal_nan,
+            )
     else:
         for i in range(length):
             x = _read_double(a._storage, _broadcast_offset(a, dimensions, i))

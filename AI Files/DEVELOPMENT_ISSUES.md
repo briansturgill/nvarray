@@ -7510,3 +7510,64 @@ all 12 new common cases. Three repeats on the same native build put
 the small float64 `argsort` case at 1.18× NumPy. The full native and
 common reports met their targets in 2,103 and 1,999 of 2,155
 comparisons respectively.
+
+### Traverse typed comparison and interpolation rows directly
+
+Audit the remaining generic dtype reads before changing the loops.
+On Fluffy WSL, the measured packed row `nanmin` and `nanmax` cases
+already beat NumPy. Large unsorted float64 `unique` still spends
+time sorting its values. Broadcast `isclose` and multidimensional
+`interp` both traversed the shape again for each output element.
+
+For `isclose` with matching operand dtypes, dispatch before the loop
+and use the existing broadcast row cursor. Keep the contiguous float
+path and the generic route for arrays of different dtypes or custom
+`equal_nan` objects. `allclose` uses the same comparison path for broadcast inputs.
+For `interp`, dispatch on the query dtype once and carry the interval
+search state across strided rows in logical order. The existing
+interpolation formulas and floating-point exception handling still apply.
+
+The longer interpolation fixture also spends time in interval search.
+A standalone trial over 128 ascending sample points reduced search
+time from 482 to 77 µs with a fixed number of probes. Updating only
+the original search bounds with a mask reduced isolated search time
+to 178 µs, but slowed the small complete fixture. Use the fixed-step
+loop only for a verified strictly increasing finite table, with the
+existing binary search for other inputs. Reuse the bitwise order
+check so validating a table does not introduce floating-point
+operations.
+
+On Fluffy WSL with GCC 13.3 and NumPy 2.5.5, broadcast float64
+`isclose` at 128 × 128 fell from 318.13 to 26.86 µs (NumPy 48.70 µs).
+The same int64 fixture fell from 371.20 to 33.57 µs (NumPy 48.17 µs).
+Strided interpolation with 16,384 queries and 128 samples fell from
+629.58 to 296.51 µs (NumPy 503.97 µs). The smaller 128-sample case
+still missed the 1.2× target in the full benchmarks and reached
+1.17× on three native repeats. The full native and common runs met
+their per-case targets in 2,116 and 2,001 of 2,165 comparisons.
+All 3,132 before-and-after checks matched. The full suite passed
+12,032 tests with 65 skips.
+
+#### Measured potential for row nanmin and nanmax
+
+On the same machine, a 512 × 64 packed float64 input with NaNs took
+7.37 µs for native `nanmin(..., out=...)` and 3.33 µs when returning
+a fresh result. The corresponding `nanmax` times were 7.38 and
+3.36 µs. The packed `out` path scans the input for any NaN before
+deciding whether to stage the reduction and copy its result. The
+fresh-result timing bounds the opportunity to remove that scan while
+retaining warning-before-write behavior.
+
+Stepped `nanmin` with 512 rows and NaNs took 32.06 µs at 64 values per
+row and 89.66 µs at 256 values per row with `out`. NumPy took 18.22
+and 35.70 µs. A standalone ARM64 pair-gather prototype took 6.10 and
+24.15 µs for its reduction loop at those sizes, before API and output
+overhead. These are measurements of the candidate kernel. It still
+needs production checks for signaling NaNs, floating-point flags,
+all-NaN warnings, and strided or overlapping outputs.
+
+A portable four-lane integer-rank prototype took 29.89 µs compared
+with 45.63 µs for its scalar packed 512 × 64 reduction, and 40.22 µs
+versus 45.15 µs for stepped rows. On wider stepped rows it lost that
+advantage. The measurements favor investigating output staging and
+the strided native kernel before replacing the portable comparison loop.
