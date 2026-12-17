@@ -45,6 +45,7 @@ from ._core import (
     floor_divide,
     fmax,
     fmin,
+    get_vector_math,
     hypot,
     interp,
     log,
@@ -64,6 +65,7 @@ from ._core import (
     remainder,
     rint,
     round,
+    set_vector_math,
     sign,
     sin,
     sinh,
@@ -73,6 +75,7 @@ from ._core import (
     tan,
     true_divide,
     trunc,
+    vector_math,
 )
 
 __all__ = [
@@ -126,6 +129,9 @@ __all__ = [
     "fmin",
     "hypot",
     "copysign",
+    "get_vector_math",
+    "set_vector_math",
+    "vector_math",
     "clip",
     "diff",
     "interp",

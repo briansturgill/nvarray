@@ -62,17 +62,18 @@
 - Power and remainder on Boolean inputs return `int64`. NumPy returns
   `int8`, which nvarray does not support.
 - Floating-point `power` has specializations for the scalar exponents
-  `0`, `1`, `2`, `-1`, and `0.5`. On Windows and Linux ARM64, eligible
-  positive float64 bases and bounded fractional exponents can use vector math.
-  Other cases use C's `pow`. Results can differ from NumPy depending on
-  the array layout.
-- On supported ARM systems, `log`, `log10`, `log2`, `log1p`, `exp`,
-  `expm1`, `sinh`, and `arcsinh` can use vector math for bounded float64
-  inputs. The last few bits can differ from scalar C math.
-- On supported ARM systems, trigonometric functions can use vector math for
-  bounded float64 inputs. Vector results can differ slightly from the scalar
-  C math library. Domain limits and floating-point guards vary by platform
-  and function.
+  `0`, `1`, `2`, `-1`, and `0.5`. General floating-point powers use C's
+  `pow` by default.
+- By default, nvarray uses the platform's scalar math routines for
+  exponential, logarithmic, trigonometric, and hyperbolic functions. This
+  matches NumPy where it uses the same scalar routines. NumPy may choose
+  different kernels depending on the build, dtype, and CPU.
+- Set `NVARRAY_VECTOR_MATH=1` before importing nvarray to enable its vector
+  kernels for eligible inputs, or call `nvarray.set_vector_math(True)`
+  after import. `with nvarray.vector_math(True):` overrides the setting
+  within the current Python context. Coverage and domain limits vary by
+  platform and function. The last few bits can vary with array size or
+  layout when vector batches and scalar tails use different routines.
 - `astype(int)` skips per-value checks for NaN, infinity, and values outside
   the integer range. The result is undefined for these inputs. nvarray emits
   a `RuntimeWarning` if the hardware reports an invalid conversion.

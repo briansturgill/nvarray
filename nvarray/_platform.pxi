@@ -38,6 +38,7 @@ from libc.math cimport (
     NAN,
 )
 from cpython.bytes cimport PyBytes_AS_STRING, PyBytes_FromStringAndSize, PyBytes_GET_SIZE
+from cpython.contextvars cimport PyContextVar_Get
 from cpython.buffer cimport (
     Py_buffer,
     PyObject_GetBuffer,
@@ -67,10 +68,13 @@ from cpython.mem cimport PyMem_Malloc, PyMem_Free
 from cpython.number cimport PyNumber_Index
 from cpython.object cimport Py_TYPE
 from cpython.pyport cimport PY_SSIZE_T_MAX
-from cpython.ref cimport PyObject, Py_INCREF, Py_DECREF
+from cpython.ref cimport PyObject, Py_INCREF, Py_DECREF, Py_XDECREF
 from cpython.slice cimport PySlice_GetIndicesEx
 from cpython.tuple cimport PyTuple_GET_ITEM, PyTuple_New
 cimport cython
+from contextlib import contextmanager as _contextmanager
+from contextvars import ContextVar as _ContextVar
+from os import getenv as _getenv
 
 _ARG_MISSING = object()
 
@@ -78,10 +82,32 @@ _ARG_MISSING = object()
 cdef extern from *:
     """
     #include <algorithm>
+    #include <atomic>
     #include <random>
     #include <cstdint>
     #ifndef NVARRAY_COMMON_KERNELS
     #define NVARRAY_COMMON_KERNELS 0
+    #endif
+    static std::atomic<bool> nvarray_vector_math_default{false};
+    static void nvarray_set_vector_math_default(bool enabled) noexcept {
+        nvarray_vector_math_default.store(enabled, std::memory_order_relaxed);
+    }
+    static bool nvarray_get_vector_math_default() noexcept {
+        return nvarray_vector_math_default.load(std::memory_order_relaxed);
+    }
+    #if !NVARRAY_COMMON_KERNELS
+    static thread_local bool nvarray_operation_vector_math = false;
+    struct nvarray_vector_math_scope {
+        const bool previous = nvarray_operation_vector_math;
+        void use(bool enabled) noexcept { nvarray_operation_vector_math = enabled; }
+        ~nvarray_vector_math_scope() { nvarray_operation_vector_math = previous; }
+    };
+    static bool nvarray_vector_math_enabled() noexcept { return nvarray_operation_vector_math; }
+    #else
+    struct nvarray_vector_math_scope {
+        void use(bool) noexcept {}
+    };
+    static bool nvarray_vector_math_enabled() noexcept { return false; }
     #endif
     #if !NVARRAY_COMMON_KERNELS && defined(__aarch64__) && defined(__ARM_NEON)
     #define NVARRAY_ARM_NEON 1
@@ -1064,9 +1090,69 @@ cdef extern from *:
 
 cdef extern from *:
     int NVARRAY_COMMON_KERNELS
+    void nvarray_set_vector_math_default(bint enabled) noexcept
+    bint nvarray_get_vector_math_default() noexcept
+    bint nvarray_vector_math_enabled() noexcept
+    cppclass nvarray_vector_math_scope:
+        void use(bint enabled) noexcept
 
 
 _common_kernels = bool(NVARRAY_COMMON_KERNELS)
+nvarray_set_vector_math_default(_getenv("NVARRAY_VECTOR_MATH") == "1")
+cdef object _vector_math_override = _ContextVar("nvarray_vector_math")
+
+
+cdef inline bint _current_vector_math() except -1:
+    cdef PyObject *override = NULL
+    PyContextVar_Get(_vector_math_override, NULL, &override)
+    if override == NULL:
+        return nvarray_get_vector_math_default()
+    cdef bint enabled = <object>override is True
+    Py_XDECREF(override)
+    return enabled
+
+
+cdef inline void _snapshot_vector_math(nvarray_vector_math_scope& scope) except *:
+    scope.use(not NVARRAY_COMMON_KERNELS and _current_vector_math())
+
+
+def set_vector_math(enabled):
+    """Set the process-wide vector math default.
+
+    Pass a bool. The change takes effect for subsequent operations.
+    A context set by `vector_math` overrides the default within that context.
+    """
+    if type(enabled) is not bool:
+        raise TypeError("enabled must be a bool")
+    nvarray_set_vector_math_default(enabled is True)
+
+
+def get_vector_math():
+    """Return the vector math setting for this context.
+
+    The setting is used when the build and operation have an eligible kernel.
+    """
+    return _current_vector_math()
+
+
+@_contextmanager
+def _vector_math_context(enabled):
+    token = _vector_math_override.set(enabled)
+    try:
+        yield
+    finally:
+        _vector_math_override.reset(token)
+
+
+def vector_math(enabled):
+    """Temporarily set vector math for this context.
+
+    Pass a bool. Use the result as a context manager to override the
+    process-wide default until the block exits.
+    """
+    if type(enabled) is not bool:
+        raise TypeError("enabled must be a bool")
+    return _vector_math_context(enabled)
 
 
 cdef extern from *:
@@ -3691,6 +3777,7 @@ cdef extern from *:
 
     static Py_ssize_t nvarray_vector_libm(const double *source, double *target,
                                           Py_ssize_t size, int op, bool quiet_small = false) {
+        if (!nvarray_vector_math_enabled()) return 0;
     #if NVARRAY_SYSTEM_VECTOR_MATH
         return op >= 0 && op < nvarray_system_math::trig_start &&
                nvarray_system_math::run(source, nullptr, target, size, 1, op) ? size : 0;
@@ -4175,6 +4262,9 @@ cdef extern from *:
 
     static int nvarray_vector_trig(const double *left, const double *right,
                                    double *target, Py_ssize_t size, int op) {
+    #if !NVARRAY_MSVC_X64
+        if (!nvarray_vector_math_enabled()) return 0;
+    #endif
     #if NVARRAY_SYSTEM_VECTOR_MATH
         return op >= 1 && op <= 5 && (op != 5 || right) &&
                nvarray_system_math::run(left, right, target, size, 1, nvarray_system_math::trig_start + op - 1);
@@ -4291,6 +4381,7 @@ cdef extern from *:
     static int nvarray_vector_atan2_scalar(const double *source, double value, double *target,
                                            Py_ssize_t size, bool scalar_y) {
     #if NVARRAY_MSVC_ARM64
+        if (!nvarray_vector_math_enabled()) return 0;
         if (scalar_y) return nvarray_windows_trig::apply_atan2<true, false>(&value, source, target, size);
         return nvarray_windows_trig::apply_atan2<false, true>(source, &value, target, size);
     #else
@@ -4553,6 +4644,7 @@ cdef extern from *:
     #if NVARRAY_SYSTEM_VECTOR_MATH || NVARRAY_MSVC_ARM64 || NVARRAY_MSVC_X64
         return nvarray_vector_trig(source, nullptr, target, size, 3);
     #elif NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64
+        if (!nvarray_vector_math_enabled()) return 0;
         typedef __typeof__(&_ZGVnN2v_tan) vector_tan_fn;
         static vector_tan_fn vector_tan = NULL;
         static int initialized = 0;
@@ -4658,6 +4750,9 @@ cdef extern from *:
 
     static int nvarray_reversed_vector_trig(const double *source, double *target,
                                             Py_ssize_t size, int op) {
+    #if !NVARRAY_MSVC_X64
+        if (!nvarray_vector_math_enabled()) return 0;
+    #endif
     #if NVARRAY_SYSTEM_VECTOR_MATH
         return op >= 1 && op <= 4 &&
                nvarray_system_math::run(source, nullptr, target, size, -1, nvarray_system_math::trig_start + op - 1);
@@ -4943,6 +5038,9 @@ cdef extern from *:
 
     static int nvarray_vector_power_float(const double *left, const double *right, double *target,
                                           Py_ssize_t size, Py_ssize_t left_step, Py_ssize_t right_step) {
+    #if !NVARRAY_MSVC_X64
+        if (!nvarray_vector_math_enabled()) return 0;
+    #endif
     #if NVARRAY_ARM64_LIBM
         Py_ssize_t verified_period = 0;
         if (size >= 512 && left_step == 1 && right_step == 1 && left != target && right != target) {
@@ -4970,6 +5068,7 @@ cdef extern from *:
 
     static Py_ssize_t nvarray_reversed_vector_libm(const double *source, double *target,
                                                     Py_ssize_t size, int op) {
+        if (!nvarray_vector_math_enabled()) return 0;
     #if NVARRAY_SYSTEM_VECTOR_MATH
         return op >= 0 && op < nvarray_system_math::trig_start &&
                nvarray_system_math::run(source, nullptr, target, size, -1, op) ? size : 0;

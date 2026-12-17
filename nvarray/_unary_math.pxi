@@ -213,6 +213,7 @@ cdef object _libm_unary(object value, int op, object out=None):
             not start
             and (
                 NVARRAY_MSVC_SCALAR_LIBM or op in (3, 5, 7, 9)
+                or (op == 1 and length >= 2048 and not nvarray_vector_math_enabled())
                 or (NVARRAY_DARWIN_ARM64 and op == 4)
             )
             and nvarray_cached_scalar_libm(source, target, length, 1, op)
@@ -335,6 +336,8 @@ def log(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    cdef nvarray_vector_math_scope mode
+    _snapshot_vector_math(mode)
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=True)
 
@@ -344,7 +347,7 @@ def log(value, out=None, *, casting="same_kind"):
         direct_output = _direct_unary_destination(value, out, FLOAT)
         if direct_output is not None:
             return _libm_unary(value, 0, direct_output)
-        return _store_result(log(value), out, casting)
+        return _store_result(_libm_unary(value, 0), out, casting)
 
     return _libm_unary(value, 0)
 
@@ -358,6 +361,8 @@ def log10(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    cdef nvarray_vector_math_scope mode
+    _snapshot_vector_math(mode)
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=True)
 
@@ -367,7 +372,7 @@ def log10(value, out=None, *, casting="same_kind"):
         direct_output = _direct_unary_destination(value, out, FLOAT)
         if direct_output is not None:
             return _libm_unary(value, 1, direct_output)
-        return _store_result(log10(value), out, casting)
+        return _store_result(_libm_unary(value, 1), out, casting)
 
     return _libm_unary(value, 1)
 
@@ -381,6 +386,8 @@ def log2(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    cdef nvarray_vector_math_scope mode
+    _snapshot_vector_math(mode)
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=True)
 
@@ -390,7 +397,7 @@ def log2(value, out=None, *, casting="same_kind"):
         direct_output = _direct_unary_destination(value, out, FLOAT)
         if direct_output is not None:
             return _libm_unary(value, 2, direct_output)
-        return _store_result(log2(value), out, casting)
+        return _store_result(_libm_unary(value, 2), out, casting)
 
     return _libm_unary(value, 2)
 
@@ -404,6 +411,8 @@ def log1p(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    cdef nvarray_vector_math_scope mode
+    _snapshot_vector_math(mode)
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=True)
 
@@ -413,7 +422,7 @@ def log1p(value, out=None, *, casting="same_kind"):
         direct_output = _direct_unary_destination(value, out, FLOAT)
         if direct_output is not None:
             return _libm_unary(value, 3, direct_output)
-        return _store_result(log1p(value), out, casting)
+        return _store_result(_libm_unary(value, 3), out, casting)
 
     return _libm_unary(value, 3)
 
@@ -427,6 +436,8 @@ def exp(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    cdef nvarray_vector_math_scope mode
+    _snapshot_vector_math(mode)
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=True)
 
@@ -436,7 +447,7 @@ def exp(value, out=None, *, casting="same_kind"):
         direct_output = _direct_unary_destination(value, out, FLOAT)
         if direct_output is not None:
             return _libm_unary(value, 4, direct_output)
-        return _store_result(exp(value), out, casting)
+        return _store_result(_libm_unary(value, 4), out, casting)
 
     return _libm_unary(value, 4)
 
@@ -450,6 +461,8 @@ def expm1(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    cdef nvarray_vector_math_scope mode
+    _snapshot_vector_math(mode)
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=True)
 
@@ -459,7 +472,7 @@ def expm1(value, out=None, *, casting="same_kind"):
         direct_output = _direct_unary_destination(value, out, FLOAT)
         if direct_output is not None:
             return _libm_unary(value, 5, direct_output)
-        return _store_result(expm1(value), out, casting)
+        return _store_result(_libm_unary(value, 5), out, casting)
 
     return _libm_unary(value, 5)
 
@@ -473,6 +486,8 @@ def arcsin(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    cdef nvarray_vector_math_scope mode
+    _snapshot_vector_math(mode)
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=True)
 
@@ -482,7 +497,7 @@ def arcsin(value, out=None, *, casting="same_kind"):
         direct_output = _direct_unary_destination(value, out, FLOAT)
         if direct_output is not None:
             return _libm_unary(value, 6, direct_output)
-        return _store_result(arcsin(value), out, casting)
+        return _store_result(_libm_unary(value, 6), out, casting)
 
     return _libm_unary(value, 6)
 
@@ -496,6 +511,8 @@ def arcsinh(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    cdef nvarray_vector_math_scope mode
+    _snapshot_vector_math(mode)
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=True)
 
@@ -505,7 +522,7 @@ def arcsinh(value, out=None, *, casting="same_kind"):
         direct_output = _direct_unary_destination(value, out, FLOAT)
         if direct_output is not None:
             return _libm_unary(value, 7, direct_output)
-        return _store_result(arcsinh(value), out, casting)
+        return _store_result(_libm_unary(value, 7), out, casting)
 
     return _libm_unary(value, 7)
 
@@ -519,6 +536,8 @@ def arctan(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    cdef nvarray_vector_math_scope mode
+    _snapshot_vector_math(mode)
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=True)
 
@@ -528,7 +547,7 @@ def arctan(value, out=None, *, casting="same_kind"):
         direct_output = _direct_unary_destination(value, out, FLOAT)
         if direct_output is not None:
             return _libm_unary(value, 8, direct_output)
-        return _store_result(arctan(value), out, casting)
+        return _store_result(_libm_unary(value, 8), out, casting)
 
     return _libm_unary(value, 8)
 
@@ -542,6 +561,8 @@ def sinh(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    cdef nvarray_vector_math_scope mode
+    _snapshot_vector_math(mode)
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=True)
 
@@ -551,7 +572,7 @@ def sinh(value, out=None, *, casting="same_kind"):
         direct_output = _direct_unary_destination(value, out, FLOAT)
         if direct_output is not None:
             return _libm_unary(value, 9, direct_output)
-        return _store_result(sinh(value), out, casting)
+        return _store_result(_libm_unary(value, 9), out, casting)
 
     return _libm_unary(value, 9)
 
@@ -1552,6 +1573,28 @@ bitwise_not = invert
 bitwise_invert = invert
 
 
+cdef object _allocated_sin(object value):
+    cdef nvarray a, result
+    cdef Py_ssize_t size
+    cdef double *source
+    cdef double *target
+    if NVARRAY_AARCH64_GLIBC_239 and type(value) is nvarray:
+        a = value
+        if (
+            a._storage.kind == FLOAT and a._ndim == 2
+            and a._steps[1] == 1 and a._steps[0] == a._dims[1]
+        ):
+            size = a._dims[0] * a._dims[1]
+            if 64 <= size <= 96:
+                result = _new_packed_matrix_like(a, size)
+                source = <double*>a._storage.data + a._offset
+                target = <double*>result._storage.data
+                if not nvarray_vector_trig(source, NULL, target, size, 1):
+                    _strided_math_unary(source, target, size, 1, 1)
+                return result
+    return _math_unary(value, 1)
+
+
 def sin(value, out=None, *, casting="same_kind"):
     """Compute elementwise sines.
 
@@ -1561,10 +1604,8 @@ def sin(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    cdef nvarray a, result
-    cdef Py_ssize_t size
-    cdef double *source
-    cdef double *target
+    cdef nvarray_vector_math_scope mode
+    _snapshot_vector_math(mode)
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=True)
 
@@ -1580,24 +1621,10 @@ def sin(value, out=None, *, casting="same_kind"):
             _is_scalar_input(value)
             or _output_fallback(out, _as_array(value)._shape, FLOAT, casting)
         ):
-            return _store_result(sin(value), out, casting)
+            return _store_result(_allocated_sin(value), out, casting)
 
     if out is None:
-        if NVARRAY_AARCH64_GLIBC_239 and type(value) is nvarray:
-            a = value
-            if (
-                a._storage.kind == FLOAT and a._ndim == 2
-                and a._steps[1] == 1 and a._steps[0] == a._dims[1]
-            ):
-                size = a._dims[0] * a._dims[1]
-                if 64 <= size <= 96:
-                    result = _new_packed_matrix_like(a, size)
-                    source = <double*>a._storage.data + a._offset
-                    target = <double*>result._storage.data
-                    if not nvarray_vector_trig(source, NULL, target, size, 1):
-                        _strided_math_unary(source, target, size, 1, 1)
-                    return result
-        return _math_unary(value, 1)
+        return _allocated_sin(value)
     return _transcendental_output(value, 1, out)
 
 
@@ -1610,6 +1637,8 @@ def cos(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    cdef nvarray_vector_math_scope mode
+    _snapshot_vector_math(mode)
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=True)
 
@@ -1619,7 +1648,7 @@ def cos(value, out=None, *, casting="same_kind"):
         direct_output = _direct_math_unary(value, out, 2)
         if direct_output is not None:
             return direct_output
-        return _store_result(cos(value), out, casting)
+        return _store_result(_math_unary(value, 2), out, casting)
 
     return _math_unary(value, 2)
 
@@ -1633,6 +1662,8 @@ def tan(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    cdef nvarray_vector_math_scope mode
+    _snapshot_vector_math(mode)
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=True)
 
@@ -1642,7 +1673,7 @@ def tan(value, out=None, *, casting="same_kind"):
         direct_output = _direct_math_unary(value, out, 3)
         if direct_output is not None:
             return direct_output
-        return _store_result(tan(value), out, casting)
+        return _store_result(_math_unary(value, 3), out, casting)
 
     return _math_unary(value, 3)
 
@@ -1656,6 +1687,8 @@ def arccos(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    cdef nvarray_vector_math_scope mode
+    _snapshot_vector_math(mode)
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=True)
 
@@ -1665,7 +1698,7 @@ def arccos(value, out=None, *, casting="same_kind"):
         direct_output = _direct_math_unary(value, out, 4)
         if direct_output is not None:
             return direct_output
-        return _store_result(arccos(value), out, casting)
+        return _store_result(_math_unary(value, 4), out, casting)
 
     return _math_unary(value, 4)
 

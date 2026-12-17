@@ -112,3 +112,19 @@ pip install nvarray
 We support Windows/ARM, Windows/Intel, Linux/Arm, Linux/Intel, and MacOS/ARM precompiled.
 
 People on other platforms and those who just wish to do so can use pip to compile it yourself. You will need Cython and C++.
+
+## Vectorized transcendental math
+
+By default, nvarray uses the platform's scalar math routines for
+transcendental functions. Set `NVARRAY_VECTOR_MATH=1` before importing
+nvarray to enable the faster vector kernels on supported systems. In
+that mode, the last few bits can vary with the array size or layout.
+
+In Python, `nvarray.set_vector_math(True)` enables vector math for
+subsequent operations. Pass `False` to restore scalar math. The environment
+variable supplies the initial process-wide setting, and each operation keeps
+the setting it reads at entry.
+
+Use `with nvarray.vector_math(True):` to enable it temporarily in the
+current Python context. The prior setting resumes when the block exits.
+`nvarray.get_vector_math()` returns the setting for the current context.

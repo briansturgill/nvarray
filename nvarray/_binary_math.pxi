@@ -1787,6 +1787,8 @@ def arctan2(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    cdef nvarray_vector_math_scope mode
+    _snapshot_vector_math(mode)
     if casting != "same_kind":
         _check_input_casting(casting, left, right, floating=True)
 
@@ -1796,7 +1798,7 @@ def arctan2(left, right, out=None, *, casting="same_kind"):
         direct_output = _direct_binary_math_output(left, right, out, 3)
         if direct_output is not None:
             return direct_output
-        return _store_result(arctan2(left, right), out, casting)
+        return _store_result(_math_binary(left, right, 3), out, casting)
 
     return _math_binary(left, right, 3)
 
@@ -3869,6 +3871,12 @@ def power(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
+    cdef nvarray_vector_math_scope mode
+    _snapshot_vector_math(mode)
+    return _power(left, right, out, casting)
+
+
+cdef object _power(object left, object right, object out, object casting):
     if (
         (NVARRAY_ARM64_KERNELS or NVARRAY_X64_LIBMVEC) and out is None
         and type(casting) is str and casting == "same_kind"
@@ -3899,7 +3907,7 @@ def power(left, right, out=None, *, casting="same_kind"):
                 casting,
             )
         ):
-            return _store_result(power(left, right), out, casting)
+            return _store_result(_power(left, right, None, "same_kind"), out, casting)
 
     return _binary(left, right, 5, out)
 

@@ -31,6 +31,7 @@ target_reports = import_module("AI Files.tools.benchmark_targets")
 REPORT_SUFFIX = target_reports.REPORT_SUFFIX
 REPORT = BENCHMARK_DIR / f"CURRENT_BENCHMARK_{REPORT_SUFFIX}"
 COMMON_REPORT = BENCHMARK_DIR / f"COMMMON_FULL_BENCHMARK_{REPORT_SUFFIX}"
+VECTOR_MATH_SETTINGS = ("get_vector_math", "set_vector_math", "vector_math")
 OPTION_CASES = (
     "sin_out", "sqrt_out",
     *(f"{name}_{form}_{option}" for name in ("sum", "mean")
@@ -138,6 +139,8 @@ def _option_benchmark_key(case, size):
 
 def _layout_benchmark_key(fullname, params):
     test = fullname.split("::")[-1].split("[")[0]
+    if test == "test_vector_math_setting_benchmark":
+        return params["name"], "Python setting", "setting"
     if test == "test_public_output_benchmark":
         name, size = params["name"], params["size"]
         integer = name in ("invert", "bitwise_and", "bitwise_or", "bitwise_xor", "left_shift", "right_shift")
@@ -246,7 +249,7 @@ def _layout_benchmark_key(fullname, params):
     return name, inputs, "layout"
 
 
-def chart(data, *, common=False, started_at=None):
+def chart(data, *, common=False, started_at=None, vector_math=None):
     import nvarray as qa
 
     groups = defaultdict(dict)
@@ -422,7 +425,8 @@ def chart(data, *, common=False, started_at=None):
         elif benchmark["fullname"].startswith("tests/test_benchmark.py::test_new_option_benchmark"):
             key = _option_benchmark_key(params["case"], params["size"])
         elif benchmark["fullname"].startswith(("tests/test_public_arguments.py::test_public_argument_benchmark",
-                                                "tests/test_output_api.py::test_public_output_benchmark")):
+                                                "tests/test_output_api.py::test_public_output_benchmark",
+                                                "tests/test_vector_math_mode.py::test_vector_math_setting_benchmark")):
             key = _layout_benchmark_key(benchmark["fullname"], params)
         elif benchmark["fullname"].startswith("tests/test_benchmark.py::test_"):
             key = _layout_benchmark_key(benchmark["fullname"], params)
@@ -441,6 +445,10 @@ def chart(data, *, common=False, started_at=None):
         if not name.startswith("_") and callable(getattr(qa.nvarray, name))
     }
     for name in public | methods | {"linalg.det", "linalg.norm"}:
+        if name in VECTOR_MATH_SETTINGS:
+            if (name, "Python setting", "setting") not in groups:
+                raise ValueError(f"Missing setting benchmark for {name}")
+            continue
         if name in ("determinant", "linalg.det"):
             inputs = ("3 × 3", "32 × 32")
         elif name == "method.tolistoftuples":
@@ -481,7 +489,7 @@ def chart(data, *, common=False, started_at=None):
 
     rows = []
     for (name, inputs, category), times in groups.items():
-        expected = {"numpy", "nvarray"}
+        expected = {"nvarray"} if category == "setting" else {"numpy", "nvarray"}
         if set(times) != expected:
             raise ValueError(f"Incomplete comparison for {name} ({inputs}): {set(times)}")
         q = times["nvarray"]
@@ -516,6 +524,8 @@ def chart(data, *, common=False, started_at=None):
         "",
         f"**Run started** {started_at:%Y-%m-%d %H:%M %Z} on **{target_reports.HOST}**",
         "",
+        *([f"Transcendental math: **{'vector opt-in' if vector_math else 'scalar default'}**",
+           ""] if vector_math is not None else []),
         f'**{len(data["benchmarks"])} benchmark measurements** · **{numpy_count} NumPy comparisons**',
         "",
         f"nvarray faster than NumPy: **{q_faster_numpy}/{numpy_count}**",
@@ -1332,6 +1342,7 @@ def run_benchmark(report_path=REPORT, *, common=False):
                 sys.executable, "-m", "pytest", "tests/test_benchmark.py",
                 "tests/test_full_benchmark.py",
                 "tests/test_public_arguments.py", "tests/test_output_api.py",
+                "tests/test_vector_math_mode.py",
                 "-k", "(test_linear_math_comparison or test_linear_math_tuple_comparison or "
                 "test_full_operation_benchmark or test_inplace_new_operator_benchmark or "
                 "test_integer_operator_benchmark or "
@@ -1342,7 +1353,8 @@ def run_benchmark(report_path=REPORT, *, common=False):
                 "test_public_argument_benchmark or test_public_output_benchmark or "
                 "test_new_option_benchmark or "
                 "test_transcendental_domain_layout_benchmark or test_knot_operation_benchmark or "
-                "test_concatenate_unequal_shapes_benchmark or test_vector_batch_norm_benchmark) "
+                "test_concatenate_unequal_shapes_benchmark or test_vector_batch_norm_benchmark or "
+                "test_vector_math_setting_benchmark) "
                 "and not lin_math and not coplanar",
                 "--benchmark-enable", "--benchmark-only", "--benchmark-quiet", "--benchmark-min-time=0.001",
                 "--benchmark-max-time=0.02", f"--benchmark-json={result}", "-q",
@@ -1353,7 +1365,11 @@ def run_benchmark(report_path=REPORT, *, common=False):
     data["benchmarks"].extend(benchmark_supplemental())
     if not data["benchmarks"]:
         raise ValueError("No benchmark results were produced")
-    report_path.write_text(chart(data, common=common, started_at=started_at), encoding="utf-8")
+    report_path.write_text(
+        chart(data, common=common, started_at=started_at,
+              vector_math=not built_common and _core.get_vector_math()),
+        encoding="utf-8",
+    )
     print(f"Chart saved to {report_path}")
     target_summary = target_reports.report(report_path)
     if common:

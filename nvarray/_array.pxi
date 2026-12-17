@@ -1489,6 +1489,8 @@ cdef class nvarray:
         return _binary(other, self, 4)
 
     def __pow__(a, b, modulo):
+        cdef nvarray_vector_math_scope mode
+        _snapshot_vector_math(mode)
         if modulo is not None:
             raise TypeError("modular array exponentiation is not supported")
         if NVARRAY_ARM64_KERNELS or NVARRAY_X64_LIBMVEC:
@@ -1498,6 +1500,8 @@ cdef class nvarray:
         return _binary(a, b, 5)
 
     def __rpow__(self, other):
+        cdef nvarray_vector_math_scope mode
+        _snapshot_vector_math(mode)
         return _binary(other, self, 5)
 
     def __and__(a, b):
@@ -1629,6 +1633,8 @@ cdef class nvarray:
         return self
 
     def __ipow__(self, value):
+        cdef nvarray_vector_math_scope mode
+        _snapshot_vector_math(mode)
         self._require_writable()
         if _inplace_integer_scalar(self, value, 5):
             return self
