@@ -27,7 +27,8 @@ if __name__ == "__main__" and not __package__:
 import numpy as np
 
 
-REPORT_SUFFIX = f"{platform.machine().lower()}_{platform.system().lower()}.md"
+target_reports = import_module("AI Files.tools.benchmark_targets")
+REPORT_SUFFIX = target_reports.REPORT_SUFFIX
 REPORT = BENCHMARK_DIR / f"CURRENT_BENCHMARK_{REPORT_SUFFIX}"
 COMMON_REPORT = BENCHMARK_DIR / f"COMMMON_FULL_BENCHMARK_{REPORT_SUFFIX}"
 OPTION_CASES = (
@@ -245,7 +246,7 @@ def _layout_benchmark_key(fullname, params):
     return name, inputs, "layout"
 
 
-def chart(data, *, common=False):
+def chart(data, *, common=False, started_at=None):
     import nvarray as qa
 
     groups = defaultdict(dict)
@@ -457,10 +458,13 @@ def chart(data, *, common=False):
     q_faster_numpy = sum(row[0] is not None and row[0] < 1 for row in rows)
     numpy_count = len(speeds)
     title = "common-path full benchmark" if common else "full benchmark"
+    if started_at is None:
+        started_at = datetime.now().astimezone()
     lines = [
         f"# nvarray {title} ({platform.machine().lower()}, {platform.system().lower()})",
         "",
-        f'**{datetime.now().astimezone():%Y-%m-%d %H:%M %Z}** · '
+        f"**Run started** {started_at:%Y-%m-%d %H:%M %Z} on **{target_reports.HOST}**",
+        "",
         f'**{len(data["benchmarks"])} benchmark measurements** · **{numpy_count} NumPy comparisons**',
         "",
         f"nvarray faster than NumPy: **{q_faster_numpy}/{numpy_count}**",
@@ -1009,6 +1013,7 @@ def benchmark_supplemental():
 def run_benchmark(report_path=REPORT, *, common=False):
     from nvarray import _core
 
+    started_at = datetime.now().astimezone()
     built_common = getattr(_core, "_common_kernels", None)
     if built_common is None:
         raise RuntimeError("rebuild the extension from this checkout before benchmarking")
@@ -1050,9 +1055,8 @@ def run_benchmark(report_path=REPORT, *, common=False):
     data["benchmarks"].extend(benchmark_supplemental())
     if not data["benchmarks"]:
         raise ValueError("No benchmark results were produced")
-    report_path.write_text(chart(data, common=common), encoding="utf-8")
+    report_path.write_text(chart(data, common=common, started_at=started_at), encoding="utf-8")
     print(f"Chart saved to {report_path}")
-    target_reports = import_module("AI Files.tools.benchmark_targets")
     target_summary = target_reports.report(report_path)
     if common:
         print(target_summary.splitlines()[2])

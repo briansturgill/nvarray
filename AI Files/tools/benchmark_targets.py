@@ -2,11 +2,15 @@
 
 import argparse
 from pathlib import Path
+import platform
 import re
 import statistics
 
 ROOT = Path(__file__).resolve().parents[2]
-TARGET_REPORT = ROOT / 'AI Files' / 'BENCHMARK_TARGETS.md'
+HOST = re.sub(r'[^a-z0-9._-]+', '-', platform.node().lower()).strip('.-') or 'unknown-host'
+PLATFORM_SUFFIX = f'{platform.machine().lower()}_{platform.system().lower()}'
+REPORT_SUFFIX = f'{PLATFORM_SUFFIX}_{HOST}.md'
+TARGET_REPORT = ROOT / 'AI Files' / f'BENCHMARK_TARGETS_{REPORT_SUFFIX}'
 SMALL_CREATORS = {
     'nvarray', 'array', 'asarray', 'ascontiguousarray', 'empty', 'zeros', 'ones', 'full',
     'empty like', 'zeros like', 'ones like', 'full like', 'arange', 'linspace',
@@ -73,10 +77,16 @@ def aggregate_rows(sources):
 
 def report(source, repeats=()):
     platforms = set()
+    run_details = ''
     for path in repeats or (source,):
         with path.open(encoding='utf-8-sig') as file:
             header = file.readline().strip().lower()
             platforms.add(header.endswith(('(amd64, windows)', '(x86_64, windows)')))
+            if not repeats:
+                file.readline()
+                details = file.readline().strip()
+                if details.startswith('**Run started** '):
+                    run_details = details
     if len(platforms) != 1:
         raise ValueError('Repeated reports must use the same benchmark target policy')
     windows_intel = platforms.pop()
@@ -107,6 +117,8 @@ def report(source, repeats=()):
     if repeats:
         lines[2] = lines[2].replace('in the current full run', f'across {len(repeats)} supplied full runs')
         lines.insert(4, 'Ratios use the median NumPy time divided by the median native time for each case. Use reports from the same unchanged build.\n')
+    elif run_details:
+        lines[4:4] = [run_details, '']
     for _, operation, inputs, ratio, label in results:
         lines.append(f'| {operation} | {inputs} | {ratio:.3f}× | {label} |')
     return '\n'.join(lines) + '\n'
@@ -114,13 +126,21 @@ def report(source, repeats=()):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--write', action='store_true', help='Write AI Files/BENCHMARK_TARGETS.md.')
+    parser.add_argument('--write', action='store_true', help='Write the host-specific benchmark target report.')
     parser.add_argument('--reports', nargs='+', type=Path, help='Combine repeated full reports using per-backend medians.')
     parser.add_argument('--output', type=Path, help='Write the report to this path.')
     args = parser.parse_args()
-    text = report(ROOT / 'benchmarks' / 'CURRENT_BENCHMARK_aarch64_linux.md', args.reports or ())
+    source = ROOT / 'benchmarks' / f'CURRENT_BENCHMARK_{REPORT_SUFFIX}'
+    output = TARGET_REPORT
+    if args.reports or not source.is_file():
+        output = TARGET_REPORT.with_name('BENCHMARK_TARGETS.md')
+    if not args.reports and not source.is_file():
+        source = ROOT / 'benchmarks' / f'CURRENT_BENCHMARK_{PLATFORM_SUFFIX}.md'
+        if not source.is_file():
+            source = ROOT / 'benchmarks' / 'CURRENT_BENCHMARK_aarch64_linux.md'
+    text = report(source, args.reports or ())
     if args.write or args.output:
-        output = args.output or TARGET_REPORT
+        output = args.output or output
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(text, encoding='utf-8')
         print(text.splitlines()[2])
