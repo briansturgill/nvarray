@@ -231,6 +231,50 @@ def test_wide_nan_extrema_match_strided_values_and_warn_before_writing(operation
     assert output.tobytes() == expected
 
 
+@pytest.mark.parametrize("operation", [nv.nanmin, nv.nanmax])
+def test_wide_nan_extrema_return_empty_strided_output(operation):
+    out = nv.empty(4)[1:1:2]
+    assert operation(nv.empty((0, 64)), axis=1, out=out) is out
+
+
+@pytest.mark.parametrize("operation", [nv.nanmin, nv.nanmax])
+@pytest.mark.parametrize("step", [-2, -1, 2])
+def test_nan_extrema_stepped_rows_preserve_ties_and_overlapping_output(operation, step):
+    rows, width = 12, 65
+    data = np.empty((rows, width * abs(step)), dtype=np.float64)
+    data.fill(88)
+    values = data[::-1, ::step]
+    is_min = operation is nv.nanmin
+    values[:] = 2 if is_min else -2
+    values[0, :3] = (np.nan, -0.0, 0.0)
+    values[1, :3] = (np.nan, 0.0, -0.0)
+    values[2] = np.inf if is_min else -np.inf
+    values[2, 1] = np.nan
+    values[3, 0] = -17 if is_min else 17
+    source = nv.asarray(data)[::-1, ::step]
+    expected = operation(nv.asarray(values.copy()), axis=1)
+    backing = nv.full(rows * 2, 21.0)
+    out = backing[::2]
+    assert operation(source, axis=1, out=out) is out
+    assert out.tobytes() == expected.tobytes()
+    np.testing.assert_array_equal(backing[1::2], 21)
+    assert np.signbit(np.asarray(out)[0])
+    assert not np.signbit(np.asarray(out)[1])
+
+    values[-1] = np.nan
+    snapshot = data.tobytes()
+    aliased = nv.asarray(data)[0, :rows]
+    with warnings.catch_warnings():
+        warnings.simplefilter("error", RuntimeWarning)
+        with pytest.raises(RuntimeWarning, match="All-NaN slice encountered"):
+            operation(source, axis=1, out=aliased)
+    assert data.tobytes() == snapshot
+
+    values[-1] = 2 if is_min else -2
+    values.view(np.uint64)[3, 7] = 0x7FF0000000004321
+    assert operation(source, axis=1).tobytes() == expected.tobytes()
+
+
 def test_ptp_three_columns_preserves_overlapping_input():
     values = np.arange(24, dtype=np.float64).reshape(8, 3)
     values[:, 2] *= 3
