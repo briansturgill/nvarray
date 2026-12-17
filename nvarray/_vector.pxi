@@ -88,6 +88,180 @@ cdef int64_t _ordered_integer_dot(
     return <int64_t>total
 
 
+cdef extern from *:
+    """
+    #if defined(__x86_64__) || defined(_M_X64)
+    #include <xmmintrin.h>
+    #elif defined(_MSC_VER) && defined(_M_ARM64)
+    #include <intrin.h>
+    #include <arm64intr.h>
+    #endif
+
+    // Check whether traps are masked independently of the selected kernels.
+    static bool nvarray_can_group_float_contractions() noexcept {
+    #if defined(__x86_64__) || defined(_M_X64)
+        return (_mm_getcsr() & _MM_MASK_MASK) == _MM_MASK_MASK;
+    #elif defined(_MSC_VER) && defined(_M_ARM64)
+        constexpr uint64_t traps = (UINT64_C(0x1f) << 8) | (UINT64_C(1) << 15);
+        return !(static_cast<uint64_t>(_ReadStatusReg(ARM64_FPCR)) & traps);
+    #elif defined(__aarch64__) && (defined(__GNUC__) || defined(__clang__))
+        constexpr uint64_t traps = (UINT64_C(0x1f) << 8) | (UINT64_C(1) << 15);
+        uint64_t fpcr;
+        __asm__ volatile ("mrs %0, fpcr" : "=r"(fpcr));
+        return !(fpcr & traps);
+    #else
+        return false;
+    #endif
+    }
+
+    static void nvarray_dot_float_tile(
+        const double *left, const double *packed, double *out,
+        Py_ssize_t size, Py_ssize_t step
+    ) noexcept {
+        double sums[8] = {};
+        for (Py_ssize_t k = 0; k < size; ++k) {
+            const double value = left[k * step];
+            for (int lane = 0; lane < 8; ++lane)
+                sums[lane] += value * packed[8 * k + lane];
+        }
+        std::copy_n(sums, 8, out);
+    }
+
+    // Batched inner rounds the products before adding them, even on FMA targets.
+    #if defined(__GNUC__) && !defined(__clang__)
+    __attribute__((optimize("fp-contract=off")))
+    #endif
+    static void nvarray_inner_float_tile(
+        const double *left, const double *packed, double *out,
+        Py_ssize_t size, Py_ssize_t step
+    ) noexcept {
+    #if defined(__clang__)
+        #pragma clang fp contract(off)
+    #endif
+        double sums[8] = {};
+        for (Py_ssize_t k = 0; k < size; ++k) {
+            const double value = left[k * step];
+            for (int lane = 0; lane < 8; ++lane) {
+    #if defined(_MSC_VER) && !defined(__clang__)
+                volatile const double product = value * packed[8 * k + lane];
+    #else
+                const double product = value * packed[8 * k + lane];
+    #endif
+                sums[lane] += product;
+            }
+        }
+        std::copy_n(sums, 8, out);
+    }
+
+    static void nvarray_integer_dot_tile(
+        const uint64_t *left, const uint64_t *const *right, uint64_t *out,
+        Py_ssize_t size, Py_ssize_t left_step, Py_ssize_t right_step
+    ) noexcept {
+        uint64_t sums[8] = {};
+        for (Py_ssize_t k = 0; k < size; ++k) {
+            const uint64_t value = left[k * left_step];
+            for (int lane = 0; lane < 8; ++lane)
+                sums[lane] += value * right[lane][k * right_step];
+        }
+        std::copy_n(sums, 8, out);
+    }
+    """
+    bint nvarray_can_group_float_contractions() noexcept
+    void nvarray_dot_float_tile(
+        const double *left, const double *packed, double *out,
+        Py_ssize_t size, Py_ssize_t step,
+    ) noexcept
+    void nvarray_inner_float_tile(
+        const double *left, const double *packed, double *out,
+        Py_ssize_t size, Py_ssize_t step,
+    ) noexcept
+    void nvarray_integer_dot_tile(
+        const uint64_t *left, const uint64_t *const *right, uint64_t *out,
+        Py_ssize_t size, Py_ssize_t left_step, Py_ssize_t right_step,
+    ) noexcept
+
+
+cdef bint _bounded_float_contractions(
+    nvarray a, Py_ssize_t axis, Py_ssize_t rows, Py_ssize_t width,
+) noexcept:
+    cdef const double *data = <double*>a._storage.data
+    cdef const double *row
+    cdef Py_ssize_t i, k, step = a._steps[axis]
+    cdef uint64_t magnitude, outside = 0
+    cdef uint64_t low = _float_magnitude_bits(1e-100)
+    cdef uint64_t span = _float_magnitude_bits(1e100) - low
+    for i in range(rows):
+        row = data + _reduction_axis_offset(a, axis, i)
+        for k in range(width):
+            magnitude = _float_magnitude_bits(row[k * step])
+            outside |= (magnitude != 0) & (magnitude - low > span)
+    return outside == 0
+
+
+@cython.cdivision(True)
+cdef bint _try_tiled_contractions(
+    nvarray a, nvarray b, nvarray result, Py_ssize_t axis,
+    Py_ssize_t n, bint inner,
+) noexcept:
+    cdef Py_ssize_t rows, columns, i, j, k, lane, width, source_offset
+    cdef Py_ssize_t last = a._ndim - 1, astep = a._steps[last], bstep = b._steps[axis]
+    cdef Py_ssize_t positions[4]
+    cdef Py_ssize_t right_offsets[8]
+    cdef const uint64_t *right_words[8]
+    cdef const uint64_t *left_int = <uint64_t*>a._storage.data
+    cdef const uint64_t *right_int = <uint64_t*>b._storage.data
+    cdef const double *left_float = <double*>a._storage.data
+    cdef const double *right_float = <double*>b._storage.data
+    cdef uint64_t integer_tile[8]
+    cdef double float_tile[8]
+    cdef double packed[8 * 256]
+    cdef char *out = <char*>result._storage.data
+    cdef bint floating = a._storage.kind == FLOAT
+    if n < 16 or n > 256 or a._storage.kind != b._storage.kind or a._storage.kind == BOOL:
+        return False
+    rows = _array_size(a) // n
+    if rows < 8:
+        return False
+    columns = _array_size(result) // rows
+    if columns < 8:
+        return False
+    if floating and (
+        not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
+        or not nvarray_can_group_float_contractions()
+        or not _bounded_float_contractions(a, last, rows, n)
+        or not _bounded_float_contractions(b, axis, columns, n)
+    ):
+        return False
+    for j in range(0, columns, 8):
+        width = min(8, columns - j)
+        for lane in range(8):
+            # Pad partial tiles by repeating an existing, valid right operand.
+            right_offsets[lane] = _reduction_axis_offset(b, axis, j + (lane if lane < width else 0))
+        if floating:
+            for k in range(n):
+                for lane in range(8):
+                    packed[8 * k + lane] = right_float[right_offsets[lane] + k * bstep]
+        else:
+            for lane in range(8):
+                right_words[lane] = right_int + right_offsets[lane]
+        source_offset = a._offset
+        for k in range(last):
+            positions[k] = 0
+        for i in range(rows):
+            if floating:
+                if inner:
+                    nvarray_inner_float_tile(left_float + source_offset, packed, float_tile, n, astep)
+                else:
+                    nvarray_dot_float_tile(left_float + source_offset, packed, float_tile, n, astep)
+                memcpy(out + (i * columns + j) * 8, float_tile, width * 8)
+            else:
+                nvarray_integer_dot_tile(left_int + source_offset, right_words, integer_tile, n, astep, bstep)
+                memcpy(out + (i * columns + j) * 8, integer_tile, width * 8)
+            if i + 1 < rows:
+                source_offset = _next_strided_row(a, source_offset, positions, last)
+    return True
+
+
 cdef object _dot_vectors(nvarray a, nvarray b):
     cdef Py_ssize_t k, n = a._dims[0]
     cdef double total = 0
@@ -935,6 +1109,8 @@ def dot(left, right, out=None):
     if not shape:
         return _dot_vectors(a, b)
     result = _new_array(tuple(shape), kind)
+    if bd > 1 and _try_tiled_contractions(a, b, result, bd - 2, n, False):
+        return result
     size = _array_size(result)
     astep, bstep = a._steps[ad - 1], b._steps[bd - 2 if bd > 1 else 0]
     same_dtype = a._storage.kind == b._storage.kind
