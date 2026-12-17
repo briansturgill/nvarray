@@ -131,16 +131,11 @@ def main():
     parser.add_argument('--output', type=Path, help='Write the report to this path.')
     args = parser.parse_args()
     source = ROOT / 'benchmarks' / f'CURRENT_BENCHMARK_{REPORT_SUFFIX}'
-    output = TARGET_REPORT
-    if args.reports or not source.is_file():
-        output = TARGET_REPORT.with_name('BENCHMARK_TARGETS.md')
     if not args.reports and not source.is_file():
-        source = ROOT / 'benchmarks' / f'CURRENT_BENCHMARK_{PLATFORM_SUFFIX}.md'
-        if not source.is_file():
-            source = ROOT / 'benchmarks' / 'CURRENT_BENCHMARK_aarch64_linux.md'
+        parser.error(f'{source.name} is missing. Run the full benchmark or supply --reports.')
     text = report(source, args.reports or ())
     if args.write or args.output:
-        output = args.output or output
+        output = args.output or TARGET_REPORT
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(text, encoding='utf-8')
         print(text.splitlines()[2])

@@ -75,8 +75,8 @@ sorter. NumPy arrays must be converted explicitly before use as indices.
   reuse matching-dtype concatenate copy kernels for validated outputs.
 - [ ] Eliminate remaining intermediate results in unsupported layout/cast
   combinations and remaining generic reduction outputs where useful.
-- [ ] Resolve remaining per-case target misses in AI Files/BENCHMARK_TARGETS.md and
-  AI Files/BENCHMARK_TARGET_REPEATS.md. These are not silently treated as exceptions.
+- [ ] Resolve remaining per-case target misses in the host-specific
+  `AI Files/BENCHMARK_TARGETS_*.md` reports and `AI Files/BENCHMARK_TARGET_REPEATS.md`.
 - [ ] Revisit floating power when a suitable vector backend exists. The
   installed ARM libmvec has vector atan2 but no vector pow entry point.
 

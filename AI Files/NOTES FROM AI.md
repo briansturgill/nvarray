@@ -96,7 +96,8 @@ See [NUMPY_DIFFERENCES.md](../NUMPY_DIFFERENCES.md) for conversion limitations a
 ## Performance targets
 
 Run `./bin/python benchmarks/full_benchmark.py` for the full benchmark. It updates
-`benchmarks/CURRENT_BENCHMARK_aarch64_linux.md` and `AI Files/BENCHMARK_TARGETS.md`.
+`benchmarks/CURRENT_BENCHMARK_<arch>_<os>_<host>.md` and
+`AI Files/BENCHMARK_TARGETS_<arch>_<os>_<host>.md`.
 
 - Normal calls should be at least 1.2× faster than NumPy.
 - Known empty-allocation and tiny-creation exceptions may be at most 1.05× slower.
