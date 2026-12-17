@@ -1307,6 +1307,48 @@ cdef object _short_row_reduce(
     return _copy_output(result, output) if output is not None and output is not result else result
 
 
+@cython.cdivision(True)
+cdef void _sum_mean_strided(
+    nvarray a, const _numeric_input *source, _numeric_input *target,
+    const bint *reduced, Py_ssize_t size,
+) noexcept:
+    cdef _BroadcastRows rows
+    cdef Py_ssize_t last = a._ndim - 1, stride = 1, axis, row, i
+    cdef const _numeric_input *src
+    cdef _numeric_input *dst
+    rows.ndim = a._ndim
+    rows.inner = a._dims[last]
+    rows.rows = size // rows.inner
+    rows.ai = 0
+    rows.bi = 0
+    rows.step_a = a._steps[last]
+    rows.step_b = 0 if reduced[last] else 1
+    if not reduced[last]:
+        stride = rows.inner
+    for axis in range(last - 1, -1, -1):
+        rows.coordinates[axis] = 0
+        rows.dims[axis] = a._dims[axis]
+        rows.a_steps[axis] = a._steps[axis] if rows.dims[axis] > 1 else 0
+        rows.b_steps[axis] = 0 if reduced[axis] else stride
+        if not reduced[axis]:
+            stride *= rows.dims[axis]
+    for row in range(rows.rows):
+        src = source + rows.ai
+        dst = target + rows.bi
+        for i in range(rows.inner):
+            if _numeric_input is double:
+                # Keep the scalar accumulator first when both operands are NaNs.
+                (<volatile double*>dst)[i * rows.step_b] += src[i * rows.step_a]
+            elif _numeric_input is int64_t:
+                dst[i * rows.step_b] = <int64_t>(
+                    <uint64_t>dst[i * rows.step_b] + <uint64_t>src[i * rows.step_a]
+                )
+            else:
+                dst[i * rows.step_b] = (dst[i * rows.step_b] != 0 or src[i * rows.step_a] != 0)
+        if row + 1 < rows.rows:
+            _broadcast_rows_next(&rows)
+
+
 cdef object _sum_mean_options(
     object value, object axis, bint keepdims, object dtype, object out, bint is_mean
 ):
@@ -1316,11 +1358,10 @@ cdef object _sum_mean_options(
     )
     cdef list dims = []
     cdef tuple shape
-    cdef Py_ssize_t i, j, linear, coord, target, offset, count, size, mean_count = 1, output_size
+    cdef Py_ssize_t i, j, count, size, mean_count = 1, output_size
     cdef bint reduced[4]
     cdef int kind
-    cdef uint64_t total
-    cdef int64_t integer, invalid_integer = 0
+    cdef int64_t invalid_integer = 0
     cdef double x
     cdef double *float_source
     cdef double *float_target
@@ -1443,34 +1484,21 @@ cdef object _sum_mean_options(
     if size and a._ndim == 3:
         _sum_mean_3d(a, result, reduced, kind)
         size = 0
-    for i in range(size):
-        linear = i
-        target = result._offset
-        count = 1
-        offset = a._offset
-        for j in range(a._ndim - 1, -1, -1):
-            coord = linear % a._dims[j]
-            linear //= a._dims[j]
-            offset += coord * a._steps[j]
-            if not reduced[j]:
-                target += coord * count
-                count *= a._dims[j]
+    if size:
         if kind == FLOAT:
-            x = _read_double(result._storage, target) + _read_double(a._storage, offset)
-            _write_double(result._storage, target, x)
-        elif kind == INT:
-            total = (
-                <uint64_t
-                >_read_int(result._storage, target) +
-                <uint64_t
-                >_read_int(a._storage, offset)
+            _sum_mean_strided(
+                a, <double*>a._storage.data + a._offset,
+                <double*>result._storage.data + result._offset, reduced, size,
             )
-            _write_int(result._storage, target, <int64_t>total)
+        elif kind == INT:
+            _sum_mean_strided(
+                a, <int64_t*>a._storage.data + a._offset,
+                <int64_t*>result._storage.data + result._offset, reduced, size,
+            )
         else:
-            _write_int(
-                result._storage,
-                target,
-                _read_int(result._storage, target) or _read_int(a._storage, offset),
+            _sum_mean_strided(
+                a, <unsigned char*>a._storage.data + a._offset,
+                <unsigned char*>result._storage.data + result._offset, reduced, size,
             )
     if is_mean:
         if not mean_count:
@@ -1494,9 +1522,9 @@ cdef object _sum_mean_options(
                 for i in range(result.size):
                     float_target[i] /= x
         elif kind == INT:
-            for i in range(result._offset, result._offset + result.size):
-                integer = _read_int(result._storage, i)
-                _write_int(result._storage, i, <int64_t>(<double>integer / mean_count))
+            int_target = <int64_t*>result._storage.data + result._offset
+            for i in range(result.size):
+                int_target[i] = <int64_t>(<double>int_target[i] / mean_count)
     if output is not None:
         return _copy_output(result, output)
     return result if shape else result._get(0)
