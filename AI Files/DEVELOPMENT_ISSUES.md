@@ -7571,3 +7571,44 @@ with 45.63 µs for its scalar packed 512 × 64 reduction, and 40.22 µs
 versus 45.15 µs for stepped rows. On wider stepped rows it lost that
 advantage. The measurements favor investigating output staging and
 the strided native kernel before replacing the portable comparison loop.
+
+#### Stage wide outputs and vectorize strided row extrema
+
+For wide packed rows above 512 input values, stage the result before
+writing to `out`. This removes the input-wide NaN scan and preserves
+the destination when an all-NaN warning raises. At 512 values, staging
+and direct output had similar costs. At 17 finite values, staging
+added about 55 ns, so small inputs retain the existing scan. Empty
+outputs retain the supplied view. The shared fallback uses the typed
+min or max loop with the operation selected before scanning each row.
+
+The ARM64 row kernel now also reads a pair of elements at a time from
+reversed and step-two inputs. Each load stays within the logical row.
+The zero-sign correction follows logical order. The existing
+floating-point mode check and signaling-NaN retry also apply to the
+new layouts. The full benchmark measures reversed and step-two rows
+with reused output at both standard sizes.
+
+On Fluffy WSL with GCC 13.3 and NumPy 2.5.5, the native full report
+put packed `nanmin` and `nanmax` at 3.55 and 3.51 µs for 512 × 64,
+down from 7.39 and 7.38 µs in the previous report. Reversed rows took
+6.91 and 5.13 µs. Step-two rows took 6.74 and 6.64 µs. The four
+strided cases were 2.29–3.20× as fast as NumPy. In a separate focused
+test of 512 × 256 step-two rows, `nanmin` fell from 66.66 to 24.31 µs
+and `nanmax` from 129.76 to 25.39 µs. NumPy took 36.13 and 36.47 µs
+in that same run.
+
+In the finite-only check, the 17-value calls were back to 129–139 ns
+with the staging cutoff. The 3 × 33 finite `nanmax` case took 268 ns,
+up from 239 ns. The 8 × 33 finite `nanmax` case stayed at 183–186 ns.
+
+All 8,640 before-and-after checks matched result bytes, strides,
+warnings, exceptions, and floating-point flags. The functional suite
+passed 12,040 tests with 65 skips.
+
+The common build reduced the packed 512 × 64 times from 29.27 to
+14.96 µs for `nanmin` and from 43.04 to 35.30 µs for `nanmax`. Its six
+512 × 64 row cases still took 1.04–2.97× as long as NumPy. The six
+8 × 33 common cases and all 12 native row cases met the 1.2× target.
+The full native report met 2,121 of 2,173 targets, with 52 misses. The
+full common report met 2,011, with 162 misses.

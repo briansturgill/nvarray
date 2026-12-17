@@ -1188,10 +1188,11 @@ cdef object _short_row_reduce(
         ):
             return _ARG_MISSING
         output._require_writable()
-        if n > 16 and op in (4, 5) and _contains_nan(
-            <double*>a._storage.data + a._offset, rows * n
+        if rows and n > 16 and op in (4, 5) and (
+            rows * n > 512
+            or _contains_nan(<double*>a._storage.data + a._offset, rows * n)
         ):
-            # The wider reduction warns before assigning to out.
+            # Stage before any warning. For small inputs the scan can save an allocation.
             result = _new_array(shape, result_kind, False)
         else:
             result = output
@@ -1241,7 +1242,7 @@ cdef object _short_row_reduce(
             target[i] = nvarray_nansum_float(source + i * n, n)
         return result
     if NVARRAY_ARM64_KERNELS and op in (4, 5):
-        status = nvarray_nan_extreme_matrix(source, target, rows, n, n, 0, op == 5)
+        status = nvarray_nan_extreme_matrix(source, target, rows, n, n, 1, 0, op == 5)
         if status >= 0:
             if status:
                 warnings.warn("All-NaN slice encountered", RuntimeWarning, stacklevel=2)
@@ -1279,13 +1280,10 @@ cdef object _short_row_reduce(
                     total, best = x, j
             indices[i] = best
         elif op in (4, 5):
-            found, total = False, NAN
-            for j in range(n):
-                x = source[i * n + j]
-                if not c_isnan(x):
-                    if not found or (x > total if op == 5 else x < total):
-                        total = x
-                    found = True
+            total = -INFINITY if op == 5 else INFINITY
+            found = _accumulate_nan_extreme(source + i * n, n, 1, op == 5, &total)
+            if not found:
+                total = NAN
             target[i] = total
             missing |= not found
         elif op == 6:
@@ -2177,7 +2175,7 @@ cdef object _nan_reduce_axis(nvarray a, Py_ssize_t axis, bint keepdims, int op):
         status = -1
         if (NVARRAY_ARM64_KERNELS or (NVARRAY_X64_SSE2 and not NVARRAY_MSVC_X64)) and op != 6:
             status = nvarray_nan_extreme_matrix(
-                source + a._offset, target, n, rows, step, a._steps[1 - axis], op == 5,
+                source + a._offset, target, n, rows, step, 1, a._steps[1 - axis], op == 5,
             )
         if status < 0:
             status = nvarray_nan_columns(
@@ -2188,9 +2186,11 @@ cdef object _nan_reduce_axis(nvarray a, Py_ssize_t axis, bint keepdims, int op):
         return result
     if (
         NVARRAY_ARM64_KERNELS and op != 6 and a._ndim == 2 and n >= 32
-        and rows >= 8 and step == 1 and a._steps[1 - axis] == n
+        and rows >= 8 and step in (-2, -1, 1, 2)
     ):
-        status = nvarray_nan_extreme_matrix(source + a._offset, target, rows, n, n, 0, op == 5)
+        status = nvarray_nan_extreme_matrix(
+            source + a._offset, target, rows, n, a._steps[1 - axis], step, 0, op == 5,
+        )
         if status >= 0:
             if status:
                 warnings.warn("All-NaN slice encountered", RuntimeWarning, stacklevel=2)

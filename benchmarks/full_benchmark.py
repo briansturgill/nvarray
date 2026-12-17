@@ -292,6 +292,11 @@ def chart(data, *, common=False, started_at=None):
             elif name in ("nanmin.rows_out", "nanmax.rows_out"):
                 name = f"Output reuse: {name.split('.')[0]} across rows"
                 inputs = "8 × 33, float64" if size == 3 else "512 × 64, float64"
+            elif name in NAN_STRIDED_ROW_CASES:
+                operation, step = NAN_STRIDED_ROW_CASES[name]
+                name = f"Output reuse: {operation} across strided rows"
+                dimensions = "8 × 33" if size == 3 else "512 × 64"
+                inputs = f"{dimensions}, float64, step {step}"
             elif name in NAN_LAYOUT_CASES:
                 operation, axis = NAN_LAYOUT_CASES[name]
                 name = f"Output reuse: {operation} along axis {axis}"
@@ -558,6 +563,12 @@ NAN_LAYOUT_CASES = {
     "nansum.rows_out": ("nansum", 1),
 }
 
+NAN_STRIDED_ROW_CASES = {
+    f"{name}.rows_out_step_{step}": (name, step)
+    for name in ("nanmin", "nanmax")
+    for step in (-1, 2)
+}
+
 CUMULATIVE_LAYOUT_CASES = {
     "cumsum.reversed_out": ("cumsum", None, "reversed"),
     "cumprod.columns_out": ("cumprod", 0, "packed"),
@@ -699,6 +710,7 @@ SUPPLEMENTAL_CASES = (
     "fmax", "fmin", "fmin.different", "copysign",
     "isscalar",
     "nanmin", "nanmax", "nanmin.rows_out", "nanmax.rows_out",
+    *NAN_STRIDED_ROW_CASES,
     *NAN_LAYOUT_CASES,
     "var", "std",
     "take",
@@ -860,13 +872,17 @@ def _supplemental_case(name, size, module):
         value = qa.array(source) if module is qa else source
         axis = 0 if name == "repeat.rows" else 1
         return lambda: module.repeat(value, 2, axis=axis)
-    if name in ("nanmin.rows_out", "nanmax.rows_out"):
+    if name in ("nanmin.rows_out", "nanmax.rows_out") or name in NAN_STRIDED_ROW_CASES:
         rows, columns = (8, 33) if size == 3 else (512, 64)
-        source = np.linspace(-2.0, 3.0, rows * columns).reshape(rows, columns)
-        source[:, ::11] = np.nan
+        operation_name, step = NAN_STRIDED_ROW_CASES.get(name, (name.split(".")[0], 1))
+        storage_columns = columns * abs(step)
+        source = np.linspace(-2.0, 3.0, rows * storage_columns).reshape(rows, storage_columns)
+        source[:, ::step][:, ::11] = np.nan
         value = qa.array(source) if module is qa else source
+        if step != 1:
+            value = value[:, ::step]
         output = module.empty(rows)
-        operation = getattr(module, name.split(".")[0])
+        operation = getattr(module, operation_name)
         return lambda: operation(value, axis=1, out=output)
     if name in NAN_LAYOUT_CASES:
         operation_name, axis = NAN_LAYOUT_CASES[name]
