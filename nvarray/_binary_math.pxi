@@ -5111,35 +5111,40 @@ cdef void _strided_clip_integer(
             target[i] = x if x < high else high
 
 
-cdef void _strided_clip_float_bounds(
-    double *source,
-    double *lower,
-    double *upper,
-    double *target,
+ctypedef fused _clip_bound_type:
+    double
+    int64_t
+
+
+cdef void _strided_clip_bounds(
+    _clip_bound_type *source,
+    _clip_bound_type *lower,
+    _clip_bound_type *upper,
+    _clip_bound_type *target,
     Py_ssize_t size,
     Py_ssize_t astep,
     Py_ssize_t lstep,
     Py_ssize_t ustep,
 ) noexcept:
     cdef Py_ssize_t i
-    cdef double x, y
+    cdef _clip_bound_type x, y
     if lower != NULL and upper != NULL:
         for i in range(size):
             x = source[i * astep]
             y = lower[i * lstep]
-            x = x if c_isnan(x) or x > y else y
+            x = x if (_clip_bound_type is double and c_isnan(x)) or x > y else y
             y = upper[i * ustep]
-            target[i] = x if c_isnan(x) or x < y else y
+            target[i] = x if (_clip_bound_type is double and c_isnan(x)) or x < y else y
     elif lower != NULL:
         for i in range(size):
             x = source[i * astep]
             y = lower[i * lstep]
-            target[i] = x if c_isnan(x) or x > y else y
+            target[i] = x if (_clip_bound_type is double and c_isnan(x)) or x > y else y
     else:
         for i in range(size):
             x = source[i * astep]
             y = upper[i * ustep]
-            target[i] = x if c_isnan(x) or x < y else y
+            target[i] = x if (_clip_bound_type is double and c_isnan(x)) or x < y else y
 
 
 def clip(
@@ -5181,6 +5186,9 @@ def clip(
     cdef double *target
     cdef double *lower_data
     cdef double *upper_data
+    cdef int64_t *int_target
+    cdef int64_t *int_lower
+    cdef int64_t *int_upper
     cdef Py_ssize_t lower_step, upper_step
     cdef int64_t ix = 0, iy
     cdef _BroadcastRows lower_rows, upper_rows
@@ -5482,6 +5490,38 @@ def clip(
                     maximum_value is not None,
                 )
         return _scalar_result(result, scalar_output)
+    if a._storage.kind == INT and kind == INT and (
+        lower is None or lower_kind == INT
+    ) and (upper is None or upper_kind == INT):
+        lower_source = lower if lower is not None else a
+        upper_source = upper if upper is not None else a
+        _broadcast_rows_init(&lower_rows, a, lower_source, result, size)
+        _broadcast_rows_init(&upper_rows, a, upper_source, result, size)
+        int_target = <int64_t*>result._storage.data
+        for row in range(lower_rows.rows):
+            int_lower = NULL
+            int_upper = NULL
+            lower_step = upper_step = 0
+            if lower is not None:
+                int_lower = <int64_t*>lower._storage.data + lower_rows.bi
+                lower_step = lower_rows.step_b
+            elif lower_scalar:
+                int_lower = &low_int
+            if upper is not None:
+                int_upper = <int64_t*>upper._storage.data + upper_rows.bi
+                upper_step = upper_rows.step_b
+            elif upper_scalar:
+                int_upper = &high_int
+            _strided_clip_bounds(
+                <int64_t*>a._storage.data + lower_rows.ai,
+                int_lower, int_upper, int_target, lower_rows.inner,
+                lower_rows.step_a, lower_step, upper_step,
+            )
+            int_target += lower_rows.inner
+            if row + 1 < lower_rows.rows:
+                _broadcast_rows_next(&lower_rows)
+                _broadcast_rows_next(&upper_rows)
+        return _scalar_result(result, scalar_output)
     if a._storage.kind == FLOAT:
         lower_source = lower if lower is not None else a
         upper_source = upper if upper is not None else a
@@ -5512,7 +5552,7 @@ def clip(
                     else:
                         upper_data = <double*>upper._storage.data + upper_rows.bi
                         upper_step = upper_rows.step_b
-                _strided_clip_float_bounds(
+                _strided_clip_bounds(
                     source,
                     lower_data,
                     upper_data,

@@ -796,6 +796,67 @@ def test_flat_coordinate_modes(order, mode):
         nv.unravel_index([6], (2, 3), order=order)
 
 
+@pytest.mark.parametrize("order", ["C", "F"])
+def test_flat_coordinates_with_stepped_and_broadcast_inputs(order):
+    raw = np.array([0, 19, 1, 255], dtype=np.uint8).reshape(1, 1, 4, 1)
+    lower = np.array([-(2**63), -1, 2**63 - 1], dtype=np.int64).reshape(3, 1, 1, 1)
+    upper = np.arange(10).reshape(1, 1, 1, 10)
+    actual = nv.ravel_multi_index(
+        (
+            nv.asarray(lower),
+            nv.asarray(raw.view(np.bool_))[:, :, ::-2],
+            nv.asarray(upper)[..., ::-2],
+        ),
+        (7, 2, 4),
+        mode=("wrap", "raise", "clip"),
+        order=order,
+    )
+    expected = np.ravel_multi_index(
+        (lower, (raw != 0)[:, :, ::-2], upper[..., ::-2]),
+        (7, 2, 4), mode=("wrap", "raise", "clip"), order=order,
+    )
+    np.testing.assert_array_equal(actual, expected)
+    with pytest.raises(ValueError, match="invalid entry in coordinates array"):
+        nv.ravel_multi_index(
+            (nv.asarray(lower), nv.asarray(upper)[..., ::2]), (7, 4), "raise",
+        )
+
+
+def test_clip_reads_strided_integer_bounds_without_float_conversion():
+    source = np.arange(120, dtype=np.int64).reshape(2, 6, 10) + 2**62
+    lower = source[:, ::2, :1] + 5
+    upper = source[1:, :1, ::2] - 3
+    values = source[::-1, ::2, ::-2]
+    for lo, hi in ((lower, upper), (lower, None), (2**62 + 7, upper)):
+        result = nv.clip(
+            nv.asarray(values),
+            nv.asarray(lo) if isinstance(lo, np.ndarray) else lo,
+            nv.asarray(hi) if isinstance(hi, np.ndarray) else hi,
+        )
+        np.testing.assert_array_equal(result, np.clip(values, lo, hi))
+
+
+def test_bincount_stepped_indices_and_weights_preserve_accumulation_order():
+    indices = np.array([9, 2, 9, 2, 9, 2, 9, 0], dtype=np.int64)[::-2]
+    weights = np.array([5, 0, 1e16, 0, 1, 0, -1e16, 0], dtype=np.float64)[::2]
+    for ref_weights in (None, weights):
+        actual = nv.bincount(
+            nv.asarray(indices), weights=None if ref_weights is None else nv.asarray(ref_weights),
+        )
+        np.testing.assert_array_equal(actual, np.bincount(indices, weights=ref_weights))
+
+    raw = np.array(
+        [0, 0, 0x7FF8000000000019, 0, 0x7FF8000000000055, 0, 0, 0],
+        dtype=np.uint64,
+    )
+    special_weights = raw.view(np.float64)[::2]
+    actual = nv.bincount(nv.asarray(indices), weights=nv.asarray(special_weights))
+    expected = nv.bincount(nv.asarray(indices), weights=special_weights)
+    np.testing.assert_array_equal(
+        np.asarray(actual).view(np.uint64), np.asarray(expected).view(np.uint64),
+    )
+
+
 def test_periodic_interpolation_and_invalid_samples():
     options = {"period": 360}
     np.testing.assert_allclose(

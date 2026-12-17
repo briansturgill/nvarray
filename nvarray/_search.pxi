@@ -632,6 +632,34 @@ def unravel_index(indices, shape, order="C"):
     return tuple(outputs)
 
 
+@cython.cdivision(True)
+cdef void _accumulate_ravel_coordinates(
+    nvarray a, nvarray result, const _index_span_type *data, Py_ssize_t length,
+    Py_ssize_t dim, Py_ssize_t stride, int mode,
+) except *:
+    cdef _BroadcastRows rows
+    cdef Py_ssize_t row, i
+    cdef int64_t coordinate
+    cdef int64_t *target = <int64_t*>result._storage.data
+    _broadcast_rows_init(&rows, a, a, result, length)
+    for row in range(rows.rows):
+        for i in range(rows.inner):
+            coordinate = _index_span_value(data[rows.ai + i * rows.step_a])
+            if <uint64_t>coordinate >= <uint64_t>dim:
+                if mode == 1:
+                    coordinate %= dim
+                    if coordinate < 0:
+                        coordinate += dim
+                elif mode == 2:
+                    coordinate = 0 if coordinate < 0 else dim - 1
+                else:
+                    raise ValueError("invalid entry in coordinates array")
+            target[i] += coordinate * stride
+        target += rows.inner
+        if row + 1 < rows.rows:
+            _broadcast_rows_next(&rows)
+
+
 def ravel_multi_index(multi_index, dims, mode="raise", order="C"):
     """Convert coordinates to flat indices.
 
@@ -645,7 +673,7 @@ def ravel_multi_index(multi_index, dims, mode="raise", order="C"):
         except TypeError:
             pass
     cdef tuple dimensions = _shape_tuple(dims), result_shape = ()
-    cdef list arrays, modes, strides
+    cdef list arrays, modes
     cdef nvarray a, result
     cdef Py_ssize_t i, j, length, stride = 1, dim, position
     cdef Py_ssize_t ndims = len(dimensions)
@@ -654,13 +682,15 @@ def ravel_multi_index(multi_index, dims, mode="raise", order="C"):
     cdef Py_ssize_t source_steps[4]
     cdef char *sources[4]
     cdef int kinds[4]
+    cdef int mode_codes[4]
     cdef int64_t *target
     cdef int64_t *native_source
     cdef Py_ssize_t first_dim, second_dim, native_length, multiplier, addend
     cdef int64_t constant
     cdef int64_t coordinate
-    cdef bint scalar = True, native = True
-    cdef object value
+    cdef int mode_code
+    cdef bint scalar = True, native = True, typed_modes = True, empty_dim = False
+    cdef object value, mode_entry
     if order not in ("C", "F"):
         raise ValueError("order must be 'C' or 'F'")
     if len(multi_index) != len(dimensions):
@@ -702,20 +732,35 @@ def ravel_multi_index(multi_index, dims, mode="raise", order="C"):
                 target[i] = <Py_ssize_t>coordinate * multiplier + addend
             return result
     arrays = []
-    strides = [1] * len(dimensions)
-    modes = list(mode) if isinstance(mode, (tuple, list)) else [mode] * len(dimensions)
-    if len(modes) != len(dimensions) or builtins.any(
-        m not in ("raise", "wrap", "clip") for m in modes
-    ):
+    modes = list(mode) if isinstance(mode, (tuple, list)) else [mode] * ndims
+    if len(modes) != ndims:
         raise ValueError("invalid mode")
+    for j in range(ndims):
+        mode_entry = modes[j]
+        if type(mode_entry) is not str:
+            if mode_entry not in ("raise", "wrap", "clip"):
+                raise ValueError("invalid mode")
+            typed_modes = False
+        elif mode_entry == "raise":
+            mode_codes[j] = 0
+        elif mode_entry == "wrap":
+            mode_codes[j] = 1
+        elif mode_entry == "clip":
+            mode_codes[j] = 2
+        else:
+            raise ValueError("invalid mode")
     _shape_size(dimensions)
     for j in (
-        range(len(dimensions) - 1, -1, -1) if order == "C" else range(len(dimensions))
+        range(ndims - 1, -1, -1) if order == "C" else range(ndims)
     ):
-        strides[j] = stride
-        if dimensions[j] and stride > PY_SSIZE_T_MAX // dimensions[j]:
+        dim = dimensions[j]
+        native_dims[j] = dim
+        native_strides[j] = stride
+        if not dim:
+            empty_dim = True
+        elif stride > PY_SSIZE_T_MAX // dim:
             raise OverflowError("array is too large")
-        stride *= dimensions[j]
+        stride *= dim
     for value in multi_index:
         scalar = scalar and _is_scalar_input(value)
         a = _index_array(value)
@@ -725,19 +770,17 @@ def ravel_multi_index(multi_index, dims, mode="raise", order="C"):
         result_shape = _broadcast_shape(result_shape, a._shape)
     result = _new_array(result_shape, INT, False)
     length = _shape_size(result_shape)
-    if length and builtins.any(dim == 0 for dim in dimensions):
+    if length and empty_dim:
         raise ValueError("cannot index into an empty dimension")
     for j in range(ndims):
         a = arrays[j]
         if (
-            modes[j] != "raise"
+            (mode_codes[j] != 0 if typed_modes else modes[j] != "raise")
             or not _is_contiguous(a)
             or (a._shape != result_shape and _array_size(a) != 1)
         ):
             native = False
             break
-        native_dims[j] = dimensions[j]
-        native_strides[j] = strides[j]
         kinds[j] = a._storage.kind
         sources[j] = <char*>a._storage.data + a._offset * _itemsize(a._storage.kind)
         source_steps[j] = 0 if _array_size(a) == 1 else 1
@@ -755,19 +798,38 @@ def ravel_multi_index(multi_index, dims, mode="raise", order="C"):
                 position += <Py_ssize_t>coordinate * native_strides[j]
             target[i] = position
         return _scalar_result(result, scalar)
+    if typed_modes:
+        if length:
+            memset(result._storage.data, 0, length * sizeof(int64_t))
+            for j in range(ndims):
+                a = arrays[j]
+                dim = native_dims[j]
+                stride = native_strides[j]
+                mode_code = mode_codes[j]
+                if a._storage.kind == INT:
+                    _accumulate_ravel_coordinates(
+                        a, result, <int64_t*>a._storage.data, length,
+                        dim, stride, mode_code,
+                    )
+                else:
+                    _accumulate_ravel_coordinates(
+                        a, result, <unsigned char*>a._storage.data, length,
+                        dim, stride, mode_code,
+                    )
+        return _scalar_result(result, scalar)
     for i in range(length):
         position = 0
-        for j in range(len(dimensions)):
+        for j in range(ndims):
             a = arrays[j]
             coordinate = _read_int(a._storage, _broadcast_offset(a, result_shape, i))
-            dim = dimensions[j]
+            dim = native_dims[j]
             if modes[j] == "wrap":
                 coordinate %= dim
             elif modes[j] == "clip":
                 coordinate = builtins.min(builtins.max(coordinate, 0), dim - 1)
             elif coordinate < 0 or coordinate >= dim:
                 raise ValueError("invalid entry in coordinates array")
-            position += <Py_ssize_t>coordinate * <Py_ssize_t>strides[j]
+            position += <Py_ssize_t>coordinate * native_strides[j]
         _write_int(result._storage, i, position)
     return _scalar_result(result, scalar)
 
@@ -838,7 +900,7 @@ def bincount(value, weights=None, minlength=0):
     Count nonnegative one-dimensional integers, optionally using weights."""
     cdef nvarray a = _as_array(value)
     cdef nvarray w, result
-    cdef Py_ssize_t i, length, output_size, index
+    cdef Py_ssize_t i, length, output_size, index, source_step, weight_step
     cdef int64_t item, minimum, maximum
     cdef int64_t *source
     cdef int64_t *target
@@ -861,15 +923,24 @@ def bincount(value, weights=None, minlength=0):
             w._ndim == 1
             and w._dims[0] == length
             and w._storage.kind == FLOAT
-            and w._steps[0] == 1
         )
+        if direct_weights and a._storage.kind == INT and (
+            a._steps[0] != 1 or w._steps[0] != 1
+        ):
+            # Keep the existing generic accumulation for NaN payloads.
+            direct_weights = (
+                NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+                and not _contains_nan_strided(
+                    <double*>w._storage.data + w._offset, length, w._steps[0],
+                )
+            )
     if (
         (weights is None or direct_weights)
         and a._storage.kind == INT
-        and a._steps[0] == 1
     ):
         source = <int64_t*>a._storage.data + a._offset
-        if weights is None and length >= 64 and nvarray_count_small_bins(
+        source_step = a._steps[0]
+        if weights is None and source_step == 1 and length >= 64 and nvarray_count_small_bins(
             source, length, small_counts, &small_size
         ):
             output_size = max(output_size, small_size)
@@ -877,7 +948,9 @@ def bincount(value, weights=None, minlength=0):
             copied = min(output_size, 64)
             memcpy(result._storage.data, small_counts, copied * sizeof(int64_t))
             return result
-        if length >= 32 and nvarray_int_minmax(source, length, &minimum, &maximum):
+        if source_step == 1 and length >= 32 and nvarray_int_minmax(
+            source, length, &minimum, &maximum,
+        ):
             if minimum < 0 or maximum >= PY_SSIZE_T_MAX:
                 for i in range(length):
                     item = source[i]
@@ -891,7 +964,7 @@ def bincount(value, weights=None, minlength=0):
                 output_size = maximum + 1
         else:
             for i in range(length):
-                item = source[i]
+                item = source[i * source_step]
                 if item < 0:
                     raise ValueError("bincount input must not contain negative values")
                 if item >= PY_SSIZE_T_MAX:
@@ -901,14 +974,20 @@ def bincount(value, weights=None, minlength=0):
         if direct_weights and length:
             result = _new_vector((output_size,), output_size, FLOAT, True)
             weight_data = <double*>w._storage.data + w._offset
+            weight_step = w._steps[0]
             weighted_target = <double*>result._storage.data
-            for i in range(length):
-                weighted_target[<Py_ssize_t>source[i]] += weight_data[i]
+            if source_step == 1 and weight_step == 1:
+                for i in range(length):
+                    weighted_target[<Py_ssize_t>source[i]] += weight_data[i]
+            else:
+                for i in range(length):
+                    index = <Py_ssize_t>source[i * source_step]
+                    weighted_target[index] += weight_data[i * weight_step]
         else:
             result = _new_array((output_size,), INT)
             target = <int64_t*>result._storage.data
             for i in range(length):
-                target[<Py_ssize_t>source[i]] += 1
+                target[<Py_ssize_t>source[i * source_step]] += 1
         return result
     for i in range(length):
         item = _read_int(a._storage, a._offset + i * a._steps[0])
