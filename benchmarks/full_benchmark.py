@@ -348,6 +348,15 @@ def chart(data, *, common=False, started_at=None):
                 name = operation
                 dimensions = "16 × 16" if size == 3 else "128 × 128"
                 inputs = f"{dimensions}, {detail}"
+            elif name in STRIDED_TRANSCENDENTAL_OUTPUT_CASES:
+                name = f"Output reuse: {STRIDED_TRANSCENDENTAL_OUTPUT_CASES[name]}"
+                dimensions = "4 × 4 × 8" if size == 3 else "4 × 512 × 8"
+                inputs = f"{dimensions}, stepped int64 input and float64 output"
+            elif name in BOOLEAN_COUNT_CASES:
+                operation, layout, _ = BOOLEAN_COUNT_CASES[name]
+                name = operation.replace("_", " ")
+                dimensions = "128" if size == 3 else "16,384"
+                inputs = f"{dimensions} values, {layout} bool"
             elif name in PREDICATE_LAYOUT_CASES:
                 operation, _, label, layout = PREDICATE_LAYOUT_CASES[name]
                 name = f"Strided predicates: {operation}"
@@ -646,8 +655,21 @@ TYPED_INDEX_CASES = {
     "take.sparse_reversed_source": ("take", "65,536-element reversed float64 vector"),
     "take.boolean_indices": ("take", "reversed float64 vector, Boolean indices"),
     "take.wrapped_columns": ("take", "transposed int64 matrix, wrap mode"),
+    "take.multidimensional_indices": ("take", "int64 matrix, reversed 3D int64 indices"),
     "unravel_index.stepped": ("unravel_index", "strided int64 matrix, C order"),
     "repeat.stepped_counts": ("repeat", "int64 vector, strided int64 counts"),
+}
+
+STRIDED_TRANSCENDENTAL_OUTPUT_CASES = {
+    "sin.stepped_out": "sin",
+    "sqrt.stepped_out": "sqrt",
+}
+
+BOOLEAN_COUNT_CASES = {
+    "squared_length.packed_bool": ("squared_length", "packed", 1),
+    "squared_length.stepped_bool": ("squared_length", "stepped", -2),
+    "count_nonzero.packed_bool": ("count_nonzero", "packed", 1),
+    "sum.packed_bool": ("sum", "packed", 1),
 }
 
 STRIDED_ARRAY_CASES = {
@@ -704,6 +726,8 @@ SUPPLEMENTAL_CASES = (
     *TYPED_INDEX_CASES,
     *STRIDED_ARRAY_CASES,
     *STRIDED_QUERY_CASES,
+    *STRIDED_TRANSCENDENTAL_OUTPUT_CASES,
+    *BOOLEAN_COUNT_CASES,
     *PREDICATE_LAYOUT_CASES,
     "meshgrid", "indices", "vecdot",
     "float64", "int64", "intp", "bool",
@@ -1006,6 +1030,22 @@ def _supplemental_case(name, size, module):
         data_weights = rng.standard_normal(2 * side * side)
         weights = (qa.asarray(data_weights) if module is qa else data_weights)[::2]
         return lambda: module.bincount(bins, weights=weights)
+    if name in STRIDED_TRANSCENDENTAL_OUTPUT_CASES:
+        shape = (4, 4 if size == 3 else 512, 16)
+        data = np.random.default_rng(113).integers(1, 100, shape, dtype=np.int64)
+        value = (qa.asarray(data) if module is qa else data)[::-1, :, ::2]
+        output = module.empty(shape)[:, :, ::2]
+        operation = getattr(module, STRIDED_TRANSCENDENTAL_OUTPUT_CASES[name])
+        return lambda: operation(value, out=output)
+    if name in BOOLEAN_COUNT_CASES:
+        length = 128 if size == 3 else 16384
+        operation_name, _, step = BOOLEAN_COUNT_CASES[name]
+        data = np.random.default_rng(113).integers(0, 2, length * abs(step)).astype(bool)
+        value = (qa.asarray(data) if module is qa else data)[::step]
+        if module is np and operation_name == "squared_length":
+            operation_name = "count_nonzero"
+        operation = getattr(module, operation_name)
+        return lambda: operation(value)
     if name in TYPED_INDEX_CASES:
         count = 32 if size == 3 else 1024
         rng = np.random.default_rng(553)
@@ -1026,6 +1066,12 @@ def _supplemental_case(name, size, module):
             values = (qa.asarray(data) if module is qa else data).T
             indices = (qa.asarray(keys) if module is qa else keys)[::-2]
             return lambda: module.take(values, indices, axis=1, mode="wrap")
+        if name == "take.multidimensional_indices":
+            data = np.arange(256, dtype=np.int64).reshape(1, 256)
+            keys = rng.integers(-256, 256, (count // 8, 8, 2), dtype=np.int64)
+            values = qa.asarray(data) if module is qa else data
+            indices = (qa.asarray(keys) if module is qa else keys)[::-1, :, ::2]
+            return lambda: module.take(values, indices, axis=1)
         if name == "take.sparse_reversed_source":
             data = np.arange(131072, dtype=np.float64)
             keys = rng.integers(-65536, 65536, count * 2, dtype=np.int64)

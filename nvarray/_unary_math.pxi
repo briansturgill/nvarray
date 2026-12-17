@@ -1223,10 +1223,42 @@ cdef object _math_unary(object value, int op):
     return _scalar_result(result, _is_scalar_input(value))
 
 
+@cython.cdivision(True)
+cdef void _transcendental_output_rows(
+    nvarray a, nvarray result, const _round_input_type *source, Py_ssize_t size, int op,
+) noexcept:
+    cdef Py_ssize_t last = a._ndim - 1
+    cdef Py_ssize_t inner = a._dims[last], source_step = a._steps[last]
+    cdef Py_ssize_t target_step = result._steps[last]
+    cdef Py_ssize_t source_offset = a._offset, target_offset = result._offset
+    cdef Py_ssize_t rows = size // inner, row, i
+    cdef Py_ssize_t source_coordinates[4]
+    cdef Py_ssize_t target_coordinates[4]
+    cdef const _round_input_type *src
+    cdef double *dst
+    for i in range(last):
+        source_coordinates[i] = target_coordinates[i] = 0
+    for row in range(rows):
+        src = source + source_offset
+        dst = <double*>result._storage.data + target_offset
+        if op == 1:
+            for i in range(inner):
+                if _round_input_type is double or _round_input_type is int64_t:
+                    dst[i * target_step] = c_sin(<double>src[i * source_step])
+                else:
+                    # Keep the constant arguments used for Boolean sine.
+                    dst[i * target_step] = c_sin(1.0) if src[i * source_step] else c_sin(0.0)
+        else:
+            for i in range(inner):
+                dst[i * target_step] = c_sqrt(<double>_numeric_value(src[i * source_step]))
+        if row + 1 < rows:
+            source_offset = _next_strided_row(a, source_offset, source_coordinates, last)
+            target_offset = _next_strided_row(result, target_offset, target_coordinates, last)
+
+
 cdef object _transcendental_output(object value, int op, object out):
     cdef nvarray a = _as_array(value), result, output
-    cdef Py_ssize_t i, j, block, offset, size
-    cdef double x
+    cdef Py_ssize_t i, j, block, size
     cdef double *source
     cdef double *target
     output = _validated_output(out, a._shape, FLOAT, _is_scalar_input(value))
@@ -1286,14 +1318,13 @@ cdef object _transcendental_output(object value, int op, object out):
         if _strided_output_safe(a, output, size)
         else _new_array(a._shape, FLOAT, False)
     )
-    for i in range(size):
-        offset = a._linear_offset(i)
-        x = _read_double(a._storage, offset)
-        _write_double(
-            result._storage,
-            result._linear_offset(i),
-            c_sin(x) if op == 1 else c_sqrt(x),
-        )
+    if size:
+        if a._storage.kind == FLOAT:
+            _transcendental_output_rows(a, result, <double*>a._storage.data, size, op)
+        elif a._storage.kind == INT:
+            _transcendental_output_rows(a, result, <int64_t*>a._storage.data, size, op)
+        else:
+            _transcendental_output_rows(a, result, <unsigned char*>a._storage.data, size, op)
     return _copy_output(result, output)
 
 

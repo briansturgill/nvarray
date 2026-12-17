@@ -2734,3 +2734,43 @@ def test_paired_integer_extrema_follow_opposite_compact_directions(name):
     np.testing.assert_array_equal(np.asarray(output), expected)
     assert operation(values, reversed_values, out=reversed_values) is reversed_values
     np.testing.assert_array_equal(np.asarray(reversed_values), expected)
+@pytest.mark.parametrize("axis", [0, 1, 2])
+@pytest.mark.parametrize("dtype", [np.int64, np.bool_])
+def test_take_multidimensional_indices_on_each_strided_axis(axis, dtype):
+    source = np.arange(180, dtype=np.int64).reshape(5, 6, 6)
+    index = np.array([[1, 0, -1, 1], [0, 0, -2, 1]], dtype=dtype)
+    selection = np.s_[::-1, ::2, ::-2]
+    value = nv.asarray(source)[selection]
+    indices = nv.asarray(index)[::-1, ::2]
+    expected = np.take(source[selection], index[::-1, ::2].astype(np.int64), axis=axis)
+    backing = nv.empty(expected.shape[:-1] + (2 * expected.shape[-1],), dtype=int)
+    output = backing[..., ::2]
+    assert nv.take(value, indices, axis=axis, out=output) is output
+    np.testing.assert_array_equal(output, expected)
+
+
+@pytest.mark.parametrize("operation", ["sin", "sqrt"])
+def test_transcendental_strided_output_with_borrowed_boolean_bytes(operation):
+    raw = np.arange(120, dtype=np.uint8).reshape(2, 3, 4, 5)
+    raw[..., ::3] = 0
+    layout = np.s_[::-1, :, ::2, ::-2]
+    source = nv.asarray(raw.view(np.bool_))[layout]
+    target = nv.full(raw.shape, -1.0)
+    output = target[layout]
+    expected = getattr(np, operation)((raw[layout] != 0).astype(np.float64))
+    assert getattr(nv, operation)(source, out=output) is output
+    np.testing.assert_allclose(output, expected, rtol=1e-14)
+    np.testing.assert_array_equal(np.asarray(target)[..., 1::2], -1.0)
+
+
+@pytest.mark.parametrize("size", [113, 1023, 1024, 2057])
+def test_boolean_counts_normalize_borrowed_bytes(size):
+    raw = np.resize(np.array([0, 1, 45, 0, 255], dtype=np.uint8), size)
+    source = nv.asarray(raw.view(np.bool_))
+    for step in (1, -1, 2, -3):
+        expected = np.count_nonzero(raw[::step])
+        view = source[::step]
+        assert nv.squared_length(view) == expected
+        assert nv.count_nonzero(view) == expected
+        assert nv.sum(view) == expected
+    assert nv.squared_length(source[:0]) == 0

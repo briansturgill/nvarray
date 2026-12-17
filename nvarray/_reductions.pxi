@@ -74,6 +74,8 @@ cdef bint _contains_float_nan(double *data, Py_ssize_t n) noexcept:
 cdef int64_t _contiguous_sum_integer(_bitwise_type *data, Py_ssize_t n) noexcept:
     cdef Py_ssize_t i
     cdef int64_t total = 0
+    if _bitwise_type is not int64_t and n >= 1024:
+        return nvarray_count_nonzero_bool(data, n)
     for i in range(n):
         total += _numeric_value(data[i])
     return total
