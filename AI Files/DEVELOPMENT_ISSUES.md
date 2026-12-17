@@ -7375,3 +7375,43 @@ The 1,024-index strided `unravel_index` case reached 1.12× in the full
 run and again across three repeats of the same fixture (3.51 µs versus
 3.92 µs). The native run met its per-case target in 2,079 of 2,125
 comparisons. The common benchmark was omitted by request.
+
+### Read homogeneous coordinate and bounds arrays through typed row kernels
+
+Audit the remaining generic storage reads before changing a kernel.
+The candidates include coordinate conversion, histogram accumulation,
+broadcast bounds and selection, sorting and uniqueness, query and
+interpolation fallbacks, arithmetic promotion, and strided reductions.
+Some calls read a scalar once or combine separately typed operands.
+Benchmark the generic row and strided paths independently of the previously
+measured packed paths.
+
+Reuse the broadcast row cursor for `ravel_multi_index` and dispatch once
+per coordinate array. Accumulate each axis into the packed result with
+native bounds checks, wrapping, or clipping. Keep the existing packed
+paths and the fallback for objects with custom mode comparisons. Reuse
+the typed bounds kernel for broadcast int64 `clip`, including combinations
+of array, scalar, and absent bounds. Let `bincount` use its native int64
+indices and float64 weights at their original strides, preserving the
+order of additions to each bin. A trial changed which NaN payload
+survived when several weights contributed to one bin. Use the existing
+strided accumulation for arrays containing NaNs and retain the packed
+weighted loop.
+
+On Fluffy WSL with GCC 13.3 and NumPy 2.5.5, broadcast
+`ravel_multi_index` with per-axis modes and 4,096 outputs fell from
+687.95 to 10.74 µs (NumPy 19.08 µs). Broadcast int64 `clip` with
+4,096 outputs fell from 28.58 to 3.51 µs (NumPy 7.93 µs). Weighted
+`bincount` with 8,192 stepped indices and weights fell from 20.44 to
+12.51 µs (NumPy 15.78 µs). The measured axis-0 sort still trailed
+NumPy. Its stable ordering loop is a separate candidate from typed
+broadcast and histogram traversal.
+
+All 2,788 before-and-after comparisons matched raw output bytes, shape,
+strides, warnings, and exceptions, including the NaN payload cases.
+The full functional suite passed 12,014 tests with 65 skips.
+All six new comparisons met the 1.2× target in both full benchmarks.
+The smaller `ravel_multi_index` case reached 1.43× in the full native run
+and 1.42× across three repeats of the same fixture. The full native and
+common runs met their per-case targets in 2,081 and 1,969 of 2,131
+comparisons, respectively.

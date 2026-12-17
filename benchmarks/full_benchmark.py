@@ -323,6 +323,11 @@ def chart(data, *, common=False, started_at=None):
                 name = f"Typed indices: {operation}"
                 dimensions = "32" if size == 3 else "1,024"
                 inputs = f"{dimensions} indices, {description}"
+            elif name in STRIDED_ARRAY_CASES:
+                operation, description = STRIDED_ARRAY_CASES[name]
+                name = operation
+                dimensions = "16 × 16" if size == 3 else "64 × 64"
+                inputs = f"{dimensions}, {description}"
             elif name in PREDICATE_LAYOUT_CASES:
                 operation, _, label, layout = PREDICATE_LAYOUT_CASES[name]
                 name = f"Strided predicates: {operation}"
@@ -594,6 +599,12 @@ TYPED_INDEX_CASES = {
     "repeat.stepped_counts": ("repeat", "int64 vector, strided int64 counts"),
 }
 
+STRIDED_ARRAY_CASES = {
+    "ravel_multi_index.broadcast": ("ravel multi index", "broadcast, per-axis modes"),
+    "clip.integer_broadcast": ("clip", "int64, broadcast array bounds"),
+    "bincount.stepped_weights": ("bincount", "flattened, stepped float64 weights"),
+}
+
 PREDICATE_LAYOUT_CASES = {
     "isnan.strided": ("isnan", np.float64, "float64", "stepped"),
     "isfinite.strided_int": ("isfinite", np.int64, "int64", "stepped"),
@@ -630,6 +641,7 @@ SUPPLEMENTAL_CASES = (
     *ORDER_LAYOUT_CASES,
     *COLUMN_MAJOR_CASES,
     *TYPED_INDEX_CASES,
+    *STRIDED_ARRAY_CASES,
     *PREDICATE_LAYOUT_CASES,
     "meshgrid", "indices", "vecdot",
     "float64", "int64", "intp", "bool",
@@ -862,6 +874,25 @@ def _supplemental_case(name, size, module):
             reversed_value = value[::-1, ::-1]
             return lambda: operation(reversed_value)
         return lambda: operation(value, axis=1)
+    if name in STRIDED_ARRAY_CASES:
+        side = 16 if size == 3 else 64
+        rng = np.random.default_rng(451)
+        data = rng.integers(-13, 26, (side, side * 2), dtype=np.int64)
+        values = qa.asarray(data) if module is qa else data
+        if name == "ravel_multi_index.broadcast":
+            coordinates = (values[:, :1], values[:1, ::2], values[::-1, ::2] % 13)
+            return lambda: module.ravel_multi_index(
+                coordinates, (13, 13, 13), mode=("clip", "wrap", "raise"),
+            )
+        if name == "clip.integer_broadcast":
+            lower = values[:, :1] - 1
+            upper = values[:1, ::2] + 1
+            source = values[::-1, ::2]
+            return lambda: module.clip(source, lower, upper)
+        bins = (values.ravel() % 13)[::-2]
+        data_weights = rng.standard_normal(2 * side * side)
+        weights = (qa.asarray(data_weights) if module is qa else data_weights)[::2]
+        return lambda: module.bincount(bins, weights=weights)
     if name in TYPED_INDEX_CASES:
         count = 32 if size == 3 else 1024
         rng = np.random.default_rng(553)
