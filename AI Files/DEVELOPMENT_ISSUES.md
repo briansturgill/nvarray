@@ -7719,3 +7719,45 @@ and 1.14× for native, and at 1.11× and 1.14× for common.
 The full functional suite passed 12,063 tests with 65 skips.
 The full native run met 2,144 of 2,203 targets, with 59 misses.
 The common run met 2,018 targets, with 185 misses.
+
+### Share input loads across batched dot and inner outputs
+
+In the strided batched paths, each output originally traversed both
+contraction inputs independently. A portable C++ trial on Fluffy WSL
+with GCC 13.3 used 128 left vectors, 16 right vectors, and 128 values
+per vector. Float64 `dot` took 183.01 µs in the scalar prototype,
+37.64 µs grouping eight outputs with direct reads, and 34.21 µs
+grouping eight outputs with the right values packed by contraction
+position. For int64, the scalar, direct, and packed times were 166.55,
+44.21, and 46.72 µs. Keep right-hand packing for float64 and direct
+reads for int64.
+
+Each grouped accumulator retains the original order over the contracted
+axis. Use the separate-rounding compiler controls for `inner` and the
+ordinary multiply-add expression for `dot`. An explicit volatile
+product in each packed float64 lane took 65.91 µs versus 28.24 µs with
+contraction disabled at compilation. Keep the scalar paths for
+exceptional floats, trapping floating-point modes, and sizes outside
+the range measured for the tile. The full benchmarks reuse the
+existing strided fixtures and comparison thresholds.
+
+The floating-point mode check is independent of the native kernel
+macros so the common build can use the same grouped loop. The
+bounded-domain check reads input bits before any floating-point
+operations. Out-of-domain inputs use the original paths. The final
+partial tile repeats in-range right-vector addresses and copies only
+the requested outputs.
+
+On Fluffy WSL with GCC 13.3 and NumPy 2.5.5, the unchanged
+2,048-output fixtures improved from 206.09 to 49.27 µs for float64
+`dot`, 182.24 to 39.53 µs for float64 `inner`, 199.60 to 49.36 µs
+for int64 `dot`, and 186.71 to 47.97 µs for int64 `inner`.
+The 2,883 before-and-after checks matched result bytes, strides,
+warnings, aliased outputs, and floating-point flags under all four
+rounding modes in both the native and common builds. The functional
+suite passed 12,066 tests with 65 skips.
+
+All eight strided contraction cases reached the 1.2× target in both
+full runs. Native ratios were 3.74–5.50× NumPy and common ratios
+were 3.75–5.57×. Across the full benchmarks, native met 2,148 of
+2,203 targets, with 55 misses. Common met 2,033, with 170 misses.

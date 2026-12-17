@@ -2793,20 +2793,44 @@ def test_typed_reductions_on_strided_four_dimensional_views(axes, operation, dty
 
 @pytest.mark.parametrize("operation", ["dot", "inner"])
 def test_typed_batched_contractions_keep_int64_wraparound(operation):
-    values = np.resize(np.array([2**63 - 1, 2, -3, 7], dtype=np.int64), (2, 4, 18))
-    other = np.resize(np.array([3, -1, 17, -2], dtype=np.int64), (5, 18))
+    values = np.resize(np.array([2**63 - 1, 2, -3, 7], dtype=np.int64), (2, 4, 34))
+    other = np.resize(np.array([3, -1, 17, -2], dtype=np.int64), (3, 3, 34))
     left = nv.asarray(values)[::-1, :, ::-2]
-    right = nv.asarray(other)[:, ::2]
-    expected_left, expected_right = values[::-1, :, ::-2], other[:, ::2]
+    right = nv.asarray(other)[::-1, :, ::2]
+    expected_left, expected_right = values[::-1, :, ::-2], other[::-1, :, ::2]
     if operation == "dot":
-        right, expected_right = right.T, expected_right.T
+        right = nv.transpose(right, (0, 2, 1))
+        expected_right = expected_right.transpose(0, 2, 1)
     np.testing.assert_array_equal(
         getattr(nv, operation)(left, right), getattr(np, operation)(expected_left, expected_right),
     )
 
 
-def test_batched_inner_rounds_each_float_product_before_accumulating():
+@pytest.mark.parametrize("shape", [(1, 1, 2), (8, 9, 17)])
+def test_batched_inner_rounds_each_float_product_before_accumulating(shape):
     offset = 2.0 ** -27
-    left = nv.array([[-1.0, 1.0 + offset]])
-    right = nv.array([[1.0, 1.0 - offset]])
-    np.testing.assert_array_equal(nv.inner(left, right), [[0.0]])
+    rows, columns, width = shape
+    left = np.zeros((rows, width))
+    right = np.zeros((columns, width))
+    left[:, :2] = (-1.0, 1.0 + offset)
+    right[:, :2] = (1.0, 1.0 - offset)
+    np.testing.assert_array_equal(nv.inner(nv.asarray(left), nv.asarray(right)), 0.0)
+
+
+@pytest.mark.parametrize("operation", ["dot", "inner"])
+def test_tiled_float_contraction_writes_partial_tile_to_strided_output(operation):
+    values = np.arange(3 * 4 * 36).reshape(3, 4, 36).astype(np.float64) % 19
+    other = np.arange(3 * 5 * 36).reshape(3, 5, 36).astype(np.float64) % 17
+    left, right = values[::-1, :, ::-2], other[:, ::-1, ::2]
+    if operation == "dot":
+        right = right.transpose(0, 2, 1)
+    expected = getattr(np, operation)(left, right)
+    a, b = nv.asarray(left), nv.asarray(right)
+    if operation == "dot":
+        backing = nv.full(expected.shape[:-1] + (expected.shape[-1] * 2,), -1.0)
+        out = backing[..., ::2]
+        assert nv.dot(a, b, out=out) is out
+        np.testing.assert_array_equal(backing[..., 1::2], -1.0)
+    else:
+        out = nv.inner(a, b)
+    np.testing.assert_array_equal(out, expected)

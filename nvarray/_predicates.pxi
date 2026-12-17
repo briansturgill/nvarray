@@ -898,6 +898,8 @@ def inner(left, right):
         else BOOL if a._storage.kind == BOOL and b._storage.kind == BOOL else INT
     )
     result = _new_array(dimensions if dimensions else (1,), kind, False)
+    if _try_tiled_contractions(a, b, result, b._ndim - 1, n, True):
+        return result
     rows = _shape_size(a._shape[: a._ndim - 1])
     columns = _shape_size(b._shape[: b._ndim - 1])
     astep, bstep = a._steps[a._ndim - 1], b._steps[b._ndim - 1]
