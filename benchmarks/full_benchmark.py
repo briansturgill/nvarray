@@ -741,7 +741,10 @@ PREDICATE_LAYOUT_CASES = {
         f"{operation}.transposed_keep": (operation, np.float64, "float64", "transposed_keep")
         for operation in ("isnan", "isinf", "isfinite", "signbit", "isneginf", "isposinf")
     },
-    "signbit.reversed_float": ("signbit", np.float64, "float64", "fully reversed"),
+    **{
+        f"{operation}.reversed_float": (operation, np.float64, "float64", "fully reversed")
+        for operation in ("isnan", "isinf", "isfinite", "signbit", "isneginf", "isposinf")
+    },
 }
 
 SUPPLEMENTAL_CASES = (
@@ -1213,7 +1216,7 @@ def _supplemental_case(name, size, module):
         value = qa.asarray(source) if module is qa else source
         if layout == "stepped":
             value = value[::-1, :, ::2]
-        elif layout == "transposed":
+        elif layout in ("transposed", "transposed_keep"):
             value = value.T
         else:
             value = value[::-1, ::-1]

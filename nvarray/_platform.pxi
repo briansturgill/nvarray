@@ -1154,20 +1154,32 @@ cdef extern from *:
     }
     #endif
 
-    #if NVARRAY_DARWIN_ARM64 || (NVARRAY_IEEE_BINARY64 && \
-        (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64))
-    static Py_ssize_t nvarray_finite_prefix_neon(const double *source, Py_ssize_t size) noexcept {
+    template<bool reversed>
+    static Py_ssize_t nvarray_predicate_finite_prefix(const double *source, Py_ssize_t size) noexcept {
         constexpr int block = 128;
         constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
         if (size < block ||
-            (nvarray_or_binary64_block<1, 4>(source) & exponent) == exponent) return 0;
+            (nvarray_or_binary64_block<1, 4>(reversed ? source - 3 : source) & exponent) == exponent)
+            return 0;
         Py_ssize_t i = 0;
         for (; i <= size - block; i += block) {
-            if ((nvarray_or_binary64_block<1, block>(source + i) & exponent) == exponent) break;
+            const double *values = reversed ? source - i - block + 1 : source + i;
+            if ((nvarray_or_binary64_block<1, block>(values) & exponent) == exponent) break;
         }
         return i;
     }
 
+    static Py_ssize_t nvarray_reversed_finite_predicate(
+        const double *source, unsigned char *target, Py_ssize_t size, int op
+    ) noexcept {
+        if (op == 3) return 0;
+        const Py_ssize_t prefix = nvarray_predicate_finite_prefix<true>(source, size);
+        if (prefix) memset(target, op == 2, prefix);
+        return prefix;
+    }
+
+    #if NVARRAY_DARWIN_ARM64 || (NVARRAY_IEEE_BINARY64 && \
+        (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64))
     #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
     static inline uint8x16x4_t nvarray_load_predicate_words(const double *source) {
         uint8x16x4_t bytes;
@@ -1188,12 +1200,22 @@ cdef extern from *:
     }
     #endif
 
-    template<int op>
+    template<int op, bool reversed = false>
     static Py_ssize_t nvarray_float_predicate_neon(const double *source, unsigned char *target,
                                                      Py_ssize_t size) noexcept {
+        const auto block_source = [source](Py_ssize_t pos, Py_ssize_t width) {
+            return reversed ? source - pos - width + 1 : source + pos;
+        };
+        const auto store_16 = [target](Py_ssize_t pos, uint8x16_t bytes) {
+            if (reversed) {
+                bytes = vrev64q_u8(bytes);
+                bytes = vextq_u8(bytes, bytes, 8);
+            }
+            vst1q_u8(target + pos, bytes);
+        };
         Py_ssize_t i = 0;
         if (op != 3) {
-            i = nvarray_finite_prefix_neon(source, size);
+            i = nvarray_predicate_finite_prefix<reversed>(source, size);
             if (i) memset(target, op == 2, i);
         }
     #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
@@ -1202,9 +1224,10 @@ cdef extern from *:
             constexpr uint8_t offsets[] = {7, 15, 23, 31, 39, 47, 55, 63};
             const auto positions = vld1_u8(offsets);
             for (; i <= size - 16; i += 16) {
-                const auto bytes = vcombine_u8(nvarray_load_sign_bytes(source + i, positions),
-                                                nvarray_load_sign_bytes(source + i + 8, positions));
-                vst1q_u8(target + i, vshrq_n_u8(bytes, 7));
+                const double *values = block_source(i, 16);
+                const auto bytes = vcombine_u8(nvarray_load_sign_bytes(values, positions),
+                                                nvarray_load_sign_bytes(values + 8, positions));
+                store_16(i, vshrq_n_u8(bytes, 7));
             }
         }
         if (op == 2 && size - i >= 128) {
@@ -1212,9 +1235,10 @@ cdef extern from *:
             const auto positions = vld1q_u8(offsets);
             const auto one = vdupq_n_u8(1);
             for (; i <= size - 16; i += 16) {
-                const auto lo = nvarray_finite_byte_masks(source + i, positions);
-                const auto hi = nvarray_finite_byte_masks(source + i + 8, positions);
-                vst1q_u8(target + i, vandq_u8(vuzp1q_u8(lo, hi), one));
+                const double *values = block_source(i, 16);
+                const auto lo = nvarray_finite_byte_masks(values, positions);
+                const auto hi = nvarray_finite_byte_masks(values + 8, positions);
+                store_16(i, vandq_u8(vuzp1q_u8(lo, hi), one));
             }
         }
     #endif
@@ -1222,10 +1246,11 @@ cdef extern from *:
             // Finiteness and sign depend only on the high word of each double.
             const uint32x4_t exponent = vdupq_n_u32(0x7ff00000);
             for (; i <= size - 8; i += 8) {
-                const uint32x4_t a = vreinterpretq_u32_f64(vld1q_f64(source + i));
-                const uint32x4_t b = vreinterpretq_u32_f64(vld1q_f64(source + i + 2));
-                const uint32x4_t c = vreinterpretq_u32_f64(vld1q_f64(source + i + 4));
-                const uint32x4_t d = vreinterpretq_u32_f64(vld1q_f64(source + i + 6));
+                const double *values = block_source(i, 8);
+                const uint32x4_t a = vreinterpretq_u32_f64(vld1q_f64(values));
+                const uint32x4_t b = vreinterpretq_u32_f64(vld1q_f64(values + 2));
+                const uint32x4_t c = vreinterpretq_u32_f64(vld1q_f64(values + 4));
+                const uint32x4_t d = vreinterpretq_u32_f64(vld1q_f64(values + 6));
                 const uint32x4_t lo = vuzp2q_u32(a, b);
                 const uint32x4_t hi = vuzp2q_u32(c, d);
                 const uint32x4_t first = op == 2 ? vcltq_u32(vandq_u32(lo, exponent), exponent)
@@ -1239,19 +1264,23 @@ cdef extern from *:
             #else
                 const uint16x8_t halves = vcombine_u16(vmovn_u32(first), vmovn_u32(second));
             #endif
-                const uint8x8_t bytes = vmovn_u16(halves);
-                vst1_u8(target + i, op == 2 ? vand_u8(bytes, vdup_n_u8(1)) : bytes);
+                const uint8x8_t bytes = op == 2 ? vand_u8(vmovn_u16(halves), vdup_n_u8(1))
+                                               : vmovn_u16(halves);
+                vst1_u8(target + i, reversed ? vrev64_u8(bytes) : bytes);
             }
             return i;
         }
         const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
         const uint64x2_t infinity = vdupq_n_u64(UINT64_C(0x7ff0000000000000));
+        const uint64x2_t signed_infinity = vdupq_n_u64(
+            op == 4 ? UINT64_C(0xfff0000000000000) : UINT64_C(0x7ff0000000000000));
         if ((op == 0 || op == 1) && size >= 128) {
             const uint8x16_t one = vdupq_n_u8(1);
             for (; i <= size - 16; i += 16) {
+                const double *values = block_source(i, 16);
                 uint64x2_t masks[8];
                 for (int j = 0; j < 8; ++j) {
-                    const auto bits = vreinterpretq_u64_f64(vld1q_f64(source + i + 2*j));
+                    const auto bits = vreinterpretq_u64_f64(vld1q_f64(values + 2*j));
                     const auto mag = vandq_u64(bits, magnitude);
                     masks[j] = op == 0 ? vcgtq_u64(mag, infinity) : vceqq_u64(mag, infinity);
                 }
@@ -1266,24 +1295,42 @@ cdef extern from *:
                                              vreinterpretq_u16_u32(words[3]));
                 const auto bytes = vuzp1q_u8(vreinterpretq_u8_u16(low),
                                              vreinterpretq_u8_u16(high));
-                vst1q_u8(target + i, vandq_u8(bytes, one));
+                store_16(i, vandq_u8(bytes, one));
             }
         }
         for (; i <= size - 8; i += 8) {
+            const double *values = block_source(i, 8);
             uint64x2_t result[4];
             for (int j = 0; j < 4; ++j) {
-                const uint64x2_t bits = vreinterpretq_u64_f64(vld1q_f64(source + i + j * 2));
+                const uint64x2_t bits = vreinterpretq_u64_f64(vld1q_f64(values + j * 2));
                 const uint64x2_t mag = vandq_u64(bits, magnitude);
                 if (op == 0) result[j] = vcgtq_u64(mag, infinity);
                 else if (op == 1) result[j] = vceqq_u64(mag, infinity);
-                else result[j] = vandq_u64(vceqq_u64(mag, infinity),
-                    vceqq_u64(vshrq_n_u64(bits, 63), vdupq_n_u64(op == 4 ? 1 : 0)));
+                else result[j] = vceqq_u64(bits, signed_infinity);
             }
-            nvarray_store_bool_masks(target + i, result);
+            nvarray_store_bool_masks<reversed>(target + i, result);
         }
         return i;
     }
     #endif
+
+    static Py_ssize_t nvarray_reversed_float_predicate(
+        const double *source, unsigned char *target, Py_ssize_t size, int op
+    ) noexcept {
+    #if NVARRAY_DARWIN_ARM64 || (NVARRAY_IEEE_BINARY64 && \
+        (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64))
+        switch (op) {
+            case 0: return nvarray_float_predicate_neon<0, true>(source, target, size);
+            case 1: return nvarray_float_predicate_neon<1, true>(source, target, size);
+            case 2: return nvarray_float_predicate_neon<2, true>(source, target, size);
+            case 3: return nvarray_float_predicate_neon<3, true>(source, target, size);
+            case 4: return nvarray_float_predicate_neon<4, true>(source, target, size);
+            default: return nvarray_float_predicate_neon<5, true>(source, target, size);
+        }
+    #else
+        return 0;
+    #endif
+    }
 
     #if NVARRAY_X64_SSE2
     static inline __m128i nvarray_pack_double_masks_sse2(const __m128 *masks) noexcept {
@@ -1888,6 +1935,12 @@ cdef extern from *:
     int NVARRAY_MSVC_ARM64
     int NVARRAY_MSVC_SCALAR_LIBM
     Py_ssize_t nvarray_float_predicate(
+        const double *source, unsigned char *target, Py_ssize_t size, int op
+    ) noexcept
+    Py_ssize_t nvarray_reversed_float_predicate(
+        const double *source, unsigned char *target, Py_ssize_t size, int op
+    ) noexcept
+    Py_ssize_t nvarray_reversed_finite_predicate(
         const double *source, unsigned char *target, Py_ssize_t size, int op
     ) noexcept
     Py_ssize_t nvarray_reversed_isnan_zero_prefix(

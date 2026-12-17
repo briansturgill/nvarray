@@ -10,7 +10,7 @@ cdef extern from *:
         switch (op) {
             case 0: return magnitude > infinity;
             case 1: return magnitude == infinity;
-            case 2: return magnitude < infinity;
+            case 2: return (static_cast<uint16_t>(bits >> 48) & 0x7ff0u) != 0x7ff0u;
             case 3: return bits >> 63;
             case 4: return bits == UINT64_C(0xfff0000000000000);
             default: return bits == infinity;
@@ -26,8 +26,10 @@ cdef extern from *:
             for (Py_ssize_t i = 0; i < length; ++i)
                 target[i] = nvarray_classify_word<Source, op>(source + i);
         } else if (step == -1) {
+            // Forward loads let GCC vectorize the classification and reverse the output lanes.
+            const Source *first = source - (length - 1);
             for (Py_ssize_t i = 0; i < length; ++i)
-                target[i] = nvarray_classify_word<Source, op>(source - i);
+                target[length - 1 - i] = nvarray_classify_word<Source, op>(first + i);
         } else {
             for (Py_ssize_t i = 0; i < length; ++i)
                 target[i] = nvarray_classify_word<Source, op>(source + i * step);
@@ -115,9 +117,13 @@ cdef void _float_predicate_bits(
     cdef unsigned char block[256]
     if step == 1:
         start = nvarray_float_predicate(source, target, length, op)
+    elif step == -1 and NVARRAY_COMMON_KERNELS:
+        start = nvarray_reversed_finite_predicate(source, target, length, op)
+    elif step == -1 and (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64 or NVARRAY_DARWIN_ARM64):
+        start = nvarray_reversed_float_predicate(source, target, length, op)
     elif step == -1 and op == 0:
         start = nvarray_reversed_isnan_zero_prefix(source, target, length)
-    if step == -1 and length - start >= 256:
+    if not NVARRAY_COMMON_KERNELS and step == -1 and length - start >= 256:
         while start < length:
             width = min(256, length - start)
             block_source = source - (start + width - 1)

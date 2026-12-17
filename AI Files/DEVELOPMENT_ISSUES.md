@@ -7910,3 +7910,103 @@ repeated at 0.99× native and 0.77× common. The full reports show
 2,168 of 2,221 targets met in native and 2,055 in common, with 53
 and 166 misses respectively. The full functional suite passed 12,079
 tests with 65 skips on each build.
+
+### Vectorization review of float predicates and wide NaN extrema
+
+Reviewed kernel families against the native and common reports. The
+highest-confidence issues were output shuffles in fully reversed float
+predicates and the sequential common loops for wide NaN extrema. The
+packed and stepped arithmetic, comparisons, selection and transport,
+sorted queries, contractions, and platform vector math have different
+limits. In particular, common division reads the divisor buffer before
+the quotient loop, the strided integer-input sqrt path must convert and
+scatter, and the common arg-extrema ranking pass rescans for the first
+tie. These were identified separately from the changes below.
+
+The six predicate fixtures labeled as transposed with column-major
+output were actually reversing both axes. Use a real transpose for
+the column-major fixture and retain fully reversed fixtures with
+their own labels. Check thresholds against the matching layout.
+
+For ARM64 float predicates, read each reversed block from its low
+address, reverse the packed Boolean output in registers, and store
+directly. For signed infinity tests, compare the whole bit pattern
+instead of combining a magnitude test with a separate sign test.
+Both builds can fill a confirmed finite prefix without a temporary.
+In common, taking negative-stride loads directly took 12.6–15.0 µs
+for 32,768 elements, compared with 4.2–7.6 µs using the old block
+copy for signbit, isnan, isinf, and isfinite. Load in physical order
+and write the output in reverse so GCC can vectorize the loop.
+Finiteness needs only the high 16 bits of each binary64 value.
+On George2, standalone reverse-load/store comparisons for 32,768
+values also favored the forward-load loop with reverse stores.
+GCC 11.4 took 20.4–24.1 µs compared with 24.7–38.3 µs for blocked
+classification and copying. Clang 14 took 12.9–14.7 µs compared with
+17.8–19.9 µs.
+
+For wide common NaN extrema, standard C++ `fmin` and `fmax` with
+independent accumulators are a better fit for GCC on AArch64 than
+ranking binary64 values as integers. On Fluffy WSL with GCC 13.3,
+the integer-key prototypes took about 30–41 µs for 512 × 64 rows.
+The compiler-min/max prototype took about 7.5–10.3 µs, without
+API or output staging costs. Keep the faster existing native NEON
+extrema kernel. Enable the compiler path where this lowering was
+verified, preserve the first zero in logical order, and use the
+ordered path for signaling NaNs and non-default denormal or NaN
+modes.
+With flush-to-zero enabled, discarding the speculative floating-point
+environment lost the input-denormal status bit. The guarded kernel
+uses the original traversal in that mode.
+
+On George2 (Linux x86-64), GCC 11.4 emitted calls to scalar libm
+for the same grouped row prototype. It took 72.5–73.2 µs versus
+29.9–30.5 µs for the ordered loop. Clang 14 took 17.3–17.4 µs
+grouped versus 22.2–22.6 µs ordered. These were standalone kernel
+comparisons with the same 512 × 64 geometry and NaN positions.
+The x86 builds retain the ordered code pending full-case verification.
+An argmax prototype on George2 tracked the winning position in each
+lane to avoid the tie-search pass. For 256 × 128 normal values, it
+increased the GCC time from 57.8 to 63.9 µs and the Clang time from
+45.5 to 53.2 µs. On Fluffy GCC, the same design increased the
+256 × 128 time from 21.1 to 32.4 µs. Keep the existing rank-and-search
+implementation.
+
+The final Fluffy WSL builds matched their respective old extensions
+in 3,096 differential cases per build for bytes, layout, warnings,
+and floating-point flags. The common build also matched 252 checks
+of ARM floating-point control and status, including flush-to-zero and
+default-NaN modes. Each functional suite passed 12,085 tests, with
+65 skipped.
+
+Focused unchanged fixtures on Fluffy WSL (ARM64, GCC 13.3,
+CPython 3.15.2, NumPy 2.5.5) measured the following medians.
+
+| Operation and layout | Build | Before (µs) | After (µs) |
+| --- | --- | ---: | ---: |
+| nanmin, packed rows | Common | 16.17 | 4.22 |
+| nanmax, packed rows | Common | 35.11 | 4.02 |
+| nanmin, reversed rows | Common | 34.12 | 4.17 |
+| nanmax, reversed rows | Common | 16.09 | 4.21 |
+| nanmin, step-two rows | Common | 16.06 | 6.43 |
+| nanmax, step-two rows | Common | 34.20 | 6.44 |
+| nanmin, axis 0 | Common | 13.37 | 6.29 |
+| nanmax, axis 0 | Common | 28.03 | 6.32 |
+| isnan, fully reversed | Native | 6.48 | 4.05 |
+| isinf, fully reversed | Native | 6.52 | 4.06 |
+| isneginf, fully reversed | Native | 10.15 | 3.62 |
+| isposinf, fully reversed | Native | 10.09 | 3.88 |
+| isnan, fully reversed | Common | 7.55 | 5.13 |
+| isinf, fully reversed | Common | 7.52 | 5.38 |
+| isfinite, fully reversed | Common | 7.56 | 3.65 |
+| isfinite, column-major | Common | 4.93 | 3.50 |
+
+The large common NaN extrema cases reached 1.75–3.53× NumPy in
+the full run. The six large reversed predicate cases reached
+1.24–3.49× in native and 0.99–3.22× in common. Large transposed
+`isnan` and `isinf` still trail NumPy in both builds. The new full
+reports have 2,231 comparisons each. Native met 2,183 targets,
+with 48 misses. Common met 2,070, with 161 misses.
+Three unchanged-build repeats put the common reversed `isnan` and
+`isinf` cases near NumPy parity. The narrow-exponent reversed
+`isfinite` case took about 3.88 µs with the direct prefix fill,
+compared with 4.48 µs before.
