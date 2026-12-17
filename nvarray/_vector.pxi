@@ -22,6 +22,50 @@ cdef double _contiguous_float_dot(double *left, double *right, Py_ssize_t n) noe
     return total
 
 
+cdef bint _boolean_dot_tail(
+    const unsigned char *left, const unsigned char *right,
+    Py_ssize_t n, Py_ssize_t left_step, Py_ssize_t right_step,
+) noexcept:
+    cdef Py_ssize_t i = 0, j
+    cdef unsigned int found
+    if left_step == 1 and right_step == 1:
+        while i <= n - 32:
+            found = 0
+            for j in range(i, i + 32):
+                found |= (left[j] != 0) & (right[j] != 0)
+            if found:
+                return True
+            i += 32
+    else:
+        while i <= n - 8:
+            found = 0
+            for j in range(i, i + 8):
+                found |= (left[j * left_step] != 0) & (right[j * right_step] != 0)
+            if found:
+                return True
+            i += 8
+    for j in range(i, n):
+        if (left[j * left_step] != 0) & (right[j * right_step] != 0):
+            return True
+    return False
+
+
+cdef inline bint _boolean_dot(
+    const unsigned char *left, const unsigned char *right,
+    Py_ssize_t n, Py_ssize_t left_step, Py_ssize_t right_step,
+) noexcept:
+    cdef Py_ssize_t k, head = n if n < 8 else 8
+    for k in range(head):
+        if left[k * left_step] != 0 and right[k * right_step] != 0:
+            return True
+    if n > head:
+        return _boolean_dot_tail(
+            left + head * left_step, right + head * right_step,
+            n - head, left_step, right_step,
+        )
+    return False
+
+
 cdef object _dot_vectors(nvarray a, nvarray b):
     cdef Py_ssize_t k, n = a._dims[0]
     cdef double total = 0
@@ -34,6 +78,11 @@ cdef object _dot_vectors(nvarray a, nvarray b):
     cdef uint64_t *right_int
     if n != b._dims[0]:
         raise ValueError("shapes are not aligned for dot product")
+    if a._storage.kind == b._storage.kind == BOOL:
+        return _boolean_dot(
+            <unsigned char*>a._storage.data + a._offset,
+            <unsigned char*>b._storage.data + b._offset, n, a._steps[0], b._steps[0],
+        )
     if a._storage.kind == FLOAT and b._storage.kind == FLOAT:
         if n == 0:
             return total
@@ -74,8 +123,6 @@ cdef object _dot_vectors(nvarray a, nvarray b):
         total_int += _read_int(a._storage, a._offset + k * a._steps[0]) * _read_int(
             b._storage, b._offset + k * b._steps[0]
         )
-    if a._storage.kind == BOOL and b._storage.kind == BOOL:
-        return bool(total_int)
     return int(total_int)
 
 
@@ -232,12 +279,16 @@ cdef void _matrix_integer_rows(
     Py_ssize_t ac,
     Py_ssize_t br,
     Py_ssize_t bc,
-    bint boolean_result,
 ) noexcept:
     cdef Py_ssize_t i, j, k
     cdef int64_t total
     for i in range(rows):
         for j in range(columns):
+            if _bitwise_type is not int64_t and _matrix_int_right_type is not int64_t:
+                bool_out[i * columns + j] = _boolean_dot(
+                    left + i * ar, right + j * bc, n, ac, br,
+                )
+                continue
             total = 0
             for k in range(n):
                 total += (
@@ -246,10 +297,7 @@ cdef void _matrix_integer_rows(
                     <int64_t
                     >_numeric_value(right[k * br + j * bc])
                 )
-            if boolean_result:
-                bool_out[i * columns + j] = total != 0
-            else:
-                out[i * columns + j] = total
+            out[i * columns + j] = total
 
 
 cdef Py_ssize_t _matrix_integer_row_tiles(
@@ -649,7 +697,6 @@ cdef nvarray _matrix_rows(nvarray a, nvarray b, Py_ssize_t n):
                 ac,
                 br,
                 bc,
-                False,
             )
     elif ak == INT:
         _matrix_integer_rows(
@@ -666,7 +713,6 @@ cdef nvarray _matrix_rows(nvarray a, nvarray b, Py_ssize_t n):
             ac,
             br,
             bc,
-            False,
         )
     elif bk == INT:
         _matrix_integer_rows(
@@ -683,7 +729,6 @@ cdef nvarray _matrix_rows(nvarray a, nvarray b, Py_ssize_t n):
             ac,
             br,
             bc,
-            False,
         )
     else:
         _matrix_integer_rows(
@@ -700,7 +745,6 @@ cdef nvarray _matrix_rows(nvarray a, nvarray b, Py_ssize_t n):
             ac,
             br,
             bc,
-            True,
         )
     return result
 
@@ -886,6 +930,12 @@ def dot(left, right, out=None):
                     a._storage, ao + k * a._steps[ad - 1]
                 ) * _read_double(b._storage, bo + k * b._steps[bd - 2 if bd > 1 else 0])
             _write_double(result._storage, i, total)
+        elif kind == BOOL:
+            (<unsigned char*>result._storage.data)[i] = _boolean_dot(
+                <unsigned char*>a._storage.data + ao,
+                <unsigned char*>b._storage.data + bo, n,
+                a._steps[ad - 1], b._steps[bd - 2 if bd > 1 else 0],
+            )
         else:
             total_int = 0
             for k in range(n):

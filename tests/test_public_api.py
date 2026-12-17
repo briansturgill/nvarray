@@ -164,6 +164,57 @@ def test_sort_stepped_slices_preserves_integral_values_and_stable_ties(distribut
         np.testing.assert_array_equal(np.asarray(actual).view(np.uint8), expected.astype(np.uint8))
 
 
+@pytest.mark.parametrize("descending", [False, True])
+@pytest.mark.parametrize("special", [False, True])
+def test_sort_long_float_slices_preserves_zero_ties_and_nan_payloads(descending, special):
+    rng = np.random.default_rng(221)
+    raw = rng.standard_normal((520, 6))
+    raw[::7, :] = -0.0
+    raw[2::7, :] = 0.0
+    raw[4::7, :] = np.inf
+    if special:
+        bits = raw.view(np.uint64)
+        bits[3::7, :] = 0x7FF8000000000031
+        bits[5::7, :] = 0x7FF8000000000063
+    source = nv.asarray(raw)[::-2, ::2]
+    data = raw[::-2, ::2]
+    if descending:
+        keys = np.where(np.isnan(data), -np.inf, -data)
+        # Place NaNs before genuine negative-infinite keys without reversing ties.
+        indices = np.lexsort((keys, ~np.isnan(data)), axis=0)
+    else:
+        indices = np.argsort(data, axis=0, kind="stable")
+    expected = np.take_along_axis(data, indices, axis=0)
+    np.testing.assert_array_equal(nv.argsort(source, axis=0, descending=descending), indices)
+    actual = np.asarray(nv.sort(source, axis=0, descending=descending))
+    np.testing.assert_array_equal(actual.view(np.uint64), expected.view(np.uint64))
+
+
+def test_boolean_contractions_read_truth_from_strided_bytes():
+    left = np.array([[0, 0, 64, 0, 128, 0], [0, 0, 0, 0, 0, 0]], dtype=np.uint8)
+    right = np.array([[2, 0, 0, 0, 64, 0], [4, 0, 2, 0, 0, 0]], dtype=np.uint8)
+    a = nv.asarray(left.view(np.bool_))[:, ::2]
+    b = nv.asarray(right.view(np.bool_))[:, ::2]
+    x, y = left[:, ::2] != 0, right[:, ::2] != 0
+    assert nv.dot(a[0], b[0]) is True
+    assert nv.inner(a[0], b[1]) is True
+    assert nv.vecdot(a[1], b[0]) is False
+    np.testing.assert_array_equal(nv.dot(a, b.T), np.dot(x, y.T))
+    np.testing.assert_array_equal(nv.inner(a, b), np.inner(x, y))
+    np.testing.assert_array_equal(nv.dot(a.reshape(2, 1, 3), b.T), np.dot(x.reshape(2, 1, 3), y.T))
+    left = np.zeros(150, dtype=np.uint8)
+    right = np.zeros(150, dtype=np.uint8)
+    left[::4] = 128
+    right[2::4] = 1
+    a = nv.asarray(left.view(np.bool_))[-2::-2]
+    b = nv.asarray(right.view(np.bool_))[-2::-2]
+    assert nv.dot(a, b) is False
+    assert nv.dot(a.copy(), b.copy()) is False
+    right[0] = 64
+    assert nv.dot(a, b) is True
+    assert nv.dot(a.copy(), b.copy()) is True
+
+
 @pytest.mark.parametrize("name", ["ptp", "nanmin", "nanmax"])
 @pytest.mark.parametrize("axis", [None, 0, -1])
 @pytest.mark.parametrize("keepdims", [False, True])

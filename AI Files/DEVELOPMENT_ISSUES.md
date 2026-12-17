@@ -7465,3 +7465,48 @@ Three repeats on the same native build put the small and large wide
 integer `sort` cases at 1.33× and 1.37×, and small narrow integer
 `argsort` at 1.35×. Across the full reports, the native and common
 builds met their targets in 2,093 and 1,978 of 2,143 comparisons.
+
+### Reuse radix ordering for float64 and short-circuit Boolean contractions
+
+Audit the remaining generic reads in ordering, interpolation, selection,
+and reductions before changing a loop. On Fluffy WSL, strided
+`nansum`, axis-zero `argmin`, and `unique` already beat NumPy in the
+measured cases. Strided row `nanmin` and `nanmax` and multidimensional
+`interp` still trailed. The largest gaps in this pass were long float64
+sorting slices and Boolean `dot` and `inner` loops that evaluated every
+pair with a shared true value already present.
+
+Reuse the stable radix pass for long float64 slices on IEEE binary64
+builds. Encode numeric order once per value and retain the original index.
+Both zero signs receive the same key. The existing comparator handles
+slices with NaNs or subnormals, preserving its floating-point behavior.
+
+Use a typed Boolean conjunction shared by `dot`, `inner`, and vector
+`vecdot`. The first eight positions use a scalar early exit. For the
+remaining positions, a standalone test found 32-value groups fastest
+for packed vectors and eight-value groups better for stepped vectors
+with no common true element. Each byte is compared with zero so borrowed
+Boolean buffers with different true bytes produce the same result.
+
+On Fluffy WSL with GCC 13.3 and NumPy 2.5.5, `sort` over 256 normal
+float64 values per strided column fell from 677.16 to 338.63 µs
+(NumPy 467.48 µs). The corresponding `argsort` fell from 683.22 to
+321.86 µs (NumPy 500.84 µs). Stepped Boolean `dot` with 65,536 values
+and an early true pair fell from 31.34 to 0.05 µs (NumPy 0.46 µs).
+Boolean `inner` over two sets of 32 vectors of length 2,048 fell from
+3,101.26 to 7.86 µs (NumPy 5.94 µs). The measured NaN-containing
+float64 sorting slices still trail NumPy.
+
+On the 16-value float slices, the native run still missed the
+`argsort` target. A short-slice trial that selected the dtype and
+direction before insertion sort, and a second trial that packed numeric
+keys first, both ran slower than the existing comparison loop.
+
+All 4,968 before-and-after comparisons matched results, types, strides,
+warnings, and exceptions, including float payload bytes and stable ties.
+The full functional suite passed 12,025 tests with 65 skips.
+The full benchmarks met the target on 11 of 12 new native cases and
+all 12 new common cases. Three repeats on the same native build put
+the small float64 `argsort` case at 1.18× NumPy. The full native and
+common reports met their targets in 2,103 and 1,999 of 2,155
+comparisons respectively.
