@@ -995,16 +995,25 @@ def squared_length(value):
     For Boolean vectors this counts the true elements.
     """
     cdef nvarray a
-    cdef Py_ssize_t i
+    cdef Py_ssize_t i, size, step
     cdef Py_ssize_t count = 0
+    cdef unsigned char *source
     if _is_scalar_input(value):
         raise ValueError("squared length requires a one-dimensional vector")
     a = _as_array(value)
     if a._ndim != 1:
         raise ValueError("squared length requires a one-dimensional vector")
     if a._storage.kind == BOOL:
-        for i in range(a._dims[0]):
-            count += _read_int(a._storage, a._offset + i * a._steps[0])
+        size, step = a._dims[0], a._steps[0]
+        if not size:
+            return 0
+        source = <unsigned char*>a._storage.data + a._offset
+        if step == 1:
+            return _contiguous_sum_integer(source, size)
+        if step == -1:
+            return _contiguous_sum_integer(source - (size - 1), size)
+        for i in range(size):
+            count += source[i * step] != 0
         return count
     return _dot_vectors(a, a)
 

@@ -1989,6 +1989,94 @@ cdef nvarray _take_vector_typed(
     return result
 
 
+@cython.cdivision(True)
+cdef void _normalize_take_indices(
+    nvarray indices, const _index_span_type *data, int64_t *target,
+    Py_ssize_t count, Py_ssize_t length, int mode,
+) except *:
+    cdef Py_ssize_t last = indices._ndim - 1, inner, step, rows, row, column
+    cdef Py_ssize_t offset = indices._offset, item
+    cdef Py_ssize_t coordinates[4]
+    if not count:
+        return
+    if _is_contiguous(indices):
+        inner, step = count, 1
+    else:
+        inner, step = indices._dims[last], indices._steps[last]
+    rows = count // inner
+    for row in range(last):
+        coordinates[row] = 0
+    for row in range(rows):
+        for column in range(inner):
+            item = _normalize_axis_index(
+                _index_span_value(data[offset + column * step]), length, mode,
+            )
+            if item < 0:
+                raise IndexError("index out of bounds")
+            target[column] = item
+        target += inner
+        if row + 1 < rows:
+            offset = _next_strided_row(indices, offset, coordinates, last)
+
+
+@cython.cdivision(True)
+cdef nvarray _take_axis_array(
+    nvarray a, nvarray indices, Py_ssize_t axis, Py_ssize_t count, int mode,
+):
+    cdef nvarray normalized = _new_array(indices._shape, INT, False)
+    cdef int64_t *items = <int64_t*>normalized._storage.data
+    cdef Py_ssize_t length = a._dims[axis], step = a._steps[axis]
+    cdef Py_ssize_t leading = indices._ndim - 1
+    cdef Py_ssize_t width = _itemsize(a._storage.kind)
+    cdef Py_ssize_t outer, i, j, suffix, span, size
+    cdef bint packed_suffix
+    cdef char *start = <char*>a._storage.data
+    cdef char *source
+    cdef char *target
+    cdef nvarray result
+    if indices._storage.kind == INT:
+        _normalize_take_indices(
+            indices, <int64_t*>indices._storage.data, items, count, length, mode,
+        )
+    else:
+        _normalize_take_indices(
+            indices, <unsigned char*>indices._storage.data, items, count, length, mode,
+        )
+    if a._ndim + leading > 4:
+        raise IndexError("indexed result exceeds four dimensions")
+    result = _new_array(
+        a._shape[:axis] + indices._shape + a._shape[axis + 1:], a._storage.kind, False,
+    )
+    size = _array_size(result)
+    if not size:
+        return result
+    suffix = result._steps[axis + leading]
+    span = suffix * width
+    outer = size // (count * suffix)
+    target = <char*>result._storage.data
+    packed_suffix = _index_contiguous_suffix(a, axis + 1) == suffix
+    for i in range(outer):
+        source = start + a._linear_offset(i * length * suffix) * width
+        if suffix == 1 and width == 8:
+            for j in range(count):
+                memcpy(target + j * 8, source + items[j] * step * 8, 8)
+            target += count * 8
+        elif suffix == 1:
+            for j in range(count):
+                target[j] = source[items[j] * step] != 0
+            target += count
+        elif packed_suffix:
+            for j in range(count):
+                _copy_normalized_span(source + items[j] * step * width, target, suffix, 1, width)
+                target += span
+        else:
+            for j in range(count):
+                _tile_axis(a, result, source + items[j] * step * width, target,
+                           axis + leading + 1, leading, width)
+                target += span
+    return result
+
+
 def take(value, indices, axis=None, mode="raise", *, out=None):
     """Gather elements along an axis.
 
@@ -2119,6 +2207,9 @@ def take(value, indices, axis=None, mode="raise", *, out=None):
         if idx._storage.kind == INT:
             return _take_vector_typed(a, idx, <int64_t*>idx._storage.data, count, mode_code)
         return _take_vector_typed(a, idx, <unsigned char*>idx._storage.data, count, mode_code)
+    if type(a) is nvarray and type(mode) is str:
+        mode_code = 1 if mode == "wrap" else 2 if mode == "clip" else 0
+        return _take_axis_array(a, idx, ax, count, mode_code)
     normalized = _new_array(idx._shape, INT, False)
     for i in range(count):
         raw = _read_int(idx._storage, idx._linear_offset(i))

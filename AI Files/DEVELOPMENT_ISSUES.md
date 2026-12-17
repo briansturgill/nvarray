@@ -7612,3 +7612,64 @@ The common build reduced the packed 512 × 64 times from 29.27 to
 8 × 33 common cases and all 12 native row cases met the 1.2× target.
 The full native report met 2,121 of 2,173 targets, with 52 misses. The
 full common report met 2,011, with 162 misses.
+
+### Dispatch strided gathers, unary outputs, and Boolean lengths by storage dtype
+
+The audit covered generic storage reads, dtype checks inside loops, and
+Python scalar extraction in indexing and assignment, sorting and search,
+reductions and linear algebra, unary operations, binary operations and
+predicates, and creation and conversion. Some hits dispatch once per
+row, access a scalar, or promote two operands with different storage
+dtypes. For the selected single-input paths, the existing dtype is
+sufficient to select the typed loop before traversal.
+
+Multidimensional `take` now normalizes the typed index buffer once and
+copies directly from the selected axis in result order. Packed suffixes
+copy as blocks, and strided suffixes use the existing typed span copy.
+The optimized vector and matrix-column paths and custom indexing
+behavior remain available. Strided `sin` and `sqrt` with `out=` use
+typed row traversal and retain the existing alias checks. Boolean
+`squared_length` uses the contiguous count kernel for either direction
+and direct byte reads for other strides. All Boolean reads in these
+computations interpret any nonzero byte as true.
+
+GCC on Fluffy WSL folded the legacy Boolean sine calls for zero and
+one. A first typed loop passed variable arguments to libm and raised
+FE_INEXACT for true values. The typed branch uses the two constant
+arguments to match the prior behavior.
+
+Direct Boolean byte reads alone left the large packed count around
+1.33 µs. In a standalone GCC 13.3 trial at 16,384 elements, widening
+every byte during accumulation took 1.32 µs, eight-byte integer
+grouping took 0.49 µs, and 16 byte accumulators widened after each
+1,024-element block took 0.34 µs. The last version gives the compiler
+a short byte loop it can vectorize and keeps every lane at or below 64.
+Share it across packed `squared_length`, `count_nonzero`, and
+Boolean `sum`. Short and nonunit-stride inputs keep their typed loops.
+
+On Fluffy WSL with GCC 13.3 and NumPy 2.5.5, the focused times for
+the full-report fixtures at their larger sizes were 25.54 to 6.09 µs
+for 1,024 multidimensional `take` indices, 417.89 to 241.67 µs for
+strided integer `sin` with `out=`, and 79.04 to 15.37 µs for
+the corresponding `sqrt`. The NumPy times were 2.62, 231.01, and
+11.48 µs respectively. At 32 indices `take` fell from 2.01 to 0.44 µs
+against NumPy's 0.94 µs. At 16,384 packed Boolean values,
+`squared_length` fell from 1.33 to 0.38 µs against 0.82 µs for
+NumPy's equivalent `count_nonzero`.
+
+At the same packed Boolean size, `count_nonzero` fell from 1.40 to
+0.48 µs (NumPy 0.86 µs) and `sum` from 1.45 to 0.43 µs (NumPy
+7.98 µs). Nine of the 14 added cases met their target in each full
+report. The larger `take` case and both sizes of each strided
+transcendental output still missed in both reports. The native full
+run met 2,132 of 2,187 targets, with 55 misses. The common run met
+2,018, with 169 misses.
+
+The full native snapshot showed 6.73 µs for the 512 × 3 float64
+`mean(..., out=...)` case. Repeating that same fixture gave medians
+of 1.66 µs in the previous build and 1.75 µs in the final build
+(NumPy 6.41 µs in the latter comparison).
+
+The 2,718 before-and-after checks matched result bytes, strides,
+warnings, exceptions, and floating-point flags. The full functional
+suite passed 12,052 tests with 65 skips.

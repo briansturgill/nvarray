@@ -77,6 +77,8 @@ cdef Py_ssize_t _count_nonzero_vector(
             count = 0
         if _nonzero_type is int64_t and n >= 64:
             return nvarray_count_nonzero_int64(data, n)
+        if _nonzero_type is not double and _nonzero_type is not int64_t and n >= 1024:
+            return nvarray_count_nonzero_bool(data, n)
         for i in range(n):
             count += data[i] != 0
     else:
@@ -95,6 +97,24 @@ cdef void _count_nonzero_rows(
 
 cdef extern from *:
     """
+    static Py_ssize_t nvarray_count_nonzero_bool(
+        const unsigned char *data, Py_ssize_t size
+    ) noexcept {
+        Py_ssize_t i = 0, count = 0;
+        for (; i <= size - 1024; i += 1024) {
+            // Each lane receives at most 64 increments before widening.
+            unsigned char lanes[16] = {};
+            for (Py_ssize_t j = 0; j < 1024; j += 16)
+                for (int k = 0; k < 16; ++k)
+                    lanes[k] += data[i + j + k] != 0;
+            for (unsigned char lane : lanes)
+                count += lane;
+        }
+        for (; i < size; ++i)
+            count += data[i] != 0;
+        return count;
+    }
+
     static Py_ssize_t nvarray_count_nonzero_int64(const int64_t *data, Py_ssize_t size) noexcept {
         constexpr Py_ssize_t block = 16;
         Py_ssize_t by_lane[block] = {};
@@ -164,6 +184,7 @@ cdef extern from *:
         }
     }
     """
+    Py_ssize_t nvarray_count_nonzero_bool(const unsigned char *data, Py_ssize_t size) noexcept
     Py_ssize_t nvarray_count_nonzero_int64(const int64_t *data, Py_ssize_t size) noexcept
     void nvarray_count_adjacent_truth[Source](
         const Source *source, int64_t *target,
