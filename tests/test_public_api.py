@@ -138,6 +138,32 @@ def test_sorting_public_arguments(name, axis):
         getattr(nv, name)(nv.array(values), axis=4)
 
 
+@pytest.mark.parametrize("descending", [False, True])
+@pytest.mark.parametrize("distribution", ["narrow", "wide", "bool"])
+def test_sort_stepped_slices_preserves_integral_values_and_stable_ties(distribution, descending):
+    rng = np.random.default_rng(91)
+    length = 540 if distribution == "wide" else 72
+    raw = rng.integers(0, 13, (2, length, 4, 3), dtype=np.int64)
+    if distribution == "wide":
+        raw = raw * (2**59) - 2**62
+    elif distribution == "bool":
+        raw = ((raw % 2).astype(np.uint8) * 237).view(np.bool_)
+    else:
+        raw += np.iinfo(np.int64).min
+    key = (slice(None), slice(None, None, -2), 1, slice(None, None, -1))
+    source = nv.asarray(raw)[key]
+    values = raw[key]
+    if distribution == "bool":
+        values = values.view(np.uint8) != 0
+    positions = np.argsort(~values if descending else values, axis=1, kind="stable")
+    expected = np.take_along_axis(values, positions, axis=1)
+    actual = nv.sort(source, axis=1, descending=descending)
+    np.testing.assert_array_equal(nv.argsort(source, axis=1, descending=descending), positions)
+    np.testing.assert_array_equal(actual, expected)
+    if distribution == "bool":
+        np.testing.assert_array_equal(np.asarray(actual).view(np.uint8), expected.astype(np.uint8))
+
+
 @pytest.mark.parametrize("name", ["ptp", "nanmin", "nanmax"])
 @pytest.mark.parametrize("axis", [None, 0, -1])
 @pytest.mark.parametrize("keepdims", [False, True])

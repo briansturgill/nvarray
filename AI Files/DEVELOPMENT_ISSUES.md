@@ -7415,3 +7415,53 @@ The smaller `ravel_multi_index` case reached 1.43× in the full native run
 and 1.42× across three repeats of the same fixture. The full native and
 common runs met their per-case targets in 2,081 and 1,969 of 2,131
 comparisons, respectively.
+
+### Sort integral slices using their storage dtype
+
+Before changing ordering kernels, measure both `sort` and `argsort`
+over Boolean, narrow-range integer, wide-range integer, and float64
+inputs. Include negative strides, axis zero, transposed last axes, and
+reversed vectors. On Fluffy WSL, the strided `unique`, `cumprod`,
+`cumsum`, `argmin`, `prod`, `where`, and wrapped `take` fixtures
+already beat NumPy. The clearest remaining gaps were Boolean sorting
+and 64-element integer slices that missed the existing 128-element
+bucket threshold.
+
+Reuse the bounded integer bucket scan for value sorting and stable index
+sorting. Use local bucket storage for short index sorts and apply the
+bucket path to slices with at least 32 values. Wider-range value sorting
+packs one slice into the output or a reusable scratch buffer and sorts
+the int64 values directly. Equal integer values have identical bytes.
+Boolean values can be counted and written directly, while Boolean
+`argsort` preserves input order within the false and true groups. Other
+sorts retain their comparison order and gather selected bytes through
+typed storage.
+
+A standalone wide-integer trial found that packing comparison keys for
+stable index sorting gave little benefit at 32 or 64 elements. Packing
+values for direct sorting reduced the larger part of the value-sort cost.
+Stable byte-wise radix sorting took about 250 µs on the 256-element
+strided slices versus 544 µs for indirect comparison sorting. At 64
+elements the radix prototype took about 92 µs versus 63 µs, so use it
+from 256 elements after the narrow-range check. Keep its scratch buffers
+across slices in one call. If the workspace allocation fails, use the
+comparison sort.
+
+On Fluffy WSL with GCC 13.3 and NumPy 2.5.5, sorting 64 Boolean values
+per strided column fell from 40.95 to 3.68 µs (NumPy 25.56 µs).
+Narrow-range int64 `argsort` on 64 values per column fell from 73.62
+to 12.71 µs (NumPy 53.43 µs). Wide-range int64 `sort` on 256 values
+per column fell from 592.93 to 258.03 µs (NumPy 349.89 µs), and
+`argsort` fell from 572.39 to 249.43 µs (NumPy 380.33 µs). The
+256-element strided float64 comparisons still trailed NumPy.
+
+All 10,240 before-and-after comparisons matched raw output bytes,
+indices, shapes, strides, warnings, and exceptions across ranks one
+through four. The full functional suite passed 12,020 tests with 65
+skips.
+
+All 12 new cases met the 1.2× target in the full native and common runs.
+Three repeats on the same native build put the small and large wide
+integer `sort` cases at 1.33× and 1.37×, and small narrow integer
+`argsort` at 1.35×. Across the full reports, the native and common
+builds met their targets in 2,093 and 1,978 of 2,143 comparisons.
