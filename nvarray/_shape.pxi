@@ -1951,12 +1951,39 @@ cdef Py_ssize_t _take_consecutive_prefix(
     return size
 
 
+cdef extern from *:
+    """
+    static bool nvarray_take_word_row(
+        const char *source, const int64_t *indices, char *target,
+        Py_ssize_t count, Py_ssize_t length, Py_ssize_t source_step,
+        Py_ssize_t index_step
+    ) noexcept {
+        const uint64_t extent = static_cast<uint64_t>(length);
+        for (Py_ssize_t i = 0; i < count; ++i) {
+            const int64_t raw = indices[i * index_step];
+            const uint64_t item = static_cast<uint64_t>(raw) + (raw < 0 ? extent : 0);
+            if (item >= extent) return false;
+            memcpy(target + i * 8, source + static_cast<Py_ssize_t>(item) * source_step * 8, 8);
+        }
+        return true;
+    }
+    """
+    bint nvarray_take_word_row(
+        const char *source, const int64_t *indices, char *target,
+        Py_ssize_t count, Py_ssize_t length, Py_ssize_t source_step,
+        Py_ssize_t index_step,
+    ) noexcept
+
+
 @cython.cdivision(True)
 cdef nvarray _take_vector_typed(
     nvarray a, nvarray indices, const _index_span_type *data, Py_ssize_t count, int mode,
+    Py_ssize_t source_axis=0, tuple shape=None,
 ):
-    cdef nvarray result = _new_array(indices._shape, a._storage.kind, False)
-    cdef Py_ssize_t length = a._dims[0], source_step = a._steps[0]
+    cdef nvarray result = _new_array(
+        indices._shape if shape is None else shape, a._storage.kind, False,
+    )
+    cdef Py_ssize_t length = a._dims[source_axis], source_step = a._steps[source_axis]
     cdef Py_ssize_t width = _itemsize(a._storage.kind)
     cdef const char *source = <char*>a._storage.data + a._offset * width
     cdef char *target = <char*>result._storage.data
@@ -1968,10 +1995,23 @@ cdef nvarray _take_vector_typed(
     if _is_contiguous(indices):
         inner, step = count, 1
     else:
+        while last > 0 and indices._dims[last] == 1:
+            last -= 1
         inner, step = indices._dims[last], indices._steps[last]
     rows = count // inner
     for axis in range(last):
         coordinates[axis] = 0
+    if _index_span_type is int64_t:
+        if mode == 0 and width == 8 and count >= 64:
+            for row in range(rows):
+                if not nvarray_take_word_row(
+                    source, data + offset, target, inner, length, source_step, step,
+                ):
+                    raise IndexError("index out of bounds")
+                target += inner * 8
+                if row + 1 < rows:
+                    offset = _next_strided_row(indices, offset, coordinates, last)
+            return result
     for row in range(rows):
         for column in range(inner):
             item = _normalize_axis_index(
@@ -2002,6 +2042,8 @@ cdef void _normalize_take_indices(
     if _is_contiguous(indices):
         inner, step = count, 1
     else:
+        while last > 0 and indices._dims[last] == 1:
+            last -= 1
         inner, step = indices._dims[last], indices._steps[last]
     rows = count // inner
     for row in range(last):
@@ -2023,8 +2065,8 @@ cdef void _normalize_take_indices(
 cdef nvarray _take_axis_array(
     nvarray a, nvarray indices, Py_ssize_t axis, Py_ssize_t count, int mode,
 ):
-    cdef nvarray normalized = _new_array(indices._shape, INT, False)
-    cdef int64_t *items = <int64_t*>normalized._storage.data
+    cdef nvarray normalized
+    cdef int64_t *items
     cdef Py_ssize_t length = a._dims[axis], step = a._steps[axis]
     cdef Py_ssize_t leading = indices._ndim - 1
     cdef Py_ssize_t width = _itemsize(a._storage.kind)
@@ -2034,6 +2076,16 @@ cdef nvarray _take_axis_array(
     cdef char *source
     cdef char *target
     cdef nvarray result
+    if (
+        mode == 0 and width == 8 and count >= 64 and indices._storage.kind == INT
+        and a._ndim + leading <= 4 and _array_size(a) == length
+    ):
+        return _take_vector_typed(
+            a, indices, <int64_t*>indices._storage.data, count, mode, axis,
+            a._shape[:axis] + indices._shape + a._shape[axis + 1:],
+        )
+    normalized = _new_array(indices._shape, INT, False)
+    items = <int64_t*>normalized._storage.data
     if indices._storage.kind == INT:
         _normalize_take_indices(
             indices, <int64_t*>indices._storage.data, items, count, length, mode,

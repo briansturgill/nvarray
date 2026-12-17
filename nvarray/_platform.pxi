@@ -6446,42 +6446,63 @@ cdef extern from *:
     #endif
     }
 
-    static bool nvarray_arg_extreme_common(const double *source, Py_ssize_t size,
-                                           bool maximum, Py_ssize_t *index) noexcept {
-        constexpr int block = 64;
-        constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
-        Py_ssize_t i = 0;
-        for (; size - i >= block; i += block) {
-            uint64_t any[4] = {}, all[4] = {exponent, exponent, exponent, exponent};
-            for (int j = 0; j < block; j += 4) {
-                for (int lane = 0; lane < 4; ++lane) {
-                    uint64_t bits;
-                    memcpy(&bits, source + i + j + lane, sizeof(bits));
-                    any[lane] |= bits;
-                    all[lane] &= bits;
-                }
-            }
-            if ((all[0] & all[1] & all[2] & all[3]) &&
-                ((any[0] | any[1] | any[2] | any[3]) & exponent) != exponent)
-                continue;
-            if (nvarray_extreme_has_special(source + i, block)) return false;
-        }
-        if (i < size && nvarray_extreme_has_special(source + i, size - i)) return false;
+    template<bool Maximum>
+    static inline uint64_t nvarray_arg_extreme_key(const double *value, uint64_t &special) noexcept {
+        constexpr uint64_t sign = UINT64_C(0x8000000000000000);
+        constexpr uint64_t normal = UINT64_C(0x0010000000000000);
+        constexpr uint64_t infinity = UINT64_C(0x7ff0000000000000);
+        uint64_t bits;
+        memcpy(&bits, value, sizeof(bits));
+        const uint64_t magnitude = bits & ~sign;
+        // The scalar comparisons retain the platform's NaN and subnormal behavior.
+        special |= (magnitude - normal > infinity - normal) & (magnitude != 0);
+        const uint64_t key = bits ^ (sign | (uint64_t{0} - (bits >> 63)));
+        return Maximum ? key : ~key;
+    }
 
-        const double extreme = maximum ? nvarray_float_extreme_lanes<false, false>(source, size)
-                                       : nvarray_float_extreme_lanes<true, false>(source, size);
+    template<bool Maximum>
+    static bool nvarray_arg_extreme_ranked(
+        const double *source, Py_ssize_t size, bool reversed, Py_ssize_t *index
+    ) noexcept {
+        constexpr int lanes = 8;
+        constexpr uint64_t sign = UINT64_C(0x8000000000000000);
+        uint64_t best[lanes] = {}, special = 0;
+        Py_ssize_t i = 0;
+        for (; size - i >= lanes; i += lanes)
+            for (int lane = 0; lane < lanes; ++lane)
+                best[lane] = std::max(best[lane], nvarray_arg_extreme_key<Maximum>(
+                    source + i + lane, special));
+        uint64_t key = *std::max_element(best, best + lanes);
+        for (; i < size; ++i)
+            key = std::max(key, nvarray_arg_extreme_key<Maximum>(source + i, special));
+        if (special) return false;
+
+        if (!Maximum) key = ~key;
+        const uint64_t bits = key ^ (key >= sign ? sign : UINT64_MAX);
+        double extreme;
+        memcpy(&extreme, &bits, sizeof(extreme));
+        // Floating equality treats both zero signs as ties.
+        const double *start = reversed ? source + size - 1 : source;
+        const Py_ssize_t step = reversed ? -1 : 1;
         for (i = 0; size - i >= 16; i += 16) {
             unsigned any_match = 0;
-            for (int j = 0; j < 16; ++j) any_match |= source[i + j] == extreme;
+            for (int j = 0; j < 16; ++j) any_match |= start[(i + j) * step] == extreme;
             if (any_match) break;
         }
         for (; i < size; ++i) {
-            if (source[i] == extreme) {
+            if (start[i * step] == extreme) {
                 *index = i;
                 return true;
             }
         }
         return false;
+    }
+
+    static bool nvarray_arg_extreme_common(
+        const double *source, Py_ssize_t size, bool maximum, bool reversed, Py_ssize_t *index
+    ) noexcept {
+        return maximum ? nvarray_arg_extreme_ranked<true>(source, size, reversed, index)
+                       : nvarray_arg_extreme_ranked<false>(source, size, reversed, index);
     }
 
     static int nvarray_arg_extreme_neon(const double *source, Py_ssize_t size,
@@ -12177,7 +12198,7 @@ cdef extern from *:
         const double *source, Py_ssize_t size, int find_max, Py_ssize_t *index
     ) noexcept
     bint nvarray_arg_extreme_common(
-        const double *source, Py_ssize_t size, bint maximum, Py_ssize_t *index
+        const double *source, Py_ssize_t size, bint maximum, bint reversed, Py_ssize_t *index
     ) noexcept
     int NVARRAY_HAVE_NEON_COPY_NAN
     int nvarray_copy_check_nan(
