@@ -521,6 +521,7 @@ def count_nonzero(value, axis=None, keepdims=False):
     return sum(not_equal(value, 0), axis=axis, keepdims=keepdims)
 
 
+@cython.cdivision(True)
 def unravel_index(indices, shape, order="C"):
     """Convert flat indices to coordinates.
 
@@ -567,77 +568,65 @@ def unravel_index(indices, shape, order="C"):
     length = _array_size(idx)
     for j in range(len(dimensions)):
         outputs.append(_new_array(idx._shape, INT, False))
-    if idx._storage.kind == INT and _is_contiguous(idx):
-        source = <int64_t*>idx._storage.data + idx._offset
-        for j in range(ndims):
-            output = outputs[j]
-            destinations[j] = <int64_t*>output._storage.data
-            native_dims[j] = dimensions[j]
-        if ndims == 1:
-            for i in range(length):
-                index = source[i]
-                if index < 0 or index >= total:
-                    raise ValueError("index out of bounds")
-                destinations[0][i] = index
-        elif ndims == 2 and order == "C" and native_dims[1] == 1:
-            for i in range(length):
-                index = source[i]
-                if index < 0 or index >= total:
-                    raise ValueError("index out of bounds")
-                destinations[0][i] = index
-                destinations[1][i] = 0
-        elif ndims == 2 and order == "F" and native_dims[0] == 1:
-            for i in range(length):
-                index = source[i]
-                if index < 0 or index >= total:
-                    raise ValueError("index out of bounds")
-                destinations[0][i] = 0
-                destinations[1][i] = index
-        elif order == "C":
-            for i in range(length):
-                index = source[i]
-                if index < 0 or index >= total:
-                    raise ValueError("index out of bounds")
-                current = <Py_ssize_t>index
-                for j in range(ndims - 1, -1, -1):
-                    dim = native_dims[j]
-                    if j == 0:
-                        destinations[j][i] = current
-                    elif dim == 1:
-                        destinations[j][i] = 0
-                    else:
-                        destinations[j][i] = current % dim
-                        current //= dim
-        else:
-            for i in range(length):
-                index = source[i]
-                if index < 0 or index >= total:
-                    raise ValueError("index out of bounds")
-                current = <Py_ssize_t>index
-                for j in range(ndims):
-                    dim = native_dims[j]
-                    if j == ndims - 1:
-                        destinations[j][i] = current
-                    elif dim == 1:
-                        destinations[j][i] = 0
-                    else:
-                        destinations[j][i] = current % dim
-                        current //= dim
-    else:
+    if not _is_contiguous(idx) or (idx._storage.kind == BOOL and type(idx) is not nvarray):
+        idx = _copy_array(idx)
+    if idx._storage.kind == BOOL:
+        idx = idx.astype(int)
+    source = <int64_t*>idx._storage.data + idx._offset
+    for j in range(ndims):
+        output = outputs[j]
+        destinations[j] = <int64_t*>output._storage.data
+        native_dims[j] = dimensions[j]
+    if ndims == 1:
         for i in range(length):
-            index = _read_int(idx._storage, idx._linear_offset(i))
+            index = source[i]
+            if index < 0 or index >= total:
+                raise ValueError("index out of bounds")
+            destinations[0][i] = index
+    elif ndims == 2 and order == "C" and native_dims[1] == 1:
+        for i in range(length):
+            index = source[i]
+            if index < 0 or index >= total:
+                raise ValueError("index out of bounds")
+            destinations[0][i] = index
+            destinations[1][i] = 0
+    elif ndims == 2 and order == "F" and native_dims[0] == 1:
+        for i in range(length):
+            index = source[i]
+            if index < 0 or index >= total:
+                raise ValueError("index out of bounds")
+            destinations[0][i] = 0
+            destinations[1][i] = index
+    elif order == "C":
+        for i in range(length):
+            index = source[i]
             if index < 0 or index >= total:
                 raise ValueError("index out of bounds")
             current = <Py_ssize_t>index
-            for j in (
-                range(len(dimensions) - 1, -1, -1)
-                if order == "C"
-                else range(len(dimensions))
-            ):
-                dim = dimensions[j]
-                output = outputs[j]
-                _write_int(output._storage, i, current % dim)
-                current //= dim
+            for j in range(ndims - 1, -1, -1):
+                dim = native_dims[j]
+                if j == 0:
+                    destinations[j][i] = current
+                elif dim == 1:
+                    destinations[j][i] = 0
+                else:
+                    destinations[j][i] = current % dim
+                    current //= dim
+    else:
+        for i in range(length):
+            index = source[i]
+            if index < 0 or index >= total:
+                raise ValueError("index out of bounds")
+            current = <Py_ssize_t>index
+            for j in range(ndims):
+                dim = native_dims[j]
+                if j == ndims - 1:
+                    destinations[j][i] = current
+                elif dim == 1:
+                    destinations[j][i] = 0
+                else:
+                    destinations[j][i] = current % dim
+                    current //= dim
     if _is_scalar_input(indices):
         return tuple((<nvarray>output)._get(0) for output in outputs)
     return tuple(outputs)

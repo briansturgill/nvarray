@@ -7336,3 +7336,42 @@ under four rounding modes. Both native full runs reached target on 18 of
 the 48 new column-major comparisons. Across all operations, Fluffy WSL
 had 51 and George2 had 56 of 2,113 comparisons below target. The common
 benchmarks were omitted by request.
+
+### Read index and repeat-count buffers by their storage dtype
+
+Each nvarray has one storage dtype. Dispatch once for integer or
+Boolean index and count buffers in the vector `take`, column gather, and
+native `repeat` paths. Normalize Boolean indices and counts to 0 or 1.
+Copy the selected data bytes unchanged on the existing general gather
+path, including noncanonical Boolean bytes from a borrowed buffer.
+Column gathers validate and convert indices to source offsets in one
+pass. The default `take` axis reads a one-dimensional base array at its
+original stride, avoiding a copy of the entire source. Strided
+`unravel_index` compacts its input and reuses the packed
+arithmetic loop for both C and Fortran order.
+
+The audit also found generic reads in broadcast `ravel_multi_index`,
+weighted `bincount`, and sort/search fallbacks. Those paths have separate
+broadcasting, accumulation, or ordering constraints. A separate Fluffy
+WSL trial of 4-, 8-, 16-, and 32-element tiles for transposed column
+gathers showed no speedup over the existing copy loop.
+
+On Fluffy WSL with GCC 13.3 and NumPy 2.5.5, gathering 32 values from
+a reversed 65,536-element source went from 21.17 to 0.16 µs
+(NumPy 21.06 µs). With 2,048 indices, strided `unravel_index` went
+from 216.87 to 6.26 µs in C order (NumPy 6.95 µs) and from
+182.63 to 6.93 µs in Fortran order (NumPy 6.83 µs). Reversed-vector
+`take` went from 31.94 to 6.24 µs with 2,048 stepped integer indices
+(NumPy 6.63 µs), and from 24.03 to 1.44 µs with 2,048 Boolean indices
+(NumPy 4.97 µs using equivalent integer indices). Wrapped vector take
+with 2,048 stepped indices still took 10.78 µs against NumPy's 6.07 µs.
+With 8,192 stepped native repeat counts the time went from 27.47 to
+21.98 µs (NumPy 39.50 µs).
+
+The full functional suite passed 12,010 tests with 65 skipped.
+10,584 before-and-after comparisons matched values, raw bytes, strides,
+and exceptions. Eleven of the twelve new cases met the 1.2× target.
+The 1,024-index strided `unravel_index` case reached 1.12× in the full
+run and again across three repeats of the same fixture (3.51 µs versus
+3.92 µs). The native run met its per-case target in 2,079 of 2,125
+comparisons. The common benchmark was omitted by request.
