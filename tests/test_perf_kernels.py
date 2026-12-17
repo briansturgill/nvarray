@@ -2749,6 +2749,36 @@ def test_take_multidimensional_indices_on_each_strided_axis(axis, dtype):
     np.testing.assert_array_equal(output, expected)
 
 
+def test_take_single_source_vector_validates_before_writing_aliased_output():
+    data = np.arange(96, dtype=np.int64).reshape(1, 96, 1)
+    raw = np.repeat(np.arange(-96, 0, dtype=np.int64)[::-1].reshape(8, 12), 2, axis=1)
+    source = nv.asarray(data)
+    indices = nv.asarray(raw)[::-1, ::2]
+    out = source.reshape(1, 8, 12, 1)
+    expected = np.take(data, raw[::-1, ::2], axis=1)
+    snapshot = source.tobytes()
+    last = raw[0, -2]
+    raw[0, -2] = np.iinfo(np.int64).min
+    with pytest.raises(IndexError, match="index out of bounds"):
+        nv.take(source, indices, axis=1, out=out)
+    assert source.tobytes() == snapshot
+    raw[0, -2] = last
+    assert nv.take(source, indices, axis=1, out=out) is out
+    np.testing.assert_array_equal(out, expected)
+
+
+@pytest.mark.parametrize("operation,fill", [("argmax", -1.0), ("argmin", 1.0)])
+def test_arg_extreme_adjacent_rows_preserve_first_zero_and_nan(operation, fill):
+    data = np.full((3, 65), fill)
+    data[0, [6, 39]] = [-0.0, 0.0]
+    data[1, [13, 47]] = [np.nan, np.nan]
+    data[2, [4, 60]] = [-fill, -fill]
+    source = nv.asarray(data)
+    f = getattr(nv, operation)
+    np.testing.assert_array_equal(f(source, axis=1), [6, 13, 4])
+    np.testing.assert_array_equal(f(source[:, ::-1], axis=1), [25, 17, 4])
+
+
 @pytest.mark.parametrize("operation", ["sin", "sqrt"])
 def test_transcendental_strided_output_with_borrowed_boolean_bytes(operation):
     raw = np.arange(120, dtype=np.uint8).reshape(2, 3, 4, 5)

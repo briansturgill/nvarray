@@ -1867,14 +1867,10 @@ cdef inline bint _arg_extreme_adjacent(
         return False
     forward = data if step == 1 else data - (size - 1)
     if _extreme_type is double:
-        if not (
-            NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
-            and (
-                nvarray_arg_extreme_neon(forward, size, find_max, &physical)
-                or nvarray_arg_extreme_common(forward, size, find_max, &physical)
-            )
-        ):
+        if not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t):
             return False
+        if not nvarray_arg_extreme_neon(forward, size, find_max, &physical):
+            return nvarray_arg_extreme_common(forward, size, find_max, step < 0, result)
         if step == 1:
             result[0] = physical
             return True

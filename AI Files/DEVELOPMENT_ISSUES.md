@@ -7761,3 +7761,53 @@ All eight strided contraction cases reached the 1.2× target in both
 full runs. Native ratios were 3.74–5.50× NumPy and common ratios
 were 3.75–5.57×. Across the full benchmarks, native met 2,148 of
 2,203 targets, with 55 misses. Common met 2,033, with 170 misses.
+
+### Gather single-axis indices directly and rank adjacent float extrema
+
+The audit covered typed index normalization and copying, the adjacent
+extrema loops, remaining generic reads in uniqueness and search,
+matrix packing, and unary output fallbacks. In the measured
+multidimensional `take` case, the source stores only one vector.
+Validate and gather each int64 index directly into the fresh result
+instead of allocating and rereading a normalized index array. The
+general axis path can still reuse normalized indices across multiple
+source slices. Trim trailing singleton index dimensions before choosing
+the inner span so a shaped index vector can visit several adjacent
+logical values per row. The selected path handles the usual
+bounds-checked mode and copies the original eight-byte values.
+
+For the common float64 arg extrema path, combine exceptional-value
+classification with the scan for the extreme. Compare monotonic bit
+keys in eight independent lanes. After the scan, search for the first
+equal value in logical order. The equality search treats both zero
+signs as a tie. NaNs and subnormals go through the original scalar
+comparisons to retain the platform's floating-point behavior.
+
+On Fluffy WSL with GCC 13.3, a standalone argmax over 256 × 128
+float64 values took 34.87 µs with a separate validity pass and
+21.09 µs with eight ranked lanes. At 1,024 stepped indices, the
+standalone gather took 1.10 µs with a temporary normalized array,
+0.85 µs with branchless safe-address selection, and 0.63 µs with
+an inline bounds check. Use the inline bounds check before reading
+the selected element. The full benchmarks use the existing fixtures.
+
+With GCC 13.3 and NumPy 2.5.5, the 1,024-index multidimensional
+`take` case fell from 6.01 to 0.87 µs in the native build and
+from 6.07 to 0.98 µs in the common build. The native 1,024-index
+stepped vector case fell from 2.97 to 1.50 µs. The common
+256 × 128 row `argmax` fell from 41.93 to 23.07 µs (NumPy
+12.57 µs), and the reversed `argmin` from 24.08 to 19.46 µs
+(NumPy 21.26 µs).
+
+All 3,700 before-and-after checks matched in each build, including
+raw data, aliased output, bounds errors, first ties, and
+floating-point flags under four rounding modes.
+
+The full multidimensional `take` result reached 2.65× NumPy in
+native and 2.79× in common. The stepped vector case reached 3.53×
+and 3.52× respectively. The common reversed `argmin` case reached
+1.16× in the full run and 1.16× across three repeats on the same
+build, below the 1.2× target. Common row `argmax` still trailed
+NumPy. The functional suite passed 12,069 tests with 65 skips.
+Across the full reports, native met 2,151 of 2,203 targets with
+52 misses, and common met 2,039 with 164 misses.
