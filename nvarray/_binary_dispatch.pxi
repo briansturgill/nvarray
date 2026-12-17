@@ -523,6 +523,27 @@ cdef void _deferred_float_divide(
     _finish_float_errors(&saved_errors, 3, divide_by_zero, invalid)
 
 
+cdef bint _try_packed_float_divide(
+    double *left, double *right, double *target, Py_ssize_t size,
+) except -1:
+    cdef fexcept_t saved
+    if size >= 32:
+        if (
+            nvarray_can_divide_without_warning()
+            and nvarray_divide_without_warning(left, right, target, size)
+        ):
+            return True
+        if nvarray_can_defer_contiguous_divide():
+            _deferred_float_divide(left, right, target, size)
+            return True
+    if not _nonzero_divisors(right, size):
+        return False
+    _begin_float_errors(&saved)
+    _float_array_divide(left, right, target, size)
+    _finish_float_errors(&saved, 3, False, False)
+    return True
+
+
 cdef inline nvarray _direct_float_vector_divide(object left, object right):
     cdef nvarray a, b, result
     cdef Py_ssize_t size
@@ -1811,18 +1832,13 @@ cdef object _binary(object left, object right, int op, object out=None):
             if size > 1:
                 ap = <double*>a._storage.data + a._offset
                 bp = <double*>b._storage.data + b._offset
-            if op == 3 and size >= 32 and nvarray_can_divide_without_warning():
+            if op == 3 and size > 1:
                 result = _new_array(a._shape, FLOAT, False)
                 out_data = <double*>result._storage.data
-                if nvarray_divide_without_warning(ap, bp, out_data, size):
+                if _try_packed_float_divide(ap, bp, out_data, size):
                     return result
                 result = None
-            if op == 3 and size >= 32 and nvarray_can_defer_contiguous_divide():
-                result = _new_array(a._shape, FLOAT, False)
-                out_data = <double*>result._storage.data
-                _deferred_float_divide(ap, bp, out_data, size)
-                return result
-            if size > 1 and (op != 3 or _nonzero_divisors(bp, size)):
+            elif size > 1:
                 result = _new_array(a._shape, FLOAT, False)
                 out_data = <double*>result._storage.data
                 if (
@@ -1840,8 +1856,6 @@ cdef object _binary(object left, object right, int op, object out=None):
                 elif op == 2:
                     for i in range(size):
                         out_data[i] = ap[i] * bp[i]
-                elif op == 3:
-                    _float_array_divide(ap, bp, out_data, size)
                 elif op == 4:
                     _contiguous_remainder_float(ap, bp, out_data, size, 1, 1)
                 else:

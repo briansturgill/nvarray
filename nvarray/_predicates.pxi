@@ -224,8 +224,7 @@ cdef object _numeric_predicate(object value, int op, nvarray out=None, bint keep
     if out is None:
         fortran = keep_order and _prefers_column_major(a)
         if fortran:
-            result = _new_array(a._shape[::-1], BOOL, False)
-            result = _view(result, a._shape, result._strides[::-1], 0)
+            result = _new_column_major_result(a, BOOL)
         else:
             result = _new_array(a._shape, BOOL, False)
     else:
@@ -311,23 +310,47 @@ cdef inline bint _prefers_column_major(nvarray a) noexcept:
 
 
 cdef nvarray _try_column_major_unary(object function, object value, object out,
-                                     object casting, object order, bint logical_not_op=False):
+                                     object casting, object order, int unary_op):
     cdef nvarray a, result
+    cdef int kind
+    cdef Py_ssize_t size
+    cdef double *source
+    cdef double *target
     if not _keep_elementwise_order(order) or _normalize_out(out) is not None:
         return None
     a = _column_major_operand(value)
     if a is None or not _prefers_column_major(a):
         return None
-    if logical_not_op and type(casting) is str and casting == "same_kind":
-        result = _new_column_major_result(a, BOOL)
-        _logical_packed_not(a, result, _array_size(a))
-        return result
+    if type(casting) is str and casting == "same_kind":
+        if unary_op == 7:
+            result = _new_column_major_result(a, BOOL)
+            _logical_packed_not(a, result, _array_size(a))
+            return result
+        kind = a._storage.kind
+        if ((unary_op == 0 and kind != BOOL) or unary_op == 1
+                or (unary_op == 2 and kind != FLOAT)):
+            result = _new_column_major_result(a, kind)
+            _packed_unary(a, result, _array_size(a), 1, unary_op)
+            return result
+        if unary_op in (4, 5, 6) and kind == FLOAT:
+            result = _new_column_major_result(a, FLOAT)
+            size = _array_size(a)
+            source = <double*>a._storage.data + a._offset
+            target = <double*>result._storage.data
+            if unary_op == 4:
+                _square_packed(source, target, size)
+            elif unary_op == 5:
+                _contiguous_sqrt_float(source, target, size)
+            else:
+                _floor_ceil(source, target, size, 6)
+            return result
     result = function(a.T, casting=casting)
     return result.T
 
 
 cdef nvarray _try_column_major_binary(object function, object left, object right,
-                                      object out, object casting, object order, int op=-1):
+                                      object out, object casting, object order,
+                                      int op=-1, int logical_op=-1):
     cdef nvarray a, b, result
     cdef int kind
     cdef Py_ssize_t size
@@ -339,11 +362,23 @@ cdef nvarray _try_column_major_binary(object function, object left, object right
     if a is not None and b is not None:
         if a._shape != b._shape or not _prefers_column_major(a) or not _has_fortran_layout(b):
             return None
-        if op >= 0 and type(casting) is str and casting == "same_kind" and a._storage.kind == b._storage.kind:
+        if (
+            (op >= 0 or logical_op >= 0) and type(casting) is str
+            and casting == "same_kind" and a._storage.kind == b._storage.kind
+        ):
             kind = a._storage.kind
+            if logical_op >= 0 and (kind != FLOAT or (
+                NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+            )):
+                result = _new_column_major_result(a, BOOL)
+                if logical_op == 0:
+                    _contiguous_logical_and(a, b, result)
+                else:
+                    _packed_logical_binary(a, b, result, _array_size(a), logical_op)
+                return result
             if 8 <= op <= 13:
                 return _contiguous_array_comparison(a, b, op, True)
-            if op < 3:
+            if 0 <= op < 3:
                 if kind == INT:
                     return _contiguous_integer_arithmetic(a, b, op, True)
                 size = _array_size(a)
@@ -359,6 +394,16 @@ cdef nvarray _try_column_major_binary(object function, object left, object right
                     return result
             if op in (6, 7, 15) and kind != FLOAT:
                 return _contiguous_integer_bitwise(a, b, op, True)
+            if op == 3 and kind == FLOAT and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
+                size = _array_size(a)
+                if size > 1:
+                    result = _new_column_major_result(a, FLOAT)
+                    if _try_packed_float_divide(
+                        <double*>a._storage.data + a._offset,
+                        <double*>b._storage.data + b._offset,
+                        <double*>result._storage.data, size,
+                    ):
+                        return result
         result = function(a.T, b.T, casting=casting)
     elif a is not None and type(right) in (bool, int, float):
         if not _prefers_column_major(a):
@@ -573,7 +618,7 @@ def square(value, out=None, *, casting="same_kind", order="C"):
     A supplied `out` sets the result layout.
     """
     if type(order) is not str or order != "C":
-        ordered = _try_column_major_unary(square, value, out, casting, order)
+        ordered = _try_column_major_unary(square, value, out, casting, order, 4)
         if ordered is not None:
             return ordered
     cdef nvarray a

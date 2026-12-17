@@ -7854,3 +7854,59 @@ targets, with 59 misses. Common met 2,035, with 176 misses.
 The common full snapshot put three 512 × 3 standard-deviation
 fixtures at 12.90–13.61 µs. Isolated repeats with the same common
 extension and fixtures gave 4.72–4.99 µs.
+
+### Typed strided unary output and column-major elementwise results
+
+An nvarray has one storage dtype. Audit typed reads, writes, and stride
+calculations separately from promotion between operands or conversion at
+the import boundary. This pass covered the generic readers in elementwise
+arithmetic and predicates, packing and creation, indexing, and search.
+The unary output fallback still switched on storage
+dtype and recomputed source and destination offsets for every element.
+Dispatch once and walk both layouts with the existing row iterator.
+Keep the overlap checks in front of the loop, since writing a shifted or
+reversed alias can overwrite values that have yet to be read. The older
+strided-source path that writes to a packed destination already uses typed
+span kernels and checks dtype once per span.
+
+For matching packed column-major inputs with default casting and no supplied
+destination, allocate in column-major order and invoke the regular packed
+unary, logical, or floating divide kernels directly. Keep the existing
+dispatch for conversions and unsupported layouts. Predicates can use the
+same direct allocator. Removing the intermediate transpose views mainly
+improves short calls. At 128 × 256, elapsed time is dominated by the kernels
+and buffer traffic, and the large sign, square, sqrt, floor, and divide
+cases in the focused native run remained near NumPy parity.
+
+On Fluffy WSL (Linux ARM64, GCC 13.3, CPython 3.15.2, NumPy 2.5.5), the
+focused native medians for 16 × 8 column-major calls went from 0.390–0.403
+to 0.217–0.239 µs for absolute, negative, invert, square, sqrt, and floor.
+Logical and/or/xor went from 0.538–0.583 to 0.260–0.277 µs, and divide
+went from 0.630 to 0.245 µs. With a reversed 4 × 512 × 8 source and
+stepped output, the native medians changed as follows.
+
+| Operation | Before (µs) | After (µs) | NumPy (µs) |
+| --- | ---: | ---: | ---: |
+| negative, float64 | 69.620 | 7.975 | 11.710 |
+| absolute, int64 | 71.568 | 12.558 | 15.520 |
+| invert, int64 | 67.465 | 8.561 | 13.298 |
+| invert, bool | 73.999 | 7.915 | 10.936 |
+| positive, float64 | 67.057 | 7.356 | 12.592 |
+
+The smaller 4 × 4 × 8 strided-output cases improved from 1.056–1.134 µs
+to 0.612–0.669 µs and still trail NumPy. The native differential against
+the old extension matched output bytes, strides, warnings, and
+floating-point flags across 928 cases, including NaNs, signed zero,
+subnormals, integer minimum, overlap, and all four rounding modes.
+The new common extension matched the same reference in those checks.
+
+In the full reports, the ten 16 × 8 column-major cases reached
+1.47–1.66× NumPy in native and 1.26–1.55× in common. Four of the five
+large strided-output cases met target in both full runs. The large
+int64 absolute result was 1.18× native and 1.16× common. Repeating the
+identical fixture on the unchanged builds gave 1.25× native and 1.23×
+common, so this case remains borderline. Large column-major divide
+repeated at 0.99× native and 0.77× common. The full reports show
+2,168 of 2,221 targets met in native and 2,055 in common, with 53
+and 166 misses respectively. The full functional suite passed 12,079
+tests with 65 skips on each build.

@@ -1383,7 +1383,7 @@ def abs(value, out=None, *, casting="same_kind", order="C"):
     A supplied `out` sets the result layout.
     """
     if type(order) is not str or order != "C":
-        ordered = _try_column_major_unary(abs, value, out, casting, order)
+        ordered = _try_column_major_unary(abs, value, out, casting, order, 1)
         if ordered is not None:
             return ordered
     if casting != "same_kind":
@@ -1425,7 +1425,7 @@ def negative(value, out=None, *, casting="same_kind", order="C"):
     A supplied `out` sets the result layout.
     """
     if type(order) is not str or order != "C":
-        ordered = _try_column_major_unary(negative, value, out, casting, order)
+        ordered = _try_column_major_unary(negative, value, out, casting, order, 0)
         if ordered is not None:
             return ordered
     if casting != "same_kind":
@@ -1493,7 +1493,7 @@ def invert(value, out=None, *, casting="same_kind", order="C"):
     A supplied `out` sets the result layout.
     """
     if type(order) is not str or order != "C":
-        ordered = _try_column_major_unary(invert, value, out, casting, order)
+        ordered = _try_column_major_unary(invert, value, out, casting, order, 2)
         if ordered is not None:
             return ordered
     cdef nvarray source, destination
@@ -1665,7 +1665,7 @@ def sqrt(value, out=None, *, casting="same_kind", order="C"):
     A supplied `out` sets the result layout.
     """
     if type(order) is not str or order != "C":
-        ordered = _try_column_major_unary(sqrt, value, out, casting, order)
+        ordered = _try_column_major_unary(sqrt, value, out, casting, order, 5)
         if ordered is not None:
             return ordered
     if casting != "same_kind":
@@ -1726,7 +1726,7 @@ def floor(value, out=None, *, casting="same_kind", order="C"):
     A supplied `out` sets the result layout.
     """
     if type(order) is not str or order != "C":
-        ordered = _try_column_major_unary(floor, value, out, casting, order)
+        ordered = _try_column_major_unary(floor, value, out, casting, order, 6)
         if ordered is not None:
             return ordered
     if casting != "same_kind":

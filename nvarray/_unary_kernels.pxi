@@ -47,15 +47,62 @@ cdef void _strided_unary(
                 target[i] = source[i * step] != 0
 
 
+cdef void _packed_unary(
+    nvarray a, nvarray result, Py_ssize_t size, Py_ssize_t step, int op,
+) noexcept:
+    if a._storage.kind == FLOAT:
+        _strided_unary(
+            <double*>a._storage.data + a._offset,
+            <double*>result._storage.data + result._offset, size, step, op,
+        )
+    elif a._storage.kind == INT:
+        _strided_unary(
+            <int64_t*>a._storage.data + a._offset,
+            <int64_t*>result._storage.data + result._offset, size, step, op,
+        )
+    else:
+        _strided_unary(
+            <unsigned char*>a._storage.data + a._offset,
+            <unsigned char*>result._storage.data + result._offset, size, step, op,
+        )
+
+
+cdef void _strided_unary_output(
+    nvarray a, nvarray result, const _comparison_type *source,
+    _comparison_type *target, Py_ssize_t size, int op,
+) noexcept:
+    cdef _BroadcastRows rows
+    cdef Py_ssize_t row, i
+    cdef const _comparison_type *src
+    cdef _comparison_type *dst
+    cdef _comparison_type value
+    _broadcast_rows_init(&rows, a, result, result, size)
+    for row in range(rows.rows):
+        src = source + rows.ai
+        dst = target + rows.bi
+        for i in range(rows.inner):
+            value = src[i * rows.step_a]
+            if _comparison_type is double:
+                dst[i * rows.step_b] = -value if op == 0 else c_fabs(value) if op == 1 else value
+            elif _comparison_type is int64_t:
+                if op == 0 or (op == 1 and value < 0):
+                    value = <int64_t>(-<uint64_t>value)
+                elif op == 2:
+                    value = ~value
+                dst[i * rows.step_b] = value
+            else:
+                dst[i * rows.step_b] = value == 0 if op == 2 else value != 0
+        if row + 1 < rows.rows:
+            _broadcast_rows_next(&rows)
+
+
 cdef object _unary(object value, int op, object out=None):
     cdef nvarray a = _as_array(value)
     cdef nvarray result, output = None
     cdef bint options = out is not None
     cdef Py_ssize_t i, pos, size, inner, rows, row, step
-    cdef double x
     cdef double *source
     cdef double *target
-    cdef int64_t ix
     cdef int64_t *int_source
     cdef int64_t *int_target
     cdef unsigned char *bool_source
@@ -101,36 +148,7 @@ cdef object _unary(object value, int op, object out=None):
     ):
         step = 1 if contiguous_source else -1
         if size:
-            if a._storage.kind == FLOAT:
-                _strided_unary(
-                    <double*
-                    >a._storage.data + a._offset,
-                    <double*
-                    >result._storage.data + result._offset,
-                    size,
-                    1,
-                    op,
-                )
-            elif a._storage.kind == INT:
-                _strided_unary(
-                    <int64_t*
-                    >a._storage.data + a._offset,
-                    <int64_t*
-                    >result._storage.data + result._offset,
-                    size,
-                    step,
-                    op,
-                )
-            else:
-                _strided_unary(
-                    <unsigned char*
-                    >a._storage.data + a._offset,
-                    <unsigned char*
-                    >result._storage.data + result._offset,
-                    size,
-                    1,
-                    op,
-                )
+            _packed_unary(a, result, size, step, op)
         if options:
             return _copy_output(result, output)
         return _scalar_result(result, _is_scalar_input(value))
@@ -174,27 +192,20 @@ cdef object _unary(object value, int op, object out=None):
         if options:
             return _copy_output(result, output)
         return _scalar_result(result, _is_scalar_input(value))
-    for i in range(size):
-        pos = a._linear_offset(i)
+    if size:
         if a._storage.kind == FLOAT:
-            x = _read_double(a._storage, pos)
-            _write_double(
-                result._storage,
-                result._linear_offset(i),
-                -x if op == 0 else c_fabs(x) if op == 1 else x,
+            _strided_unary_output(
+                a, result, <double*>a._storage.data, <double*>result._storage.data, size, op,
+            )
+        elif a._storage.kind == INT:
+            _strided_unary_output(
+                a, result, <int64_t*>a._storage.data, <int64_t*>result._storage.data, size, op,
             )
         else:
-            ix = _read_int(a._storage, pos)
-            if op == 0:
-                ix = -ix
-            elif op == 1:
-                ix = -ix if ix < 0 else ix
-            elif op == 2:
-                if a._storage.kind == BOOL:
-                    ix = not ix
-                else:
-                    ix = ~ix
-            _write_int(result._storage, result._linear_offset(i), ix)
+            _strided_unary_output(
+                a, result, <unsigned char*>a._storage.data,
+                <unsigned char*>result._storage.data, size, op,
+            )
     if options:
         return _copy_output(result, output)
     return _scalar_result(result, _is_scalar_input(value))
