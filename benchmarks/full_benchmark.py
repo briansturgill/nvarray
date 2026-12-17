@@ -357,6 +357,14 @@ def chart(data, *, common=False, started_at=None):
                 name = operation.replace("_", " ")
                 dimensions = "128" if size == 3 else "16,384"
                 inputs = f"{dimensions} values, {layout} bool"
+            elif name in TYPED_AXIS_REDUCTION_CASES:
+                name, dtype = TYPED_AXIS_REDUCTION_CASES[name]
+                rows = 4 if size == 3 else 32
+                inputs = f"4 × {rows} × 8 × 8, {np.dtype(dtype).name}, strided axes (0, 2)"
+            elif name in TYPED_CONTRACTION_CASES:
+                name, dtype = TYPED_CONTRACTION_CASES[name]
+                rows = 4 if size == 3 else 32
+                inputs = f"{rows} × 4 × 128 and 16 vectors, {np.dtype(dtype).name}, stepped inputs"
             elif name in PREDICATE_LAYOUT_CASES:
                 operation, _, label, layout = PREDICATE_LAYOUT_CASES[name]
                 name = f"Strided predicates: {operation}"
@@ -672,6 +680,19 @@ BOOLEAN_COUNT_CASES = {
     "sum.packed_bool": ("sum", "packed", 1),
 }
 
+TYPED_AXIS_REDUCTION_CASES = {
+    "sum.4d_float": ("sum", np.float64),
+    "mean.4d_float": ("mean", np.float64),
+    "sum.4d_int": ("sum", np.int64),
+    "sum.4d_bool": ("sum", np.bool_),
+}
+
+TYPED_CONTRACTION_CASES = {
+    f"{name}.strided_{np.dtype(dtype).name}": (name, dtype)
+    for name in ("dot", "inner")
+    for dtype in (np.float64, np.int64)
+}
+
 STRIDED_ARRAY_CASES = {
     "ravel_multi_index.broadcast": ("ravel multi index", "broadcast, per-axis modes"),
     "clip.integer_broadcast": ("clip", "int64, broadcast array bounds"),
@@ -728,6 +749,8 @@ SUPPLEMENTAL_CASES = (
     *STRIDED_QUERY_CASES,
     *STRIDED_TRANSCENDENTAL_OUTPUT_CASES,
     *BOOLEAN_COUNT_CASES,
+    *TYPED_AXIS_REDUCTION_CASES,
+    *TYPED_CONTRACTION_CASES,
     *PREDICATE_LAYOUT_CASES,
     "meshgrid", "indices", "vecdot",
     "float64", "int64", "intp", "bool",
@@ -1046,6 +1069,25 @@ def _supplemental_case(name, size, module):
             operation_name = "count_nonzero"
         operation = getattr(module, operation_name)
         return lambda: operation(value)
+    if name in TYPED_AXIS_REDUCTION_CASES:
+        operation_name, dtype = TYPED_AXIS_REDUCTION_CASES[name]
+        rows = 4 if size == 3 else 32
+        data = (np.arange(4 * rows * 16 * 16).reshape(4, rows, 16, 16) % 41).astype(dtype)
+        value = (qa.asarray(data) if module is qa else data)[::-1, :, ::2, ::-2]
+        options = {"dtype": bool} if dtype is np.bool_ else {}
+        operation = getattr(module, operation_name)
+        return lambda: operation(value, axis=(0, 2), **options)
+    if name in TYPED_CONTRACTION_CASES:
+        operation_name, dtype = TYPED_CONTRACTION_CASES[name]
+        rows = 4 if size == 3 else 32
+        first = (np.arange(rows * 4 * 256).reshape(rows, 4, 256) % 13).astype(dtype)
+        second = (np.arange(16 * 256).reshape(16, 256) % 11).astype(dtype)
+        left = (qa.asarray(first) if module is qa else first)[:, ::-1, ::2]
+        right = (qa.asarray(second) if module is qa else second)[:, ::2]
+        if operation_name == "dot":
+            right = right.T
+        operation = getattr(module, operation_name)
+        return lambda: operation(left, right)
     if name in TYPED_INDEX_CASES:
         count = 32 if size == 3 else 1024
         rng = np.random.default_rng(553)

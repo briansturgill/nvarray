@@ -862,8 +862,11 @@ def inner(left, right):
     """Compute inner products along the last axes."""
     cdef nvarray a = _as_array(left), b = _as_array(right), result
     cdef tuple dimensions
-    cdef Py_ssize_t n, rows, columns, i, j, k, ao, bo
+    cdef Py_ssize_t n, rows, columns, i, j, k, ao, bo, astep, bstep
     cdef int kind
+    cdef bint same_dtype
+    cdef volatile double product
+    cdef volatile double bool_factor
     cdef double total
     cdef double *left_data
     cdef double *right_data
@@ -885,10 +888,7 @@ def inner(left, right):
         right_data = <double*>b._storage.data + b._offset
         if n >= 32 and a._steps[0] == 1 and b._steps[0] == 1:
             return _contiguous_float_dot(left_data, right_data, n)
-        total = 0
-        for k in range(n):
-            total += left_data[k * a._steps[0]] * right_data[k * b._steps[0]]
-        return total
+        return _ordered_float_dot(left_data, right_data, n, a._steps[0], b._steps[0])
     dimensions = a._shape[: a._ndim - 1] + b._shape[: b._ndim - 1]
     if len(dimensions) > 4:
         raise ValueError("arrays support at most four dimensions")
@@ -900,6 +900,8 @@ def inner(left, right):
     result = _new_array(dimensions if dimensions else (1,), kind, False)
     rows = _shape_size(a._shape[: a._ndim - 1])
     columns = _shape_size(b._shape[: b._ndim - 1])
+    astep, bstep = a._steps[a._ndim - 1], b._steps[b._ndim - 1]
+    same_dtype = a._storage.kind == b._storage.kind
     for i in range(rows):
         for j in range(columns):
             total = 0
@@ -911,20 +913,40 @@ def inner(left, right):
                     (<unsigned char*>result._storage.data)[i * columns + j] = _boolean_dot(
                         <unsigned char*>a._storage.data + ao,
                         <unsigned char*>b._storage.data + bo,
-                        n, a._steps[a._ndim - 1], b._steps[b._ndim - 1],
+                        n, astep, bstep,
                     )
                     continue
-                for k in range(n):
-                    if kind == FLOAT:
-                        total += _read_double(
-                            a._storage, ao + k * a._steps[a._ndim - 1]
-                        ) * _read_double(b._storage, bo + k * b._steps[b._ndim - 1])
-                    else:
+                if same_dtype and kind == FLOAT:
+                    left_data = <double*>a._storage.data + ao
+                    right_data = <double*>b._storage.data + bo
+                    for k in range(n):
+                        # Round each product before adding it to the running total.
+                        product = left_data[k * astep] * right_data[k * bstep]
+                        total += product
+                elif same_dtype:
+                    integer_total = <uint64_t>_ordered_integer_dot(
+                        <int64_t*>a._storage.data + ao, <int64_t*>b._storage.data + bo,
+                        n, astep, bstep,
+                    )
+                elif kind == FLOAT and a._storage.kind == BOOL:
+                    # Evaluate the product even when the left factor is one.
+                    for k in range(n):
+                        bool_factor = (<unsigned char*>a._storage.data)[ao + k * astep] != 0
+                        product = bool_factor * (<double*>b._storage.data)[bo + k * bstep]
+                        total += product
+                elif kind == FLOAT:
+                    for k in range(n):
+                        product = _read_double(
+                            a._storage, ao + k * astep
+                        ) * _read_double(b._storage, bo + k * bstep)
+                        total += product
+                else:
+                    for k in range(n):
                         integer_total += (
                             <uint64_t
-                            >_read_int(a._storage, ao + k * a._steps[a._ndim - 1]) *
+                            >_read_int(a._storage, ao + k * astep) *
                             <uint64_t
-                            >_read_int(b._storage, bo + k * b._steps[b._ndim - 1])
+                            >_read_int(b._storage, bo + k * bstep)
                         )
             if kind == FLOAT:
                 _write_double(result._storage, i * columns + j, total)

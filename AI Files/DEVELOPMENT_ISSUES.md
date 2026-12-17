@@ -7673,3 +7673,49 @@ of 1.66 µs in the previous build and 1.75 µs in the final build
 The 2,718 before-and-after checks matched result bytes, strides,
 warnings, exceptions, and floating-point flags. The full functional
 suite passed 12,052 tests with 65 skips.
+
+### Reuse typed traversal for general reductions and contractions
+
+The remaining generic dtype reads include the general reduction and
+contraction loops, determinant packing, some sorting and search
+fallbacks, scalar expansion during creation, and promotion between
+independently typed operands. The general `sum` and `mean` loops
+recalculated their input and result positions for each element. Compute
+the effective result strides once, setting the reduced strides to zero.
+Advance the existing row cursor in logical order and dispatch the
+accumulation by storage dtype before scanning. The specialized
+three-dimensional and packed paths are still available.
+
+For `dot` and `inner`, read same-dtype operands directly. Keep the
+existing Boolean conjunction and integer wraparound behavior. The first
+typed trial let GCC fuse multiplication and addition where the batched
+`inner` fallback previously rounded each product. It also changed
+which NaN payload survived a packed sum. Verify these separately from
+throughput when evaluating the kernels.
+
+Use a scalar floating accumulator for the general reduction. In the
+batched `inner` path, round each product before adding it. The
+Boolean-left floating path evaluates the multiplication even for a
+true left operand, so a signaling NaN on the right is quieted at the
+same point as before. The 16,586 before-and-after checks matched raw
+result bytes, strides, warnings, exceptions, and floating-point flags
+under all four rounding modes on Fluffy WSL.
+
+On Fluffy WSL with GCC 13.3 and NumPy 2.5.5, strided 4D `sum`
+with 8,192 values fell from 56.49 to 6.01 µs for float64, from 54.14
+to 6.14 µs for int64, and from 54.41 to 7.36 µs for Boolean output.
+Float64 `mean` fell from 58.56 to 6.85 µs. Batched float64 `dot`
+over 2,048 strided contractions of length 128 fell from 988.45 to
+217.69 µs. Float64 `inner` fell from 417.67 to 183.11 µs.
+
+The native full report placed all eight new four-dimensional reduction
+cases at 2.25–4.16× NumPy. Its eight contraction cases all remained
+below 1.2×. The largest float64 `inner` case reached 1.12× in that run.
+The common report placed its eight reduction cases at 2.16–4.13×,
+and the contraction cases remained below 1.2×. Three repeats per
+backend put the smaller and larger float64 `inner` fixtures at 1.17×
+and 1.14× for native, and at 1.11× and 1.14× for common.
+
+The full functional suite passed 12,063 tests with 65 skips.
+The full native run met 2,144 of 2,203 targets, with 59 misses.
+The common run met 2,018 targets, with 185 misses.

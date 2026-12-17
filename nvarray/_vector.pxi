@@ -66,6 +66,28 @@ cdef inline bint _boolean_dot(
     return False
 
 
+cdef double _ordered_float_dot(
+    const double *left, const double *right, Py_ssize_t n,
+    Py_ssize_t left_step, Py_ssize_t right_step,
+) noexcept:
+    cdef Py_ssize_t k
+    cdef double total = 0.0
+    for k in range(n):
+        total += left[k * left_step] * right[k * right_step]
+    return total
+
+
+cdef int64_t _ordered_integer_dot(
+    const int64_t *left, const int64_t *right, Py_ssize_t n,
+    Py_ssize_t left_step, Py_ssize_t right_step,
+) noexcept:
+    cdef Py_ssize_t k
+    cdef uint64_t total = 0
+    for k in range(n):
+        total += <uint64_t>left[k * left_step] * <uint64_t>right[k * right_step]
+    return <int64_t>total
+
+
 cdef object _dot_vectors(nvarray a, nvarray b):
     cdef Py_ssize_t k, n = a._dims[0]
     cdef double total = 0
@@ -90,9 +112,7 @@ cdef object _dot_vectors(nvarray a, nvarray b):
         right = <double*>b._storage.data + b._offset
         if n >= 32 and a._steps[0] == 1 and b._steps[0] == 1:
             return _contiguous_float_dot(left, right, n)
-        for k in range(n):
-            total += left[k * a._steps[0]] * right[k * b._steps[0]]
-        return total
+        return _ordered_float_dot(left, right, n, a._steps[0], b._steps[0])
     if a._storage.kind == FLOAT or b._storage.kind == FLOAT:
         for k in range(n):
             total += _read_double(
@@ -833,13 +853,14 @@ def dot(left, right, out=None):
 
     cdef nvarray a, b
     cdef Py_ssize_t ad, bd
-    cdef Py_ssize_t i, j, k, n, coordinate, linear, ao, bo, size
+    cdef Py_ssize_t i, j, k, n, coordinate, linear, ao, bo, size, astep, bstep
     cdef Py_ssize_t dims[4]
     cdef Py_ssize_t asteps[4]
     cdef Py_ssize_t bsteps[4]
     cdef list shape
     cdef Py_ssize_t axes = 0
     cdef int kind
+    cdef bint same_dtype
     cdef double total
     cdef int64_t total_int
     cdef nvarray result
@@ -915,6 +936,8 @@ def dot(left, right, out=None):
         return _dot_vectors(a, b)
     result = _new_array(tuple(shape), kind)
     size = _array_size(result)
+    astep, bstep = a._steps[ad - 1], b._steps[bd - 2 if bd > 1 else 0]
+    same_dtype = a._storage.kind == b._storage.kind
     for i in range(size):
         linear = i
         ao, bo = a._offset, b._offset
@@ -923,25 +946,33 @@ def dot(left, right, out=None):
             linear //= dims[j]
             ao += coordinate * asteps[j]
             bo += coordinate * bsteps[j]
-        if kind == FLOAT:
+        if n and same_dtype and kind == FLOAT:
+            (<double*>result._storage.data)[i] = _ordered_float_dot(
+                <double*>a._storage.data + ao, <double*>b._storage.data + bo, n, astep, bstep,
+            )
+        elif n and same_dtype and kind == INT:
+            (<int64_t*>result._storage.data)[i] = _ordered_integer_dot(
+                <int64_t*>a._storage.data + ao, <int64_t*>b._storage.data + bo, n, astep, bstep,
+            )
+        elif kind == FLOAT:
             total = 0
             for k in range(n):
                 total += _read_double(
-                    a._storage, ao + k * a._steps[ad - 1]
-                ) * _read_double(b._storage, bo + k * b._steps[bd - 2 if bd > 1 else 0])
+                    a._storage, ao + k * astep
+                ) * _read_double(b._storage, bo + k * bstep)
             _write_double(result._storage, i, total)
         elif kind == BOOL:
             (<unsigned char*>result._storage.data)[i] = _boolean_dot(
                 <unsigned char*>a._storage.data + ao,
                 <unsigned char*>b._storage.data + bo, n,
-                a._steps[ad - 1], b._steps[bd - 2 if bd > 1 else 0],
+                astep, bstep,
             )
         else:
             total_int = 0
             for k in range(n):
                 total_int += _read_int(
-                    a._storage, ao + k * a._steps[ad - 1]
-                ) * _read_int(b._storage, bo + k * b._steps[bd - 2 if bd > 1 else 0])
+                    a._storage, ao + k * astep
+                ) * _read_int(b._storage, bo + k * bstep)
             _write_int(result._storage, i, total_int)
     return result
 

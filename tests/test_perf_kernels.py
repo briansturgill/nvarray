@@ -2774,3 +2774,39 @@ def test_boolean_counts_normalize_borrowed_bytes(size):
         assert nv.count_nonzero(view) == expected
         assert nv.sum(view) == expected
     assert nv.squared_length(source[:0]) == 0
+
+
+@pytest.mark.parametrize("axes", [(0, 2), (1, 3)])
+@pytest.mark.parametrize("operation,dtype", [
+    ("sum", int), ("sum", bool), ("sum", float), ("mean", float),
+])
+def test_typed_reductions_on_strided_four_dimensional_views(axes, operation, dtype):
+    values = (np.arange(420) % 19).reshape(3, 4, 5, 7).astype(dtype)
+    selection = np.s_[::-1, ::2, :, ::-2]
+    source = nv.asarray(values)[selection]
+    f, g = getattr(nv, operation), getattr(np, operation)
+    expected = g(values[selection], axis=axes, dtype=dtype)
+    target = nv.empty((expected.shape[0], expected.shape[1] * 2), dtype=dtype)[:, ::2]
+    assert f(source, axis=axes, dtype=dtype, out=target) is target
+    np.testing.assert_array_equal(target, expected)
+
+
+@pytest.mark.parametrize("operation", ["dot", "inner"])
+def test_typed_batched_contractions_keep_int64_wraparound(operation):
+    values = np.resize(np.array([2**63 - 1, 2, -3, 7], dtype=np.int64), (2, 4, 18))
+    other = np.resize(np.array([3, -1, 17, -2], dtype=np.int64), (5, 18))
+    left = nv.asarray(values)[::-1, :, ::-2]
+    right = nv.asarray(other)[:, ::2]
+    expected_left, expected_right = values[::-1, :, ::-2], other[:, ::2]
+    if operation == "dot":
+        right, expected_right = right.T, expected_right.T
+    np.testing.assert_array_equal(
+        getattr(nv, operation)(left, right), getattr(np, operation)(expected_left, expected_right),
+    )
+
+
+def test_batched_inner_rounds_each_float_product_before_accumulating():
+    offset = 2.0 ** -27
+    left = nv.array([[-1.0, 1.0 + offset]])
+    right = nv.array([[1.0, 1.0 - offset]])
+    np.testing.assert_array_equal(nv.inner(left, right), [[0.0]])
