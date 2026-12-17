@@ -457,6 +457,8 @@ cdef object _gather_rows(nvarray source, object key):
     cdef nvarray indices, result
     cdef Py_ssize_t rows, columns, i, j, index, offset, width
     cdef int64_t raw
+    cdef const int64_t *index_data
+    cdef Py_ssize_t index_step
     cdef char *src
     cdef char *dst
     cdef slice trailing
@@ -485,8 +487,10 @@ cdef object _gather_rows(nvarray source, object key):
         return None
     rows = indices._dims[0]
     columns = source._dims[1]
+    index_data = <int64_t*>indices._storage.data + indices._offset
+    index_step = indices._steps[0]
     for i in range(rows):
-        raw = _read_int(indices._storage, indices._offset + i * indices._steps[0])
+        raw = index_data[i * index_step]
         if raw < -source._dims[0] or raw >= source._dims[0]:
             raise IndexError("array index out of range")
     result = _new_array((rows, columns), source._storage.kind, False)
@@ -494,7 +498,7 @@ cdef object _gather_rows(nvarray source, object key):
     src = <char*>source._storage.data
     dst = <char*>result._storage.data
     for i in range(rows):
-        raw = _read_int(indices._storage, indices._offset + i * indices._steps[0])
+        raw = index_data[i * index_step]
         index = raw + source._dims[0] if raw < 0 else raw
         offset = source._offset + index * source._steps[0]
         if source._storage.kind == BOOL:
@@ -553,13 +557,40 @@ cdef void _copy_bool_columns(
         row_offset += row_step
 
 
-cdef object _gather_columns(nvarray source, object key):
-    cdef nvarray indices, normalized, result
-    cdef Py_ssize_t start, stop, step, rows, columns, j, index
-    cdef Py_ssize_t row_offset, row_step, column_step, width
-    cdef int64_t *column_indices
-    cdef char *src
+cdef nvarray _gather_columns_typed(
+    nvarray source, nvarray indices, const _index_span_type *index_data,
+    Py_ssize_t start, Py_ssize_t step, Py_ssize_t rows, int mode, bint take,
+):
+    cdef Py_ssize_t columns = indices._dims[0], index_step = indices._steps[0]
+    cdef Py_ssize_t j, index, column_step = source._steps[1]
+    cdef Py_ssize_t row_offset = source._offset + start * source._steps[0]
+    cdef Py_ssize_t row_step = source._steps[0] * step if rows > 1 else 0
+    cdef nvarray normalized = _new_array((columns,), INT, False)
+    cdef int64_t *column_indices = <int64_t*>normalized._storage.data
+    cdef nvarray result
+    cdef const char *src = <char*>source._storage.data
     cdef char *dst
+    for j in range(columns):
+        index = _normalize_axis_index(
+            _index_span_value(index_data[j * index_step]), source._dims[1], mode,
+        )
+        if index < 0:
+            if take:
+                raise IndexError("index out of bounds")
+            raise IndexError("array index out of range")
+        column_indices[j] = index * column_step
+    result = _new_array((rows, columns), source._storage.kind, False)
+    dst = <char*>result._storage.data
+    if source._storage.kind == BOOL:
+        _copy_bool_columns(src, dst, rows, columns, row_offset, row_step, column_indices)
+    else:
+        _copy_wide_columns(src, dst, rows, columns, row_offset, row_step, column_indices)
+    return result
+
+
+cdef object _gather_columns(nvarray source, object key):
+    cdef nvarray indices
+    cdef Py_ssize_t start, stop, step, rows
     if (
         source._ndim != 2
         or not isinstance(key, tuple)
@@ -572,30 +603,11 @@ cdef object _gather_columns(nvarray source, object key):
     if indices._ndim != 1 or indices._storage.kind != INT:
         return None
     PySlice_GetIndicesEx(key[0], source._dims[0], &start, &stop, &step, &rows)
-    columns = indices._dims[0]
     if not rows:
         return None
-    normalized = _new_array((columns,), INT, False)
-    column_indices = <int64_t*>normalized._storage.data
-    column_step = source._steps[1]
-    for j in range(columns):
-        index = _read_int(indices._storage, indices._linear_offset(j))
-        if index < 0:
-            index += source._dims[1]
-        if index < 0 or index >= source._dims[1]:
-            raise IndexError("array index out of range")
-        column_indices[j] = index * column_step
-    result = _new_array((rows, columns), source._storage.kind, False)
-    width = _itemsize(source._storage.kind)
-    row_offset = source._offset + start * source._steps[0]
-    row_step = source._steps[0] * step if rows > 1 else 0
-    src = <char*>source._storage.data
-    dst = <char*>result._storage.data
-    if width == 8:
-        _copy_wide_columns(src, dst, rows, columns, row_offset, row_step, column_indices)
-    else:
-        _copy_bool_columns(src, dst, rows, columns, row_offset, row_step, column_indices)
-    return result
+    return _gather_columns_typed(
+        source, indices, <int64_t*>indices._storage.data + indices._offset, start, step, rows, 0, False,
+    )
 
 
 cdef object _gather_int_arrays(nvarray source, object key):

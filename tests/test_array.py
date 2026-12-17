@@ -8198,6 +8198,69 @@ def test_elementwise_order_k_handles_scalars_broadcasting_and_errors():
         qa.add(a, qa.asarray(data.astype(np.int64)), order="K", casting="no")
 
 
+@pytest.mark.parametrize("mode", ["raise", "wrap", "clip"])
+@pytest.mark.parametrize("dtype", [np.int64, np.bool_])
+def test_take_reads_strided_multidimensional_indices_by_storage_dtype(mode, dtype):
+    bits = np.resize(np.array([0x8000000000000000, 0x7FF8000000000023, 1], dtype=np.uint64), 42)
+    raw = np.resize(np.array([0, -1, 4, 16, -11, 19], dtype=np.int64), (2, 3, 11))
+    if dtype is np.bool_:
+        raw = (raw.astype(np.uint8) * np.uint8(23)).view(np.bool_)
+    source = qa.asarray(bits.view(np.float64))[::-2]
+    index = qa.asarray(raw).T[::-2, :, ::-1]
+    ref_indices = raw.T[::-2, :, ::-1].astype(np.int64)
+    if dtype is np.bool_:
+        ref_indices = (raw.T[::-2, :, ::-1].view(np.uint8) != 0).astype(np.int64)
+    expected = np.take(bits[::-2], ref_indices, mode=mode)
+    dest = qa.empty(expected.shape, dtype=float)
+    assert qa.take(source, index, mode=mode, out=dest) is dest
+    np.testing.assert_array_equal(np.asarray(dest).view(np.uint64), expected)
+
+
+def test_take_from_boolean_buffer_preserves_bytes_on_strided_index_path():
+    raw = np.array([0, 3, 255, 1, 19], dtype=np.uint8)
+    source = qa.asarray(raw.view(np.bool_))
+    index = qa.asarray(np.array([2, 0, 4, 0], dtype=np.int64))[::2]
+    np.testing.assert_array_equal(np.asarray(qa.take(source, index)).view(np.uint8), raw[[2, 4]])
+
+
+def test_take_strided_indices_preserve_subclass_getitem():
+    class Derived(qa.nvarray):
+        def __getitem__(self, key):
+            return qa.full((2,), 7, dtype=int)
+
+    index = qa.asarray(np.array([0, 0, 1, 0], dtype=np.int64))[::2]
+    np.testing.assert_array_equal(qa.take(Derived(4), index, axis=0), [7, 7])
+
+
+@pytest.mark.parametrize("order", ["C", "F"])
+def test_unravel_strided_indices_keep_layout_and_validate_bounds(order):
+    shape = (3, 7, 11)
+    data = np.arange(168, dtype=np.int64).reshape(4, 6, 7)
+    index = qa.asarray(data)[::-2, :, ::2].T
+    expected = np.unravel_index(data[::-2, :, ::2].T, shape, order=order)
+    actual = qa.unravel_index(index, shape, order=order)
+    for selected, reference in zip(actual, expected, strict=True):
+        np.testing.assert_array_equal(selected, reference)
+        assert np.asarray(selected).flags.c_contiguous
+    with pytest.raises(ValueError, match="index out of bounds"):
+        qa.unravel_index(index, (2, 2), order=order)
+
+
+def test_take_columns_modes_keep_output_unchanged_when_validation_fails():
+    data = np.arange(32 * 17, dtype=np.int64).reshape(32, 17).T[::-1, :]
+    source = qa.asarray(data)
+    positions = np.resize(np.array([0, -33, 33, 1, -1, 5], dtype=np.int64), 75)[::-2]
+    index = qa.asarray(positions)
+    destination = qa.full((source.shape[0], index.size), -1, dtype=int)
+    with pytest.raises(IndexError, match="index out of bounds"):
+        qa.take(source, index, axis=1, out=destination)
+    assert qa.all(destination == -1)
+    for mode in ("clip", "wrap"):
+        np.testing.assert_array_equal(
+            qa.take(source, index, axis=1, mode=mode), np.take(data, positions, axis=1, mode=mode),
+        )
+
+
 @pytest.mark.parametrize("dtype", [float, int])
 def test_square_matches_numpy_for_nonuniform_strided_values(dtype):
     data = np.array([[-3, 2, 4], [5, -7, 11]], dtype=dtype)

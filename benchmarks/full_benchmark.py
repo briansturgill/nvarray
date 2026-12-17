@@ -317,6 +317,11 @@ def chart(data, *, common=False):
                 dimensions = "16 × 8" if size == 3 else "128 × 256"
                 name = f"Column-major output: {operation}"
                 inputs = f"{dimensions}, {np.dtype(dtype).name}, transposed"
+            elif name in TYPED_INDEX_CASES:
+                operation, description = TYPED_INDEX_CASES[name]
+                name = f"Typed indices: {operation}"
+                dimensions = "32" if size == 3 else "1,024"
+                inputs = f"{dimensions} indices, {description}"
             elif name in PREDICATE_LAYOUT_CASES:
                 operation, _, label, layout = PREDICATE_LAYOUT_CASES[name]
                 name = f"Strided predicates: {operation}"
@@ -576,6 +581,15 @@ COLUMN_MAJOR_CASES = {
     "add.column_major_int": ("add", np.int64, 2),
 }
 
+TYPED_INDEX_CASES = {
+    "take.stepped_indices": ("take", "reversed float64 vector, stepped int64 indices"),
+    "take.sparse_reversed_source": ("take", "65,536-element reversed float64 vector"),
+    "take.boolean_indices": ("take", "reversed float64 vector, Boolean indices"),
+    "take.wrapped_columns": ("take", "transposed int64 matrix, wrap mode"),
+    "unravel_index.stepped": ("unravel_index", "strided int64 matrix, C order"),
+    "repeat.stepped_counts": ("repeat", "int64 vector, strided int64 counts"),
+}
+
 PREDICATE_LAYOUT_CASES = {
     "isnan.strided": ("isnan", np.float64, "float64", "stepped"),
     "isfinite.strided_int": ("isfinite", np.int64, "int64", "stepped"),
@@ -611,6 +625,7 @@ SUPPLEMENTAL_CASES = (
     "bincount", "searchsorted", "operator.matmul",
     *ORDER_LAYOUT_CASES,
     *COLUMN_MAJOR_CASES,
+    *TYPED_INDEX_CASES,
     *PREDICATE_LAYOUT_CASES,
     "meshgrid", "indices", "vecdot",
     "float64", "int64", "intp", "bool",
@@ -843,6 +858,39 @@ def _supplemental_case(name, size, module):
             reversed_value = value[::-1, ::-1]
             return lambda: operation(reversed_value)
         return lambda: operation(value, axis=1)
+    if name in TYPED_INDEX_CASES:
+        count = 32 if size == 3 else 1024
+        rng = np.random.default_rng(553)
+        if name == "unravel_index.stepped":
+            dims = (17, 23, 9)
+            data = rng.integers(0, math.prod(dims), (count // 2, 4), dtype=np.int64)
+            indices = (qa.asarray(data) if module is qa else data)[::-1, ::2]
+            return lambda: module.unravel_index(indices, dims)
+        if name == "repeat.stepped_counts":
+            data = np.arange(count, dtype=np.int64)
+            counts = rng.integers(0, 4, count * 2, dtype=np.int64)
+            values = qa.asarray(data) if module is qa else data
+            steps = (qa.asarray(counts) if module is qa else counts)[::-2]
+            return lambda: module.repeat(values, steps)
+        if name == "take.wrapped_columns":
+            data = np.arange(64 * 96, dtype=np.int64).reshape(64, 96)
+            keys = rng.integers(-128, 128, count * 2, dtype=np.int64)
+            values = (qa.asarray(data) if module is qa else data).T
+            indices = (qa.asarray(keys) if module is qa else keys)[::-2]
+            return lambda: module.take(values, indices, axis=1, mode="wrap")
+        if name == "take.sparse_reversed_source":
+            data = np.arange(131072, dtype=np.float64)
+            keys = rng.integers(-65536, 65536, count * 2, dtype=np.int64)
+            values = (qa.asarray(data) if module is qa else data)[::-2]
+            indices = (qa.asarray(keys) if module is qa else keys)[::2]
+            return lambda: module.take(values, indices)
+        data = np.arange(16384, dtype=np.float64)
+        keys = rng.integers(-8192, 8192, (count // 2, 4), dtype=np.int64)
+        if name == "take.boolean_indices":
+            keys = (keys > 0) if module is qa else (keys > 0).astype(np.int64)
+        values = (qa.asarray(data) if module is qa else data)[::-2]
+        indices = (qa.asarray(keys) if module is qa else keys)[:, ::2]
+        return lambda: module.take(values, indices)
     if name in COLUMN_MAJOR_CASES:
         operation_name, dtype, count = COLUMN_MAJOR_CASES[name]
         shape = (8, 16) if size == 3 else (256, 128)

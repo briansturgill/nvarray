@@ -1556,6 +1556,47 @@ cdef void _repeat_axis_blocks(
             target += bytes_to_write
 
 
+ctypedef fused _index_span_type:
+    int64_t
+    unsigned char
+
+
+cdef inline int64_t _index_span_value(_index_span_type value) noexcept:
+    if _index_span_type is int64_t:
+        return value
+    else:
+        return value != 0
+
+
+@cython.cdivision(True)
+cdef inline Py_ssize_t _normalize_axis_index(int64_t index, Py_ssize_t length, int mode) noexcept:
+    if mode == 1:
+        if index < -length or index >= length:
+            index %= length
+        return index + length if index < 0 else index
+    if mode == 2:
+        return 0 if index < 0 else length - 1 if index >= length else index
+    if index < 0:
+        index += length
+    return index if 0 <= index < length else -1
+
+
+cdef Py_ssize_t _read_repeat_counts(
+    const _index_span_type *source, Py_ssize_t length, Py_ssize_t step, int64_t *counts,
+) except -1:
+    cdef Py_ssize_t i, total = 0
+    cdef int64_t count
+    for i in range(length):
+        count = _index_span_value(source[i * step])
+        if count < 0:
+            raise ValueError("repeats may not be negative")
+        if count > PY_SSIZE_T_MAX - total:
+            raise OverflowError("array is too large")
+        counts[i] = count
+        total += <Py_ssize_t>count
+    return total
+
+
 def repeat(value, repeats, axis=None):
     """Repeat array elements.
 
@@ -1564,9 +1605,9 @@ def repeat(value, repeats, axis=None):
     cdef nvarray result, native_counts = None, count_storage
     cdef Py_ssize_t ax, i, j, count, total = 0, end, length, offset
     cdef list dimensions, key, source_key
-    cdef Py_ssize_t count_length, count_step = 1, width
+    cdef Py_ssize_t count_length, used_counts, count_step = 1, width
     cdef int64_t *counts
-    cdef int64_t raw_count, single_count = 0
+    cdef int64_t single_count = 0
     cdef object count_value
     cdef double *float_source
     cdef double *float_target
@@ -1644,34 +1685,36 @@ def repeat(value, repeats, axis=None):
     else:
         count_storage = _new_array((min(count_length, width),), INT, False)
         counts = <int64_t*>count_storage._storage.data
-    with cython.cdivision(True):
-        for i in range(min(count_length, width)):
-            if native_counts is None:
-                count_value = repeats[i]
-                if type(count_value) is int:
-                    count = count_value
-                else:
-                    count = operator.index(count_value)
+    used_counts = min(count_length, width)
+    if native_counts is None:
+        for i in range(used_counts):
+            count_value = repeats[i]
+            if type(count_value) is int:
+                count = count_value
             else:
-                raw_count = _read_int(
-                    native_counts._storage, native_counts._offset + i * native_counts._steps[0]
-                )
-                if raw_count < 0:
-                    raise ValueError("repeats may not be negative")
-                if raw_count > PY_SSIZE_T_MAX:
-                    raise OverflowError("array is too large")
-                count = <Py_ssize_t>raw_count
+                count = operator.index(count_value)
             if count < 0:
                 raise ValueError("repeats may not be negative")
             if count > PY_SSIZE_T_MAX - total:
                 raise OverflowError("array is too large")
             counts[i] = count
             total += count
-        if count_length == 1:
-            count_step = 0
+    elif native_counts._storage.kind == INT:
+        total = _read_repeat_counts(
+            <int64_t*>native_counts._storage.data + native_counts._offset,
+            used_counts, native_counts._steps[0], counts,
+        )
+    else:
+        total = _read_repeat_counts(
+            <unsigned char*>native_counts._storage.data + native_counts._offset,
+            used_counts, native_counts._steps[0], counts,
+        )
+    if count_length == 1:
+        count_step = 0
+        with cython.cdivision(True):
             if width and total > PY_SSIZE_T_MAX // width:
                 raise OverflowError("array is too large")
-            total *= width
+        total *= width
     if type(a) is nvarray and a._storage.kind != BOOL and single_count == 1:
         return _copy_array(a)
     dimensions = list(a._shape)
@@ -1908,6 +1951,44 @@ cdef Py_ssize_t _take_consecutive_prefix(
     return size
 
 
+@cython.cdivision(True)
+cdef nvarray _take_vector_typed(
+    nvarray a, nvarray indices, const _index_span_type *data, Py_ssize_t count, int mode,
+):
+    cdef nvarray result = _new_array(indices._shape, a._storage.kind, False)
+    cdef Py_ssize_t length = a._dims[0], source_step = a._steps[0]
+    cdef Py_ssize_t width = _itemsize(a._storage.kind)
+    cdef const char *source = <char*>a._storage.data + a._offset * width
+    cdef char *target = <char*>result._storage.data
+    cdef Py_ssize_t last = indices._ndim - 1, inner, step, rows, row, column
+    cdef Py_ssize_t offset = indices._offset, item, axis
+    cdef Py_ssize_t coordinates[4]
+    if not count:
+        return result
+    if _is_contiguous(indices):
+        inner, step = count, 1
+    else:
+        inner, step = indices._dims[last], indices._steps[last]
+    rows = count // inner
+    for axis in range(last):
+        coordinates[axis] = 0
+    for row in range(rows):
+        for column in range(inner):
+            item = _normalize_axis_index(
+                _index_span_value(data[offset + column * step]), length, mode,
+            )
+            if item < 0:
+                raise IndexError("index out of bounds")
+            if width == 8:
+                memcpy(target, source + item * source_step * 8, 8)
+            else:
+                target[0] = source[item * source_step]
+            target += width
+        if row + 1 < rows:
+            offset = _next_strided_row(indices, offset, coordinates, last)
+    return result
+
+
 def take(value, indices, axis=None, mode="raise", *, out=None):
     """Gather elements along an axis.
 
@@ -1937,7 +2018,8 @@ def take(value, indices, axis=None, mode="raise", *, out=None):
     if mode not in ("raise", "wrap", "clip"):
         raise ValueError("mode must be 'raise', 'wrap', or 'clip'")
     if axis is None:
-        a = a.ravel()
+        if a._ndim != 1 or type(a) is not nvarray:
+            a = a.ravel()
         ax = 0
     else:
         ax = _axis_index(axis, a._ndim)
@@ -1965,18 +2047,22 @@ def take(value, indices, axis=None, mode="raise", *, out=None):
     if count and not n:
         raise IndexError("cannot take from an empty axis")
     if (
-        a._ndim == 2
-        and ax == 1
-        and a._dims[0]
-        and idx._ndim == 1
-        and idx._storage.kind == INT
-        and mode == "raise"
+        a._ndim == 2 and ax == 1 and a._dims[0] and idx._ndim == 1
+        and (
+            (type(a) is nvarray and type(mode) is str)
+            or (idx._storage.kind == INT and mode == "raise")
+        )
     ):
-        for i in range(count):
-            raw = _read_int(idx._storage, idx._linear_offset(i))
-            if raw < -n or raw >= n:
-                raise IndexError("index out of bounds")
-        return _gather_columns(a, (slice(None), idx))
+        mode_code = 0
+        if type(a) is nvarray and type(mode) is str:
+            mode_code = 1 if mode == "wrap" else 2 if mode == "clip" else 0
+        if idx._storage.kind == INT:
+            return _gather_columns_typed(
+                a, idx, <int64_t*>idx._storage.data + idx._offset, 0, 1, a._dims[0], mode_code, True,
+            )
+        return _gather_columns_typed(
+            a, idx, <unsigned char*>idx._storage.data + idx._offset, 0, 1, a._dims[0], mode_code, True,
+        )
     if a._ndim == 1 and idx._storage.kind == INT and _is_contiguous(idx):
         mode_code = 1 if mode == "wrap" else 2 if mode == "clip" else 0
         result = _new_array(idx._shape, a._storage.kind, False)
@@ -2028,6 +2114,11 @@ def take(value, indices, axis=None, mode="raise", *, out=None):
                     width,
                 )
         return result
+    if a._ndim == 1 and type(a) is nvarray and type(mode) is str:
+        mode_code = 1 if mode == "wrap" else 2 if mode == "clip" else 0
+        if idx._storage.kind == INT:
+            return _take_vector_typed(a, idx, <int64_t*>idx._storage.data, count, mode_code)
+        return _take_vector_typed(a, idx, <unsigned char*>idx._storage.data, count, mode_code)
     normalized = _new_array(idx._shape, INT, False)
     for i in range(count):
         raw = _read_int(idx._storage, idx._linear_offset(i))
