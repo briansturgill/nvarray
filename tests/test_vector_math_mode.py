@@ -11,6 +11,7 @@ import pytest
 
 import nvarray as nv
 from benchmarks.full_benchmark import VECTOR_MATH_SETTINGS
+from benchmarks.math_bench import OPERATIONS, inputs_for
 
 
 @pytest.mark.parametrize("setting", [None, "0", "1"])
@@ -160,33 +161,52 @@ def test_repeated_log10_keeps_scalar_bits_and_domain_warning():
     assert np.isnan(source[-1])
 
 
-@pytest.mark.parametrize("name", ("sin", "exp", "log2", "arctan2", "power"))
+@pytest.mark.parametrize("name", OPERATIONS)
 def test_native_vector_backend_changes_bits(name):
     from nvarray import _core
 
-    machine = platform.machine().lower()
-    if sys.platform == "win32" and machine in ("amd64", "x86_64"):
-        from numpy._core._multiarray_umath import __cpu_features__
-        if not all(__cpu_features__.get(key, False) for key in ("AVX", "FMA3", "SSE42")):
-            pytest.skip("requires FMA and SSE4.2")
-    elif sys.platform != "darwin" or machine != "arm64":
-        pytest.skip("checks the Windows x86-64 and Apple Silicon vector backends")
     if _core._common_kernels:
         pytest.skip("requires a native build")
+    machine = platform.machine().lower()
+    x64 = machine in ("amd64", "x86_64")
+    arm64 = machine in ("arm64", "aarch64")
+    if sys.platform == "linux" and (x64 or arm64):
+        import ctypes
+        libc, version = platform.libc_ver()
+        minimum = (2, 35) if x64 else (2, 39)
+        if libc != "glibc" or tuple(map(int, version.split("."))) < minimum:
+            pytest.skip("requires the current native glibc vector backend")
+        try:
+            ctypes.CDLL("libmvec.so.1")
+        except OSError:
+            pytest.skip("the platform vector library is unavailable")
+    elif not ((sys.platform == "win32" and (x64 or arm64)) or
+              (sys.platform == "darwin" and arm64)):
+        pytest.skip("requires a supported native vector backend")
+    if x64:
+        from numpy._core._multiarray_umath import __cpu_features__
+        required = ("AVX", "FMA3", "SSE42")
+        if sys.platform == "linux":
+            required += ("AVX2",)
+        if not all(__cpu_features__.get(key, False) for key in required):
+            pytest.skip("requires the CPU features of the native vector backend")
+
     function = getattr(nv, name)
-    values = np.linspace(0.01, 0.99, 1025)
-    args = (nv.array(values),)
-    if name in ("arctan2", "power"):
-        args += (nv.array(np.linspace(0.17, 1.75, values.size)),)
+    size = 1025
+    args = tuple(nv.array(values) for values in inputs_for(name, size))
     with nv.vector_math(False):
         scalar = np.asarray(function(*args)).copy()
     with nv.vector_math(True):
         vector = np.asarray(function(*args)).copy()
         assert np.any(vector.view(np.uint64) != scalar.view(np.uint64))
         np.testing.assert_array_max_ulp(vector, scalar, maxulp=4)
-        out = nv.empty(values.size)
+        out = nv.empty(size)
         assert function(*args, out=out) is out
-        np.testing.assert_array_equal(np.asarray(out).view(np.uint64), vector.view(np.uint64))
+        reused = np.asarray(out).copy()
+        assert np.any(reused.view(np.uint64) != scalar.view(np.uint64))
+        np.testing.assert_array_max_ulp(reused, scalar, maxulp=4)
+        assert function(*args, out=out) is out
+        np.testing.assert_array_equal(np.asarray(out).view(np.uint64), reused.view(np.uint64))
     with nv.vector_math(False):
         np.testing.assert_array_equal(np.asarray(function(*args)).view(np.uint64), scalar.view(np.uint64))
 

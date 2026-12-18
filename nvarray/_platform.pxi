@@ -138,7 +138,7 @@ cdef extern from *:
     #include <emmintrin.h>
     #endif
     #if NVARRAY_GLIBCXX13_ARM_RANDOM || NVARRAY_MSVC_ARM64 || NVARRAY_MSVC_X64 || (defined(__GNUC__) && !defined(__clang__) && \
-        defined(__x86_64__) && defined(_GLIBCXX_RELEASE) && _GLIBCXX_RELEASE == 11) || \
+        defined(__x86_64__) && defined(_GLIBCXX_RELEASE) && (_GLIBCXX_RELEASE == 11 || _GLIBCXX_RELEASE == 15)) || \
         (defined(_LIBCPP_VERSION) && _LIBCPP_VERSION == 220106)
     // MT19937 with a whole-block refill and optional STL-compatible bulk draws.
     class nvarray_random_engine {
@@ -830,133 +830,195 @@ cdef extern from *:
             nvarray_sort_indices_ordered<0>(source, stride, count, out, descending);
         }
     }
-    // For a short fixed-height matrix, compare independent columns together.
-    // Integer ranks encode all nonzero normal floating-point values and infinities.
-    #if NVARRAY_ARM_NEON && __cplusplus >= 201703L
+    // Compare independent columns together. Decorated integer ranks preserve
+    // stable indices when their low four bits are distinct.
+    #if (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64) && (__cplusplus >= 201703L || defined(_MSC_VER) && _MSVC_LANG >= 201703L)
+    #define NVARRAY_SORT16_ARM 1
+    #else
+    #define NVARRAY_SORT16_ARM 0
+    #endif
+    #if !NVARRAY_COMMON_KERNELS && (defined(_M_X64) || defined(__x86_64__)) && (defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__))
+    #define NVARRAY_SORT16_X64 1
+    #include <immintrin.h>
+    static inline bool nvarray_avx2_supported() noexcept;
+    #else
+    #define NVARRAY_SORT16_X64 0
+    #endif
+    #if NVARRAY_SORT16_ARM
     #include <arm_neon.h>
-    template<int width, int distance, int at>
-    static inline void nvarray_sort_network_pass(int64x2_t *keys) noexcept {
-        if constexpr (at < 16) {
-            constexpr int other = at ^ distance;
-            if constexpr (other > at) {
-                const auto x = keys[at], y = keys[other];
-                const auto greater = vcgtq_s64(x, y);
-                const auto low = vbslq_s64(greater, y, x);
-                const auto high = vbslq_s64(greater, x, y);
-                keys[at] = (at & width) ? high : low;
-                keys[other] = (at & width) ? low : high;
-            }
-            nvarray_sort_network_pass<width, distance, at + 1>(keys);
+    #endif
+    #if NVARRAY_SORT16_ARM || NVARRAY_SORT16_X64
+    #if NVARRAY_SORT16_X64 && !defined(_MSC_VER)
+    #define NVARRAY_SORT16_TARGET __attribute__((target("avx2")))
+    #else
+    #define NVARRAY_SORT16_TARGET
+    #endif
+    #if defined(_MSC_VER)
+    #define NVARRAY_SORT16_NOINLINE __declspec(noinline)
+    #else
+    #define NVARRAY_SORT16_NOINLINE __attribute__((noinline))
+    #endif
+    namespace nvarray_sort16 {
+    #if NVARRAY_SORT16_ARM
+        using Vec = int64x2_t;
+        constexpr int lanes = 2;
+        static inline Vec splat(int64_t x) noexcept { return vdupq_n_s64(x); }
+        static inline Vec greater(Vec x, Vec y) noexcept { return vreinterpretq_s64_u64(vcgtq_s64(x, y)); }
+        static inline Vec equal(Vec x, Vec y) noexcept { return vreinterpretq_s64_u64(vceqq_s64(x, y)); }
+        static inline Vec bit_and(Vec x, Vec y) noexcept { return vandq_s64(x, y); }
+        static inline Vec bit_or(Vec x, Vec y) noexcept { return vorrq_s64(x, y); }
+        static inline Vec clear(Vec x, Vec y) noexcept { return vbicq_s64(x, y); }
+        static inline Vec select(Vec mask, Vec x, Vec y) noexcept { return vbslq_s64(vreinterpretq_u64_s64(mask), x, y); }
+        static inline bool any(Vec x) noexcept { return vgetq_lane_s64(x, 0) | vgetq_lane_s64(x, 1); }
+        static inline Vec rank(Vec x) noexcept {
+            return veorq_s64(x, vreinterpretq_s64_u64(vshrq_n_u64(vreinterpretq_u64_s64(vshrq_n_s64(x, 63)), 1)));
         }
-    }
-    template<int width, int distance>
-    static inline void nvarray_sort_network_stage(int64x2_t *keys) noexcept {
-        nvarray_sort_network_pass<width, distance, 0>(keys);
-        if constexpr (distance > 1) nvarray_sort_network_stage<width, distance / 2>(keys);
-    }
-    template<int width>
-    static inline void nvarray_sort_network(int64x2_t *keys) noexcept {
-        nvarray_sort_network_stage<width, width / 2>(keys);
-        if constexpr (width < 16) nvarray_sort_network<width * 2>(keys);
-    }
-    static inline int64x2_t nvarray_sort_float_rank(int64x2_t bits) noexcept {
-        const auto sign = vreinterpretq_u64_s64(vshrq_n_s64(bits, 63));
-        return veorq_s64(bits, vreinterpretq_s64_u64(vshrq_n_u64(sign, 1)));
-    }
-    template<bool floating, bool indices, int column_step>
-    static bool nvarray_sort16_columns_loop(const char *source, char *target,
-            Py_ssize_t columns, Py_ssize_t row_step) noexcept {
-        const auto low_bits = vdupq_n_s64(15);
-        for (Py_ssize_t column = 0; column < columns; column += 2) {
-            int64x2_t keys[16];
-            auto invalid = vdupq_n_u64(0);
-            auto too_wide = vdupq_n_u64(0);
-            for (int row = 0; row < 16; ++row) {
-                const char *data = source + (row * row_step + column * column_step) * 8;
-                int64x2_t bits;
-                if constexpr (column_step == 1) {
-                    memcpy(&bits, data, sizeof(bits));
-                } else if (column + 2 < columns) {
-                    if constexpr (floating)
-                        bits = vreinterpretq_s64_f64(vld2q_f64(reinterpret_cast<const double *>(data)).val[0]);
-                    else
-                        bits = vld2q_s64(reinterpret_cast<const int64_t *>(data)).val[0];
-                } else {
-                    // The final interleaved load must not read past the selected columns.
-                    int64_t pair[2];
-                    memcpy(pair, data, 8);
-                    memcpy(pair + 1, data + 16, 8);
-                    bits = vld1q_s64(pair);
-                }
-                if constexpr (floating) {
-                    const auto magnitude = vandq_u64(vreinterpretq_u64_s64(bits),
-                                                     vdupq_n_u64(UINT64_C(0x7fffffffffffffff)));
-                    invalid = vorrq_u64(invalid, vorrq_u64(
-                        vcltq_u64(magnitude, vdupq_n_u64(UINT64_C(0x0010000000000000))),
-                        vcgtq_u64(magnitude, vdupq_n_u64(UINT64_C(0x7ff0000000000000)))));
-                    bits = nvarray_sort_float_rank(bits);
-                }
-                if constexpr (indices && !floating) {
-                    too_wide = vorrq_u64(too_wide, vreinterpretq_u64_s64(
-                        veorq_s64(vshrq_n_s64(bits, 59), vshrq_n_s64(bits, 63))));
-                    keys[row] = bits;
-                } else {
-                    keys[row] = indices ? vorrq_s64(vbicq_s64(bits, low_bits), vdupq_n_s64(row)) : bits;
-                }
+        static inline Vec shift4(Vec x) noexcept { return vshlq_n_s64(x, 4); }
+        template<int step, bool floating>
+        static inline Vec load(const char *data, bool last) noexcept {
+            Vec bits;
+            if constexpr (step == 1) memcpy(&bits, data, sizeof(bits));
+            else if (!last) {
+                if constexpr (floating) bits = vreinterpretq_s64_f64(vld2q_f64(reinterpret_cast<const double *>(data)).val[0]);
+                else bits = vld2q_s64(reinterpret_cast<const int64_t *>(data)).val[0];
             }
-            if (vgetq_lane_u64(invalid, 0) | vgetq_lane_u64(invalid, 1)) return false;
-            bool exact_keys = false;
-            if constexpr (indices && !floating) {
-                exact_keys = !(vgetq_lane_u64(too_wide, 0) | vgetq_lane_u64(too_wide, 1));
+            else {
+                int64_t pair[2];
+                memcpy(pair, data, 8);
+                memcpy(pair + 1, data + 16, 8);
+                bits = vld1q_s64(pair);
+            }
+            return bits;
+        }
+    #else
+        using Vec = __m256i;
+        constexpr int lanes = 4;
+        NVARRAY_SORT16_TARGET static inline Vec splat(int64_t x) noexcept { return _mm256_set1_epi64x(x); }
+        NVARRAY_SORT16_TARGET static inline Vec greater(Vec x, Vec y) noexcept { return _mm256_cmpgt_epi64(x, y); }
+        NVARRAY_SORT16_TARGET static inline Vec equal(Vec x, Vec y) noexcept { return _mm256_cmpeq_epi64(x, y); }
+        NVARRAY_SORT16_TARGET static inline Vec bit_and(Vec x, Vec y) noexcept { return _mm256_and_si256(x, y); }
+        NVARRAY_SORT16_TARGET static inline Vec bit_or(Vec x, Vec y) noexcept { return _mm256_or_si256(x, y); }
+        NVARRAY_SORT16_TARGET static inline Vec clear(Vec x, Vec y) noexcept { return _mm256_andnot_si256(y, x); }
+        NVARRAY_SORT16_TARGET static inline Vec select(Vec mask, Vec x, Vec y) noexcept { return _mm256_blendv_epi8(y, x, mask); }
+        NVARRAY_SORT16_TARGET static inline bool any(Vec x) noexcept { return !_mm256_testz_si256(x, x); }
+        NVARRAY_SORT16_TARGET static inline Vec rank(Vec x) noexcept {
+            return _mm256_xor_si256(x, _mm256_srli_epi64(greater(_mm256_setzero_si256(), x), 1));
+        }
+        NVARRAY_SORT16_TARGET static inline Vec shift4(Vec x) noexcept { return _mm256_slli_epi64(x, 4); }
+        template<int step, bool floating>
+        NVARRAY_SORT16_TARGET static inline Vec load(const char *data, bool) noexcept {
+            if constexpr (step == 1) return _mm256_loadu_si256(reinterpret_cast<const __m256i *>(data));
+            int64_t values[4];
+            for (int i = 0; i < 4; ++i) memcpy(values + i, data + i * 16, 8);
+            return _mm256_set_epi64x(values[3], values[2], values[1], values[0]);
+        }
+    #endif
+        template<int width, int distance, int at>
+        NVARRAY_SORT16_TARGET static inline void pass(Vec *keys) noexcept {
+            if constexpr (at < 16) {
+                constexpr int other = at ^ distance;
+                if constexpr (other > at) {
+                    const auto x = keys[at], y = keys[other];
+                    const auto gt = greater(x, y);
+                    const auto low = select(gt, y, x), high = select(gt, x, y);
+                    keys[at] = (at & width) ? high : low;
+                    keys[other] = (at & width) ? low : high;
+                }
+                pass<width, distance, at + 1>(keys);
+            }
+        }
+        template<int width, int distance>
+        NVARRAY_SORT16_TARGET static inline void stage(Vec *keys) noexcept {
+            pass<width, distance, 0>(keys);
+            if constexpr (distance > 1) stage<width, distance / 2>(keys);
+        }
+        template<int width>
+        NVARRAY_SORT16_TARGET static inline void network(Vec *keys) noexcept {
+            stage<width, width / 2>(keys);
+            if constexpr (width < 16) network<width * 2>(keys);
+        }
+        template<bool floating, bool indices, int column_step>
+        NVARRAY_SORT16_TARGET NVARRAY_SORT16_NOINLINE static bool columns_loop(const char *source, char *target,
+                Py_ssize_t columns, Py_ssize_t row_step) noexcept {
+            const auto low_bits = splat(15);
+            for (Py_ssize_t column = 0; column < columns; column += lanes) {
+                Vec keys[16];
+                auto invalid = splat(0), too_wide = splat(0);
                 for (int row = 0; row < 16; ++row) {
-                    auto key = exact_keys ? vshlq_n_s64(keys[row], 4) : vbicq_s64(keys[row], low_bits);
-                    keys[row] = vorrq_s64(key, vdupq_n_s64(row));
+                    const char *data = source + (row * row_step + column * column_step) * 8;
+                    auto bits = load<column_step, floating>(data, column + lanes == columns);
+                    if constexpr (floating) {
+                        const auto magnitude = bit_and(bits, splat(INT64_MAX));
+                        invalid = bit_or(invalid, bit_or(
+                            greater(splat(INT64_C(0x0010000000000000)), magnitude),
+                            greater(magnitude, splat(INT64_C(0x7ff0000000000000)))));
+                        bits = rank(bits);
+                    }
+                    if constexpr (indices && !floating) {
+                        too_wide = bit_or(too_wide, bit_or(
+                            greater(bits, splat((INT64_C(1) << 59) - 1)),
+                            greater(splat(-(INT64_C(1) << 59)), bits)));
+                        keys[row] = bits;
+                    } else {
+                        keys[row] = indices ? bit_or(clear(bits, low_bits), splat(row)) : bits;
+                    }
+                }
+                if (any(invalid)) return false;
+                bool exact_keys = false;
+                if constexpr (indices && !floating) {
+                    exact_keys = !any(too_wide);
+                    for (int row = 0; row < 16; ++row) {
+                        const auto key = exact_keys ? shift4(keys[row]) : clear(keys[row], low_bits);
+                        keys[row] = bit_or(key, splat(row));
+                    }
+                }
+                network<2>(keys);
+                if constexpr (indices) {
+                    if (!exact_keys) {
+                        auto collision = splat(0);
+                        for (int row = 1; row < 16; ++row)
+                            collision = bit_or(collision, equal(clear(keys[row - 1], low_bits), clear(keys[row], low_bits)));
+                        if (any(collision)) return false;
+                    }
+                }
+                for (int row = 0; row < 16; ++row) {
+                    auto value = keys[row];
+                    if constexpr (indices) value = bit_and(value, low_bits);
+                    else if constexpr (floating) value = rank(value);
+                    memcpy(target + (row * columns + column) * 8, &value, sizeof(value));
                 }
             }
-            nvarray_sort_network<2>(keys);
-            if constexpr (indices) {
-                if (!exact_keys) {
-                    // The four low key bits are replaced by the original index.
-                    // If two truncated keys coincide, use the exact stable sort.
-                    auto collision = vdupq_n_u64(0);
-                    for (int row = 1; row < 16; ++row)
-                        collision = vorrq_u64(collision, vceqq_s64(vbicq_s64(keys[row - 1], low_bits),
-                                                                  vbicq_s64(keys[row], low_bits)));
-                    if (vgetq_lane_u64(collision, 0) | vgetq_lane_u64(collision, 1)) return false;
-                }
-            }
-            for (int row = 0; row < 16; ++row) {
-                auto value = keys[row];
-                if constexpr (indices) value = vandq_s64(value, low_bits);
-                else if constexpr (floating) value = nvarray_sort_float_rank(value);
-                memcpy(target + (row * columns + column) * 8, &value, sizeof(value));
-            }
+            return true;
         }
-        return true;
     }
+    #undef NVARRAY_SORT16_TARGET
+    #undef NVARRAY_SORT16_NOINLINE
     #endif
     static bool nvarray_sort16_columns(const void *source, void *target,
             Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step,
             int kind, bool indices) noexcept {
-    #if NVARRAY_ARM_NEON && __cplusplus >= 201703L
-        if (columns < 8 || columns % 2 || (column_step != 1 && column_step != 2)) return false;
+    #if NVARRAY_SORT16_ARM || NVARRAY_SORT16_X64
+    #if NVARRAY_SORT16_X64
+        if (!nvarray_avx2_supported()) return false;
+    #endif
+        if (columns < 8 || columns % nvarray_sort16::lanes || (column_step != 1 && column_step != 2)) return false;
         const auto *src = static_cast<const char *>(source);
         auto *dst = static_cast<char *>(target);
         if (kind == 0) {
             if (indices) return column_step == 1
-                ? nvarray_sort16_columns_loop<true, true, 1>(src, dst, columns, row_step)
-                : nvarray_sort16_columns_loop<true, true, 2>(src, dst, columns, row_step);
+                ? nvarray_sort16::columns_loop<true, true, 1>(src, dst, columns, row_step)
+                : nvarray_sort16::columns_loop<true, true, 2>(src, dst, columns, row_step);
             return column_step == 1
-                ? nvarray_sort16_columns_loop<true, false, 1>(src, dst, columns, row_step)
-                : nvarray_sort16_columns_loop<true, false, 2>(src, dst, columns, row_step);
+                ? nvarray_sort16::columns_loop<true, false, 1>(src, dst, columns, row_step)
+                : nvarray_sort16::columns_loop<true, false, 2>(src, dst, columns, row_step);
         }
         if (kind == 1) {
             if (indices) return column_step == 1
-                ? nvarray_sort16_columns_loop<false, true, 1>(src, dst, columns, row_step)
-                : nvarray_sort16_columns_loop<false, true, 2>(src, dst, columns, row_step);
+                ? nvarray_sort16::columns_loop<false, true, 1>(src, dst, columns, row_step)
+                : nvarray_sort16::columns_loop<false, true, 2>(src, dst, columns, row_step);
             return column_step == 1
-                ? nvarray_sort16_columns_loop<false, false, 1>(src, dst, columns, row_step)
-                : nvarray_sort16_columns_loop<false, false, 2>(src, dst, columns, row_step);
+                ? nvarray_sort16::columns_loop<false, false, 1>(src, dst, columns, row_step)
+                : nvarray_sort16::columns_loop<false, false, 2>(src, dst, columns, row_step);
         }
     #endif
         return false;
@@ -1725,7 +1787,7 @@ cdef extern from *:
 
     #if NVARRAY_DARWIN_ARM64 || (NVARRAY_IEEE_BINARY64 && \
         (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64))
-    #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    #if NVARRAY_MSVC_ARM64 || (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
     static inline uint8x16x4_t nvarray_load_predicate_words(const double *source) {
         uint8x16x4_t bytes;
         for (int j = 0; j < 4; ++j)
@@ -1807,7 +1869,7 @@ cdef extern from *:
         };
         Py_ssize_t i = 0;
         if (op != 3) {
-            #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+            #if NVARRAY_MSVC_ARM64 || (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
             if (128 <= size && size < 4096) {
                 constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
                 if ((nvarray_or_binary64_block<1, 4>(block_source(0, 4)) & exponent) != exponent)
@@ -1818,7 +1880,7 @@ cdef extern from *:
                 i = nvarray_predicate_finite_prefix<reversed>(source, size);
             if (i) memset(target, op == 2, i);
         }
-    #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    #if NVARRAY_MSVC_ARM64 || (defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
         if (op <= 2 && size - i >= 4096) {
             // Broad exponent ranges can defeat the inexpensive OR prefix.
             // Inspect high words only, then fill complete finite blocks.
@@ -2065,6 +2127,8 @@ cdef extern from *:
                                                   Py_ssize_t size) noexcept;
     static Py_ssize_t nvarray_isnan_avx2_prefix(const double *source, unsigned char *target,
                                                 Py_ssize_t size) noexcept;
+    static Py_ssize_t nvarray_reversed_predicate_avx2_prefix(const double *source, unsigned char *target,
+                                                            Py_ssize_t size, int op) noexcept;
     #endif
 
     static Py_ssize_t nvarray_nan_free_exponent_prefix(const double *source, Py_ssize_t size) noexcept;
@@ -2610,6 +2674,8 @@ cdef extern from *:
         const double *source, unsigned char *target, Py_ssize_t size, int op
     ) noexcept
     Py_ssize_t nvarray_packed_finite_prefix(const double *source, Py_ssize_t size) noexcept
+    Py_ssize_t nvarray_reversed_predicate_avx2_prefix(const double *source, unsigned char *target,
+                                                       Py_ssize_t size, int op) noexcept
     Py_ssize_t nvarray_reversed_isnan_zero_prefix(
         const double *source, unsigned char *target, Py_ssize_t size
     ) noexcept
@@ -2718,6 +2784,9 @@ cdef extern from *:
     #endif
     #ifndef NVARRAY_X64_LIBMVEC
     #define NVARRAY_X64_LIBMVEC 0
+    #endif
+    #if NVARRAY_X64_LIBMVEC
+    #include "_arm64_libm.h"
     #endif
     #if defined(__APPLE__) && defined(__MACH__)
     #if !NVARRAY_COMMON_KERNELS && TARGET_OS_OSX && (defined(__x86_64__) || defined(__aarch64__)) && \
@@ -3745,7 +3814,40 @@ cdef extern from *:
     static inline void nvarray_extreme_restore_status(uint64_t status);
     #endif
 
-    #if NVARRAY_X64_SSE2 && NVARRAY_IEEE_BINARY64 && !NVARRAY_MSVC_X64
+    #if NVARRAY_X64_SSE2 && NVARRAY_IEEE_BINARY64
+    #if NVARRAY_MSVC_X64
+    // Screen in integer registers before the speculative floating-point loop.
+    // Signaling NaNs and denormals retain the original scalar flag behavior.
+    __declspec(noinline) static bool nvarray_x64_nan_columns_safe(const double *source,
+            Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step) noexcept {
+        const auto abs_mask = _mm256_set1_epi64x(INT64_MAX);
+        const auto infinity = _mm256_set1_epi64x(INT64_C(0x7ff0000000000000));
+        const auto quiet = _mm256_set1_epi64x(INT64_C(0x0008000000000000));
+        const auto normal = _mm256_set1_epi64x(INT64_C(0x0010000000000000));
+        const auto zero = _mm256_setzero_si256();
+        for (Py_ssize_t i = 0; i < rows; ++i) {
+            const double *row = source + i * row_step;
+            auto bad = zero;
+            Py_ssize_t j = 0;
+            for (; j + 4 <= columns; j += 4) {
+                const auto mag = _mm256_and_si256(_mm256_loadu_si256(reinterpret_cast<const __m256i *>(row + j)), abs_mask);
+                const auto snan = _mm256_and_si256(_mm256_cmpgt_epi64(mag, infinity),
+                    _mm256_cmpeq_epi64(_mm256_and_si256(mag, quiet), zero));
+                const auto tiny = _mm256_andnot_si256(_mm256_cmpeq_epi64(mag, zero), _mm256_cmpgt_epi64(normal, mag));
+                bad = _mm256_or_si256(bad, _mm256_or_si256(snan, tiny));
+            }
+            if (!_mm256_testz_si256(bad, bad)) return false;
+            for (; j < columns; ++j) {
+                uint64_t bits;
+                memcpy(&bits, row + j, sizeof(bits));
+                const uint64_t mag = bits & UINT64_C(0x7fffffffffffffff);
+                if ((mag && mag < UINT64_C(0x0010000000000000)) ||
+                    (mag > UINT64_C(0x7ff0000000000000) && !(mag & UINT64_C(0x0008000000000000)))) return false;
+            }
+        }
+        return true;
+    }
+    #endif
     template<bool maximum>
     static inline __m128d nvarray_x64_nan_extreme(
         __m128d best, __m128d values, __m128d identity
@@ -3757,6 +3859,9 @@ cdef extern from *:
     }
 
     template<bool maximum>
+    #if NVARRAY_MSVC_X64
+    __declspec(noinline)
+    #endif
     static bool nvarray_x64_nan_extreme_columns(
         const double *source, double *target, Py_ssize_t rows,
         Py_ssize_t columns, Py_ssize_t row_step
@@ -3798,6 +3903,85 @@ cdef extern from *:
             }
         }
         return missing;
+    }
+    #endif
+
+    #if NVARRAY_X64_SSE2 && (defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__))
+    template<bool maximum, int step>
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2"), noinline))
+    #endif
+    static int nvarray_nan_extreme_rows_avx2(const double *source, double *target,
+            Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step) noexcept {
+        const double neutral = maximum ? -INFINITY : INFINITY;
+        const auto identity = _mm256_set1_pd(neutral);
+        const auto magnitude = _mm256_set1_epi64x(INT64_MAX);
+        const auto infinity = _mm256_set1_epi64x(INT64_C(0x7ff0000000000000));
+        const auto normal = _mm256_set1_epi64x(INT64_C(0x0010000000000000));
+        const auto quiet = _mm256_set1_epi64x(INT64_C(0x0008000000000000));
+        const auto zero = _mm256_setzero_si256();
+        bool missing = false;
+        for (Py_ssize_t row = 0; row < rows; ++row) {
+            const double *values = source + row * row_step;
+            __m256d best[4] = {identity, identity, identity, identity};
+            auto seen = zero;
+            for (Py_ssize_t i = 0; i < columns; i += 16) {
+                auto bad = zero;
+                for (int lane = 0; lane < 4; ++lane) {
+                    const double *p = values + (i + lane * 4) * step;
+                    __m256d x;
+                    if constexpr (step == 1) x = _mm256_loadu_pd(p);
+                    else if constexpr (step == -1) x = _mm256_loadu_pd(p - 3);
+                    else x = _mm256_set_pd(p[6], p[4], p[2], p[0]);
+                    const auto mag = _mm256_and_si256(_mm256_castpd_si256(x), magnitude);
+                    const auto nan = _mm256_cmpgt_epi64(mag, infinity);
+                    const auto snan = _mm256_and_si256(nan, _mm256_cmpeq_epi64(_mm256_and_si256(mag, quiet), zero));
+                    const auto tiny = _mm256_andnot_si256(_mm256_cmpeq_epi64(mag, zero), _mm256_cmpgt_epi64(normal, mag));
+                    bad = _mm256_or_si256(bad, _mm256_or_si256(snan, tiny));
+                    const auto excluded = _mm256_or_si256(nan, tiny);
+                    seen = _mm256_or_si256(seen, _mm256_xor_si256(excluded, _mm256_set1_epi64x(-1)));
+                    // Mask even the exceptional lanes before any FP comparison.
+                    x = _mm256_blendv_pd(x, identity, _mm256_castsi256_pd(excluded));
+                    best[lane] = maximum ? _mm256_max_pd(x, best[lane]) : _mm256_min_pd(x, best[lane]);
+                }
+                if (!_mm256_testz_si256(bad, bad)) return -1;
+            }
+            if (_mm256_testz_si256(seen, seen)) {
+                target[row] = NAN;
+                missing = true;
+                continue;
+            }
+            auto a = maximum ? _mm256_max_pd(best[0], best[1]) : _mm256_min_pd(best[0], best[1]);
+            auto b = maximum ? _mm256_max_pd(best[2], best[3]) : _mm256_min_pd(best[2], best[3]);
+            a = maximum ? _mm256_max_pd(a, b) : _mm256_min_pd(a, b);
+            auto pair = maximum ? _mm_max_pd(_mm256_castpd256_pd128(a), _mm256_extractf128_pd(a, 1))
+                                : _mm_min_pd(_mm256_castpd256_pd128(a), _mm256_extractf128_pd(a, 1));
+            const auto other = _mm_unpackhi_pd(pair, pair);
+            double result = _mm_cvtsd_f64(maximum ? _mm_max_sd(pair, other) : _mm_min_sd(pair, other));
+            // Signed-zero ties retain the first value in logical row order.
+            if (result == 0.0) {
+                for (Py_ssize_t i = 0; i < columns; ++i) {
+                    uint64_t bits;
+                    memcpy(&bits, values + i * step, sizeof(bits));
+                    if (!(bits & UINT64_C(0x7fffffffffffffff))) {
+                        memcpy(&result, &bits, sizeof(result));
+                        break;
+                    }
+                }
+            }
+            target[row] = result;
+        }
+        return missing;
+    }
+    template<bool maximum>
+    static int nvarray_x64_nan_rows_layout(const double *source, double *target,
+            Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t step) noexcept {
+        if (step == 1) return nvarray_nan_extreme_rows_avx2<maximum, 1>(source, target, rows, columns, row_step);
+        if (step == -1) return nvarray_nan_extreme_rows_avx2<maximum, -1>(source, target, rows, columns, row_step);
+        if (step == 2) return nvarray_nan_extreme_rows_avx2<maximum, 2>(source, target, rows, columns, row_step);
+        return -1;
     }
     #endif
 
@@ -3850,11 +4034,23 @@ cdef extern from *:
         }
     #endif
         return missing;
-    #elif NVARRAY_X64_SSE2 && NVARRAY_IEEE_BINARY64 && !NVARRAY_MSVC_X64
-        if (output_step == 0 || rows < 32 || columns < 8) return -1;
+    #elif NVARRAY_X64_SSE2 && NVARRAY_IEEE_BINARY64
         const unsigned before = _mm_getcsr();
         if ((before & (_MM_MASK_MASK | UINT32_C(0x8041))) != _MM_MASK_MASK) return -1;
+        if (output_step == 0) {
+    #if defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__)
+            if (rows < 8 || columns < 32 || columns % 16 || !nvarray_avx2_supported()) return -1;
+            return maximum ? nvarray_x64_nan_rows_layout<true>(source, target, rows, columns, row_step, column_step)
+                           : nvarray_x64_nan_rows_layout<false>(source, target, rows, columns, row_step, column_step);
+    #else
+            return -1;
+    #endif
+        }
+        if (rows < 32 || columns < 8) return -1;
         if (output_step < 0) source -= columns - 1;
+    #if NVARRAY_MSVC_X64
+        if (!nvarray_avx2_supported() || !nvarray_x64_nan_columns_safe(source, rows, columns, row_step)) return -1;
+    #endif
         const bool missing = maximum
             ? nvarray_x64_nan_extreme_columns<true>(source, target, rows, columns, row_step)
             : nvarray_x64_nan_extreme_columns<false>(source, target, rows, columns, row_step);
@@ -5722,11 +5918,10 @@ cdef extern from *:
     #elif NVARRAY_DARWIN_ARM64 || NVARRAY_X64_LIBMVEC
         if (size >= 512 && left_step == 1 && right_step == 1 &&
             nvarray_periodic_pow(left, right, target, size)) return 1;
-    #if NVARRAY_DARWIN_ARM64
         if ((left_step != 1 || !nvarray_system_math::overlaps(left, target, size)) &&
-            (right_step != 1 || !nvarray_system_math::overlaps(right, target, size)))
+            (right_step != 1 || !nvarray_system_math::overlaps(right, target, size)) &&
+            nvarray_system_math::default_fp_mode() && nvarray_arm64_libm::default_mode())
             return nvarray_arm64_libm::power(left, right, target, size, left_step, right_step);
-    #endif
         return 0;
     #elif NVARRAY_MSVC_X64
         if (size >= 512 && left_step == 1 && right_step == 1 &&
@@ -6322,6 +6517,7 @@ cdef extern from *:
     #endif
 
     #if NVARRAY_X64_VARIABLE_SHIFT
+    template<bool reversed = false, bool finite = false>
     #if defined(_MSC_VER)
     __declspec(noinline)
     #else
@@ -6337,15 +6533,25 @@ cdef extern from *:
         for (Py_ssize_t i = 0; i < size; i += 16) {
             __m256i mask[4];
             for (int lane = 0; lane < 4; ++lane) {
-                const auto x = _mm256_loadu_pd(source + i + 4 * lane);
+                const auto x = _mm256_loadu_pd(reversed ? source - i - 15 + 4 * lane : source + i + 4 * lane);
                 // Match the SSE2 unordered comparison, including signaling NaNs.
-                mask[lane] = _mm256_castpd_si256(_mm256_cmp_pd(x, x, _CMP_UNORD_Q));
+                auto exceptional = _mm256_cmp_pd(x, x, _CMP_UNORD_Q);
+                if (finite) {
+                    const auto magnitude = _mm256_castsi256_pd(_mm256_set1_epi64x(INT64_MAX));
+                    const auto infinity = _mm256_set1_pd(INFINITY);
+                    exceptional = _mm256_or_pd(exceptional,
+                        _mm256_cmp_pd(_mm256_and_pd(x, magnitude), infinity, _CMP_EQ_OQ));
+                    exceptional = _mm256_xor_pd(exceptional, _mm256_castsi256_pd(_mm256_set1_epi64x(-1)));
+                }
+                mask[lane] = _mm256_castpd_si256(exceptional);
             }
             const auto first = _mm256_packs_epi32(mask[0], mask[1]);
             const auto second = _mm256_packs_epi32(mask[2], mask[3]);
             const auto packed = _mm256_shuffle_epi8(_mm256_packs_epi16(first, second), shuffle);
-            const auto bytes = _mm_or_si128(_mm256_castsi256_si128(packed),
-                                            _mm256_extracti128_si256(packed, 1));
+            auto bytes = _mm_or_si128(_mm256_castsi256_si128(packed),
+                                      _mm256_extracti128_si256(packed, 1));
+            if (reversed) bytes = _mm_shuffle_epi8(bytes, _mm_setr_epi8(15, 14, 13, 12, 11, 10, 9, 8,
+                                                                      7, 6, 5, 4, 3, 2, 1, 0));
             _mm_storeu_si128(reinterpret_cast<__m128i *>(target + i), _mm_and_si128(bytes, one));
         }
     #if defined(_MSC_VER)
@@ -6359,10 +6565,23 @@ cdef extern from *:
     static Py_ssize_t nvarray_isnan_avx2_prefix(const double *source, unsigned char *target,
                                                 Py_ssize_t size) noexcept {
     #if NVARRAY_X64_VARIABLE_SHIFT
-        if (nvarray_avx2_supported()) return nvarray_isnan_avx2(source, target, size);
+        if (nvarray_avx2_supported()) return nvarray_isnan_avx2<>(source, target, size);
     #endif
         return 0;
     }
+    static Py_ssize_t nvarray_reversed_predicate_avx2_prefix(const double *source, unsigned char *target,
+                                                             Py_ssize_t size, int op) noexcept {
+    #if NVARRAY_X64_VARIABLE_SHIFT
+        if (size >= 128 && nvarray_avx2_supported()) {
+            const Py_ssize_t count = size & ~Py_ssize_t(15);
+            if (op == 0) return nvarray_isnan_avx2<true, false>(source, target, count);
+            if (op == 2) return nvarray_isnan_avx2<true, true>(source, target, count);
+        }
+    #endif
+        return 0;
+    }
+    #else
+    static Py_ssize_t nvarray_reversed_predicate_avx2_prefix(const double *, unsigned char *, Py_ssize_t, int) noexcept { return 0; }
     #endif
 
     #if NVARRAY_X64_VARIABLE_SHIFT && NVARRAY_IEEE_BINARY64
@@ -7059,7 +7278,39 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_X64_SSE2 && (defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__))
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static bool nvarray_extreme_has_special_avx2(const double *source, Py_ssize_t size) noexcept {
+        const auto zero = _mm256_setzero_si256();
+        const auto normal = _mm256_set1_epi64x(INT64_C(0x0010000000000000));
+        const auto infinity = _mm256_set1_epi64x(INT64_C(0x7ff0000000000000));
+        const auto mask = _mm256_set1_epi64x(INT64_MAX);
+        auto bad = zero;
+        Py_ssize_t i = 0;
+        for (; i + 4 <= size; i += 4) {
+            const auto value = _mm256_and_si256(_mm256_loadu_si256(reinterpret_cast<const __m256i *>(source + i)), mask);
+            bad = _mm256_or_si256(bad, _mm256_or_si256(_mm256_cmpgt_epi64(value, infinity),
+                _mm256_andnot_si256(_mm256_cmpeq_epi64(value, zero), _mm256_cmpgt_epi64(normal, value))));
+        }
+        if (!_mm256_testz_si256(bad, bad)) return true;
+        for (; i < size; ++i) {
+            uint64_t bits;
+            memcpy(&bits, source + i, sizeof(bits));
+            const uint64_t mag = bits & UINT64_C(0x7fffffffffffffff);
+            if (mag && (mag < UINT64_C(0x0010000000000000) || mag > UINT64_C(0x7ff0000000000000))) return true;
+        }
+        return false;
+    }
+    #endif
+
     static bool nvarray_extreme_has_special(const double *source, Py_ssize_t size) {
+    #if NVARRAY_X64_SSE2 && (defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__))
+        if (size >= 32 && nvarray_avx2_supported()) return nvarray_extreme_has_special_avx2(source, size);
+    #endif
         constexpr uint64_t normal = UINT64_C(0x0010000000000000);
         constexpr uint64_t infinity = UINT64_C(0x7ff0000000000000);
         unsigned special = 0;

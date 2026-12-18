@@ -10092,3 +10092,197 @@ passed. The 949 skips are platform-specific tests.
 The scalar-default native full benchmark met 2,173 of 2,291 targets,
 with 2,282 NumPy comparisons above parity and 212 of 272 output-reuse
 cases at or above 2.0× NumPy.
+
+### Linux x86-64 vector power coverage
+
+The complete per-operation audit found distinct-input power was still
+scalar in both Linux x86-64 builds with vector math enabled. Bill WSL
+(glibc 2.43) and George2 (glibc 2.35) both export `_ZGVdN4vv_pow`.
+On George2 an isolated GCC 11.4 test of 1,024 varying positive bases and
+fractional exponents took 16.270 µs scalar, 10.621 µs libmvec, and 6.850 µs
+with the existing shared x86 SIMD power kernel. On Bill WSL the same
+cases took 14.406, 4.445 and 5.782 µs. At 32,768 elements the shared
+kernel took 217.645 µs on George2 and 185.967 µs on Bill WSL, versus
+512.606 and 399.713 µs scalar. All raw results matched scalar within one
+ULP and preserved flags and errno in the ordinary-domain fixtures.
+Use the broad shared x86 kernel for power on both operating systems, with
+GCC/Clang-targeted functions, AVX state and CPU screening, the existing
+periodic scalar cache, and scalar fallback for exact binary-power bases.
+The integrated 1,024-element distinct-power reuse fixture reached 2.08×
+scalar on Bill WSL and 2.23× on George2. The 32,768-element cases reached
+2.14× and 2.34×, respectively. Each host passed the 20 broad and 93
+exact-value power comparisons, including floating-point flags, errno,
+rounding modes, exceptional values, scalar operands and exact binary powers.
+Both full functional suites passed 11,501 tests with 966 skips before the
+activation regression matrix was expanded. The final expanded vector-math
+suite passed on all eight environments, and every one of the 128 packed
+operation/environment pairs produced different bits in opt-in mode. The
+scalar-default native full benchmark met 2,150 of 2,291 targets on Bill WSL
+and 2,125 on George2. The combined report records layout-specific coverage
+so future complete operation gaps are visible alongside intended scalar
+fallbacks.
+
+## Native comparisons slower than NumPy by more than 6%
+
+The eight current charts contained 48 such rows across 30 fixtures. Fifteen
+alternating paired batches using each original fixture reproduced 34 of the
+misses. All six scalar-default transcendental misses disappeared, as did
+Fred WSL's small sin and bitwise-and timings and the large Fred Windows add,
+square, signbit and Boolean-sum misses. The original 4.10× slower reversed
+sin on Fluffy Windows was 0.963× NumPy's time in the repeat. Do not select a
+kernel change from those single-run outliers.
+
+The existing stable 16-input column sorting network was gated by the GNU
+ARM macros and `__cplusplus`, excluding MSVC ARM64, and x86-64 had no
+network implementation. Retain the shared rank ordering, index decoration
+and collision fallback, using the ARM two-lane network or the AVX2
+four-lane compare-exchanges. On Fluffy/Fred Windows, 16 × 64 strided wide
+integer argsort fell from about 10.54 µs to about 1.9 µs and float
+sort/argsort from 9.31–10.38 µs to about 1.6–1.9 µs. Bill Windows wide
+integer argsort moved from 16.03 µs to roughly 1.9 µs. George2's 16-row
+wide and finite-float argsort and float sort all reached over 4× NumPy.
+
+The portable eight-output floating contraction tile was inefficient on x86
+and the MSVC inner loop used volatile scalar products. On AVX2 keep two
+four-output registers, evaluating separate products and sums in the
+original per-output order. Bill Windows' stepped 4 × 4 × 128 inner fell
+from 1.65× slower to 0.63× NumPy's time and the larger 32-row fixture to
+0.50×. George2 reached 0.58–0.82× NumPy's time for all four stepped cases.
+The vectorized row arg-extrema scan reduces 32-element blocks then finds
+the first matching lane; reject NaNs and restore flags before scalar replay.
+George2's 256 × 128 argmax went from 1.28× slower to 0.58× NumPy's time.
+
+For the strided integer broadcast-column isclose fixture, perform the
+existing double conversions and precompute the finite scalar tolerance
+lazily once per row. The integer path needs no NaN/infinity checks on the
+converted inputs. Fluffy and Fred Windows moved from 1.57/1.60× slower to
+0.34/0.33× NumPy's time. Bill's speculative column NaN extrema now screen
+signaling NaNs and denormals in AVX2 integer registers before entering
+the existing SSE2 comparisons, retaining a scalar replay when needed.
+The mixed-NaN min/max moved from 1.19/1.51× slower to 0.74/0.73× NumPy's
+time. All first-wave Windows full suites passed. The AVX2 bitwise special
+screen also improved the two reused clip cases to 0.75× NumPy's time on
+Bill and 0.34× on George2.
+
+### Repeat audit of all 48 flagged comparisons
+
+Timings below are nvarray time divided by NumPy time. Values above 1.06
+exceed the requested slowdown cutoff. The corrected Fred Windows case
+uses per-backend medians across three unchanged-build repeats.
+
+| Environment | Operation and inputs | Old chart | Baseline repeat | Final repeat |
+| --- | --- | ---: | ---: | ---: |
+| Bill Windows | argsort, 16 × 64, int64, wide range, strided axis 0 | 1.788× | 1.788× | 0.216× |
+| Bill Windows | inner, 4 × 4 × 128 and 16 vectors, float64, stepped inputs | 1.696× | 1.647× | 0.630× |
+| Bill Windows | inner, 32 × 4 × 128 and 16 vectors, float64, stepped inputs | 1.642× | 1.579× | 0.492× |
+| Bill Windows | Output reuse: nanmax along axis 0, 512 × 64, float64, finite/NaN | 1.562× | 1.514× | 0.743× |
+| Bill Windows | sort, 16 × 64, finite float64, strided axis 0 | 1.473× | 1.508× | 0.167× |
+| Bill Windows | argsort, 16 × 64, finite float64, strided axis 0 | 1.288× | 1.283× | 0.162× |
+| Bill Windows | Output reuse: nanmin along axis 0, 512 × 64, float64, finite/NaN | 1.205× | 1.187× | 0.738× |
+| Bill Windows | Output reuse: clip, 512 × 3, float64 | 1.087× | 1.090× | 0.759× |
+| Bill WSL | Order queries: argmax, 256 × 128 float64, axis 1 | 1.267× | 1.273× | 0.591× |
+| Bill WSL | random.rand, 1,024 elements | 1.091× | 1.091× | 0.667× |
+| Bill WSL | Slice assignment, 64 × 48 × 8, int64 to float64, reversed middle axis | 1.084× | 1.081× | 0.431× |
+| Fluffy Windows | 2D sin finite-domain, 48 × 64, float64, reversed | 4.096× | 0.963× | 0.960× |
+| Fluffy Windows | argsort, 16 × 64, int64, wide range, strided axis 0 | 2.097× | 2.048× | 0.367× |
+| Fluffy Windows | sort, 16 × 64, finite float64, strided axis 0 | 1.889× | 1.884× | 0.334× |
+| Fluffy Windows | 2D sin finite-domain, 8 × 12, float64, reversed | 1.750× | 0.554× | 0.552× |
+| Fluffy Windows | argsort, 16 × 64, finite float64, strided axis 0 | 1.744× | 1.901× | 0.364× |
+| Fluffy Windows | isclose, 128 × 128, strided int64, broadcast column | 1.617× | 1.566× | 0.319× |
+| Fluffy Windows | Output reuse: sum Boolean rows, 512 × 64, bool | 1.197× | 0.954× | 0.960× |
+| Fluffy Windows | Output reuse: arctan, 512 × 3, float64 | 1.089× | 0.990× | 0.983× |
+| Fluffy Windows | asarray, 3 elements | 1.069× | 1.077× | 1.065× |
+| Fluffy Windows | asarray, 1,024 elements | 1.069× | 1.079× | 1.070× |
+| Fred Windows | argsort, 16 × 64, int64, wide range, strided axis 0 | 1.994× | 2.027× | 0.359× |
+| Fred Windows | sort, 16 × 64, finite float64, strided axis 0 | 1.853× | 1.878× | 0.328× |
+| Fred Windows | argsort, 16 × 64, finite float64, strided axis 0 | 1.810× | 1.898× | 0.362× |
+| Fred Windows | isclose, 128 × 128, strided int64, broadcast column | 1.597× | 1.603× | 0.334× |
+| Fred Windows | Output reuse: sum Boolean rows, 512 × 64, bool | 1.237× | 0.931× | 0.953× |
+| Fred Windows | Strided predicates: isinf, 128 × 256, float64, transposed, column-major output | 1.236× | 1.193× | 1.057× |
+| Fred Windows | Output reuse: add, 32,768 elements, packed float64 | 1.224× | 0.449× | 0.637× |
+| Fred Windows | Output reuse: square, 128 × 256, float64, column-major input and output | 1.099× | 0.643× | 0.681× |
+| Fred Windows | Strided predicates: signbit, 128 × 256, float64, transposed, column-major output | 1.092× | 0.409× | 0.429× |
+| Fred Windows | asarray, 3 elements | 1.065× | 1.047× | 1.062× |
+| Fred WSL | sin, 3 elements | 2.841× | 0.512× | 0.502× |
+| Fred WSL | bitwise and, 1,024 elements | 1.254× | 0.494× | 0.491× |
+| Fred WSL | 2D arctan finite-domain, 48 × 64, float64, reversed | 1.116× | 0.965× | 0.951× |
+| Fred WSL | asarray, 1,024 elements | 1.114× | 1.021× | 1.026× |
+| Fred WSL | 2D sin finite-domain, 48 × 64, float64, contiguous | 1.112× | 0.969× | 0.946× |
+| George2 | dot, 4 × 4 × 128 and 16 vectors, float64, stepped inputs | 1.702× | 1.691× | 0.737× |
+| George2 | inner, 4 × 4 × 128 and 16 vectors, float64, stepped inputs | 1.655× | 1.630× | 0.718× |
+| George2 | argsort, 16 × 64, int64, wide range, strided axis 0 | 1.617× | 1.595× | 0.202× |
+| George2 | dot, 32 × 4 × 128 and 16 vectors, float64, stepped inputs | 1.506× | 1.504× | 0.517× |
+| George2 | inner, 32 × 4 × 128 and 16 vectors, float64, stepped inputs | 1.491× | 1.487× | 0.514× |
+| George2 | Order queries: argmax, 256 × 128 float64, axis 1 | 1.288× | 1.277× | 0.480× |
+| George2 | Strided predicates: isnan, 256 × 128, float64, fully reversed | 1.258× | 1.092× | 0.564× |
+| George2 | argsort, 16 × 64, finite float64, strided axis 0 | 1.249× | 1.264× | 0.238× |
+| George2 | Slice assignment, 64 × 48 × 8, int64 to float64, reversed middle axis | 1.202× | 1.210× | 0.387× |
+| George2 | Output reuse: clip, 512 × 3, float64 | 1.185× | 1.163× | 0.351× |
+| George2 | Strided predicates: isfinite, 256 × 128, float64, fully reversed | 1.184× | 1.077× | 0.830× |
+| George2 | sort, 16 × 64, finite float64, strided axis 0 | 1.133× | 1.104× | 0.195× |
+
+45 of the 48 original cases meet the 1.06× cutoff in focused repeats.
+The three remaining identity asarray calls differ from NumPy by about
+5 ns. Bill WSL integer assignment reached 2.60× NumPy and George2
+2.36×. Bill WSL rand reached 1.56× NumPy with identical seeded
+results across the recorded RNG sequence hash in four rounding modes.
+The existing 32-column arg-extrema fallback on Bill Windows produces
+an invalid flag for signaling NaN on packed input and no invalid flag
+on stepped input. The 64+ column accelerated kernel restores the
+incoming flags and uses the existing packed fallback for exceptional
+values, retaining that behavior. The differential probe found eight
+such layout flag differences on Bill Windows and none on George2 or
+Fred Windows, with identical result bytes in every case. The current
+native functional suites and all 128 packed vector-math activation
+checks passed across the eight environments.
+
+The first fresh eight-environment rerun revealed a separate Bill Windows
+row-reduction regression following the column-extrema change. The MSVC
+portable fallback did not sustain its earlier speed on the 512 × 64
+strided NaN rows. The shared x86-64 AVX2 row reduction masks NaNs and
+subnormals by integer classification before floating-point extrema,
+retains the first signed-zero tie, and replays exceptional input using
+the existing fallback. Ragged widths and unsupported strides retain the
+portable implementation. The 64- and 65-wide regression fixtures exercise
+packed and strided ties, signaling NaNs, all-NaN warnings and output aliasing.
+The full Bill Windows rerun measured the following times with MSVC 14.51.
+
+| Fixture | Initial fresh NumPy / nvarray (µs) | Corrected NumPy / nvarray (µs) | Corrected speedup |
+| --- | ---: | ---: | ---: |
+| nanmax, step 2 | 80.98 / 91.40 | 85.18 / 21.67 | 3.93× |
+| nanmax, step -1 | 89.76 / 99.50 | 93.22 / 17.73 | 5.26× |
+| nanmin, step 2 | 84.89 / 91.92 | 88.29 / 21.69 | 4.07× |
+| nanmin, step -1 | 89.59 / 80.30 | 93.82 / 18.11 | 5.18× |
+
+The final eight native charts contain 18,328 comparisons. The raw
+charts retain their measured times. All 18 rows greater than 1.06×
+slower were remeasured on their unchanged native builds in 15 alternating
+paired batches, using the same fixtures. The ratios below are nvarray
+time divided by NumPy time.
+
+| Host | Fixture | Full chart | Paired repeat | NumPy (ns) | nvarray (ns) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| bill-win | Arguments: array copy, 8 × 3, float64 | 1.351× | 0.791× | 110.8 | 87.6 |
+| bill-win | asarray, 1,024 elements | 1.324× | 1.013× | 96.3 | 97.5 |
+| bill-win | log1p, 1,024 elements | 1.144× | 0.923× | 7,594.2 | 7,006.6 |
+| fluffy-win | asarray, 3 elements | 1.087× | 1.062× | 78.6 | 83.5 |
+| fluffy-win | asarray, 1,024 elements | 1.079× | 1.071× | 77.9 | 83.5 |
+| fluffy-win | log10, 1,024 elements | 1.065× | 1.020× | 4,835.5 | 4,931.2 |
+| fred-win | asarray, 3 elements | 1.062× | 0.995× | 69.5 | 69.2 |
+| fred-wsl | 2D true divide with broadcast output, 8 × 3, int64/int64, reversed inputs, strided output | 1.644× | 0.276× | 652.5 | 180.2 |
+| fred-wsl | 2D operator addition with reversed rows, 48 × 64 source, int64, transposed-strided | 1.529× | 0.314× | 1,886.9 | 593.3 |
+| fred-wsl | 2D operator less-than with reversed rows, 48 × 64 source, float64, transposed-strided | 1.504× | 0.300× | 1,906.2 | 572.0 |
+| fred-wsl | 2D tan finite-domain, 48 × 64, float64, contiguous | 1.126× | 0.961× | 11,594.0 | 11,139.3 |
+| george2 | 2D sinh finite-domain, 48 × 64, float64, contiguous | 2.528× | 0.992× | 40,777.6 | 40,433.8 |
+| george2 | 2D sinh finite-domain, 48 × 64, float64, reversed | 2.319× | 0.988× | 41,098.4 | 40,594.0 |
+| george2 | 2D sinh finite-domain, 8 × 12, float64, contiguous | 2.166× | 0.939× | 1,584.8 | 1,488.2 |
+| george2 | 2D sinh finite-domain, 8 × 12, float64, reversed | 1.640× | 0.838× | 1,883.7 | 1,578.6 |
+| george2 | 2D arcsin finite-domain, 48 × 64, float64, contiguous | 1.411× | 0.923× | 18,822.5 | 17,366.1 |
+| george2 | 2D arcsin finite-domain, 48 × 64, float64, reversed | 1.393× | 0.937× | 18,592.8 | 17,416.7 |
+| george2 | 2D arcsin finite-domain, 8 × 12, float64, contiguous | 1.178× | 0.914× | 836.3 | 764.7 |
+
+Only the two Fluffy Windows identity asarray calls remained above
+1.06× in this final repeat. Their absolute differences are about 5 ns.
+Fred Windows identity timings also varied around the cutoff in earlier
+paired repeats. The native source hash for all eight final vector-math
+reports is `02bbf502b577ea1d3011cf5a78c63351f9638e8c555108530c7db17bfb3a7fa4`.

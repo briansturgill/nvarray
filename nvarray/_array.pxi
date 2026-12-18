@@ -40,6 +40,34 @@ cdef extern from *:
         }
     }
 
+    #if NVARRAY_X64_SSE2 && (defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__))
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2"), noinline))
+    #endif
+    static void nvarray_assign_eight_rows_avx2(const int64_t *source, double *target, Py_ssize_t rows,
+                                              Py_ssize_t source_step, Py_ssize_t target_step) noexcept {
+        for (Py_ssize_t row = 0; row < rows; ++row) {
+            const int64_t *src = source + row * source_step;
+            double *dst = target + row * target_step;
+            const auto a = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(src));
+            const auto b = _mm256_loadu_si256(reinterpret_cast<const __m256i *>(src + 4));
+            const auto aw = _mm256_permutevar8x32_epi32(a, _mm256_setr_epi32(0, 2, 4, 6, 0, 0, 0, 0));
+            const auto bw = _mm256_permutevar8x32_epi32(b, _mm256_setr_epi32(0, 2, 4, 6, 0, 0, 0, 0));
+            const auto ai = _mm256_castsi256_si128(aw), bi = _mm256_castsi256_si128(bw);
+            if (_mm256_movemask_pd(_mm256_castsi256_pd(_mm256_and_si256(
+                    _mm256_cmpeq_epi64(a, _mm256_cvtepi32_epi64(ai)),
+                    _mm256_cmpeq_epi64(b, _mm256_cvtepi32_epi64(bi))))) == 15) {
+                _mm256_storeu_pd(dst, _mm256_cvtepi32_pd(ai));
+                _mm256_storeu_pd(dst + 4, _mm256_cvtepi32_pd(bi));
+            } else {
+                nvarray_assign_int64_to_double(src, dst, 8);
+            }
+        }
+    }
+    #endif
+
     struct nvarray_assignment_cast {
         bool direct = false;
     #if NVARRAY_ARM_NEON
@@ -72,6 +100,12 @@ cdef extern from *:
 
         void assign_rows(const int64_t *source, double *target, Py_ssize_t rows,
                          Py_ssize_t width, Py_ssize_t source_step, Py_ssize_t target_step) const noexcept {
+        #if NVARRAY_X64_SSE2 && (defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__))
+            if (width == 8 && nvarray_avx2_supported()) {
+                nvarray_assign_eight_rows_avx2(source, target, rows, source_step, target_step);
+                return;
+            }
+        #endif
         #if NVARRAY_ARM_NEON
             if (direct && width == 8) {
                 for (Py_ssize_t row = 0; row < rows; ++row)

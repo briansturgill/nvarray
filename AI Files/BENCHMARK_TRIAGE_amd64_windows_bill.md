@@ -1,242 +1,232 @@
 # Benchmark triage below 2.0× NumPy
 
-170 cases to review out of 243 below the cutoff. The performance triage ignore list covers 73.
+160 cases to review out of 237 below the cutoff. The performance triage ignore list covers 77.
 
 | Group | Cases | Worst NumPy / nvarray ratio |
 | --- | ---: | ---: |
-| Other elementwise and scalar operations | 48 | 1.047× |
-| Conversion and array protocol | 25 | 0.972× |
-| Column-major elementwise | 21 | 1.230× |
-| Reusable output | 19 | 0.640× |
-| Sorting, search and interpolation | 18 | 0.559× |
-| Reductions and linear algebra | 15 | 0.590× |
-| Assembly and shape | 9 | 0.990× |
-| Predicates and comparisons | 7 | 1.035× |
-| Creation and copy | 4 | 1.154× |
-| Broadcast elementwise | 3 | 1.866× |
-| Indexing and assignment | 1 | 1.031× |
+| Other elementwise and scalar operations | 44 | 1.200× |
+| Conversion and array protocol | 24 | 0.755× |
+| Reusable output | 20 | 1.284× |
+| Column-major elementwise | 18 | 1.142× |
+| Reductions and linear algebra | 14 | 1.088× |
+| Sorting, search and interpolation | 12 | 1.269× |
+| Assembly and shape | 9 | 1.202× |
+| Predicates and comparisons | 8 | 1.197× |
+| Broadcast elementwise | 5 | 1.728× |
+| Creation and copy | 4 | 0.740× |
+| Indexing and assignment | 2 | 1.917× |
 
 ## Other elementwise and scalar operations
 
 | Operation | Inputs | NumPy (ns) | nvarray (ns) | NumPy / nvarray |
 | --- | --- | ---: | ---: | ---: |
-| dot | 4 × 4 × 128 and 16 vectors, float64, stepped inputs | 15,945.5 | 15,222.5 | 1.047× |
-| negative | 1,024 elements | 678.9 | 579.6 | 1.171× |
-| 2D sqrt finite-domain | 48 × 64, float64, contiguous | 2,696.1 | 2,204.3 | 1.223× |
-| dot | 32 × 4 × 128 and 16 vectors, float64, stepped inputs | 120,038.5 | 97,355.5 | 1.233× |
-| fmin | 1,024 elements | 955.8 | 715.5 | 1.336× |
-| dot | 32 × 4 × 128 and 16 vectors, int64, stepped inputs | 120,258.0 | 88,569.5 | 1.358× |
-| dot | 4 × 4 × 128 and 16 vectors, int64, stepped inputs | 15,768.8 | 11,577.0 | 1.362× |
-| 2D sqrt finite-domain | 48 × 64, float64, reversed | 3,303.4 | 2,286.0 | 1.445× |
-| add | 3 elements | 420.0 | 277.7 | 1.512× |
-| sqrt | 1,024 elements | 1,151.7 | 758.7 | 1.518× |
-| floor | 1,024 elements | 711.8 | 467.5 | 1.523× |
-| integer minimum | 1,024 elements, int64 | 798.6 | 517.3 | 1.544× |
-| ceil | 1,024 elements | 729.3 | 465.8 | 1.566× |
-| subtract | 3 elements | 420.6 | 267.9 | 1.570× |
-| multiply | 3 elements | 426.4 | 269.4 | 1.583× |
-| sqrt out | 512 elements | 780.0 | 480.0 | 1.625× |
-| minimum | 1,024 elements | 785.1 | 477.7 | 1.644× |
-| integer divide | 1,024 elements, int64 | 2,618.7 | 1,557.9 | 1.681× |
-| trunc | 1,024 elements | 801.7 | 475.2 | 1.687× |
-| maximum | 1,024 elements | 803.4 | 470.0 | 1.709× |
-| divide | 1,024 elements | 984.0 | 573.4 | 1.716× |
-| integer true divide | 1,024 elements, int64 | 2,763.0 | 1,600.9 | 1.726× |
-| true divide | 1,024 elements | 976.1 | 561.3 | 1.739× |
-| in-place floor divide | 1,024 elements | 2,100.0 | 1,200.0 | 1.750× |
-| fmax | 1,024 elements | 943.0 | 533.7 | 1.767× |
-| integer absolute | 1,024 elements, int64 | 1,043.6 | 585.4 | 1.783× |
-| integer abs | 1,024 elements, int64 | 1,051.8 | 587.0 | 1.792× |
-| 2D vector addition | pre-existing rows | 457.5 | 253.9 | 1.802× |
-| logical and | 1,024 elements | 1,523.7 | 842.8 | 1.808× |
-| 3D vector addition | pre-existing rows | 465.1 | 256.4 | 1.814× |
-| fmin.different | 1,024 elements | 893.0 | 490.7 | 1.820× |
-| absolute | 1,024 elements | 707.2 | 385.3 | 1.835× |
-| floor divide | 3 elements | 453.9 | 246.0 | 1.845× |
-| 3D vector component-wise multiplication | pre-existing rows | 467.2 | 253.1 | 1.846× |
-| 2D reflected divmod | 8 × 12 int64, reversed, scalar 17 | 2,400.0 | 1,300.0 | 1.846× |
-| abs | 1,024 elements | 721.2 | 385.6 | 1.870× |
-| integer operator.true divide | 1,024 elements, int64 | 2,693.2 | 1,423.9 | 1.891× |
-| subtract | 1,024 elements | 764.0 | 403.6 | 1.893× |
-| Arguments: add casting unsafe | 512 × 3, float64 | 3,095.0 | 1,630.0 | 1.899× |
-| integer operator.absolute | 1,024 elements, int64 | 1,095.0 | 572.8 | 1.912× |
-| 3D vector subtraction | pre-existing rows | 472.2 | 243.9 | 1.936× |
-| 2D vector subtraction | pre-existing rows | 472.2 | 243.7 | 1.938× |
-| 2D vector component-wise multiplication | pre-existing rows | 471.1 | 241.7 | 1.949× |
-| integer operator.power | 1,024 elements, int64 | 2,234.1 | 1,126.6 | 1.983× |
-| remainder | 1,024 elements | 15,229.5 | 7,678.4 | 1.983× |
-| integer pow | 1,024 elements, int64 | 2,129.5 | 1,068.0 | 1.994× |
-| integer power | 1,024 elements, int64 | 2,126.6 | 1,065.9 | 1.995× |
-| multiply | 1,024 elements | 783.2 | 391.9 | 1.998× |
+| 2D sqrt finite-domain | 48 × 64, float64, contiguous | 3,209.6 | 2,675.0 | 1.200× |
+| negative | 1,024 elements | 966.3 | 767.1 | 1.260× |
+| dot | 32 × 4 × 128 and 16 vectors, int64, stepped inputs | 127,162.5 | 93,288.2 | 1.363× |
+| dot | 4 × 4 × 128 and 16 vectors, int64, stepped inputs | 16,904.8 | 12,079.0 | 1.400× |
+| 2D sqrt finite-domain | 48 × 64, float64, reversed | 4,018.6 | 2,792.8 | 1.439× |
+| sqrt out | 512 elements | 940.0 | 620.0 | 1.516× |
+| sqrt | 1,024 elements | 1,739.5 | 1,145.7 | 1.518× |
+| dot | 4 × 4 × 128 and 16 vectors, float64, stepped inputs | 16,530.7 | 10,722.3 | 1.542× |
+| floor | 1,024 elements | 1,003.0 | 649.5 | 1.544× |
+| add | 3 elements | 574.2 | 364.7 | 1.574× |
+| subtract | 3 elements | 475.8 | 298.4 | 1.595× |
+| multiply | 3 elements | 570.9 | 353.4 | 1.615× |
+| in-place floor divide | 1,024 elements | 2,450.0 | 1,500.0 | 1.633× |
+| ceil | 1,024 elements | 1,008.3 | 616.9 | 1.634× |
+| trunc | 1,024 elements | 864.3 | 519.5 | 1.664× |
+| integer maximum | 1,024 elements, int64 | 952.6 | 572.3 | 1.665× |
+| integer absolute | 1,024 elements, int64 | 1,200.1 | 714.3 | 1.680× |
+| integer operator.absolute | 1,024 elements, int64 | 1,196.2 | 691.7 | 1.729× |
+| fmax | 1,024 elements | 948.7 | 540.0 | 1.757× |
+| integer divide | 1,024 elements, int64 | 2,994.9 | 1,687.6 | 1.775× |
+| integer abs | 1,024 elements, int64 | 1,225.0 | 677.5 | 1.808× |
+| logical and | 1,024 elements | 2,133.0 | 1,178.2 | 1.810× |
+| 3D vector addition | pre-existing rows | 521.9 | 287.4 | 1.816× |
+| 2D vector addition | pre-existing rows | 516.7 | 283.8 | 1.821× |
+| integer operator.true divide | 1,024 elements, int64 | 3,071.7 | 1,686.9 | 1.821× |
+| Arguments: round decimals | 8 × 3, float64 | 2,684.5 | 1,460.0 | 1.839× |
+| divide | 1,024 elements | 1,457.8 | 791.4 | 1.842× |
+| fmin.different | 1,024 elements | 947.7 | 514.2 | 1.843× |
+| true divide | 1,024 elements | 1,456.4 | 788.9 | 1.846× |
+| 2D reflected divmod | 8 × 12 int64, reversed, scalar 17 | 2,800.0 | 1,500.0 | 1.867× |
+| abs | 1,024 elements | 834.2 | 446.3 | 1.869× |
+| integer true divide | 1,024 elements, int64 | 3,169.4 | 1,689.0 | 1.876× |
+| absolute | 1,024 elements | 829.8 | 441.9 | 1.878× |
+| maximum | 1,024 elements | 1,195.7 | 633.3 | 1.888× |
+| 2D vector component-wise multiplication | pre-existing rows | 523.6 | 271.7 | 1.927× |
+| remainder | 1,024 elements | 16,869.0 | 8,700.9 | 1.939× |
+| mod | 1,024 elements | 20,457.5 | 10,496.0 | 1.949× |
+| 2D vector subtraction | pre-existing rows | 535.9 | 274.9 | 1.949× |
+| 3D vector component-wise multiplication | pre-existing rows | 536.4 | 275.1 | 1.950× |
+| 3D vector subtraction | pre-existing rows | 543.5 | 278.0 | 1.955× |
+| integer power | 1,024 elements, int64 | 2,419.0 | 1,230.4 | 1.966× |
+| square | 3 elements | 588.5 | 299.2 | 1.967× |
+| integer operator.power | 1,024 elements, int64 | 2,579.6 | 1,302.6 | 1.980× |
+| floor divide | 3 elements | 648.8 | 326.8 | 1.985× |
 
 ## Conversion and array protocol
 
 | Operation | Inputs | NumPy (ns) | nvarray (ns) | NumPy / nvarray |
 | --- | --- | ---: | ---: | ---: |
-| ascontiguousarray | 1,024 elements | 87.7 | 90.2 | 0.972× |
-| asarray | 1,024 elements | 89.3 | 91.5 | 0.976× |
-| ascontiguousarray | 3 elements | 89.0 | 91.0 | 0.978× |
-| asarray | 3 elements | 91.5 | 93.5 | 0.979× |
-| Array method: tobytes | 1,024 elements | 247.4 | 241.5 | 1.024× |
-| Array method: tobytes | 3 elements | 103.8 | 98.7 | 1.052× |
-| Array method: tolist | 3 elements | 135.9 | 122.6 | 1.108× |
-| Array method: tolist.rows | 1,024 × 3 float64 | 89,502.5 | 80,399.5 | 1.113× |
-| Array method: tolist | 1,024 elements | 17,133.0 | 15,100.0 | 1.135× |
-| Array method: tolist.rows.int | 1,024 × 3 int64 | 76,273.5 | 67,018.0 | 1.138× |
-| Arguments: asarray copy | 512 × 3, float64 | 150.0 | 130.0 | 1.154× |
-| Array protocol: reversed | 3 int64 elements | 333.0 | 284.4 | 1.171× |
-| Arguments: asarray copy | 8 × 3, float64 | 138.3 | 118.0 | 1.172× |
-| Array method: tolist.rows | 3 × 3 float64 | 211.0 | 174.5 | 1.209× |
-| Array method: tolistoftuples | 1,024 × 3 float64 | 70,390.2 | 57,652.5 | 1.221× |
-| Array method: tolistoftuples.int | 1,024 × 3 int64 | 56,661.2 | 45,965.0 | 1.233× |
-| Array method: tolist.rows.int | 3 × 3 int64 | 172.0 | 129.7 | 1.326× |
-| float64 | scalar 3 | 134.0 | 100.0 | 1.340× |
-| float64 | scalar 1,024 | 136.0 | 100.3 | 1.356× |
-| iterable | 3 elements | 136.8 | 84.8 | 1.613× |
-| iterable | 1,024 elements | 139.5 | 84.3 | 1.655× |
-| size | 1,024 elements | 250.5 | 136.8 | 1.831× |
-| size | 3 elements | 253.0 | 136.5 | 1.853× |
-| Arguments: tobytes order | 512 × 3, float64 | 1,305.0 | 660.0 | 1.977× |
-| Arguments: empty like shape | 8 × 3, float64 | 426.8 | 214.5 | 1.990× |
-
-## Column-major elementwise
-
-| Operation | Inputs | NumPy (ns) | nvarray (ns) | NumPy / nvarray |
-| --- | --- | ---: | ---: | ---: |
-| Column-major output: logical and | 128 × 256, float64, transposed | 32,072.0 | 26,070.6 | 1.230× |
-| Output reuse: logical or | 128 × 256, float64, column-major input and output | 28,010.0 | 20,827.5 | 1.345× |
-| Output reuse: logical and | 128 × 256, float64, column-major input and output | 31,040.8 | 21,289.1 | 1.458× |
-| Column-major output: logical or | 128 × 256, float64, transposed | 28,168.3 | 18,965.7 | 1.485× |
-| Output reuse: logical not | 128 × 256, float64, column-major input and output | 20,972.1 | 13,886.8 | 1.510× |
-| Column-major output: logical not | 128 × 256, float64, transposed | 21,969.3 | 14,156.8 | 1.552× |
-| Output reuse: subtract | 128 × 256, float64, column-major input and output | 11,986.5 | 7,218.9 | 1.660× |
-| Output reuse: logical xor | 128 × 256, float64, column-major input and output | 42,359.2 | 24,913.1 | 1.700× |
-| Output reuse: logical not | 16 × 8, float64, column-major input and output | 538.3 | 314.0 | 1.714× |
-| Output reuse: divide | 128 × 256, float64, column-major input and output | 15,133.8 | 8,552.8 | 1.769× |
-| Column-major output: logical xor | 128 × 256, float64, transposed | 42,967.0 | 24,128.4 | 1.781× |
-| Output reuse: subtract | 16 × 8, float64, column-major input and output | 542.5 | 300.7 | 1.804× |
-| Output reuse: sqrt | 16 × 8, float64, column-major input and output | 581.5 | 318.5 | 1.826× |
-| Output reuse: square | 16 × 8, float64, column-major input and output | 489.3 | 266.5 | 1.836× |
-| Output reuse: floor | 16 × 8, float64, column-major input and output | 493.5 | 268.5 | 1.838× |
-| Column-major output: subtract | 128 × 256, float64, transposed | 12,438.2 | 6,646.3 | 1.871× |
-| Column-major output: divide | 128 × 256, float64, transposed | 15,960.1 | 8,471.7 | 1.884× |
-| Output reuse: divide | 16 × 8, float64, column-major input and output | 558.5 | 290.8 | 1.921× |
-| Output reuse: multiply | 16 × 8, float64, column-major input and output | 531.0 | 267.8 | 1.983× |
-| Column-major output: logical and | 16 × 8, float64, transposed | 676.3 | 339.2 | 1.994× |
-| Output reuse: add | 16 × 8, float64, column-major input and output | 530.2 | 265.7 | 1.995× |
+| asarray | 1,024 elements | 102.5 | 135.7 | 0.755× |
+| ascontiguousarray | 3 elements | 100.2 | 100.2 | 1.000× |
+| Array method: tobytes | 3 elements | 111.6 | 111.1 | 1.005× |
+| Array method: tobytes | 1,024 elements | 298.2 | 285.2 | 1.046× |
+| Array method: tolist | 3 elements | 152.4 | 139.0 | 1.096× |
+| Array method: tolist.rows | 1,024 × 3 float64 | 93,066.7 | 82,627.2 | 1.126× |
+| Array method: tolist.rows.int | 1,024 × 3 int64 | 81,666.7 | 70,505.7 | 1.158× |
+| Array method: tolistoftuples | 1,024 × 3 float64 | 72,249.3 | 61,514.5 | 1.175× |
+| Array method: tolist | 1,024 elements | 19,784.0 | 16,803.0 | 1.177× |
+| Array method: tolistoftuples.int | 1,024 × 3 int64 | 58,582.5 | 49,564.3 | 1.182× |
+| Arguments: asarray copy | 8 × 3, float64 | 160.5 | 135.0 | 1.189× |
+| Array method: tolist.rows | 3 × 3 float64 | 217.0 | 181.2 | 1.198× |
+| Arguments: asarray copy | 512 × 3, float64 | 185.0 | 150.0 | 1.233× |
+| ascontiguousarray | 1,024 elements | 133.3 | 104.7 | 1.273× |
+| Array protocol: reversed | 3 int64 elements | 457.1 | 358.5 | 1.275× |
+| Array method: tolist.rows.int | 3 × 3 int64 | 180.0 | 136.5 | 1.319× |
+| float64 | scalar 3 | 138.8 | 95.8 | 1.449× |
+| float64 | scalar 1,024 | 139.5 | 95.8 | 1.456× |
+| asarray | 3 elements | 150.2 | 100.5 | 1.495× |
+| iterable | 3 elements | 211.7 | 134.2 | 1.577× |
+| iterable | 1,024 elements | 243.0 | 135.5 | 1.793× |
+| size | 3 elements | 436.7 | 243.0 | 1.797× |
+| Arguments: tobytes order | 512 × 3, float64 | 1,460.0 | 790.0 | 1.848× |
+| size | 1,024 elements | 448.0 | 242.0 | 1.851× |
 
 ## Reusable output
 
 | Operation | Inputs | NumPy (ns) | nvarray (ns) | NumPy / nvarray |
 | --- | --- | ---: | ---: | ---: |
-| Output reuse: nanmax along axis 0 | 512 × 64, float64, finite/NaN | 31,505.0 | 49,212.5 | 0.640× |
-| Output reuse: nanmin along axis 0 | 512 × 64, float64, finite/NaN | 31,572.3 | 38,030.2 | 0.830× |
-| Output reuse: clip | 512 × 3, float64 | 2,895.0 | 3,146.5 | 0.920× |
-| Output reuse: nanmin across rows | 512 × 64, float64 | 60,219.8 | 49,578.3 | 1.215× |
-| Output reuse: sqrt | 512 × 3, float64 | 1,624.7 | 1,240.3 | 1.310× |
-| Output reuse: ceil | 512 × 3, float64 | 780.5 | 590.5 | 1.322× |
-| Output reuse: trunc | 512 × 3, float64 | 770.8 | 582.5 | 1.323× |
-| Output reuse: floor | 512 × 3, float64 | 805.0 | 589.5 | 1.366× |
-| Output reuse: nanmax across rows | 512 × 64, float64 | 60,204.8 | 40,627.8 | 1.482× |
-| Output reuse: divide | 512 × 3, float64 | 1,473.0 | 894.5 | 1.647× |
-| Output reuse: signbit | 512 × 3, float64 | 626.8 | 375.3 | 1.670× |
-| Output reuse: divmod | 8 × 3, float64 | 1,694.0 | 886.5 | 1.911× |
-| Output reuse: remainder | 512 × 3, float64 | 23,464.3 | 12,233.8 | 1.918× |
-| Output reuse: nanmin across strided rows | 512 × 64, float64, step 2 | 84,967.0 | 44,040.7 | 1.929× |
-| Output reuse: negative | 512 × 3, float64 | 762.2 | 394.0 | 1.935× |
-| Output reuse: dot | 512 × 3, float64 and 3 × 1 | 1,110.2 | 572.5 | 1.939× |
-| Output reuse: absolute | 4 × 512 × 8, reversed int64 input and stepped output | 22,393.2 | 11,539.7 | 1.941× |
-| Output reuse: floor divide | 8 × 3, float64 | 958.5 | 484.2 | 1.980× |
-| Output reuse: nanmax across strided rows | 512 × 64, float64, step -1 | 89,235.0 | 44,720.5 | 1.995× |
+| Output reuse: floor | 512 × 3, float64 | 827.5 | 644.3 | 1.284× |
+| Output reuse: ceil | 512 × 3, float64 | 824.3 | 637.0 | 1.294× |
+| Output reuse: nanmax along axis 0 | 512 × 64, float64, finite/NaN | 32,635.2 | 25,016.2 | 1.305× |
+| Output reuse: nanmin along axis 0 | 512 × 64, float64, finite/NaN | 32,629.7 | 24,899.2 | 1.310× |
+| Output reuse: sqrt | 512 × 3, float64 | 1,800.2 | 1,369.7 | 1.314× |
+| Output reuse: trunc | 512 × 3, float64 | 843.0 | 625.2 | 1.348× |
+| Output reuse: clip | 512 × 3, float64 | 3,320.5 | 2,452.3 | 1.354× |
+| Output reuse: signbit | 512 × 3, float64 | 667.5 | 406.0 | 1.644× |
+| Output reuse: divide | 512 × 3, float64 | 1,624.5 | 985.8 | 1.648× |
+| Output reuse: rint | 512 × 3, float64 | 829.8 | 483.0 | 1.718× |
+| Output reuse: remainder | 512 × 3, float64 | 24,828.0 | 13,542.0 | 1.833× |
+| Output reuse: dot | 512 × 3, float64 and 3 × 1 | 1,251.3 | 663.7 | 1.885× |
+| Output reuse: negative | 512 × 3, float64 | 849.2 | 448.0 | 1.896× |
+| Output reuse: divmod | 8 × 3, float64 | 1,861.0 | 976.5 | 1.906× |
+| Output reuse: sum Boolean rows | 512 × 64, bool | 50,975.2 | 26,362.5 | 1.934× |
+| Output reuse: abs | 512 × 3, float64 | 882.3 | 449.5 | 1.963× |
+| Output reuse: isfinite | 512 × 3, float64 | 734.5 | 374.0 | 1.964× |
+| Output reuse: isinf | 512 × 3, float64 | 740.0 | 375.0 | 1.973× |
+| Output reuse: floor divide | 8 × 3, float64 | 1,152.8 | 579.5 | 1.989× |
+| Output reuse: absolute | 4 × 512 × 8, reversed int64 input and stepped output | 24,543.0 | 12,284.2 | 1.998× |
 
-## Sorting, search and interpolation
+## Column-major elementwise
 
 | Operation | Inputs | NumPy (ns) | nvarray (ns) | NumPy / nvarray |
 | --- | --- | ---: | ---: | ---: |
-| argsort | 16 × 64, int64, wide range, strided axis 0 | 8,572.0 | 15,323.7 | 0.559× |
-| sort | 16 × 64, finite float64, strided axis 0 | 10,385.2 | 15,297.0 | 0.679× |
-| argsort | 16 × 64, finite float64, strided axis 0 | 11,907.0 | 15,338.0 | 0.776× |
-| Order queries: argmax | 256 × 128 float64, axis 1 | 17,342.5 | 15,316.8 | 1.132× |
-| Order queries: argmin | 256 × 128 float64, reversed | 21,622.5 | 18,163.0 | 1.190× |
-| sort | 16 × 64, bool, strided axis 0 | 14,607.5 | 11,118.7 | 1.314× |
-| argsort | 16 × 64, bool, strided axis 0 | 14,146.8 | 10,552.0 | 1.341× |
-| Order queries: argmax | 8 × 16 float64, axis 1 | 1,177.5 | 766.3 | 1.537× |
-| argsort | 64 × 64, bool, strided axis 0 | 27,325.7 | 17,558.7 | 1.556× |
-| sort | 16 × 64, int64, wide range, strided axis 0 | 7,975.5 | 4,604.0 | 1.732× |
-| sort | 256 × 64, finite float64, strided axis 0 | 456,489.0 | 259,748.5 | 1.757× |
-| sort | 256 × 64, int64, wide range, strided axis 0 | 410,145.7 | 231,338.5 | 1.773× |
-| sort | 16 × 64, int64, 13 distinct keys, strided axis 0 | 7,157.0 | 3,976.3 | 1.800× |
-| interp.periodic | 1,024 elements | 50,688.0 | 27,910.3 | 1.816× |
-| argsort | 256 × 64, int64, wide range, strided axis 0 | 476,391.0 | 253,606.5 | 1.878× |
-| interp | 128 × 128, strided float64 queries, 2 samples | 98,347.3 | 51,053.0 | 1.926× |
-| interp | 128 × 128, strided float64 queries, 128 samples | 438,547.0 | 224,741.2 | 1.951× |
-| argsort | 256 × 64, finite float64, strided axis 0 | 527,323.8 | 267,794.5 | 1.969× |
+| Column-major output: logical and | 128 × 256, float64, transposed | 42,979.4 | 37,638.9 | 1.142× |
+| Output reuse: logical or | 128 × 256, float64, column-major input and output | 30,541.1 | 22,642.8 | 1.349× |
+| Output reuse: logical not | 128 × 256, float64, column-major input and output | 23,114.5 | 15,598.0 | 1.482× |
+| Column-major output: divide | 128 × 256, float64, transposed | 20,910.3 | 13,995.2 | 1.494× |
+| Column-major output: logical or | 128 × 256, float64, transposed | 31,923.5 | 21,030.5 | 1.518× |
+| Output reuse: logical and | 128 × 256, float64, column-major input and output | 34,342.7 | 22,439.0 | 1.530× |
+| Column-major output: logical not | 128 × 256, float64, transposed | 24,451.1 | 15,959.7 | 1.532× |
+| Output reuse: logical xor | 128 × 256, float64, column-major input and output | 46,694.6 | 29,819.3 | 1.566× |
+| Output reuse: subtract | 128 × 256, float64, column-major input and output | 15,768.8 | 9,285.7 | 1.698× |
+| Column-major output: logical xor | 128 × 256, float64, transposed | 49,166.2 | 28,908.8 | 1.701× |
+| Output reuse: square | 16 × 8, float64, column-major input and output | 528.5 | 299.7 | 1.763× |
+| Output reuse: sqrt | 16 × 8, float64, column-major input and output | 590.7 | 325.5 | 1.815× |
+| Output reuse: floor | 16 × 8, float64, column-major input and output | 537.3 | 294.5 | 1.824× |
+| Output reuse: subtract | 16 × 8, float64, column-major input and output | 627.0 | 343.2 | 1.827× |
+| Output reuse: logical not | 16 × 8, float64, column-major input and output | 588.3 | 311.3 | 1.890× |
+| Output reuse: divide | 16 × 8, float64, column-major input and output | 661.0 | 338.5 | 1.953× |
+| Output reuse: add | 16 × 8, float64, column-major input and output | 650.8 | 330.0 | 1.972× |
+| Output reuse: multiply | 16 × 8, float64, column-major input and output | 648.7 | 327.0 | 1.984× |
 
 ## Reductions and linear algebra
 
 | Operation | Inputs | NumPy (ns) | nvarray (ns) | NumPy / nvarray |
 | --- | --- | ---: | ---: | ---: |
-| inner | 4 × 4 × 128 and 16 vectors, float64, stepped inputs | 16,260.5 | 27,572.0 | 0.590× |
-| inner | 32 × 4 × 128 and 16 vectors, float64, stepped inputs | 120,184.5 | 197,305.3 | 0.609× |
-| linalg.norm | 32 × 64, float64, ord=2.5 | 42,554.4 | 38,982.0 | 1.092× |
-| vector norm: ord=3, axis=0 | 512 elements | 13,685.0 | 10,840.5 | 1.262× |
-| vector norm: ord=-2, axis=0 | 512 elements | 13,722.0 | 10,848.8 | 1.265× |
-| inner | 32 × 4 × 128 and 16 vectors, int64, stepped inputs | 120,399.3 | 87,871.7 | 1.370× |
-| inner | 4 × 4 × 128 and 16 vectors, int64, stepped inputs | 16,167.5 | 11,283.2 | 1.433× |
-| vector norm: ord=2, axis=0 | 512 elements | 2,547.3 | 1,618.7 | 1.574× |
-| linalg.norm | 1,024 elements | 1,455.4 | 854.4 | 1.703× |
-| 2D sum reduction | 48 × 64, float64, contiguous, axis 1, keepdims=False | 3,800.0 | 2,100.0 | 1.810× |
-| 2D axis 1 sum | 48 × 64 source, float64, contiguous | 3,518.4 | 1,917.6 | 1.835× |
-| 2D sum reduction | 48 × 64, float64, contiguous, axis 1, keepdims=True | 3,900.0 | 2,100.0 | 1.857× |
-| normalize | 1,024 elements | 3,275.0 | 1,715.7 | 1.909× |
-| Array method: max | 1,024 elements | 894.2 | 466.9 | 1.915× |
-| Array method: min | 1,024 elements | 902.1 | 452.8 | 1.992× |
+| linalg.norm | 32 × 64, float64, ord=2.5 | 45,820.2 | 42,118.3 | 1.088× |
+| vector norm: ord=-2, axis=0 | 512 elements | 15,457.2 | 12,597.0 | 1.227× |
+| vector norm: ord=3, axis=0 | 512 elements | 15,868.7 | 12,597.5 | 1.260× |
+| inner | 32 × 4 × 128 and 16 vectors, int64, stepped inputs | 127,030.3 | 92,952.5 | 1.367× |
+| inner | 4 × 4 × 128 and 16 vectors, int64, stepped inputs | 16,736.7 | 11,907.0 | 1.406× |
+| vector norm: ord=2, axis=0 | 512 elements | 2,956.2 | 1,889.2 | 1.565× |
+| inner | 4 × 4 × 128 and 16 vectors, float64, stepped inputs | 16,909.7 | 10,557.5 | 1.602× |
+| linalg.norm | 1,024 elements | 2,139.8 | 1,174.2 | 1.822× |
+| 2D sum reduction | 48 × 64, float64, contiguous, axis 1, keepdims=False | 4,600.0 | 2,500.0 | 1.840× |
+| 2D axis 1 sum | 48 × 64 source, float64, contiguous | 4,252.7 | 2,239.8 | 1.899× |
+| 2D amin reduction | 48 × 64, float64, contiguous, axis 1, keepdims=False | 5,950.0 | 3,100.0 | 1.919× |
+| 2D sum reduction | 48 × 64, float64, contiguous, axis 1, keepdims=True | 4,800.0 | 2,500.0 | 1.920× |
+| Array method: min | 1,024 elements | 1,043.7 | 534.8 | 1.952× |
+| Array method: max | 1,024 elements | 1,038.2 | 524.3 | 1.980× |
+
+## Sorting, search and interpolation
+
+| Operation | Inputs | NumPy (ns) | nvarray (ns) | NumPy / nvarray |
+| --- | --- | ---: | ---: | ---: |
+| sort | 16 × 64, bool, strided axis 0 | 15,000.2 | 11,819.3 | 1.269× |
+| argsort | 16 × 64, bool, strided axis 0 | 15,673.3 | 11,744.0 | 1.335× |
+| Order queries: argmin | 256 × 128 float64, reversed | 37,522.2 | 28,072.2 | 1.337× |
+| argsort | 64 × 64, bool, strided axis 0 | 30,709.0 | 20,286.0 | 1.514× |
+| Order queries: argmax | 8 × 16 float64, axis 1 | 1,805.7 | 1,143.8 | 1.579× |
+| sort | 256 × 64, finite float64, strided axis 0 | 510,168.8 | 307,859.2 | 1.657× |
+| Order queries: argmax | 256 × 128 float64, axis 1 | 25,039.2 | 15,074.2 | 1.661× |
+| interp.periodic | 1,024 elements | 52,115.3 | 29,524.3 | 1.765× |
+| sort | 256 × 64, int64, wide range, strided axis 0 | 457,558.0 | 257,242.7 | 1.779× |
+| argsort | 256 × 64, finite float64, strided axis 0 | 550,087.7 | 292,883.2 | 1.878× |
+| interp | 128 × 128, strided float64 queries, 2 samples | 104,134.7 | 55,131.5 | 1.889× |
+| argsort | 256 × 64, int64, wide range, strided axis 0 | 516,957.0 | 271,668.0 | 1.903× |
 
 ## Assembly and shape
 
 | Operation | Inputs | NumPy (ns) | nvarray (ns) | NumPy / nvarray |
 | --- | --- | ---: | ---: | ---: |
-| Array method: transpose | 3 elements | 266.2 | 268.8 | 0.990× |
-| Array method: reshape | 1,024 elements | 214.1 | 177.2 | 1.208× |
-| Array method: transpose | 1,024 elements | 276.0 | 214.3 | 1.288× |
-| Array method: reshape | 3 elements | 214.1 | 157.2 | 1.362× |
-| Arguments: concatenate dtype | 512 × 3, float64 | 2,995.0 | 1,920.0 | 1.560× |
-| Array method: ravel | 1,024 elements | 148.0 | 90.5 | 1.635× |
-| Array method: ravel | 3 elements | 149.1 | 90.6 | 1.646× |
-| 2D repeat, axis 0 | 48 × 64, count 2 | 2,695.3 | 1,400.3 | 1.925× |
-| concatenate unequal 2D shapes | 512 × 3 and 256 × 3, float64, contiguous, axis 0 | 1,682.0 | 844.2 | 1.992× |
+| Array method: transpose | 3 elements | 263.7 | 219.3 | 1.202× |
+| Array method: reshape | 1,024 elements | 249.8 | 201.5 | 1.240× |
+| Array method: transpose | 1,024 elements | 271.3 | 208.7 | 1.300× |
+| Array method: reshape | 3 elements | 253.4 | 182.6 | 1.388× |
+| Array method: ravel | 1,024 elements | 168.9 | 106.7 | 1.583× |
+| Array method: ravel | 3 elements | 167.6 | 102.7 | 1.632× |
+| Arguments: concatenate dtype | 512 × 3, float64 | 3,690.0 | 2,160.0 | 1.708× |
+| concatenate unequal 2D shapes | 512 × 3 and 512 × 2, float64, reversed, axis 1 | 6,144.3 | 3,138.5 | 1.958× |
+| 2D repeat, axis 0 | 48 × 64, count 2 | 4,076.0 | 2,075.0 | 1.964× |
 
 ## Predicates and comparisons
 
 | Operation | Inputs | NumPy (ns) | nvarray (ns) | NumPy / nvarray |
 | --- | --- | ---: | ---: | ---: |
-| isclose | 128 × 128, strided int64, broadcast column | 75,051.8 | 72,543.2 | 1.035× |
-| Strided predicates: isnan | 4 × 32 × 32, float64, reversed batches, stepped last axis | 3,849.4 | 3,126.7 | 1.231× |
-| Strided predicates: isfinite | 128 × 256, float64, transposed, row-major output | 31,242.1 | 21,156.4 | 1.477× |
-| Strided predicates: contains | 4 × 32 × 32, float64, absent value, reversed batches, stepped last axis | 6,245.3 | 3,975.5 | 1.571× |
-| Strided predicates: isnan | 128 × 256, float64, transposed, column-major output | 6,281.8 | 3,778.1 | 1.663× |
-| isfinite | 1,024 elements | 778.0 | 426.8 | 1.823× |
-| Strided predicates: signbit | 4 × 32 × 32, int64, reversed batches, stepped last axis | 4,123.3 | 2,197.0 | 1.877× |
-
-## Creation and copy
-
-| Operation | Inputs | NumPy (ns) | nvarray (ns) | NumPy / nvarray |
-| --- | --- | ---: | ---: | ---: |
-| Arguments: array copy | 512 × 3, float64 | 150.0 | 130.0 | 1.154× |
-| Arguments: array copy | 8 × 3, float64 | 142.5 | 118.5 | 1.203× |
-| zeros | 3 elements | 188.2 | 102.7 | 1.833× |
-| zeros | 1,024 elements | 331.6 | 180.8 | 1.834× |
+| Strided predicates: isfinite | 128 × 256, float64, transposed, row-major output | 32,623.9 | 27,246.5 | 1.197× |
+| Strided predicates: isnan | 4 × 32 × 32, float64, reversed batches, stepped last axis | 4,143.7 | 3,288.1 | 1.260× |
+| Strided predicates: isfinite | 256 × 128, float64, fully reversed | 10,812.7 | 7,967.2 | 1.357× |
+| Strided predicates: contains | 4 × 32 × 32, float64, absent value, reversed batches, stepped last axis | 6,224.8 | 4,145.2 | 1.502× |
+| Strided predicates: isnan | 128 × 256, float64, transposed, column-major output | 6,403.2 | 3,686.7 | 1.737× |
+| isfinite | 1,024 elements | 1,162.7 | 630.0 | 1.846× |
+| Strided predicates: signbit | 4 × 32 × 32, int64, reversed batches, stepped last axis | 4,301.8 | 2,299.8 | 1.871× |
+| Strided predicates: isnan | 256 × 128, float64, fully reversed | 10,645.3 | 5,450.2 | 1.953× |
 
 ## Broadcast elementwise
 
 | Operation | Inputs | NumPy (ns) | nvarray (ns) | NumPy / nvarray |
 | --- | --- | ---: | ---: | ---: |
-| 2D not equal with broadcast output | 512 × 3, float64/int64, contiguous | 3,704.3 | 1,985.5 | 1.866× |
-| 2D equal with broadcast output | 512 × 3, float64/int64, contiguous | 3,749.6 | 1,966.0 | 1.907× |
-| 2D greater with broadcast output | 512 × 3, float64/int64, contiguous | 3,692.2 | 1,877.3 | 1.967× |
+| 2D greater with broadcast output | 512 × 3, int64/int64, contiguous | 3,956.6 | 2,289.1 | 1.728× |
+| 2D true divide with broadcast output | 512 × 3, float64/int64, contiguous | 4,128.5 | 2,255.1 | 1.831× |
+| 2D equal with broadcast output | 512 × 3, float64/int64, contiguous | 3,921.1 | 2,098.0 | 1.869× |
+| 2D not equal with broadcast output | 512 × 3, float64/int64, contiguous | 3,923.8 | 2,062.5 | 1.902× |
+| 2D less with broadcast output | 512 × 3, float64/int64, contiguous | 3,661.7 | 1,848.8 | 1.981× |
+
+## Creation and copy
+
+| Operation | Inputs | NumPy (ns) | nvarray (ns) | NumPy / nvarray |
+| --- | --- | ---: | ---: | ---: |
+| Arguments: array copy | 8 × 3, float64 | 163.0 | 220.2 | 0.740× |
+| Arguments: array copy | 512 × 3, float64 | 190.0 | 150.0 | 1.267× |
+| zeros | 1,024 elements | 369.7 | 209.2 | 1.767× |
+| zeros | 3 elements | 214.3 | 112.0 | 1.913× |
 
 ## Indexing and assignment
 
 | Operation | Inputs | NumPy (ns) | nvarray (ns) | NumPy / nvarray |
 | --- | --- | ---: | ---: | ---: |
-| Slice assignment | 64 × 48 × 8, int64 to float64, reversed middle axis | 23,794.8 | 23,085.0 | 1.031× |
+| 2D Boolean mask selection | 8 × 12 source, float64, contiguous | 860.9 | 449.2 | 1.917× |
+| Overlapping slice assignment | 128 × 31, stepped int64 | 5,211.2 | 2,657.5 | 1.961× |
