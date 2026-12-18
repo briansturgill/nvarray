@@ -6,6 +6,7 @@ import pytest
 
 import nvarray as qa
 from benchmarks.full_benchmark import (
+    COLUMN_MAJOR_CASES,
     SUPPLEMENTAL_CASES,
     VECTOR_MATH_SETTINGS,
     _supplemental_case,
@@ -13,6 +14,23 @@ from benchmarks.full_benchmark import (
 )
 from lin_math import Geom, Mat3, Vec3
 from nvarray import _core
+
+
+@pytest.mark.parametrize("size, shape", [(3, (16, 8)), (1024, (128, 256))])
+@pytest.mark.parametrize("module", [np, qa])
+@pytest.mark.parametrize("case", [name for name in COLUMN_MAJOR_CASES if not name.endswith("_out")])
+def test_column_major_compares_allocation_and_output_reuse(size, shape, module, case):
+    allocate = _supplemental_case(case, size, module)
+    reuse = _supplemental_case(f"{case}_out", size, module)
+    a, b = allocate(), reuse()
+    assert allocate() is not a
+    assert reuse() is b
+    for result in (a, b):
+        view = np.asarray(result)
+        assert view.shape == shape
+        assert view.dtype == np.asarray(a).dtype
+        assert view.flags.f_contiguous
+    np.testing.assert_array_equal(a, b)
 
 
 def test_native_benchmark_rejects_common_build(monkeypatch):
@@ -25,10 +43,39 @@ def test_native_benchmark_rejects_common_build(monkeypatch):
         run_benchmark()
 
 
+def test_triage_groups_below_two_and_applies_ignore_list(tmp_path):
+    target_reports = import_module("AI Files.tools.benchmark_targets")
+    source = tmp_path / "benchmarks.md"
+    source.write_text(
+        "# Native benchmark\n\nTranscendental math: **scalar default**\n\n"
+        "| empty | 3 elements | 150 | 100 | 1.50× faster |\n"
+        "| nvarray | 3 elements | 150 | 100 | 1.50× faster |\n"
+        "| Array protocol: len | 3 elements | 100 | 100 | same speed |\n"
+        "| Array protocol: pickle | 3 elements | 150 | 100 | 1.50× faster |\n"
+        "| Array protocol: unpickle | 3 elements | 150 | 100 | 1.50× faster |\n"
+        "| Array method: astype | 3 elements | 150 | 100 | 1.50× faster |\n"
+        "| Arguments: astype copy | 3 elements | 150 | 100 | 1.50× faster |\n"
+        "| 2D sin finite-domain | reversed float64 | 150 | 100 | 1.50× faster |\n"
+        "| 2D power with broadcast output | int64/int64 | 150 | 100 | 1.50× faster |\n"
+        "| Output reuse: sqrt | column-major input and output | 150 | 100 | 1.50× faster |\n"
+        "| Column-major output: add | float64 | 200 | 100 | 2.00× faster |\n",
+        encoding="utf-8",
+    )
+    result = target_reports.triage_report(source)
+    assert "3 cases to review out of 10 below the cutoff" in result
+    assert "## Broadcast elementwise" in result
+    assert "## Column-major elementwise" in result
+    assert "sin finite-domain" not in result
+    assert "Array protocol: pickle" not in result
+    assert "Array protocol: unpickle" in result
+    assert "astype" not in result
+    assert "Column-major output: add" not in result
+
+
 @pytest.mark.parametrize(
     "platform, expected_misses",
     [
-        ("amd64, windows", 4),
+        ("amd64, windows", 3),
         ("arm64, windows", 0),
         ("x86_64, linux", 0),
     ],
@@ -49,6 +96,8 @@ def test_target_report_uses_transcendental_threshold_for_measured_platform(
         f"| {name} | {inputs} | 122 | 100 | 1.22× faster |"
         for name, inputs in operations
     ]
+    rows[0] = rows[0].replace("cos |", "cos **Below 2.0×** |")
+    rows.append("| Output reuse: sin | 16 × 3, float64 | 200 | 100 | 2.00× faster |")
     source = tmp_path / "benchmark.md"
     source.write_text(
         f"# nvarray full benchmark ({platform})\n" + "\n".join(rows), encoding="utf-8"
@@ -58,10 +107,11 @@ def test_target_report_uses_transcendental_threshold_for_measured_platform(
         target_reports.report(source, repeats=(source, source)),
     ):
         assert (
-            f"{len(rows) - expected_misses}/{len(rows)} comparisons meet their target"
+            f"{len(rows) - expected_misses - 1}/{len(rows)} comparisons meet their target"
             in report
         )
         assert report.count("| ≥1.25× faster |") == expected_misses
+        assert report.count("| ≥2.0× faster |") == 1
 
 
 _UNARY = (

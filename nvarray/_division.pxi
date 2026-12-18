@@ -321,8 +321,8 @@ def divide(left, right, out=None, *, casting="same_kind", order="C"):
     paired with a Python scalar. Other inputs use row-major allocation.
     A supplied `out` sets the result layout.
     """
-    if type(order) is not str or order != "C":
-        ordered = _try_column_major_binary(divide, left, right, out, casting, order, 3)
+    if _needs_elementwise_order_dispatch(order, out):
+        ordered = _try_column_major_binary("divide", left, right, out, casting, order, 3)
         if ordered is not None:
             return ordered
     if (
@@ -338,12 +338,13 @@ def divide(left, right, out=None, *, casting="same_kind", order="C"):
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
-        direct_array_output = _direct_native_array_output(left, right, out, 3)
-        if direct_array_output is not None:
-            return direct_array_output
-        direct_scalar_output = _direct_float_scalar_arithmetic(left, right, out, 3)
-        if direct_scalar_output is not None:
-            return direct_scalar_output
+        direct_output = (
+            _direct_float_scalar_arithmetic(left, right, out, 3)
+            if type(left) is float or type(right) is float
+            else _direct_native_array_output(left, right, out, 3)
+        )
+        if direct_output is not None:
+            return direct_output
     if out is not None:
         out = _normalize_out(out)
         if out is not None and (

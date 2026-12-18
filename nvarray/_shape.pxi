@@ -43,17 +43,17 @@ def broadcast_shapes(*shapes):
 
 cdef nvarray _broadcast_view(nvarray a, tuple dimensions):
     cdef _Storage shared
-    cdef list strides = []
+    cdef Py_ssize_t strides[4]
     cdef Py_ssize_t i, source_axis
     for i in range(len(dimensions)):
         source_axis = i - (len(dimensions) - a._ndim)
-        strides.append(
+        strides[i] = (
             a._steps[source_axis]
             if source_axis >= 0 and a._dims[source_axis] != 1
             else 0
         )
     shared = _readonly_array_storage(a)
-    return _external_view(shared, dimensions, tuple(strides), 0)
+    return _external_view(shared, dimensions, _layout_tuple(strides, len(dimensions)), 0)
 
 
 def broadcast_to(value, shape):
@@ -100,7 +100,10 @@ def meshgrid(*values, indexing="xy", sparse=False, copy=True):
     With `sparse=True` each grid has singleton dimensions where possible.
     Non-sparse `copy=False` results are read-only broadcast views.
     """
-    cdef list arrays, dimensions, result, view_shape, order
+    cdef list arrays, result
+    cdef tuple dimensions, view_shape
+    cdef Py_ssize_t lengths[4]
+    cdef bint swap_axes
     cdef nvarray a, b, independent
     cdef object view
     cdef Py_ssize_t i, axis, width, n = len(values)
@@ -139,17 +142,17 @@ def meshgrid(*values, indexing="xy", sparse=False, copy=True):
             if type(a) is nvarray and a._ndim == 1 and _is_contiguous(a)
             else a.ravel()
         )
-    order = list(range(n))
-    if indexing == "xy" and n > 1:
-        order[0], order[1] = 1, 0
-    dimensions = [arrays[i].size for i in order]
+    swap_axes = indexing == "xy" and n > 1
     for i, a in enumerate(arrays):
-        axis = order.index(i)
-        view_shape = [1] * n
-        view_shape[axis] = a.size
+        axis = 1 - i if swap_axes and i < 2 else i
+        lengths[axis] = _array_size(a)
+    dimensions = _layout_tuple(lengths, n)
+    for i, a in enumerate(arrays):
+        axis = 1 - i if swap_axes and i < 2 else i
+        view_shape = (1,) * axis + (lengths[axis],) + (1,) * (n - axis - 1)
         if sparse and type(a) is nvarray:
             if copy:
-                independent = _new_array(tuple(view_shape), a._storage.kind, False)
+                independent = _new_array(view_shape, a._storage.kind, False)
                 width = _itemsize(a._storage.kind)
                 if a._dims[0]:
                     memcpy(
@@ -163,15 +166,15 @@ def meshgrid(*values, indexing="xy", sparse=False, copy=True):
                 result.append(
                     _view(
                         a,
-                        tuple(view_shape),
-                        _contiguous_strides(tuple(view_shape)),
+                        view_shape,
+                        _contiguous_strides(view_shape),
                         a._offset,
                     )
                 )
             continue
-        view = a.reshape(tuple(view_shape))
+        view = a.reshape(view_shape)
         if not sparse:
-            view = broadcast_to(view, tuple(dimensions))
+            view = broadcast_to(view, dimensions)
         result.append(view.copy() if copy else view)
     return result
 
@@ -286,7 +289,7 @@ cdef Py_ssize_t _axis_index(object axis, Py_ssize_t ndim) except -1:
 cdef tuple _axes_tuple(object axes, Py_ssize_t ndim):
     cdef Py_ssize_t normalized_axis
     cdef object axis
-    cdef list normalized = []
+    cdef Py_ssize_t normalized[4], count = 0
     cdef unsigned int seen = 0
     if type(axes) is int:
         if axes < -ndim or axes >= ndim:
@@ -307,8 +310,9 @@ cdef tuple _axes_tuple(object axes, Py_ssize_t ndim):
         if seen & (1 << normalized_axis):
             raise ValueError("repeated axis")
         seen |= 1 << normalized_axis
-        normalized.append(normalized_axis)
-    return tuple(normalized)
+        normalized[count] = normalized_axis
+        count += 1
+    return _layout_tuple(normalized, count)
 
 
 cdef inline nvarray _transpose_2d_view(nvarray source, bint swap_axes):
@@ -327,6 +331,7 @@ def transpose(value, axes=None):
 
     Return a shared view with reordered axes, reversed by default."""
     cdef nvarray a = _as_array(value)
+    cdef Py_ssize_t dimensions[4], strides[4], i, axis_index
     if axes is None:
         return a.T
     if a._ndim == 1:
@@ -347,11 +352,11 @@ def transpose(value, axes=None):
         return _view_1d_same(a)
     if a._ndim == 2:
         return _transpose_2d_view(a, axes[0] != 0)
-    dimensions, strides = [], []
-    for i in axes:
-        dimensions.append(a._shape[i])
-        strides.append(a._strides[i])
-    return _view(a, tuple(dimensions), tuple(strides), a._offset)
+    for i, axis_index in enumerate(axes):
+        dimensions[i] = a._dims[axis_index]
+        strides[i] = a._steps[axis_index]
+    return _view(a, _layout_tuple(dimensions, a._ndim),
+                 _layout_tuple(strides, a._ndim), a._offset)
 
 
 def moveaxis(value, source, destination):
@@ -359,14 +364,22 @@ def moveaxis(value, source, destination):
 
     Move axes to new positions and return a shared view."""
     cdef nvarray a = _as_array(value)
-    source = _axes_tuple(source, a._ndim)
-    destination = _axes_tuple(destination, a._ndim)
-    if len(source) != len(destination):
+    cdef tuple sources = _axes_tuple(source, a._ndim)
+    cdef tuple destinations = _axes_tuple(destination, a._ndim)
+    cdef Py_ssize_t order[4], axis, remaining = 0
+    if len(sources) != len(destinations):
         raise ValueError("source and destination must have the same number of axes")
-    order = [axis for axis in range(a._ndim) if axis not in source]
-    for destination_axis, source_axis in sorted(zip(destination, source)):
-        order.insert(destination_axis, source_axis)
-    return transpose(a, order)
+    for axis in range(a._ndim):
+        order[axis] = -1
+    for destination_axis, source_axis in zip(destinations, sources):
+        order[destination_axis] = source_axis
+    for axis in range(a._ndim):
+        if order[axis] == -1:
+            while remaining in sources:
+                remaining += 1
+            order[axis] = remaining
+            remaining += 1
+    return transpose(a, _layout_tuple(order, a._ndim))
 
 
 def rollaxis(value, axis, start=0):
@@ -415,13 +428,20 @@ def expand_dims(value, axis):
     cdef nvarray a = _as_array(value)
     cdef tuple axes = axis if isinstance(axis, tuple) else (axis,)
     cdef Py_ssize_t ndim = a._ndim + len(axes)
-    cdef list shape = list(a._shape), strides = list(a._strides)
+    cdef Py_ssize_t shape[4], strides[4], position, source_axis = 0
     if ndim > 4:
         raise ValueError("arrays support at most four dimensions")
-    for position in sorted(_axes_tuple(axes, ndim)):
-        shape.insert(position, 1)
-        strides.insert(position, 0)
-    return _view(a, tuple(shape), tuple(strides), a._offset)
+    axes = _axes_tuple(axes, ndim)
+    for position in range(ndim):
+        if position in axes:
+            shape[position] = 1
+            strides[position] = 0
+        else:
+            shape[position] = a._dims[source_axis]
+            strides[position] = a._steps[source_axis]
+            source_axis += 1
+    return _view(a, _layout_tuple(shape, ndim),
+                 _layout_tuple(strides, ndim), a._offset)
 
 
 def squeeze(value, axis=None):
@@ -431,7 +451,7 @@ def squeeze(value, axis=None):
     cdef nvarray a = _as_array(value)
     cdef tuple axes
     cdef tuple shape, strides
-    cdef list shape_values, stride_values
+    cdef Py_ssize_t shape_values[4], stride_values[4], count = 0
     cdef Py_ssize_t i
     if axis is None:
         if a._ndim == 1:
@@ -448,15 +468,15 @@ def squeeze(value, axis=None):
             return _view(a, a._shape, a._strides, a._offset)
         if a._ndim == 3 and a._dims[0] == 1 and a._dims[1] != 1 and a._dims[2] != 1:
             return _view(a, a._shape[1:], a._strides[1:], a._offset)
-        shape_values = []
-        stride_values = []
         for i in range(a._ndim):
             if a._dims[i] != 1:
-                shape_values.append(a._dims[i])
-                stride_values.append(a._steps[i])
-        if not shape_values:
+                shape_values[count] = a._dims[i]
+                stride_values[count] = a._steps[i]
+                count += 1
+        if not count:
             return a._get(a._offset)
-        return _view(a, tuple(shape_values), tuple(stride_values), a._offset)
+        return _view(a, _layout_tuple(shape_values, count),
+                     _layout_tuple(stride_values, count), a._offset)
     else:
         axes = _axes_tuple(axis, a._ndim)
         if builtins.any(a._dims[i] != 1 for i in axes):
@@ -474,7 +494,7 @@ def flip(value, axis=None):
     Reverse the specified axes, or all axes, as a shared view."""
     cdef nvarray a = <nvarray>value if type(value) is nvarray else _as_array(value)
     cdef tuple axes
-    cdef list strides
+    cdef Py_ssize_t strides[4]
     cdef Py_ssize_t offset = a._offset
     cdef Py_ssize_t ax
     if axis is None:
@@ -492,12 +512,13 @@ def flip(value, axis=None):
             (-a._strides[0], -a._strides[1], -a._strides[2], -a._strides[3]), offset,
         )
     axes = _axes_tuple(axis, a._ndim)
-    strides = list(a._strides)
+    for ax in range(a._ndim):
+        strides[ax] = a._steps[ax]
     for ax in axes:
         if a._dims[ax]:
             offset += (a._dims[ax] - 1) * a._steps[ax]
         strides[ax] = -strides[ax]
-    return _view(a, a._shape, tuple(strides), offset)
+    return _view(a, a._shape, _layout_tuple(strides, a._ndim), offset)
 
 
 def fliplr(value):
@@ -573,7 +594,6 @@ def roll(value, shift, axis=None):
     cdef Py_ssize_t width = _itemsize(a._storage.kind)
     cdef char *source_data
     cdef char *target_data
-    cdef list shifts = [0] * a._ndim
     cdef object axes, amounts, axis_value, shift_value
     if axis is None:
         amounts = shift if isinstance(shift, (tuple, list)) else (shift,)
@@ -616,6 +636,8 @@ def roll(value, shift, axis=None):
             amounts = amounts * len(axes)
         else:
             raise ValueError("shift and axis must be broadcastable")
+    for i in range(a._ndim):
+        offsets[i] = 0
     for axis_value, shift_value in zip(axes, amounts):
         ax = operator.index(axis_value)
         if ax < 0:
@@ -623,12 +645,15 @@ def roll(value, shift, axis=None):
         if ax < 0 or ax >= a._ndim:
             raise ValueError("axis out of bounds")
         if a._dims[ax]:
-            shifts[ax] = (shifts[ax] + operator.index(shift_value)) % a._dims[ax]
+            amount = operator.index(shift_value) % a._dims[ax]
+            if offsets[ax] >= a._dims[ax] - amount:
+                offsets[ax] -= a._dims[ax] - amount
+            else:
+                offsets[ax] += amount
         else:
             operator.index(shift_value)
     if size:
         for i in range(a._ndim):
-            offsets[i] = shifts[i]
             if offsets[i]:
                 last_shifted = i
         _roll_axis(
@@ -1133,9 +1158,8 @@ def diff(value, n=1, axis=-1, prepend=_ARG_MISSING, append=_ARG_MISSING):
     """
     cdef nvarray a = _as_array(value)
     cdef Py_ssize_t order = operator.index(n), ax
-    cdef list first, second
     cdef nvarray earlier, later
-    cdef list dimensions
+    cdef tuple dimensions
     cdef Py_ssize_t length
     if _is_scalar_input(value):
         raise ValueError("diff requires an array of at least one dimension")
@@ -1157,9 +1181,8 @@ def diff(value, n=1, axis=-1, prepend=_ARG_MISSING, append=_ARG_MISSING):
         if boundary is _ARG_MISSING:
             pieces.append(None)
         elif _is_scalar_input(boundary):
-            dimensions = list(a._shape)
-            dimensions[ax] = 1
-            pieces.append(full(tuple(dimensions), boundary))
+            dimensions = a._shape[:ax] + (1,) + a._shape[ax + 1:]
+            pieces.append(full(dimensions, boundary))
         else:
             pieces.append(_as_array(boundary))
     if pieces[0] is not None or pieces[1] is not None:
@@ -1182,13 +1205,12 @@ def diff(value, n=1, axis=-1, prepend=_ARG_MISSING, append=_ARG_MISSING):
         )
         return _binary(later, earlier, 11 if a._storage.kind == BOOL else 1)
     for _ in range(order):
-        dimensions = list(a._shape)
         length = a._dims[ax] - 1 if a._dims[ax] else 0
-        dimensions[ax] = length
-        earlier = _view(a, tuple(dimensions), a._strides, a._offset)
+        dimensions = a._shape[:ax] + (length,) + a._shape[ax + 1:]
+        earlier = _view(a, dimensions, a._strides, a._offset)
         later = _view(
             a,
-            tuple(dimensions),
+            dimensions,
             a._strides,
             a._offset + a._steps[ax] if length else a._offset,
         )
@@ -1206,7 +1228,7 @@ def diagonal(value, offset=0, axis1=0, axis2=1):
     cdef Py_ssize_t k = offset if type(offset) is int else operator.index(offset)
     cdef Py_ssize_t ax1, ax2, start1, start2, length, base, step
     cdef Py_ssize_t remaining_rows, remaining_columns
-    cdef list dimensions, strides
+    cdef Py_ssize_t dimensions[4], strides[4], i, count = 0
     if (
         a._ndim == 2
         and type(axis1) is int
@@ -1246,13 +1268,17 @@ def diagonal(value, offset=0, axis1=0, axis2=1):
         start1 = -k if k < 0 else 0
         start2 = k if k > 0 else 0
         length = builtins.min(a._dims[ax1] - start1, a._dims[ax2] - start2)
-    dimensions = [a._dims[i] for i in range(a._ndim) if i not in (ax1, ax2)]
-    strides = [a._steps[i] for i in range(a._ndim) if i not in (ax1, ax2)]
-    dimensions.append(length)
-    strides.append(a._steps[ax1] + a._steps[ax2])
+    for i in range(a._ndim):
+        if i != ax1 and i != ax2:
+            dimensions[count] = a._dims[i]
+            strides[count] = a._steps[i]
+            count += 1
+    dimensions[count] = length
+    strides[count] = a._steps[ax1] + a._steps[ax2]
     shared = _readonly_array_storage(a)
     base = start1 * a._steps[ax1] + start2 * a._steps[ax2] if length else 0
-    return _external_view(shared, tuple(dimensions), tuple(strides), base)
+    return _external_view(shared, _layout_tuple(dimensions, count + 1),
+                          _layout_tuple(strides, count + 1), base)
 
 
 def diag(value, k=0):
@@ -1421,12 +1447,42 @@ cdef void _tile_axis(
     _repeat_written_prefix(target, count * span, result._dims[axis] * span)
 
 
+cdef inline void _copy_repeated_dense_rows(
+    const char *source, char *target, Py_ssize_t rows, Py_ssize_t row_bytes,
+    Py_ssize_t across, Py_ssize_t blocks,
+) noexcept:
+    cdef Py_ssize_t row, repeat, block
+    cdef Py_ssize_t output_stride = row_bytes * across
+    cdef Py_ssize_t output_block = rows * output_stride
+    cdef const char *input_row
+    cdef char *output_row
+    if across == 1:
+        memcpy(target, source, output_block)
+    elif blocks > 1 and row_bytes >= 512:
+        for row in range(rows):
+            input_row = source + row * row_bytes
+            for block in range(blocks):
+                output_row = target + block * output_block + row * output_stride
+                for repeat in range(across):
+                    memcpy(output_row + repeat * row_bytes, input_row, row_bytes)
+        return
+    else:
+        for row in range(rows):
+            input_row = source + row * row_bytes
+            output_row = target + row * output_stride
+            for repeat in range(across):
+                memcpy(output_row + repeat * row_bytes, input_row, row_bytes)
+    _repeat_written_prefix(target, output_block, output_block * blocks)
+
+
 def tile(value, reps):
     """Repeat an array according to `reps`."""
     cdef nvarray a = _as_array(value)
     cdef nvarray result
-    cdef list repeats, dimensions
+    cdef tuple repeats, dimensions
     cdef Py_ssize_t length, count, width
+    cdef int row_overflow, column_overflow
+    cdef int64_t row_repeats, column_repeats
     cdef char *source
     cdef char *target
     if a._ndim == 1 and a._dims[0] and type(reps) is int:
@@ -1445,14 +1501,40 @@ def tile(value, reps):
         _copy_normalized_span(source, target, length, a._steps[0], width)
         _repeat_written_prefix(target, length * width, length * count * width)
         return result
-    repeats = list(reps) if isinstance(reps, (tuple, list)) else [reps]
-    repeats = [operator.index(repeat) for repeat in repeats]
+    if (
+        a._ndim == 2 and a._dims[0] and a._dims[1] and a._storage.kind != BOOL
+        and type(reps) is tuple and len(reps) == 2
+        and type(reps[0]) is int and type(reps[1]) is int
+        and _is_contiguous(a)
+    ):
+        row_repeats = PyLong_AsLongLongAndOverflow(reps[0], &row_overflow)
+        column_repeats = PyLong_AsLongLongAndOverflow(reps[1], &column_overflow)
+        if (
+            not row_overflow and not column_overflow
+            and 0 <= row_repeats <= 4 and 0 <= column_repeats <= 4
+            and row_repeats <= PY_SSIZE_T_MAX // a._dims[0]
+            and column_repeats <= PY_SSIZE_T_MAX // a._dims[1]
+        ):
+            result = _new_array(
+                (a._dims[0] * row_repeats, a._dims[1] * column_repeats),
+                a._storage.kind, False,
+            )
+            if row_repeats and column_repeats:
+                _copy_repeated_dense_rows(
+                    <char*>a._storage.data + a._offset * 8,
+                    <char*>result._storage.data, a._dims[0], a._dims[1] * 8,
+                    column_repeats, row_repeats,
+                )
+            return result
+    repeats = tuple(operator.index(repeat) for repeat in (
+        reps if isinstance(reps, (tuple, list)) else (reps,)
+    ))
     if builtins.any(repeat < 0 for repeat in repeats):
         raise ValueError("negative dimensions are not allowed")
     if len(repeats) > 4:
         raise ValueError("arrays support at most four dimensions")
-    dimensions = [1] * builtins.max(0, len(repeats) - a._ndim) + list(a._shape)
-    repeats = [1] * (len(dimensions) - len(repeats)) + repeats
+    dimensions = (1,) * builtins.max(0, len(repeats) - a._ndim) + a._shape
+    repeats = (1,) * (len(dimensions) - len(repeats)) + repeats
     result = _new_array(
         tuple(dim * repeat for dim, repeat in zip(dimensions, repeats)),
         a._storage.kind,
@@ -1513,13 +1595,37 @@ cdef extern from *:
             target[2 * i + 1] = value;
         }
     }
+
+    static void nvarray_repeat_boolean_span(
+        const char *source, char *target, Py_ssize_t size, Py_ssize_t step,
+        const int64_t *counts, Py_ssize_t count_step
+    ) noexcept {
+        if (count_step == 0 && counts[0] == 2) {
+            nvarray_repeat_boolean_twice(source, target, size, step);
+            return;
+        }
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            const Py_ssize_t count = counts[i * count_step];
+            if (!count) continue;
+            const char value = source[i * step] != 0;
+            if (count <= 3) {
+                target[0] = value;
+                if (count >= 2) target[1] = value;
+                if (count == 3) target[2] = value;
+            } else {
+                std::memset(target, value, count);
+            }
+            target += count;
+        }
+    }
     """
     void nvarray_repeat_uniform_words(
         const char *source, char *target, Py_ssize_t size,
         Py_ssize_t step, Py_ssize_t count,
     ) noexcept
-    void nvarray_repeat_boolean_twice(
+    void nvarray_repeat_boolean_span(
         const char *source, char *target, Py_ssize_t size, Py_ssize_t step,
+        const int64_t *counts, Py_ssize_t count_step,
     ) noexcept
 
 
@@ -1539,9 +1645,13 @@ cdef void _repeat_axis_blocks(
                 axis + 1, repeated_axis, counts, count_step, width, contiguous,
             )
         return
-    if axis == a._ndim - 1 and count_step == 0:
-        nvarray_repeat_uniform_words(source, target, a._dims[axis], a._steps[axis], counts[0])
-        return
+    if axis == a._ndim - 1:
+        if width == 1:
+            nvarray_repeat_boolean_span(source, target, a._dims[axis], input_step, counts, count_step)
+            return
+        if count_step == 0:
+            nvarray_repeat_uniform_words(source, target, a._dims[axis], a._steps[axis], counts[0])
+            return
     for i in range(a._dims[axis]):
         count = counts[i * count_step]
         if count:
@@ -1597,17 +1707,115 @@ cdef Py_ssize_t _read_repeat_counts(
     return total
 
 
+cdef Py_ssize_t _read_numpy_repeat_counts(
+    object value, Py_ssize_t length, int64_t *counts,
+) except -2:
+    cdef Py_buffer buffer
+    PyObject_GetBuffer(value, &buffer, PyBUF_STRIDES | PyBUF_FORMAT)
+    try:
+        if (
+            buffer.ndim == 1 and _native_buffer_kind(&buffer) == INT
+            and <uintptr_t>buffer.buf % sizeof(int64_t) == 0
+            and buffer.strides[0] % sizeof(int64_t) == 0
+        ):
+            return _read_repeat_counts(
+                <int64_t*>buffer.buf, length, buffer.strides[0] // <Py_ssize_t>sizeof(int64_t), counts,
+            )
+        return -1
+    finally:
+        PyBuffer_Release(&buffer)
+
+
+cdef void _repeat_short_boolean_rows(
+    nvarray source, nvarray result, const int64_t *counts, Py_ssize_t rows,
+) noexcept:
+    cdef Py_ssize_t positions[256], coordinates[4]
+    cdef Py_ssize_t axis = source._ndim - 1, position = 0, offset = source._offset
+    cdef Py_ssize_t row, i, j, step = source._steps[axis]
+    cdef Py_ssize_t columns = result._dims[axis]
+    cdef char *data = <char*>source._storage.data
+    cdef char *target = <char*>result._storage.data
+    for i in range(source._dims[axis]):
+        for j in range(counts[i]):
+            positions[position] = i * step
+            position += 1
+    for i in range(axis):
+        coordinates[i] = 0
+    for row in range(rows):
+        for i in range(columns):
+            target[i] = data[offset + positions[i]] != 0
+        target += columns
+        if row + 1 < rows:
+            offset = _next_strided_row(source, offset, coordinates, axis)
+
+
+
+@cython.cdivision(True)
+cdef nvarray _repeat_native_vector_counts(nvarray a, nvarray counts):
+    cdef Py_ssize_t length = a._dims[0]
+    cdef Py_ssize_t count_step = counts._steps[0], step = a._steps[0]
+    cdef Py_ssize_t total = 0, i = 0, j, max_count = 0, remaining
+    cdef int64_t count
+    cdef const int64_t *count_data = <const int64_t*>counts._storage.data + counts._offset
+    cdef const char *source = <const char*>a._storage.data + a._offset * 8
+    cdef char *target
+    cdef uint64_t value
+    cdef nvarray result
+    for i in range(length):
+        count = count_data[i * count_step]
+        if count < 0:
+            raise ValueError("repeats may not be negative")
+        if count > PY_SSIZE_T_MAX - total:
+            raise OverflowError("array is too large")
+        total += count
+        if count > max_count:
+            max_count = count
+    result = _new_vector((total,), total, a._storage.kind, False)
+    target = <char*>result._storage.data
+    remaining = total
+    i = 0
+    if 0 < max_count <= 3:
+        # Overwrite only inside the allocated result. Extra copies are
+        # replaced by later values; this avoids branches on short counts.
+        while i < length and remaining >= 3:
+            count = count_data[i * count_step]
+            memcpy(&value, source + i * step * 8, 8)
+            memcpy(target, &value, 8)
+            memcpy(target + 8, &value, 8)
+            memcpy(target + 16, &value, 8)
+            target += count * 8
+            remaining -= count
+            i += 1
+    for i in range(i, length):
+        count = count_data[i * count_step]
+        if count:
+            memcpy(&value, source + i * step * 8, 8)
+            j = 0
+            while j + 2 <= count:
+                memcpy(target, &value, 8)
+                memcpy(target + 8, &value, 8)
+                target += 16
+                j += 2
+            if j < count:
+                memcpy(target, &value, 8)
+                target += 8
+    return result
+
 def repeat(value, repeats, axis=None):
     """Repeat array elements.
 
     Repeat elements along an axis, or in flattened order if axis is None."""
     cdef nvarray a = _as_array(value)
     cdef nvarray result, native_counts = None, count_storage
-    cdef Py_ssize_t ax, i, j, count, total = 0, end, length, offset
-    cdef list dimensions, key, source_key
+    cdef Py_ssize_t ax, i, j, count, total = 0, length, offset
+    cdef tuple dimensions
     cdef Py_ssize_t count_length, used_counts, count_step = 1, width
     cdef int64_t *counts
     cdef int64_t single_count = 0
+    cdef int64_t short_counts[64]
+    cdef bint native_counts_read = False
+    cdef int count_overflow
+    cdef int64_t raw_count
     cdef object count_value
     cdef double *float_source
     cdef double *float_target
@@ -1615,9 +1823,25 @@ def repeat(value, repeats, axis=None):
     cdef int64_t *int_source
     cdef int64_t *int_target
     cdef int64_t int_value
-    cdef unsigned char *bool_source
-    cdef unsigned char *bool_target
-    cdef unsigned char bool_value
+    if (
+        a._ndim == 2 and a._dims[0] and a._dims[1] and a._storage.kind != BOOL
+        and type(axis) is int and axis in (0, -2) and type(repeats) is int
+        and _is_contiguous(a)
+    ):
+        raw_count = PyLong_AsLongLongAndOverflow(repeats, &count_overflow)
+        if (
+            not count_overflow and 0 <= raw_count <= 8
+            and raw_count <= PY_SSIZE_T_MAX // a._dims[0]
+        ):
+            count = <Py_ssize_t>raw_count
+            result = _new_array((a._dims[0] * count, a._shape[1]), a._storage.kind, False)
+            if count:
+                _copy_repeated_dense_rows(
+                    <char*>a._storage.data + a._offset * 8,
+                    <char*>result._storage.data, a._dims[0], a._dims[1] * 8,
+                    count, 1,
+                )
+            return result
     if (
         a._ndim == 1
         and a._dims[0]
@@ -1642,26 +1866,20 @@ def repeat(value, repeats, axis=None):
                 length, a._steps[0], count,
             )
             return result
-        if count == 2:
-            nvarray_repeat_boolean_twice(
-                <const char*>a._storage.data + offset, <char*>result._storage.data,
-                length, a._steps[0],
-            )
-            return result
-        bool_source = <unsigned char*>a._storage.data
-        bool_target = <unsigned char*>result._storage.data
-        for i in range(length):
-            bool_value = bool_source[offset + i * a._steps[0]] != 0
-            j = 0
-            while j + 2 <= count:
-                bool_target[0] = bool_value
-                bool_target[1] = bool_value
-                bool_target += 2
-                j += 2
-            if j < count:
-                bool_target[0] = bool_value
-                bool_target += 1
+        single_count = count
+        nvarray_repeat_boolean_span(
+            <const char*>a._storage.data + offset, <char*>result._storage.data,
+            length, a._steps[0], &single_count, 0,
+        )
         return result
+    if (
+        a._ndim == 1 and a._storage.kind != BOOL and a._dims[0] > 1
+        and type(repeats) is nvarray and (<nvarray>repeats)._ndim == 1
+        and (<nvarray>repeats)._storage.kind == INT
+        and (<nvarray>repeats)._dims[0] == a._dims[0]
+        and (axis is None or (type(axis) is int and axis in (0, -1)))
+    ):
+        return _repeat_native_vector_counts(a, <nvarray>repeats)
     if axis is None:
         a = a.ravel()
         ax = 0
@@ -1682,11 +1900,18 @@ def repeat(value, repeats, axis=None):
         raise ValueError("repeats do not match the axis length")
     if count_length == 1:
         counts = &single_count
+    elif count_length <= 64:
+        counts = short_counts
     else:
         count_storage = _new_array((min(count_length, width),), INT, False)
         counts = <int64_t*>count_storage._storage.data
     used_counts = min(count_length, width)
-    if native_counts is None:
+    if native_counts is None and _is_exact_numpy_ndarray(repeats):
+        total = _read_numpy_repeat_counts(repeats, used_counts, counts)
+        native_counts_read = total >= 0
+        if not native_counts_read:
+            total = 0
+    if native_counts is None and not native_counts_read:
         for i in range(used_counts):
             count_value = repeats[i]
             if type(count_value) is int:
@@ -1699,12 +1924,12 @@ def repeat(value, repeats, axis=None):
                 raise OverflowError("array is too large")
             counts[i] = count
             total += count
-    elif native_counts._storage.kind == INT:
+    elif native_counts is not None and native_counts._storage.kind == INT:
         total = _read_repeat_counts(
             <int64_t*>native_counts._storage.data + native_counts._offset,
             used_counts, native_counts._steps[0], counts,
         )
-    else:
+    elif native_counts is not None:
         total = _read_repeat_counts(
             <unsigned char*>native_counts._storage.data + native_counts._offset,
             used_counts, native_counts._steps[0], counts,
@@ -1717,10 +1942,8 @@ def repeat(value, repeats, axis=None):
         total *= width
     if type(a) is nvarray and a._storage.kind != BOOL and single_count == 1:
         return _copy_array(a)
-    dimensions = list(a._shape)
-    dimensions[ax] = total
-    result = _new_array(tuple(dimensions), a._storage.kind, False)
-    end = 0
+    dimensions = a._shape[:ax] + (total,) + a._shape[ax + 1:]
+    result = _new_array(dimensions, a._storage.kind, False)
     if a._ndim == 1:
         offset = a._offset
         if count_step == 0 and total and a._storage.kind != BOOL:
@@ -1745,7 +1968,6 @@ def repeat(value, repeats, axis=None):
                     if j < count:
                         float_target[0] = float_value
                         float_target += 1
-                end += count
         elif a._storage.kind == INT:
             int_source = <int64_t*>a._storage.data
             int_target = <int64_t*>result._storage.data
@@ -1762,49 +1984,30 @@ def repeat(value, repeats, axis=None):
                     if j < count:
                         int_target[0] = int_value
                         int_target += 1
-                end += count
         else:
-            bool_source = <unsigned char*>a._storage.data
-            bool_target = <unsigned char*>result._storage.data
-            for i in range(width):
-                count = counts[i * count_step]
-                if count:
-                    bool_value = bool_source[offset + i * a._steps[0]] != 0
-                    j = 0
-                    while j + 2 <= count:
-                        bool_target[0] = bool_value
-                        bool_target[1] = bool_value
-                        bool_target += 2
-                        j += 2
-                    if j < count:
-                        bool_target[0] = bool_value
-                        bool_target += 1
-                end += count
+            nvarray_repeat_boolean_span(
+                <const char*>a._storage.data + offset, <char*>result._storage.data,
+                width, a._steps[0], counts, count_step,
+            )
         return result
-    if type(a) is nvarray and a._storage.kind != BOOL:
-        if _array_size(result):
-            if ax == a._ndim - 1 and count_step == 0 and _is_contiguous(a):
-                nvarray_repeat_uniform_words(
-                    <char*>a._storage.data + a._offset * 8, <char*>result._storage.data,
-                    _array_size(a), 1, single_count,
-                )
-                return result
-            length = _itemsize(a._storage.kind)
+    if _array_size(result):
+        length = _itemsize(a._storage.kind)
+        if (
+            length == 1 and ax == a._ndim - 1 and count_step == 1
+            and total <= 256 and _array_size(a) // width >= 4
+        ):
+            _repeat_short_boolean_rows(a, result, counts, _array_size(a) // width)
+        elif length == 8 and ax == a._ndim - 1 and count_step == 0 and _is_contiguous(a):
+            nvarray_repeat_uniform_words(
+                <char*>a._storage.data + a._offset * 8, <char*>result._storage.data,
+                _array_size(a), 1, single_count,
+            )
+        else:
             _repeat_axis_blocks(
                 a, result, <char*>a._storage.data + a._offset * length,
                 <char*>result._storage.data, 0, ax, counts, count_step, length,
                 _is_contiguous(a),
             )
-        return result
-    for i in range(width):
-        count = counts[i * count_step]
-        if count:
-            key = [slice(None)] * a._ndim
-            source_key = list(key)
-            key[ax] = slice(end, end + count)
-            source_key[ax] = slice(i, i + 1)
-            result[tuple(key)] = a[tuple(source_key)]
-        end += count
     return result
 
 
@@ -2153,7 +2356,7 @@ def take(value, indices, axis=None, mode="raise", *, out=None):
     cdef int64_t *integer_target
     cdef char *source_data
     cdef char *target_data
-    cdef list key
+    cdef tuple index_prefix
     cdef object result
     if mode not in ("raise", "wrap", "clip"):
         raise ValueError("mode must be 'raise', 'wrap', or 'clip'")
@@ -2164,7 +2367,6 @@ def take(value, indices, axis=None, mode="raise", *, out=None):
     else:
         ax = _axis_index(axis, a._ndim)
     n = a._dims[ax]
-    key = [slice(None)] * a._ndim
     if _is_scalar_input(indices):
         raw = operator.index(indices)
         if not n:
@@ -2177,8 +2379,8 @@ def take(value, indices, axis=None, mode="raise", *, out=None):
             index = raw + n if raw < 0 else raw
             if index < 0 or index >= n:
                 raise IndexError("index out of bounds")
-        key[ax] = index
-        result = a[tuple(key)]
+        index_prefix = (slice(None),) * ax
+        result = a[index_prefix + (index,)]
         return result.copy() if isinstance(result, nvarray) else result
     idx = _index_array(indices)
     if idx._storage.kind not in (INT, BOOL):
@@ -2276,8 +2478,8 @@ def take(value, indices, axis=None, mode="raise", *, out=None):
         _write_int(normalized._storage, i, index)
     if a._ndim == 2 and ax == 1 and a._dims[0] and idx._ndim == 1:
         return _gather_columns(a, (slice(None), normalized))
-    key[ax] = normalized
-    return a[tuple(key)]
+    index_prefix = (slice(None),) * ax
+    return a[index_prefix + (normalized,)]
 
 
 def array_split(value, indices_or_sections, axis=0):
@@ -2287,25 +2489,27 @@ def array_split(value, indices_or_sections, axis=0):
     cdef nvarray a = _as_array(value)
     cdef Py_ssize_t ax = _axis_index(axis, a._ndim)
     cdef Py_ssize_t sections, i, quotient, remainder, start = 0, stop
-    cdef list indices, result = [], key
+    cdef list result = []
+    cdef tuple prefix = (slice(None),) * ax
+    cdef vector[Py_ssize_t] stops
     try:
         sections = operator.index(indices_or_sections)
     except TypeError:
-        indices = [operator.index(index) for index in indices_or_sections]
+        for item in indices_or_sections:
+            stop = operator.index(item)
+            stops.push_back(stop)
+        for stop in stops:
+            result.append(a[prefix + (slice(start, stop),)])
+            start = stop
     else:
         if sections <= 0:
             raise ValueError("number of sections must be larger than zero")
         quotient, remainder = builtins.divmod(a._dims[ax], sections)
-        indices = []
-        stop = 0
         for i in range(sections - 1):
-            stop += quotient + (i < remainder)
-            indices.append(stop)
-    for stop in indices + [a._dims[ax]]:
-        key = [slice(None)] * a._ndim
-        key[ax] = slice(start, stop)
-        result.append(a[tuple(key)])
-        start = stop
+            stop = start + quotient + (i < remainder)
+            result.append(a[prefix + (slice(start, stop),)])
+            start = stop
+    result.append(a[prefix + (slice(start, a._dims[ax]),)])
     return result
 
 

@@ -192,17 +192,28 @@ def zeros_like(value, dtype=None, *, shape=None):
     )
 
 
+@cython.binding(False)
+@cython.embedsignature(True)
+@cython.embedsignature.format("clinic")
 def empty_like(value, dtype=None, *, shape=None):
     """Allocate uninitialized storage like an input.
 
     Create uninitialized storage with the shape and optional dtype of `value`.
     `shape` overrides the input shape; dtype still defaults to the input.
     """
+    cdef nvarray native
+    if shape is None and type(value) is nvarray:
+        native = <nvarray>value
+        if native._ndim == 1:
+            return _new_vector(native._shape, native._dims[0],
+                               native._storage.kind if dtype is None else _dtype_code(dtype), False)
+        return _new_array(native._shape, native._storage.kind if dtype is None else _dtype_code(dtype), False)
     if shape is not None:
-        if dtype is None and type(value) is nvarray and type(shape) is tuple and shape:
-            return _new_array(
-                _shape_tuple(shape), (<nvarray>value)._storage.kind, False
-            )
+        if type(value) is nvarray and type(shape) is tuple and shape:
+            if dtype is None:
+                return _new_array(_shape_tuple(shape), (<nvarray>value)._storage.kind, False)
+            if dtype is float or dtype is int or dtype is bool:
+                return _new_array(_shape_tuple(shape), _dtype_code(dtype), False)
         target_dtype = (
             asarray(value).dtype
             if dtype is None and not _is_scalar_input(value)
@@ -396,7 +407,6 @@ def linspace(start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis
     cdef double *target
     cdef nvarray result, starts, stops, steps
     cdef tuple base_shape, output_shape
-    cdef list dims
     cdef bint start_scalar = _is_scalar_input(start)
     cdef bint stop_scalar = _is_scalar_input(stop)
     cdef bint exact_endpoint = endpoint is True or endpoint is False
@@ -465,9 +475,7 @@ def linspace(start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis
         ax += len(base_shape) + 1
     if ax < 0 or ax > len(base_shape):
         raise ValueError("axis out of bounds")
-    dims = list(base_shape)
-    dims.insert(ax, n)
-    output_shape = tuple(dims)
+    output_shape = base_shape[:ax] + (n,) + base_shape[ax:]
     result = _new_array(output_shape, FLOAT, False)
     steps = _new_array(base_shape if base_shape else (1,), FLOAT, False)
     base_size = _shape_size(base_shape) if base_shape else 1

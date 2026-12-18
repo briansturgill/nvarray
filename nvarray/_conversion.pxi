@@ -1,3 +1,4 @@
+from cpython.list cimport PyList_GET_ITEM
 from cpython.buffer cimport PyObject_CheckBuffer
 
 cdef extern from *:
@@ -5,8 +6,15 @@ cdef extern from *:
     static PyObject *nvarray_fill_long_iterator(PyObject *iterator, int64_t *target,
                                                 Py_ssize_t count, Py_ssize_t *position) {
         Py_ssize_t i = *position;
+        auto next = PyIter_Next;
+    #if !defined(PYPY_VERSION) && !defined(Py_LIMITED_API)
+        // The exact builtin iterator has a stable slot.
+        if (Py_IS_TYPE(iterator, &PyRangeIter_Type))
+            next = PyRangeIter_Type.tp_iternext;
+    #endif
         for (; i < count; ++i) {
-            PyObject *item = PyIter_Next(iterator);
+            PyObject *item = next(iterator);
+            if (!item && PyErr_ExceptionMatches(PyExc_StopIteration)) PyErr_Clear();
             // Pass the first non-exact value to the usual Python conversion.
             if (!item || !PyLong_CheckExact(item)) {
                 *position = i;
@@ -38,6 +46,9 @@ cdef extern from *:
     ) except? NULL
 
 
+@cython.binding(False)
+@cython.embedsignature(True)
+@cython.embedsignature.format("clinic")
 def fromiter(iterable, dtype, count=-1):
     """Create a vector from an iterable.
 
@@ -49,7 +60,7 @@ def fromiter(iterable, dtype, count=-1):
     produce an empty array.
     """
     cdef int kind = _dtype_code(dtype)
-    cdef Py_ssize_t requested = operator.index(count)
+    cdef Py_ssize_t requested = count if type(count) is int else operator.index(count)
     cdef Py_ssize_t size = 0, capacity, new_capacity
     cdef Py_ssize_t limit = PY_SSIZE_T_MAX // _itemsize(kind)
     cdef nvarray result, grown
@@ -58,7 +69,7 @@ def fromiter(iterable, dtype, count=-1):
     if requested < -1:
         requested = 0
     if requested >= 0:
-        result = _new_array((requested,), kind, False)
+        result = _new_vector((requested,), requested, kind, False)
         while size < requested:
             if kind == INT:
                 next_item = nvarray_fill_long_iterator(
@@ -779,38 +790,30 @@ def frombuffer(buffer, dtype=float, count=-1, offset=0):
     cdef int kind
     cdef Py_ssize_t width, items, start, available
     cdef char *data
-    if (
-        type(buffer) is bytes and dtype is float
-        and count is _frombuffer_entire_length and offset is _frombuffer_start
-    ):
-        kind = FLOAT
-        available = PyBytes_GET_SIZE(buffer)
-        if available & 7:
-            raise ValueError("buffer size must be a multiple of element size")
-        items = available >> 3
-        data = PyBytes_AS_STRING(buffer)
-        if items and (<uintptr_t>data & 7):
-            raise ValueError("buffer data must be aligned for the requested dtype")
-    elif dtype is float and count is _frombuffer_entire_length and offset is _frombuffer_start:
+    if dtype is float and count is _frombuffer_entire_length and offset is _frombuffer_start:
         if type(buffer) is bytearray:
             result = nvarray.__new__(nvarray)
             result._storage = nvarray_new_bytearray_storage(buffer, &items, FLOAT)
             result._storage_pin.backing = result._storage
             return _frombuffer_vector(result, items)
         kind = FLOAT
-        storage = _Storage()
-        PyObject_GetBuffer(buffer, &storage.buffer, PyBUF_SIMPLE)
-        storage.backing.has_buffer = True
-        available = storage.buffer.len
-        if available < 0:
-            raise ValueError("offset must be non-negative and no greater than buffer length")
+        if type(buffer) is bytes:
+            available = PyBytes_GET_SIZE(buffer)
+            data = PyBytes_AS_STRING(buffer)
+        else:
+            storage = _Storage()
+            PyObject_GetBuffer(buffer, &storage.buffer, PyBUF_SIMPLE)
+            storage.backing.has_buffer = True
+            available = storage.buffer.len
+            if available < 0:
+                raise ValueError("offset must be non-negative and no greater than buffer length")
+            data = <char*>storage.buffer.buf
+            storage.backing.readonly = storage.buffer.readonly
         if available & 7:
             raise ValueError("buffer size must be a multiple of element size")
         items = available >> 3
-        data = <char*>storage.buffer.buf
         if items and (<uintptr_t>data & 7):
             raise ValueError("buffer data must be aligned for the requested dtype")
-        storage.backing.readonly = storage.buffer.readonly
     elif (
         dtype is float and type(buffer) is bytearray
         and type(count) is int and type(offset) is int
@@ -866,15 +869,16 @@ cdef inline int _array_scalar_kind(object value) except -1:
 
 
 cdef tuple _array_sequence_shape(object value):
-    cdef list dimensions = []
+    cdef Py_ssize_t dimensions[4], count = 0
     while isinstance(value, (tuple, list)):
-        if len(dimensions) == 4:
+        if count == 4:
             raise ValueError("arrays must have one to four dimensions")
-        dimensions.append(len(value))
+        dimensions[count] = len(value)
+        count += 1
         if not value:
             break
         value = value[0]
-    return tuple(dimensions)
+    return _layout_tuple(dimensions, count)
 
 
 cdef int _scan_array_sequence(object value, tuple shape, Py_ssize_t axis, bint infer) except -1:
@@ -985,7 +989,9 @@ def array(value, dtype=None, *, copy=True):
     """
     cdef nvarray result
     cdef tuple shape
-    cdef Py_ssize_t i
+    cdef Py_ssize_t i, length
+    cdef PyObject *borrowed
+    cdef double small_values[16]
     cdef int kind
     cdef object item, original_shape, converted
     cdef bint buffer_input
@@ -1005,21 +1011,47 @@ def array(value, dtype=None, *, copy=True):
             return value
         return asarray(value, dtype=dtype, copy=copy)
     if type(value) in (tuple, list) and (dtype is None or dtype is float):
-        for item in value:
-            if not PyFloat_CheckExact(item):
-                break
+        length = len(value)
+        if length <= 16:
+            if type(value) is list:
+                for i in range(length):
+                    borrowed = PyList_GET_ITEM(value, i)
+                    if not PyFloat_CheckExact(<object>borrowed):
+                        break
+                    small_values[i] = PyFloat_AS_DOUBLE(<object>borrowed)
+                else:
+                    shape = <tuple>(3,) if length == 3 else <tuple>(length,)
+                    result = _new_vector(shape, length, FLOAT, False)
+                    memcpy(result._storage.data, small_values, length * sizeof(double))
+                    return result
+            else:
+                for i in range(length):
+                    borrowed = PyTuple_GET_ITEM(value, i)
+                    if not PyFloat_CheckExact(<object>borrowed):
+                        break
+                    small_values[i] = PyFloat_AS_DOUBLE(<object>borrowed)
+                else:
+                    shape = <tuple>(3,) if length == 3 else <tuple>(length,)
+                    result = _new_vector(shape, length, FLOAT, False)
+                    memcpy(result._storage.data, small_values, length * sizeof(double))
+                    return result
         else:
-            result = _new_array((len(value),), FLOAT, False)
-            floats = <double*>result._storage.data
-            for i in range(len(value)):
-                floats[i] = PyFloat_AS_DOUBLE(value[i])
-            return result
+            for item in value:
+                if not PyFloat_CheckExact(item):
+                    break
+            else:
+                result = _new_vector((length,), length, FLOAT, False)
+                floats = <double*>result._storage.data
+                for i in range(length):
+                    floats[i] = PyFloat_AS_DOUBLE(value[i])
+                return result
     if type(value) in (tuple, list) and value and (dtype is None or dtype is int):
         for item in value:
             if type(item) is not int:
                 break
         else:
-            result = _new_array((len(value),), INT, False)
+            length = len(value)
+            result = _new_vector((length,), length, INT, False)
             integers = <int64_t*>result._storage.data
             for i in range(len(value)):
                 integers[i] = PyLong_AsLongLong(value[i])
@@ -1092,10 +1124,17 @@ def asarray(value, dtype=None, *, copy=None):
         return array(value, dtype=dtype)
     if isinstance(value, nvarray):
         a = value
-        if dtype is None or _dtype_code(dtype) == a._storage.kind:
+        if dtype is None:
+            return a
+        kind = _dtype_code(dtype)
+        if kind == a._storage.kind:
             return a
         if copy is False:
             raise ValueError("dtype conversion requires a copy")
+        if type(value) is nvarray and (
+            dtype is int or dtype is float or dtype is bool or type(dtype) is str
+        ):
+            return a._cast_elements(kind)
         return a.astype(dtype)
     if type(value) in (tuple, list):
         if copy is False and not _is_scalar_input(value):
@@ -1179,7 +1218,7 @@ def ascontiguousarray(value, dtype=None):
     if dtype is int and type(value) is nvarray:
         a = value
         if a._storage.kind == FLOAT:
-            return a.astype(dtype)
+            return a._cast_elements(INT)
     converted = asarray(value, dtype=dtype)
     if not isinstance(converted, nvarray):
         return _as_array(converted)
@@ -1187,8 +1226,13 @@ def ascontiguousarray(value, dtype=None):
     return a if _is_contiguous(a) else a.copy()
 
 
+@cython.binding(False)
+@cython.embedsignature(True)
+@cython.embedsignature.format("clinic")
 def copy(value):
     """Return a contiguous copy of an array-like value."""
+    if type(value) is nvarray:
+        return _copy_array(<nvarray>value)
     cdef object result = asarray(value)
     if isinstance(result, nvarray):
         return (<nvarray>result).copy()
@@ -1203,10 +1247,15 @@ def shape(value):
     return (<nvarray>result)._shape if isinstance(result, nvarray) else ()
 
 
+@cython.binding(False)
+@cython.embedsignature(True)
+@cython.embedsignature.format("clinic")
 def ndim(value):
     """Return the number of dimensions.
 
     Return the number of dimensions of an array-like value."""
+    if type(value) is nvarray:
+        return (<nvarray>value)._ndim
     return len(shape(value))
 
 
@@ -1221,6 +1270,9 @@ def size(value, axis=None):
     return dimensions[ax]
 
 
+@cython.binding(False)
+@cython.embedsignature(True)
+@cython.embedsignature.format("clinic")
 def iterable(value):
     """Return whether `value` can be iterated."""
     if type(value) is nvarray:

@@ -65,6 +65,21 @@ def test_random_seed_reproduces_sequences():
     assert all(0 <= value < 1 for row in first for value in row)
 
 
+@pytest.mark.parametrize("bounds", [(0.0, 1.0), (-4.32, 7.89), (7.89, -4.32)])
+def test_random_uniform_is_independent_of_batch_sizes(bounds):
+    # Interleave an integer draw to exercise a partially consumed engine block.
+    nv.random.seed(1234)
+    prefix = nv.random.randint(0, 2**32)
+    expected = np.asarray(nv.random.uniform(*bounds, size=1024)).tobytes()
+    suffix = nv.random.randint(-17, 23, size=64)
+    nv.random.seed(1234)
+    assert nv.random.randint(0, 2**32) == prefix
+    parts = [np.asarray(nv.random.uniform(*bounds, size=n)).tobytes()
+             for n in (1, 31, 32, 311, 312, 337)]
+    assert b"".join(parts) == expected
+    np.testing.assert_array_equal(nv.random.randint(-17, 23, size=64), suffix)
+
+
 def test_random_uniform_and_rand_shapes_and_bounds():
     scalar = nv.random.rand()
     assert isinstance(scalar, float) and 0 <= scalar < 1

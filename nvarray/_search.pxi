@@ -69,6 +69,11 @@ cdef Py_ssize_t _count_nonzero_vector(
     _nonzero_type *data, Py_ssize_t n, Py_ssize_t step
 ) noexcept:
     cdef Py_ssize_t i, count = 0
+    if _nonzero_type is not double and _nonzero_type is not int64_t and n >= 256:
+        if step == 2:
+            return nvarray_count_nonzero_every_other_bool(data, n)
+        if step == -2:
+            return nvarray_count_nonzero_every_other_bool(data - (n - 1) * 2, n)
     if step == 1:
         if _nonzero_type is double and n >= 32:
             count = nvarray_count_nonzero_float(data, n)
@@ -97,22 +102,37 @@ cdef void _count_nonzero_rows(
 
 cdef extern from *:
     """
-    static Py_ssize_t nvarray_count_nonzero_bool(
+    template<int Step>
+    static Py_ssize_t nvarray_count_bool_lanes(
         const unsigned char *data, Py_ssize_t size
     ) noexcept {
+        constexpr Py_ssize_t block = 256;
         Py_ssize_t i = 0, count = 0;
-        for (; i <= size - 1024; i += 1024) {
-            // Each lane receives at most 64 increments before widening.
+        // For step two, leave a trailing element so a deinterleaved load
+        // always has storage for the unused byte after its last selected byte.
+        for (; i <= size - block - (Step - 1); i += block) {
             unsigned char lanes[16] = {};
-            for (Py_ssize_t j = 0; j < 1024; j += 16)
+            for (Py_ssize_t j = 0; j < block; j += 16)
                 for (int k = 0; k < 16; ++k)
-                    lanes[k] += data[i + j + k] != 0;
+                    lanes[k] += data[(i + j + k) * Step] != 0;
             for (unsigned char lane : lanes)
                 count += lane;
         }
         for (; i < size; ++i)
-            count += data[i] != 0;
+            count += data[i * Step] != 0;
         return count;
+    }
+
+    static Py_ssize_t nvarray_count_nonzero_bool(
+        const unsigned char *data, Py_ssize_t size
+    ) noexcept {
+        return nvarray_count_bool_lanes<1>(data, size);
+    }
+
+    static Py_ssize_t nvarray_count_nonzero_every_other_bool(
+        const unsigned char *data, Py_ssize_t size
+    ) noexcept {
+        return nvarray_count_bool_lanes<2>(data, size);
     }
 
     static Py_ssize_t nvarray_count_nonzero_int64(const int64_t *data, Py_ssize_t size) noexcept {
@@ -128,8 +148,8 @@ cdef extern from *:
         return count;
     }
 
-    template<class Source>
-    static void nvarray_count_adjacent_truth(
+    template<class Source, int Step>
+    static void nvarray_count_adjacent_truth_loop(
         const Source *source, int64_t *__restrict target,
         Py_ssize_t batches, Py_ssize_t rows, Py_ssize_t columns
     ) noexcept {
@@ -139,15 +159,44 @@ cdef extern from *:
                 const Py_ssize_t width = std::min(tile, columns - start);
                 uint32_t counts[tile] = {};
                 for (Py_ssize_t row = 0; row < rows; ++row) {
-                    const Source *values = source + row * columns + start;
+                    const Source *values = source + (row * columns + start) * Step;
                     for (Py_ssize_t col = 0; col < width; ++col)
-                        counts[col] += values[col] != 0;
+                        counts[col] += values[col * Step] != 0;
                 }
                 std::copy_n(counts, width, target + start);
             }
-            source += rows * columns;
+            source += rows * columns * Step;
             target += columns;
         }
+    }
+
+    template<class Source>
+    static void nvarray_count_adjacent_truth(
+        const Source *source, int64_t *target,
+        Py_ssize_t batches, Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t step
+    ) noexcept {
+        if (step == 2)
+            nvarray_count_adjacent_truth_loop<Source, 2>(source, target, batches, rows, columns);
+        else
+            nvarray_count_adjacent_truth_loop<Source, 1>(source, target, batches, rows, columns);
+    }
+
+    template<int Step>
+    static Py_ssize_t nvarray_zero_prefix(const double *source, Py_ssize_t size) noexcept {
+        Py_ssize_t i = 0;
+        for (; i <= size - 32; i += 32) {
+            if (nvarray_or_binary64_block<Step, 32>(source + i * Step)
+                & UINT64_C(0x7fffffffffffffff)) break;
+        }
+        return i;
+    }
+
+    static Py_ssize_t nvarray_float_zero_prefix(
+        const double *source, Py_ssize_t size, Py_ssize_t step
+    ) noexcept {
+        if (step == 1) return nvarray_zero_prefix<1>(source, size);
+        if (step == 2) return nvarray_zero_prefix<2>(source, size);
+        return 0;
     }
 
     static void nvarray_write_dense_nonzero_offsets(
@@ -185,11 +234,15 @@ cdef extern from *:
     }
     """
     Py_ssize_t nvarray_count_nonzero_bool(const unsigned char *data, Py_ssize_t size) noexcept
+    Py_ssize_t nvarray_count_nonzero_every_other_bool(
+        const unsigned char *data, Py_ssize_t size,
+    ) noexcept
     Py_ssize_t nvarray_count_nonzero_int64(const int64_t *data, Py_ssize_t size) noexcept
     void nvarray_count_adjacent_truth[Source](
         const Source *source, int64_t *target,
-        Py_ssize_t batches, Py_ssize_t rows, Py_ssize_t columns,
+        Py_ssize_t batches, Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t step,
     ) noexcept
+    Py_ssize_t nvarray_float_zero_prefix(const double *source, Py_ssize_t size, Py_ssize_t step) noexcept
     void nvarray_write_dense_nonzero_offsets(
         const double *data, Py_ssize_t size, int64_t *target, Py_ssize_t count
     ) noexcept
@@ -380,8 +433,10 @@ def flatnonzero(value):
 cdef inline bint _any_nonzero_vector(
     _nonzero_type *data, Py_ssize_t n, Py_ssize_t step,
 ) noexcept:
-    cdef Py_ssize_t i
-    for i in range(n):
+    cdef Py_ssize_t i, start = 0
+    if _nonzero_type is double and NVARRAY_IEEE_BINARY64 and n >= 32:
+        start = nvarray_float_zero_prefix(data, n, step)
+    for i in range(start, n):
         if data[i * step] != 0:
             return True
     return False
@@ -395,6 +450,7 @@ cdef Py_ssize_t _reduce_truth_typed(
     cdef Py_ssize_t sample, step, offset = a._offset, total = 0, width, rows, columns
     cdef Py_ssize_t coordinates[4]
     cdef Py_ssize_t dimension = a._ndim - 1
+    cdef Py_ssize_t dense_axis, dense_width, dense_step
     if ax < 0:
         if n:
             if a._ndim == 1:
@@ -405,6 +461,7 @@ cdef Py_ssize_t _reduce_truth_typed(
                 while a._dims[dimension] == 1 and dimension:
                     dimension -= 1
                 width, step = a._dims[dimension], a._steps[dimension]
+                _collapse_inner_span(a, &dimension, &width, step)
             rows = n // width
             for sample in range(dimension):
                 coordinates[sample] = 0
@@ -433,15 +490,23 @@ cdef Py_ssize_t _reduce_truth_typed(
     if not n:
         memset(target, 0, slices * (sizeof(unsigned char) if any_value else sizeof(int64_t)))
         return 0
-    if (
-        not any_value and 8 <= n <= 0xFFFFFFFF and ax < dimension and step >= 8
-        and _is_contiguous(a)
-    ):
-        columns = step
-        nvarray_count_adjacent_truth(
-            data + offset, <int64_t*>target, slices // columns, n, columns,
-        )
-        return 0
+    if not any_value and 8 <= n <= 0xFFFFFFFF and ax < dimension and (step >= 8 or step <= -8):
+        dense_axis, dense_width, dense_step = dimension, a._dims[dimension], a._steps[dimension]
+        if dense_step == 1 or dense_step == 2:
+            _collapse_inner_span(a, &dense_axis, &dense_width, dense_step)
+            if dense_axis == 0 and step > 0:
+                columns = step // dense_step
+                nvarray_count_adjacent_truth(
+                    data + offset, <int64_t*>target, slices // columns, n, columns, dense_step,
+                )
+                return 0
+            if (ax == 0 and dense_axis == 1 and step == -dense_width * dense_step
+                and (_nonzero_type is not double or nvarray_can_reorder_float_elements())):
+                nvarray_count_adjacent_truth(
+                    data + offset + (n - 1) * step, <int64_t*>target,
+                    1, n, dense_width, dense_step,
+                )
+                return 0
     for sample in range(a._ndim):
         coordinates[sample] = 0
     for sample in range(slices):
@@ -543,6 +608,51 @@ def count_nonzero(value, axis=None, keepdims=False):
 
 
 @cython.cdivision(True)
+@cython.cdivision(True)
+cdef tuple _unravel_three_small(nvarray idx, tuple dimensions, Py_ssize_t total, bint fortran):
+    cdef nvarray first = _new_array(idx._shape, INT, False)
+    cdef nvarray second = _new_array(idx._shape, INT, False)
+    cdef nvarray third = _new_array(idx._shape, INT, False)
+    cdef int64_t *outer = <int64_t*>first._storage.data
+    cdef int64_t *middle = <int64_t*>second._storage.data
+    cdef int64_t *inner = <int64_t*>third._storage.data
+    cdef const int64_t *source = <const int64_t*>idx._storage.data
+    cdef Py_ssize_t axis = idx._ndim - 1
+    cdef Py_ssize_t width = idx._dims[axis], step = idx._steps[axis]
+    cdef Py_ssize_t offset = idx._offset, row, column, rows, j
+    cdef Py_ssize_t coordinates[4]
+    cdef int64_t *swap
+    cdef uint32_t d1 = dimensions[1]
+    cdef uint32_t d2 = dimensions[0] if fortran else dimensions[2]
+    cdef uint64_t raw
+    cdef uint32_t v, q, top
+    if fortran:
+        swap = outer
+        outer = inner
+        inner = swap
+    _collapse_inner_span(idx, &axis, &width, step)
+    rows = _array_size(idx) // width
+    for j in range(axis):
+        coordinates[j] = 0
+    for row in range(rows):
+        for column in range(width):
+            raw = <uint64_t>source[offset + column * step]
+            if raw >= <uint64_t>total:
+                raise ValueError("index out of bounds")
+            v = <uint32_t>raw
+            q = v // d2
+            top = q // d1
+            outer[column] = top
+            middle[column] = q - top * d1
+            inner[column] = v - q * d2
+        outer += width
+        middle += width
+        inner += width
+        if row + 1 < rows:
+            offset = _next_strided_row(idx, offset, coordinates, axis)
+    return first, second, third
+
+
 def unravel_index(indices, shape, order="C"):
     """Convert flat indices to coordinates.
 
@@ -554,7 +664,8 @@ def unravel_index(indices, shape, order="C"):
             pass
     cdef tuple dimensions = _shape_tuple(shape)
     cdef nvarray idx, output
-    cdef list outputs = [], coordinates
+    cdef list outputs = []
+    cdef Py_ssize_t coordinates[4]
     cdef Py_ssize_t total, length, i, j, current, dim, dim0, dim1, dim2
     cdef Py_ssize_t ndims = len(dimensions)
     cdef Py_ssize_t native_dims[4]
@@ -573,13 +684,12 @@ def unravel_index(indices, shape, order="C"):
             if order == "C":
                 return (index // (dim1 * dim2), (index // dim2) % dim1, index % dim2)
             return (index % dim0, (index // dim0) % dim1, index // (dim0 * dim1))
-        coordinates = [0] * ndims
         current = <Py_ssize_t>index
         for j in (range(ndims - 1, -1, -1) if order == "C" else range(ndims)):
             dim = dimensions[j]
             coordinates[j] = current % dim
             current //= dim
-        return tuple(coordinates)
+        return _layout_tuple(coordinates, ndims)
     idx = _index_array(indices)
     total = _shape_size(dimensions)
     if order not in ("C", "F"):
@@ -587,6 +697,12 @@ def unravel_index(indices, shape, order="C"):
     if idx._storage.kind not in (INT, BOOL):
         raise TypeError("indices must be integers")
     length = _array_size(idx)
+    if (
+        ndims == 3 and 0 < total <= 0xFFFFFFFF and length
+        and idx._storage.kind == INT and type(indices) is nvarray
+        and type(order) is str
+    ):
+        return _unravel_three_small(idx, dimensions, total, order == "F")
     for j in range(len(dimensions)):
         outputs.append(_new_array(idx._shape, INT, False))
     if not _is_contiguous(idx) or (idx._storage.kind == BOOL and type(idx) is not nvarray):
@@ -654,28 +770,65 @@ def unravel_index(indices, shape, order="C"):
 
 
 @cython.cdivision(True)
+cdef inline int64_t _ravel_coordinate(int64_t coordinate, Py_ssize_t dim, int mode) except? -1:
+    if <uint64_t>coordinate >= <uint64_t>dim:
+        if mode == 1:
+            if coordinate < 0:
+                coordinate += dim
+                if coordinate < 0:
+                    coordinate %= dim
+                    if coordinate < 0:
+                        coordinate += dim
+            else:
+                coordinate -= dim
+                if coordinate >= dim:
+                    coordinate %= dim
+        elif mode == 2:
+            coordinate = 0 if coordinate < 0 else dim - 1
+        else:
+            raise ValueError("invalid entry in coordinates array")
+    return coordinate
+
+
+@cython.cdivision(True)
 cdef void _accumulate_ravel_coordinates(
     nvarray a, nvarray result, const _index_span_type *data, Py_ssize_t length,
     Py_ssize_t dim, Py_ssize_t stride, int mode,
 ) except *:
     cdef _BroadcastRows rows
     cdef Py_ssize_t row, i
-    cdef int64_t coordinate
+    cdef int64_t coordinate, contribution
     cdef int64_t *target = <int64_t*>result._storage.data
+    cdef int64_t short_contributions[128]
+    cdef int64_t *contributions = short_contributions
+    cdef vector[int64_t] larger_contributions
     _broadcast_rows_init(&rows, a, a, result, length)
-    for row in range(rows.rows):
+    if rows.ndim == 2 and rows.a_steps[0] == 0 and rows.rows > 1:
+        if rows.inner > 128:
+            larger_contributions.resize(rows.inner)
+            contributions = larger_contributions.data()
         for i in range(rows.inner):
-            coordinate = _index_span_value(data[rows.ai + i * rows.step_a])
-            if <uint64_t>coordinate >= <uint64_t>dim:
-                if mode == 1:
-                    coordinate %= dim
-                    if coordinate < 0:
-                        coordinate += dim
-                elif mode == 2:
-                    coordinate = 0 if coordinate < 0 else dim - 1
-                else:
-                    raise ValueError("invalid entry in coordinates array")
-            target[i] += coordinate * stride
+            coordinate = _ravel_coordinate(
+                _index_span_value(data[rows.ai + i * rows.step_a]), dim, mode,
+            )
+            contributions[i] = coordinate * stride
+        for row in range(rows.rows):
+            for i in range(rows.inner):
+                target[i] += contributions[i]
+            target += rows.inner
+        return
+    for row in range(rows.rows):
+        if rows.step_a == 0:
+            coordinate = _ravel_coordinate(_index_span_value(data[rows.ai]), dim, mode)
+            contribution = coordinate * stride
+            for i in range(rows.inner):
+                target[i] += contribution
+        else:
+            for i in range(rows.inner):
+                coordinate = _ravel_coordinate(
+                    _index_span_value(data[rows.ai + i * rows.step_a]), dim, mode,
+                )
+                target[i] += coordinate * stride
         target += rows.inner
         if row + 1 < rows.rows:
             _broadcast_rows_next(&rows)
@@ -857,6 +1010,112 @@ def ravel_multi_index(multi_index, dims, mode="raise", order="C"):
 
 cdef extern from *:
     """
+    static Py_ssize_t nvarray_weighted_bin_period(const int64_t *source,
+            Py_ssize_t length, Py_ssize_t *needed) noexcept {
+        if (length < 128 || !nvarray_can_reorder_float_elements()) return 0;
+        Py_ssize_t period = 0;
+        for (Py_ssize_t i = 1; i <= 8; ++i) {
+            if (source[i] == source[0] && source[i + 1] == source[1]) { period = i; break; }
+        }
+        if (!period || memcmp(source, source + period, (length - period) * sizeof(int64_t))) return 0;
+        uint64_t seen = 0;
+        for (Py_ssize_t i = 0; i < period; ++i) {
+            const uint64_t bin = source[i];
+            if (bin >= 64 || (seen & (UINT64_C(1) << bin))) return 0;
+            seen |= UINT64_C(1) << bin;
+        }
+        *needed = nvarray_sort_bit_length(seen);
+        return period;
+    }
+    template<int period>
+    static bool nvarray_weighted_period_loop(const int64_t *source, const double *weights,
+                                             Py_ssize_t length, double *target) noexcept {
+        double sums[period] = {};
+        Py_ssize_t i = 0;
+        for (; i + period <= length; i += period)
+            for (int bin = 0; bin < period; ++bin) sums[bin] += weights[i + bin];
+        for (int bin = 0; i + bin < length; ++bin) sums[bin] += weights[i + bin];
+        // A NaN means that payload selection may matter. Replay the original
+        // serial bin updates, leaving the fresh destination untouched here.
+        for (double sum : sums) if (std::isnan(sum)) return false;
+        for (int bin = 0; bin < period; ++bin) target[source[bin]] = sums[bin];
+        return true;
+    }
+    static bool nvarray_weighted_period(const int64_t *source, const double *weights,
+                   Py_ssize_t length, Py_ssize_t period, double *target) noexcept {
+        switch (period) {
+            case 1: return nvarray_weighted_period_loop<1>(source, weights, length, target);
+            case 2: return nvarray_weighted_period_loop<2>(source, weights, length, target);
+            case 3: return nvarray_weighted_period_loop<3>(source, weights, length, target);
+            case 4: return nvarray_weighted_period_loop<4>(source, weights, length, target);
+            case 5: return nvarray_weighted_period_loop<5>(source, weights, length, target);
+            case 6: return nvarray_weighted_period_loop<6>(source, weights, length, target);
+            case 7: return nvarray_weighted_period_loop<7>(source, weights, length, target);
+            case 8: return nvarray_weighted_period_loop<8>(source, weights, length, target);
+            default: return false;
+        }
+    }
+    static bool nvarray_indices_within(const int64_t *source, Py_ssize_t length,
+                                       Py_ssize_t bound) noexcept {
+        uint64_t bits = 0;
+        for (Py_ssize_t i = 0; i < length; ++i) bits |= static_cast<uint64_t>(source[i]);
+        return bits < static_cast<uint64_t>(bound);
+    }
+
+    template<int source_step, int weight_step>
+    static bool nvarray_weighted_small_histogram_loop(const int64_t *source,
+            const double *weights, Py_ssize_t count, double *bins, Py_ssize_t *needed) noexcept {
+        std::fill_n(bins, 64, 0.0);
+        uint64_t seen = 0;
+        Py_ssize_t i = 0;
+        constexpr uint64_t magnitude = UINT64_C(0x7fffffffffffffff);
+        constexpr uint64_t infinity = UINT64_C(0x7ff0000000000000);
+        for (; i + 4 <= count; i += 4) {
+            const uint64_t a = source[i * source_step], b = source[(i+1) * source_step];
+            const uint64_t c = source[(i+2) * source_step], d = source[(i+3) * source_step];
+            if ((a | b | c | d) >= 64) return false;
+            const double w0 = weights[i * weight_step], w1 = weights[(i+1) * weight_step];
+            const double w2 = weights[(i+2) * weight_step], w3 = weights[(i+3) * weight_step];
+            uint64_t bits[4];
+            memcpy(bits, &w0, 8); memcpy(bits + 1, &w1, 8);
+            memcpy(bits + 2, &w2, 8); memcpy(bits + 3, &w3, 8);
+            if ((bits[0] & magnitude) > infinity || (bits[1] & magnitude) > infinity ||
+                (bits[2] & magnitude) > infinity || (bits[3] & magnitude) > infinity) return false;
+            seen |= (UINT64_C(1) << a) | (UINT64_C(1) << b) |
+                    (UINT64_C(1) << c) | (UINT64_C(1) << d);
+            bins[a] += w0; bins[b] += w1; bins[c] += w2; bins[d] += w3;
+        }
+        for (; i < count; ++i) {
+            const uint64_t index = source[i * source_step];
+            const double weight = weights[i * weight_step];
+            uint64_t bits;
+            memcpy(&bits, &weight, 8);
+            if (index >= 64 || (bits & magnitude) > infinity) return false;
+            seen |= UINT64_C(1) << index;
+            bins[index] += weight;
+        }
+        *needed = seen ? nvarray_sort_bit_length(seen) : 0;
+        return true;
+    }
+    static bool nvarray_weighted_small_histogram(const int64_t *source, const double *weights,
+            Py_ssize_t count, Py_ssize_t source_step, Py_ssize_t weight_step, double *bins,
+            Py_ssize_t *needed, fexcept_t *flags) noexcept {
+        if (count < 256 || !NVARRAY_IEEE_BINARY64 || sizeof(double) != 8 ||
+            weight_step != 2 || (source_step != -2 && source_step != 2) ||
+            !nvarray_can_reorder_float_elements()) return false;
+        // The accumulator is private. Speculative work must not leave flags
+        // behind if a bad index, NaN, or allocation failure forces a retry.
+        fenv_t saved;
+        if (fegetenv(&saved)) return false;
+        const bool valid = source_step == -2
+            ? nvarray_weighted_small_histogram_loop<-2, 2>(source, weights, count, bins, needed)
+            : nvarray_weighted_small_histogram_loop<2, 2>(source, weights, count, bins, needed);
+        const bool ready = valid && fegetexceptflag(flags, FE_ALL_EXCEPT) == 0;
+        return fesetenv(&saved) == 0 && ready;
+    }
+    static void nvarray_weighted_histogram_flags(const fexcept_t *flags) noexcept {
+        fesetexceptflag(flags, FE_ALL_EXCEPT);
+    }
     static bool nvarray_count_small_bins(const int64_t *source, Py_ssize_t size,
                                           int64_t *counts, Py_ssize_t *needed) noexcept {
     #if !NVARRAY_COMMON_KERNELS
@@ -910,6 +1169,12 @@ cdef extern from *:
     #endif
     }
     """
+    Py_ssize_t nvarray_weighted_bin_period(const int64_t *, Py_ssize_t, Py_ssize_t *) noexcept
+    bint nvarray_weighted_period(const int64_t *, const double *, Py_ssize_t, Py_ssize_t, double *) noexcept
+    bint nvarray_indices_within(const int64_t *, Py_ssize_t, Py_ssize_t) noexcept
+    bint nvarray_weighted_small_histogram(const int64_t *, const double *, Py_ssize_t,
+        Py_ssize_t, Py_ssize_t, double *, Py_ssize_t *, fexcept_t *) noexcept
+    void nvarray_weighted_histogram_flags(const fexcept_t *) noexcept
     bint nvarray_count_small_bins(
         const int64_t *source, Py_ssize_t length, int64_t *counts, Py_ssize_t *needed
     ) noexcept
@@ -919,8 +1184,7 @@ def bincount(value, weights=None, minlength=0):
     """Count occurrences of nonnegative integers.
 
     Count nonnegative one-dimensional integers, optionally using weights."""
-    cdef nvarray a = _as_array(value)
-    cdef nvarray w, result
+    cdef nvarray a, w, result
     cdef Py_ssize_t i, length, output_size, index, source_step, weight_step
     cdef int64_t item, minimum, maximum
     cdef int64_t *source
@@ -928,8 +1192,38 @@ def bincount(value, weights=None, minlength=0):
     cdef double *weight_data
     cdef double *weighted_target
     cdef int64_t small_counts[64]
-    cdef Py_ssize_t small_size = 0, copied
+    cdef double small_weights[64]
+    cdef fexcept_t histogram_flags
+    cdef Py_ssize_t small_size = 0, copied, period = 0
     cdef bint direct_weights = False
+    # Validate tiny packed native inputs in one pass, then accumulate directly
+    # into the fresh result. General conversions and invalid inputs fall back.
+    if type(value) is nvarray and type(weights) is nvarray and type(minlength) is int:
+        a = <nvarray>value
+        w = <nvarray>weights
+        if (
+            a._ndim == 1 and a._storage.kind == INT and a._steps[0] == 1
+            and 0 < a._dims[0] <= 16 and w._ndim == 1 and w._storage.kind == FLOAT
+            and w._dims[0] == a._dims[0] and w._steps[0] == 1
+        ):
+            output_size = minlength
+            if output_size >= 0:
+                source = <int64_t*>a._storage.data + a._offset
+                length = a._dims[0]
+                for i in range(length):
+                    item = source[i]
+                    if item < 0 or item >= PY_SSIZE_T_MAX:
+                        break
+                    if item >= output_size:
+                        output_size = item + 1
+                else:
+                    result = _new_vector((output_size,), output_size, FLOAT, True)
+                    weight_data = <double*>w._storage.data + w._offset
+                    weighted_target = <double*>result._storage.data
+                    for i in range(length):
+                        weighted_target[<Py_ssize_t>source[i]] += weight_data[i]
+                    return result
+    a = _as_array(value)
     output_size = minlength if type(minlength) is int else operator.index(minlength)
     if (type(value) is not nvarray and _is_scalar_input(value)) or a._ndim != 1:
         raise ValueError("input must be one-dimensional")
@@ -945,6 +1239,15 @@ def bincount(value, weights=None, minlength=0):
             and w._dims[0] == length
             and w._storage.kind == FLOAT
         )
+        if direct_weights and a._storage.kind == INT and output_size <= 64 and nvarray_weighted_small_histogram(
+            <int64_t*>a._storage.data + a._offset, <double*>w._storage.data + w._offset,
+            length, a._steps[0], w._steps[0], small_weights, &small_size, &histogram_flags,
+        ):
+            output_size = max(output_size, small_size)
+            result = _new_vector((output_size,), output_size, FLOAT, False)
+            memcpy(result._storage.data, small_weights, output_size * sizeof(double))
+            nvarray_weighted_histogram_flags(&histogram_flags)
+            return result
         if direct_weights and a._storage.kind == INT and (
             a._steps[0] != 1 or w._steps[0] != 1
         ):
@@ -969,7 +1272,15 @@ def bincount(value, weights=None, minlength=0):
             copied = min(output_size, 64)
             memcpy(result._storage.data, small_counts, copied * sizeof(int64_t))
             return result
-        if source_step == 1 and length >= 32 and nvarray_int_minmax(
+        if direct_weights and source_step == 1 and w._steps[0] == 1:
+            period = nvarray_weighted_bin_period(source, length, &small_size)
+        if period:
+            output_size = max(output_size, small_size)
+        elif direct_weights and source_step == 1 and length >= 32 and output_size > 0 and nvarray_indices_within(
+            source, length, output_size,
+        ):
+            pass
+        elif source_step == 1 and length >= 32 and nvarray_int_minmax(
             source, length, &minimum, &maximum,
         ):
             if minimum < 0 or maximum >= PY_SSIZE_T_MAX:
@@ -997,6 +1308,8 @@ def bincount(value, weights=None, minlength=0):
             weight_data = <double*>w._storage.data + w._offset
             weight_step = w._steps[0]
             weighted_target = <double*>result._storage.data
+            if period and nvarray_weighted_period(source, weight_data, length, period, weighted_target):
+                return result
             if source_step == 1 and weight_step == 1:
                 for i in range(length):
                     weighted_target[<Py_ssize_t>source[i]] += weight_data[i]
@@ -1211,6 +1524,133 @@ cdef extern from *:
                                  dims, steps, ndim, count, right, target);
     }
 
+    template<int stride>
+    static bool nvarray_uniform_int_grid(const int64_t *data, Py_ssize_t size,
+                                         Py_ssize_t step, uint64_t gap) noexcept {
+        const Py_ssize_t pitch = stride ? stride : step;
+        const uint64_t first = static_cast<uint64_t>(data[0]);
+        uint64_t different = 0;
+        for (Py_ssize_t i = 1; i < size - 1; ++i)
+            different |= static_cast<uint64_t>(data[i * pitch]) ^ (first + i * gap);
+        return different == 0;
+    }
+
+    static bool nvarray_search_uniform_int(
+        const int64_t *data, Py_ssize_t size, Py_ssize_t step, const int64_t *queries,
+        const Py_ssize_t *dims, const Py_ssize_t *steps, Py_ssize_t ndim,
+        Py_ssize_t count, bool right, int64_t *target
+    ) noexcept {
+        if (size < 16 || count < 64 || count < size / 4) return false;
+        const int64_t first = data[0], last = data[(size - 1) * step];
+        if (last <= first || data[step] <= first) return false;
+        const uint64_t gap = static_cast<uint64_t>(data[step]) - static_cast<uint64_t>(first);
+        const uint64_t distance = static_cast<uint64_t>(last) - static_cast<uint64_t>(first);
+        const Py_ssize_t middle = size / 2;
+        if (distance / (size - 1) != gap || distance % (size - 1) ||
+                static_cast<uint64_t>(data[middle * step]) != static_cast<uint64_t>(first) + middle * gap)
+            return false;
+        const bool uniform = step == 1 ? nvarray_uniform_int_grid<1>(data, size, step, gap)
+            : step == 2 ? nvarray_uniform_int_grid<2>(data, size, step, gap)
+            : nvarray_uniform_int_grid<0>(data, size, step, gap);
+        if (!uniform) return false;
+
+        // Unsigned differences cover even a grid spanning both signed extremes.
+        const bool binary_gap = (gap & (gap - 1)) == 0;
+        int shift = 0;
+        if (binary_gap)
+            for (uint64_t remaining = gap; remaining > 1; remaining >>= 1) ++shift;
+        const Py_ssize_t inner_axis = ndim - 1, width = dims[inner_axis], rows = count / width;
+        Py_ssize_t coordinates[4] = {}, offset = 0;
+        for (Py_ssize_t row = 0; row < rows; ++row) {
+            for (Py_ssize_t column = 0; column < width; ++column) {
+                const int64_t query = queries[offset + column * steps[inner_axis]];
+                if (query < first) {
+                    *target++ = 0;
+                } else if (query > last) {
+                    *target++ = size;
+                } else {
+                    const uint64_t delta = static_cast<uint64_t>(query) - static_cast<uint64_t>(first);
+                    const uint64_t slot = binary_gap ? delta >> shift : delta / gap;
+                    *target++ = slot + (right || slot * gap != delta);
+                }
+            }
+            if (row + 1 < rows)
+                offset = nvarray_next_axis_slice(dims, steps, coordinates, ndim, inner_axis, offset);
+        }
+        return true;
+    }
+
+    // Integral binary64 values in this range convert exactly in every rounding mode.
+    static bool nvarray_search_float_integer(double value, int64_t *result) noexcept {
+        uint64_t bits;
+        memcpy(&bits, &value, 8);
+        const uint64_t magnitude = bits & UINT64_C(0x7fffffffffffffff);
+        if (!magnitude) { *result = 0; return true; }
+        const int exponent = static_cast<int>(magnitude >> 52) - 1023;
+        if (exponent < 0 || exponent > 52) return false;
+        const int shift = 52 - exponent;
+        const uint64_t mantissa = (magnitude & UINT64_C(0x000fffffffffffff)) | UINT64_C(0x0010000000000000);
+        if (mantissa & ((UINT64_C(1) << shift) - 1)) return false;
+        const auto integer = static_cast<int64_t>(mantissa >> shift);
+        *result = bits >> 63 ? -integer : integer;
+        return true;
+    }
+    template<int stride>
+    static bool nvarray_search_float_grid_check(const double *source, Py_ssize_t size,
+            Py_ssize_t step, int64_t first, int64_t gap) noexcept {
+        const Py_ssize_t pitch = stride ? stride : step;
+        uint64_t different = 0;
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            const double expected = static_cast<double>(first + i * gap);
+            uint64_t actual, wanted;
+            memcpy(&actual, source + i * pitch, 8);
+            memcpy(&wanted, &expected, 8);
+            if (!wanted) actual &= UINT64_C(0x7fffffffffffffff);
+            different |= actual ^ wanted;
+        }
+        return different == 0;
+    }
+    static bool nvarray_search_uniform_float(const double *source, Py_ssize_t size, Py_ssize_t step,
+            const double *queries, const Py_ssize_t *dims, const Py_ssize_t *steps, Py_ssize_t ndim,
+            Py_ssize_t count, bool right, int64_t *target) noexcept {
+        if (!NVARRAY_IEEE_BINARY64 || sizeof(double) != 8 || size < 32 || count < 64 || count < size / 4)
+            return false;
+        int64_t first, second, last, check;
+        if (!nvarray_search_float_integer(source[0], &first) ||
+            !nvarray_search_float_integer(source[step], &second) ||
+            !nvarray_search_float_integer(source[(size - 1) * step], &last) || second <= first || last <= second ||
+            !nvarray_search_float_integer(queries[0], &check)) return false;
+        const int64_t gap = second - first, distance = last - first;
+        if (distance / (size - 1) != gap || distance % (size - 1)) return false;
+        const bool uniform = step == 1 ? nvarray_search_float_grid_check<1>(source, size, step, first, gap)
+            : step == 2 ? nvarray_search_float_grid_check<2>(source, size, step, first, gap)
+            : nvarray_search_float_grid_check<0>(source, size, step, first, gap);
+        if (!uniform) return false;
+        const bool binary_gap = (gap & (gap - 1)) == 0;
+        const int shift = binary_gap ? nvarray_sort_bit_length(static_cast<uint64_t>(gap)) - 1 : 0;
+        const Py_ssize_t axis = ndim - 1, width = dims[axis], rows = count / width;
+        Py_ssize_t coordinates[4] = {}, offset = 0;
+        for (Py_ssize_t row = 0; row < rows; ++row) {
+            for (Py_ssize_t col = 0; col < width; ++col) {
+                const double *query = queries + offset + col * steps[axis];
+                int64_t integer;
+                if (!nvarray_search_float_integer(*query, &integer)) {
+                    const Py_ssize_t scalar_dim = 1, scalar_step = 1;
+                    nvarray_search_typed(source, size, step, query, &scalar_dim, &scalar_step, 1,
+                                         1, right, target++);
+                } else if (integer < first) *target++ = 0;
+                else if (integer > last) *target++ = size;
+                else {
+                    const auto delta = static_cast<uint64_t>(integer - first);
+                    const auto slot = binary_gap ? delta >> shift : delta / static_cast<uint64_t>(gap);
+                    *target++ = slot + (right || slot * gap != delta);
+                }
+            }
+            if (row + 1 < rows) offset = nvarray_next_axis_slice(dims, steps, coordinates, ndim, axis, offset);
+        }
+        return true;
+    }
+
     static void nvarray_search(
         const void *data, Py_ssize_t size, Py_ssize_t step, int source_kind, const void *queries,
         const Py_ssize_t *dims, const Py_ssize_t *steps, Py_ssize_t ndim,
@@ -1221,6 +1661,14 @@ cdef extern from *:
             std::fill_n(target, count, INT64_C(0));
             return;
         }
+        if (source_kind == 1 && query_kind == 1 && nvarray_search_uniform_int(
+                static_cast<const int64_t *>(data), size, step,
+                static_cast<const int64_t *>(queries), dims, steps, ndim, count, right, target))
+            return;
+        if (source_kind == 0 && query_kind == 0 && nvarray_search_uniform_float(
+                static_cast<const double *>(data), size, step,
+                static_cast<const double *>(queries), dims, steps, ndim, count, right, target))
+            return;
         if (source_kind == 0)
             nvarray_search_queries(static_cast<const double *>(data), size, step, queries,
                                    dims, steps, ndim, count, query_kind, right, target);
@@ -1421,10 +1869,106 @@ cdef extern from *:
         memcpy(output + i, &last, sizeof(last));
         return !invalid;
     }
+    static int64_t nvarray_interp_fixed_coordinate(double value, int exponent) noexcept {
+        uint64_t bits;
+        memcpy(&bits, &value, 8);
+        const int e = static_cast<int>((bits >> 52) & 2047);
+        const auto mantissa = (bits & UINT64_C(0x000fffffffffffff)) |
+            (e ? UINT64_C(0x0010000000000000) : UINT64_C(0));
+        const int shift = (std::min)(63, 22 + exponent - (std::max)(1, e));
+        const auto coordinate = static_cast<int64_t>(mantissa >> shift);
+        return bits >> 63 ? -coordinate : coordinate;
+    }
+    static bool nvarray_interp_grid128(const double *points, int *exponent, int64_t *base,
+                                        uint64_t *scale) noexcept {
+        uint64_t first, last;
+        memcpy(&first, points, 8); memcpy(&last, points + 127, 8);
+        *exponent = static_cast<int>((std::max)((first >> 52) & 2047, (last >> 52) & 2047));
+        *base = nvarray_interp_fixed_coordinate(points[0], *exponent);
+        const auto span = nvarray_interp_fixed_coordinate(points[127], *exponent) - *base;
+        if (span <= 0) return false;
+        *scale = (UINT64_C(127) << 32) / static_cast<uint64_t>(span);
+        // Avoid the approximate lookup for poorly distributed tables.
+        for (int i = 16; i < 127; i += 16) {
+            const auto offset = nvarray_interp_fixed_coordinate(points[i], *exponent) - *base;
+            const auto estimate = static_cast<int>((static_cast<uint64_t>(offset) * *scale) >> 32);
+            if (estimate < i - 2 || estimate > i + 2) return false;
+        }
+        return true;
+    }
+    static Py_ssize_t nvarray_interp_interval128(const double *points, double query) noexcept {
+        Py_ssize_t index = 0;
+        for (Py_ssize_t step = 64; step; step >>= 1)
+            index += step & -static_cast<Py_ssize_t>(points[index + step] <= query);
+        return index;
+    }
+    static Py_ssize_t nvarray_interp_grid_interval128(const double *points, double query,
+            int exponent, int64_t base, uint64_t scale) noexcept {
+        const auto offset = nvarray_interp_fixed_coordinate(query, exponent) - base;
+        const auto estimate = offset <= 0 ? Py_ssize_t{0} : (std::min)(Py_ssize_t{127},
+            static_cast<Py_ssize_t>((static_cast<uint64_t>(offset) * scale) >> 32));
+        if (query < points[estimate]) {
+            if (estimate && query >= points[estimate - 1]) return estimate - 1;
+        } else {
+            if (estimate == 127 || query < points[estimate + 1]) return estimate;
+            if (estimate == 126 || query < points[estimate + 2]) return estimate + 1;
+        }
+        return nvarray_interp_interval128(points, query);
+    }
     """
+    Py_ssize_t nvarray_interp_interval128(const double *, double) noexcept
+    bint nvarray_interp_grid128(const double *, int *, int64_t *, uint64_t *) noexcept
+    Py_ssize_t nvarray_interp_grid_interval128(const double *, double, int, int64_t, uint64_t) noexcept
     bint nvarray_interp_identity(
         const double *samples, const double *queries, Py_ssize_t size, double *output
     ) noexcept
+
+
+@cython.cdivision(True)
+cdef void _interp_two_queries(
+    nvarray queries, const _numeric_input *data, Py_ssize_t count,
+    const double *p, const double *f, double *target, Py_ssize_t fstep,
+    double left_value, double right_value,
+) noexcept:
+    cdef Py_ssize_t width, rows, step, offset = queries._offset, row, j
+    cdef Py_ssize_t positions[4]
+    cdef double p0 = p[0], p1 = p[1], f0 = f[0], f1 = f[fstep], slope = 0
+    cdef double t, y
+    cdef bint slope_ready = False
+    if _is_contiguous(queries):
+        width, step = count, 1
+    else:
+        width = queries._dims[queries._ndim - 1]
+        step = queries._steps[queries._ndim - 1]
+    rows = count // width
+    for j in range(queries._ndim - 1):
+        positions[j] = 0
+    for row in range(rows):
+        for j in range(width):
+            t = <double>_numeric_value(data[offset + j * step])
+            if c_isnan(t):
+                y = t
+            elif t < p0:
+                y = left_value
+            elif t > p1:
+                y = right_value
+            elif t == p0:
+                y = f0
+            elif t == p1:
+                y = f1
+            else:
+                if not slope_ready:
+                    slope = (f1 - f0) / (p1 - p0)
+                    slope_ready = True
+                y = slope * (t - p0) + f0
+                if c_isnan(y):
+                    y = slope * (t - p1) + f1
+                    if c_isnan(y) and f0 == f1:
+                        y = f0
+            target[j] = y
+        target += width
+        if row + 1 < rows:
+            offset = _next_strided_row(queries, offset, positions, queries._ndim - 1)
 
 
 @cython.cdivision(True)
@@ -1439,8 +1983,20 @@ cdef void _interp_queries(
     cdef Py_ssize_t low, high, mid, half, index, previous = 0
     cdef double t, p0, p1, f0, f1, slope, y, grid_step, estimate
     cdef bint uniform_grid = False, ordered_table = False, grid_checked = False
+    cdef bint approximate_grid = False
+    cdef int grid_exponent = 0, grid_misses = 0
+    cdef int64_t grid_base = 0
+    cdef uint64_t grid_scale = 0
+    cdef bint cache_slopes = n <= 256 and nvarray_can_reorder_float_elements()
+    cdef unsigned char slope_ready[256]
+    cdef double slopes[256]
     if not count:
         return
+    if n == 2 and count >= 64 and cache_slopes and pstep == 1 and NVARRAY_IEEE_BINARY64 and _strict_finite_float_order(p, n):
+        _interp_two_queries(queries, data, count, p, f, target, fstep, left_value, right_value)
+        return
+    if cache_slopes:
+        memset(slope_ready, 0, n)
     if _is_contiguous(queries):
         width, step = count, 1
     else:
@@ -1462,7 +2018,9 @@ cdef void _interp_queries(
             elif t > p[(n - 1) * pstep]:
                 y = right_value
             else:
-                if (
+                if approximate_grid and grid_misses >= 4:
+                    index = nvarray_interp_grid_interval128(p, t, grid_exponent, grid_base, grid_scale)
+                elif (
                     previous + 1 < n
                     and t >= p[(previous + 1) * pstep]
                     and (previous + 2 == n or t < p[(previous + 2) * pstep])
@@ -1490,6 +2048,8 @@ cdef void _interp_queries(
                                         break
                             if not uniform_grid and NVARRAY_IEEE_BINARY64:
                                 ordered_table = _strict_finite_float_order(p, n)
+                                if ordered_table and n == 128:
+                                    approximate_grid = nvarray_interp_grid128(p, &grid_exponent, &grid_base, &grid_scale)
                     if uniform_grid:
                         estimate = (t - p[0]) / grid_step
                         if estimate >= n - 1:
@@ -1502,6 +2062,11 @@ cdef void _interp_queries(
                             index -= 1
                         while index + 1 < n and t >= p[index + 1]:
                             index += 1
+                    elif approximate_grid:
+                        grid_misses += 1
+                        index = nvarray_interp_grid_interval128(p, t, grid_exponent, grid_base, grid_scale)
+                    elif ordered_table and n == 128:
+                        index = nvarray_interp_interval128(p, t)
                     elif ordered_table:
                         # The boundary checks already established p[0] <= t.
                         low, high = 0, n
@@ -1533,7 +2098,13 @@ cdef void _interp_queries(
                     else:
                         p1 = p[(index + 1) * pstep]
                         f1 = f[(index + 1) * fstep]
-                        slope = (f1 - f0) / (p1 - p0)
+                        if cache_slopes:
+                            if not slope_ready[index]:
+                                slopes[index] = (f1 - f0) / (p1 - p0)
+                                slope_ready[index] = 1
+                            slope = slopes[index]
+                        else:
+                            slope = (f1 - f0) / (p1 - p0)
                         y = slope * (t - p0) + f0
                         if c_isnan(y):
                             y = slope * (t - p1) + f1
@@ -1807,6 +2378,20 @@ cdef object _sort_axis(
             for k in range(n):
                 bool_target[k] = bool_source[positions[k] * a._steps[0]] != 0
         return result
+    if a._ndim == 2 and ax == 0 and storage_kind != BOOL and 16 <= n <= 256:
+        source_bytes = <char*>a._storage.data + a._offset * width
+        target_bytes = <char*>result._storage.data
+        if (
+            n == 16 and not descending
+            and (storage_kind == INT or (NVARRAY_IEEE_BINARY64 and sizeof(double) == 8))
+            and nvarray_sort16_columns(source_bytes, target_bytes, rows,
+                source_step, a._steps[1], storage_kind, return_indices)
+        ):
+            return result
+        if nvarray_sort_columns(source_bytes, target_bytes, n, rows,
+                source_step, a._steps[1], 0, rows, storage_kind, return_indices, descending,
+                NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
+            return result
     if a._ndim == 2 and ax == 1 and n <= 16:
         if not NVARRAY_COMMON_KERNELS and n == 3 and a._storage.kind == FLOAT:
             nvarray_sort_float_triplets(
@@ -1923,7 +2508,8 @@ def ix_(*values):
 
     Create an open mesh from one-dimensional numeric or Boolean inputs."""
     cdef nvarray a, indices
-    cdef list result = [], shape
+    cdef list result = []
+    cdef tuple shape
     cdef Py_ssize_t i, j, count
     cdef unsigned char *source
     cdef int64_t *target
@@ -1950,8 +2536,7 @@ def ix_(*values):
                     target[count] = j
                     count += 1
             a = indices
-        shape = [1] * len(values)
-        shape[i] = a.size
+        shape = (1,) * i + (a.size,) + (1,) * (len(values) - i - 1)
         result.append(a.reshape(shape))
     return tuple(result)
 
@@ -2212,6 +2797,22 @@ cdef object _unique_matrix_axis0(
 
 
 cdef tuple _unique_vector_counts(nvarray a):
+    cdef int64_t histogram[64]
+    cdef Py_ssize_t needed, distinct = 0, bucket, at = 0
+    cdef nvarray values_result, counts_result
+    if a._storage.kind == INT and a._steps[0] == 1 and nvarray_count_small_bins(
+        <int64_t*>a._storage.data + a._offset, a._dims[0], histogram, &needed,
+    ):
+        for bucket in range(needed):
+            distinct += histogram[bucket] != 0
+        values_result = _new_vector((distinct,), distinct, INT, False)
+        counts_result = _new_vector(values_result._shape, distinct, INT, False)
+        for bucket in range(needed):
+            if histogram[bucket]:
+                (<int64_t*>values_result._storage.data)[at] = bucket
+                (<int64_t*>counts_result._storage.data)[at] = histogram[bucket]
+                at += 1
+        return values_result, counts_result
     cdef Py_ssize_t n = a._dims[0], i, count = 0, offset
     cdef int kind = a._storage.kind
     cdef nvarray work = _new_array((n,), kind, False), result, counts

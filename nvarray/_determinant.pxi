@@ -71,87 +71,417 @@ cdef object _determinant(object value):
     return determinant_value
 
 
-def _norm_singular_values(rows):
-    """Compute singular values using scaled one-sided Jacobi rotations."""
-    m = len(rows)
-    n = len(rows[0]) if m else 0
+def _norm_line(nvarray a, Py_ssize_t offset, Py_ssize_t length, Py_ssize_t step):
+    cdef Py_ssize_t i
+    for i in range(length):
+        yield (<double*>a._storage.data)[offset + i * step]
+
+
+cdef extern from *:
+    """
+    #include <cfloat>
+    #ifdef FLT_EVAL_METHOD
+    static constexpr bool NVARRAY_NORM_DOUBLE_EVAL = FLT_EVAL_METHOD == 0;
+    #else
+    static constexpr bool NVARRAY_NORM_DOUBLE_EVAL = false;
+    #endif
+    """
+    bint NVARRAY_NORM_DOUBLE_EVAL
+
+
+@cython.cdivision(True)
+cdef double _bounded_hypot(const double *values, Py_ssize_t count) noexcept:
+    cdef Py_ssize_t i
+    cdef uint64_t factor_bits
+    cdef double magnitude, largest = 0.0, factor, scaled, square, updated, root
+    cdef double total = 1.0, product_errors = 0.0, sum_errors = 0.0
+    for i in range(count):
+        magnitude = c_fabs(values[i])
+        if magnitude == 0.0:
+            continue
+        if not 1e-60 <= magnitude <= 1e60:
+            return -1.0
+        if magnitude > largest:
+            largest = magnitude
+    if not largest or count == 1:
+        return largest
+
+    # Scale by a power of two, accumulate exact square residuals and
+    # addition residuals separately, and correct the rounded square root.
+    factor_bits = (<uint64_t>2045 - (_float_magnitude_bits(largest) >> 52)) << 52
+    memcpy(&factor, &factor_bits, sizeof(double))
+    for i in range(count):
+        scaled = c_fabs(values[i]) * factor
+        square = scaled * scaled
+        updated = total + square
+        product_errors += c_fma(scaled, scaled, -square)
+        sum_errors += (total - updated) + square
+        total = updated
+    root = c_sqrt((total - 1.0) + (product_errors + sum_errors))
+    square = -(root * root)
+    updated = total + square
+    product_errors += c_fma(-root, root, -square)
+    sum_errors += (total - updated) + square
+    return (root + ((updated - 1.0) + (product_errors + sum_errors)) / (2.0 * root)) / factor
+
+
+cdef inline double _singular_column_norm(
+    nvarray workspace, Py_ssize_t column, Py_ssize_t length, bint native,
+) except? -1:
+    cdef Py_ssize_t offset = column * length
+    cdef double norm
+    if native:
+        norm = _bounded_hypot(<double*>workspace._storage.data + offset, length)
+        if norm >= 0.0:
+            return norm
+    return math.hypot(*_norm_line(workspace, offset, length, 1))
+
+
+cdef inline double _rotation_hypot(double x, double y, bint native) except? -1:
+    cdef double pair[2]
+    cdef double norm
+    if native:
+        pair[0], pair[1] = x, y
+        norm = _bounded_hypot(pair, 2)
+        if norm >= 0.0:
+            return norm
+    return math.hypot(x, y)
+
+
+@cython.cdivision(True)
+cdef double _norm_correlation(
+    const double *left, const double *right, Py_ssize_t size,
+    double left_norm, double right_norm, bint normalized, double *partials,
+) noexcept:
+    cdef Py_ssize_t i, j, used, count = 0
+    cdef double x, y, high = 0.0, low = 0.0, rounded
+    # Keep the rounding residuals as nonoverlapping partial sums.
+    for i in range(size):
+        if normalized:
+            x = left[i] * right[i]
+        else:
+            x = (left[i] / left_norm) * (right[i] / right_norm)
+        used = 0
+        for j in range(count):
+            y = partials[j]
+            if c_fabs(x) < c_fabs(y):
+                x, y = y, x
+            high = x + y
+            rounded = high - x
+            low = y - rounded
+            if low:
+                partials[used] = low
+                used += 1
+            x = high
+        count = used
+        if x:
+            partials[count] = x
+            count += 1
+    if not count:
+        return 0.0
+    count -= 1
+    high = partials[count]
+    low = 0.0
+    while count:
+        x = high
+        count -= 1
+        y = partials[count]
+        high = x + y
+        rounded = high - x
+        low = y - rounded
+        if low:
+            break
+    # The remaining terms on the same side of a halfway case break the tie.
+    if count and ((low < 0.0 and partials[count - 1] < 0.0) or
+                  (low > 0.0 and partials[count - 1] > 0.0)):
+        y = low * 2.0
+        x = high + y
+        if x - high == y:
+            high = x
+    return high
+
+
+cdef double _singular_norm_fallback(
+    nvarray a, Py_ssize_t offset, Py_ssize_t rows, Py_ssize_t cols,
+    Py_ssize_t row_step, Py_ssize_t col_step, object order,
+) except? -1:
+    cdef Py_ssize_t m = rows, n = cols, i, j, p, q, sweep, limit
+    cdef nvarray workspace, normalized_workspace
+    cdef vector[double] norms, partials
+    cdef vector[unsigned char] normalized
+    cdef double *columns
+    cdef double *left
+    cdef double *right
+    cdef double *unit_columns = NULL
+    cdef double *unit_left
+    cdef double *unit_right
+    cdef double x, y, scale = 0, left_norm, right_norm, correlation
+    cdef double common, alpha, beta, gamma, difference, tangent, cosine, sine
+    cdef double smallest = INFINITY, largest = 0
+    cdef volatile double first, second
+    cdef bint changed
+    cdef bint native_hypot = (
+        NVARRAY_IEEE_BINARY64 and NVARRAY_NORM_DOUBLE_EVAL and fegetround() == FE_TONEAREST
+    )
+    cdef bint cache_normalized = (
+        native_hypot and rows > 1 and cols > 1 and nvarray_can_reorder_float_elements()
+    )
+    cdef volatile double power_exponent = 2.0
     if not m or not n:
-        return []
+        if order == "nuc":
+            return 0.0
+        return (builtins.max if order == 2 else builtins.min)(())
     if m < n:
-        rows = [list(column) for column in zip(*rows)]
         m, n = n, m
-    if builtins.any(not math.isfinite(x) for row in rows for x in row):
-        raise ValueError("singular value computation requires finite values")
-    scale = builtins.max(builtins.abs(x) for row in rows for x in row)
+        row_step, col_step = col_step, row_step
+    for i in range(m):
+        for j in range(n):
+            x = _read_double(a._storage, offset + i * row_step + j * col_step)
+            if not math.isfinite(x):
+                raise ValueError("singular value computation requires finite values")
+            x = c_fabs(x)
+            if x > scale:
+                scale = x
     if scale == 0:
-        return [0.0] * n
-    columns = [[rows[i][j] / scale for i in range(m)] for j in range(n)]
-    for sweep in range(builtins.max(30, 6 * n)):
+        return 0.0
+    workspace = _new_array((n, m), FLOAT, False)
+    columns = <double*>workspace._storage.data
+    norms.resize(n, -1.0)
+    partials.resize(m)
+    if cache_normalized:
+        normalized_workspace = _new_array((n, m), FLOAT, False)
+        unit_columns = <double*>normalized_workspace._storage.data
+        normalized.resize(n, 0)
+    for j in range(n):
+        for i in range(m):
+            columns[j * m + i] = (
+                _read_double(a._storage, offset + i * row_step + j * col_step) / scale
+            )
+    limit = builtins.max(30, 6 * n)
+    for sweep in range(limit):
         changed = False
         for p in range(n):
+            left = columns + p * m
             for q in range(p + 1, n):
-                left, right = columns[p], columns[q]
-                left_norm = math.hypot(*left)
-                right_norm = math.hypot(*right)
+                right = columns + q * m
+                # A rotation changes only its two columns.
+                if norms[p] < 0:
+                    norms[p] = _singular_column_norm(workspace, p, m, native_hypot)
+                if norms[q] < 0:
+                    norms[q] = _singular_column_norm(workspace, q, m, native_hypot)
+                left_norm, right_norm = norms[p], norms[q]
                 if left_norm == 0 or right_norm == 0:
                     continue
-                correlation = math.fsum(
-                    (x / left_norm) * (y / right_norm) for x, y in zip(left, right)
-                )
-                if builtins.abs(correlation) <= 2.220446049250313e-16:
+                if cache_normalized:
+                    unit_left = unit_columns + p * m
+                    unit_right = unit_columns + q * m
+                    if not normalized[p]:
+                        for i in range(m):
+                            unit_left[i] = left[i] / left_norm
+                        normalized[p] = 1
+                    if not normalized[q]:
+                        for i in range(m):
+                            unit_right[i] = right[i] / right_norm
+                        normalized[q] = 1
+                    correlation = _norm_correlation(
+                        unit_left, unit_right, m, left_norm, right_norm, True, partials.data()
+                    )
+                else:
+                    correlation = _norm_correlation(
+                        left, right, m, left_norm, right_norm, False, partials.data()
+                    )
+                if c_fabs(correlation) <= 2.220446049250313e-16:
                     continue
-                common = builtins.max(left_norm, right_norm)
-                alpha = (left_norm / common) ** 2
-                beta = (right_norm / common) ** 2
-                gamma = correlation * (left_norm / common) * (right_norm / common)
+                common = left_norm if left_norm >= right_norm else right_norm
+                x = left_norm / common
+                y = right_norm / common
+                if native_hypot:
+                    alpha = c_pow(x, power_exponent)
+                    beta = c_pow(y, power_exponent)
+                else:
+                    alpha = (<object>x) ** 2
+                    beta = (<object>y) ** 2
+                gamma = correlation * x
+                gamma *= y
                 if gamma == 0:
                     continue
                 difference = beta - alpha
                 if difference == 0:
-                    tangent = math.copysign(1.0, gamma)
+                    tangent = c_copysign(1.0, gamma)
                 else:
-                    tangent = (
-                        2
-                        * gamma
-                        / (
-                            difference
-                            + math.copysign(
-                                math.hypot(difference, 2 * gamma), difference
-                            )
-                        )
+                    tangent = (2 * gamma) / (
+                        difference + c_copysign(_rotation_hypot(difference, 2 * gamma, native_hypot), difference)
                     )
-                cosine = 1.0 / math.hypot(1.0, tangent)
+                cosine = 1.0 / _rotation_hypot(1.0, tangent, native_hypot)
                 sine = cosine * tangent
-                columns[p] = [cosine * x - sine * y for x, y in zip(left, right)]
-                columns[q] = [sine * x + cosine * y for x, y in zip(left, right)]
+                for i in range(m):
+                    x = left[i]
+                    y = right[i]
+                    first = cosine * x
+                    second = sine * y
+                    left[i] = first - second
+                    first = sine * x
+                    second = cosine * y
+                    right[i] = first + second
+                norms[p] = norms[q] = -1.0
+                if cache_normalized:
+                    normalized[p] = normalized[q] = 0
                 changed = True
         if not changed:
             break
     else:
         raise ArithmeticError("singular value computation did not converge")
-    return [math.hypot(*column) * scale for column in columns]
+    for j in range(n):
+        x = norms[j]
+        if x < 0:
+            x = _singular_column_norm(workspace, j, m, native_hypot)
+        x *= scale
+        columns[j * m] = x
+        if x < smallest:
+            smallest = x
+        if x > largest:
+            largest = x
+    if order == "nuc":
+        return builtins.sum(_norm_line(workspace, 0, n, m))
+    return largest if order == 2 else smallest
 
 
-def _norm_vector_values(values, order):
-    magnitudes = [builtins.abs(x) for x in values]
-    if order == 0:
-        return float(builtins.sum(x != 0 for x in values))
-    if builtins.any(math.isnan(x) for x in magnitudes):
-        return float("nan")
+def _norm_terms(nvarray a, Py_ssize_t offset, Py_ssize_t rows, Py_ssize_t cols,
+                Py_ssize_t row_step, Py_ssize_t col_step, bint square):
+    cdef Py_ssize_t i, j
+    cdef double value
+    for i in range(rows):
+        for j in range(cols):
+            value = _read_double(a._storage, offset + i * row_step + j * col_step)
+            if square:
+                yield value * value
+            else:
+                yield c_fabs(value)
+
+
+cdef inline void _accumulate_power_norm_term(
+    double term, double *total, double *correction,
+) noexcept:
+    cdef double previous = total[0]
+    cdef double updated = previous + term
+    if previous >= term:
+        correction[0] += (previous - updated) + term
+    else:
+        correction[0] += (term - updated) + previous
+    total[0] = updated
+
+
+@cython.cdivision(True)
+cdef double _bounded_float_power_norm(
+    const double *source, Py_ssize_t size, Py_ssize_t step, double exponent,
+) noexcept:
+    cdef Py_ssize_t i = 0, start, end, done = 0
+    cdef uint64_t outside, low = _float_magnitude_bits(0.0625)
+    cdef uint64_t width = _float_magnitude_bits(16.0) - low
+    cdef double terms[4]
+    cdef double total = 0.0, correction = 0.0
+    for start in range(0, size, 64):
+        end = start + min(64, size - start)
+        outside = 0
+        for i in range(start, end):
+            outside |= _float_magnitude_bits(source[i * step]) - low > width
+        if outside:
+            return -1.0
+    if step == 1 and size >= 32 and nvarray_can_reorder_float_elements():
+        # Keep the compensated accumulation in logical order. Group the
+        # scalar power calls so the processor can overlap independent work.
+        done = size - size % 4
+        for i in range(0, done, 4):
+            terms[0] = c_pow(c_fabs(source[i]), exponent)
+            terms[1] = c_pow(c_fabs(source[i + 1]), exponent)
+            terms[2] = c_pow(c_fabs(source[i + 2]), exponent)
+            terms[3] = c_pow(c_fabs(source[i + 3]), exponent)
+            _accumulate_power_norm_term(terms[0], &total, &correction)
+            _accumulate_power_norm_term(terms[1], &total, &correction)
+            _accumulate_power_norm_term(terms[2], &total, &correction)
+            _accumulate_power_norm_term(terms[3], &total, &correction)
+    for i in range(done, size):
+        _accumulate_power_norm_term(c_pow(c_fabs(source[i * step]), exponent), &total, &correction)
+    if correction:
+        total += correction
+    return c_pow(total, 1.0 / exponent)
+
+
+cdef double _vector_norm_fallback(
+    nvarray a, Py_ssize_t offset, Py_ssize_t n, Py_ssize_t step, object order,
+) except? -1:
+    cdef Py_ssize_t i, nonzero_count = 0
+    cdef double x, smallest = INFINITY, largest = 0.0
+    cdef double exponent, reciprocal, term, updated, total = 0.0, correction = 0.0
+    cdef bint count_nonzero = order == 0
+    if count_nonzero:
+        for i in range(n):
+            nonzero_count += _read_double(a._storage, offset + i * step) != 0
+        return <double>nonzero_count
+    if a._storage.kind == FLOAT and n and type(order) is float and NVARRAY_IEEE_BINARY64:
+        exponent = PyFloat_AS_DOUBLE(order)
+        if (
+            0.125 <= c_fabs(exponent) <= 8.0
+            and not _scalar_power_mode(exponent)
+            and not _current_vector_math()
+        ):
+            x = _bounded_float_power_norm(<const double*>a._storage.data + offset, n, step, exponent)
+            if x >= 0.0:
+                return x
+    for i in range(n):
+        x = c_fabs(_read_double(a._storage, offset + i * step))
+        if c_isnan(x):
+            return float("nan")
+        if x < smallest:
+            smallest = x
+        if x > largest:
+            largest = x
     if order == math.inf or order == -math.inf:
-        return (builtins.max if order == math.inf else builtins.min)(magnitudes)
+        if not n:
+            return (builtins.max if order == math.inf else builtins.min)(())
+        return largest if order == math.inf else smallest
     if order is None or order == 2:
-        return math.sqrt(builtins.sum(x * x for x in magnitudes))
+        return math.sqrt(builtins.sum(_norm_terms(a, offset, 1, n, 0, step, True)))
     if order == 1:
-        return builtins.sum(magnitudes)
+        return builtins.sum(_norm_terms(a, offset, 1, n, 0, step, False))
     if not isinstance(order, numbers.Real):
         raise ValueError("invalid norm order for vectors")
-    if order < 0 and 0 in magnitudes:
+    if order < 0 and smallest == 0:
         warnings.warn(
             "divide by zero encountered in power", RuntimeWarning, stacklevel=2
         )
         return 0.0
-    return power(builtins.sum(power(x, order) for x in magnitudes), 1.0 / order)
+    # This domain keeps both the power terms and the final power finite.
+    # Accumulate in input order with the same compensation as Python sum().
+    if n and type(order) is float and smallest >= 0.0625 and largest <= 16.0:
+        exponent = PyFloat_AS_DOUBLE(order)
+        if (
+            0.125 <= c_fabs(exponent) <= 8.0
+            and not _scalar_power_mode(exponent)
+            and not _current_vector_math()
+        ):
+            reciprocal = 1.0 / exponent
+            for i in range(n):
+                x = c_fabs(_read_double(a._storage, offset + i * step))
+                term = c_pow(x, exponent)
+                updated = total + term
+                if total >= term:
+                    correction += (total - updated) + term
+                else:
+                    correction += (term - updated) + total
+                total = updated
+            if correction:
+                total += correction
+            return c_pow(total, reciprocal)
+    return power(
+        builtins.sum(power(x, order) for x in _norm_terms(a, offset, 1, n, 0, step, False)),
+        1.0 / order,
+    )
+
+
+def _norm_vector_values(values, order):
+    cdef nvarray a = _as_array(values)
+    return _vector_norm_fallback(a, a._offset, a._dims[0], a._steps[0], order)
 
 
 @cython.cdivision(True)
@@ -165,6 +495,7 @@ cdef bint _ordinary_vector_norm(
 ) except -1:
     cdef double *source
     cdef double x, term, total = 0.0, correction = 0.0, next_total, exponent
+    cdef double power_terms[2048]
     cdef Py_ssize_t i
     cdef uint64_t magnitude
     cdef int mode, guarded = -1
@@ -196,13 +527,17 @@ cdef bint _ordinary_vector_norm(
     else:
         return False
     source = <double*>a._storage.data + offset
+    if mode == 1 and step == 1 and n >= 128 and nvarray_norm_exact_abs_sum(source, n, answer):
+        return True
     if mode in (4, -4) and step == 1 and n >= 16:
         guarded = nvarray_norm_extreme(source, n, mode == 4, answer)
         if guarded >= 0:
             return guarded == 1
-    if NVARRAY_ARM64_KERNELS and mode == 1 and step == 1 and n >= 64:
-        guarded = nvarray_norm_abs_sum_neon(source, n, answer)
+    if NVARRAY_ARM64_KERNELS and step == 1 and n >= 64 and (mode == 1 or (mode == 2 and n % 8 == 0)):
+        guarded = nvarray_norm_abs_sum_neon(source, n, answer, mode == 2)
         if guarded >= 0:
+            if guarded == 1 and mode == 2:
+                answer[0] = c_sqrt(answer[0])
             return guarded == 1
     if NVARRAY_ARM64_KERNELS and -2 <= mode <= 3 and step == 1 and n >= 16:
         guarded = nvarray_norm_guard_neon(source, n, mode >= 0)
@@ -264,14 +599,12 @@ cdef bint _ordinary_vector_norm(
         return True
     if not NVARRAY_COMMON_KERNELS and mode in (-2, 3) and step == 1 and n >= 64:
         exponent = -2.0 if mode == -2 else 3.0
-        for i in range(n):
-            term = c_pow(c_fabs(source[i]), exponent)
-            next_total = total + term
-            if total >= term:
-                correction += (total - next_total) + term
-            else:
-                correction += (term - next_total) + total
-            total = next_total
+        if 512 <= n <= 2048 and nvarray_parallel_power_norm(source, power_terms, n, 0, exponent):
+            for i in range(n):
+                _accumulate_power_norm_term(power_terms[i], &total, &correction)
+        else:
+            for i in range(n):
+                _accumulate_power_norm_term(c_pow(c_fabs(source[i]), exponent), &total, &correction)
         answer[0] = c_pow(total + correction, -0.5 if mode == -2 else 1.0 / 3.0)
         return True
     for i in range(n):
@@ -373,6 +706,137 @@ cdef bint _ordinary_matrix_norm(
     return True
 
 
+cdef inline double _jacobi_squared_norm(const double *column, Py_ssize_t size) noexcept:
+    cdef Py_ssize_t i
+    cdef uint64_t magnitude
+    cdef uint64_t smallest = _float_magnitude_bits(1.0)
+    cdef double x, total = 0.0
+    # A nonzero entry in this domain can be squared without underflow.
+    for i in range(size):
+        magnitude = _float_magnitude_bits(column[i])
+        if magnitude and magnitude < smallest:
+            smallest = magnitude
+    if smallest < _float_magnitude_bits(1e-100):
+        return -1.0
+    for i in range(size):
+        x = column[i]
+        total += x * x
+    return total
+
+
+@cython.cdivision(True)
+cdef inline double _norm_dot(
+    const double *left, const double *right, Py_ssize_t size,
+) noexcept:
+    cdef Py_ssize_t i, stop = size - size % 4
+    cdef double sum0 = 0.0, sum1 = 0.0, sum2 = 0.0, sum3 = 0.0
+    for i in range(0, stop, 4):
+        sum0 += left[i] * right[i]
+        sum1 += left[i + 1] * right[i + 1]
+        sum2 += left[i + 2] * right[i + 2]
+        sum3 += left[i + 3] * right[i + 3]
+    sum0 = (sum0 + sum1) + (sum2 + sum3)
+    for i in range(stop, size):
+        sum0 += left[i] * right[i]
+    return sum0
+
+
+@cython.cdivision(True)
+cdef bint _gram_nuclear_norm(
+    const double *columns, Py_ssize_t m, Py_ssize_t n, double *answer,
+) noexcept:
+    cdef double gram[32][32]
+    cdef double diagonal[32]
+    cdef double edge[32]
+    cdef double u[32]
+    cdef double work[32]
+    cdef double length, component, projection, shift, radius, gap, g, p, q
+    cdef double sine, cosine, lower, upper, total = 0.0
+    cdef Py_ssize_t i, j, k, end, iteration
+    for i in range(n):
+        for j in range(i + 1):
+            gram[i][j] = gram[j][i] = _norm_dot(columns + i * m, columns + j * m, m)
+
+    # Householder similarity reduces the Gram matrix to tridiagonal form.
+    for k in range(n - 2):
+        diagonal[k] = gram[k][k]
+        length = c_sqrt(_norm_dot(&gram[k][k + 1], &gram[k][k + 1], n - k - 1))
+        if length <= 2.220446049250313e-16 * (diagonal[k] + 1.0):
+            edge[k] = 0.0
+            continue
+        edge[k] = -c_copysign(length, gram[k][k + 1])
+        component = gram[k][k + 1] - edge[k]
+        shift = 1.0 / c_sqrt(2.0 * length * c_fabs(component))
+        u[k + 1] = component * shift
+        for i in range(k + 2, n):
+            u[i] = gram[k][i] * shift
+        for i in range(k + 1, n):
+            work[i] = 2.0 * _norm_dot(&gram[i][k + 1], &u[k + 1], n - k - 1)
+        projection = _norm_dot(&u[k + 1], &work[k + 1], n - k - 1)
+        for i in range(k + 1, n):
+            work[i] -= projection * u[i]
+        for i in range(k + 1, n):
+            for j in range(k + 1, i + 1):
+                gram[i][j] = gram[j][i] = gram[i][j] - u[i] * work[j] - work[i] * u[j]
+    diagonal[n - 2] = gram[n - 2][n - 2]
+    diagonal[n - 1] = gram[n - 1][n - 1]
+    edge[n - 2] = gram[n - 2][n - 1]
+    edge[n - 1] = 0.0
+
+    # Implicit QL steps with Wilkinson shifts need only the two diagonals.
+    # See Bowdler, Martin, Reinsch and Wilkinson, Numer. Math. 11 (1968).
+    for k in range(n):
+        for iteration in range(30):
+            for end in range(k, n - 1):
+                if c_fabs(edge[end]) <= 2.220446049250313e-16 * (
+                    c_fabs(diagonal[end]) + c_fabs(diagonal[end + 1])
+                ):
+                    break
+            else:
+                end = n - 1
+            if end == k:
+                break
+            gap = 0.5 * (diagonal[k + 1] - diagonal[k])
+            radius = c_sqrt(gap * gap + edge[k] * edge[k])
+            shift = edge[k] * (edge[k] / (gap + c_copysign(radius, gap)))
+            g = diagonal[end] - diagonal[k] + shift
+            sine, cosine, p = 1.0, 1.0, 0.0
+            for i in range(end - 1, k - 1, -1):
+                q = sine * edge[i]
+                component = cosine * edge[i]
+                radius = c_sqrt(g * g + q * q)
+                edge[i + 1] = radius
+                if radius <= 1e-140:
+                    return False
+                sine, cosine = q / radius, g / radius
+                g = diagonal[i + 1] - p
+                length = (diagonal[i] - g) * sine + 2.0 * cosine * component
+                p = sine * length
+                diagonal[i + 1] = g + p
+                g = cosine * length - component
+            diagonal[k] -= p
+            edge[k] = g
+            edge[end] = 0.0
+        else:
+            return False
+    lower, upper = INFINITY, 0.0
+    for i in range(n):
+        if not diagonal[i] > 0.0:
+            return False
+        if diagonal[i] < lower:
+            lower = diagonal[i]
+        if diagonal[i] > upper:
+            upper = diagonal[i]
+    # Forming A^T A squares the condition number. Use the direct Jacobi
+    # iteration when small singular values could lose significant digits.
+    if lower <= 1e-4 * upper:
+        return False
+    for i in range(n):
+        total += c_sqrt(diagonal[i])
+    answer[0] = total
+    return True
+
+
 @cython.cdivision(True)
 cdef bint _ordinary_matrix_singular_norm(
     nvarray a,
@@ -384,36 +848,38 @@ cdef bint _ordinary_matrix_singular_norm(
     object order,
     double *answer,
 ) except -1:
-    cdef double data[256], norms[16]
-    cdef double *source
-    cdef double x, y, scale = 0, left_norm, right_norm, correlation, correction
-    cdef double left_inverse, right_inverse
-    cdef double term, next_total, common, alpha, beta, gamma, difference
-    cdef double tangent, cosine, sine, smallest = INFINITY, largest = 0, total = 0
-    cdef Py_ssize_t i, j, p, q, m, n, sweep, limit, tmp
+    cdef double data[1024]
+    cdef double squared_norms[32]
+    cdef double norms[32]
+    cdef const double *source
+    cdef double *left
+    cdef double *right
+    cdef double x, y, scale = 0.0, alpha, beta, gamma, difference, magnitude_x, magnitude_difference
+    cdef double tangent, cosine, sine, smallest = INFINITY, largest = 0.0, total = 0.0
+    cdef Py_ssize_t i, j, p, q, m, n, sweep, limit
     cdef uint64_t magnitude
-    cdef bint changed, have_left, have_right
-    cdef unsigned int valid_norms = 0, left_bit, right_bit
+    cdef bint changed, used_gram
+    cdef fexcept_t saved_errors
+    cdef int speculative_flags = FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW | FE_UNDERFLOW
     if (
         a._storage.kind != FLOAT
         or rows <= 0
         or cols <= 0
-        or rows > 16
-        or cols > 16
+        or rows > 32
+        or cols > 32
         or not NVARRAY_IEEE_BINARY64
-        or sizeof(double) != sizeof(uint64_t)
+        or not NVARRAY_NORM_DOUBLE_EVAL
         or fegetround() != FE_TONEAREST
+        or not nvarray_can_reorder_float_elements()
         or (type(order) is not int and type(order) is not str)
         or order not in (2, -2, "nuc")
     ):
         return False
     source = <double*>a._storage.data + offset
-    if rows < cols:
-        m, n = cols, rows
-        tmp = row_step
-        row_step, col_step = col_step, tmp
-    else:
-        m, n = rows, cols
+    m, n = rows, cols
+    if m < n:
+        m, n = n, m
+        row_step, col_step = col_step, row_step
     for j in range(n):
         for i in range(m):
             x = source[i * row_step + j * col_step]
@@ -425,105 +891,85 @@ cdef bint _ordinary_matrix_singular_norm(
             x = c_fabs(x)
             if x > scale:
                 scale = x
-    if scale == 0:
+    if scale == 0.0:
         answer[0] = 0.0
         return True
     for j in range(n):
+        squared_norms[j] = -1.0
         for i in range(m):
             data[j * m + i] = source[i * row_step + j * col_step] / scale
+    if n > 8 and order == "nuc" and fegetexceptflag(&saved_errors, speculative_flags) == 0:
+        used_gram = _gram_nuclear_norm(data, m, n, answer)
+        if fesetexceptflag(&saved_errors, speculative_flags) != 0:
+            raise RuntimeError("could not restore floating-point exception state")
+        if used_gram:
+            answer[0] *= scale
+            return True
     limit = 6 * n if 6 * n > 30 else 30
     for sweep in range(limit):
         changed = False
         for p in range(n):
-            left_bit = 1 << p
+            left = data + p * m
             for q in range(p + 1, n):
-                right_bit = 1 << q
-                have_left = valid_norms & left_bit
-                have_right = valid_norms & right_bit
-                left_norm = norms[p] if have_left else 0.0
-                right_norm = norms[q] if have_right else 0.0
-                if not have_left or not have_right:
-                    for i in range(m):
-                        x = data[p * m + i]
-                        y = data[q * m + i]
-                        magnitude = _float_magnitude_bits(x)
-                        if magnitude != 0 and magnitude < _float_magnitude_bits(1e-100):
-                            return False
-                        magnitude = _float_magnitude_bits(y)
-                        if magnitude != 0 and magnitude < _float_magnitude_bits(1e-100):
-                            return False
-                        if not have_left:
-                            left_norm += x * x
-                        if not have_right:
-                            right_norm += y * y
-                    if not have_left:
-                        left_norm = c_sqrt(left_norm)
-                        norms[p] = left_norm
-                    if not have_right:
-                        right_norm = c_sqrt(right_norm)
-                        norms[q] = right_norm
-                    valid_norms |= left_bit | right_bit
-                if left_norm == 0 or right_norm == 0:
+                right = data + q * m
+                if squared_norms[p] < 0.0:
+                    squared_norms[p] = _jacobi_squared_norm(left, m)
+                    if squared_norms[p] < 0.0:
+                        return False
+                    norms[p] = c_sqrt(squared_norms[p])
+                if squared_norms[q] < 0.0:
+                    squared_norms[q] = _jacobi_squared_norm(right, m)
+                    if squared_norms[q] < 0.0:
+                        return False
+                    norms[q] = c_sqrt(squared_norms[q])
+                alpha, beta = squared_norms[p], squared_norms[q]
+                if alpha == 0.0 or beta == 0.0:
                     continue
-                correlation = 0
-                correction = 0
-                left_inverse = 1.0 / left_norm
-                right_inverse = 1.0 / right_norm
-                for i in range(m):
-                    term = (data[p * m + i] * left_inverse) * (
-                        data[q * m + i] * right_inverse
-                    )
-                    next_total = correlation + term
-                    if c_fabs(correlation) >= c_fabs(term):
-                        correction += (correlation - next_total) + term
-                    else:
-                        correction += (term - next_total) + correlation
-                    correlation = next_total
-                correlation += correction
-                if c_fabs(correlation) <= 2.220446049250313e-16:
-                    continue
-                common = left_norm if left_norm > right_norm else right_norm
-                alpha = (left_norm / common) * (left_norm / common)
-                beta = (right_norm / common) * (right_norm / common)
-                gamma = correlation * (left_norm / common) * (right_norm / common)
-                if gamma == 0:
+                gamma = _norm_dot(left, right, m)
+                # Allow for rounding in the dot product of the scaled columns.
+                if c_fabs(gamma) <= 8.881784197001252e-16 * norms[p] * norms[q]:
                     continue
                 difference = beta - alpha
-                if difference == 0:
+                if difference == 0.0:
                     tangent = c_copysign(1.0, gamma)
                 else:
-                    tangent = (2 * gamma) / (
-                        difference
-                        + c_copysign(c_hypot(difference, 2 * gamma), difference)
-                    )
-                # The stable rotation formula bounds abs(tangent) by one.
-                # Below 2**-26 hypot(1,tangent) rounds to one; avoid t*t
-                # underflow while preserving that rounded cosine.
-                if c_fabs(tangent) < 1.4901161193847656e-8:
-                    cosine = 1.0
-                else:
+                    x = 2.0 * gamma
+                    magnitude_x = c_fabs(x)
+                    magnitude_difference = c_fabs(difference)
+                    # Avoid squaring a negligible term or an unscaled tiny pair.
+                    if magnitude_x < 1.4901161193847656e-8 * magnitude_difference:
+                        y = magnitude_difference
+                    elif magnitude_difference < 1.4901161193847656e-8 * magnitude_x:
+                        y = magnitude_x
+                    elif magnitude_x < 1e-140 or magnitude_difference < 1e-140:
+                        return False
+                    else:
+                        y = c_sqrt(difference * difference + x * x)
+                    tangent = x / (difference + c_copysign(y, difference))
+                    if c_fabs(tangent) < 1e-100:
+                        return False
+                cosine = 1.0
+                if c_fabs(tangent) >= 1.4901161193847656e-8:
                     cosine = 1.0 / c_sqrt(1.0 + tangent * tangent)
                 sine = cosine * tangent
                 for i in range(m):
-                    x = data[p * m + i]
-                    y = data[q * m + i]
-                    data[p * m + i] = cosine * x - sine * y
-                    data[q * m + i] = sine * x + cosine * y
-                valid_norms &= ~(left_bit | right_bit)
+                    x = left[i]
+                    y = right[i]
+                    left[i] = cosine * x - sine * y
+                    right[i] = sine * x + cosine * y
+                squared_norms[p] = squared_norms[q] = -1.0
                 changed = True
         if not changed:
             break
     else:
         return False
     for j in range(n):
-        x = 0
-        for i in range(m):
-            y = data[j * m + i]
-            magnitude = _float_magnitude_bits(y)
-            if magnitude != 0 and magnitude < _float_magnitude_bits(1e-100):
+        if squared_norms[j] < 0.0:
+            x = _jacobi_squared_norm(data + j * m, m)
+            if x < 0.0:
                 return False
-            x += y * y
-        x = c_sqrt(x) * scale
+            norms[j] = c_sqrt(x)
+        x = norms[j] * scale
         if x < smallest:
             smallest = x
         if x > largest:
@@ -543,9 +989,14 @@ cdef bint _ordinary_matrix_singular_norm(
 cdef object _norm_options(object value, object order, object axis, bint keepdims):
     cdef nvarray a = _as_array(value), result
     cdef tuple axes, shape
-    cdef list dims = [], rows, values, singular
-    cdef Py_ssize_t i, j, k, linear, coord, offset, row_axis, col_axis
-    cdef double answer
+    cdef Py_ssize_t dims[4], result_ndim = 0, lines, width, outer_step, inner_step
+    cdef Py_ssize_t remaining_dims[4], remaining_steps[4], remaining_ndim = 0
+    cdef Py_ssize_t i, j, k, linear, coord, offset, row_axis, col_axis = 0
+    cdef double answer, total, exponent
+    cdef double *target
+    cdef const double *source
+    cdef uint64_t low, span, outside
+    cdef bint minimum, saw_nan
     if axis is None:
         if order is None:
             axes = tuple(range(a._ndim))
@@ -558,33 +1009,71 @@ cdef object _norm_options(object value, object order, object axis, bint keepdims
     if len(axes) not in (1, 2):
         raise ValueError("axis must specify one vector axis or two matrix axes")
     for j in range(a._ndim):
-        if j in axes:
-            if keepdims:
-                dims.append(1)
-        else:
-            dims.append(a._dims[j])
-    shape = tuple(dims)
+        if j not in axes:
+            remaining_dims[remaining_ndim] = a._dims[j]
+            remaining_steps[remaining_ndim] = a._steps[j]
+            remaining_ndim += 1
+            dims[result_ndim] = a._dims[j]
+            result_ndim += 1
+        elif keepdims:
+            dims[result_ndim] = 1
+            result_ndim += 1
+    shape = _layout_tuple(dims, result_ndim)
     result = _new_array(shape if shape else (1,), FLOAT, False)
-    for i in range(result.size):
+    if (
+        len(axes) == 1 and a._ndim == 2 and a._storage.kind == FLOAT
+        and NVARRAY_IEEE_BINARY64 and type(order) is float
+    ):
+        exponent = PyFloat_AS_DOUBLE(order)
+        row_axis = axes[0]
+        width = a._dims[row_axis]
+        if (
+            width and 0.125 <= c_fabs(exponent) <= 8.0 and exponent != -2.0 and exponent != 3.0
+            and not _scalar_power_mode(exponent) and not _current_vector_math()
+        ):
+            lines = a._dims[1 - row_axis]
+            inner_step, outer_step = a._steps[row_axis], a._steps[1 - row_axis]
+            target = <double*>result._storage.data
+            if NVARRAY_PARALLEL_ELEMENTWISE and inner_step == 1 and outer_step == width and lines >= 16 and lines * width >= 2048:
+                source = <const double*>a._storage.data + a._offset
+                low = _float_magnitude_bits(0.0625)
+                span = _float_magnitude_bits(16.0) - low
+                outside = 0
+                for i in range(lines * width):
+                    outside |= _float_magnitude_bits(source[i]) - low > span
+                if not outside and nvarray_parallel_power_norm(source, target, lines, width, exponent):
+                    return result
+            for i in range(lines):
+                offset = a._offset + i * outer_step
+                answer = _bounded_float_power_norm(
+                    <const double*>a._storage.data + offset, width, inner_step, exponent,
+                )
+                if answer < 0.0:
+                    answer = _vector_norm_fallback(a, offset, width, inner_step, order)
+                target[i] = answer
+            return result
+    row_axis = axes[0]
+    if len(axes) == 2:
+        col_axis = axes[1]
+    target = <double*>result._storage.data
+    for i in range(_array_size(result)):
         linear = i
         offset = a._offset
-        for j in range(a._ndim - 1, -1, -1):
-            if j not in axes:
-                coord = linear % a._dims[j]
-                linear //= a._dims[j]
-                offset += coord * a._steps[j]
-        row_axis = axes[0]
+        if remaining_ndim == 1:
+            offset += i * remaining_steps[0]
+        else:
+            for j in range(remaining_ndim - 1, -1, -1):
+                coord = linear % remaining_dims[j]
+                linear //= remaining_dims[j]
+                offset += coord * remaining_steps[j]
         if len(axes) == 1:
             if not _ordinary_vector_norm(
                 a, offset, a._dims[row_axis], a._steps[row_axis], order, &answer
             ):
-                values = [
-                    _read_double(a._storage, offset + j * a._steps[row_axis])
-                    for j in range(a._dims[row_axis])
-                ]
-                answer = _norm_vector_values(values, order)
+                answer = _vector_norm_fallback(
+                    a, offset, a._dims[row_axis], a._steps[row_axis], order
+                )
         else:
-            col_axis = axes[1]
             if not _ordinary_matrix_norm(
                 a,
                 offset,
@@ -604,45 +1093,42 @@ cdef object _norm_options(object value, object order, object axis, bint keepdims
                 order,
                 &answer,
             ):
-                rows = [
-                    [
-                        _read_double(
-                            a._storage,
-                            offset + j * a._steps[row_axis] + k * a._steps[col_axis],
-                        )
-                        for k in range(a._dims[col_axis])
-                    ]
-                    for j in range(a._dims[row_axis])
-                ]
                 if order is None or order == "fro" or order == "f":
-                    answer = math.sqrt(builtins.sum(x * x for row in rows for x in row))
+                    answer = math.sqrt(builtins.sum(_norm_terms(
+                        a, offset, a._dims[row_axis], a._dims[col_axis],
+                        a._steps[row_axis], a._steps[col_axis], True,
+                    )))
                 elif order in (1, -1, math.inf, -math.inf):
-                    if order in (1, -1):
-                        values = [
-                            builtins.sum(builtins.abs(row[k]) for row in rows)
-                            for k in range(a._dims[col_axis])
-                        ]
+                    if order == 1 or order == -1:
+                        lines, width = a._dims[col_axis], a._dims[row_axis]
+                        outer_step, inner_step = a._steps[col_axis], a._steps[row_axis]
                     else:
-                        values = [
-                            builtins.sum(builtins.abs(x) for x in row) for row in rows
-                        ]
-                    if builtins.any(math.isnan(x) for x in values):
+                        lines, width = a._dims[row_axis], a._dims[col_axis]
+                        outer_step, inner_step = a._steps[row_axis], a._steps[col_axis]
+                    minimum = order == -1 or order == -math.inf
+                    if not lines:
+                        answer = (builtins.min if minimum else builtins.max)(())
+                    answer = INFINITY if minimum else 0.0
+                    saw_nan = False
+                    for j in range(lines):
+                        total = builtins.sum(_norm_terms(
+                            a, offset + j * outer_step, 1, width, 0, inner_step, False
+                        ))
+                        saw_nan = saw_nan or math.isnan(total)
+                        if not saw_nan and (
+                            (minimum and total < answer) or (not minimum and total > answer)
+                        ):
+                            answer = total
+                    if saw_nan:
                         answer = NAN
-                    else:
-                        answer = (
-                            builtins.max if order in (1, math.inf) else builtins.min
-                        )(values)
                 elif order in (2, -2, "nuc"):
-                    singular = _norm_singular_values(rows)
-                    if order == "nuc":
-                        answer = builtins.sum(singular)
-                    else:
-                        answer = (builtins.max if order == 2 else builtins.min)(
-                            singular
-                        )
+                    answer = _singular_norm_fallback(
+                        a, offset, a._dims[row_axis], a._dims[col_axis],
+                        a._steps[row_axis], a._steps[col_axis], order,
+                    )
                 else:
                     raise ValueError("invalid norm order for matrices")
-        _write_double(result._storage, i, answer)
+        target[i] = answer
     return result if shape else result._get(0)
 
 
@@ -679,13 +1165,25 @@ class _Linalg:
             vector = value
             if vector._ndim == 1:
                 if (
+                    NVARRAY_ARM64_KERNELS and vector._storage.kind == FLOAT
+                    and vector._steps[0] == 1 and vector._dims[0] >= 64
+                    and (type(ord) is int or type(ord) is float)
+                    and (ord == 1 or (ord == 2 and vector._dims[0] % 8 == 0))
+                    and fegetround() == FE_TONEAREST
+                ):
+                    source = <double*>vector._storage.data + vector._offset
+                    if ord == 1 and nvarray_norm_exact_abs_sum(source, vector._dims[0], &length):
+                        return length
+                    if nvarray_norm_abs_sum_neon(source, vector._dims[0], &length, ord == 2) == 1:
+                        return c_sqrt(length) if ord == 2 else length
+                if (
                     NVARRAY_X64_SSE2 and vector._storage.kind == FLOAT
                     and vector._steps[0] == 1 and vector._dims[0] >= 64
                     and (type(ord) is int or type(ord) is float) and ord == 1
                     and fegetround() == FE_TONEAREST
                 ):
                     source = <double*>vector._storage.data + vector._offset
-                    if nvarray_norm_abs_sum_x64(source, vector._dims[0], &length) == 1:
+                    if nvarray_norm_exact_abs_sum(source, vector._dims[0], &length) or nvarray_norm_abs_sum_x64(source, vector._dims[0], &length) == 1:
                         return length
                 if _ordinary_vector_norm(
                     vector, vector._offset, vector._dims[0], vector._steps[0], ord, &length

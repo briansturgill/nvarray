@@ -329,8 +329,11 @@ def test_public_argument_benchmark(benchmark, case, size, backend):
     operation, args, options = argument_case(case, size, backend)
     reference, ref_args, ref_options = argument_case(case, size, "numpy")
     expected = reference(*ref_args, **ref_options)
+    # Amortize timer overhead for short public calls, keeping the same
+    # callable and arguments as the larger fixtures.
+    iterations = 200 if size == 8 else 10
     actual = benchmark.pedantic(
-        operation, args=args, kwargs=options, rounds=20, iterations=10, warmup_rounds=2
+        operation, args=args, kwargs=options, rounds=20, iterations=iterations, warmup_rounds=2
     )
     if case != "empty_like_shape":
         assert_result(actual, expected)

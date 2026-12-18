@@ -1,5 +1,9 @@
+import sys
+
 from Cython.Build import cythonize
 from setuptools import Extension, setup
+
+thread_flags = ["-pthread"] if sys.platform == "linux" else []
 
 setup(
     packages=["nvarray"],
@@ -15,6 +19,8 @@ setup(
                     "nvarray/_windows_trig.h",
                 ],
                 language="c++",
+                extra_compile_args=thread_flags,
+                extra_link_args=thread_flags,
             )
         ],
         compiler_directives={
