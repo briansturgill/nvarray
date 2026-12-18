@@ -1449,7 +1449,7 @@ def benchmark_supplemental():
             # Longer paired batches reduce scheduling variance in large
             # fixtures that can exercise the worker team.
             large_worker_case = size == 1024 and (
-                name in PREDICATE_LAYOUT_CASES or name in MIXED_ASSIGNMENT_CASES
+                name in COLUMN_MAJOR_CASES or name in PREDICATE_LAYOUT_CASES or name in MIXED_ASSIGNMENT_CASES
                 or name in ("add.vector_out", "sqrt.stepped_out", "linalg.norm.general_order")
             )
             results.extend(_paired_benchmark_rows(

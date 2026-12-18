@@ -529,7 +529,8 @@ cdef nvarray _try_column_major_binary(object function_name, object left, object 
                 0 <= op <= 3 and kind == FLOAT and (
                     (
                         op < 3 and size
-                        and (size <= 256 or ((NVARRAY_ARM_NEON or op == 1 or out is not None)
+                        and (size <= 256 or ((NVARRAY_ARM_NEON or op == 1 or out is not None
+                            or (NVARRAY_PARALLEL_ELEMENTWISE and size >= 32768))
                             and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)))
                     ) or (op == 3 and size > 1 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t))
                 )

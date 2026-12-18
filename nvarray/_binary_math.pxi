@@ -3427,6 +3427,17 @@ cdef bint _try_packed_float_array_output(
     cdef fexcept_t saved
     if (ordered or a._ndim == 2) and not nvarray_can_reorder_float_elements():
         return False
+    # A failed speculative kernel can replay only if both inputs are intact.
+    if target != left_data and target != right_data:
+        if (NVARRAY_PARALLEL_ELEMENTWISE and a._ndim == 1 and size >= 32768
+            and nvarray_parallel_elementwise(left_data, right_data, target, size, NVARRAY_PACKED_ADD + op)):
+            return True
+        if NVARRAY_X64_SSE2 and size >= 128 and size % 4 == 0:
+            if op == 0 and nvarray_add_contiguous_edges(left_data, right_data, size):
+                if nvarray_add_contiguous_x64(left_data, right_data, target, size):
+                    return True
+            elif op == 2 and nvarray_multiply_contiguous_x64(left_data, right_data, target, size):
+                return True
     if ordered:
         flags = nvarray_packed_arithmetic_flags(left_data, right_data, target, size, op, 1, 1)
         if flags >= 0:

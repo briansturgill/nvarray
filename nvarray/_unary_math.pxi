@@ -1319,7 +1319,7 @@ cdef void _transcendental_output_rows(
             memset(seen, 0, sizeof(seen))
         vector_int_sqrt = (
             op == 5 and source_step == 2 and target_step == 2
-            and (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64)
+            and (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64 or NVARRAY_PARALLEL_ELEMENTWISE)
         )
         if op == 1 or (op == 5 and source_step == 2 and target_step == 2):
             # Extend the inner span only while both buffers keep the same pitch.
