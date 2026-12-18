@@ -225,7 +225,7 @@ cdef object _libm_unary(object value, int op, object out=None):
         target = <double*>result._storage.data + result._offset
         if a._storage.kind == FLOAT:
             source = <double*>a._storage.data + a._offset
-            if NVARRAY_MSVC_ARM64:
+            if NVARRAY_MSVC_ARM64 or (NVARRAY_MSVC_X64 and nvarray_vector_math_enabled()):
                 start = nvarray_reversed_vector_libm(source, target, length, op)
                 if not start and nvarray_cached_scalar_libm(
                     source, target, length, -1, op

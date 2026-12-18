@@ -10023,3 +10023,72 @@ still varies substantially with scheduling; Fred's large float add
 reuse remains near parity and its 2.5-order matrix norm remains below
 2× in the two full-run medians. The remaining eligible cases are
 retained in the per-host triage reports.
+
+### Windows x86-64 vector transcendental backend
+
+Bill (Intel Core i7-10710U, MSVC 14.51, UCRT, CPython 3.15.1,
+NumPy 2.5.5) previously had scalar UCRT and exact-result caches in both
+math modes. The dedicated distinct-input benchmark showed a 1.00× geometric
+mean on 1,024-element reused outputs. The shared Arm-derived binary64
+range reductions, coefficient tables, domain guards, and scalar tails
+can also run with two-lane SSE4.2/FMA operations. Screen CPUID, the OS's
+AVX state and default MXCSR before entering the vector code. Keep the
+scalar default and common build using their existing scalar routines.
+
+The initial native vector build passed all 31 switch tests and 128
+layout checks. Its 1,024-element reused-output geometric mean was 2.12×
+versus scalar, including exp 5.205 to 1.879 µs, log2 8.153 to 1.902 µs,
+arcsinh 20.834 to 4.232 µs, and general pow 17.746 to 7.030 µs. The
+period-32 pow fixture regressed from 1.882 to 7.196 µs because the vector
+calculation displaced a much faster existing scalar-period cache. Check
+verified scalar periods before attempting vector math on Windows x64.
+
+The final guarded build on Bill measured a 2.09× geometric mean for those
+same 16 distinct-input cases. Exp measured 4.723 to 1.750 µs, log2 8.070
+to 1.981 µs, and distinct power 19.547 to 7.716 µs. Period-32 power was
+2.012 to 1.975 µs after restoring scalar cache priority. All 100 paired
+cases agreed numerically within the benchmark tolerance with a maximum
+of three ULPs and stable repeated evaluation. A separate sweep used
+16,385 inputs, five domain/exceptional fixtures and four rounding modes
+for all 16 operations. Its 320 comparisons matched flags, errno, warnings,
+scalar fallback bits (including tiny lanes), and the checked numerical
+accuracy. The final full functional suite passed 11,457 tests with 1,008
+skips, and the scalar-default full benchmark met 2,197 of 2,291 targets.
+
+### Apple Silicon vector transcendental backend
+
+On Theburrow (Apple Clang 21.0.0, CPython 3.15.2, NumPy 2.5.5),
+Accelerate's existing guarded vector paths had a geometric mean of 1.64×
+versus scalar on the 16 distinct-input, 1,024-element reused-output cases.
+The shared ARM64 unary and fractional-power kernels, with disjoint input
+guards and existing scalar periodic pow first, raised this to 2.26×.
+Vector exp fell from 2.731 to 1.010 µs, arcsinh from 5.461 to 1.668 µs,
+log from 1.945 to 1.099 µs, log10 from 1.945 to 1.097 µs, and distinct
+power from 8.181 to 4.253 µs. The periodic pow fixture stayed at 1.19 µs.
+The 320 broad numerical and floating-point state comparisons passed.
+The opt-in exact log2 test found an extra inexact flag for powers of two
+because the shared kernel includes a correction for UCRT. On Darwin,
+keep pairs containing exact powers of two on scalar log2.
+
+The existing trig polynomials also improved native Apple sine, cosine,
+acos, atan and atan2. At 1,024 distinct inputs the vector tan candidate
+regressed from 1.590 to 1.804 µs, so prefer vForce for its screened tangent
+domain and use the shared kernel if vForce declines. An isolated C++ test
+of Accelerate vvpow measured 4.072 µs for 1,024 inputs versus 3.892 µs for
+the shared checked power kernel. At 32,768 the times were 130.291 and
+127.228 µs, respectively, both within one ULP of scalar. Keep the shared
+power kernel. Apple's scalar pow(16.0, 0.25) returns exactly 2.0 without
+inexact, unlike the candidate computation. Send positive binary-power
+base lanes through scalar pow, including the scalar-left case.
+
+The final Burrow run measured a 2.40× geometric mean scalar/vector speed
+ratio. Reused exp took 2.487 to 1.008 µs, arcsinh 7.046 to 1.672 µs,
+log10 3.253 to 1.095 µs, atan2 6.342 to 2.435 µs, and distinct power
+8.318 to 4.283 µs. The period-32 power path retained its 1.190 µs timing.
+All 320 broad and 265 exact-value reference checks passed, including
+flags, errno, warnings and non-default rounding modes in the broad sweep.
+The 34 opt-in status tests and the 11,518-test full functional suite
+passed. The 949 skips are platform-specific tests.
+The scalar-default native full benchmark met 2,173 of 2,291 targets,
+with 2,282 NumPy comparisons above parity and 212 of 272 output-reuse
+cases at or above 2.0× NumPy.

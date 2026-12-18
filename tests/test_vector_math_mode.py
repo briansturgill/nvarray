@@ -1,6 +1,7 @@
 """Check the transcendental math switch and scalar layout consistency."""
 
 import os
+import platform
 import subprocess
 import sys
 from contextvars import Context, copy_context
@@ -157,3 +158,69 @@ def test_repeated_log10_keeps_scalar_bits_and_domain_warning():
         assert nv.log10(source, out=source) is source
     np.testing.assert_array_equal(np.asarray(source[:-1]).view(np.uint64), expected[:-1])
     assert np.isnan(source[-1])
+
+
+@pytest.mark.parametrize("name", ("sin", "exp", "log2", "arctan2", "power"))
+def test_native_vector_backend_changes_bits(name):
+    from nvarray import _core
+
+    machine = platform.machine().lower()
+    if sys.platform == "win32" and machine in ("amd64", "x86_64"):
+        from numpy._core._multiarray_umath import __cpu_features__
+        if not all(__cpu_features__.get(key, False) for key in ("AVX", "FMA3", "SSE42")):
+            pytest.skip("requires FMA and SSE4.2")
+    elif sys.platform != "darwin" or machine != "arm64":
+        pytest.skip("checks the Windows x86-64 and Apple Silicon vector backends")
+    if _core._common_kernels:
+        pytest.skip("requires a native build")
+    function = getattr(nv, name)
+    values = np.linspace(0.01, 0.99, 1025)
+    args = (nv.array(values),)
+    if name in ("arctan2", "power"):
+        args += (nv.array(np.linspace(0.17, 1.75, values.size)),)
+    with nv.vector_math(False):
+        scalar = np.asarray(function(*args)).copy()
+    with nv.vector_math(True):
+        vector = np.asarray(function(*args)).copy()
+        assert np.any(vector.view(np.uint64) != scalar.view(np.uint64))
+        np.testing.assert_array_max_ulp(vector, scalar, maxulp=4)
+        out = nv.empty(values.size)
+        assert function(*args, out=out) is out
+        np.testing.assert_array_equal(np.asarray(out).view(np.uint64), vector.view(np.uint64))
+    with nv.vector_math(False):
+        np.testing.assert_array_equal(np.asarray(function(*args)).view(np.uint64), scalar.view(np.uint64))
+
+
+@pytest.mark.skipif(sys.platform != "darwin" or platform.machine().lower() != "arm64",
+                    reason="Apple Silicon floating-point environment")
+@pytest.mark.parametrize("name, values, exponent", (
+    ("log2", [0.125, 0.5, 1.0, 2.0, 16.0], None),
+    ("power", [16.0, 256.0, 0.0625], 0.25),
+))
+def test_darwin_vector_math_exact_binary_powers(name, values, exponent):
+    import ctypes
+    import gc
+
+    env = ctypes.CDLL(None)
+    saved = (ctypes.c_uint64 * 8)()
+    assert env.fegetenv(ctypes.byref(saved)) == 0
+    source = nv.array(np.resize(values, 65))
+    args = (source,) if exponent is None else (source, nv.full(65, exponent))
+    function = getattr(nv, name)
+    out = nv.empty(65)
+    gc_enabled = gc.isenabled()
+    gc.disable()
+    observed = []
+    try:
+        assert env.fesetround(0) == 0
+        for enabled in (False, True):
+            with nv.vector_math(enabled):
+                assert env.feclearexcept(31) == 0
+                result = function(*args, out=out)
+                status = env.fetestexcept(31)
+                observed.append((result.tobytes(), status))
+        assert observed[0] == observed[1]
+    finally:
+        assert env.fesetenv(ctypes.byref(saved)) == 0
+        if gc_enabled:
+            gc.enable()

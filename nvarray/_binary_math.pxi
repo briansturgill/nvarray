@@ -1746,7 +1746,7 @@ cdef object _direct_binary_math_output(object left, object right, object out, in
             _contiguous_float_hypot(ap, &scalar_value, target, length, True)
         else:
             i = 0
-            if NVARRAY_MSVC_ARM64 and length >= 16:
+            if (NVARRAY_MSVC_ARM64 or NVARRAY_MSVC_X64) and length >= 16:
                 if nvarray_vector_atan2_scalar(
                     ap, scalar_value, target, length, reverse
                 ):

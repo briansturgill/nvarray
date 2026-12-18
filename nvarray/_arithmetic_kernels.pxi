@@ -767,6 +767,10 @@ cdef void _contiguous_power_float(
     elif mode:
         nvarray_scalar_power_arithmetic(left, out, size, left_step, mode)
     elif NVARRAY_MSVC_X64 and left_step == 1 and right_step == 0 and size >= 8:
+        if nvarray_vector_math_enabled() and nvarray_vector_power_float(
+            left, right, out, size, left_step, right_step
+        ):
+            return
         exponent = right[0]
         for i in range(0, size - size % 4, 4):
             out[i] = c_pow(left[i], exponent)

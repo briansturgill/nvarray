@@ -18,6 +18,7 @@ setup(
                     "nvarray/_arm64_libm.h",
                     "nvarray/_arm64_libm_data.h",
                     "nvarray/_windows_trig.h",
+                    "nvarray/_x64_libm_simd.h",
                 ],
                 language="c++",
                 extra_compile_args=thread_flags + cpp_flags,
