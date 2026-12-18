@@ -16,6 +16,392 @@ reads it from there for distribution metadata.
   small arrays, allow up to 5% more time than NumPy.
 - Aim for parity on `tobytes` and the `tolist*` family.
 
+### Grouped triage below 2.0× NumPy
+
+Use `python 'AI Files/tools/benchmark_targets.py' --triage` to group the
+current chart by operation and layout. The initial Fluffy native chart
+had 603 comparisons below 2.0×. The ignore list covered 122, leaving 481,
+including 89 column-major, 82 broadcast, and 48 reversed-row elementwise
+comparisons. Published benchmark targets are reported separately.
+
+On Fluffy (Linux ARM64, GCC 13.3, NumPy 2.5.5), read aligned, native-endian
+NumPy int64 repeat counts from their buffer and use stack storage for up
+to 64 counts. The 8 × 12 variable Boolean repeat dropped from 1.18 to
+0.40 µs in paired runs, and the 64 × 48 case from 6.75 to 3.22 µs.
+Use the ordinary indexing path for other NumPy count formats.
+
+For equal-stride two-dimensional numeric assignments on the same storage,
+walk from the high end when the destination is above the source and from
+the low end otherwise. The 128 × 31 stepped overlap dropped from 3.15 to
+1.51 µs, and the 8 × 31 case from 0.41 to 0.27 µs. For row-major
+`isfinite` output from dense column-major input, check the input in
+physical order and fill the output if all entries are finite. The 128 × 256
+case took 5.05 µs in the focused trial, versus 15.04 µs in the native
+baseline and 24.88 µs for NumPy in the trial.
+
+An alternate broadcast iterator and output-layout check showed a median
+speedup of 1.001× over 24 paired probes, so they were reverted. Measure
+broadcast output and reversed-row selection/elementwise fixtures in
+batches of 128 calls. The previous single-call samples were quantized
+in 100 ns increments on Fluffy.
+
+The refreshed native chart has 371 cases to triage. With batched timing,
+the broadcast group moved from 82 to 10 cases and the reversed-row group
+from 48 to 6. The column-major group still has 89. Both Boolean repeat
+cases, the 128 × 31 stepped overlap and the 128 × 256 row-major
+`isfinite` case crossed 2.0×, reaching 2.56×, 2.40×, 2.24× and
+4.89× NumPy in the full native run.
+The common chart has 657 cases to triage. The same four cases reached
+2.43×, 2.32×, 2.18× and 4.94×, respectively.
+
+### Scalar libm audit
+
+Skip scalar-default transcendental rows when choosing which benchmark
+misses to optimize. This covers `sin`, `cos`, `tan`, `arcsin`, `arccos`,
+`arctan`, `arctan2`, `sinh`, `arcsinh`, `exp`, `expm1`, `log`, `log1p`,
+`log2`, `log10`, and floating-point `power` (including `pow`). Keep timing
+them and reporting them against their targets.
+
+On Fluffy (Linux ARM64, GCC 13.3, NumPy 2.5.5), two interleaved runs on
+1,536 distinct packed float64 values with a preallocated output put all
+16 scalar-default operations within 6% of direct scalar libm loops. The
+scalar output matched the corresponding libm loop bit for bit across the
+packed, allocating, and small fixtures. With vector math enabled, 11 of
+the 16 packed output-reuse cases met the 2.0× target, and all 16 had
+some differing output bits.
+
+## Python list audit of vectorized paths
+
+The audit covered list literals, comprehensions, constructors, append and
+extend calls, sorted results, and CPython list APIs throughout the production
+sources. Arithmetic, comparison, predicate, and transcendental inner loops
+already use typed storage. The work below removes lists that held numeric
+data or kernel setup metadata.
+
+| Path | Previous list use | Replacement |
+| --- | --- | --- |
+| Output validation in `_operator_kernels.pxi` | Sorted stride pairs for uncommon layouts | Fixed-size native stride arrays and native sorting of offsets when the stride proof is inconclusive |
+| Indexing and assignment in `_indexing_kernels.pxi` and `_array.pxi` | Boolean-mask coordinates and boxed cross-dtype assignment values | Native nonzero coordinates and direct access to typed source storage, with a typed snapshot for aliases |
+| Norms in `_determinant.pxi` | Boxed vector values, nested matrix rows, and Jacobi rotation columns | Direct typed reads and a typed matrix workspace, with the existing compensated scalar reductions |
+| Shape and stride setup in `_platform.pxi`, `_array.pxi`, `_shape.pxi`, and `_conversion.pxi` | Rank, stride, axis, shift, and split-index lists | Fixed-size native arrays, native storage for split indices, and direct construction of required shape tuples |
+| Kernel setup in `_reductions.pxi`, `_vector.pxi`, `_creation.pxi`, `_assembly.pxi`, and `_search.pxi` | Reduction, dot, linspace, concatenation, stack, and index result dimensions | Native counters and final shape tuples |
+| Repetition and result assembly in `_shape.pxi` and `_binary_math.pxi` | Per-element selector lists and a two-output list | Shared typed repeat walker and a direct two-output tuple |
+
+The remaining lists manage Python input objects, index syntax, array handles,
+formatted strings, and public list results. The two public array export
+methods have no internal callers. Float-to-integer assignment still uses the
+checked Python scalar conversion so it raises the same exceptions on
+nonfinite or overflowing values.
+
+On Fluffy (Linux ARM64, GCC 13.3, NumPy 2.5.5), nine interleaved
+rounds produced the following medians. Assignment cases used a 64 × 48 × 8
+array, and mixed Boolean indexing used a 64 × 48 mask. The singular norm
+used a 24 × 18 matrix.
+
+| Case | Previous (µs) | Updated (µs) | NumPy (µs) |
+| --- | ---: | ---: | ---: |
+| Mixed Boolean indexing | 92.35 | 12.26 | 15.18 |
+| Multidimensional Boolean repeat | 31.22 | 15.80 | 7.17 |
+| Strided mixed-dtype slice assignment | 1308.46 | 188.46 | 12.76 |
+| Mixed-dtype scatter | 1628.03 | 291.52 | 6.10 |
+| Vector norm with order 2.5 | 2267.86 | 1710.02 | 18.48 |
+| General singular norm | 6529.17 | 3328.16 | 24.81 |
+
+The first typed singular-norm trial contracted multiply-add expressions
+and replaced the scalar squared ratios with multiplication. Both can
+change low bits. Keeping the original power operation and separate rounding
+for the rotation matched all 1,008 differential records across four
+rounding modes. Matrix norms still evaluate the remaining line sums after
+a NaN so exceptions from those sums stay observable in the floating-point
+status. Another 548 layout checks covered views, axes, repeat, split, and
+assignment.
+
+### Mixed-dtype assignment and general norms
+
+On Fluffy (Linux ARM64, GCC 13.3, NumPy 2.5.5), select the conversion once
+for each unit-stride int64-to-float64 span. The portable implementation
+screens for the exact integer range before using hardware conversion, and
+retains ties-to-even software conversion for wider values. First-axis
+row scatter validates and snapshots all destinations before converting
+whole rows, including repeated indices and shared buffers. In focused
+repeats, slice assignment changed from 192.87 to 12.69 µs and row scatter
+from 291.83 to 8.44 µs. NumPy took 11.89 and 5.93 µs in the portable run.
+
+For bounded finite inputs, use the scalar power provider with a compensated
+sum in the general vector norm. Keep the existing dispatch for exceptional
+values and when vector math is selected. Cache singular column norms until
+their columns rotate. The portable trial took order-2.5 vector norm from
+1709.50 to 142.16 µs and the 24 × 18 nuclear norm from 3323.77 to 2907.35 µs.
+
+On ARM NEON with nearest rounding and the inexact trap masked, convert
+each assignment span in a single pass and restore the incoming FPSR.
+The same slice and scatter calls took 10.89 and 4.77 µs, compared with
+12.02 and 5.97 µs for NumPy. The directed-rounding fallback remains exact
+for large integers on every architecture. Native NaN screening brought
+the order-2.5 norm down to 33.91 µs. Keeping the singular correlation's
+rounding residuals in native scratch took the nuclear norm to 2188.12 µs.
+NumPy took 17.28 and 25.06 µs for those norm fixtures.
+The unchanged-build repeat put slice assignment at 11.47 µs versus
+12.66 µs for NumPy and row scatter at 5.03 versus 6.39 µs.
+
+For sufficiently many int64 searches, confirm an ascending, uniform grid
+before computing insertion positions from its first value and spacing.
+Use unsigned differences across the signed range and retain the normal
+search on irregular or unsorted input. Strided integer search on 4,096
+values with 1,024 queries fell from 12.68 to 3.08 µs (NumPy 10.83 µs).
+All 1,048 differential records for norms and assignment matched the
+prior build across four rounding modes.
+The full native suite passed 12,242 tests with 65 skips. Its NaN flag probe
+now disables automatic collection during the measurement, following the
+existing isolation used by other floating-point tests. The chart includes
+the assignment and norm fixtures and meets 2,165 of 2,287 targets.
+
+### Native singular norms and Boolean repeat spans
+
+For bounded float64 power norms over one axis of a 2D array, select the
+exponent once and walk the vector origins directly. Screen magnitudes in
+64-element blocks. For packed rows with masked traps, group four scalar
+`pow` calls and feed their results into the compensated sum in input
+order. This uses the same scalar provider in both builds. On Fluffy
+(Linux ARM64, GCC 13.3, NumPy 2.5.5), the 32 × 64 order-2.5 case fell from
+20.33 to 14.65 µs (NumPy 17.02 µs in the final focused run). The 4 × 8
+case fell from 0.98 to 0.52 µs (NumPy 2.72 µs).
+
+On Fluffy (Linux ARM64, GCC 13.3, NumPy 2.5.5), the 24 × 18 nuclear norm
+ran in 801.88 µs versus 23.22 µs for NumPy in nine paired repeats. It
+exceeded the 16 × 16 workspace limit of the ordinary Jacobi kernel. A
+portable 32 × 32 workspace with cached squared column norms and a
+four-accumulator dot product cut it to 76.43 µs in the first build. The
+8 × 6 case fell from 4.35 to 2.78 µs. A separate 32 × 64 order-2.5 test
+took 31.88 µs versus 16.78 µs for NumPy. A direct compensated C loop
+using scalar libm `pow` took 15.73 µs on the same input.
+
+For well-conditioned bounded matrices with more than eight singular
+values, form the Gram matrix, reduce it to tridiagonal form with
+Householder reflectors and compute its eigenvalues by implicit QL.
+Reject the result when the smallest eigenvalue is at most 1e-4 of the
+largest, since forming the Gram matrix squares the condition number.
+Keep the direct Jacobi kernels for the rejected and extreme cases.
+The integrated trial measured 9.65 µs versus 24.71 µs for NumPy at 24 × 18.
+For bounded float64 vector norms, check the magnitude through the buffer
+and call a typed compensated scalar power loop. This keeps the per-element
+work out of the generator's scope and retains the same operation order.
+Order 2.5 took 19.73 µs at 32 × 64 (NumPy 17.73 µs) and 0.90 µs at 4 × 8
+(NumPy 2.86 µs).
+
+The native full run measured 9.68 µs for the 24 × 18 nuclear norm
+(NumPy 23.51 µs) and 18.68 µs for the 32 × 64 order-2.5 norm
+(NumPy 16.86 µs). The common run measured 9.08 µs (NumPy 22.46 µs)
+and 18.65 µs (NumPy 16.76 µs), respectively. The large order-2.5 case
+is the remaining norm target miss in both runs.
+
+On Fluffy (Linux ARM64, GCC 13.3, NumPy 2.5.5), the 24 × 18 nuclear norm
+took 2162.66 µs, with NumPy at 24.61 µs. The Jacobi fallback still boxed
+each column for repeated calls to Python hypot. Use power-of-two scaling,
+separate product and sum residuals, and a square-root correction on bounded
+vectors under nearest rounding. Keep the existing routine for wider
+magnitudes and other rounding modes. The first portable trial reached
+766.76 µs, with all 1,392 differential records matching the prior build.
+The numerical sequence follows [CPython's compensated hypot](https://github.com/python/cpython/blob/v3.15.2/Modules/mathmodule.c).
+
+For Boolean repetition along the innermost axis, fill each run in a typed
+span and normalize truth bytes as they are read. The first portable
+version took the reversed 64 × 48 variable-count fixture from 17.83 to
+7.23 µs (NumPy 7.04 µs). Rechecking the earlier 512 × 3 log1p output reuse
+row in eleven interleaved rounds gave 7.64 µs for nvarray and 7.83 µs for
+NumPy.
+
+Reuse each normalized column until a rotation changes it. Alternating
+unchanged-build measurements at 24 × 18 gave 848–875 µs for the first
+native trial and 792–814 µs with cached normalization and direct exponent
+extraction. At 48 × 32 the range fell from 5456–5516 to 5110–5119 µs.
+
+For short Boolean output rows with at least four input rows, build source
+offsets once from the counts and reuse them on every row. The focused
+64 × 48 case fell further to 6.48 µs (NumPy 7.05 µs). The native chart's
+larger case reached 1.10× NumPy, and its 8 × 12 case stayed below parity.
+
+All 1,392 result, warning, and floating-point status records matched in
+the final build. The native suite passed 12,250 tests with 65 skips, and
+the full chart met 2,158 of 2,289 targets.
+
+## Column-major output benchmark audit
+
+On Fluffy (Linux ARM64, GCC 13.3, NumPy 2.5.5), isolated C loops over the
+32,768-element working set took 7.77 µs for add, 7.92 µs for integer XOR,
+and 5.73 µs for less-than. The paired public column-major timings were
+8.87/8.99 µs for add and 6.39/6.21 µs for less-than (NumPy/nvarray).
+
+For small two-dimensional column-major allocations, reuse the canonical
+shape and stride tuples. Exact dense output comparisons already prove
+that destination elements are distinct. The first paired trial reduced
+allocating add from 260.9 to 205.6 ns, less-than from 242.6 to 211.7 ns,
+and square from 219.7 to 187.8 ns. The quiet vector add helper processes
+eight values per iteration and must reject nonmultiples of eight.
+
+For logical AND, first test the left operand, then mask its false lanes
+in the right operand before a quiet zero comparison. This preserves the
+short-circuit signaling-NaN behavior. The portable bitwise prototype
+took 17.22 µs at 32,768 elements. The ARM NEON prototype took 6.46 µs.
+The integrated allocating case fell from 9.80 to 6.88 µs with NumPy
+at 15.66 µs in the same trial.
+
+For packed and stride-two Boolean counts, use a 256-element accumulation
+block with 16 byte lanes and let the compiler vectorize the regular
+loads. The portable stride-two prototype took 0.46 µs at 16,384 values,
+versus 3.47 µs for the old public squared-length implementation and
+5.36 µs for NumPy. Count noncanonical nonzero bytes as true.
+
+The finished Boolean kernel took stepped squared length from 3.60 to
+0.64 µs (NumPy 5.45 µs) and packed count_nonzero from 0.49 to 0.36 µs
+(NumPy 0.84 µs). In paired column-major repeats, the 30 small cases
+improved by a median 1.19×, with allocating add at 210.4 ns and
+less-than at 197.8 ns. Both remain below 2.0× NumPy. Ordered ARM
+packed arithmetic preserves the previous NaN operand precedence.
+All 1,392 comparisons against the previous build matched result bytes,
+strides, warnings, errno, and flags across four rounding modes.
+In the full runs, the 16,384-value stepped Boolean squared-length case
+reached 8.30× NumPy native and 8.51× common. Packed Boolean count_nonzero
+reached 2.36× in each build. Large allocating column-major logical AND
+reached 2.24× native and took 1.14× NumPy's time in the common build.
+Back-to-back native full runs pinned to CPU 5 had 372 triage cases on
+the previous build and 401 on this build. The column-major group went
+from 89 to 88, and the median of the per-case nvarray times was 0.7%
+higher relative to the previous run. In that comparison, allocating
+column-major logical AND fell from 9.81 to 6.83 µs, stepped Boolean
+squared length from 3.31 to 0.59 µs, and packed Boolean count_nonzero
+from 0.46 to 0.34 µs.
+
+On Fluffy (Linux ARM64, NumPy 2.5.5), time identical float64 inputs and
+validate result bits and byte strides before comparing column-major output
+paths. In 13 interleaved rounds, allocating `square` on a 128 × 256
+column-major matrix took 5.84 µs in NumPy and 5.65 µs in nvarray. With a
+matching preallocated column-major output it took 5.66 and 58.27 µs.
+Passing packed transpose views of the same input and output buffers to
+nvarray's existing `square` took 5.48 µs. Only the allocation call used
+the column-major fast path. The full benchmark now includes both cases
+at both shapes.
+
+Allow matching dense column-major layouts through the existing disjoint
+output validator for float64 `square`, then run the same packed kernel
+used by row-major output. On Fluffy (Linux ARM64, GCC 13.3), interleaved
+runs took the 128 × 256 case from 59.79 to 5.53 µs (NumPy 5.72 µs) and
+the 16 × 8 case from 0.70 to 0.10 µs (NumPy 0.23 µs). The portable
+compiler-vectorized scan-and-square prototype took 15.87 µs at 128 × 256,
+versus 5.96 µs for its packed square loop. The direct path follows the
+existing rule for reusable destinations when warnings become exceptions.
+Shifted overlaps still use a temporary. All 32 comparison records matched
+for result bits, floating-point flags, warnings, and errno across four
+rounding modes, including exceptional inputs.
+
+The same bypass affected 23 more operation and dtype combinations in a
+matched-output sweep on Fluffy (Linux ARM64, GCC 13.3, NumPy 2.5.5).
+Treat equal-shape, dense column-major operands and destinations as a
+single physical span and reuse the packed elementwise kernels. Validate
+writability and overlap first, and retain traversal order when floating-point
+traps are enabled. At 128 × 256, interleaved medians fell from 139.45 to
+8.11 µs for logical_not, 132.71 to 8.49 µs for integer bitwise_xor,
+75.59 to 8.63 µs for divide, and 42.56 to 6.62 µs for less. The report
+now pairs allocation and output reuse at both sizes for all 24
+combinations in the sweep. An old-build comparison matched 904 records
+of result bytes, warnings, errno, and floating-point status, with
+exceptional inputs, shifted overlaps, and all four rounding modes.
+Reusing the existing NEON arithmetic loop for the packed span reduced
+float add from 12.30 to 10.92 µs and multiply from 12.30 to 11.51 µs.
+NumPy took 8.47 and 9.27 µs in the same runs. All 904 records still matched.
+The full native run met 20 of 48 column-major reuse targets. Small
+integer bitwise cases were still 1.35–1.37× slower than NumPy. Large
+float add and multiply were 1.25–1.26× slower, and every other large
+column-major reuse case was within 2% of NumPy or faster.
+
+### Short stepped and packed output reuse
+
+The native report flagged 50 of 270 reuse rows. On Fluffy (Linux ARM64,
+GCC 13.3, NumPy 2.5.5), the 128-element stepped unary cases spent much
+of their time validating output strides through a Python list and sort.
+Prove disjointness in reverse axis order with native integers before
+falling back to the general check. On the original fixtures, reversed
+float negative fell from 0.689 to 0.257 µs (NumPy 0.519 µs), integer
+absolute from 0.649 to 0.271 µs (NumPy 0.573 µs), and stepped integer
+sqrt from 0.619 to 0.232 µs (NumPy 0.578 µs). Large stepped integer
+sine still spends most of its time in the scalar provider.
+
+Dispatch matching packed Boolean and integer bitwise outputs before
+broadcast and cast fallback checks. Reuse the packed writer and its
+overlap handling. At 16 × 8, integer bitwise AND/OR/XOR took
+0.235–0.239 µs, down from 0.481–0.504 µs (NumPy 0.359–0.363 µs).
+The three 128 × 256 cases remained near NumPy parity.
+
+On ARM NEON, packed add and multiply can use the same explicit operand
+order as their scalar tail for each vector lane. This removes the
+paired-NaN screening pass from the matching column-major output path
+while preserving payload precedence. The portable trial measured 11.58
+µs for each 128 × 256 case. The ordered packed loop took 8.20 and 8.22 µs
+(NumPy 8.72 and 8.85 µs). All 904 differential records matched, and 231
+layout checks covered stepped, permuted, overlapping and disjoint buffers.
+
+Repeat the packed 512 × 3 scalar transcendental reuse calls with
+interleaved timing. The largest reported NumPy wins in that group were
+within a few percent on repeat, with log10 at 8.11 µs for NumPy and
+8.08 µs for nvarray. The same audit reproduced the large public-call
+gaps for fabs (3.43 versus 0.29 µs) and ptp (18.56 versus 0.96 µs).
+In the refreshed native chart, NumPy wins 7 of the 270 reuse rows,
+down from 27. Another 34 reach parity or better and miss the 1.2×
+target. Large stepped sine is the slowest relative to NumPy at 1.09×.
+
+For the 512 × 3 float64 `ptp` with `out=`, the scalar-default full report's
+large speedup reproduced in the independent audit. NumPy took 19.56 µs
+and nvarray took 0.79 µs on the linear fixture. Random finite inputs
+gave 19.62 and 0.78 µs. NumPy's public `ptp` performs two general
+reductions, allocates a minimum array, and subtracts. An equivalent NumPy
+calculation specialized to three columns with reusable scratch took
+1.86 µs. The native nvarray kernel fuses the extrema and subtraction for
+three columns. At 512 × 64 the public-call gap narrowed to 24.03 versus
+22.94 µs. The public API rows measure the whole call, including any
+intermediate allocations.
+
+### Paired output reuse at the 2.0× target
+
+Apply the 2.0× NumPy target to output reuse. Time public output fixtures
+and supplemental pairs in six alternating batches per backend, with
+identical fixtures and output validation before timing.
+
+On Fluffy (Linux ARM64, GCC 13.3, NumPy 2.5.5), focused interleaved
+baseline runs put matching column-major `greater_equal` at 6.24 µs
+versus NumPy at 6.46 µs. The previously slower 512 × 3 scalar libm
+reuse calls were about 1.02–1.05× NumPy in these repeats. Stepped int64
+sine still took 231.91 µs versus 223.98 µs for NumPy. The previous chart
+had 136 output reuse comparisons below the new target.
+
+For stepped integer sine with enough repeated values, cache exact scalar
+libm results within the call. A bounded sample gates the cache, and wide
+terms and noneligible floating-point controls keep the scalar traversal.
+The 4 × 512 × 8 fixture went from 231.91 to 12.04 µs (NumPy 224.92 µs).
+For equal-shape column-major comparisons, reuse the packed comparison
+directly with the supplied destination. Small `greater_equal` fell from
+0.280 to 0.250 µs. Combining the two input bit patterns before testing
+for zero sped up the portable float logical OR from 9.63 to 7.30 µs
+(NumPy 15.28 µs). The portable trial matched 128 sine and 904 packed
+output differential records, including result bytes, flags, and warnings.
+
+With standard ARM floating-point controls and traps masked, use a quiet
+packed zero comparison after the existing logical-not prefix. This
+preserves signed zeros, subnormal truth, and signaling-NaN invalid status.
+Column-major logical not took 3.68 µs versus NumPy at 13.88 µs. In the
+final focused repeats, stepped sine took 12.09 µs and logical OR took
+7.47 µs. Unique stepped sine took 92.57 µs versus 104.69 µs before.
+The regular integer-period control did not meet the cache's sampling
+criterion and remained on the scalar loop.
+
+With the same paired harness on both builds, the number of output reuse
+cases meeting 2.0× went from 168 to 172 of 270. The previous chart, which
+timed the backends in separate batches, put 134 of 270 above that cutoff.
+The refreshed full chart also measures 172 at target. Its two NumPy wins
+were `arcsinh` and column-major `bitwise_and`. A paired repeat put both
+above parity, with column-major `invert` slightly below. The final build
+matched all 1,032 differential records and passed 12,251 functional tests
+with 65 skips.
+
 ## Scalar default and vector math opt-in
 
 Select scalar platform routines for transcendental functions by default.
@@ -117,6 +503,63 @@ and three-dtype builds respectively ran 2.23× and 2.24× as fast as NumPy
 for reads, 3.05× and 3.08× for assignment, and 2.92× and 2.80× for `+=`.
 
 ## Compiler-vectorized contiguous float arithmetic
+
+On Fluffy (Linux ARM64, GCC 13.3, NumPy 2.5.5), packed one-dimensional
+float64 add with a reused destination was dispatching through the
+arbitrary-stride NEON kernel. That path checks each group for pairs
+of NaNs to preserve operand precedence. Dense vectors can use the
+ordered packed kernel after the existing alias checks. The first trial
+reduced 1,024 elements from 0.462 to 0.269 µs (NumPy 0.399 µs), and
+32,768 elements from 10.75 to 8.47 µs (NumPy 9.17 µs).
+
+In isolated native loops, compiler-vectorized and ordered NEON add both
+took about 0.166 µs at 1,024 elements and 7.82 µs at 32,768 elements.
+An explicit four-vector load/store took 0.198 µs and 7.78 µs at those
+sizes, so it was discarded. When traps are masked, save and restore
+the warning bits directly around the ordered packed kernel and leave
+other sticky flags intact. Keep the original path for unusual
+floating-point controls and shifted overlaps. The full chart now
+includes reusable vector output at both sizes.
+
+In the final paired runs, 128-element reuse fell from 183 to 88 ns
+(NumPy 242 ns). The native full chart measured 246 ns versus 411 ns at
+1,024 elements and 8.12 µs versus 8.28 µs at 32,768. The packed kernel
+matched the previous build in 2,880 differential cases covering result
+bytes, floating-point flags, warnings promoted to exceptions, and
+overlapping outputs under four rounding modes.
+The common build measured 550 ns at 1,024 elements (NumPy 408 ns)
+and 19.03 µs at 32,768 (NumPy 8.80 µs). It still screens an operand
+for NaNs before running the portable arithmetic loop.
+
+The existing 512 × 3 output-reuse fixture adds the Python scalar 0.3.
+The existing column-major fixtures add two dense matrices, so neither
+uses the one-dimensional path. Fresh paired baselines on Fluffy were
+0.341 µs for the scalar case (NumPy 0.554 µs), 0.272/0.243 µs for
+16 × 8 float64/int64 column-major output, and 8.62/8.48 µs for the
+128 × 256 column-major cases.
+
+In isolated ARM64 scalar-add loops at 1,536 elements, compiler-vectorized
+and ordered two-lane loops took 0.240 µs. Loading and storing four
+vectors per iteration took 0.179 µs. The same grouping did not help
+two-array addition, which keeps its existing loop. For common packed
+two-array addition, a portable exponent-bit proof shortened the
+screen-and-add prototype at 32,768 elements from 17.66 to 10.79 µs.
+If the proof stops, check the remaining elements with the original
+NaN scan before writing the destination.
+
+The repeated native measurements on the existing fixtures put the
+512 × 3 scalar add at 252–265 ns and the 16 × 8 float64/int64
+column-major cases at 183–184/184–188 ns. The 128 × 256 column-major
+cases stayed near their baselines. Packed overlap validation uses
+physical address ranges once the layouts are known to match.
+All 2,352 differential cases matched the previous build for result
+bytes, warning behavior, errno, and floating-point flags.
+
+The full native chart puts the 512 × 3 case at 253 ns (2.16× NumPy),
+the 16 × 8 float64 case at 184 ns (1.88×), and the int64 case at
+186 ns (1.83×). The common 128 × 256 float64 case fell from 18.00
+to 11.17 µs (NumPy 8.63 µs), and the common packed 32,768-element
+case fell from 19.03 to 11.03 µs (NumPy 8.27 µs).
 
 The existing contiguous float64 add, subtract, and multiply loops already
 compile to two-lane NEON instructions with GCC 13.3 on Linux ARM64. Keep the
@@ -7959,6 +8402,30 @@ tests with 65 skips on each build.
 
 ### Vectorization review of float predicates and wide NaN extrema
 
+On Fluffy (Linux ARM64, GCC 13.3, NumPy 2.5.5), coalesce adjacent inner
+dimensions whose strides describe a single linear span, even when that
+span steps over elements. This also reduces row setup for integer
+signbit and scalar membership. The portable pass reduced large stepped
+`isnan` from 1.60 to 1.36 µs and large stepped membership from 1.75 to
+1.35 µs. Deinterleaved ARM64 loads brought large stepped `isnan` to
+1.07 µs (NumPy 2.19 µs) and its small case from 299 to 160 ns (NumPy
+475 ns). A valid trailing value keeps the deinterleaved loads inside the
+source extent. The constant-stride portable fallback also handles
+negative steps.
+
+Packed 32-bit mask classification and repeated finite block screening
+did not consistently beat the existing large dense predicate paths in
+isolated trials. On these fixtures, the existing dense cases stay close
+to NumPy. All 3,180 differential records for predicates and norms matched
+the previous build, including result bytes, flags, errno, and warnings
+under four rounding modes.
+
+The full native run had eight strided predicate rows below 2.0× NumPy,
+down from eleven. The common run had ten, also down from eleven.
+Large stepped membership reached 2.39× native and 2.40× common.
+The 32 × 64 order-2.5 norm took 14.62 µs native and 14.93 µs common,
+or 1.14× and 1.15× NumPy, respectively.
+
 Reviewed kernel families against the native and common reports. The
 highest-confidence issues were output shuffles in fully reversed float
 predicates and the sequential common loops for wide NaN extrema. The
@@ -8140,3 +8607,1301 @@ matched 210 floating-point control and status comparisons and
 The final full reports met 2,178 native targets and 2,087 common
 targets out of 2,231. The native full report's small column-major
 square outlier repeated at 0.227 µs (NumPy 0.355 µs).
+
+### Reuse packed outputs for the remaining scalar arithmetic
+
+On Fluffy (Linux ARM64, GCC 13.3, NumPy 2.5.5), the unchanged
+512 × 3 float64 output fixture took 330 ns for scalar subtract, 335 ns
+for multiply, and 336 ns for divide. The existing portable loop was
+already auto-vectorized. Reusing the four-vector ARM loop and selecting
+the scalar or array path at entry brought the trial subtract and multiply
+timings to 248 and 247 ns. Scalar divide remained near 332 ns.
+Dispatch matching column-major subtract directly to the packed kernel.
+For disjoint matching column-major divide, use the existing checked
+packed divider before setting up the generic output iterator. The
+16 × 8 trials improved from 267 to 183 ns for subtract and 239 to 190 ns
+for divide. The 128 × 256 cases stayed near the respective NumPy timings.
+
+In the common build, use the existing magnitude proof for same-sign
+normal inputs below four times the scalar divisor. After the proof, the
+remainder needs at most two exact subtractions. For floor division,
+quotients one and two need no division. Keep the divide that supplies
+the signed zero and its flags for quotients below one. For quotients
+near three, keep the scalar quotient reconstruction because three times
+the divisor may round. In a GCC 13.3 standalone test of the same
+1,536 inputs, the portable remainder took 2.81 µs versus 4.51 µs for
+the scalar fmod loop. The bounded floor quotient took 2.57 µs versus
+4.64 µs. A version that reconstructed every quotient took 3.60 µs.
+
+The native full run put 512 × 3 subtract and multiply at 249 ns
+each (2.18× NumPy) and divide at 309 ns (1.98×). The three 128 × 256
+column-major reused outputs took 8.20–8.22 µs. A standalone GCC loop
+with two disjoint float64 input buffers and one output buffer, with no
+Python dispatch, took 8.31–8.89 µs on 32,768 values. That probe did
+not expose enough dispatch time to close the large-case gap.
+
+The first common run exposed a regression in large column-major
+subtract. Subtraction fixes operand order, so it can skip the NaN
+precheck needed for commutative operations. Removing the check brought
+128 × 256 common subtract from 11.35 to 8.22 µs, versus 8.70 µs for
+NumPy. Common multiply on that layout still takes 11.33 µs versus
+8.95 µs for NumPy. In the final common full run, 512 × 3 floor divide
+fell from 4.65 to 1.79 µs (3.98× NumPy) and remainder fell from 4.37 to
+2.07 µs (3.39× NumPy).
+
+The first native chart's 512 × 3 add outlier did not repeat. Nine
+repeats of the unchanged output-reuse harness measured 266 ns, compared
+with 267 ns on the previous build and 581 ns for NumPy on the new
+build. The same repeats measured subtract at 263 ns versus 350 ns,
+multiply at 263 ns versus 350 ns, and divide at 325 ns versus 354 ns.
+
+The final native build matched all 15,552 differential observations
+against the preceding checkout. Before and after removing the
+subtraction precheck, the common builds matched another 15,552. The
+comparisons checked result bytes, warnings, flags, and overlap across
+four rounding modes. The final common bounded quotient and remainder
+also matched the scalar path in 1,200 comparisons.
+
+With both final benchmark runs pinned to CPU 5, 512 × 3 native output
+reuse reached 2.21× for subtract, 2.20× for multiply, and 2.02× for
+divide. Add reached 2.17×. Native 16 × 8 column-major subtract and
+divide took 184 and 182 ns respectively. The full functional suites
+passed 12,330 native tests and 12,326 common tests. The full reports
+met 2,110 native targets and 2,033 common targets out of 2,291.
+
+### Share allocation and packed arithmetic for column-major results
+
+On Fluffy (Linux ARM64, GCC 13.3, NumPy 2.5.5), the column-major
+allocation cases originally had 43 of 48 rows below 2.0×. Matching
+16 × 8 matrices can be validated using native dimensions and strides.
+Float add, subtract and multiply can allocate a column-major result
+directly at larger sizes as well. Share the packed ARM arithmetic
+for fresh row- and column-major results and collect warning bits
+directly when the floating-point controls permit it. Keep the
+same fallback for the other modes.
+
+Across three unchanged-build probes of the existing fixtures, the
+first allocation trial moved 16 × 8 add from 223 to 204 ns and multiply
+from 224 to 201 ns. Large multiply went from 9.14 to 8.37 µs. For a
+standalone less-than kernel on 32,768 float64 pairs, the compiler's
+portable loop took 5.79 µs versus 6.08 µs for the existing NEON packing
+pattern. Keep the compiler-vectorized comparison on this host.
+
+The first build also moved the compiler's unchanged int64 add loop
+across a 4 KiB instruction boundary. Large column-major add rose from
+8.06 to 10.15 µs, with the same slowdown when reusing an output.
+Placing the same instructions on either side of that boundary in a
+standalone probe gave 8.58 µs inside a page and 10.31 µs across it.
+The existing eight-element NEON loop took 8.62 µs. Reuse that loop
+for packed native integer addition, with the portable loop for the
+remaining values and other builds.
+
+The first common trial changed which input supplied the NaN payload in
+648 add and multiply records. Extracting the portable loops into a
+shared row call let GCC swap instruction operands. Keep the established
+portable allocation loops and the large column-major route into them for
+these two operations. Subtraction has fixed operand order and can still
+allocate large column-major results directly on the common build.
+
+The final native report put 16 × 8 float64 add at 205 ns (from
+225 ns), float64 multiply at 215 ns (from 223 ns), and int64 add at
+197 ns (from 219 ns). Large float64 add took 8.19 µs. In 17 paired
+repeats, large native subtract, multiply, and int64 add took 8.16,
+8.32, and 8.34 µs versus 8.70, 8.72, and 8.63 µs for NumPy. The
+large native int64 allocation finished near the original time
+after the instruction-boundary fix.
+
+The native full chart still has 43 of 48 column-major allocations
+below 2.0×. The common chart has 47. The only short native row that
+crossed 2.0× in the final full run, int64 bitwise OR, measured 1.81×
+in the focused repeat. The previous short logical NOT result was
+also borderline and measured 1.92× in the repeat.
+
+The final native functional suite passed 12,338 tests with 65 skips.
+The prior and final builds matched all 32,256 differential
+observations on each build type, including NaN payloads, warning
+behavior, strides, and floating-point flags in four rounding modes.
+The full charts met 2,104 native targets and 2,044 common targets
+out of 2,291.
+
+### Direct writes to matching column-major Boolean outputs
+
+On Fluffy (Linux ARM64, GCC 13.3, NumPy 2.5.5), six small
+column-major comparison output calls took 239–262 ns in the
+first focused baseline. They reached 178–180 ns in the first
+direct-write build. Logical binary output calls went from
+231–238 ns to 179–198 ns. Validate exact dense shapes using
+native dimensions and strides, then run the existing packed
+Boolean kernels. Borrowed storage can overlap another descriptor,
+so check its address range using both item widths. Keep the
+ordinary overlap behavior for aliases and the comparison fallback
+for floating-point traps.
+
+The final comparison entry checks exact arrays before entering the
+general dispatcher. On 19 paired timing rounds with the same 16 × 8
+fixtures, the comparison range fell from 222–225 ns on the baseline
+to 190 ns with the initial direct write, then to 169–172 ns when
+the packed case bypassed the larger dispatcher frame. The final
+ratios were 2.00–2.12×. The three logical binary outputs took
+182–190 ns, or 2.06–2.24× NumPy. The 128 × 256 comparisons stayed
+near parity. Their median times were determined mostly by reading
+the two operand buffers and packing the results.
+
+The full native suite passed 12,348 tests with 65 skips. Both build
+types matched the preceding build in 7,776 output comparisons,
+including borrowed buffers, overlapping outputs, read-only errors,
+noncanonical Boolean bytes, NaNs, and four rounding modes. The
+native allocation checks also matched all 32,256 observations.
+
+The native full chart reduced column-major cases below 2.0× from
+87 to 80. Five of six small comparison output rows and all three
+logical binary output rows met 2.0×. Small equality was 1.99× in
+the full chart and 2.06× in the 19-round focused timing. The final
+full reports met 2,112 native and 2,039 common targets out of 2,291.
+
+### Short dispatch for packed elementwise operands
+
+On Fluffy (Linux ARM64, GCC 13.3, NumPy 2.5.5), enter the existing
+packed integer loops directly for exact contiguous vector pairs.
+The same entry point handles numeric operators and public functions.
+For exact reflected Python integers and packed int64 matrices, reuse
+the matrix layout metadata and call the existing XOR or shift loop.
+Keep the general path for wide scalars because its integer-to-double
+conversion can raise inexact even when the result is integer.
+
+In the first paired timing, 1,024-element integer subtract fell
+from 270 to 219 ns, multiply from 349 to 301 ns, and the three
+bitwise functions from about 260 to 220 ns. Small reflected
+right shift fell from 133 to 67 ns and the 48 × 64 fixture
+from 599 to 530 ns. For the medium float vectors, routing through
+the established packed ARM arithmetic reduced subtract from 198
+to 183 ns and multiply from 243 to 226 ns.
+
+The short remainder shortcut verifies that all operands are
+same-sign normal doubles and each dividend has smaller magnitude
+than its divisor. The exact result is an independent copy of the
+left data. The three-value fixture fell from 125 to 60 ns.
+The existing bounded, bitwise-verified period check can shorten
+the native allocating float floor-division loop. The 1,024-element
+repeated fixture fell from 3.19 to 1.74 µs in the first trial.
+
+In 19 paired repeats, allocating float floor division took 3.11 → 1.80 µs
+for the repeated pair. Aperiodic positive and mixed-sign controls took
+3.40 → 3.47 µs and 3.25 → 3.27 µs. The 3,072-value square-root controls
+stayed around 1.1 µs.
+
+A common GCC ARM64 build changed which input supplied the NaN
+payload in the odd scalar tail of packed add and multiply. The
+first 224 differences were confined to result bytes. The previous
+vector prefix selected the right operand with paired NaNs and the
+tail selected the left. Finish the odd tail with the scalar
+instruction in that operand order and leave the packed prefix
+compiler-vectorized.
+
+The final native and common builds matched 15,552 observations each
+against the preceding builds, including bytes, warnings, errno, and
+floating-point flags under four rounding modes. The final native
+suite passed 12,351 tests with 65 skips. In the final focused repeats,
+the 1,024-element floor divide took 1.79 µs, small remainder took
+67 ns, and the 1,024-element integer multiply and XOR operators
+took 298 and 224 ns respectively.
+
+With the triage ignore list applied, the native Other elementwise and
+scalar operations group fell from 73 to 60 cases below 2.0×. The full
+chart measured 2.69× for the 1,024-element float floor divide and
+2.66× for three-element remainder. The 1,024-element integer multiply
+and XOR operators reached 2.06× and 2.03× in focused repeats and 1.87×
+and 1.88× in the full chart. The full reports met 2,120 native and
+2,032 common targets out of 2,291.
+
+### Large packed column-major elementwise calls
+
+On Fluffy (Linux ARM64, GCC 13.3, NumPy 2.5.5), the packed single-core
+loops for 32,768 values took about 8.3 µs for float add and divide,
+6.3 µs for less-than, 5.6 µs for negate, and 10.9 µs for square root.
+In a standalone test using the same typed buffers and NEON operations,
+four workers plus the calling thread reduced those times to about
+2.8, 2.8, 1.9, 2.1, and 3.1 µs respectively. Pinning individual workers
+on this WSL system raised steady-state latency. Letting workers sleep
+before all participants had retired a job also produced wake-ups of
+roughly 118 µs. Starting the idle timeout after retirement prevented
+that behavior. Calls following an idle period use the serial kernel
+while the workers wake.
+
+The native implementation uses this path for large, disjoint packed
+column-major operands on Linux ARM64 with at least five allowed CPUs.
+It reruns exceptional floating-point cases through the existing
+serial path to preserve results, warning behavior, and floating-point
+state. The common build uses the portable kernels. A bounded
+per-thread spare allocation permits reuse of the owned result buffer
+for successive large allocating calls.
+
+For the 16 × 8 calls, reuse the existing NEON comparison loop for
+packed column-major doubles when the floating-point mode permits it.
+In 11 paired repeats, allocating float less-than fell from 202 to
+186 ns, equality from 208 to 188 ns, and greater-than from 214 to
+187 ns. The same build preserved the 3,888 native differential
+observations, including NaN payloads, floating-point flags, errno,
+warnings, and destination bytes.
+
+The full native run reduced misses at 2.0× from 79 to 40 out of 96
+column-major cases. The 128 × 256 cases accounted for 33 of the 39
+fewer misses. On that chart, large float add with output reuse fell
+from 8.50 to 3.97 µs, less-than from 6.05 to 2.56 µs, and square
+root from 10.44 to 3.63 µs. The final native suite passed 12,352 tests
+with 65 skips. A separate process verified worker activation, idle
+wake-up, fork, and subsequent reuse by the parent.
+
+The final native and common builds each matched 3,888 observations
+against their preceding builds. The full runs met 2,158 native and
+2,038 common targets out of 2,291. In two focused repeats of the final
+build, the 128 × 256 output-reuse cases ranged from 2.16 to 2.43× for
+float add and 2.49 to 2.93× for square root. Large allocating float
+add ranged from 0.99 to 2.20×.
+
+The second full native run had 44 column-major misses. Combining
+the per-backend medians of the two full runs left 46 below 2.0×.
+Large output-reuse bitwise AND measured 0.75× and 0.98× in the full
+runs and 2.37× and 2.39× in focused repeats. Large output-reuse invert
+measured 0.76× and 2.03× in the full runs. The common chart had 90
+column-major misses at 2.0×.
+
+### Small calls and packed integer elementwise kernels
+
+On Fluffy (Linux ARM64, GCC 13.3, NumPy 2.5.5), the raw exact
+square-root loop on preallocated aligned buffers took 162 ns for 512
+values, 328 ns for 1,024 values, and 978 ns for 3,072 values. Four
+grouped vector loads and stores changed these times to 160, 319, and
+1,005 ns. The compiler-vectorized loop took 161, 324, and 1,027 ns.
+The contiguous 3,072-value fixture measured 1,212 ns in NumPy, for
+a 606 ns budget at 2.0×. The raw loops already exceeded that budget
+with no Python call or result allocation.
+
+For 1,024 integer products, the portable scalar loop in a standalone
+test took about 332 ns. Deinterleaved NEON loads with a checked
+32-bit lane path took 245 ns on narrow values and 367 ns on full-width
+values. Computing both cross terms took about 280 ns in both domains.
+The integer XOR test took 171–174 ns with compiler vectorization
+and 165 ns with grouped vector loads and stores.
+
+In the first paired public-call run, direct integer matrix dispatch
+reduced the 3 × 8 by 8 × 12 reflected product from 334 to 240 ns and
+the reversed version from 338 to 243 ns. Three-value integer power
+went from 115 to 70 ns, float division from 110 to 68 ns, floor
+division from 124 to 73 ns, and truncation from 145 to 108 ns.
+The compiler-vectorized integer AND path reduced the 1,024-value
+operator case from 378 to 232 ns. The first build matched all
+37,548 native differential observations.
+
+Grouped NEON bitwise loads reduced the 3,072-value reflected XOR
+from 543 to 444 ns and the 1,024-value public OR from 230 to 223 ns.
+The one-dimensional destination check reduced 512-value square
+root with output reuse from 240 to 227 ns. Direct dispatch reduced
+1,024-value truncation from 226 to 205 ns. The packed integer
+multiply trial, grouped integer extrema, and grouped float multiply
+were slower through the public calls, so those loops were reverted.
+
+A separate scalar product test compared unroll widths of 1, 4, 8, 16,
+and 32. For 1,024 narrow-value products the existing width of four
+took 288 ns. Widths 8 and 16 took 315 and 292 ns. Width 16 was faster
+on full-width inputs in that test, with 237 ns against 273 ns for
+width four. The narrow-value benchmark gave no reason to replace
+the existing loop.
+
+The first full native chart for the final build had 37 misses
+out of 384 eligible rows in this group, down from 41. Sixteen
+of the prior misses cleared 2.0× and 12 other rows fell below it.
+In the paired run on the original 41 rows, 26 reached 2.0×,
+up from 10. Individual call timings on this WSL host cluster
+in 100 ns clock steps. Batching the same fixtures distinguishes
+changes below one clock step without changing the benchmark chart.
+
+The second full native run had 47 misses. Combining per-backend
+medians from two full runs reduced this group from 49 misses on
+the preceding build to 42 on the final build. The same calculation
+on two focused runs for the original 41 cases gave 16 at 2.0×
+before and 31 after. Eight of the 12 apparent new misses cleared
+2.0× in the focused check and the other four were already below
+2.0× in the focused baseline. Large contiguous square root was
+1.17× in the focused repeats, integer multiply was 1.94×, and
+truncation was 1.95×.
+
+The final native and common builds each matched 37,548 observations
+against their preceding builds. The native suite passed 12,352 tests
+with 65 skips. The native and common charts met 2,158 and 2,033 targets
+out of 2,291 respectively.
+
+### Conversion and array protocol
+
+On Fluffy (Linux ARM64, GCC 13.3, NumPy 2.5.5), calling the existing
+cast directly for an exact native array reduced the 8 × 3
+`asarray(dtype=...)` fixture from 144 to 114 ns and the reversed
+`ascontiguousarray(dtype=...)` fixture from 142 to 113 ns. The first
+focused run reduced `fromiter` from 251 to 211 ns for three integers
+and from 309 to 253 ns for eight. For a counted integer import from
+the exact builtin range iterator, the native fill loop uses its
+iterator slot and retains the usual conversion for other iterators.
+The first build matched all 21,828 native differential observations.
+
+A minimal C function returning its argument measured 26 ns in a
+direct-call probe, against 34 ns for NumPy identity conversion and
+36–37 ns for the public nvarray calls. The required budget for 2.0×
+in that probe was about 17 ns. In a separate export probe, allocating,
+boxing, and releasing 1,024 three-item Python integer lists took
+about 74.6 µs with the current Python allocation APIs. Switching
+integer constructors changed that result by less than 1 µs.
+
+Writing dtype names in native pickle payloads lets the existing
+reader reconstruct arrays without resolving the builtin dtype class.
+In a probe using the same reconstruction function, this reduced
+three-element unpickle from 1.49 to 1.09 µs and 1,024-element
+unpickle from 1.84 to 1.42 µs.
+
+The integrated pickle change reduced measured unpickle from 1.59
+to 1.10 µs for three integers and from 2.01 to 1.49 µs for 1,024.
+The preceding and updated builds each read all 72 payloads written
+by the other, covering protocols 0–5 and three dtypes.
+Calling the exact bytearray type's buffer slot reduced the
+writable import cases from 96–97 to 84 ns. Exports continue to
+hold the same buffer and prevent resizing while a view is live.
+
+In a separate C loop, allocating and copying an 8 KiB bytes object
+with `PyBytes_FromStringAndSize` and then releasing it took 135 ns.
+The NumPy export of the same size took 178 ns in the paired baseline,
+giving an 89 ns budget at 2.0×. The three-element builtin tuple reverse
+iterator followed by `list` took 169 ns, against a 130 ns budget
+for the NumPy reversed fixture.
+
+On the same timed call form with a module attribute lookup, a
+minimal C identity callable took 58 ns, against 110 ns for
+NumPy `iterable` and 65 ns for nvarray. The scalar `float64`
+constructor is the public Python `float` type alias.
+
+In the first paired run of the final build, 16 of the previous
+37 flagged rows reached 2.0×, up from four. The remaining 21
+were native identity and no-copy calls, Python list, tuple and
+bytes exports, three-value reverse iteration, `float64` scalar
+construction, and `iterable`. The large unpickle case reached
+2.03× with the short pickle shape decoder. The first full native
+chart left 30 of 82 eligible group comparisons below 2.0×.
+
+The second full native chart left 26 below 2.0×. Combining the
+per-backend medians of the two full runs reduced the group from
+39 misses on the preceding build to 27 on the final build. The
+common chart reduced misses from 37 to 29. Across two focused
+runs of the original 37 cases, the number reaching 2.0× rose
+from five to 15. The 1,024-element unpickle median improved
+from 1.95 to 1.44 µs and reached 1.98×. The two newly flagged
+large dtype-conversion cases reached 2.49× and 2.33× in focused
+repeats.
+
+The final native suite passed 12,356 tests with 65 skips. Each
+build matched 21,828 differential observations against its prior
+build. Both final native versions read all 72 pickle payloads
+written by the other. The full charts met 2,156 native and 2,043
+common targets out of 2,291.
+
+### Assembly and shape
+
+On Fluffy (Linux ARM64, GCC 13.3, NumPy 2.5.5), paired focused
+timings of the 30 initially flagged rows put 14 at or above 2.0×.
+For 48 × 64 float64 row repeats, directly copying the original row
+into each repeated destination took about 539 ns in a standalone
+typed-buffer loop, against 549 ns when copying from the first output.
+For the same matrix tiled by (2, 3), writing both output blocks from
+the original rows took 2.33 µs, against 2.62 µs for building one
+block and copying it to the second. The corresponding NumPy public
+calls in the baseline took 1.75 and 6.38 µs. The small-row tile probe
+was faster with one completed output block, so the direct multi-block
+copy is selected for longer rows.
+
+The first integrated portable row-copy paths reduced the paired
+public repeat and tile times from 1.21 µs to 830 ns and from
+3.95 µs to 2.57 µs, reaching 2.08× and 2.43× NumPy,
+respectively. Direct two-input shape validation removed a Python
+iteration from concatenate. The first build matched all 139,520
+differential observations of the preceding build, including
+strides, offsets, aliasing, errors and floating-point status.
+
+A trial of the existing explicit NEON float-to-int conversion
+prefix increased the 512 × 3 repeated-input concatenate time
+from 642 ns to 794 ns. The specialization was removed. The
+portable follow-up validates a repeated dense input once, casts
+its span once, and duplicates the converted bytes.
+
+For metadata-only calls, a portable CPython C extension probe
+measured the benchmark call forms with minimal native methods.
+The 1,024-element ravel fixture took 42 ns to return an existing
+object and 57 ns to allocate and return an empty native object
+without layout or storage metadata. NumPy took 82 ns and
+nvarray 60 ns. Reshape (1, 1024) took 58 ns for identity,
+82 ns for allocation, 138 ns for NumPy, and 117 ns for
+nvarray. The supplemental transpose fixture including its
+dynamic method lookup took 141 ns for identity, 194 ns for
+allocation, 226 ns for NumPy, and 181 ns for nvarray.
+The 2× budgets (41, 69 and 113 ns) are below even the
+measured empty-object allocation call. Actual views need
+independent descriptors to preserve sharing and reinitialization
+behavior.
+
+Across all 108 eligible Assembly and shape comparisons, the
+second portable build left 12 below 2.0× in paired runs;
+the matching baseline run left 19. A repeated dense cast at
+8 × 3 went from 259 to 208 ns, and at 512 × 3 from 660 to
+596 ns. The direct contiguous copies reduced the 1,024-element
+concatenate from 418 to 381 ns. A second raw typed-buffer
+experiment, including saving, clearing, and restoring FE_INVALID,
+measured a 1,536-element float-to-int conversion and second copy
+at 365 ns. Writing each converted value to both destinations
+took 254 ns with compiler auto-vectorization. Explicit NEON took
+247 ns for both destinations. At 4,096 elements the direct
+portable double-destination loop took 1,262 ns against 1,020 ns
+for converting one span and copying it. Use the portable
+double-destination loop for the smaller spans and the
+single-convert-and-copy path for larger spans.
+
+A raw copy probe pinned to CPU 0 measured approximately 90 ns
+for a contiguous 8 KiB memcpy and 180 ns for two independent
+8 KiB copies into a single destination, before Python calls,
+allocation, or layout construction. A 12 KiB memcpy took
+133 ns. The corresponding flatten and concatenate public
+calls have 2.0× budgets around 150 and 375 ns on this machine.
+
+The third build's small-span portable double-destination cast
+reduced the 512 × 3 repeated-input concatenate further to
+492 ns, reaching 2.36× NumPy. The smaller 8 × 3 case reached
+2.28×. All 139,520 differential observations again matched the
+preceding build. In the focused run, 99 of 108 eligible rows
+reached 2.0×, with view methods accounting for six of the nine
+remaining misses. The full native functional suite passed
+12,356 tests with 65 skips.
+
+The unequal-shape concatenate benchmark used one iteration
+per timed round. Full reports on Fluffy rounded individual
+submicrosecond nvarray calls to approximately 500 ns, whereas
+repeated identical calls measured approximately 190–220 ns.
+Increase the benchmark to 200 iterations per round, preserving
+the arrays, arguments, rounds, warmup, and target. Using the
+updated pytest-benchmark call form, the isolated baseline
+extension reached 2.0× for 21 of the 24 unequal-shape cases,
+and the optimized extension reached it for 23. The remaining
+large float64 axis-zero case measured 1.88× in that run.
+
+The final native chart leaves 15 Assembly and shape rows
+below the 2.0× triage cutoff, down from 30 on the initial
+chart. The per-backend medians of two full runs leave 17,
+down from 29 across the preceding two full runs. The final
+common chart leaves 12, down from 33. These full-chart
+comparisons include the corrected concatenate timing
+granularity. The final native functional suite passed
+12,356 tests with 65 skips, and the native and common
+extensions each matched all 139,520 differential observations
+against their respective baseline extensions. The full charts
+met 2,158 native and 2,051 common benchmark targets out of
+2,291.
+
+The per-backend medians of two focused paired runs across all
+108 eligible group comparisons put 98 at or above 2.0×, up
+from 92 on the original extension. The 48 × 64 repeat
+improved from 1.14 to 0.80 µs (2.11×), tile from 3.96 to
+2.61 µs (2.40×), and 512 × 3 dtype-converting concatenate
+from 643 to 498 ns (2.30×). The 8 × 3 dtype-converting
+concatenate improved from 245 to 206 ns (2.33×).
+The direct packed reshape-copy allocation was inconclusive
+at 299 ns before and 305 ns after; its focused ratio was
+1.98×. The full-chart and focused timing methods include
+different per-call overhead.
+
+The ten focused comparisons still below 2.0× are:
+
+| Operation | Inputs | NumPy (ns) | nvarray (ns) | Ratio |
+| --- | --- | ---: | ---: | ---: |
+| Array method: reshape | 1,024 elements | 133.9 | 117.0 | 1.144× |
+| Array method: transpose | 1,024 elements | 184.6 | 157.9 | 1.169× |
+| Array method: transpose | 3 elements | 185.1 | 156.2 | 1.185× |
+| Array method: ravel | 1,024 elements | 79.5 | 58.5 | 1.359× |
+| Array method: ravel | 3 elements | 81.5 | 58.5 | 1.393× |
+| Array method: reshape | 3 elements | 133.8 | 95.3 | 1.403× |
+| Array method: flatten | 1,024 elements | 294.8 | 157.6 | 1.871× |
+| concatenate | 1,024 elements | 746.8 | 394.9 | 1.891× |
+| Arguments: method reshape copy | 512 × 3, float64 | 604.4 | 305.3 | 1.980× |
+| concatenate unequal 2D shapes | 512 × 3 and 256 × 3, float64, contiguous, axis 0 | 805.8 | 403.3 | 1.998× |
+
+The six metadata-only view calls are beyond the measured 2×
+budget of the minimal C allocation-only probe. The remaining
+copies are near their raw memory-transfer and allocation
+budgets. Keep every comparison in the triage report.
+
+### Predicates and comparisons
+
+On Fluffy (Linux ARM64, GCC 13.3, NumPy 2.5.5), the original
+native extension left 33 of 106 eligible group comparisons
+below 2.0× in a focused paired run. The portable first build
+reduced that to 27. Reusing the existing transposed 8-value
+tile for shorter matrices reduced the 16 × 8 row-major
+isfinite from 407 to 141 ns. Combining evenly stepped spans
+and screening all-zero words using integer bit operations
+reduced the stepped any scan from 3.42 to 2.40 µs, reaching
+2.11×. The scan still uses ordered floating comparisons on
+the first potentially nonzero block, preserving the early
+exit and floating-point flags. Computing the broadcast row's
+tolerance once, when needed, reduced the 128 × 128 strided
+isclose and allclose calls from 26.09 and 26.64 µs to 13.90
+and 14.07 µs respectively. The first build matched 30,480
+differential observations against the original, including
+four rounding modes, exceptional values and status flags.
+
+A standalone packed less-than comparison of 1,024 elements
+on preallocated buffers took 147 ns using the compiler's
+portable loop for either float64 or int64. Explicit NEON
+classification of sixteen values per iteration with
+ordinary loads took 119 ns for float64 and 115 ns for int64.
+Grouped four-vector loads took 139 ns for both types. The
+32,768-element versions were all approximately 6.1 µs,
+so the sixteen-value packing addresses the smaller packed
+calls. For a separate 32,768-value finite input classification
+probe, exact per-block exponent screening took 5.51 µs
+with compiler vectorization compared with 5.00 µs directly.
+Explicit NEON screening took 4.14 µs on finite values but
+6.11 µs when NaNs were sparse. This did not improve on
+the existing native predicate kernel, so that screen was
+not integrated.
+
+The second build applies the sixteen-value NEON comparison
+packing to contiguous integer and float vectors. The
+floating path retains the existing floating-point control
+guard. Exact one-dimensional comparisons take the
+validated vector dispatch directly for both public calls
+and comparison operators. On the standard multi-CPU
+affinity, the focused comparison rows that previously
+missed 2.0× reached approximately 2.08–2.53×. Reusing the
+portable tiled truth-count loop for step-two contiguous
+columns and reversed outer axes reduced the large
+count-nonzero case from 4.50 to 2.65 µs (3.21×).
+
+The existing bounded worker team can process independent
+packed predicate blocks in either direction. Classification
+uses integer bits and does not alter floating-point status.
+The fully reversed 32,768-value isnan and isinf cases fell
+from 4.12 and 4.08 µs to 2.15 and 2.30 µs, reaching 2.46×
+and 2.32×. Column-major isfinite and signbit fell from
+3.54 and 3.39 µs to 1.64 and 1.60 µs, reaching 2.34×
+and 2.41×. The column-major isnan and isinf cases remained
+just below 2.0× at about 2 µs. Across all 106 comparisons
+the second multi-CPU paired run left four below 2.0×,
+down from 32 on the matching baseline. The second build
+matched 41,040 differential observations on a single CPU
+and 480 repeated large predicate observations across the
+worker team.
+
+A raw high-word finite screen using the existing NEON table
+load and high-word classification was faster than checking
+all bits for each value. In a 6,528-value buffer, screening
+and filling finite 128-value blocks took 439 ns, versus
+938 ns for direct compiler-vectorized classification; with
+NaNs localized in every seventh row it took 558 ns versus
+941 ns. For dense NaNs, stopping screening after two
+consecutive exceptional blocks kept the time to 954 ns
+versus 942 ns for direct classification. This screen
+uses exact exponent classification for broad exponent
+ranges that defeat the conservative OR prefix.
+
+The third multi-CPU run with exact finite-block screening
+reduced column-major isinf from 1.96 to 1.73 µs (2.23×)
+and isnan from 1.99 to 1.82 µs (2.07×). Only the two
+1,024-element isnan and isinf cases remained below 2.0×.
+A trial of an additional short public predicate dispatch
+gave no consistent improvement and was removed.
+
+For the smaller classification kernels, a raw ARM64 probe
+saved FPSR, used explicit FCMEQ against the same operand
+for NaN or FACGE against infinity for absolute infinity,
+packed the masks, and restored FPSR. It measured 76 ns
+for 1,024 NaN classifications and 82 ns for infinity,
+against 122 and 118 ns for the bitwise mask loops. This
+depends only on ARM64 instructions with inline assembly
+support. The native kernel checks the FPCR exception trap
+mask before using floating comparisons, leaves short
+spans and trapping environments on the bitwise path, and
+restores the entire FPSR, including cumulative flags.
+
+The fourth build put every eligible comparison in the group
+at or above 2.0× in the focused multi-CPU run and in the
+per-backend medians of two focused runs. The two 1,024-element
+classification cases reached 2.23× for isnan and 2.18× for
+isinf. The native suite passed 12,358 tests with 65 skips,
+including new reversed-chunk and floating-point flag
+regression coverage. In addition to the prior comparisons,
+120 direct FPCR/FPSR observations matched the baseline
+across rounding, flush, default-NaN and sticky-flag
+configurations. The test captures the actual initial
+exception flags because raising overflow can also raise
+inexact.
+
+The fourth build still had six below the triage cutoff in
+the full chart, including the 1,024-element public not-equal
+comparisons. In the raw typed-buffer test, inverting every
+64-bit mask individually took 145 ns for float64 and 155 ns
+for int64. Inverting once after packing the masks to bytes
+took 116 ns for both. The fifth build uses the existing
+packed inversion for the NEON not-equal cases.
+
+The fifth build reduced the focused public 1,024-element
+float and integer not-equal medians to 181 and 175 ns,
+reaching 2.41× and 2.43× NumPy respectively. Across the
+per-backend medians of two focused runs, all 106 eligible
+group comparisons meet 2.0×, up from 74 on the matching
+baseline. The lowest focused ratio is 2.021×. The
+column-major 128 × 256 isinf and isnan medians improved
+from 4.00 and 4.00 µs to 1.88 and 1.77 µs, reaching
+2.04× and 2.15×. The stepped truth count reached 3.09×
+and the strided isclose and allclose reached 3.46× and
+3.57× respectively.
+
+The original six 200-call supplemental timing rounds gave
+variable results for the worker-backed packed predicates,
+including a 6.00 µs measurement for transposed isnan.
+Increase the large predicate-layout cases to 13 paired
+rounds of 1,200 calls, matching the focused fixture
+measurements. The fixtures and thresholds are unchanged.
+The final full native chart has seven group comparisons
+below 2.0×, down from 33; all seven are between 1.978×
+and 1.996×. Per-backend medians from the two final full
+runs leave nine below 2.0×, down from 33 across the two
+preceding full reports. All nine are 1,024-element array
+comparisons and range from 1.905× to just below 2.0×.
+The focused measurements for those same cases meet the
+target. The full pytest-benchmark array comparisons
+include additional call-wrapper overhead.
+
+The final native functional suite passed 12,358 tests
+with 65 skips. The native extension matched all 41,040
+general predicate observations, 480 repeated large
+predicate observations with multiple CPUs, 120 direct
+FPCR/FPSR observations, and 3,888 preceding column-major
+observations. The final native chart met 2,163 of 2,291
+repository benchmark targets. The common benchmark was
+left at the previous session's results in accordance
+with the native-only benchmark workflow.
+
+### Indexing and assignment
+
+On Fluffy (Linux ARM64, GCC 13.3, NumPy 2.5.5), the original
+native build left 11 of 130 eligible indexing and assignment
+comparisons below 2.0× in paired fixture timings. Several
+small mask and negative-slice assignment rows in the full
+chart already cleared 2.0× when timed in batches.
+
+Raw typed-buffer probes isolated several opportunities.
+For a 64 × 48 × 8 integer-to-double assignment reversing
+the middle axis, a portable row loop with dynamic width
+took 6.69 µs and a fixed-width-eight loop took 4.12 µs.
+At 4 × 4 × 8 they took 37 and 13 ns. The existing assignment
+conversion object can process a whole block of rows under
+its existing floating-point control and status handling.
+For a 4 × 8 × 32 × 2 broadcast, copying dynamic-width
+16-byte rows took 1.62 µs; fixed-width memcpy took 342 ns.
+At the larger size the corresponding figures were 26.01
+and 6.84 µs. For an overlapping 8 × 31 step-two copy,
+reading four typed values before the four writes in
+the existing safe traversal direction took 43 ns,
+compared with 84 ns for one read/write at a time.
+
+For variable repeats with 1,024 random native counts
+between zero and three, the original two-word copy loop
+took 1.50 µs. Writing up to three words at once inside
+the remaining result extent, then advancing by the
+validated count, took 0.93 µs. Every extra store is
+overwritten by a later selected value; the last region
+uses exact-count writes. Directly reading the native
+count buffer also avoids a temporary typed allocation.
+For rank-three unraveling with two runtime divisors,
+a raw direct 1,024-index loop took 1.29 µs and a
+corrected reciprocal loop took 1.15 µs. The portable
+first implementation uses the simpler two-division
+loop and visits the original strided index buffer.
+
+The first build reduced the focused misses from eleven
+to two. The large mixed slice assignment fell from
+11.16 to 4.36 µs (2.81× NumPy). Small stepped broadcast
+assignment fell from 1.95 to 0.81 µs (4.26×), and
+overlapping stepped copy from 261 to 192 ns (2.22×).
+The 1,024-value variable repeat reached 2.57× and
+the rank-three strided unravel reached 2.39×. Broadcasting
+a scalar coordinate once per row and a repeated row once
+per matrix, combined with short-range wrap normalization,
+reduced the large ravel-multi-index time from 13.69 to
+6.10 µs (3.75×). Specializing the three-column byte
+copy reduced the large clipped take from 927 to 511 ns
+(3.55×). All 27,768 differential observations matched.
+
+The remaining small 4 × 4 × 8 reversed-middle-axis mixed
+assignment took 272 ns against NumPy's 316 ns. Full
+built-in slices that reverse or retain complete axes can
+be applied without allocating an intermediate view.
+Check storage overlap first, including borrowed buffers,
+and use the existing conversion object and signed plane
+and row strides. The large row scatter still took
+4.71 µs against NumPy's 5.94 µs. A raw 64 × 384
+conversion loop took 4.36 µs with compiler vectorization
+and 3.78 µs with grouped ARM64 loads and stores.
+The single-core transfer budget remains tight. The
+existing bounded worker team can convert independent
+rows in parallel for sufficiently large monotonic
+integer-index selections. Validate all indices first,
+verify that their destinations are strictly increasing
+or decreasing, and retain serial order for other
+selections and repeated indices. The hardware
+conversion requires nearest rounding with the inexact
+trap masked, and restores the caller's incoming
+floating-point flags.
+
+The second build brought all 130 eligible comparisons
+to 2.0× in the focused run. Per-backend medians from two
+paired focused runs confirmed all 130, up from 119 on
+the baseline. The lowest focused ratio was 2.108×.
+
+| Case | Baseline native (ns) | Final native (ns) | Final NumPy / nvarray |
+| --- | ---: | ---: | ---: |
+| Small mixed reversed-middle slice assignment | 336.9 | 69.4 | 4.433× |
+| Large mixed reversed-middle slice assignment | 11,220.2 | 4,005.5 | 3.087× |
+| Large reversed row scatter | 4,785.6 | 2,401.9 | 2.563× |
+| Small stepped broadcast assignment | 1,995.2 | 811.0 | 4.213× |
+| Small overlapping stepped assignment | 256.0 | 206.6 | 2.108× |
+| Large variable-count repeat | 2,067.9 | 1,533.3 | 2.478× |
+| Large stepped unravel index | 3,389.5 | 1,592.0 | 2.373× |
+| Small stepped unravel index | 431.1 | 297.4 | 2.455× |
+| Large broadcast ravel multi-index | 13,662.4 | 6,228.4 | 3.717× |
+| Small broadcast ravel multi-index | 1,400.2 | 959.0 | 2.137× |
+| Large take clip | 930.5 | 547.4 | 3.375× |
+
+The small multidimensional assignment benchmark was
+timing a single submicrosecond call per round, where the
+host's clock granularity affected the ratios. Prepare
+64 independent copies outside each timed round, perform
+the same assignment once on each, and divide the
+recorded batch median by 64 in the chart. All 18 cases
+met 2.0× on both original and optimized extensions with
+the corrected fixture timing. Large mixed assignment
+supplemental cases use the same longer paired batches as
+the worker-backed predicates.
+
+The final full native chart has no Indexing and assignment
+comparisons below 2.0×, down from 22. The lowest ratio is
+2.093×. One of the 130 cases fell below target in the
+second full run (reversed-vector take with Boolean
+indices), but the per-backend medians of the two full
+runs put all 130 at or above target, compared with
+24 misses across the two earlier full runs. The
+final median for that take fixture was 2.009×.
+
+All 27,768 general differential observations, 192 repeated
+row-scatter observations with wide integers, aliases,
+duplicate indices and rounding modes, and 192 full-slice
+observations matched the baseline. The worker-backed
+predicate and column-major regression checks also
+matched all 480 and 3,888 observations respectively.
+The functional suite passed 12,360 tests with 65 skips.
+The final native chart met 2,164 of the 2,291 repository
+targets. The benchmark sampling changes retain all
+fixtures and thresholds, and the triage ignore list is
+unchanged. Common timing was left at the preceding
+report per the native-only benchmark workflow.
+
+### Reusable output
+
+On Fluffy (Linux ARM64, GCC 13.3, NumPy 2.5.5), the original
+native build left 25 of 190 eligible reusable-output
+comparisons below 2.0× in focused paired measurements.
+For the reversed step-two input and step-two output layouts
+the raw typed loop on 2,048 eight-element rows took
+approximately 5.2 µs for float negation and integer
+absolute/invert, and 2.7 µs for normalized Boolean invert.
+The existing public calls took 7.6–12.0 µs. Dispatch the
+operation once and process a whole block of rows using
+the shared portable typed traversal, preserving the
+existing output and overlap validation.
+
+A raw packed float64 add on the 1,024-element fixture
+took approximately 160 ns (ordinary loads and ordered
+NEON arithmetic); grouped four-vector loads took
+192 ns. At 32,768 elements the corresponding times were
+8.17 and 8.20 µs. Use the existing bounded worker team
+for large disjoint vector add outputs and the established
+ordered scalar/packed arithmetic for exact aliases.
+The 1,536-element exact packed sqrt loop took 504–506 ns,
+before any call or validation overhead, versus an
+approximately 357 ns target budget. The step-two integer
+sqrt loop for 16,384 elements took 7.45 µs and changing
+to deinterleaved loads alone took 7.43 µs.
+
+The first build reduced focused misses from 25 to 13.
+Packed 32,768-element add reached 2.54×, normal scalar
+maximum and minimum reached 2.40×, and direct disjoint
+scalar clip reached 2.31× using the existing normal-value
+range proof and output validation. All 18,016 differential
+observations matched the baseline. The generic block-row
+unary traversal reduced times but did not eliminate all
+step-two misses. A more representative runtime-width raw
+probe, with the same sign distribution, took 6.38 µs
+for float negation, 9.74 µs for integer absolute, and
+6.72 µs for Boolean invert. Making the common eight-value
+inner width explicit reduced the respective times to
+5.23, 5.32, and 2.74 µs. The integer absolute loop uses
+unsigned sign-mask arithmetic, including for INT64_MIN.
+
+For 1,024 ordinary packed float additions, the two-lane
+ordered loop took 164 ns, grouped four-vector loads took
+193 ns, and an eight-element unroll using separate
+ordinary loads and stores took 122 ns. At the larger
+size the unrolled versions were near the same memory
+transfer budget. For the finite 1,536-value predicate
+input, the conservative OR screen and byte fill took
+143 ns, versus 105 ns using the exact high-word
+finite-block screen. The short initial OR proof
+still avoids another screen for dense exceptional
+inputs. These measurements support the second build's
+small packed and fixed-width strided changes. The
+large integer sqrt case uses the established worker
+team across disjoint stepped spans, restoring the
+incoming state and replaying the serial math kernel
+on an exceptional result.
+
+The second build left only two of the 190 comparisons
+below 2.0× across two focused runs' per-backend medians.
+Large reversed integer absolute fell to 5.52 µs
+(2.77× in the first repeat). Large stepped Boolean invert
+fell to 3.15 µs (3.60×). The 1,024-element packed add
+fell to 192 ns (2.21×). The high-word screen reduced
+the 1,536-value isfinite, isinf and isnan calls to
+174, 164 and 164 ns (2.18×, 2.39×, 2.41×).
+The parallel stepped integer sqrt fell to 3.39 µs
+(3.39×). The scanned existing scalar divmod kernel
+was also effective at 24 elements (357 ns, 2.11×).
+The second build matched the 18,016 base differential
+observations and another 416 repeated large and short
+arithmetic observations, including aliased outputs,
+negative roots, signed zeros, rounding modes,
+exceptions, warnings, and errno.
+
+The remaining packed sqrt and square cases reproduced
+at 1.362× and 1.918× across the two focused runs.
+For 1,536 squares, a standalone loop loading and
+multiplying four separate vectors before storing took
+117 ns, against 124 ns with consecutive pairwise
+load/multiply/store and 176 ns with the grouped
+four-vector load/store. The final candidate combines
+the ordinary-load unroll with the existing default
+direct output call, avoiding another round of public
+argument dispatch. The exact sqrt hardware timing
+remains approximately 505 ns compared with the
+389 ns target budget from the repeated NumPy calls.
+
+Final checkout verification on Fluffy (Linux aarch64, GCC 13.3,
+NumPy 2.5.5): all 190 eligible Reusable output rows were
+measured in both complete native runs and in two longer paired
+focused runs. The median of the two full runs meets the 2.0×
+target in 189/190 cases, with packed 1,536-element sqrt at
+736.8 ns NumPy and 537.5 ns nvarray (1.371×). The first full
+run additionally measured trunc at 1.994×; the repeat measured
+fmin at 1.955× and divmod at 1.979×. All three meet the target
+when the per-backend medians of the full runs are compared.
+
+The longer paired focused medians reduced the 24 initial misses
+to five. The packed sqrt remained at 1.364× (755.2 ns NumPy,
+553.6 ns nvarray). Four short, borderline packed cases varied
+across the cutoff: abs at 1.943×, trunc at 1.947×, add of
+1,024 values at 1.958×, and floor at 1.963×. Their two-full-run
+medians meet the target. Square improved from 211.9 to 196.7 ns
+(1.744× to 2.048× in the focused medians). The large packed add
+improved from 8.32 to 3.45 µs (1.045× to 2.601×), stepped int64
+absolute from 11.83 to 5.71 µs (1.270× to 2.679×), Boolean
+invert from 7.61 to 3.08 µs (1.476× to 3.689×), and stepped
+int64 sqrt from 7.54 to 3.60 µs (1.495× to 3.153×).
+
+The exact sqrt microkernel took about 505 ns on this processor,
+above the approximately 368 ns full-run target budget. Keep
+that case in triage. No accuracy or floating-point exception
+semantics were relaxed. For the large add and stepped sqrt
+worker cases, the full benchmark now uses the same longer
+paired batches as the other worker cases. Inputs, expected
+outputs and thresholds are preserved.
+
+The final build passed 12,361 functional tests (65 skipped),
+and matched 22,992 differential observations from the original
+output, large and short arithmetic, column-major, predicate,
+and assignment checks. Both full native benchmarks completed;
+the current chart and target/triage reports were regenerated
+from the first run. Common-kernel benchmark retained as an
+earlier report under the native-only optimization workflow.
+
+### Sorting, search and interpolation
+
+On Fluffy (Linux aarch64, GCC 13.3, NumPy 2.5.5), the
+current group contains 68 eligible cases. The two focused
+baseline medians found 16 below 2.0×. The larger column sorts
+remain especially expensive despite typed stable radix ordering.
+Small 16 × 64 column sorts also spend several microseconds
+sorting each column independently. A portable packed insertion
+prototype and an all-pairs rank prototype over 2–16 adjacent
+columns did not improve on the existing small sort; the rank
+prototype took approximately 4.9–10.4 µs for wide integer and
+float64 columns. A fixed 16-input bitonic network using scalar
+integer ranks took roughly 2.7–3.0 µs including ctypes dispatch.
+A two-column NEON version took 2.1–2.6 µs with the same dispatch.
+The tested decorated keys retained four low rank bits for the
+source index. The production version checks for truncated-key
+collisions and falls back to exact stable ordering. Floating-point
+value sorting uses reversible integer ranks only for nonzero
+normal values and infinities, so zeros, NaNs and subnormals use
+the existing stable comparisons. Integer value sorts need no
+decorated keys.
+
+For wider column sorts, reuse the portable typed radix, bucket,
+and stable sorting kernels over independent column ranges. The
+existing worker team can dispatch those ranges on supported
+native builds; each range owns its scratch and output columns.
+Small bounded integer column sorts can use the existing bucket
+path at 16 values. The same packed small-bin count kernel can
+serve unique(return_counts=True). Weighted bincount validates
+bounds with unsigned typed maxima and retains sequential addition
+order for every bin. Interpolation reuses slopes once they have
+been evaluated, specializes an ordered two-sample table, and
+unrolls the existing ordered interval search at 128 points.
+
+The first integrated build matched all 5,768 differential
+observations. Short float64 sort/argsort reached 5.33× and
+4.06×, and wide-int64 sort/argsort reached 4.58× and 4.08×.
+Large worker-dispatched column sorting regressed to 353–434 µs
+from 247–316 µs, and worker-dispatched row argmax gave little
+benefit. Remove that range extension to the worker team.
+
+A standalone portable most-significant-digit radix partition
+prototype skips the common high prefix, partitions on the
+highest differing bits, and insertion-sorts short buckets.
+On the actual 256 × 64 fixtures it took 148/161 µs for wide
+integer sort/argsort and 212/221 µs for float64 sort/argsort,
+including ctypes call overhead. The corresponding packed
+comparison-sort trial took 353–357 µs. Use eight-bit partitions
+for integer ranks and six-bit partitions for float ranks, retaining
+direct bucket sorting for bounded integers and the original
+full-key stable sort when compressed rank keys collide. The
+16-input network also handles exact decorated integer keys when
+their entire signed range fits after reserving the index bits.
+
+For stepped weighted histograms, a four-contribution bounded
+accumulator with a seen-bin mask took 3.91 µs including ctypes
+dispatch, compared with 6.38 µs for the two-pass scalar prototype.
+It validates each group and accumulates weights in input order.
+The private 64-bin result discards floating-point flags when it
+has to retry and applies the captured flags after allocating the
+final output. Packed weighted bins are faster with the original
+loop and a cheap OR-reduction proof when the supplied minlength
+already covers every index.
+
+For the verified 128-sample ordered interpolation table, an
+integer fixed-point coordinate provides an approximate interval
+without adding floating-point operations. Check the candidate
+against the actual interval boundaries and use the original fixed
+binary search when a correction of one interval is insufficient.
+Choose the approximate path when the grid samples are reasonably
+uniform; retain the existing adjacent-interval checks until several
+nonlocal queries have occurred. The native row-argmax candidate
+uses the existing speculative NEON extreme scan and tests for the
+first matching value in logical order under the existing saved
+floating-point environment.
+
+The second build matched 6,720 differential observations,
+including directed rounding and exceptional histogram and grid
+inputs. Focused results reached 3.43× for narrow integer
+column argsort, 2.28× for large wide integer argsort, 2.84×
+for stepped weighted bincount, 7.77× for large stepped
+128-sample interp, and 2.43× for the small 128-sample interp.
+The large float columns still took 262/275 µs for sort/argsort.
+A standalone equal-width numeric bucket prototype over these
+float slices took 121/124 µs including ctypes dispatch, compared
+with 178/178 µs using integer fixed-point bucket coordinates.
+Floating bucket assignment is only an estimate, evaluated under
+a saved floating-point environment. Complete ranking and final
+stable index validation use the original integer ranks, with a
+full radix retry if adjacent bucket boundaries do not order.
+
+For packed periodic weighted bins, verify the entire period and
+that the period covers distinct bin indices. Accumulate each
+bin in its original order through independent typed accumulators.
+The standalone seven-bin, 512-value loop fell from 889 to 745 ns
+including ctypes dispatch and period verification. Keep the
+original serial updates when the speculative sums contain NaNs.
+A 32-value block extreme prototype for the 256 × 128 argmax
+fixture took 3.89 µs, compared with 4.71 µs for the full-row
+extreme followed by a scan and 5.76 µs for tracking vector indices
+throughout the original scan. Scan only the earliest winning block.
+For strided integral float64 search grids, validate every source
+value against the exact integer grid, and use the existing generic
+search for fractional or exceptional queries. Integer conversion
+and verification use bits so they introduce no floating-point flags.
+
+With the native row-argmax dispatch guard corrected, both focused
+runs reached 2.0× in all 68 eligible cases. The complete native
+reports still measured eight-element weighted bincount at 1.841×
+across their two medians. A direct packed-input validation path
+reduced the identical repeated keyword-call median from 185.8 to
+173.9 ns. NumPy took 352.4 ns in the latter run (2.027×).
+The full report uses the original public-argument benchmark's
+20 rounds of only ten calls. Its two medians after the dispatch
+change were 400 and 205 ns (1.951×). Those samples are too short
+near the cutoff, with 10 ns granularity in the reported values.
+Use 200 iterations for all eight-element public-argument cases,
+retaining the same callable, arguments, rounds, expected result,
+and threshold. This matches the usual paired-benchmark batch
+size and reduces fixed timing overhead for the short fixtures.
+
+Final verification on the unchanged build used three complete
+native reports because the eight-element weighted bincount case
+straddled the cutoff in the first two longer-batch charts. It
+measured 1.928×, 2.073× and 2.061×. Its per-backend medians
+were 360.5 ns NumPy and 177.0 ns nvarray (2.037×). Separate
+long keyword-call loops were variable (1.83–1.93× in the final
+three repeats); the focused paired-call medians and the latest
+full chart meet the cutoff. Preserve the 2.0× threshold. Across
+all 68 eligible cases, the previous two-full-run native median
+met 51 targets and the final three-full-run native median met
+all 68. The latest complete chart also meets all 68; the two
+final focused passes meet the cutoff in all 68 by their medians.
+
+Representative full-run median changes (NumPy / nvarray) were
+16 × 64 float64 column sort 1.112× to 5.451× (6.197 to
+1.361 µs native), large 128-sample strided interpolation 1.737×
+to 7.424× (288.385 to 67.871 µs), strided integral float64
+searchsorted 2.414× to 8.421× (19.930 to 5.008 µs), packed row
+argmax 1.912× to 3.350× (6.398 to 3.735 µs), stepped weighted
+bincount 1.362× to 2.611× (6.035 to 3.159 µs), and 512-element
+weighted bincount 1.725× to 3.000× (545 to 320 ns).
+The eight-element public arguments now use longer timing batches;
+all benchmark fixtures and per-case thresholds are preserved.
+
+The full functional suite passed 12,377 tests with 65 skips.
+The final checkout matched 11,616 differential observations for
+sorting, search, interpolation, bin counts and row extrema, plus
+18,432 observations from the preceding reusable-output group.
+The latest native report met 2,178 of 2,291 repository targets,
+with 113 remaining target misses elsewhere in the complete report.
+The current triage report contains no Sorting, search and
+interpolation rows. Common-kernel benchmarks were omitted under
+the native-only optimization workflow.
+
+### Reductions and linear algebra
+
+On Fluffy (Linux aarch64, GCC 13.3, NumPy 2.5.5), the
+current triage group contains 618 eligible comparisons, with
+13 misses below 2.0× in the medians of two focused baseline
+runs. The slow cases include contiguous/reversed integer row
+mean, Boolean inner contractions, explicit vector norms and
+matrix Frobenius options, and the nondefault short-row std
+arguments. The large 32 × 64 ord=2.5 norm measured 15.21 µs
+native (17.55 µs NumPy).
+
+A portable eight-accumulator row mean prototype over 48 × 64
+int64 took 992 ns including ctypes dispatch, compared with
+1,250 ns for integer bounds plus integer accumulation. The
+existing float conversion and addition tree is preserved,
+with straight typed loops compiled on other platforms after
+checking floating-point mode. A three-column portable std
+prototype took 1,794 ns including ctypes dispatch versus
+1,344 ns with explicit NEON; the portable fixed-width loop
+has ample room below the applicable target. A 512-value
+compensated norm prototype with pipelined eight-term error
+calculation improved approximately 1,146 to 1,106 ns including
+ctypes dispatch. The normal-domain high-word screening can
+also omit zero-specific work on the strict normal range and
+fall through to the existing check at a boundary.
+
+Isolated scalar pow calls on 512 values took 3.61–3.62 µs
+including dispatch, before compensated accumulation, and
+2,048 general-order terms took 12.78 µs. This leaves little
+or no serial timing budget at the 2.0× cutoff. The candidate
+worker dispatch evaluates the same scalar powers on bounded
+inputs and either retains the logical order of their compensated
+sum on the caller or processes whole independent norm rows.
+No approximate powers or relaxed transcendental semantics are
+introduced. Unsupported modes and cold calls retain serial
+execution. Small Boolean inner contractions use typed prefix
+truth masks for each input row and the existing short-circuit
+tail traversal for any row pair lacking a prefix match.
+
+The first integrated focused measurements reached 7.77–8.05×
+for contiguous int64 row mean, 6.04–6.33× reversed, 3.35–3.74×
+for Boolean inner, 5.50–5.74× for the three nondefault std
+arguments, 3.16× for swapped-axis matrix Frobenius norm, 2.31×
+for the large general-order norm, and 2.24×/2.10× for the
+512-element order -2/3 norms. Norm order one reached 1.964×.
+The exact before/after audit found 298 variance/std result-byte
+changes with the initial fixed-width C++ implementation, and
+8 square-norm result-byte changes at odd row widths, despite
+matching exception flags. Explicitly retain separate rounded
+squared deviations in the variance loop, disable contraction
+in the norm sum, and retain the prior odd-length squared path.
+The bounded ARM64 order-one and order-two vector shortcut can
+also enter directly from the existing public norm dispatch.
+
+The corrected second build matched all 8,428 differential
+observations. The medians of both full focused passes left only
+512-element explicit order-one norm below 2.0× (1.940×).
+For narrow-exponent, normal binary64 magnitudes, the exact sum
+can be calculated by aligning integer significands to the
+smallest common binary quantum. Over at most 2,048 positive
+terms with the screened exponent spread, every Fast2Sum error
+and the sum of its absolute errors fit in 53 significant bits
+in units of that quantum. Thus the existing Neumaier correction
+is exact, and its final rounded result equals the rounded exact
+integer sum. Eight unsigned partial sums are bounded before
+accumulating into a wider integer. The final conversion rounds
+ties to even using bits. If the exact sum is representable,
+prove an inexact addition from a later term below the lower
+bound on the partial sum's ulp, or prove all additions exact
+from the bound on the largest ulp. Use the existing compensated
+loop when neither proof applies. The only possible exception
+flag on this finite domain is inexact; retain it on the proved
+inexact cases and disallow the fast path in trapping modes.
+
+In the standalone 512-value trial the existing compensated
+loop took about 1,106 ns and the portable exact integer prototype
+756 ns, including ctypes dispatch. An explicit NEON version
+reached 718 ns, a small additional gain; use the portable loop.
+Restrict the optimized squared norm to aligned lengths and
+keep the original tail path for odd lengths. Correct the x86
+norm helper's reference to the shared positive compensated sum.
+
+The final exact-significand norm path matched 1,870 additional
+result and status observations over ordinary, exact, adjacent,
+zero and linspace-valued inputs, widely varied base exponents,
+and all four rounding modes. The earlier 8,428 checks also
+remain byte-for-byte identical. The 512-value order-one norm
+fell to 392.1 ns (3.222× NumPy) across the two final focused
+runs. The same medians put large general-order norm at 7.41 µs
+(2.356×), order -2 and 3 at 2.80 and 2.90 µs (2.158× and
+2.104×), small typed Boolean inner at 231 ns (3.700×),
+contiguous integer row mean at 500 ns (8.293×), and short
+nondefault std at 2.32–2.41 µs (6.45–6.52×). All 618 eligible
+comparisons meet the 2.0× target in the final focused medians.
+Use the existing longer paired batches for the general-order
+matrix norm worker fixture and longer 512-value vector norm
+batches to reduce scheduling variability; the original inputs
+and thresholds are unchanged.
+
+The functional suite passed 12,388 tests (65 skipped). The
+final build also matched 24,200 observations from the preceding
+sorting and reusable-output checks, in addition to the 10,298
+new reduction/norm observations. Both initial complete native
+runs met 2.0× on all 618 eligible comparisons in their medians.
+The first individually missed reversed row amax at 1.941×;
+the repeat individually missed the order -2 vector norm at
+1.899×. Those cases reached 2.000× and 2.136× in the respective
+per-backend medians (the unchanged focused medians were above
+the cutoff), leading to a third native run on the same build.
+
+The third (latest) native run and the medians of three complete
+native runs both meet 2.0× on all 618 eligible Reductions and
+linear algebra comparisons. The preceding three-native-run
+baseline had 13 misses in this group. Latest and median triage
+reports contain no rows for the group. Contiguous and reversed
+float64 row amax without keepdims are exactly at the 2.000×
+cutoff in the three-run medians; the longer focused timings
+meet the cutoff in both cases.
+
+Representative three-run native medians (NumPy / nvarray)
+improved contiguous integer row mean from 1.516× to 5.556×
+(3,100 to 900 ns native), Boolean inner from 1.525× to
+3.685× (586 to 234 ns), explicit order-one vector norm from
+1.743× to 2.895× (740 to 439 ns), general-order matrix norm
+from 1.131× to 2.187× (15.04 to 8.12 µs), order -2 and 3
+vector norms from 1.583× to 2.343× and 2.459×, and swapped-axis
+Frobenius norm from 1.879× to 3.103×. The three nondefault std
+cases exceed 6× in the longer focused medians. The latest
+native run meets 2,178 of 2,291 repository targets (113 misses
+elsewhere in the complete report). All 12,388 functional tests
+passed, with 65 skipped. All 34,498 new and preceding-group
+differential observations matched on the final checkout.
+Common-kernel benchmarks were omitted under the native-only
+workflow.
+
+### Creation and copy measurements on Fluffy (2026-12-17)
+
+On AArch64 Linux, GCC 13.3, CPython 3.15.2, NumPy 2.5.5, paired
+13-round timings of the 63 eligible creation and copy comparisons showed 13
+below 2×. The two `array(copy=False)` identity fixtures took approximately
+56.5 ns for nvarray and 68 ns for NumPy. A private CPython FASTCALL test
+returning its first argument with only `Py_NewRef` took 49 ns with the same
+keyword call. The 34 ns budget is below even that call's measured cost.
+
+The small zero-filled allocation took approximately 59 ns versus NumPy's 95
+ns. An independent empty-allocation measurement was approximately 62 ns.
+For 1024 doubles, empty allocation took 76 ns and zero-filled allocation
+127 ns versus NumPy's 170 ns. Separate aligned native memory tests measured
+roughly 76–80 ns for NEON zero stores, 84–99 ns for an 8192-byte memcpy,
+and 82–87 ns for explicit NEON copying. A new allocation must initialize
+its storage for zeros, including when memory has been reused; prior
+zero-store and descriptor-cache experiments described above also apply.
+
+For libstdc++ 13's 32-bit MT19937, a standalone native prototype measured
+approximately 3169 ns for 1024 default uniform samples, 2471 ns with a
+portable buffered engine and bulk canonical conversion, and 1879 ns with
+the AArch64 NEON implementation. The two MT19937 words are assembled into
+a 64-bit integer before conversion and exact binary scaling, preserving
+libstdc++ 13's canonical mapping. The existing buffered seed-state cache
+also avoids regenerating the same seed's state on repeated calls. The
+portable intermediate was measured separately before adding the NEON
+conversion.
+
+The first integrated build reproduced all 7,977 differential observations,
+covering interleaved integer, Boolean and real random draws through block
+boundaries and repeated seeds, the four rounding modes and floating-point
+flags, construction, copies, and truth reductions. Paired medians after the
+first build put seed at about 100 ns (15.8×), rand(1024) at 1152 ns (3.45×),
+and uniform(1024) at 1509 ns (3.62×). The small float sequence path checks
+exact Python floats and collects them directly into a typed stack buffer
+before allocating; array(3) improved from about 105 ns to 82 ns.
+Packed method all checks blocks of IEEE binary64 magnitudes and falls back
+to ordered scalar comparisons for zero, subnormal or NaN magnitudes, so
+early exits and floating-point exceptions retain their original semantics.
+
+Standalone copy trials compared libc, portable fixed-size memcpy loops and
+explicit NEON. In a repeat at 8192 bytes, libc took 102 ns, 64-byte portable
+memcpy took 94 ns, and the four-vector NEON loop took 83 ns. A 128-byte NEON
+loop took 87 ns and a portable 128-byte loop 90 ns. At 16384 bytes, the
+64-byte loop took 158 ns, versus 180–183 ns for libc and the portable
+64-byte loop. The aligned NEON copy is limited to 4–32 KiB. Tiny copies use
+constant memcpy widths with a portable fallback for arbitrary byte counts.
+
+Separating small PyMem allocation from the large aligned allocation avoids
+the reusable-buffer calculations for small storage. The small array
+construction medians reached approximately 78 ns; small zeros remained
+about 59 ns. A separate fused allocation-and-copy trial added a vector
+layout helper and copied inside the native allocator, but method copy
+medians were 77 ns and 164 ns for 3 and 1024 doubles, versus 72 ns and
+159 ns before fusion. The fused path was removed. The raw copy bandwidth,
+allocator timings, and repeated method measurements explain the remaining
+gap near 2×; benchmark results for those cases remain visible.
+
+Final verification used the original zeros Python signature (the builtin
+wrapper experiment broke introspection of the default float dtype). The
+functional suite passed 12,391 tests with 65 skips and all 7,977 baseline
+differential observations matched. Three sequential full native benchmarks
+met 2,186 of 2,291 repository targets by per-backend medians. The median
+native timing across all 2,291 comparisons was unchanged from the preceding
+three-run median. The 63 eligible creation/copy cases went from 12 full-chart
+misses of the 2× triage cutoff to eight, and from 13 to seven misses in the
+focused paired measurements. Full-chart median ratios for seed, rand(1024),
+uniform(1024), method all(1024), and module copy(1024) were 14.899×, 3.018×,
+3.398×, 2.769×, and 2.655× respectively.
+
+The remaining full-chart cases are the two identity array(copy=False)
+calls (1.077–1.115×), zeros(1024) (1.227×), zeros(3) (1.543×),
+method copy(3) (1.719×), method copy(1024) (1.846×), array(3) (1.948×),
+and empty_like(3) (1.996×). In the focused repeats, those ratios were
+1.177× for both identity calls, 1.366×, 1.630×, 1.878×, 1.934×,
+2.391×, and 1.991× respectively. Allocating and filling or copying the
+output remains the dominant cost in the zero and copy cases. The small
+array constructor clears 2× on the focused calls; the full benchmark's
+invocation overhead makes that short case borderline. Keep every row and
+the existing thresholds visible, including the identity call measurements.

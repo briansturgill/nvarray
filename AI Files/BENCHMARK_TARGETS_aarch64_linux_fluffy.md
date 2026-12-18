@@ -1,65 +1,117 @@
 # Benchmark target status
 
-2178/2231 comparisons meet their target in the current full run.
+2186/2291 comparisons meet their target across 3 supplied full runs.
 
-**Run started** 2026-12-16 21:36 MST on **fluffy**
+Ratios use the median NumPy time divided by the median native time for each case. Use reports from the same unchanged build.
 
-Normal target: at least 1.2× NumPy. Byte/list exports and array len() target parity. Empty allocation calls and named array constructors with at most three elements may be up to 1.05× slower. Other small cases retain the normal target; no additional exceptions are inferred.
+Normal target: at least 1.2× NumPy. Output reuse requires at least 2.0× NumPy. Byte/list exports and array len() target parity. Empty allocation calls and named array constructors with at most three elements may be up to 1.05× slower. Other small cases retain the normal target; no additional exceptions are inferred.
 
 This is a per-case snapshot. Submicrosecond timings vary between runs; a NumPy win count alone does not show whether each target is met.
 
 | Operation | Inputs | NumPy/native ratio | Target |
 | --- | --- | ---: | --- |
-| Column-major output: square | 16 × 8, float64, transposed | 0.464× | ≥1.2× faster |
-| Column-major output: equal | 128 × 256, float64, transposed | 0.606× | ≥1.2× faster |
-| Output reuse: negative | 4 × 4 × 8, reversed float64 input and stepped output | 0.754× | ≥1.2× faster |
-| Output reuse: absolute | 4 × 4 × 8, reversed int64 input and stepped output | 0.802× | ≥1.2× faster |
-| Output reuse: positive | 4 × 4 × 8, reversed float64 input and stepped output | 0.816× | ≥1.2× faster |
-| Output reuse: invert | 4 × 4 × 8, reversed bool input and stepped output | 0.821× | ≥1.2× faster |
-| Output reuse: invert | 4 × 4 × 8, reversed int64 input and stepped output | 0.830× | ≥1.2× faster |
-| Output reuse: sqrt | 4 × 4 × 8, stepped int64 input and float64 output | 0.889× | ≥1.2× faster |
-| Strided predicates: isinf | 128 × 256, float64, transposed, column-major output | 0.928× | ≥1.2× faster |
-| Output reuse: sin | 4 × 4 × 8, stepped int64 input and float64 output | 0.931× | ≥1.2× faster |
-| Column-major output: not equal | 128 × 256, float64, transposed | 0.932× | ≥1.2× faster |
-| Strided predicates: isnan | 128 × 256, float64, transposed, column-major output | 0.949× | ≥1.2× faster |
-| Overlapping slice assignment | 128 × 31, stepped int64 | 0.950× | ≥1.2× faster |
-| Column-major output: greater | 128 × 256, float64, transposed | 0.966× | ≥1.2× faster |
-| asarray | 1,024 elements | 0.966× | ≥1.2× faster |
-| Column-major output: absolute | 128 × 256, float64, transposed | 0.967× | ≥1.2× faster |
-| argsort | 16 × 64, finite float64, strided axis 0 | 0.974× | ≥1.2× faster |
-| Column-major output: invert | 128 × 256, int64, transposed | 0.986× | ≥1.2× faster |
-| ascontiguousarray | 1,024 elements | 0.986× | ≥1.2× faster |
-| Output reuse: sin | 4 × 512 × 8, stepped int64 input and float64 output | 0.988× | ≥1.2× faster |
-| Overlapping slice assignment | 8 × 31, stepped int64 | 0.990× | ≥1.2× faster |
-| Strided predicates: signbit | 128 × 256, float64, transposed, column-major output | 0.990× | ≥1.2× faster |
-| Column-major output: add | 128 × 256, float64, transposed | 0.992× | ≥1.2× faster |
-| Column-major output: multiply | 128 × 256, float64, transposed | 1.007× | ≥1.2× faster |
-| Column-major output: subtract | 128 × 256, float64, transposed | 1.009× | ≥1.2× faster |
-| Column-major output: greater equal | 128 × 256, float64, transposed | 1.011× | ≥1.2× faster |
-| Column-major output: bitwise or | 128 × 256, int64, transposed | 1.012× | ≥1.2× faster |
-| Column-major output: sqrt | 128 × 256, float64, transposed | 1.025× | ≥1.2× faster |
-| Column-major output: less | 128 × 256, float64, transposed | 1.032× | ≥1.2× faster |
-| Column-major output: floor | 128 × 256, float64, transposed | 1.033× | ≥1.2× faster |
-| Column-major output: bitwise and | 128 × 256, int64, transposed | 1.033× | ≥1.2× faster |
-| Column-major output: negative | 128 × 256, float64, transposed | 1.036× | ≥1.2× faster |
-| Arguments: asarray copy | 512 × 3, float64 | 1.036× | ≥1.2× faster |
-| Strided predicates: isfinite | 128 × 256, float64, transposed, column-major output | 1.036× | ≥1.2× faster |
-| Column-major output: less equal | 128 × 256, float64, transposed | 1.040× | ≥1.2× faster |
-| Column-major output: divide | 128 × 256, float64, transposed | 1.040× | ≥1.2× faster |
-| Arguments: array copy | 512 × 3, float64 | 1.071× | ≥1.2× faster |
-| Column-major output: add | 128 × 256, int64, transposed | 1.074× | ≥1.2× faster |
-| Arguments: array copy | 8 × 3, float64 | 1.077× | ≥1.2× faster |
-| Column-major output: bitwise xor | 128 × 256, int64, transposed | 1.077× | ≥1.2× faster |
-| Column-major output: square | 128 × 256, float64, transposed | 1.101× | ≥1.2× faster |
-| Typed indices: unravel index | 1,024 indices, strided int64 matrix, C order | 1.115× | ≥1.2× faster |
-| Arguments: astype copy | 512 × 3, float64 | 1.143× | ≥1.2× faster |
-| Arguments: astype copy | 8 × 3, float64 | 1.143× | ≥1.2× faster |
-| Array protocol: len | 3 int64 elements | 0.954× | parity |
-| Arguments: asarray copy | 8 × 3, float64 | 1.154× | ≥1.2× faster |
-| Array method: transpose | 3 elements | 1.160× | ≥1.2× faster |
-| Array method: transpose | 1,024 elements | 1.161× | ≥1.2× faster |
-| Array method: tolist | 1,024 elements | 0.975× | parity |
-| 2D sqrt finite-domain | 48 × 64, float64, contiguous | 1.178× | ≥1.2× faster |
-| Array method: reshape | 1,024 elements | 1.183× | ≥1.2× faster |
-| sort | 16 × 64, int64, wide range, strided axis 0 | 1.185× | ≥1.2× faster |
-| Output reuse: absolute | 4 × 512 × 8, reversed int64 input and stepped output | 1.187× | ≥1.2× faster |
+| Output reuse: sinh | 512 × 3, float64 | 0.982× | ≥2.0× faster |
+| Output reuse: arcsinh | 512 × 3, float64 | 1.004× | ≥2.0× faster |
+| Output reuse: arccos | 512 × 3, float64 | 1.020× | ≥2.0× faster |
+| Output reuse: expm1 | 512 × 3, float64 | 1.022× | ≥2.0× faster |
+| Output reuse: sin | 512 × 3, float64 | 1.027× | ≥2.0× faster |
+| Output reuse: arctan | 512 × 3, float64 | 1.029× | ≥2.0× faster |
+| Output reuse: log10 | 512 × 3, float64 | 1.032× | ≥2.0× faster |
+| Output reuse: arcsin | 512 × 3, float64 | 1.033× | ≥2.0× faster |
+| Output reuse: cos | 512 × 3, float64 | 1.035× | ≥2.0× faster |
+| Output reuse: log1p | 512 × 3, float64 | 1.037× | ≥2.0× faster |
+| Output reuse: arctan2 | 512 × 3, float64 | 1.049× | ≥2.0× faster |
+| Output reuse: tan | 512 × 3, float64 | 1.049× | ≥2.0× faster |
+| Output reuse: absolute | 128 × 256, float64, column-major input and output | 1.148× | ≥2.0× faster |
+| Output reuse: power | 512 × 3, float64 | 1.189× | ≥2.0× faster |
+| Output reuse: log2 | 512 × 3, float64 | 1.206× | ≥2.0× faster |
+| Output reuse: log | 512 × 3, float64 | 1.245× | ≥2.0× faster |
+| Output reuse: arcsinh | 8 × 3, float64 | 1.284× | ≥2.0× faster |
+| Output reuse: sinh | 8 × 3, float64 | 1.299× | ≥2.0× faster |
+| Output reuse: exp | 512 × 3, float64 | 1.313× | ≥2.0× faster |
+| Output reuse: sqrt | 512 × 3, float64 | 1.362× | ≥2.0× faster |
+| Output reuse: log10 | 8 × 3, float64 | 1.362× | ≥2.0× faster |
+| Output reuse: log1p | 8 × 3, float64 | 1.413× | ≥2.0× faster |
+| Output reuse: sin | 4 × 4 × 8, stepped int64 input and float64 output | 1.424× | ≥2.0× faster |
+| Output reuse: arcsin | 8 × 3, float64 | 1.452× | ≥2.0× faster |
+| Output reuse: expm1 | 8 × 3, float64 | 1.454× | ≥2.0× faster |
+| Output reuse: arctan | 8 × 3, float64 | 1.505× | ≥2.0× faster |
+| Output reuse: arccos | 8 × 3, float64 | 1.581× | ≥2.0× faster |
+| asarray | 1,024 elements | 0.965× | ≥1.2× faster |
+| Output reuse: tan | 8 × 3, float64 | 1.612× | ≥2.0× faster |
+| ascontiguousarray | 1,024 elements | 0.976× | ≥1.2× faster |
+| Output reuse: log | 8 × 3, float64 | 1.636× | ≥2.0× faster |
+| Output reuse: log2 | 8 × 3, float64 | 1.636× | ≥2.0× faster |
+| 2D arcsinh finite-domain | 8 × 12, float64, contiguous | 1.000× | ≥1.2× faster |
+| 2D arcsin finite-domain | 48 × 64, float64, contiguous | 1.012× | ≥1.2× faster |
+| 2D arccos finite-domain | 48 × 64, float64, contiguous | 1.015× | ≥1.2× faster |
+| arctan2 | 1,024 elements | 1.019× | ≥1.2× faster |
+| Output reuse: sin | 8 × 3, float64 | 1.701× | ≥2.0× faster |
+| 2D arctan finite-domain | 48 × 64, float64, contiguous | 1.022× | ≥1.2× faster |
+| 2D cos finite-domain | 48 × 64, float64, contiguous | 1.023× | ≥1.2× faster |
+| Output reuse: exp | 8 × 3, float64 | 1.706× | ≥2.0× faster |
+| sinh | 1,024 elements | 1.028× | ≥1.2× faster |
+| tan | 1,024 elements | 1.031× | ≥1.2× faster |
+| arcsinh | 1,024 elements | 1.031× | ≥1.2× faster |
+| 2D arccos finite-domain | 48 × 64, float64, reversed | 1.034× | ≥1.2× faster |
+| log10 | 1,024 elements | 1.035× | ≥1.2× faster |
+| Output reuse: square | 16 × 8, float64, column-major input and output | 1.731× | ≥2.0× faster |
+| 2D arcsin finite-domain | 48 × 64, float64, reversed | 1.040× | ≥1.2× faster |
+| 2D arctan finite-domain | 48 × 64, float64, reversed | 1.043× | ≥1.2× faster |
+| 2D tan finite-domain | 48 × 64, float64, contiguous | 1.044× | ≥1.2× faster |
+| log1p | 1,024 elements | 1.045× | ≥1.2× faster |
+| 2D cos finite-domain | 48 × 64, float64, reversed | 1.046× | ≥1.2× faster |
+| arcsin | 1,024 elements | 1.046× | ≥1.2× faster |
+| Output reuse: sqrt | 16 × 8, float64, column-major input and output | 1.744× | ≥2.0× faster |
+| Output reuse: cos | 8 × 3, float64 | 1.747× | ≥2.0× faster |
+| 2D sin finite-domain | 48 × 64, float64, contiguous | 1.054× | ≥1.2× faster |
+| arctan | 1,024 elements | 1.056× | ≥1.2× faster |
+| arccos | 1,024 elements | 1.057× | ≥1.2× faster |
+| 2D tan finite-domain | 48 × 64, float64, reversed | 1.061× | ≥1.2× faster |
+| cos | 1,024 elements | 1.067× | ≥1.2× faster |
+| sin | 1,024 elements | 1.070× | ≥1.2× faster |
+| Arguments: array copy | 512 × 3, float64 | 1.077× | ≥1.2× faster |
+| expm1 | 1,024 elements | 1.080× | ≥1.2× faster |
+| sin out | 512 elements | 1.087× | ≥1.2× faster |
+| Array method: reshape | 1,024 elements | 1.099× | ≥1.2× faster |
+| 2D sinh finite-domain | 8 × 12, float64, contiguous | 1.100× | ≥1.2× faster |
+| Output reuse: negative | 16 × 8, float64, column-major input and output | 1.842× | ≥2.0× faster |
+| 2D log10 finite-domain | 8 × 12, float64, contiguous | 1.111× | ≥1.2× faster |
+| 2D log1p finite-domain | 8 × 12, float64, contiguous | 1.111× | ≥1.2× faster |
+| pow | 1,024 elements | 1.112× | ≥1.2× faster |
+| Arguments: array copy | 8 × 3, float64 | 1.115× | ≥1.2× faster |
+| 2D sin finite-domain | 48 × 64, float64, reversed | 1.116× | ≥1.2× faster |
+| power | 1,024 elements | 1.117× | ≥1.2× faster |
+| Output reuse: invert | 16 × 8, int64, column-major input and output | 1.871× | ≥2.0× faster |
+| Arguments: asarray copy | 8 × 3, float64 | 1.123× | ≥1.2× faster |
+| 2D arccos finite-domain | 8 × 12, float64, contiguous | 1.125× | ≥1.2× faster |
+| 2D arcsin finite-domain | 8 × 12, float64, contiguous | 1.125× | ≥1.2× faster |
+| Output reuse: absolute | 16 × 8, float64, column-major input and output | 1.879× | ≥2.0× faster |
+| Output reuse: floor | 16 × 8, float64, column-major input and output | 1.893× | ≥2.0× faster |
+| Output reuse: divide | 16 × 8, float64, column-major input and output | 1.895× | ≥2.0× faster |
+| 2D arctan finite-domain | 8 × 12, float64, contiguous | 1.143× | ≥1.2× faster |
+| 2D cos finite-domain | 8 × 12, float64, contiguous | 1.143× | ≥1.2× faster |
+| 2D expm1 finite-domain | 8 × 12, float64, contiguous | 1.143× | ≥1.2× faster |
+| 2D log2 finite-domain | 8 × 12, float64, contiguous | 1.143× | ≥1.2× faster |
+| 2D sin finite-domain | 8 × 12, float64, contiguous | 1.143× | ≥1.2× faster |
+| Output reuse: negative | 128 × 256, float64, column-major input and output | 1.913× | ≥2.0× faster |
+| Array protocol: reversed | 3 int64 elements | 1.148× | ≥1.2× faster |
+| Output reuse: bitwise xor | 16 × 8, int64, column-major input and output | 1.915× | ≥2.0× faster |
+| Output reuse: add | 16 × 8, float64, column-major input and output | 1.920× | ≥2.0× faster |
+| Array method: transpose | 1,024 elements | 1.153× | ≥1.2× faster |
+| Arguments: asarray copy | 512 × 3, float64 | 1.154× | ≥1.2× faster |
+| Output reuse: add | 16 × 8, int64, column-major input and output | 1.925× | ≥2.0× faster |
+| Output reuse: bitwise or | 16 × 8, int64, column-major input and output | 1.942× | ≥2.0× faster |
+| Array method: tolist | 3 elements | 0.971× | parity |
+| Output reuse: bitwise and | 16 × 8, int64, column-major input and output | 1.944× | ≥2.0× faster |
+| 2D sqrt finite-domain | 48 × 64, float64, contiguous | 1.173× | ≥1.2× faster |
+| Output reuse: subtract | 16 × 8, float64, column-major input and output | 1.974× | ≥2.0× faster |
+| Output reuse: multiply | 16 × 8, float64, column-major input and output | 1.975× | ≥2.0× faster |
+| Output reuse: trunc | 512 × 3, float64 | 1.976× | ≥2.0× faster |
+| Output reuse: divmod | 8 × 3, float64 | 1.981× | ≥2.0× faster |
+| 2D log2 finite-domain | 48 × 64, float64, contiguous | 1.193× | ≥1.2× faster |
+| Array method: transpose | 3 elements | 1.196× | ≥1.2× faster |
+| Output reuse: square | 128 × 256, float64, column-major input and output | 1.993× | ≥2.0× faster |
+| Output reuse: logical not | 16 × 8, float64, column-major input and output | 1.995× | ≥2.0× faster |
+| Output reuse: isfinite | 512 × 3, float64 | 1.996× | ≥2.0× faster |
+| Array protocol: len | 3 int64 elements | 0.998× | parity |

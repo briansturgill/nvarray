@@ -589,8 +589,8 @@ def trunc(value, out=None, *, casting="same_kind"):
     cdef double *data
     cdef uint64_t bits
     if (
-        NVARRAY_X64_LIBMVEC and NVARRAY_IEEE_BINARY64
-        and out is None and type(value) is nvarray and casting == "same_kind"
+        NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+        and out is None and type(value) is nvarray and type(casting) is str and casting == "same_kind"
     ):
         source = value
         if source._ndim == 1 and source._storage.kind == FLOAT and source._steps[0] == 1:
@@ -606,6 +606,14 @@ def trunc(value, out=None, *, casting="same_kind"):
                     for i in range(length):
                         (<double*>destination._storage.data)[i] = nvarray_libm_trunc(data[i])
                     return destination
+            elif (NVARRAY_ARM64_KERNELS or NVARRAY_X64_SSE2) and length >= 16:
+                destination = _new_vector(source._shape, length, FLOAT, False)
+                if nvarray_trunc_quiet_prefix(
+                    <double*>source._storage.data + source._offset,
+                    <double*>destination._storage.data, length,
+                ):
+                    return destination
+                return _libm_unary(source, 10, destination)
     if casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=False)
 
@@ -1244,6 +1252,47 @@ cdef object _math_unary(object value, int op):
     return _scalar_result(result, _is_scalar_input(value))
 
 
+cdef bint _bounded_integer_sine_repeats(nvarray a, Py_ssize_t size) noexcept:
+    cdef const int64_t *source = <const int64_t*>a._storage.data
+    cdef uint64_t seen[4]
+    cdef uint64_t key, mask
+    cdef Py_ssize_t i, stride = size // 64, repeated = 0
+    memset(seen, 0, sizeof(seen))
+    for i in range(64):
+        key = <uint64_t>source[a._linear_offset(i * stride)] + 128
+        if key < 256:
+            mask = <uint64_t>1 << (key & 63)
+            if seen[key >> 6] & mask:
+                repeated += 1
+            seen[key >> 6] |= mask
+    return repeated >= 8
+
+
+cdef void _cached_integer_sine_span(
+    const int64_t *source, double *target, Py_ssize_t count,
+    Py_ssize_t source_step, Py_ssize_t target_step,
+    double *cache, uint64_t *seen,
+) noexcept:
+    cdef Py_ssize_t i
+    cdef int64_t value
+    cdef uint64_t key, mask
+    cdef double sine
+    # Exact integer conversions and finite sine calls can reuse sticky
+    # status from the first evaluation while floating-point traps are masked.
+    for i in range(count):
+        value = source[i * source_step]
+        key = <uint64_t>value + 128
+        if key < 256:
+            mask = <uint64_t>1 << (key & 63)
+            if not (seen[key >> 6] & mask):
+                cache[key] = c_sin(<double>value)
+                seen[key >> 6] |= mask
+            sine = cache[key]
+        else:
+            sine = c_sin(<double>value)
+        target[i * target_step] = sine
+
+
 @cython.cdivision(True)
 cdef void _transcendental_output_rows(
     nvarray a, nvarray result, const _round_input_type *source, Py_ssize_t size, int op,
@@ -1258,9 +1307,21 @@ cdef void _transcendental_output_rows(
     cdef const _round_input_type *src
     cdef double *dst
     cdef bint vector_int_sqrt = False
+    cdef bint cached_integer_sine = False
+    cdef double sine_cache[256]
+    cdef uint64_t seen[4]
     if _round_input_type is int64_t:
-        if op == 5 and source_step == 2 and target_step == 2:
-            vector_int_sqrt = NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64
+        cached_integer_sine = (
+            op == 1 and size >= 1024 and nvarray_can_reorder_float_elements()
+            and _bounded_integer_sine_repeats(a, size)
+        )
+        if cached_integer_sine:
+            memset(seen, 0, sizeof(seen))
+        vector_int_sqrt = (
+            op == 5 and source_step == 2 and target_step == 2
+            and (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64)
+        )
+        if op == 1 or (op == 5 and source_step == 2 and target_step == 2):
             # Extend the inner span only while both buffers keep the same pitch.
             while (
                 last > 0
@@ -1269,6 +1330,16 @@ cdef void _transcendental_output_rows(
             ):
                 last -= 1
                 inner *= a._dims[last]
+    if _round_input_type is int64_t:
+        if (vector_int_sqrt and NVARRAY_PARALLEL_ELEMENTWISE and size >= 16384
+            and last <= 1 and (last == 0 or result._steps[0] >= 2 * inner)
+            and not _strided_storage_overlaps_output(a, result, size)):
+            if nvarray_parallel_sqrt_step_two(
+                source + source_offset, <double*>result._storage.data + target_offset,
+                size, inner, a._steps[0] if last == 1 else 0,
+                result._steps[0] if last == 1 else 0,
+            ):
+                return
     rows = size // inner
     for i in range(last):
         source_coordinates[i] = target_coordinates[i] = 0
@@ -1276,12 +1347,17 @@ cdef void _transcendental_output_rows(
         src = source + source_offset
         dst = <double*>result._storage.data + target_offset
         if op == 1:
-            for i in range(inner):
-                if _round_input_type is double or _round_input_type is int64_t:
-                    dst[i * target_step] = c_sin(<double>src[i * source_step])
-                else:
-                    # Keep the constant arguments used for Boolean sine.
-                    dst[i * target_step] = c_sin(1.0) if src[i * source_step] else c_sin(0.0)
+            if _round_input_type is int64_t and cached_integer_sine:
+                _cached_integer_sine_span(
+                    src, dst, inner, source_step, target_step, sine_cache, seen
+                )
+            else:
+                for i in range(inner):
+                    if _round_input_type is double or _round_input_type is int64_t:
+                        dst[i * target_step] = c_sin(<double>src[i * source_step])
+                    else:
+                        # Keep the constant arguments used for Boolean sine.
+                        dst[i * target_step] = c_sin(1.0) if src[i * source_step] else c_sin(0.0)
         else:
             start = 0
             if _round_input_type is int64_t:
@@ -1367,7 +1443,9 @@ cdef object _transcendental_output(object value, int op, object out):
 
 
 cdef object _direct_math_unary(object value, object out, int op):
-    cdef nvarray a, output = _direct_unary_destination(value, out, FLOAT)
+    cdef nvarray a, output = _direct_unary_destination(
+        value, out, FLOAT, allow_fortran=op in (5, 6, 7),
+    )
     cdef double *source
     cdef double *target
     cdef Py_ssize_t size
@@ -1420,8 +1498,8 @@ def abs(value, out=None, *, casting="same_kind", order="C"):
     a column-major contiguous input. Other inputs use row-major allocation.
     A supplied `out` sets the result layout.
     """
-    if type(order) is not str or order != "C":
-        ordered = _try_column_major_unary(abs, value, out, casting, order, 1)
+    if _needs_elementwise_order_dispatch(order, out):
+        ordered = _try_column_major_unary("abs", value, out, casting, order, 1)
         if ordered is not None:
             return ordered
     if casting != "same_kind":
@@ -1462,8 +1540,8 @@ def negative(value, out=None, *, casting="same_kind", order="C"):
     a column-major contiguous input. Other inputs use row-major allocation.
     A supplied `out` sets the result layout.
     """
-    if type(order) is not str or order != "C":
-        ordered = _try_column_major_unary(negative, value, out, casting, order, 0)
+    if _needs_elementwise_order_dispatch(order, out):
+        ordered = _try_column_major_unary("negative", value, out, casting, order, 0)
         if ordered is not None:
             return ordered
     if casting != "same_kind":
@@ -1530,8 +1608,8 @@ def invert(value, out=None, *, casting="same_kind", order="C"):
     a column-major contiguous input. Other inputs use row-major allocation.
     A supplied `out` sets the result layout.
     """
-    if type(order) is not str or order != "C":
-        ordered = _try_column_major_unary(invert, value, out, casting, order, 2)
+    if _needs_elementwise_order_dispatch(order, out):
+        ordered = _try_column_major_unary("invert", value, out, casting, order, 2)
         if ordered is not None:
             return ordered
     cdef nvarray source, destination
@@ -1545,7 +1623,7 @@ def invert(value, out=None, *, casting="same_kind", order="C"):
         _validate_casting(casting)
     if out is not None:
         if type(value) is nvarray and (<nvarray>value)._storage.kind == INT:
-            destination = _direct_unary_destination(value, out, INT)
+            destination = _direct_unary_destination(value, out, INT, allow_fortran=True)
             if destination is not None:
                 source = value
                 size = _array_size(source)
@@ -1714,8 +1792,8 @@ def sqrt(value, out=None, *, casting="same_kind", order="C"):
     a column-major contiguous input. Other inputs use row-major allocation.
     A supplied `out` sets the result layout.
     """
-    if type(order) is not str or order != "C":
-        ordered = _try_column_major_unary(sqrt, value, out, casting, order, 5)
+    if _needs_elementwise_order_dispatch(order, out):
+        ordered = _try_column_major_unary("sqrt", value, out, casting, order, 5)
         if ordered is not None:
             return ordered
     if casting != "same_kind":
@@ -1775,8 +1853,8 @@ def floor(value, out=None, *, casting="same_kind", order="C"):
     a column-major contiguous input. Other inputs use row-major allocation.
     A supplied `out` sets the result layout.
     """
-    if type(order) is not str or order != "C":
-        ordered = _try_column_major_unary(floor, value, out, casting, order, 6)
+    if _needs_elementwise_order_dispatch(order, out):
+        ordered = _try_column_major_unary("floor", value, out, casting, order, 6)
         if ordered is not None:
             return ordered
     if casting != "same_kind":
@@ -1846,19 +1924,25 @@ def radians(value, out=None, *, casting="same_kind"):
         if direct_output is None:
             return _store_result(radians(value), out, casting)
 
-    cdef nvarray a = _as_array(value)
-    cdef nvarray result = (
-        _new_array(a._shape, FLOAT, False) if direct_output is None else direct_output
-    )
+    cdef nvarray a = <nvarray>value if type(value) is nvarray else _as_array(value)
     cdef Py_ssize_t i, size = a._dims[0] if a._ndim == 1 else _array_size(a)
+    cdef nvarray result = direct_output
+    if result is None:
+        result = _new_vector(a._shape, size, FLOAT, False) if a._ndim == 1 else _new_array(a._shape, FLOAT, False)
     cdef double factor
     cdef double *target_data
     cdef double *floats
     cdef int64_t *ints
     cdef unsigned char *bools
+    cdef object pi
     if not size:
         return _scalar_result(result, _is_scalar_input(value))
-    factor = math.pi / 180.0
+    pi = math.pi
+    if PyFloat_CheckExact(pi):
+        factor = PyFloat_AS_DOUBLE(pi) / 180.0
+    else:
+        factor = pi / 180.0
+    pi = None
     target_data = <double*>result._storage.data + result._offset
     if _is_contiguous(a):
         if a._storage.kind == FLOAT:
@@ -1898,11 +1982,11 @@ def degrees(value, out=None, *, casting="same_kind"):
         if direct_output is None:
             return _store_result(degrees(value), out, casting)
 
-    cdef nvarray a = _as_array(value)
-    cdef nvarray result = (
-        _new_array(a._shape, FLOAT, False) if direct_output is None else direct_output
-    )
+    cdef nvarray a = <nvarray>value if type(value) is nvarray else _as_array(value)
     cdef Py_ssize_t i, blocks, size = a._dims[0] if a._ndim == 1 else _array_size(a)
+    cdef nvarray result = direct_output
+    if result is None:
+        result = _new_vector(a._shape, size, FLOAT, False) if a._ndim == 1 else _new_array(a._shape, FLOAT, False)
     cdef double factor
     cdef double *target_data
     cdef double *floats

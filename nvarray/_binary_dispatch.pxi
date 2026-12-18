@@ -1,24 +1,56 @@
+cdef void _fill_packed_float_arithmetic(
+    nvarray a, nvarray b, nvarray result, Py_ssize_t size, int op,
+) except *:
+    cdef double *left = <double*>a._storage.data + a._offset
+    cdef double *right = <double*>b._storage.data + b._offset
+    cdef double *target = <double*>result._storage.data
+    cdef fexcept_t saved
+    cdef int flags
+    if op == 1 and nvarray_subtract_quiet_neon(left, right, target, size):
+        return
+    if (
+        NVARRAY_ARM_NEON and op != 1 and size >= 8
+        and nvarray_can_reorder_float_elements()
+    ):
+        flags = nvarray_packed_arithmetic_flags(left, right, target, size, op, 1, 1)
+        if flags >= 0:
+            if flags:
+                _warn_float_errors(flags, op, False, False)
+            return
+    _begin_float_errors(&saved)
+    if not (
+        NVARRAY_ARM_NEON and op != 1
+        and nvarray_arithmetic_strided_neon(
+            left, right, target, size, 1, 1, 1, op, True,
+        ) == size
+    ):
+        _broadcast_float_row(left, right, target, size, 1, 1, op)
+    _finish_float_errors(&saved, op, False, False)
+
+
 cdef inline nvarray _contiguous_array_comparison(
-    nvarray a, nvarray b, int op, bint fortran=False,
+    nvarray a, nvarray b, int op, bint fortran=False, nvarray result=None,
 ):
     cdef Py_ssize_t size = a._dims[0] if a._ndim == 1 else _array_size(a)
-    cdef nvarray result
-    if fortran:
-        result = _new_column_major_result(a, BOOL)
-    elif a._ndim == 1:
-        result = _new_vector(a._shape, size, BOOL, False)
-    else:
-        result = _new_array(a._shape, BOOL, False)
+    cdef unsigned char *target
+    if result is None:
+        if fortran:
+            result = _new_column_major_result(a, BOOL)
+        elif a._ndim == 1:
+            result = _new_vector(a._shape, size, BOOL, False)
+        else:
+            result = _new_array(a._shape, BOOL, False)
+    target = <unsigned char*>result._storage.data + result._offset
     if a._storage.kind == FLOAT:
         _array_compare(
             <double*
             >a._storage.data + a._offset,
             <double*
             >b._storage.data + b._offset,
-            <unsigned char*
-            >result._storage.data,
+            target,
             size,
             op,
+            fortran,
         )
     elif a._storage.kind == INT:
         _array_compare(
@@ -26,8 +58,7 @@ cdef inline nvarray _contiguous_array_comparison(
             >a._storage.data + a._offset,
             <int64_t*
             >b._storage.data + b._offset,
-            <unsigned char*
-            >result._storage.data,
+            target,
             size,
             op,
         )
@@ -37,13 +68,26 @@ cdef inline nvarray _contiguous_array_comparison(
             >a._storage.data + a._offset,
             <unsigned char*
             >b._storage.data + b._offset,
-            <unsigned char*
-            >result._storage.data,
+            target,
             size,
             op,
         )
     return result
 
+
+
+cdef inline nvarray _direct_vector_comparison(object left, object right, int op):
+    cdef nvarray a, b
+    if type(left) is not nvarray or type(right) is not nvarray:
+        return None
+    a, b = <nvarray>left, <nvarray>right
+    if (
+        a._ndim == 1 and b._ndim == 1
+        and a._steps[0] == 1 and b._steps[0] == 1
+        and a._dims[0] == b._dims[0] and a._storage.kind == b._storage.kind
+    ):
+        return _contiguous_array_comparison(a, b, op)
+    return None
 
 cdef void _mirrored_bool_ordered_rows(
     const unsigned char *source, unsigned char *target,
@@ -364,7 +408,7 @@ cdef nvarray _float_array_floor_divide(nvarray a, nvarray b):
         left = <double*>a._storage.data + a._offset
         right = <double*>b._storage.data + b._offset
         target = <double*>result._storage.data
-        if NVARRAY_X64_LIBMVEC and 512 <= size <= 4096:
+        if (NVARRAY_ARM64_KERNELS or NVARRAY_X64_LIBMVEC) and 512 <= size <= 4096:
             period = nvarray_periodic_bounded_pair(left, right, size)
         _begin_float_errors(&saved_errors)
         _contiguous_floor_divide_float(
@@ -391,17 +435,17 @@ cdef inline void _contiguous_integer_multiply(
 
 
 cdef nvarray _contiguous_integer_arithmetic(
-    nvarray a, nvarray b, int op, bint fortran=False,
+    nvarray a, nvarray b, int op, bint fortran=False, nvarray result=None,
 ):
-    cdef nvarray result = (
-        _new_column_major_result(a, INT) if fortran else _new_array(a._shape, INT, False)
-    )
+    if result is None:
+        result = _new_column_major_result(a, INT) if fortran else _new_array(a._shape, INT, False)
     cdef Py_ssize_t i, size = _array_size(a)
     cdef uint64_t *left = <uint64_t*>a._storage.data + a._offset
     cdef uint64_t *right = <uint64_t*>b._storage.data + b._offset
-    cdef int64_t *target = <int64_t*>result._storage.data
+    cdef int64_t *target = <int64_t*>result._storage.data + result._offset
     if op == 0:
-        for i in range(size):
+        i = nvarray_integer_add_neon(left, right, <uint64_t*>target, size)
+        for i in range(i, size):
             target[i] = <int64_t>(left[i] + right[i])
     elif op == 1:
         for i in range(size):
@@ -481,7 +525,7 @@ cdef inline nvarray _direct_integer_vector_binary(object left, object right, int
     ):
         return None
     size = a._dims[0]
-    if size < (64 if op == 2 else 16) or size != b._dims[0]:
+    if not size or size != b._dims[0]:
         return None
     result = _new_vector(a._shape, size, INT, False)
     int_left = <int64_t*>a._storage.data + a._offset
@@ -491,6 +535,8 @@ cdef inline nvarray _direct_integer_vector_binary(object left, object right, int
         nvarray_int64_add(
             <uint64_t*>int_left, <uint64_t*>int_right, <uint64_t*>int_result, size
         )
+    elif op == 1:
+        nvarray_owned_integer_binary(int_left, int_right, int_result, size, op)
     elif op == 2:
         start = nvarray_int64_product_prefix(
             <uint64_t*>int_left, <uint64_t*>int_right, <uint64_t*>int_result, size
@@ -500,8 +546,43 @@ cdef inline nvarray _direct_integer_vector_binary(object left, object right, int
                 <uint64_t*>int_left + start, <uint64_t*>int_right + start,
                 <uint64_t*>int_result + start, size - start
             )
-    else:
+    elif op == 5:
+        _contiguous_power_int(int_left, int_right, int_result, size, 1, 1)
+    elif op >= 16:
         _contiguous_shift(int_left, int_right, int_result, size, op)
+    else:
+        if NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64 or NVARRAY_X64_SSE2:
+            _array_bitwise(int_left, int_right, int_result, size, op)
+        else:
+            nvarray_owned_integer_binary(int_left, int_right, int_result, size, op)
+    return result
+
+
+cdef inline nvarray _direct_reflected_int_matrix(object left, nvarray right, int op):
+    cdef nvarray result
+    cdef int overflow
+    cdef Py_ssize_t size
+    cdef int64_t scalar
+    cdef int64_t *source
+    cdef int64_t *target
+    if (
+        type(left) is not int or type(right) is not nvarray
+        or right._ndim != 2 or right._storage.kind != INT
+        or right._steps[1] != 1 or right._steps[0] != right._dims[1]
+    ):
+        return None
+    scalar = PyLong_AsLongLongAndOverflow(left, &overflow)
+    # The general dispatcher converts the scalar to double, which can raise inexact.
+    if overflow or scalar < -(<int64_t>1 << 53) or scalar > (<int64_t>1 << 53):
+        return None
+    size = right._dims[0] * right._dims[1]
+    result = _new_packed_matrix_like(right, size)
+    source = <int64_t*>right._storage.data + right._offset
+    target = <int64_t*>result._storage.data
+    if op == 15:
+        _scalar_bitwise(source, target, size, scalar, op)
+    else:
+        _contiguous_scalar_shift(source, target, size, scalar, op, True)
     return result
 
 
@@ -562,7 +643,7 @@ cdef inline nvarray _direct_float_vector_divide(object left, object right):
     a, b = left, right
     # Larger streaming vectors ran faster through the general dispatcher.
     if (
-        not (3 if NVARRAY_X64_SSE2 else 32) <= a._dims[0] <= 2048
+        not 3 <= a._dims[0] <= 2048
         or a._dims[0] != b._dims[0]
         or a._storage.kind != FLOAT or b._storage.kind != FLOAT
         or a._steps[0] != 1 or b._steps[0] != 1
@@ -581,6 +662,40 @@ cdef inline nvarray _direct_float_vector_divide(object left, object right):
     if not nvarray_divide_without_warning(left_data, right_data, target, size):
         _deferred_float_divide(left_data, right_data, target, size)
     return result
+
+
+cdef nvarray _write_packed_bitwise(
+    nvarray a, nvarray b, nvarray output, Py_ssize_t size, int op, bint disjoint=False,
+):
+    cdef int kind = output._storage.kind
+    cdef nvarray result = output
+    cdef Py_ssize_t width
+    if output._storage.readonly:
+        output._require_writable()
+    if not disjoint and (
+        output._storage.has_buffer or a._storage.has_buffer or b._storage.has_buffer
+        or output._storage == a._storage or output._storage == b._storage
+    ) and _output_needs_temporary(output, a, b, size, True):
+        result = _new_array(a._shape, kind, False)
+    if kind == INT:
+        _array_bitwise(
+            <int64_t*>a._storage.data + a._offset,
+            <int64_t*>b._storage.data + b._offset,
+            <int64_t*>result._storage.data + result._offset, size, op,
+        )
+    else:
+        _array_bitwise(
+            <unsigned char*>a._storage.data + a._offset,
+            <unsigned char*>b._storage.data + b._offset,
+            <unsigned char*>result._storage.data + result._offset, size, op,
+        )
+    if result is not output:
+        width = _itemsize(kind)
+        memcpy(
+            <char*>output._storage.data + output._offset * width,
+            result._storage.data, size * width,
+        )
+    return output
 
 
 cdef object _binary(object left, object right, int op, object out=None):
@@ -607,13 +722,14 @@ cdef object _binary(object left, object right, int op, object out=None):
     cdef int64_t *integer_out
     cdef bint divide_by_zero = False, invalid = False, overflow = False
     cdef bint float_errors = False, temporary_output, contiguous_inputs
+    cdef bint packed_bitwise_output
     cdef fexcept_t saved_errors
     cdef int scalar_overflow, relation = 0, power_mode = 0
     cdef object fast
     cdef _BroadcastRows broadcast_rows
     cdef Py_ssize_t inner_pos = 0, row, output_offset, output_step
     cdef bint use_broadcast_rows = False, direct_integer_safe
-    cdef Py_ssize_t right_size
+    cdef Py_ssize_t right_size, packed_size
     cdef uint64_t *int_left
     cdef uint64_t *int_right
     cdef uint64_t *int_result
@@ -637,26 +753,33 @@ cdef object _binary(object left, object right, int op, object out=None):
             size = a._dims[0] if a._ndim == 1 else _array_size(a)
             result = (_new_vector(a._shape, size, FLOAT, False) if a._ndim == 1
                       else _new_array(a._shape, FLOAT, False))
+            if NVARRAY_ARM_NEON:
+                _fill_packed_float_arithmetic(a, b, result, size, op)
+                return result
+            # Keep the established portable loops for NaN operand precedence.
             ap = <double*>a._storage.data + a._offset
             bp = <double*>b._storage.data + b._offset
             out_data = <double*>result._storage.data
-            if op == 1 and nvarray_subtract_quiet_neon(ap, bp, out_data, size):
-                return result
             if (
                 NVARRAY_X64_SSE2 and op == 2 and 128 <= size <= 4096 and size % 4 == 0
                 and nvarray_multiply_contiguous_x64(ap, bp, out_data, size)
             ):
                 return result
+            packed_size = size
+            if NVARRAY_ORDERED_COMMON_TAIL and op != 1 and size >= 5 and size & 1:
+                packed_size = size - 1
             _begin_float_errors(&saved_errors)
             if op == 0:
-                for i in range(size):
+                for i in range(packed_size):
                     out_data[i] = ap[i] + bp[i]
             elif op == 1:
                 for i in range(size):
                     out_data[i] = ap[i] - bp[i]
             else:
-                for i in range(size):
+                for i in range(packed_size):
                     out_data[i] = ap[i] * bp[i]
+            if NVARRAY_ORDERED_COMMON_TAIL and packed_size < size:
+                out_data[packed_size] = nvarray_ordered_common_tail(ap[packed_size], bp[packed_size], op)
             _finish_float_errors(&saved_errors, op, False, False)
             return result
     if options:
@@ -1284,12 +1407,15 @@ cdef object _binary(object left, object right, int op, object out=None):
         and isinstance(right, nvarray)
     ):
         a, b = left, right
+        packed_bitwise_output = (
+            op in (6, 7, 15) and output is not None
+            and _matching_fortran_binary_output(a, b, output)
+        )
         if (
             output is not None
             and a._storage.kind == b._storage.kind
             and a._shape == b._shape == output._shape
-            and _is_contiguous(a)
-            and _is_contiguous(b)
+            and (packed_bitwise_output or (_is_contiguous(a) and _is_contiguous(b)))
             and (
                 (8 <= op <= 13 and output._storage.kind == BOOL)
                 or (
@@ -1374,45 +1500,9 @@ cdef object _binary(object left, object right, int op, object out=None):
                 if (
                     op in (6, 7, 15)
                     and a._storage.kind != FLOAT
-                    and _is_contiguous(output)
+                    and (packed_bitwise_output or _is_contiguous(output))
                 ):
-                    output._require_writable()
-                    temporary_output = _output_needs_temporary(output, a, b, size, True)
-                    if temporary_output:
-                        result = _new_array(a._shape, a._storage.kind, False)
-                    else:
-                        result = output
-                    if a._storage.kind == INT:
-                        _array_bitwise(
-                            <int64_t*
-                            >a._storage.data + a._offset,
-                            <int64_t*
-                            >b._storage.data + b._offset,
-                            <int64_t*
-                            >result._storage.data + result._offset,
-                            size,
-                            op,
-                        )
-                    else:
-                        _array_bitwise(
-                            <unsigned char*
-                            >a._storage.data + a._offset,
-                            <unsigned char*
-                            >b._storage.data + b._offset,
-                            <unsigned char*
-                            >result._storage.data + result._offset,
-                            size,
-                            op,
-                        )
-                    if temporary_output:
-                        memcpy(
-                            <char*>output._storage.data + output._offset * _itemsize(
-                                output._storage.kind
-                            ),
-                            result._storage.data,
-                            size * _itemsize(output._storage.kind),
-                        )
-                    return output
+                    return _write_packed_bitwise(a, b, output, size, op)
                 if (
                     op <= 2
                     and size > 3

@@ -66,6 +66,67 @@ cdef inline bint _boolean_dot(
     return False
 
 
+cdef inline uint64_t _boolean_truth_word(const unsigned char *source) noexcept:
+    cdef uint64_t word
+    cdef uint64_t low = <uint64_t>0x7f7f7f7f7f7f7f7f
+    memcpy(&word, source, sizeof(word))
+    # Each high bit marks a nonzero byte, including noncanonical true bytes.
+    return (word | ((word & low) + low)) & <uint64_t>0x8080808080808080
+
+
+cdef bint _boolean_inner_rows(nvarray a, nvarray b, nvarray result) noexcept:
+    cdef Py_ssize_t rows, columns, n, step, words, i, j, k
+    cdef const unsigned char *left, *right, *source
+    cdef unsigned char *out
+    cdef unsigned char selected[8]
+    cdef uint64_t lane_mask = <uint64_t>-1
+    cdef uint64_t left_masks[32][4]
+    cdef uint64_t right_masks[32][4]
+    cdef uint64_t found
+    if a._ndim != 2 or b._ndim != 2:
+        return False
+    rows, columns, n = a._dims[0], b._dims[0], a._dims[1]
+    step = a._steps[1]
+    if rows < 2 or columns < 2 or rows > 32 or columns > 32 or n < 32 or step not in (1, 2) or b._steps[1] != step:
+        return False
+    if step == 2:
+        for i in range(8):
+            selected[i] = 255 if i % 2 == 0 else 0
+        memcpy(&lane_mask, selected, sizeof(lane_mask))
+    words = 2 * step
+    left = <const unsigned char*>a._storage.data + a._offset
+    right = <const unsigned char*>b._storage.data + b._offset
+    out = <unsigned char*>result._storage.data
+    # Pack the first sixteen logical truth positions once per input row.
+    # The remaining contraction is needed only for pairs without a match.
+    for i in range(rows):
+        source = left + i * a._steps[0]
+        for k in range(words):
+            left_masks[i][k] = _boolean_truth_word(source + 8 * k) & lane_mask
+        for k in range(words, 4):
+            left_masks[i][k] = 0
+    for j in range(columns):
+        source = right + j * b._steps[0]
+        for k in range(words):
+            right_masks[j][k] = _boolean_truth_word(source + 8 * k) & lane_mask
+        for k in range(words, 4):
+            right_masks[j][k] = 0
+    for i in range(rows):
+        for j in range(columns):
+            found = (
+                (left_masks[i][0] & right_masks[j][0]) | (left_masks[i][1] & right_masks[j][1])
+                | (left_masks[i][2] & right_masks[j][2]) | (left_masks[i][3] & right_masks[j][3])
+            )
+            if found:
+                out[i * columns + j] = 1
+            else:
+                out[i * columns + j] = _boolean_dot(
+                    left + i * a._steps[0] + 16 * step,
+                    right + j * b._steps[0] + 16 * step, n - 16, step, step,
+                )
+    return True
+
+
 cdef double _ordered_float_dot(
     const double *left, const double *right, Py_ssize_t n,
     Py_ssize_t left_step, Py_ssize_t right_step,
@@ -1031,7 +1092,6 @@ def dot(left, right, out=None):
     cdef Py_ssize_t dims[4]
     cdef Py_ssize_t asteps[4]
     cdef Py_ssize_t bsteps[4]
-    cdef list shape
     cdef Py_ssize_t axes = 0
     cdef int kind
     cdef bint same_dtype
@@ -1081,24 +1141,20 @@ def dot(left, right, out=None):
         and b._storage.kind == FLOAT
     ):
         return _small_float_matvec(a, b, n)
-    shape = []
     for i in range(ad - 1):
         dims[axes] = a._shape[i]
         asteps[axes] = a._strides[i]
         bsteps[axes] = 0
-        shape.append(dims[axes])
         axes += 1
     for i in range(bd - 2):
         dims[axes] = b._shape[i]
         asteps[axes] = 0
         bsteps[axes] = b._strides[i]
-        shape.append(dims[axes])
         axes += 1
     if bd > 1:
         dims[axes] = b._dims[bd - 1]
         asteps[axes] = 0
         bsteps[axes] = b._steps[bd - 1]
-        shape.append(dims[axes])
         axes += 1
     if a._storage.kind == FLOAT or b._storage.kind == FLOAT:
         kind = FLOAT
@@ -1106,9 +1162,9 @@ def dot(left, right, out=None):
         kind = BOOL
     else:
         kind = INT
-    if not shape:
+    if not axes:
         return _dot_vectors(a, b)
-    result = _new_array(tuple(shape), kind)
+    result = _new_array(_layout_tuple(dims, axes), kind)
     if bd > 1 and _try_tiled_contractions(a, b, result, bd - 2, n, False):
         return result
     size = _array_size(result)
@@ -1202,8 +1258,7 @@ def squared_length(value):
     For Boolean vectors this counts the true elements.
     """
     cdef nvarray a
-    cdef Py_ssize_t i, size, step
-    cdef Py_ssize_t count = 0
+    cdef Py_ssize_t size, step
     cdef unsigned char *source
     if _is_scalar_input(value):
         raise ValueError("squared length requires a one-dimensional vector")
@@ -1219,9 +1274,7 @@ def squared_length(value):
             return _contiguous_sum_integer(source, size)
         if step == -1:
             return _contiguous_sum_integer(source - (size - 1), size)
-        for i in range(size):
-            count += source[i * step] != 0
-        return count
+        return _count_nonzero_vector(source, size, step)
     return _dot_vectors(a, a)
 
 

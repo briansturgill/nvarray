@@ -735,6 +735,7 @@ def test_concatenate_unequal_shapes_benchmark(
         args=((left, right),),
         kwargs={"axis": axis},
         rounds=20,
+        iterations=200,
         warmup_rounds=2,
     )
     expected = np.concatenate((left_data, right_data), axis=axis)
@@ -869,6 +870,7 @@ def test_broadcast_output_benchmark(benchmark, backend, rows, dtypes, strided, n
         args=(left, right),
         kwargs={"out": out},
         rounds=20,
+        iterations=128,
         warmup_rounds=2,
     )
     assert result is out
@@ -1068,8 +1070,10 @@ def test_new_option_benchmark(benchmark, backend, size, case):
         case, size, "numpy"
     )
     expected = reference(*reference_args, **reference_kwargs)
+    # Long vector norm batches amortize worker scheduling and warm-up.
+    iterations = 200 if size == 512 and case.startswith("vector_norm_") else 10
     result = benchmark.pedantic(
-        operation, args=args, kwargs=kwargs, rounds=20, iterations=10, warmup_rounds=2
+        operation, args=args, kwargs=kwargs, rounds=20, iterations=iterations, warmup_rounds=2
     )
     if kwargs.get("out") is not None:
         assert result is kwargs["out"]
@@ -1140,7 +1144,7 @@ def test_multidimensional_selection_layout_benchmark(
         "gather": (row_indices, row_indices_data),
     }.get(name, (mask, mask_data))
     result = benchmark.pedantic(
-        operation, args=(original, module, extra), rounds=20, warmup_rounds=2
+        operation, args=(original, module, extra), rounds=20, iterations=128, warmup_rounds=2
     )
     expected = operation(source, np, reference_extra)
     np.testing.assert_array_equal(result.tolist(), expected)
@@ -1229,13 +1233,20 @@ def test_multidimensional_assignment_benchmark(
     rhs = qa.array(values.tolist(), dtype=dtype) if backend == "nvarray" else values
     expected[reference_index] = values
 
-    def setup():
-        array = original.copy()
-        return ((array[::-1, ::-1] if reversed_view else array, index, rhs), {})
+    batch_size = 64
+    benchmark.extra_info["calls_per_round"] = batch_size
 
-    def assign(array, key, value):
-        array[key] = value
-        return array
+    def setup():
+        arrays = []
+        for _ in range(batch_size):
+            array = original.copy()
+            arrays.append(array[::-1, ::-1] if reversed_view else array)
+        return ((arrays, index, rhs), {})
+
+    def assign(arrays, key, value):
+        for array in arrays:
+            array[key] = value
+        return arrays[-1]
 
     result = benchmark.pedantic(assign, setup=setup, rounds=20, warmup_rounds=2)
     np.testing.assert_array_equal(result.tolist(), expected)

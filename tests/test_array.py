@@ -11,7 +11,7 @@ import pytest
 from manifold3d import Manifold
 
 import nvarray as qa
-from nvarray._core import _typed_buffer_view
+from nvarray._core import _restore_pickled_buffer, _typed_buffer_view
 
 
 @pytest.mark.parametrize("dtype", [float, int, bool])
@@ -29,6 +29,13 @@ def test_pickle_array_round_trip(dtype, protocol):
         if restored.size:
             restored[0, 0] = not restored[0, 0]
             assert source.tolist() == expected
+
+
+def test_pickle_buffer_accepts_legacy_builtin_dtype():
+    data = np.array([1, -2, 3], dtype=np.int64)
+    result = _restore_pickled_buffer(data.shape, int, data.tobytes(), sys.byteorder)
+    assert result.dtype is int
+    np.testing.assert_array_equal(result, data)
 
 
 @pytest.mark.parametrize("shape", [(0, 3), (3, 0), (1, 3), (4, 5)])
@@ -701,8 +708,15 @@ def test_copy_half_precision_buffer_preserves_signed_zero_and_subnormal_values()
 
 def test_repeat_reads_strided_integer_counts():
     counts = np.array([2, -9, 1, -9, 0], dtype=np.int64)[::-2]
-    for source in (counts, qa.asarray(counts), memoryview(counts)):
+    swapped = counts.astype(counts.dtype.newbyteorder("S"))
+    unaligned = np.ndarray(
+        counts.shape, dtype=counts.dtype, buffer=bytearray(counts.nbytes + 1), offset=1,
+    )
+    unaligned[:] = counts
+    for source in (counts, qa.asarray(counts), memoryview(counts), swapped, unaligned):
         np.testing.assert_array_equal(qa.repeat([3, 5, 7], source), [5, 7, 7])
+    with pytest.raises(ValueError, match="repeats may not be negative"):
+        qa.repeat([3, 5, 7], np.array([0, -1, 2], dtype=np.int64))
 
 
 @pytest.mark.parametrize("shape", [(13, 15), (5, 4, 9), (3, 4, 5, 7)])
@@ -1138,6 +1152,86 @@ def test_broadcast_mixed_scatter_keeps_order_and_snapshots_values(dtype):
     np.testing.assert_array_equal(source, expected)
 
 
+@pytest.mark.parametrize("advanced", [False, True])
+def test_cross_dtype_assignment_snapshots_overlapping_buffer(advanced):
+    storage = np.arange(1, 11, dtype=np.int64)
+    source = qa.asarray(storage[:-1], copy=False)
+    target = qa.asarray(storage[1:].view(np.float64), copy=False)
+    expected = storage[:-1].astype(np.float64)
+
+    if advanced:
+        indices = qa.asarray(np.arange(expected.size)[::-1])
+        target[indices] = source
+        expected = expected[::-1]
+    else:
+        target[:] = source
+
+    np.testing.assert_array_equal(target, expected)
+    assert storage[0] == 1
+
+
+def test_large_integer_row_scatter_preserves_last_duplicate():
+    shape = (64, 32, 8)
+    raw = (np.arange(math.prod(shape), dtype=np.int64) + 2**53 - 3).reshape(shape)
+    source = qa.asarray(raw)
+    for duplicate in (False, True):
+        indices = np.arange(shape[0] - 1, -1, -1, dtype=np.int64)
+        if duplicate:
+            indices[-1] = indices[0]
+        destination = qa.zeros(shape, dtype=float)
+        expected = np.zeros(shape, dtype=np.float64)
+        expected[indices] = raw
+        keys = qa.asarray(indices)
+        for _ in range(12):
+            destination[keys] = source
+        np.testing.assert_array_equal(destination, expected)
+        np.testing.assert_array_equal(source, raw)
+
+
+def test_full_reversed_mixed_assignment_snapshots_borrowed_alias():
+    shape = (4, 4, 8)
+    raw = (np.arange(math.prod(shape), dtype=np.int64) + 2**53 - 3).reshape(shape)
+    expected = raw.astype(np.float64)[::-1, ::-1, :]
+    source = qa.asarray(raw, copy=False)
+    destination = qa.asarray(raw.view(np.float64), copy=False)
+    destination[::-1, ::-1, :] = source
+    np.testing.assert_array_equal(destination, expected)
+
+
+def test_mixed_dtype_row_scatter_preserves_rounding_order_and_validates_indices():
+    data = np.arange(36, dtype=np.int64).reshape(9, 4) + (2**53 - 8)
+    source = qa.asarray(data[:-1], copy=False)
+    target = qa.asarray(data[1:].view(np.float64), copy=False)
+    indices = np.array([7, 6, 6, 4, 3, 2, 1, 0])
+    before = target.tobytes()
+    invalid = qa.asarray(indices.copy())
+    invalid[-1] = len(target)
+    with pytest.raises(IndexError):
+        target[invalid] = source
+    assert target.tobytes() == before
+
+    expected = np.asarray(target).copy()
+    expected[indices] = np.asarray(source).copy()
+    target[qa.asarray(indices)] = source
+    np.testing.assert_array_equal(target, expected)
+
+
+@pytest.mark.parametrize("empty", [False, True])
+def test_mixed_boolean_index_uses_strided_mask_coordinates(empty):
+    values = np.arange(60).reshape(3, 4, 5)
+    mask = (np.arange(12).reshape(3, 4) % 5 == 1)[::-1, ::-1]
+    if empty:
+        mask = mask[:0]
+    columns = np.arange(np.count_nonzero(mask))
+    source = qa.asarray(values.copy())
+    key = qa.asarray(mask), qa.asarray(columns)
+    np.testing.assert_array_equal(source[key], values[mask, columns])
+
+    source[key] = -2
+    values[mask, columns] = -2
+    np.testing.assert_array_equal(source, values)
+
+
 def test_unsupported_numpy_index_forms_are_rejected():
     actual = qa.array(np.arange(12).reshape(3, 4))
     for key in (True, False, np.array([0, 2])):
@@ -1197,6 +1291,18 @@ def test_multidimensional_iteration_preserves_strided_views(reverse):
     ] == [(0,), (0,)]
     assert list(iter(qa.zeros((0, 3)))) == []
     assert list(reversed(qa.zeros((0, 3)))) == []
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_vector_iterator_reads_rows_after_source_reinitialization(reverse):
+    source = qa.asarray([1, 2, 3])
+    iterator = reversed(source) if reverse else iter(source)
+    assert next(iterator) == (3 if reverse else 1)
+
+    source.__init__(3, 2, dtype=int)
+    source[:] = [[10, 11], [20, 21], [30, 31]]
+    rows = [[20, 21], [10, 11]] if reverse else [[20, 21], [30, 31]]
+    assert [row.tolist() for row in iterator] == rows
 
 
 def test_first_axis_integer_index_matches_tuple_index():
@@ -2335,6 +2441,7 @@ def test_small_float_arithmetic_preserves_float_flags(operation):
 )
 @pytest.mark.parametrize("nan_bits", [0x7FF8000000001234, 0x7FF0000000001234])
 def test_small_float_arithmetic_nan_flags_match_batched_path(operation, nan_bits):
+    import gc
     import platform
 
     if sys.platform != "linux" or platform.machine() != "aarch64":
@@ -2362,10 +2469,15 @@ def test_small_float_arithmetic_nan_flags_match_batched_path(operation, nan_bits
             flags = fenv.fetestexcept(31)
         return result.tobytes(), flags, [(w.category, str(w.message)) for w in caught]
 
+    gc_enabled = gc.isenabled()
+    # Automatic finalizers can set FE_INEXACT inside the measured window.
+    gc.disable()
     try:
         assert run(a, b) == run(batched_a, batched_b)
     finally:
         assert fenv.fesetexceptflag(ctypes.byref(saved), 31) == 0
+        if gc_enabled:
+            gc.enable()
 
 
 @pytest.mark.parametrize(
@@ -3368,6 +3480,58 @@ def test_integer_arithmetic_overlapping_output(name, external):
     np.testing.assert_array_equal(actual.tolist(), expected)
 
 
+@pytest.mark.parametrize("operation", [qa.add, qa.multiply])
+@pytest.mark.parametrize("layout", ["separate", "same", "shifted"])
+def test_packed_float_vector_arithmetic_output(operation, layout):
+    values = np.linspace(-1.0, 1.0, 130)
+    other = np.linspace(0.125, 1.0, 129)
+    storage = qa.array(values)
+    left, right = storage[:-1], qa.array(other)
+    if layout == "separate":
+        output = qa.empty(129)
+    elif layout == "same":
+        output = left
+    else:
+        output = storage[1:]
+    expected = getattr(np, operation.__name__)(values[:-1], other)
+    assert operation(left, right, out=(output,)) is output
+    np.testing.assert_array_equal(output, expected)
+
+
+@pytest.mark.parametrize("name", ["add", "subtract", "multiply", "divide"])
+@pytest.mark.parametrize("column_major", [False, True])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_packed_matrix_scalar_arithmetic_reuses_output(name, column_major, reverse):
+    values = np.linspace(-1.0, 1.01, 513 * 3).reshape(513, 3)
+    if column_major:
+        values = np.asfortranarray(values)
+        output = qa.empty((3, 513)).T
+    else:
+        output = qa.empty((513, 3))
+    source = qa.asarray(values)
+    args = (0.3, source) if reverse else (source, 0.3)
+    reference = (0.3, values) if reverse else (values, 0.3)
+    assert getattr(qa, name)(*args, out=output) is output
+    np.testing.assert_array_equal(output, getattr(np, name)(*reference))
+
+
+@pytest.mark.parametrize("name", ["floor_divide", "remainder"])
+@pytest.mark.parametrize("divisor", [0.3, -0.3])
+def test_bounded_scalar_division_reuses_output_at_quotient_boundaries(name, divisor):
+    unit = abs(divisor)
+    boundaries = np.arange(1, 4) * unit
+    magnitude = np.concatenate([
+        np.nextafter(boundaries, 0.0),
+        boundaries,
+        np.nextafter(boundaries, np.inf),
+    ])
+    values = np.copysign(np.resize(magnitude, (129, 3)), divisor)
+    out = qa.empty(values.shape)
+    assert getattr(qa, name)(qa.asarray(values), divisor, out=out) is out
+    expected = getattr(np, name)(values, divisor)
+    np.testing.assert_array_equal(np.asarray(out).view(np.uint64), expected.view(np.uint64))
+
+
 def test_mixed_power_overlapping_output():
     values = np.arange(40, dtype=float).reshape(8, 5) % 5 - 2
     expected = values.copy()
@@ -3629,6 +3793,25 @@ def test_remainder_zero_and_sign_match_numpy(dtype):
             [str(w.message) for w in actual_warnings]
             == [str(w.message) for w in expected_warnings]
         )
+
+
+def test_small_float_remainder_exact_result_owns_storage():
+    left = qa.array([-0.25, 0.5, 0.75])
+    right = qa.array([-1.0, 1.0, 2.0])
+    result = qa.remainder(left, right)
+    assert result.tobytes() == left.tobytes()
+    result[0] = 0.0
+    assert left[0] == -0.25
+
+
+@pytest.mark.parametrize("change_tail", [False, True])
+def test_float_floor_divide_periodic_pairs_check_tail(change_tail):
+    left = np.resize(np.arange(1, 20, dtype=float) / 20, 1025)
+    right = np.resize(np.arange(3, 26, dtype=float) / 17, 1025)
+    if change_tail:
+        right[-1] = 0.03125
+    result = qa.floor_divide(qa.asarray(left), qa.asarray(right))
+    np.testing.assert_array_equal(result, np.floor_divide(left, right))
 
 
 def test_float_operator_warnings_match_numpy():
@@ -4011,6 +4194,21 @@ def test_overlapping_assignment_in_both_directions_and_strided():
         actual[dest] = actual[source]
         expected[dest] = expected[source]
         np.testing.assert_array_equal(actual.tolist(), expected)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("dtype", [np.int64, np.float64])
+@pytest.mark.parametrize("rows, columns", [(0, 2), (1, 0), (1, 2), (0, 1)])
+def test_translated_overlap_across_rows_and_columns(reverse, dtype, rows, columns):
+    expected = np.arange(60, dtype=dtype).reshape(6, 10)
+    actual = qa.array(expected)
+    origin = (slice(0, 6 - rows), slice(0, 10 - columns, 2))
+    destination = (slice(rows, None), slice(columns, None, 2))
+    if reverse:
+        origin, destination = destination, origin
+    expected[destination] = expected[origin].copy()
+    actual[destination] = actual[origin]
+    np.testing.assert_array_equal(actual, expected)
 
 
 @pytest.mark.parametrize("operation", [operator.iadd, operator.isub, operator.imul])
@@ -5608,6 +5806,23 @@ def test_sqrt_reversed_simd_boundaries_and_dimensions(shape):
     output = qa.empty(shape)
     assert qa.sqrt(qa.array(source)[reverse], out=output) is output
     np.testing.assert_array_equal(output.tolist(), expected)
+
+
+def test_large_stepped_integer_sqrt_preserves_output_gaps():
+    shape = (4, 512, 16)
+    raw = (np.arange(math.prod(shape), dtype=np.int64) % 127 + 1).reshape(shape)
+    source = qa.asarray(raw)[::-1, :, ::2]
+    backing = qa.full(shape, 19.0)
+    destination = backing[:, :, ::2]
+    for negative in (False, True):
+        if negative:
+            raw[0, 0, 0] = -1
+        with np.errstate(invalid="ignore"):
+            expected = np.sqrt(raw[::-1, :, ::2])
+        for _ in range(12):
+            assert qa.sqrt(source, out=destination) is destination
+        np.testing.assert_array_equal(destination, expected)
+        np.testing.assert_array_equal(np.asarray(backing)[:, :, 1::2], 19.0)
 
 
 def test_sqrt_reversed_output_preserves_overlapping_source():
@@ -7842,6 +8057,17 @@ def test_repeat_multidimensional_normalizes_boolean_bytes():
         np.testing.assert_array_equal(result, np.repeat(raw != 0, 3, axis=axis))
 
 
+@pytest.mark.parametrize("last_count", [33, 257])
+def test_repeat_strided_boolean_columns_preserves_truth_for_variable_counts(last_count):
+    raw = np.resize(np.array([0, 32, 1, 255, 0, 16], dtype=np.uint8), (6, 12))
+    counts = np.array([0, 1, 2, 3, 4, last_count])
+    source = qa.asarray(raw.view(np.bool_))[::-1, ::-2]
+    expected = np.repeat(raw[::-1, ::-2] != 0, counts, axis=1)
+    result = qa.repeat(source, counts, axis=1)
+    assert result.shape == expected.shape
+    assert result.tobytes() == expected.tobytes()
+
+
 @pytest.mark.parametrize(("axis", "repeats"), [(None, 2), (0, [2, 1]), (1, [1, 2, 3])])
 def test_repeat_nonuniform_strided_views(axis, repeats):
     data = np.array([[2, -3, 5], [7, 11, -13]])
@@ -8086,9 +8312,75 @@ def test_predicates_tile_transposed_views_with_reversed_rows_and_partial_tiles()
     floats[::7, 3] = np.nan
     floats[:, 19] = -np.inf
     for value, name in ((raw, "signbit"), (floats, "isfinite"), (floats, "isposinf")):
-        source = qa.asarray(value).T[::-1, ::-1]
-        reference = value.T[::-1, ::-1]
+        for direction in (1, -1):
+            source = qa.asarray(value).T[::direction, ::direction]
+            reference = value.T[::direction, ::direction]
+            np.testing.assert_array_equal(getattr(qa, name)(source), getattr(np, name)(reference))
+
+
+def test_large_predicates_preserve_reversed_chunks_and_tail():
+    bits = np.resize(np.array([
+        0, 0x8000000000000000, 1, 0xFFF0000000000000, 0x7FF0000000000000,
+        0x7FF0000000000001, 0xFFF8000000000003, 0xBFF0000000000000,
+    ], dtype=np.uint64), 32769)
+    reference = bits.view(np.float64)[::-1]
+    source = qa.asarray(bits.view(np.float64))[::-1]
+    for name in ("isnan", "isinf", "isfinite", "signbit"):
+        operation = getattr(qa, name)
+        expected = getattr(np, name)(reference)
+        destination = qa.empty(source.shape, dtype=bool)
+        for _ in range(12):
+            result = operation(source, out=destination)
+        assert result is destination
+        np.testing.assert_array_equal(result, expected)
+
+
+def test_packed_float_classification_preserves_exception_flags():
+    import platform
+
+    if sys.platform != "linux" or platform.machine() != "aarch64":
+        pytest.skip("floating-point exception masks are specific to Linux aarch64")
+    fenv = ctypes.CDLL(None)
+    saved = ctypes.c_int()
+    assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
+    bits = np.resize(np.array([
+        0, 1, 0x7FF0000000000001, 0xFFF8000000000003,
+        0x7FF0000000000000, 0xFFF0000000000000, 0x8000000000000000,
+    ], dtype=np.uint64), 1025)
+    source = qa.asarray(bits.view(np.float64))
+    magnitude = bits & np.uint64(0x7FFFFFFFFFFFFFFF)
+    infinity = np.uint64(0x7FF0000000000000)
+    try:
+        for operation, expected in (
+            (qa.isnan, magnitude > infinity), (qa.isinf, magnitude == infinity),
+        ):
+            for step in (1, -1):
+                view = source[::step]
+                for sticky in (0, 7):
+                    assert fenv.feclearexcept(31) == 0
+                    if sticky:
+                        assert fenv.feraiseexcept(sticky) == 0
+                    initial_flags = fenv.fetestexcept(31)
+                    actual = operation(view)
+                    assert fenv.fetestexcept(31) == initial_flags
+                    np.testing.assert_array_equal(actual, expected[::step])
+    finally:
+        assert fenv.fesetexceptflag(ctypes.byref(saved), 31) == 0
+
+
+@pytest.mark.parametrize("step", [2, -2])
+def test_predicates_on_collapsed_stepped_spans(step):
+    raw = np.resize(np.array([
+        0, 0x8000000000000000, 1, 0xFFF0000000000000, 0x7FF0000000000000,
+        0x7FF0000000000001, 0xFFF8000000000003, 0xBFF0000000000000,
+    ], dtype=np.uint64), (4, 3, 9, 34))
+    values = raw.view(np.float64)
+    selection = (slice(None, None, -1), slice(None), slice(None), slice(None, None, step))
+    source, reference = qa.asarray(values)[selection], values[selection]
+    for name in ("isnan", "isinf", "isfinite", "signbit", "isneginf", "isposinf"):
         np.testing.assert_array_equal(getattr(qa, name)(source), getattr(np, name)(reference))
+    assert (-1.0 in source) == (-1.0 in reference)
+    assert (2.0 in source) == (2.0 in reference)
 
 
 @pytest.mark.parametrize("name", ["isfinite", "isnan", "isinf", "signbit", "isneginf", "isposinf"])
@@ -8155,9 +8447,90 @@ def test_column_major_binary_output_order(name, dtype):
     out = qa.empty(left.shape, dtype=default.dtype)
     assert operation(left, right, out=(out,), order="K") is out
     np.testing.assert_array_equal(out, expected)
+    out = qa.empty(left.shape[::-1], dtype=default.dtype).T
+    for order in ("C", "K"):
+        assert operation(left, right, out=(out,), order=order) is out
+        assert np.asarray(out).flags.f_contiguous
+        np.testing.assert_array_equal(out, expected)
     result = operation(left, right, out=(None,), order="K")
     assert np.asarray(result).flags.f_contiguous
     np.testing.assert_array_equal(result, expected)
+
+
+@pytest.mark.parametrize("shape", [(8, 16), (13, 17), (17, 17)])
+@pytest.mark.parametrize("dtype", [int, float])
+@pytest.mark.parametrize("name", ["add", "subtract", "multiply", "divide"])
+def test_column_major_matrix_arithmetic_preserves_shape_and_tail(shape, dtype, name):
+    rows, columns = shape
+    lhs = np.arange(rows * columns + 1, dtype=dtype)[1:].reshape(columns, rows).T
+    rhs = np.flip(lhs, axis=0).copy(order="F")
+    a, b = qa.asarray(lhs), qa.asarray(rhs)
+    operation = getattr(qa, name)
+    expected = getattr(np, name)(lhs, rhs)
+    result = operation(a, b, order="K")
+    assert np.asarray(result).flags.f_contiguous
+    np.testing.assert_array_equal(result, expected)
+    out = qa.empty((columns, rows), dtype=float if name == "divide" else dtype).T
+    assert operation(a, b, out=out, order="K") is out
+    np.testing.assert_array_equal(out, expected)
+
+
+@pytest.mark.parametrize("shape", [(16, 8), (1, 32)])
+@pytest.mark.parametrize("operation", [qa.add, qa.multiply])
+def test_arm64_packed_matrix_arithmetic_preserves_nan_operand_order(shape, operation):
+    import platform
+    from nvarray._core import _common_kernels
+
+    if sys.platform != "linux" or platform.machine() != "aarch64" or _common_kernels:
+        pytest.skip("requires native Linux ARM64 kernels")
+    size = math.prod(shape)
+    left = np.ones(size, dtype=np.float64)
+    right = left.copy()
+    left.view(np.uint64)[0] = 0x7FF8000000000123
+    right.view(np.uint64)[0] = 0x7FF8000000000456
+    result = operation(
+        qa.asarray(left.reshape(shape[::-1]).T),
+        qa.asarray(right.reshape(shape[::-1]).T),
+        order="K",
+    )
+    assert np.asarray(result).view(np.uint64)[0, 0] == left.view(np.uint64)[0]
+
+
+@pytest.mark.parametrize(
+    "name,dtype",
+    [("add", np.float64), ("divide", np.float64), ("bitwise_xor", np.int64),
+     ("less", np.bool_), ("logical_xor", np.bool_)],
+)
+def test_column_major_binary_output_handles_shifted_overlap(name, dtype):
+    data = (np.arange(120).reshape(15, 8) % 7 + 1).astype(dtype)
+    if dtype == np.bool_:
+        data[1::3, ::2] = False
+    other = np.roll(data[:-1], 1, axis=0)
+    expected = getattr(np, name)(data[:-1].T, other.T)
+    storage = qa.array(data)
+    out = storage[1:].T
+
+    assert getattr(qa, name)(storage[:-1].T, qa.array(other).T, out=out) is out
+    np.testing.assert_array_equal(out, expected)
+    np.testing.assert_array_equal(storage[0], data[0])
+
+
+@pytest.mark.parametrize("operation", ["less", "equal", "logical_and", "logical_or", "logical_xor"])
+@pytest.mark.parametrize("overlap_right", [False, True])
+def test_column_major_boolean_output_overlaps_borrowed_float_buffer(operation, overlap_right):
+    backing = np.resize(np.array([1.0, 0.0, -1.0, 2.0]), 128)
+    data = backing.reshape(8, 16).T
+    other = data.copy(order="F")
+    other[::3] = 0.0
+    left, right = (other, data) if overlap_right else (data, other)
+    expected = getattr(np, operation)(left, right)
+    overlapping = backing.view(np.bool_)[64:192].reshape(8, 16).T
+    output = qa.asarray(overlapping, copy=False)
+    actual = getattr(qa, operation)(
+        qa.asarray(left, copy=False), qa.asarray(right, copy=False), out=output, order="K",
+    )
+    assert actual is output
+    np.testing.assert_array_equal(output, expected)
 
 
 @pytest.mark.parametrize("name", ["absolute", "negative", "square", "sqrt", "floor", "invert", "logical_not"])
@@ -8176,6 +8549,67 @@ def test_column_major_unary_output_order(name):
     destination = qa.empty(data.shape[::-1], dtype=operation(source).dtype).T
     assert operation(source, out=destination, order="K") is destination
     np.testing.assert_array_equal(destination, expected)
+
+
+@pytest.mark.parametrize("order", ["C", "K"])
+@pytest.mark.parametrize("overlap", [False, True])
+def test_square_reuses_offset_fortran_output(order, overlap):
+    values = np.linspace(-3.0, 2.0, 35).reshape(7, 5)
+    storage = qa.array(values)
+    source = storage[:-1].T
+    expected = np.square(values[:-1].T)
+    target_storage = storage if overlap else qa.full(values.shape, -1.0)
+    destination = target_storage[1:].T
+
+    assert qa.square(source, out=(destination,), order=order) is destination
+    result = np.asarray(destination)
+    assert result.flags.f_contiguous
+    np.testing.assert_array_equal(result.view(np.uint64), expected.view(np.uint64))
+    np.testing.assert_array_equal(target_storage[0], values[0] if overlap else -1.0)
+
+
+def test_square_warns_on_column_major_output_overflow():
+    data = np.arange(64.0).reshape(8, 8).T.copy(order="F")
+    data[-1, -1] = np.finfo(np.float64).max
+    output = qa.empty(data.shape[::-1]).T
+    with np.errstate(over="ignore"):
+        expected = np.square(data)
+
+    with pytest.warns(RuntimeWarning, match="overflow encountered in multiply"):
+        assert qa.square(qa.asarray(data), out=output) is output
+    np.testing.assert_array_equal(output, expected)
+
+
+def test_large_column_major_output_keeps_results_with_aliases_and_exceptions():
+    rows, columns = 129, 255
+    left = (np.arange(rows * columns, dtype=np.float64) % 37).reshape(columns, rows).T
+    right = (left % 11 + 1).copy(order="F")
+    a, b = qa.asarray(left), qa.asarray(right)
+    output = qa.empty((columns, rows)).T
+    for _ in range(20):
+        assert qa.divide(a, b, out=output, order="K") is output
+    np.testing.assert_array_equal(output, left / right)
+
+    result = qa.divide(a, b, order="K")
+    assert np.asarray(result).flags.f_contiguous
+    np.testing.assert_array_equal(result, left / right)
+
+    comparison = qa.empty((columns, rows), dtype=bool).T
+    assert qa.less(a, b, out=comparison, order="K") is comparison
+    np.testing.assert_array_equal(comparison, left < right)
+
+    storage = qa.array(np.vstack((left.T, left.T[:1])))
+    source, target = storage[:-1].T, storage[1:].T
+    assert qa.divide(source, b, out=target, order="K") is target
+    np.testing.assert_array_equal(target, left / right)
+
+    right[-1, -1] = 0.0
+    b = qa.asarray(right)
+    with np.errstate(divide="ignore"):
+        expected = left / right
+    with pytest.warns(RuntimeWarning, match="divide by zero"):
+        assert qa.divide(a, b, out=output, order="K") is output
+    np.testing.assert_array_equal(output, expected)
 
 
 def test_elementwise_order_k_handles_scalars_broadcasting_and_errors():
@@ -8367,6 +8801,16 @@ def test_count_nonzero_and_any_match_numpy_on_strided_axes():
         np.testing.assert_array_equal(actual_any, expected_any)
 
 
+@pytest.mark.parametrize("size", [256, 257, 1025])
+@pytest.mark.parametrize("step", [2, -2])
+def test_stride_two_boolean_counts_normalize_nonzero_bytes(size, step):
+    data = np.resize(np.array([0, 91, 0, 32, 255, 0, 16], dtype=np.uint8), 2 * size - 1)
+    source = qa.asarray(data.view(np.bool_))[::step]
+    expected = np.count_nonzero(data[::step])
+    assert qa.count_nonzero(source) == expected
+    assert qa.squared_length(source) == expected
+
+
 @pytest.mark.parametrize("dtype", [np.float64, np.int64, np.bool_])
 @pytest.mark.parametrize("shape", [(5, 7), (4, 5, 9), (3, 1, 4, 9), (4, 0, 9)])
 def test_truth_queries_preserve_coordinates_and_axis_counts(dtype, shape):
@@ -8458,6 +8902,21 @@ def test_searchsorted_strided_int64_keeps_values_above_float_precision(side, len
     query_view = qa.asarray(queries)[::-1, :, ::-1]
     expected = np.searchsorted(values[::2], queries[::-1, :, ::-1], side=side)
     np.testing.assert_array_equal(qa.searchsorted(input_view, query_view, side=side), expected)
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+@pytest.mark.parametrize("gap", [3, 2**58])
+@pytest.mark.parametrize("uniform", [False, True])
+def test_searchsorted_integer_grid_checks_interior_and_signed_bounds(side, gap, uniform):
+    first = -(2**63) + 1
+    values = np.array([first + i * gap for i in range(64)], dtype=np.int64)
+    if not uniform:
+        values[19] += 1
+    queries = np.resize(
+        np.r_[values[::5], values[::5] - 1, values[::5] + 1, 2**63 - 1], (8, 8)
+    )[::-1, ::-1]
+    actual = qa.searchsorted(qa.asarray(values[::-1])[::-1], qa.asarray(queries), side=side)
+    np.testing.assert_array_equal(actual, np.searchsorted(values, queries, side=side))
 
 
 def test_argmin_finds_first_zero_in_both_directions_in_boolean_rows():
@@ -8622,6 +9081,14 @@ def test_fromiter_consumes_requested_values_and_checks_length():
     )
     with pytest.raises(ValueError, match="too short"):
         qa.fromiter(iter(values), int, count=6)
+
+
+def test_fromiter_range_slot_keeps_position_and_checks_exhaustion():
+    iterator = iter(range(10, -1, -2))
+    np.testing.assert_array_equal(qa.fromiter(iterator, int, count=3), [10, 8, 6])
+    assert next(iterator) == 4
+    with pytest.raises(ValueError, match="Expected 3 but iterator had only 2"):
+        qa.fromiter(iterator, int, count=3)
 
 
 @pytest.mark.parametrize("size", [0, 1, 4, 5, 17])
@@ -9037,6 +9504,21 @@ def test_transcendental_out_contiguous_and_overlapping(operation):
     assert np.signbit(np.asarray(output)[1])
 
 
+def test_sine_reuses_stepped_integer_output_with_repeated_and_wide_values():
+    import math
+
+    base = (np.arange(4 * 128 * 16, dtype=np.int64).reshape(4, 128, 16) % 19) - 9
+    base[1, 0, 0] = np.iinfo(np.int64).min
+    source = qa.asarray(base)[::-1, :, ::2]
+    data = np.full(base.shape, -42.0)
+    out = qa.asarray(data)[:, ::-1, ::2]
+    expected = np.array([math.sin(int(value)) for value in base[::-1, :, ::2].flat])
+
+    assert qa.sin(source, out=out) is out
+    np.testing.assert_array_equal(np.asarray(out).ravel().view(np.uint64), expected.view(np.uint64))
+    np.testing.assert_array_equal(data[..., 1::2], -42.0)
+
+
 @pytest.mark.parametrize("special", [0.0, -0.0, 3.0, float("inf"), float("nan")])
 def test_sin_out_chunk_boundaries_and_exceptional_values(special):
     values = np.linspace(-0.9, 0.9, 257)
@@ -9115,8 +9597,19 @@ def test_singular_norm_extreme_and_rank_deficient_matrices():
                 np.testing.assert_allclose(actual, expected, atol=1e-14)
 
 
+@pytest.mark.parametrize("smallest", [0.0, 1e-12, 1e-140, 1e-300])
+def test_large_singular_norm_preserves_small_singular_values(smallest):
+    values = np.zeros((24, 18))
+    diagonal = np.linspace(0.5, 2.0, 18)
+    diagonal[-1] = smallest
+    np.fill_diagonal(values, diagonal)
+    source = qa.asarray(values)[::-1, ::-1]
+    assert qa.linalg.norm(source, ord=-2) == pytest.approx(smallest, rel=1e-12, abs=0)
+    assert qa.linalg.norm(source, ord="nuc") == pytest.approx(sum(diagonal), rel=1e-12)
+
+
 @pytest.mark.parametrize("order", [2, -2, "nuc"])
-@pytest.mark.parametrize("shape", [(3, 3), (3, 8), (8, 3), (8, 8), (16, 16)])
+@pytest.mark.parametrize("shape", [(3, 3), (3, 8), (8, 3), (8, 8), (16, 16), (24, 18), (18, 24)])
 def test_singular_norm_native_random_and_strided(order, shape):
     rng = np.random.default_rng(746)
     for _ in range(8):
@@ -9214,6 +9707,35 @@ def test_vector_norm_negative_order_with_zero_and_infinity():
         assert qa.linalg.norm([0.0, 2.0], ord=-3) == 0.0
     with pytest.warns(RuntimeWarning, match="divide by zero"):
         assert np.isinf(qa.linalg.norm([float("inf")], ord=-3))
+
+
+@pytest.mark.parametrize("order", [0.125, 2.5, -2.5, 8.0])
+def test_bounded_vector_norm_matches_scalar_power_bits(order):
+    values = np.random.default_rng(42).uniform(0.125, 8, (4, 32))[:, ::-1]
+    source = qa.asarray(values)
+    expected = np.array([
+        qa.power(sum(qa.power(abs(float(value)), order) for value in row), 1.0 / order)
+        for row in values
+    ])
+    actual = np.asarray(qa.linalg.norm(source, axis=1, ord=order))
+    np.testing.assert_array_equal(actual.view(np.uint64), expected.view(np.uint64))
+
+
+@pytest.mark.parametrize("axis, selection", [(1, slice(None)), (0, slice(None, None, -1))])
+@pytest.mark.parametrize("keepdims", [False, True])
+def test_bounded_power_norm_batches_preserve_bits_and_row_fallback(axis, selection, keepdims):
+    values = np.linspace(-4, -0.125, 4 * 65).reshape(4, 65)[:, selection]
+    values[1, 0] = 32.0
+    if axis == 0:
+        values = values.T
+    rows = values if axis == 1 else values.T
+    expected = np.array([
+        qa.power(sum(qa.power(abs(float(x)), 2.5) for x in row), 0.4) for row in rows
+    ])
+    if keepdims:
+        expected = np.expand_dims(expected, axis)
+    actual = np.asarray(qa.linalg.norm(qa.asarray(values), axis=axis, ord=2.5, keepdims=keepdims))
+    np.testing.assert_array_equal(actual.view(np.uint64), expected.view(np.uint64))
 
 
 @pytest.mark.parametrize("order", [0, 1, 2, -1, -2, 3, float("inf"), -float("inf")])

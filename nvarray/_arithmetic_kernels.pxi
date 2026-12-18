@@ -491,7 +491,7 @@ cdef extern from *:
     static bool nvarray_bounded_scalar_divmod(const double *source, double divisor,
                                              double *target, double *quotient,
                                              Py_ssize_t size) noexcept {
-    #if !NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64 && (defined(__GLIBC__) || NVARRAY_DARWIN_ARM64)
+    #if NVARRAY_IEEE_BINARY64 && (defined(__GLIBC__) || NVARRAY_DARWIN_ARM64)
     #if NVARRAY_DARWIN_ARM64
         if (!nvarray_arm64_libm::default_mode()) return false;
     #endif
@@ -499,7 +499,7 @@ cdef extern from *:
     #if NVARRAY_X64_SSE2
             if ((_mm_getcsr() & _MM_MASK_MASK) != _MM_MASK_MASK) return false;
     #else
-            return false;
+            if (target || NVARRAY_ARM64_LIBM || NVARRAY_DARWIN_ARM64) return false;
     #endif
         }
         uint64_t divisor_bits;
@@ -553,6 +553,33 @@ cdef extern from *:
                 }
                 _mm_storeu_pd(quotient + i, whole);
                 if (target) _mm_storeu_pd(target + i, rest);
+            }
+            return true;
+        }
+    #else
+        if (quotient) {
+            for (Py_ssize_t i = 0; i < size; ++i) {
+                const double x = source[i];
+                const double magnitude = std::fabs(x);
+                if (magnitude < unit) {
+                    // The signed-zero expression also raises the division's flags.
+                    const volatile double divided = x / divisor;
+                    quotient[i] = std::copysign(0.0, divided);
+                } else if (magnitude < twice) {
+                    // Reconstructing one or two times the divisor is exact.
+                    quotient[i] = 1.0;
+                } else {
+                    const double rest = magnitude - twice;
+                    if (rest < unit) {
+                        quotient[i] = 2.0;
+                    } else {
+                        // Three times the divisor may round. Keep the scalar
+                        // quotient reconstruction and its floating-point flags.
+                        const double div = (x - std::copysign(rest - unit, divisor)) / divisor;
+                        const double whole = std::floor(div);
+                        quotient[i] = div - whole > 0.5 ? whole + 1.0 : whole;
+                    }
+                }
             }
             return true;
         }
@@ -1056,6 +1083,7 @@ cdef object _divmod(object left, object right, object out):
     cdef bint reverse = False, options = out is not None
     cdef bint divide_by_zero = False, overflow = False, contiguous
     cdef bint direct = False
+    cdef bint safe_short
     cdef Py_ssize_t i, ai, bi, size, left_step, right_step, row
     cdef Py_ssize_t inner_pos = 0, start = 0, compute, period
     cdef _BroadcastRows broadcast_rows
@@ -1093,16 +1121,20 @@ cdef object _divmod(object left, object right, object out):
             and a._steps[0] == 1
             and b._steps[0] == 1
         ):
-            quotient = _new_array(a._shape, FLOAT, False)
-            remainder = _new_array(a._shape, FLOAT, False)
+            size = a._dims[0]
+            quotient = _new_vector(a._shape, size, FLOAT, False)
+            remainder = _new_vector(a._shape, size, FLOAT, False)
             xp = <double*>a._storage.data + a._offset
             yp = <double*>b._storage.data + b._offset
             qp = <double*>quotient._storage.data + quotient._offset
             rp = <double*>remainder._storage.data + remainder._offset
-            _begin_float_errors(&saved_errors)
-            for i in range(a._dims[0]):
+            safe_short = nvarray_small_float_floor_domain(xp, yp, size)
+            if not safe_short:
+                _begin_float_errors(&saved_errors)
+            for i in range(size):
                 _divmod_float(xp[i], yp[i], qp + i, rp + i)
-            _finish_float_errors(&saved_errors, 18, False, False)
+            if not safe_short:
+                _finish_float_errors(&saved_errors, 18, False, False)
             return quotient, remainder
 
     if isinstance(left, nvarray) and type(right) in (int, float, bool):
@@ -1262,7 +1294,7 @@ cdef object _divmod(object left, object right, object out):
                 (NVARRAY_ARM64_LIBM or NVARRAY_DARWIN_ARM64 or NVARRAY_MSVC_X64 or NVARRAY_X64_LIBMVEC)
                 and size >= (
                     16 if NVARRAY_DARWIN_ARM64 and right_step == 0
-                    else 24 if NVARRAY_X64_LIBMVEC else 32
+                    else 24 if NVARRAY_X64_LIBMVEC or (NVARRAY_AARCH64_GLIBC_239 and right_step == 0) else 32
                 )
                 and left_step == 1
                 and (right_step == 0 or NVARRAY_MSVC_ARM64)

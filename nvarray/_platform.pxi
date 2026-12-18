@@ -27,9 +27,11 @@ from libc.math cimport (
     sqrt as c_sqrt,
     fmax as c_fmax,
     fmin as c_fmin,
+    fma as c_fma,
     tan as c_tan,
     nearbyint,
     isnan as c_isnan,
+    isfinite as c_isfinite,
     isinf as c_isinf,
     copysign as c_copysign,
     frexp,
@@ -71,6 +73,7 @@ from cpython.pyport cimport PY_SSIZE_T_MAX
 from cpython.ref cimport PyObject, Py_INCREF, Py_DECREF, Py_XDECREF
 from cpython.slice cimport PySlice_GetIndicesEx
 from cpython.tuple cimport PyTuple_GET_ITEM, PyTuple_New
+from libcpp.vector cimport vector
 cimport cython
 from contextlib import contextmanager as _contextmanager
 from contextvars import ContextVar as _ContextVar
@@ -124,15 +127,20 @@ cdef extern from *:
     #else
     #define NVARRAY_MSVC_X64 0
     #endif
-    #if NVARRAY_MSVC_ARM64
+    #if !NVARRAY_COMMON_KERNELS && defined(__aarch64__) && defined(_GLIBCXX_RELEASE) && _GLIBCXX_RELEASE == 13
+    #define NVARRAY_GLIBCXX13_ARM_RANDOM 1
+    #else
+    #define NVARRAY_GLIBCXX13_ARM_RANDOM 0
+    #endif
+    #if NVARRAY_MSVC_ARM64 || (NVARRAY_GLIBCXX13_ARM_RANDOM && NVARRAY_ARM_NEON)
     #include <arm_neon.h>
     #elif NVARRAY_MSVC_X64
     #include <emmintrin.h>
     #endif
-    #if NVARRAY_MSVC_ARM64 || NVARRAY_MSVC_X64 || (defined(__GNUC__) && !defined(__clang__) && \
+    #if NVARRAY_GLIBCXX13_ARM_RANDOM || NVARRAY_MSVC_ARM64 || NVARRAY_MSVC_X64 || (defined(__GNUC__) && !defined(__clang__) && \
         defined(__x86_64__) && defined(_GLIBCXX_RELEASE) && _GLIBCXX_RELEASE == 11) || \
         (defined(_LIBCPP_VERSION) && _LIBCPP_VERSION == 220106)
-    // MT19937 with a whole-block refill. Distributions still use the STL.
+    // MT19937 with a whole-block refill and optional STL-compatible bulk draws.
     class nvarray_random_engine {
         static constexpr unsigned state_size = 624;
         static constexpr unsigned middle = 397;
@@ -142,7 +150,7 @@ cdef extern from *:
         bool has_seed = false;
         unsigned index;
 
-    #if NVARRAY_MSVC_ARM64
+    #if NVARRAY_MSVC_ARM64 || (NVARRAY_GLIBCXX13_ARM_RANDOM && NVARRAY_ARM_NEON)
         static uint32x4_t twist(uint32x4_t a, uint32x4_t b, uint32x4_t c) {
             const uint32x4_t joined = vbslq_u32(vdupq_n_u32(0x80000000), a, b);
             const uint32x4_t odd = vsubq_u32(vdupq_n_u32(0), vandq_u32(joined, vdupq_n_u32(1)));
@@ -171,7 +179,7 @@ cdef extern from *:
         __attribute__((noinline))
     #endif
         void refill() {
-    #if NVARRAY_MSVC_ARM64
+    #if NVARRAY_MSVC_ARM64 || (NVARRAY_GLIBCXX13_ARM_RANDOM && NVARRAY_ARM_NEON)
             unsigned i = 0;
             for (; i + 4 <= wrap; i += 4)
                 vst1q_u32(state + i, twist(vld1q_u32(state + i), vld1q_u32(state + i + 1),
@@ -182,6 +190,8 @@ cdef extern from *:
             for (; i + 4 < state_size; i += 4)
                 vst1q_u32(state + i, twist(vld1q_u32(state + i), vld1q_u32(state + i + 1),
                                           vld1q_u32(state + i - wrap)));
+            for (; i < state_size - 1; ++i)
+                state[i] = twist_one(state[i], state[i + 1], state[i - wrap]);
             state[state_size - 1] = twist_one(state[state_size - 1], state[0], state[middle - 1]);
             for (i = 0; i < state_size; i += 4) {
                 uint32x4_t value = vld1q_u32(state + i);
@@ -235,7 +245,7 @@ cdef extern from *:
         }
 
     public:
-    #if NVARRAY_MSVC_ARM64
+    #if NVARRAY_MSVC_ARM64 || NVARRAY_GLIBCXX13_ARM_RANDOM
         using result_type = uint32_t;
     #else
         using result_type = std::mt19937::result_type;
@@ -266,6 +276,42 @@ cdef extern from *:
             if (index == state_size) refill();
             return tempered[index++];
         }
+
+    #if NVARRAY_GLIBCXX13_ARM_RANDOM
+        void fill_glibcxx_unit(double *out, Py_ssize_t count) {
+            // libstdc++ 13's canonical double consumes two complete draws,
+            // placing the earlier draw in the low word. A rounded uint64
+            // conversion followed by exact binary scaling is the same sum.
+            while (count) {
+                if (index == state_size) refill();
+                if (index == state_size - 1) {
+                    *out++ = std::generate_canonical<double, 53>(*this);
+                    --count;
+                    continue;
+                }
+                const unsigned batch = static_cast<unsigned>(
+                    (std::min)(count, static_cast<Py_ssize_t>((state_size - index) / 2)));
+                unsigned j = 0;
+    #if NVARRAY_ARM_NEON && defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+                const auto upper = vdupq_n_f64(0x1.fffffffffffffp-1);
+                for (; j + 2 <= batch; j += 2) {
+                    const auto draws = vreinterpretq_u64_u32(vld1q_u32(tempered + index + 2*j));
+                    const auto unit = vmulq_n_f64(vcvtq_f64_u64(draws), 0x1p-64);
+                    vst1q_f64(out + j, vminq_f64(unit, upper));
+                }
+    #endif
+                for (; j < batch; ++j) {
+                    const unsigned k = index + 2*j;
+                    const uint64_t draws = (static_cast<uint64_t>(tempered[k+1]) << 32) | tempered[k];
+                    const double unit = static_cast<double>(draws) * 0x1p-64;
+                    out[j] = unit < 1.0 ? unit : 0x1.fffffffffffffp-1;
+                }
+                index += 2 * batch;
+                out += batch;
+                count -= batch;
+            }
+        }
+    #endif
 
     #if _MSVC_STL_UPDATE == 202604L
         void fill_unit(double *out, Py_ssize_t count) {
@@ -320,14 +366,6 @@ cdef extern from *:
         }
     #endif
     };
-    #elif !NVARRAY_COMMON_KERNELS && defined(__aarch64__) && defined(_GLIBCXX_RELEASE) && _GLIBCXX_RELEASE == 13
-    // libstdc++ uses 64-bit uint_fast32_t on this target. Use the same
-    // recurrence with 32-bit storage so more state fits in a vector.
-    using mt = std::mt19937;
-    using nvarray_random_engine = std::mersenne_twister_engine<uint32_t,
-        mt::word_size, mt::state_size, mt::shift_size, mt::mask_bits, mt::xor_mask,
-        mt::tempering_u, mt::tempering_d, mt::tempering_s, mt::tempering_b,
-        mt::tempering_t, mt::tempering_c, mt::tempering_l, mt::initialization_multiplier>;
     #else
     using nvarray_random_engine = std::mt19937;
     #endif
@@ -348,6 +386,22 @@ cdef extern from *:
     #if (NVARRAY_MSVC_ARM64 || NVARRAY_MSVC_X64) && _MSVC_STL_UPDATE == 202604L
         if (count >= 32) {
             engine.fill_unit(out, count);
+            if (low != 0.0 || std::signbit(low) || high != 1.0) {
+                const double width = high - low;
+                if (low <= high) {
+                    for (Py_ssize_t i = 0; i < count; ++i) out[i] = out[i] * width + low;
+                } else {
+                    for (Py_ssize_t i = 0; i < count; ++i) out[i] = low + width * out[i];
+                }
+            }
+            return;
+        }
+    #endif
+    #if NVARRAY_GLIBCXX13_ARM_RANDOM
+        uint64_t control;
+        __asm__ volatile ("mrs %0, fpcr" : "=r"(control));
+        if (count >= 32 && !(control & (UINT64_C(0x1f) << 8 | UINT64_C(1) << 15))) {
+            engine.fill_glibcxx_unit(out, count);
             if (low != 0.0 || std::signbit(low) || high != 1.0) {
                 const double width = high - low;
                 if (low <= high) {
@@ -487,6 +541,7 @@ cdef extern from *:
     #include <cstdint>
     #include <new>
     #include <vector>
+    #include <fenv.h>
     template <int kind>
     static inline bool nvarray_sort_less(const void *source, Py_ssize_t stride,
                                          Py_ssize_t i, Py_ssize_t j) {
@@ -775,6 +830,349 @@ cdef extern from *:
             nvarray_sort_indices_ordered<0>(source, stride, count, out, descending);
         }
     }
+    // For a short fixed-height matrix, compare independent columns together.
+    // Integer ranks encode all nonzero normal floating-point values and infinities.
+    #if NVARRAY_ARM_NEON && __cplusplus >= 201703L
+    #include <arm_neon.h>
+    template<int width, int distance, int at>
+    static inline void nvarray_sort_network_pass(int64x2_t *keys) noexcept {
+        if constexpr (at < 16) {
+            constexpr int other = at ^ distance;
+            if constexpr (other > at) {
+                const auto x = keys[at], y = keys[other];
+                const auto greater = vcgtq_s64(x, y);
+                const auto low = vbslq_s64(greater, y, x);
+                const auto high = vbslq_s64(greater, x, y);
+                keys[at] = (at & width) ? high : low;
+                keys[other] = (at & width) ? low : high;
+            }
+            nvarray_sort_network_pass<width, distance, at + 1>(keys);
+        }
+    }
+    template<int width, int distance>
+    static inline void nvarray_sort_network_stage(int64x2_t *keys) noexcept {
+        nvarray_sort_network_pass<width, distance, 0>(keys);
+        if constexpr (distance > 1) nvarray_sort_network_stage<width, distance / 2>(keys);
+    }
+    template<int width>
+    static inline void nvarray_sort_network(int64x2_t *keys) noexcept {
+        nvarray_sort_network_stage<width, width / 2>(keys);
+        if constexpr (width < 16) nvarray_sort_network<width * 2>(keys);
+    }
+    static inline int64x2_t nvarray_sort_float_rank(int64x2_t bits) noexcept {
+        const auto sign = vreinterpretq_u64_s64(vshrq_n_s64(bits, 63));
+        return veorq_s64(bits, vreinterpretq_s64_u64(vshrq_n_u64(sign, 1)));
+    }
+    template<bool floating, bool indices, int column_step>
+    static bool nvarray_sort16_columns_loop(const char *source, char *target,
+            Py_ssize_t columns, Py_ssize_t row_step) noexcept {
+        const auto low_bits = vdupq_n_s64(15);
+        for (Py_ssize_t column = 0; column < columns; column += 2) {
+            int64x2_t keys[16];
+            auto invalid = vdupq_n_u64(0);
+            auto too_wide = vdupq_n_u64(0);
+            for (int row = 0; row < 16; ++row) {
+                const char *data = source + (row * row_step + column * column_step) * 8;
+                int64x2_t bits;
+                if constexpr (column_step == 1) {
+                    memcpy(&bits, data, sizeof(bits));
+                } else if (column + 2 < columns) {
+                    if constexpr (floating)
+                        bits = vreinterpretq_s64_f64(vld2q_f64(reinterpret_cast<const double *>(data)).val[0]);
+                    else
+                        bits = vld2q_s64(reinterpret_cast<const int64_t *>(data)).val[0];
+                } else {
+                    // The final interleaved load must not read past the selected columns.
+                    int64_t pair[2];
+                    memcpy(pair, data, 8);
+                    memcpy(pair + 1, data + 16, 8);
+                    bits = vld1q_s64(pair);
+                }
+                if constexpr (floating) {
+                    const auto magnitude = vandq_u64(vreinterpretq_u64_s64(bits),
+                                                     vdupq_n_u64(UINT64_C(0x7fffffffffffffff)));
+                    invalid = vorrq_u64(invalid, vorrq_u64(
+                        vcltq_u64(magnitude, vdupq_n_u64(UINT64_C(0x0010000000000000))),
+                        vcgtq_u64(magnitude, vdupq_n_u64(UINT64_C(0x7ff0000000000000)))));
+                    bits = nvarray_sort_float_rank(bits);
+                }
+                if constexpr (indices && !floating) {
+                    too_wide = vorrq_u64(too_wide, vreinterpretq_u64_s64(
+                        veorq_s64(vshrq_n_s64(bits, 59), vshrq_n_s64(bits, 63))));
+                    keys[row] = bits;
+                } else {
+                    keys[row] = indices ? vorrq_s64(vbicq_s64(bits, low_bits), vdupq_n_s64(row)) : bits;
+                }
+            }
+            if (vgetq_lane_u64(invalid, 0) | vgetq_lane_u64(invalid, 1)) return false;
+            bool exact_keys = false;
+            if constexpr (indices && !floating) {
+                exact_keys = !(vgetq_lane_u64(too_wide, 0) | vgetq_lane_u64(too_wide, 1));
+                for (int row = 0; row < 16; ++row) {
+                    auto key = exact_keys ? vshlq_n_s64(keys[row], 4) : vbicq_s64(keys[row], low_bits);
+                    keys[row] = vorrq_s64(key, vdupq_n_s64(row));
+                }
+            }
+            nvarray_sort_network<2>(keys);
+            if constexpr (indices) {
+                if (!exact_keys) {
+                    // The four low key bits are replaced by the original index.
+                    // If two truncated keys coincide, use the exact stable sort.
+                    auto collision = vdupq_n_u64(0);
+                    for (int row = 1; row < 16; ++row)
+                        collision = vorrq_u64(collision, vceqq_s64(vbicq_s64(keys[row - 1], low_bits),
+                                                                  vbicq_s64(keys[row], low_bits)));
+                    if (vgetq_lane_u64(collision, 0) | vgetq_lane_u64(collision, 1)) return false;
+                }
+            }
+            for (int row = 0; row < 16; ++row) {
+                auto value = keys[row];
+                if constexpr (indices) value = vandq_s64(value, low_bits);
+                else if constexpr (floating) value = nvarray_sort_float_rank(value);
+                memcpy(target + (row * columns + column) * 8, &value, sizeof(value));
+            }
+        }
+        return true;
+    }
+    #endif
+    static bool nvarray_sort16_columns(const void *source, void *target,
+            Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step,
+            int kind, bool indices) noexcept {
+    #if NVARRAY_ARM_NEON && __cplusplus >= 201703L
+        if (columns < 8 || columns % 2 || (column_step != 1 && column_step != 2)) return false;
+        const auto *src = static_cast<const char *>(source);
+        auto *dst = static_cast<char *>(target);
+        if (kind == 0) {
+            if (indices) return column_step == 1
+                ? nvarray_sort16_columns_loop<true, true, 1>(src, dst, columns, row_step)
+                : nvarray_sort16_columns_loop<true, true, 2>(src, dst, columns, row_step);
+            return column_step == 1
+                ? nvarray_sort16_columns_loop<true, false, 1>(src, dst, columns, row_step)
+                : nvarray_sort16_columns_loop<true, false, 2>(src, dst, columns, row_step);
+        }
+        if (kind == 1) {
+            if (indices) return column_step == 1
+                ? nvarray_sort16_columns_loop<false, true, 1>(src, dst, columns, row_step)
+                : nvarray_sort16_columns_loop<false, true, 2>(src, dst, columns, row_step);
+            return column_step == 1
+                ? nvarray_sort16_columns_loop<false, false, 1>(src, dst, columns, row_step)
+                : nvarray_sort16_columns_loop<false, false, 2>(src, dst, columns, row_step);
+        }
+    #endif
+        return false;
+    }
+
+    static inline int nvarray_sort_bit_length(uint64_t bits) noexcept {
+    #if defined(__GNUC__) || defined(__clang__)
+        return 64 - __builtin_clzll(bits);
+    #else
+        int length = 0;
+        while (bits) { ++length; bits >>= 1; }
+        return length;
+    #endif
+    }
+    static void nvarray_sort_insertion(uint64_t *values, Py_ssize_t count) noexcept {
+        for (Py_ssize_t i = 1; i < count; ++i) {
+            const auto value = values[i];
+            Py_ssize_t j = i;
+            while (j && values[j - 1] > value) {
+                values[j] = values[j - 1];
+                --j;
+            }
+            values[j] = value;
+        }
+    }
+    // Partition on the highest differing bits, then sort only within each bucket.
+    // A uniform high prefix is skipped, including for tightly grouped float ranks.
+    template<int radix_bits>
+    static void nvarray_sort_msd(uint64_t *values, uint64_t *scratch,
+                                 Py_ssize_t count) noexcept {
+        if (count <= 16) {
+            nvarray_sort_insertion(values, count);
+            return;
+        }
+        auto low = values[0], high = low;
+        for (Py_ssize_t i = 1; i < count; ++i) {
+            low = (std::min)(low, values[i]);
+            high = (std::max)(high, values[i]);
+        }
+        if (low == high) return;
+        constexpr unsigned bins = 1u << radix_bits;
+        const int shift = (std::max)(0, nvarray_sort_bit_length(low ^ high) - radix_bits);
+        int offsets[bins] = {}, ends[bins];
+        for (Py_ssize_t i = 0; i < count; ++i) ++offsets[(values[i] >> shift) & (bins - 1)];
+        int prefix = 0;
+        for (unsigned bucket = 0; bucket < bins; ++bucket) {
+            const int occurrences = offsets[bucket];
+            offsets[bucket] = prefix;
+            prefix += occurrences;
+            ends[bucket] = prefix;
+        }
+        for (Py_ssize_t i = 0; i < count; ++i)
+            scratch[offsets[(values[i] >> shift) & (bins - 1)]++] = values[i];
+        memcpy(values, scratch, count * sizeof(uint64_t));
+        if (shift) {
+            int start = 0;
+            for (int end : ends) {
+                if (end - start > 1)
+                    nvarray_sort_msd<radix_bits>(values + start, scratch + start, end - start);
+                start = end;
+            }
+        }
+    }
+    static double nvarray_sort_rank_value(uint64_t rank) noexcept {
+        constexpr uint64_t sign = UINT64_C(0x8000000000000000);
+        rank ^= (rank & sign) ? sign : ~UINT64_C(0);
+        double value;
+        memcpy(&value, &rank, 8);
+        return value;
+    }
+    static bool nvarray_sort_float_buckets(uint64_t *values, uint64_t *scratch,
+            const char *source, Py_ssize_t count, Py_ssize_t step,
+            uint64_t low_rank, uint64_t high_rank, bool descending) noexcept {
+        constexpr int bins = 128;
+        const double low = nvarray_sort_rank_value(low_rank);
+        const double high = nvarray_sort_rank_value(high_rank);
+        if (!std::isfinite(low) || !std::isfinite(high) || low == high) return false;
+        // Bucket positions are estimates only. Save the environment so their
+        // arithmetic cannot change the flags of an exact value sort.
+        fenv_t environment;
+        if (feholdexcept(&environment)) return false;
+        const double span = high - low;
+        const double scale = bins / span;
+        bool usable = std::isfinite(span) && std::isfinite(scale) && scale > 0;
+        unsigned char groups[256];
+        int offsets[bins] = {}, ends[bins];
+        if (usable) {
+            for (Py_ssize_t i = 0; i < count; ++i) {
+                double value;
+                memcpy(&value, source + i * step * 8, 8);
+                const double position = (value - low) * scale;
+                if (!(position >= 0)) { usable = false; break; }
+                int bucket = position >= bins ? bins - 1 : static_cast<int>(position);
+                if (descending) bucket = bins - 1 - bucket;
+                groups[i] = static_cast<unsigned char>(bucket);
+                ++offsets[bucket];
+            }
+        }
+        if (fesetenv(&environment) || !usable) return false;
+        int prefix = 0;
+        for (int bucket = 0; bucket < bins; ++bucket) {
+            const int occurrences = offsets[bucket];
+            offsets[bucket] = prefix;
+            prefix += occurrences;
+            ends[bucket] = prefix;
+        }
+        for (Py_ssize_t i = 0; i < count; ++i) scratch[offsets[groups[i]]++] = values[i];
+        int start = 0;
+        bool ordered = true;
+        for (int end : ends) {
+            if (end > start) {
+                nvarray_sort_msd<6>(scratch + start, values + start, end - start);
+                if (start && scratch[start - 1] > scratch[start]) ordered = false;
+            }
+            start = end;
+        }
+        memcpy(values, scratch, count * sizeof(uint64_t));
+        return ordered;
+    }
+    template<bool floating, bool indices>
+    static bool nvarray_sort_msd_column(const char *source, char *target,
+            Py_ssize_t count, Py_ssize_t source_step, Py_ssize_t target_step,
+            bool descending) noexcept {
+        uint64_t values[256], scratch[256];
+        constexpr uint64_t sign = UINT64_C(0x8000000000000000);
+        uint64_t low_rank = UINT64_MAX, high_rank = 0;
+        for (Py_ssize_t i = 0; i < count; ++i) {
+            uint64_t bits;
+            memcpy(&bits, source + i * source_step * 8, 8);
+            if (floating) {
+                const auto magnitude = bits & ~sign;
+                if (magnitude < UINT64_C(0x0010000000000000) ||
+                    magnitude > UINT64_C(0x7ff0000000000000)) return false;
+                bits ^= (bits & sign) ? ~UINT64_C(0) : sign;
+                low_rank = (std::min)(low_rank, bits);
+                high_rank = (std::max)(high_rank, bits);
+            } else bits ^= sign;
+            if (descending) bits = ~bits;
+            values[i] = indices ? (bits & ~UINT64_C(255)) | static_cast<uint64_t>(i) : bits;
+        }
+        if (!floating || !nvarray_sort_float_buckets(values, scratch, source, count,
+                source_step, low_rank, high_rank, descending))
+            nvarray_sort_msd<floating ? 6 : 8>(values, scratch, count);
+        if (indices) {
+            // If two distinct ranks differ only in their low byte, sort them
+            // with the existing full-key stable algorithm instead.
+            for (Py_ssize_t i = 1; i < count; ++i)
+                if ((values[i] ^ values[i - 1]) < 256) return false;
+        }
+        for (Py_ssize_t i = 0; i < count; ++i) {
+            auto bits = values[i];
+            if (indices) bits &= 255;
+            else {
+                if (descending) bits = ~bits;
+                if (floating) bits ^= (bits & sign) ? sign : ~UINT64_C(0);
+                else bits ^= sign;
+            }
+            memcpy(target + i * target_step * 8, &bits, 8);
+        }
+        return true;
+    }
+
+    // Share the existing typed sorting kernels for independent matrix columns.
+    static bool nvarray_sort_columns(const char *source, char *target,
+            Py_ssize_t count, Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step,
+            Py_ssize_t first, Py_ssize_t last, int kind, bool indices, bool descending,
+            bool float_radix) noexcept {
+        if (count > 256 || count < 16 || kind == 2) return false;
+        int64_t positions[256];
+        nvarray_sort_scratch scratch;
+        try {
+            for (Py_ssize_t column = first; column < last; ++column) {
+                const char *src = source + column * column_step * 8;
+                auto *dst = reinterpret_cast<int64_t *>(target + column * 8);
+                if (kind == 1 && !indices) {
+                    if (count >= 128) {
+                        if (nvarray_bucket_sort_integer<false>(reinterpret_cast<const int64_t *>(src),
+                                row_step, count, dst, columns, descending)) continue;
+                        if (nvarray_sort_msd_column<false, false>(src, target + column * 8,
+                                count, row_step, columns, descending)) continue;
+                    }
+                    nvarray_sort_integer_values(reinterpret_cast<const int64_t *>(src), row_step,
+                                               count, dst, columns, positions, descending, scratch);
+                    continue;
+                }
+                if (!(kind == 1 && nvarray_bucket_sort_integer<true>(
+                        reinterpret_cast<const int64_t *>(src), row_step, count,
+                        positions, 1, descending))) {
+                    if (count >= 128) {
+                        if (kind == 1 && nvarray_sort_msd_column<false, true>(src,
+                                target + column * 8, count, row_step, columns, descending)) continue;
+                        if (kind == 0 && float_radix) {
+                            const bool sorted = indices
+                                ? nvarray_sort_msd_column<true, true>(src, target + column * 8,
+                                    count, row_step, columns, descending)
+                                : nvarray_sort_msd_column<true, false>(src, target + column * 8,
+                                    count, row_step, columns, descending);
+                            if (sorted) continue;
+                        }
+                    }
+                    nvarray_sort_indices(src, row_step, count, kind, positions, descending,
+                                         scratch, float_radix);
+                }
+                for (Py_ssize_t i = 0; i < count; ++i) {
+                    if (indices) dst[i * columns] = positions[i];
+                    else memcpy(target + (i * columns + column) * 8,
+                                src + positions[i] * row_step * 8, 8);
+                }
+            }
+        } catch (...) {
+            // The caller can retry with the ordinary allocation/error path.
+            return false;
+        }
+        return true;
+    }
+
     template <int kind>
     static void nvarray_stable_sort_rows(const void *source, Py_ssize_t row_stride,
                                          Py_ssize_t col_stride, Py_ssize_t rows,
@@ -836,6 +1234,13 @@ cdef extern from *:
         const unsigned char *source, Py_ssize_t stride, Py_ssize_t count,
         unsigned char *out, Py_ssize_t output_stride, bint descending,
     ) noexcept
+    bint nvarray_sort16_columns(const void *source, void *target,
+        Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step,
+        int kind, bint indices) noexcept
+    bint nvarray_sort_columns(const char *source, char *target,
+        Py_ssize_t count, Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step,
+        Py_ssize_t first, Py_ssize_t last, int kind, bint indices, bint descending,
+        bint float_radix) noexcept
     void nvarray_sort_rows(
         const void *source,
         Py_ssize_t row_stride,
@@ -915,10 +1320,13 @@ cdef extern from *:
     #if NVARRAY_ARM_NEON
         Py_ssize_t i = 0;
         for (; i + 8 <= n; i += 8) {
-            for (int j = 0; j < 8; j += 2) {
-                float64x2_t value = vld1q_f64(source + i + j);
-                vst1q_f64(target + i + j, vmulq_f64(value, value));
+            float64x2_t values[4];
+            for (int j = 0; j < 4; ++j) {
+                const auto value = vld1q_f64(source + i + 2*j);
+                values[j] = vmulq_f64(value, value);
             }
+            for (int j = 0; j < 4; ++j)
+                vst1q_f64(target + i + 2*j, values[j]);
         }
         return i;
     #else
@@ -1028,35 +1436,59 @@ cdef extern from "Python.h":
 
 cdef extern from *:
     """
+    template<int kind, bool tuples, int length_hint = 0>
+    static inline PyObject *nvarray_sequence_to_python_impl(
+        const void *data, Py_ssize_t offset, Py_ssize_t runtime_length, Py_ssize_t step
+    ) {
+        const Py_ssize_t length = length_hint ? length_hint : runtime_length;
+        PyObject *result = tuples ? PyTuple_New(length) : PyList_New(length);
+        if (!result) return nullptr;
+        for (Py_ssize_t i = 0; i < length; ++i) {
+            const Py_ssize_t index = offset + i * step;
+            PyObject *item;
+            if (kind == 0) item = PyFloat_FromDouble(static_cast<const double *>(data)[index]);
+            else if (kind == 1) item = PyLong_FromLongLong(static_cast<const int64_t *>(data)[index]);
+            else item = PyBool_FromLong(static_cast<const unsigned char *>(data)[index] != 0);
+            if (!item) {
+                Py_DECREF(result);
+                return nullptr;
+            }
+            if (tuples) PyTuple_SET_ITEM(result, i, item);
+            else PyList_SET_ITEM(result, i, item);
+        }
+        return result;
+    }
+
     template<int kind, bool tuples, int columns_hint = 0>
     static PyObject *nvarray_rows_to_python_impl(const void *data, Py_ssize_t offset,
                                                   Py_ssize_t rows, Py_ssize_t runtime_columns,
                                                   Py_ssize_t row_step, Py_ssize_t column_step) {
-        const Py_ssize_t columns = columns_hint ? columns_hint : runtime_columns;
         PyObject *outer = PyList_New(rows);
-        if (!outer) return NULL;
+        if (!outer) return nullptr;
+        const Py_ssize_t stride = runtime_columns ? row_step : 0;
         for (Py_ssize_t i = 0; i < rows; ++i) {
-            PyObject *row = tuples ? PyTuple_New(columns) : PyList_New(columns);
+            PyObject *row = nvarray_sequence_to_python_impl<kind, tuples, columns_hint>(
+                data, offset + i * stride, runtime_columns, column_step);
             if (!row) {
                 Py_DECREF(outer);
-                return NULL;
+                return nullptr;
             }
             PyList_SET_ITEM(outer, i, row);
-            for (Py_ssize_t j = 0; j < columns; ++j) {
-                Py_ssize_t index = offset + i * row_step + j * column_step;
-                PyObject *item;
-                if (kind == 0) item = PyFloat_FromDouble(((const double *)data)[index]);
-                else if (kind == 1) item = PyLong_FromLongLong(((const int64_t *)data)[index]);
-                else item = PyBool_FromLong(((const unsigned char *)data)[index] != 0);
-                if (!item) {
-                    Py_DECREF(outer);
-                    return NULL;
-                }
-                if (tuples) PyTuple_SET_ITEM(row, j, item);
-                else PyList_SET_ITEM(row, j, item);
-            }
         }
         return outer;
+    }
+
+    static PyObject *nvarray_sequence_to_python(
+        const void *data, Py_ssize_t offset, Py_ssize_t length, Py_ssize_t step, int kind, int tuples
+    ) {
+        if (kind == 0)
+            return tuples ? nvarray_sequence_to_python_impl<0, true>(data, offset, length, step)
+                          : nvarray_sequence_to_python_impl<0, false>(data, offset, length, step);
+        if (kind == 1)
+            return tuples ? nvarray_sequence_to_python_impl<1, true>(data, offset, length, step)
+                          : nvarray_sequence_to_python_impl<1, false>(data, offset, length, step);
+        return tuples ? nvarray_sequence_to_python_impl<2, true>(data, offset, length, step)
+                      : nvarray_sequence_to_python_impl<2, false>(data, offset, length, step);
     }
 
     static PyObject *nvarray_rows_to_python(const void *data, Py_ssize_t offset,
@@ -1076,6 +1508,10 @@ cdef extern from *:
     }
 
     """
+    object nvarray_sequence_to_python(
+        const void *data, Py_ssize_t offset, Py_ssize_t length, Py_ssize_t step,
+        int kind, int tuples,
+    )
     object nvarray_rows_to_python(
         const void *data,
         Py_ssize_t offset,
@@ -1228,15 +1664,34 @@ cdef extern from *:
     #include <arm_neon.h>
     #endif
     #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
-    template<bool Reversed = false>
+    template<bool Reversed = false, bool Invert = false>
     static inline void nvarray_store_bool_masks(unsigned char *target, const uint64x2_t *masks) {
         const uint32x4_t low = vuzp1q_u32(
             vreinterpretq_u32_u64(masks[0]), vreinterpretq_u32_u64(masks[1]));
         const uint32x4_t high = vuzp1q_u32(
             vreinterpretq_u32_u64(masks[2]), vreinterpretq_u32_u64(masks[3]));
         const uint16x8_t halves = vuzp1q_u16(vreinterpretq_u16_u32(low), vreinterpretq_u16_u32(high));
-        const uint8x8_t bytes = vand_u8(vmovn_u16(halves), vdup_n_u8(1));
+        const uint8x8_t packed = vmovn_u16(halves);
+        const uint8x8_t one = vdup_n_u8(1);
+        const uint8x8_t bytes = Invert ? vbic_u8(one, packed) : vand_u8(packed, one);
         vst1_u8(target, Reversed ? vrev64_u8(bytes) : bytes);
+    }
+    template<bool Reversed = false, bool Invert = false>
+    static inline void nvarray_store_bool_masks16(unsigned char *target, const uint64x2_t *masks) {
+        uint32x4_t words[4];
+        for (int j = 0; j < 4; ++j)
+            words[j] = vuzp1q_u32(vreinterpretq_u32_u64(masks[2*j]),
+                                 vreinterpretq_u32_u64(masks[2*j+1]));
+        const auto lo = vuzp1q_u16(vreinterpretq_u16_u32(words[0]), vreinterpretq_u16_u32(words[1]));
+        const auto hi = vuzp1q_u16(vreinterpretq_u16_u32(words[2]), vreinterpretq_u16_u32(words[3]));
+        const auto packed = vuzp1q_u8(vreinterpretq_u8_u16(lo), vreinterpretq_u8_u16(hi));
+        const auto one = vdupq_n_u8(1);
+        auto bytes = Invert ? vbicq_u8(one, packed) : vandq_u8(packed, one);
+        if (Reversed) {
+            bytes = vrev64q_u8(bytes);
+            bytes = vextq_u8(bytes, bytes, 8);
+        }
+        vst1q_u8(target, bytes);
     }
     #endif
 
@@ -1264,6 +1719,10 @@ cdef extern from *:
         return prefix;
     }
 
+    static Py_ssize_t nvarray_packed_finite_prefix(const double *source, Py_ssize_t size) noexcept {
+        return nvarray_predicate_finite_prefix<false>(source, size);
+    }
+
     #if NVARRAY_DARWIN_ARM64 || (NVARRAY_IEEE_BINARY64 && \
         (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64))
     #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
@@ -1284,6 +1743,53 @@ cdef extern from *:
         // Shifting drops the sign, leaving infinity and NaN at or above the bound.
         return vreinterpretq_u8_u16(vcltq_u16(vshlq_n_u16(high, 1), vdupq_n_u16(0xffe0)));
     }
+    static bool nvarray_predicate_finite_block(const double *source) noexcept {
+        constexpr uint8_t offsets[] = {6, 7, 14, 15, 22, 23, 30, 31, 38, 39, 46, 47, 54, 55, 62, 63};
+        const auto positions = vld1q_u8(offsets);
+        uint8x16_t masks[4] = {vdupq_n_u8(255), vdupq_n_u8(255),
+                              vdupq_n_u8(255), vdupq_n_u8(255)};
+        for (int i = 0; i < 128; i += 32)
+            for (int j = 0; j < 4; ++j)
+                masks[j] = vandq_u8(masks[j], nvarray_finite_byte_masks(source + i + 8*j, positions));
+        const auto all = vandq_u8(vandq_u8(masks[0], masks[1]), vandq_u8(masks[2], masks[3]));
+        return vminvq_u8(all) == 255;
+    }
+    #endif
+
+    #if NVARRAY_ARM_NEON && (defined(__GNUC__) || defined(__clang__))
+    template<int Op, bool Reversed>
+    static Py_ssize_t nvarray_quiet_predicate_compare(
+        const double *source, unsigned char *target, Py_ssize_t size
+    ) noexcept {
+        if (size < 256) return 0;
+        uint64_t control, status;
+        __asm__ volatile ("mrs %0, fpcr" : "=r"(control) :: "memory");
+        // A floating comparison can signal on NaN or a denormal. Use the
+        // bitwise kernel if an exception can trap, otherwise restore FPSR.
+        if (control & UINT64_C(0x9f00)) return 0;
+        __asm__ volatile ("mrs %0, fpsr" : "=r"(status) :: "memory");
+        const auto infinity = vdupq_n_f64(INFINITY);
+        Py_ssize_t i = 0;
+        for (; i <= size - 16; i += 16) {
+            const double *values = Reversed ? source - i - 15 : source + i;
+            uint64x2_t masks[8];
+            for (int j = 0; j < 8; ++j) {
+                const auto x = vld1q_f64(values + 2*j);
+                if (Op == 0) {
+                    // The equality mask is inverted when packed.
+                    __asm__ volatile ("fcmeq %0.2d, %1.2d, %1.2d"
+                                      : "=w"(masks[j]) : "w"(x) : "memory");
+                } else {
+                    // Only either infinity has absolute magnitude at least infinity.
+                    __asm__ volatile ("facge %0.2d, %1.2d, %2.2d"
+                                      : "=w"(masks[j]) : "w"(x), "w"(infinity) : "memory");
+                }
+            }
+            nvarray_store_bool_masks16<Reversed, Op == 0>(target + i, masks);
+        }
+        __asm__ volatile ("msr fpsr, %0" :: "r"(status) : "memory");
+        return i;
+    }
     #endif
 
     template<int op, bool reversed = false>
@@ -1301,10 +1807,37 @@ cdef extern from *:
         };
         Py_ssize_t i = 0;
         if (op != 3) {
-            i = nvarray_predicate_finite_prefix<reversed>(source, size);
+            #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+            if (128 <= size && size < 4096) {
+                constexpr uint64_t exponent = UINT64_C(0x7ff0000000000000);
+                if ((nvarray_or_binary64_block<1, 4>(block_source(0, 4)) & exponent) != exponent)
+                    for (; i <= size - 128; i += 128)
+                        if (!nvarray_predicate_finite_block(block_source(i, 128))) break;
+            } else
+            #endif
+                i = nvarray_predicate_finite_prefix<reversed>(source, size);
             if (i) memset(target, op == 2, i);
         }
     #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+        if (op <= 2 && size - i >= 4096) {
+            // Broad exponent ranges can defeat the inexpensive OR prefix.
+            // Inspect high words only, then fill complete finite blocks.
+            // After consecutive exceptional blocks, keep the direct loop.
+            int consecutive = 0;
+            for (; i <= size - 128; i += 128) {
+                if (nvarray_predicate_finite_block(block_source(i, 128))) {
+                    memset(target + i, op == 2, 128);
+                    consecutive = 0;
+                } else {
+                    nvarray_float_predicate_neon<op, reversed>(
+                        reversed ? source - i : source + i, target + i, 128);
+                    if (++consecutive == 2) {
+                        i += 128;
+                        break;
+                    }
+                }
+            }
+        }
         if (op == 3 && size >= 128) {
             // The sign of each binary64 value is in its final byte.
             constexpr uint8_t offsets[] = {7, 15, 23, 31, 39, 47, 55, 63};
@@ -1356,6 +1889,11 @@ cdef extern from *:
             }
             return i;
         }
+    #if NVARRAY_ARM_NEON && (defined(__GNUC__) || defined(__clang__))
+        if (op == 0 || op == 1)
+            i += nvarray_quiet_predicate_compare<op, reversed>(
+                reversed ? source - i : source + i, target + i, size - i);
+    #endif
         const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
         const uint64x2_t infinity = vdupq_n_u64(UINT64_C(0x7ff0000000000000));
         const uint64x2_t signed_infinity = vdupq_n_u64(
@@ -1367,8 +1905,9 @@ cdef extern from *:
                 uint64x2_t masks[8];
                 for (int j = 0; j < 8; ++j) {
                     const auto bits = vreinterpretq_u64_f64(vld1q_f64(values + 2*j));
-                    const auto mag = vandq_u64(bits, magnitude);
-                    masks[j] = op == 0 ? vcgtq_u64(mag, infinity) : vceqq_u64(mag, infinity);
+                    masks[j] = op == 0
+                        ? vcgtq_u64(vshlq_n_u64(bits, 1), vdupq_n_u64(UINT64_C(0xffe0000000000000)))
+                        : vceqq_u64(vandq_u64(bits, magnitude), infinity);
                 }
                 uint32x4_t words[4];
                 for (int j = 0; j < 4; ++j) {
@@ -1723,6 +2262,21 @@ cdef extern from *:
     static Py_ssize_t nvarray_int64_compare_loop(const int64_t *left, const int64_t *right,
                                                 unsigned char *out, Py_ssize_t size) {
         Py_ssize_t i = 0;
+        for (; i <= size - 16; i += 16) {
+            uint64x2_t masks[8];
+            const Py_ssize_t offset = Reversed ? -i - 15 : i;
+            for (int j = 0; j < 8; ++j) {
+                const int64x2_t a = vld1q_s64(left + offset + 2*j);
+                const int64x2_t b = vld1q_s64(right + offset + 2*j);
+                if (op == 8) masks[j] = vcltq_s64(a, b);
+                else if (op == 9) masks[j] = vcleq_s64(a, b);
+                else if (op == 10) masks[j] = vceqq_s64(a, b);
+                else if (op == 11) masks[j] = vceqq_s64(a, b);
+                else if (op == 12) masks[j] = vcgtq_s64(a, b);
+                else masks[j] = vcgeq_s64(a, b);
+            }
+            nvarray_store_bool_masks16<Reversed, op == 11>(out + i, masks);
+        }
         for (; i <= size - 8; i += 8) {
             uint64x2_t masks[4];
             const Py_ssize_t offset = Reversed ? -i - 7 : i;
@@ -1732,11 +2286,11 @@ cdef extern from *:
                 if (op == 8) masks[j] = vcltq_s64(a, b);
                 else if (op == 9) masks[j] = vcleq_s64(a, b);
                 else if (op == 10) masks[j] = vceqq_s64(a, b);
-                else if (op == 11) masks[j] = veorq_u64(vceqq_s64(a, b), vdupq_n_u64(UINT64_MAX));
+                else if (op == 11) masks[j] = vceqq_s64(a, b);
                 else if (op == 12) masks[j] = vcgtq_s64(a, b);
                 else masks[j] = vcgeq_s64(a, b);
             }
-            nvarray_store_bool_masks<Reversed>(out + i, masks);
+            nvarray_store_bool_masks<Reversed, op == 11>(out + i, masks);
         }
         return i;
     }
@@ -1755,11 +2309,25 @@ cdef extern from *:
     }
     #endif
 
-    #if NVARRAY_MSVC_ARM64
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
     template <int op>
     static Py_ssize_t nvarray_double_compare_loop_neon(const double *left, const double *right,
                                                        unsigned char *out, Py_ssize_t size) {
         Py_ssize_t i = 0;
+        for (; i <= size - 16; i += 16) {
+            uint64x2_t masks[8];
+            for (int j = 0; j < 8; ++j) {
+                const float64x2_t a = vld1q_f64(left + i + 2*j);
+                const float64x2_t b = vld1q_f64(right + i + 2*j);
+                if (op == 8) masks[j] = vcltq_f64(a, b);
+                else if (op == 9) masks[j] = vcleq_f64(a, b);
+                else if (op == 10) masks[j] = vceqq_f64(a, b);
+                else if (op == 11) masks[j] = vceqq_f64(a, b);
+                else if (op == 12) masks[j] = vcgtq_f64(a, b);
+                else masks[j] = vcgeq_f64(a, b);
+            }
+            nvarray_store_bool_masks16<false, op == 11>(out + i, masks);
+        }
         for (; i <= size - 8; i += 8) {
             uint64x2_t masks[4];
             for (int j = 0; j < 4; ++j) {
@@ -1768,11 +2336,11 @@ cdef extern from *:
                 if (op == 8) masks[j] = vcltq_f64(a, b);
                 else if (op == 9) masks[j] = vcleq_f64(a, b);
                 else if (op == 10) masks[j] = vceqq_f64(a, b);
-                else if (op == 11) masks[j] = veorq_u64(vceqq_f64(a, b), vdupq_n_u64(UINT64_MAX));
+                else if (op == 11) masks[j] = vceqq_f64(a, b);
                 else if (op == 12) masks[j] = vcgtq_f64(a, b);
                 else masks[j] = vcgeq_f64(a, b);
             }
-            nvarray_store_bool_masks(out + i, masks);
+            nvarray_store_bool_masks<false, op == 11>(out + i, masks);
         }
         return i;
     }
@@ -1795,8 +2363,11 @@ cdef extern from *:
     #endif
     }
 
+    static int nvarray_can_defer_divide(void);
+
     static Py_ssize_t nvarray_double_compare(const double *left, const double *right,
-                                             unsigned char *out, Py_ssize_t size, int op) {
+                                             unsigned char *out, Py_ssize_t size, int op,
+                                             bool column_major) {
     #if NVARRAY_X64_SSE2
         switch (op) {
             case 8: return nvarray_double_compare_loop_sse2<8>(left, right, out, size);
@@ -1806,7 +2377,9 @@ cdef extern from *:
             case 12: return nvarray_double_compare_loop_sse2<12>(left, right, out, size);
             default: return nvarray_double_compare_loop_sse2<13>(left, right, out, size);
         }
-    #elif NVARRAY_MSVC_ARM64
+    #elif NVARRAY_MSVC_ARM64 || NVARRAY_ARM_NEON
+        if (NVARRAY_ARM_NEON && ((!column_major && size < 128) || size < 16 || !nvarray_can_defer_divide()))
+            return 0;
         switch (op) {
             case 8: return nvarray_double_compare_loop_neon<8>(left, right, out, size);
             case 9: return nvarray_double_compare_loop_neon<9>(left, right, out, size);
@@ -2036,6 +2609,7 @@ cdef extern from *:
     Py_ssize_t nvarray_reversed_finite_predicate(
         const double *source, unsigned char *target, Py_ssize_t size, int op
     ) noexcept
+    Py_ssize_t nvarray_packed_finite_prefix(const double *source, Py_ssize_t size) noexcept
     Py_ssize_t nvarray_reversed_isnan_zero_prefix(
         const double *source, unsigned char *target, Py_ssize_t size
     ) noexcept
@@ -2051,6 +2625,7 @@ cdef extern from *:
         unsigned char *out,
         Py_ssize_t size,
         int op,
+        bint column_major,
     ) noexcept
     Py_ssize_t nvarray_int64_compare(
         const int64_t *left,
@@ -2720,6 +3295,29 @@ cdef extern from *:
 
     #if NVARRAY_ARM_NEON && NVARRAY_IEEE_BINARY64 && \
         defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    static int nvarray_norm_normal_bound(const double *source, Py_ssize_t size,
+                                         double *upper) noexcept {
+        // A strict high-word interval proves that every value is normal and
+        // inside the existing norm domain. Use the full check at a boundary.
+        if (size % 4) return 0;
+        const auto magnitude = vdupq_n_u32(UINT32_C(0x7fffffff));
+        auto highest = vdupq_n_u32(0), lowest = vdupq_n_u32(UINT32_MAX);
+        for (Py_ssize_t i = 0; i < size; i += 4) {
+            const auto a = vreinterpretq_u32_f64(vld1q_f64(source + i));
+            const auto b = vreinterpretq_u32_f64(vld1q_f64(source + i + 2));
+            const auto high = vandq_u32(vuzp2q_u32(a, b), magnitude);
+            highest = vmaxq_u32(highest, high);
+            lowest = vminq_u32(lowest, high);
+        }
+        const double low = 1e-50, high = 1e50;
+        uint64_t low_bits, high_bits;
+        memcpy(&low_bits, &low, 8); memcpy(&high_bits, &high, 8);
+        const uint32_t high_word = vmaxvq_u32(highest);
+        if (vminvq_u32(lowest) <= (low_bits >> 32) || high_word >= (high_bits >> 32)) return 0;
+        const uint64_t upper_bits = (static_cast<uint64_t>(high_word) << 32) | UINT64_C(0xffffffff);
+        memcpy(upper, &upper_bits, 8);
+        return 1;
+    }
     static int nvarray_norm_abs_sum_bound(const double *source, Py_ssize_t size,
                                           double *upper) {
         const uint32x4_t magnitude = vdupq_n_u32(UINT32_C(0x7fffffff));
@@ -2763,46 +3361,64 @@ cdef extern from *:
     }
     #endif
 
-    static double nvarray_norm_abs_sum_bounded(
-        const double *source, Py_ssize_t size, double upper) noexcept {
+    template<bool square>
+    #if defined(__GNUC__) && !defined(__clang__)
+    __attribute__((optimize("fp-contract=off")))
+    #endif
+    static double nvarray_norm_positive_sum(const double *source, Py_ssize_t size,
+                                              double upper) noexcept {
+    #if defined(__clang__)
+        #pragma clang fp contract(off)
+    #endif
         double total = 0.0, correction = 0.0;
         if (upper == 0.0) return 0.0;
-        Py_ssize_t i = 0;
+        if (square) {
+            uint64_t bits;
+            memcpy(&bits, &upper, 8);
+            const int exponent = static_cast<int>((bits >> 52) & 2047) - 1023 + 1;
+            bits = static_cast<uint64_t>(2 * exponent + 1023) << 52;
+            memcpy(&upper, &bits, 8);
+        }
+        const auto term_at = [source](Py_ssize_t i) {
+            return square ? source[i] * source[i] : std::fabs(source[i]);
+        };
         const auto ordered = [&](double term) {
             const double next = total + term;
             correction += total >= term ? (total - next) + term : (term - next) + total;
             total = next;
         };
-        const Py_ssize_t prefix = std::min<Py_ssize_t>(size, 32);
-        for (; i < prefix && total < upper; ++i) ordered(fabs(source[i]));
-        const auto bounded = [&](double term) {
-            const double next = total + term;
-            correction += (total - next) + term;
-            total = next;
-        };
+        Py_ssize_t i = 0;
+        const Py_ssize_t prefix = (std::min)(size, Py_ssize_t{32});
+        for (; i < prefix && total < upper; ++i) ordered(term_at(i));
         if (total >= upper) {
-            // The monotone partial sum is now at least every remaining term.
-            for (; size - i >= 4; i += 4) {
-                for (int j = 0; j < 4; ++j) bounded(fabs(source[i + j]));
+            // Both ordered accumulators retain their original addition order.
+            for (; size - i >= 8; i += 8) {
+                double terms[8], sums[9], errors[8];
+                sums[0] = total;
+                for (int j = 0; j < 8; ++j) terms[j] = term_at(i + j);
+                for (int j = 0; j < 8; ++j) sums[j + 1] = sums[j] + terms[j];
+                for (int j = 0; j < 8; ++j) errors[j] = (sums[j] - sums[j + 1]) + terms[j];
+                for (int j = 0; j < 8; ++j) correction += errors[j];
+                total = sums[8];
             }
-            for (; i < size; ++i) bounded(fabs(source[i]));
-        } else {
-            for (; i < size; ++i) ordered(fabs(source[i]));
         }
+        for (; i < size; ++i) ordered(term_at(i));
         return total + correction;
     }
 
     static int nvarray_norm_abs_sum_neon(const double *source, Py_ssize_t size,
-                                         double *answer) {
+                                         double *answer, bool square = false) {
     #if NVARRAY_IEEE_BINARY64 && (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64)
         double upper;
     #if NVARRAY_ARM_NEON && \
         defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
-        if (!nvarray_norm_abs_sum_bound(source, size, &upper)) return 0;
+        if (!nvarray_norm_normal_bound(source, size, &upper) &&
+            !nvarray_norm_abs_sum_bound(source, size, &upper)) return 0;
     #else
         if (!nvarray_norm_guard_loop<true>(source, size, true, &upper)) return 0;
     #endif
-        *answer = nvarray_norm_abs_sum_bounded(source, size, upper);
+        *answer = square ? nvarray_norm_positive_sum<true>(source, size, upper)
+                         : nvarray_norm_positive_sum<false>(source, size, upper);
         return 1;
     #else
         return -1;
@@ -4992,8 +5608,12 @@ cdef extern from *:
 
     static bool nvarray_small_float_floor_domain(const double *left, const double *right,
                                                   Py_ssize_t size) noexcept {
-    #if NVARRAY_X64_LIBMVEC
+    #if NVARRAY_X64_LIBMVEC || NVARRAY_ARM64_KERNELS
+    #if NVARRAY_ARM64_KERNELS
+        if (!nvarray_arm64_libm::default_mode()) return false;
+    #else
         if (!nvarray_system_math::default_fp_mode()) return false;
+    #endif
         constexpr uint64_t low = UINT64_C(0x3f70000000000000);
         constexpr uint64_t high = UINT64_C(0x4070000000000000);
         for (Py_ssize_t i = 0; i < size; ++i) {
@@ -5808,6 +6428,9 @@ cdef extern from *:
                                             unsigned char *out, Py_ssize_t size, int op) {
     #if NVARRAY_MSVC_ARM64
         return nvarray_int64_compare_neon<false>(left, right, out, size, op);
+    #elif NVARRAY_ARM_NEON
+        if (size >= 128) return nvarray_int64_compare_neon<false>(left, right, out, size, op);
+        return 0;
     #elif NVARRAY_X64_SSE2
     #if defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__)
         if (size >= 64 && nvarray_avx2_supported()) {
@@ -7046,9 +7669,31 @@ cdef extern from *:
     }
     #endif
 
+    static int nvarray_can_defer_contiguous_divide(void);
+
     static Py_ssize_t nvarray_logical_and_neon(const double *left, const double *right,
                                                unsigned char *out, Py_ssize_t size,
                                                int *signaling) {
+    #if NVARRAY_IEEE_BINARY64 && (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64)
+        if (size >= 16 && nvarray_can_defer_contiguous_divide()) {
+            Py_ssize_t i = 0;
+            for (; i <= size - 8; i += 8) {
+                uint64x2_t masks[4];
+                for (int j = 0; j < 4; ++j) {
+                    const auto left_zero = vceqzq_f64(vld1q_f64(left + i + j * 2));
+                    // Mask the right operand in lanes where AND short-circuits.
+                    const auto active = vbicq_u64(
+                        vreinterpretq_u64_f64(vld1q_f64(right + i + j * 2)), left_zero);
+                    masks[j] = vbicq_u64(vdupq_n_u64(UINT64_MAX),
+                        vceqzq_f64(vreinterpretq_f64_u64(active)));
+                }
+                nvarray_store_bool_masks(out + i, masks);
+            }
+            // Quiet compares recorded signaling NaNs in the sticky flag.
+            *signaling = 0;
+            return i;
+        }
+    #endif
     #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
         const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
         // Unsigned subtraction detects the contiguous signaling-NaN bit range.
@@ -7534,6 +8179,19 @@ cdef extern from *:
             if (vgetq_lane_u64(possible, 0) | vgetq_lane_u64(possible, 1)) break;
         }
         if (i) memset(out, 0, i);
+        if (size - i >= 128 && nvarray_can_defer_contiguous_divide()) {
+            // A quiet zero comparison recognizes signed zeros, preserves
+            // subnormal truth, and sets sticky invalid for signaling NaNs.
+            const float64x2_t zero_float = vdupq_n_f64(0.0);
+            for (; i <= size - 8; i += 8) {
+                uint64x2_t masks[4];
+                for (int j = 0; j < 4; ++j)
+                    masks[j] = vceqq_f64(vld1q_f64(source + i + 2*j), zero_float);
+                nvarray_store_bool_masks(out + i, masks);
+            }
+            *signaling = 0;
+            return i;
+        }
         for (; i <= size - 8; i += 8) {
             uint32x2_t values[4];
             for (int j = 0; j < 4; ++j) {
@@ -7833,6 +8491,24 @@ cdef extern from *:
                                                    int64_t *target, Py_ssize_t size) {
         const int64x2_t scalar = scalar_right ? vld1q_dup_s64(right) : vdupq_n_s64(0);
         Py_ssize_t i = 0;
+    #if NVARRAY_ARM_NEON
+        if (LeftStep == 1) {
+            for (; i <= size - 8; i += 8) {
+                const auto a = vld1q_s64_x4(left + i);
+                int64x2x4_t result;
+                if (scalar_right) {
+                    for (int lane = 0; lane < 4; ++lane)
+                        result.val[lane] = nvarray_integer_bitwise_pair<op>(a.val[lane], scalar);
+                } else {
+                    const auto b = vld1q_s64_x4(right + i);
+                    for (int lane = 0; lane < 4; ++lane)
+                        result.val[lane] = nvarray_integer_bitwise_pair<op>(a.val[lane], b.val[lane]);
+                }
+                vst1q_s64_x4(target + i, result);
+            }
+            return i;
+        }
+    #endif
         for (; i <= size - 8; i += 8) {
             vst1q_s64(target + i, nvarray_integer_bitwise_pair<op>(
                 nvarray_load_bitwise_pair<LeftStep>(left, i), scalar_right ? scalar : vld1q_s64(right + i)));
@@ -7919,7 +8595,7 @@ cdef extern from *:
     static Py_ssize_t nvarray_integer_bitwise(const int64_t *left, const int64_t *right,
                                              int64_t *target, Py_ssize_t size,
                                              int op, bool scalar_right) {
-    #if NVARRAY_MSVC_ARM64
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
         if (scalar_right) {
             if (op == 6) return nvarray_integer_bitwise_loop<6, true>(left, right, target, size);
             if (op == 7) return nvarray_integer_bitwise_loop<7, true>(left, right, target, size);
@@ -8288,7 +8964,7 @@ cdef extern from *:
         }
         double largest;
         memcpy(&largest, &bound, sizeof(largest));
-        *answer = nvarray_norm_abs_sum_bounded(source, size, largest);
+        *answer = nvarray_norm_positive_sum<false>(source, size, largest);
         return 1;
     }
     #endif
@@ -8454,7 +9130,17 @@ cdef extern from *:
     #if NVARRAY_MSVC_ARM64
         if (!nvarray_arm64_extreme_fpcr_supported()) return 0;
     #endif
-    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+    #if NVARRAY_ARM_NEON
+        Py_ssize_t i = 0;
+        for (; i <= size - 8; i += 8) {
+            const auto a = vld1q_f64_x4(left + i), b = vld1q_f64_x4(right + i);
+            float64x2x4_t result;
+            for (int lane = 0; lane < 4; ++lane)
+                result.val[lane] = vdivq_f64(a.val[lane], b.val[lane]);
+            vst1q_f64_x4(out + i, result);
+        }
+        return i;
+    #elif NVARRAY_MSVC_ARM64
         Py_ssize_t i = 0;
         for (; i <= size - 8; i += 8) {
             vst1q_f64(out + i, vdivq_f64(vld1q_f64(left + i), vld1q_f64(right + i)));
@@ -8763,6 +9449,28 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64 && defined(__aarch64__) && \
+        defined(__GNUC__) && !defined(__clang__)
+    #define NVARRAY_ORDERED_COMMON_TAIL 1
+    #else
+    #define NVARRAY_ORDERED_COMMON_TAIL 0
+    #endif
+
+    static inline double nvarray_ordered_common_tail(double left, double right, int op) noexcept {
+    #if NVARRAY_ORDERED_COMMON_TAIL
+        double result;
+        // GCC's packed prefix prefers the right NaN. Its scalar tail
+        // has historically preferred the left when both are NaNs.
+        if (op == 0)
+            __asm__ volatile ("fadd %d0, %d1, %d2" : "=w"(result) : "w"(left), "w"(right));
+        else
+            __asm__ volatile ("fmul %d0, %d1, %d2" : "=w"(result) : "w"(left), "w"(right));
+        return result;
+    #else
+        return op == 0 ? left + right : left * right;
+    #endif
+    }
+
     static bool nvarray_common_packed_divide(
         const double *left, const double *right, double *__restrict out, Py_ssize_t size
     ) noexcept {
@@ -8901,6 +9609,102 @@ cdef extern from *:
         return false;
     }
 
+    #if defined(__GLIBC__)
+    #include <fenv.h>
+    #endif
+    static bool nvarray_can_reorder_float_elements() noexcept {
+    #if NVARRAY_X64_SSE2
+        return (_mm_getcsr() & _MM_MASK_MASK) == _MM_MASK_MASK;
+    #elif NVARRAY_MSVC_ARM64
+        return nvarray_arm64_extreme_fpcr_supported();
+    #elif NVARRAY_ARM_NEON
+        return nvarray_can_defer_divide();
+    #elif defined(__GLIBC__)
+        return fegetexcept() == 0;
+    #else
+        return false;
+    #endif
+    }
+
+    static bool nvarray_norm_exact_abs_sum(const double *source, Py_ssize_t size,
+                                           double *answer) noexcept {
+    #if NVARRAY_IEEE_BINARY64 && defined(__SIZEOF_INT128__)
+        // Restrict exact accumulation to bounded ordinary values and a size
+        // for which eight independent unsigned sums cannot overflow.
+        if (size < 128 || size > 2048 || size % 8 ||
+                fegetround() != FE_TONEAREST || !nvarray_can_reorder_float_elements()) return false;
+        int low = 2047, high = 0;
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            uint64_t bits;
+            memcpy(&bits, source + i, 8);
+            const int exponent = static_cast<int>((bits >> 52) & 2047);
+            low = (std::min)(low, exponent);
+            high = (std::max)(high, exponent);
+        }
+        const int spread = high - low;
+        // These exponents are a strict subset of the original norm domain.
+        if (low < 858 || high > 1188 || spread > 10) return false;
+        const int lane_bits = nvarray_sort_bit_length(static_cast<uint64_t>(size / 8 - 1));
+        if (53 + spread + lane_bits > 64) return false;
+
+        // All terms are exact integer multiples of the same binary quantum.
+        // The Neumaier/Fast2Sum residuals are exact multiples of that quantum
+        // as well. With at most 2048 terms and this exponent spread, the sum
+        // of their absolute rounding errors fits in 53 significant bits, so
+        // the original compensated result is the correctly rounded exact sum.
+        uint64_t lanes[8] = {}, all_bits = 0, later_bits = 0;
+        const Py_ssize_t half = (size / 2 + 7) & ~Py_ssize_t{7};
+        for (Py_ssize_t i = 0; i < size; i += 8) {
+            uint64_t group = 0;
+            for (int lane = 0; lane < 8; ++lane) {
+                uint64_t bits;
+                memcpy(&bits, source + i + lane, 8);
+                const int exponent = static_cast<int>((bits >> 52) & 2047);
+                const uint64_t significand = (bits & UINT64_C(0x000fffffffffffff)) |
+                                              UINT64_C(0x0010000000000000);
+                const uint64_t term = significand << (exponent - low);
+                lanes[lane] += term;
+                group |= term;
+            }
+            all_bits |= group;
+            if (i >= half) later_bits |= group;
+        }
+        using Wide = __uint128_t;
+        Wide sum = 0;
+        for (auto lane : lanes) sum += lane;
+        const uint64_t upper = static_cast<uint64_t>(sum >> 64);
+        const int length = upper ? 64 + nvarray_sort_bit_length(upper)
+                                 : nvarray_sort_bit_length(static_cast<uint64_t>(sum));
+        const int shift = length - 53;
+        uint64_t significand = static_cast<uint64_t>(sum >> shift);
+        const Wide remainder = sum & ((Wide{1} << shift) - 1);
+        const Wide halfway = Wide{1} << (shift - 1);
+        if (remainder > halfway || (remainder == halfway && (significand & 1))) ++significand;
+        int exponent = low + length - 53;
+        if (significand == (UINT64_C(1) << 53)) {
+            significand >>= 1;
+            ++exponent;
+        }
+        const int half_exponent = nvarray_sort_bit_length(static_cast<uint64_t>(size / 2)) - 1;
+        const int largest_ulp = spread + nvarray_sort_bit_length(static_cast<uint64_t>(size - 1)) + 2;
+        // At least half the terms have already raised the partial sum to
+        // size/2 times the smallest power of two. A later term with a bit
+        // below that sum's ulp proves an inexact addition. If even the final
+        // exact sum is representable and neither an inexact nor an all-exact
+        // sequence can be proven, use the ordinary compensated loop.
+        const bool inexact = remainder != 0 ||
+            (later_bits & ((UINT64_C(1) << half_exponent) - 1)) != 0;
+        if (!inexact && (all_bits & ((UINT64_C(1) << largest_ulp) - 1))) return false;
+        if (inexact) feraiseexcept(FE_INEXACT);
+        const uint64_t bits = (static_cast<uint64_t>(exponent) << 52) |
+                              (significand & UINT64_C(0x000fffffffffffff));
+        memcpy(answer, &bits, 8);
+        return true;
+    #else
+        return false;
+    #endif
+    }
+
     static int nvarray_can_reorder_float_columns(int simple_operation, Py_ssize_t row_step,
                                                   Py_ssize_t column_step, Py_ssize_t columns) {
     #if NVARRAY_X64_SSE2 || NVARRAY_MSVC_ARM64
@@ -8908,11 +9712,7 @@ cdef extern from *:
         // and floating-point modes in which an exception can trap.
         if (!simple_operation || column_step <= 0 || row_step / column_step < columns)
             return 0;
-    #if NVARRAY_MSVC_ARM64
-        return nvarray_arm64_extreme_fpcr_supported();
-    #else
-        return (_mm_getcsr() & _MM_MASK_MASK) == _MM_MASK_MASK;
-    #endif
+        return nvarray_can_reorder_float_elements();
     #else
         return nvarray_can_defer_divide();
     #endif
@@ -8984,7 +9784,7 @@ cdef extern from *:
     static bool nvarray_add_quiet_neon(const double *left, const double *right,
                                            double *target, Py_ssize_t size) noexcept {
     #if NVARRAY_GCC_ARM64_ADD
-        if (!nvarray_arm64_libm::default_mode()) return false;
+        if (size % 8 != 0 || !nvarray_arm64_libm::default_mode()) return false;
         constexpr uint64_t exceptional = FE_INVALID | FE_OVERFLOW;
         uint64_t before, after;
         __asm__ volatile ("mrs %0, fpsr" : "=r"(before) :: "memory");
@@ -9030,9 +9830,77 @@ cdef extern from *:
         /* Preserve operand order when both values are NaNs. */
         if (op == 0)
             __asm__ volatile ("fadd %d0, %d1, %d2" : "=w"(result) : "w"(left), "w"(right));
-        else
+        else if (op == 1)
+            __asm__ volatile ("fsub %d0, %d1, %d2" : "=w"(result) : "w"(left), "w"(right));
+        else if (op == 2)
             __asm__ volatile ("fmul %d0, %d1, %d2" : "=w"(result) : "w"(left), "w"(right));
+        else
+            __asm__ volatile ("fdiv %d0, %d1, %d2" : "=w"(result) : "w"(left), "w"(right));
         return result;
+    }
+
+    template <int Operation>
+    static inline float64x2_t nvarray_ordered_arithmetic_pair(float64x2_t left, float64x2_t right) {
+        float64x2_t result;
+        // Match scalar NaN operand precedence in each lane.
+        if (Operation == 0)
+            __asm__("fadd %0.2d, %1.2d, %2.2d" : "=w"(result) : "w"(left), "w"(right));
+        else if (Operation == 1)
+            __asm__("fsub %0.2d, %1.2d, %2.2d" : "=w"(result) : "w"(left), "w"(right));
+        else if (Operation == 2)
+            __asm__("fmul %0.2d, %1.2d, %2.2d" : "=w"(result) : "w"(left), "w"(right));
+        else
+            __asm__("fdiv %0.2d, %1.2d, %2.2d" : "=w"(result) : "w"(left), "w"(right));
+        return result;
+    }
+
+    template <int Operation, int LeftStep = 1, int RightStep = 1>
+    static inline void nvarray_ordered_arithmetic_packed(
+            const double *left, const double *right, double *out, Py_ssize_t size) {
+        Py_ssize_t i = 0;
+        const auto left_scalar = LeftStep ? vdupq_n_f64(0) : vdupq_n_f64(left[0]);
+        const auto right_scalar = RightStep ? vdupq_n_f64(0) : vdupq_n_f64(right[0]);
+        if (LeftStep != RightStep) {
+            for (; i <= size - 8; i += 8) {
+                const auto inputs = vld1q_f64_x4((LeftStep ? left : right) + i);
+                float64x2x4_t results;
+                for (int lane = 0; lane < 4; ++lane) {
+                    const auto a = LeftStep ? inputs.val[lane] : left_scalar;
+                    const auto b = RightStep ? inputs.val[lane] : right_scalar;
+                    results.val[lane] = nvarray_ordered_arithmetic_pair<Operation>(a, b);
+                }
+                vst1q_f64_x4(out + i, results);
+            }
+        }
+        if (LeftStep == 1 && RightStep == 1) {
+            for (; i <= size - 8; i += 8) {
+                float64x2_t values[4];
+                for (int lane = 0; lane < 4; ++lane)
+                    values[lane] = nvarray_ordered_arithmetic_pair<Operation>(
+                        vld1q_f64(left + i + 2*lane), vld1q_f64(right + i + 2*lane));
+                for (int lane = 0; lane < 4; ++lane)
+                    vst1q_f64(out + i + 2*lane, values[lane]);
+            }
+        }
+        for (; i <= size - 2; i += 2) {
+            const auto a = LeftStep ? vld1q_f64(left + i) : left_scalar;
+            const auto b = RightStep ? vld1q_f64(right + i) : right_scalar;
+            const auto result = nvarray_ordered_arithmetic_pair<Operation>(a, b);
+            vst1q_f64(out + i, result);
+        }
+        if (i < size)
+            out[i] = nvarray_ordered_arithmetic(left[i * LeftStep], right[i * RightStep], Operation);
+    }
+
+    template <int LeftStep, int RightStep>
+    static inline void nvarray_packed_arithmetic(
+            const double *left, const double *right, double *out, Py_ssize_t size, int op) {
+        switch (op) {
+            case 0: nvarray_ordered_arithmetic_packed<0, LeftStep, RightStep>(left, right, out, size); break;
+            case 1: nvarray_ordered_arithmetic_packed<1, LeftStep, RightStep>(left, right, out, size); break;
+            case 2: nvarray_ordered_arithmetic_packed<2, LeftStep, RightStep>(left, right, out, size); break;
+            case 3: nvarray_ordered_arithmetic_packed<3, LeftStep, RightStep>(left, right, out, size); break;
+        }
     }
 
     template <bool Strided>
@@ -9819,7 +10687,26 @@ cdef extern from *:
         }
         return 1;
     #else
-        return 0;
+        if (fegetround() != FE_TONEAREST || !nvarray_can_reorder_float_elements()) return 0;
+        // Convert and add in the same eight-lane order as the existing
+        // packed float reduction. Keep the layout selection outside the loop.
+        for (Py_ssize_t row = 0; row < rows; ++row) {
+            const auto *values = source + row * row_step;
+            double partial[8] = {};
+            Py_ssize_t i = 0;
+            if (column_step == 1) {
+                for (; i + 8 <= columns; i += 8)
+                    for (int j = 0; j < 8; ++j) partial[j] += static_cast<double>(values[i+j]);
+            } else {
+                for (; i + 8 <= columns; i += 8)
+                    for (int j = 0; j < 8; ++j) partial[j] += static_cast<double>(values[-i-j]);
+            }
+            double sum = ((partial[0] + partial[1]) + (partial[2] + partial[3])) +
+                         ((partial[4] + partial[5]) + (partial[6] + partial[7]));
+            for (; i < columns; ++i) sum += static_cast<double>(values[i * column_step]);
+            target[row] = sum / static_cast<double>(columns);
+        }
+        return 1;
     #endif
     }
 
@@ -10332,10 +11219,41 @@ cdef extern from *:
         if (rows & 1) memset(target + (rows / 2) * columns, 0, columns);
     }
 
+    static int nvarray_packed_arithmetic_flags(
+            const double *left, const double *right, double *out,
+            Py_ssize_t size, int op, int left_step, int right_step) noexcept {
+    #if NVARRAY_ARM_NEON && NVARRAY_IEEE_BINARY64 && (defined(__GNUC__) || defined(__clang__))
+        // The caller has checked that floating-point traps are masked.
+        if (FE_INVALID != 1 || FE_DIVBYZERO != 2 || FE_OVERFLOW != 4) return -1;
+        constexpr uint64_t mask = FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW;
+        uint64_t before, after;
+        __asm__ volatile ("mrs %0, fpsr" : "=r"(before) :: "memory");
+        if (before & mask)
+            __asm__ volatile ("msr fpsr, %0" :: "r"(before & ~mask) : "memory");
+        if (!left_step)
+            nvarray_packed_arithmetic<0, 1>(left, right, out, size, op);
+        else if (!right_step)
+            nvarray_packed_arithmetic<1, 0>(left, right, out, size, op);
+        else
+            nvarray_packed_arithmetic<1, 1>(left, right, out, size, op);
+        __asm__ volatile ("mrs %0, fpsr" : "=r"(after) :: "memory");
+        if ((before ^ after) & mask)
+            __asm__ volatile ("msr fpsr, %0" :: "r"((after & ~mask) | (before & mask)) : "memory");
+        return static_cast<int>(after & mask);
+    #else
+        return -1;
+    #endif
+    }
+
     static Py_ssize_t nvarray_arithmetic_strided_neon(
             const double *left, const double *right, double *out, Py_ssize_t size,
-            Py_ssize_t left_step, Py_ssize_t right_step, Py_ssize_t out_step, int op) {
+            Py_ssize_t left_step, Py_ssize_t right_step, Py_ssize_t out_step, int op,
+            bool packed) {
     #if NVARRAY_ARM_NEON && NVARRAY_IEEE_BINARY64
+        if (packed) {
+            nvarray_packed_arithmetic<1, 1>(left, right, out, size, op);
+            return size;
+        }
         const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
         const uint64x2_t infinity = vdupq_n_u64(UINT64_C(0x7ff0000000000000));
         Py_ssize_t i = 0;
@@ -12007,7 +12925,7 @@ cdef extern from *:
     }
     #endif
 
-    #if NVARRAY_DARWIN_ARM64
+    #if NVARRAY_ARM64_KERNELS
     template<int op>
     static Py_ssize_t nvarray_scalar_extreme_screened(const double *left, const double *right,
                                                      double *out, Py_ssize_t size,
@@ -12027,7 +12945,11 @@ cdef extern from *:
         for (Py_ssize_t i = 0; i < end; i += block) {
             const double *values = source + i;
             // An incomplete combined exponent proves the block has no NaNs.
+            #if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+            const bool ambiguous = !nvarray_predicate_finite_block(values);
+            #else
             const bool ambiguous = (nvarray_or_binary64_block<1, block>(values) & exponent) == exponent;
+            #endif
             if (ambiguous) {
                 if (i == 0) return 0;
                 int current_signals;
@@ -12060,7 +12982,7 @@ cdef extern from *:
                                                    double *out, Py_ssize_t size,
                                                    Py_ssize_t left_step, Py_ssize_t right_step,
                                                    int op, int *signaling) {
-    #if NVARRAY_DARWIN_ARM64
+    #if NVARRAY_ARM64_KERNELS
         if ((left_step == 1 && right_step == 0) || (left_step == 0 && right_step == 1)) {
             const Py_ssize_t end = op == 0
                 ? nvarray_scalar_extreme_screened<0>(left, right, out, size, left_step == 0, signaling)
@@ -12295,7 +13217,7 @@ cdef extern from *:
     int NVARRAY_ARM64_KERNELS
     int nvarray_norm_guard_neon(const double *source, Py_ssize_t size, bint allow_zero) noexcept
     int nvarray_norm_abs_sum_x64(const double *source, Py_ssize_t size, double *answer) noexcept
-    int nvarray_norm_abs_sum_neon(const double *source, Py_ssize_t size, double *answer) noexcept
+    int nvarray_norm_abs_sum_neon(const double *source, Py_ssize_t size, double *answer, bint square) noexcept
     int nvarray_remainder_same_sign(
         const double *left, const double *right, double *target, Py_ssize_t size
     ) noexcept
@@ -12621,9 +13543,13 @@ cdef extern from *:
     int nvarray_divide_without_warning(
         const double *left, const double *right, double *out, Py_ssize_t size
     ) noexcept
+    int NVARRAY_ORDERED_COMMON_TAIL
+    double nvarray_ordered_common_tail(double left, double right, int op) noexcept
     bint nvarray_common_packed_divide(
         const double *left, const double *right, double *out, Py_ssize_t size,
     ) noexcept
+    bint nvarray_norm_exact_abs_sum(const double *, Py_ssize_t, double *) noexcept
+    bint nvarray_can_reorder_float_elements() noexcept
     int nvarray_can_reorder_float_columns(
         bint simple_operation,
         Py_ssize_t row_step,
@@ -12736,6 +13662,10 @@ cdef extern from *:
         Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step,
         bint greater,
     ) noexcept
+    int nvarray_packed_arithmetic_flags(
+        const double *left, const double *right, double *out, Py_ssize_t size, int op,
+        int left_step, int right_step,
+    ) noexcept
     Py_ssize_t nvarray_arithmetic_strided_neon(
         const double *left,
         const double *right,
@@ -12745,6 +13675,7 @@ cdef extern from *:
         Py_ssize_t right_step,
         Py_ssize_t out_step,
         int op,
+        bint packed,
     ) noexcept
     Py_ssize_t nvarray_nonzero_divisor_prefix(
         const double *data, Py_ssize_t size
@@ -12906,6 +13837,7 @@ cdef extern from "fenv.h":
     int FE_INVALID
     int FE_DIVBYZERO
     int FE_OVERFLOW
+    int FE_UNDERFLOW
     int FE_INEXACT
     int FE_TONEAREST
     int fegetround()
@@ -13019,7 +13951,7 @@ cdef inline void _copy_reversed_bytes(
 
 
 cdef tuple _shape_tuple(object dimensions):
-    cdef list shape
+    cdef Py_ssize_t shape[4], count = 0
     cdef tuple native
     cdef object value
     cdef Py_ssize_t dim, axis
@@ -13036,15 +13968,16 @@ cdef tuple _shape_tuple(object dimensions):
             if len(native) > 4 or not native:
                 raise ValueError("arrays must have one to four dimensions")
             return native
-    shape = []
     for value in dimensions:
         dim = operator.index(value)
         if dim < 0:
             raise ValueError("negative dimensions are not allowed")
-        shape.append(dim)
-    if len(shape) > 4 or not shape:
+        if count < 4:
+            shape[count] = dim
+        count += 1
+    if count > 4 or not count:
         raise ValueError("arrays must have one to four dimensions")
-    return tuple(shape)
+    return _layout_tuple(shape, count)
 
 
 cdef Py_ssize_t _shape_size(tuple shape) except -1:
@@ -13058,13 +13991,13 @@ cdef Py_ssize_t _shape_size(tuple shape) except -1:
 
 
 cdef tuple _contiguous_strides(tuple shape):
-    cdef list strides = [1] * len(shape)
+    cdef tuple strides = PyTuple_New(len(shape))
     cdef Py_ssize_t stride = 1
     cdef Py_ssize_t i
     for i in range(len(shape) - 1, -1, -1):
-        strides[i] = stride
+        _PyTuple_SET_ITEM(<PyObject*>strides, i, _PyLong_FromLongLong(stride))
         stride *= shape[i]
-    return tuple(strides)
+    return strides
 
 
 cdef extern from *:
@@ -14037,7 +14970,7 @@ cdef extern from *:
             ? nvarray_divmod_same_sign_impl<true, true>(left, right, quotient, remainder, size)
             : nvarray_divmod_same_sign_impl<false, true>(left, right, quotient, remainder, size);
     #elif NVARRAY_AARCH64_GLIBC_239
-        if (!scalar_right || size < 64 || !nvarray_arm64_libm::default_mode()) return 0;
+        if (!scalar_right || size < 24 || !nvarray_arm64_libm::default_mode()) return 0;
         return nvarray_divmod_same_sign_impl<true, true>(left, right, quotient, remainder, size);
     #elif NVARRAY_MSVC_X64 && NVARRAY_X64_SSE2
         if (!scalar_right) return 0;

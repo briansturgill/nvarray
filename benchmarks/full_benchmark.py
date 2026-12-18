@@ -15,6 +15,7 @@ import tempfile
 import timeit
 from collections import defaultdict
 from datetime import datetime
+from functools import partial
 from importlib import import_module
 from pathlib import Path
 
@@ -292,6 +293,10 @@ def chart(data, *, common=False, started_at=None, vector_math=None):
             elif name in ("repeat.rows", "repeat.columns"):
                 name = "2D repeat, axis 0" if name == "repeat.rows" else "2D repeat, axis 1"
                 inputs = "8 × 12, count 2" if size == 3 else "48 × 64, count 2"
+            elif name == "repeat.boolean_columns":
+                name = "2D repeat, axis 1"
+                dimensions = "8 × 12" if size == 3 else "64 × 48"
+                inputs = f"{dimensions}, reversed bool, variable counts"
             elif name in ("nanmin.rows_out", "nanmax.rows_out"):
                 name = f"Output reuse: {name.split('.')[0]} across rows"
                 inputs = "8 × 33, float64" if size == 3 else "512 × 64, float64"
@@ -324,8 +329,12 @@ def chart(data, *, common=False, started_at=None, vector_math=None):
             elif name in COLUMN_MAJOR_CASES:
                 operation, dtype, _ = COLUMN_MAJOR_CASES[name]
                 dimensions = "16 × 8" if size == 3 else "128 × 256"
-                name = f"Column-major output: {operation}"
-                inputs = f"{dimensions}, {np.dtype(dtype).name}, transposed"
+                if name.endswith("_out"):
+                    name = f"Output reuse: {operation}"
+                    inputs = f"{dimensions}, {np.dtype(dtype).name}, column-major input and output"
+                else:
+                    name = f"Column-major output: {operation}"
+                    inputs = f"{dimensions}, {np.dtype(dtype).name}, transposed"
             elif name in SORT_LAYOUT_CASES:
                 operation, distribution, description = SORT_LAYOUT_CASES[name]
                 name = operation
@@ -360,6 +369,17 @@ def chart(data, *, common=False, started_at=None, vector_math=None):
                 name = f"Output reuse: {operation}"
                 dimensions = "4 × 4 × 8" if size == 3 else "4 × 512 × 8"
                 inputs = f"{dimensions}, reversed {np.dtype(dtype).name} input and stepped output"
+            elif name in MIXED_ASSIGNMENT_CASES:
+                name, layout = MIXED_ASSIGNMENT_CASES[name]
+                dimensions = "4 × 4 × 8" if size == 3 else "64 × 48 × 8"
+                inputs = f"{dimensions}, int64 to float64, {layout}"
+            elif name in NORM_LAYOUT_CASES:
+                shape, order, _ = NORM_LAYOUT_CASES[name][size]
+                name = "linalg.norm"
+                inputs = f"{shape[0]} × {shape[1]}, float64, ord={order!r}"
+            elif name == "add.vector_out":
+                name = "Output reuse: add"
+                inputs = f"{ADD_VECTOR_OUTPUT_LENGTHS[size]:,} elements, packed float64"
             elif name in BOOLEAN_COUNT_CASES:
                 operation, layout, _ = BOOLEAN_COUNT_CASES[name]
                 name = operation.replace("_", " ")
@@ -434,7 +454,8 @@ def chart(data, *, common=False, started_at=None, vector_math=None):
             raise ValueError(f'Unexpected benchmark: {benchmark["fullname"]}')
         if backend in groups[key]:
             raise ValueError(f"Duplicate benchmark for {key}: {backend}")
-        median = benchmark["stats"]["median"] * 1e9
+        calls_per_round = benchmark.get("extra_info", {}).get("calls_per_round", 1)
+        median = benchmark["stats"]["median"] * 1e9 / calls_per_round
         if not math.isfinite(median) or median <= 0:
             raise ValueError(f"Invalid median for {key}: {median}")
         groups[key][backend] = median
@@ -516,6 +537,9 @@ def chart(data, *, common=False, started_at=None, vector_math=None):
         raise ValueError("No NumPy comparisons were produced")
     q_faster_numpy = sum(row[0] is not None and row[0] < 1 for row in rows)
     numpy_count = len(speeds)
+    output_ratios = [ratio for ratio, name, *_ in rows if name.startswith("Output reuse: ")]
+    output_target = target_reports.OUTPUT_REUSE_TARGET
+    output_met = sum(ratio <= 1 / output_target for ratio in output_ratios)
     title = "common-path full benchmark" if common else "full benchmark"
     if started_at is None:
         started_at = datetime.now().astimezone()
@@ -529,15 +553,19 @@ def chart(data, *, common=False, started_at=None, vector_math=None):
         f'**{len(data["benchmarks"])} benchmark measurements** · **{numpy_count} NumPy comparisons**',
         "",
         f"nvarray faster than NumPy: **{q_faster_numpy}/{numpy_count}**",
+        f"Output reuse at or above {output_target:.1f}× NumPy: **{output_met}/{len(output_ratios)}**",
         f"Median nvarray vs NumPy: **{relative_time(1 / statistics.median(speeds))}** · "
         f"Average nvarray vs NumPy: **{relative_time(1 / statistics.fmean(speeds))}**",
         "",
         *(["This build selects portable kernels and leaves compiler auto-vectorization enabled.",
            ""] if common else []),
         "Times are medians in nanoseconds. The comparison reports how many times faster or slower nvarray is than NumPy.",
+        "Column-major output rows time allocation. Output reuse rows supply a preallocated `out` "
+        "and time the whole public call, including any intermediate allocations.",
         "Summary statistics use NumPy time divided by nvarray time for each comparable row; average is the arithmetic mean.",
         "Rows are sorted slowest nvarray-to-NumPy ratio first. Rows without a NumPy comparison appear last.",
         "**NumPy wins** marks a row where NumPy is faster than nvarray.",
+        "**Below 2.0×** marks an output reuse row below its speed target.",
         "",
         "| Operation | Inputs | NumPy (ns) | nvarray (ns) | nvarray vs NumPy |",
         "|:---|:---|---:|---:|:---|",
@@ -550,7 +578,11 @@ def chart(data, *, common=False, started_at=None, vector_math=None):
             f"Array method: {name.removeprefix('method.')}"
             if name.startswith("method.") else name.replace("_", " ")
         )
-        label += " **NumPy wins**" if numpy_wins else ""
+        if name.startswith("Output reuse: "):
+            if ratio > 1 / output_target:
+                label += target_reports.OUTPUT_REUSE_MISS
+        elif numpy_wins:
+            label += " **NumPy wins**"
         lines.append(
             f'| {label} | {inputs} | {time(times.get("numpy"))} | '
             f'{time(times["nvarray"])} | {relative_time(ratio)} |'
@@ -565,8 +597,8 @@ def chart(data, *, common=False, started_at=None, vector_math=None):
         "(or the listed matrix or point dimensions). The 2D NumPy cross product",
         "uses its scalar formula. NumPy distance, squared distance, squared length,",
         "and normalization use equivalent expressions, not built-in functions.",
-        "Supplemental cases use medians of five 200-call timeit batches;",
-        "shape cases reorder or remove axes; sorts use non-monotonic input.",
+        "Supplemental and public output-reuse timings use six alternating 200-call batches per backend.",
+        "Shape cases reorder or remove axes; sorts use non-monotonic input.",
         "2D layout, reduction, masked-output, reflected-operator, assignment,",
         "and CAD-style cases use 20 single-call benchmark rounds. The 2D",
         "finite-domain sqrt cases instead use 20 rounds of 1,000 calls. Assignment",
@@ -651,6 +683,9 @@ COLUMN_MAJOR_CASES = {
     "invert.column_major": ("invert", np.int64, 1),
     "add.column_major_int": ("add", np.int64, 2),
 }
+COLUMN_MAJOR_CASES.update({
+    f"{name}_out": case for name, case in COLUMN_MAJOR_CASES.items()
+})
 
 SORT_LAYOUT_CASES = {
     "sort.narrow_columns": ("sort", "narrow", "int64, 13 distinct keys"),
@@ -700,12 +735,24 @@ STRIDED_UNARY_OUTPUT_CASES = {
     "positive.strided_out": ("positive", np.float64, float),
 }
 
+MIXED_ASSIGNMENT_CASES = {
+    "assignment.mixed_strided": ("Slice assignment", "reversed middle axis"),
+    "assignment.mixed_rows": ("Row scatter", "reversed row indices"),
+}
+
+NORM_LAYOUT_CASES = {
+    "linalg.norm.general_order": {3: ((4, 8), 2.5, 1), 1024: ((32, 64), 2.5, 1)},
+    "linalg.norm.nuclear": {3: ((8, 6), "nuc", None), 1024: ((24, 18), "nuc", None)},
+}
+
 BOOLEAN_COUNT_CASES = {
     "squared_length.packed_bool": ("squared_length", "packed", 1),
     "squared_length.stepped_bool": ("squared_length", "stepped", -2),
     "count_nonzero.packed_bool": ("count_nonzero", "packed", 1),
     "sum.packed_bool": ("sum", "packed", 1),
 }
+
+ADD_VECTOR_OUTPUT_LENGTHS = {3: 1024, 1024: 32768}
 
 TYPED_AXIS_REDUCTION_CASES = {
     "sum.4d_float": ("sum", np.float64),
@@ -771,6 +818,7 @@ SUPPLEMENTAL_CASES = (
     "fliplr", "shape", "ndim", "size", "iterable", "reshape", "copy",
     "broadcast_to", "broadcast_arrays", "broadcast_shapes",
     "tile", "tile.2d", "sum.bool_rows_out", "repeat", "repeat.rows", "repeat.columns",
+    "repeat.boolean_columns",
     "split", "array_split",
     "diff", "diag", "diagflat", "diagonal", "trace", "nonzero",
     "flatnonzero", "count_nonzero",
@@ -786,7 +834,9 @@ SUPPLEMENTAL_CASES = (
     *STRIDED_QUERY_CASES,
     *STRIDED_TRANSCENDENTAL_OUTPUT_CASES,
     *STRIDED_UNARY_OUTPUT_CASES,
-    *BOOLEAN_COUNT_CASES,
+    *MIXED_ASSIGNMENT_CASES,
+    *NORM_LAYOUT_CASES,
+    *BOOLEAN_COUNT_CASES, "add.vector_out",
     *TYPED_AXIS_REDUCTION_CASES,
     *TYPED_CONTRACTION_CASES,
     *TYPED_VIEW_CASES,
@@ -1107,6 +1157,32 @@ def _supplemental_case(name, size, module):
         output = module.empty(shape, dtype=native_dtype if module is qa else dtype)[:, :, ::2]
         operation = getattr(module, operation_name)
         return lambda: operation(value, out=output)
+    if name in MIXED_ASSIGNMENT_CASES:
+        shape = (4, 4, 8) if size == 3 else (64, 48, 8)
+        source = module.asarray(np.random.default_rng(42).integers(-100, 100, size=shape))
+        target = module.empty(shape, dtype=float)
+        if name == "assignment.mixed_strided":
+            key = (slice(None), slice(None, None, -1), slice(None))
+        else:
+            key = module.asarray(np.arange(shape[0] - 1, -1, -1, dtype=np.int64))
+
+        def assign():
+            target[key] = source
+            return target
+
+        return assign
+    if name in NORM_LAYOUT_CASES:
+        shape, order, axis = NORM_LAYOUT_CASES[name][size]
+        rng = np.random.default_rng(42)
+        values = rng.standard_normal(shape) if order == "nuc" else rng.uniform(0.3, 2.0, shape)
+        source = module.asarray(values)
+        return lambda: module.linalg.norm(source, ord=order, axis=axis)
+    if name == "add.vector_out":
+        length = ADD_VECTOR_OUTPUT_LENGTHS[size]
+        rng = np.random.default_rng(1730)
+        left, right = (module.array(rng.uniform(-1.0, 1.0, length)) for _ in range(2))
+        output = module.empty(length, dtype=float)
+        return lambda: module.add(left, right, out=output)
     if name in BOOLEAN_COUNT_CASES:
         length = 128 if size == 3 else 16384
         operation_name, _, step = BOOLEAN_COUNT_CASES[name]
@@ -1210,6 +1286,12 @@ def _supplemental_case(name, size, module):
                 source[::5, ::3] = 0
         values = tuple((qa.asarray(source) if module is qa else source).T for source in sources)
         operation = getattr(module, operation_name)
+        if name.endswith("_out"):
+            empty = np.empty(0, dtype=dtype)
+            result_dtype = getattr(np, operation_name)(*((empty,) * count)).dtype
+            output_kind = {"b": bool, "i": int, "f": float}[result_dtype.kind]
+            output = module.empty(shape, dtype=output_kind).T
+            return lambda: operation(*values, out=output, order="K")
         return lambda: operation(*values, order="K")
     if name in PREDICATE_LAYOUT_CASES:
         operation_name, dtype, _, layout = PREDICATE_LAYOUT_CASES[name]
@@ -1250,6 +1332,12 @@ def _supplemental_case(name, size, module):
         value = qa.array(source) if module is qa else source
         output = module.empty(rows, dtype=int)
         return lambda: module.sum(value, axis=(1,), dtype=int, out=output)
+    if name == "repeat.boolean_columns":
+        shape = (8, 12) if size == 3 else (64, 48)
+        rng = np.random.default_rng(42)
+        value = module.asarray(rng.random(shape) > 0.6)[::-1, ::-1]
+        counts = rng.integers(0, 4, size=shape[1])
+        return lambda: module.repeat(value, counts, axis=1)
     if name in ("tile", "repeat"):
         return lambda: getattr(module, name)(value, 2)
     if name in ("split", "array_split"):
@@ -1291,6 +1379,50 @@ def _supplemental_case(name, size, module):
     return lambda: getattr(module, name)(value)
 
 
+def _paired_benchmark_rows(numpy_run, nvarray_run, fullname, params, *, iterations=200, rounds=6):
+    timers = (timeit.Timer(numpy_run), timeit.Timer(nvarray_run))
+    samples = ([], [])
+    for round_number in range(rounds):
+        for backend in (round_number % 2, 1 - round_number % 2):
+            samples[backend].append(timers[backend].timeit(number=iterations) / iterations)
+    return [
+        {
+            "fullname": fullname,
+            "params": {**params, "backend": backend},
+            "stats": {"median": statistics.median(times)},
+        }
+        for backend, times in zip(("numpy", "nvarray"), samples)
+    ]
+
+
+def benchmark_public_output():
+    """Time reuse of the same output fixture with alternating backends."""
+    import nvarray as qa
+    from tests.test_output_api import CASES, output_case
+
+    results = []
+    for name in CASES:
+        for size in (8, 512):
+            runs = []
+            for module in (np, qa):
+                operation, args, options, expected = output_case(name, size, module)
+                run = partial(operation, *args, **options)
+                actual = run()
+                if name == "divmod":
+                    for item, destination, reference in zip(actual, options["out"], expected, strict=True):
+                        assert item is destination
+                        np.testing.assert_allclose(item, reference, rtol=1e-12, atol=1e-12)
+                else:
+                    assert actual is options["out"]
+                    np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=1e-12)
+                runs.append(run)
+            results.extend(_paired_benchmark_rows(
+                *runs, "tests/test_output_api.py::test_public_output_benchmark",
+                {"name": name, "size": size},
+            ))
+    return results
+
+
 def benchmark_supplemental():
     """Time the supplemental NumPy and nvarray cases."""
     import nvarray as qa
@@ -1308,13 +1440,25 @@ def benchmark_supplemental():
                         np.testing.assert_allclose(actual_part, expected_part)
                 else:
                     np.testing.assert_allclose(actual, expected)
-            for backend, run in (("numpy", numpy_run), ("nvarray", nvarray_run)):
-                seconds = statistics.median(timeit.repeat(run, number=200, repeat=5)) / 200
-                results.append({
-                    "fullname": "tests/test_full_benchmark.py::test_full_operation_benchmark",
-                    "params": {"name": name, "size": size, "backend": backend},
-                    "stats": {"median": seconds},
-                })
+                if name in COLUMN_MAJOR_CASES:
+                    actual = np.asarray(actual)
+                    if not expected.flags.f_contiguous or (
+                        actual.dtype, actual.strides
+                    ) != (expected.dtype, expected.strides):
+                        raise AssertionError(f"Mismatched column-major output for {name}")
+            # Longer paired batches reduce scheduling variance in large
+            # fixtures that can exercise the worker team.
+            large_worker_case = size == 1024 and (
+                name in PREDICATE_LAYOUT_CASES or name in MIXED_ASSIGNMENT_CASES
+                or name in ("add.vector_out", "sqrt.stepped_out", "linalg.norm.general_order")
+            )
+            results.extend(_paired_benchmark_rows(
+                numpy_run, nvarray_run,
+                "tests/test_full_benchmark.py::test_full_operation_benchmark",
+                {"name": name, "size": size},
+                iterations=1200 if large_worker_case else 200,
+                rounds=13 if large_worker_case else 6,
+            ))
     return results
 
 
@@ -1350,7 +1494,7 @@ def run_benchmark(report_path=REPORT, *, common=False):
                 "test_multidimensional_assignment_benchmark or test_reflected_integer_layout_benchmark or "
                 "test_axis_reduction_layout_benchmark or test_broadcast_output_benchmark or "
                 "test_public_protocol_benchmark or "
-                "test_public_argument_benchmark or test_public_output_benchmark or "
+                "test_public_argument_benchmark or "
                 "test_new_option_benchmark or "
                 "test_transcendental_domain_layout_benchmark or test_knot_operation_benchmark or "
                 "test_concatenate_unequal_shapes_benchmark or test_vector_batch_norm_benchmark or "
@@ -1362,6 +1506,7 @@ def run_benchmark(report_path=REPORT, *, common=False):
             cwd=ROOT, env=env, check=True,
         )
         data = json.loads(result.read_text(encoding="utf-8"))
+    data["benchmarks"].extend(benchmark_public_output())
     data["benchmarks"].extend(benchmark_supplemental())
     if not data["benchmarks"]:
         raise ValueError("No benchmark results were produced")

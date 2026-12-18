@@ -11,6 +11,8 @@ HOST = re.sub(r'[^a-z0-9._-]+', '-', platform.node().lower()).strip('.-') or 'un
 PLATFORM_SUFFIX = f'{platform.machine().lower()}_{platform.system().lower()}'
 REPORT_SUFFIX = f'{PLATFORM_SUFFIX}_{HOST}.md'
 TARGET_REPORT = ROOT / 'AI Files' / f'BENCHMARK_TARGETS_{REPORT_SUFFIX}'
+OUTPUT_REUSE_TARGET = 2.0
+OUTPUT_REUSE_MISS = ' **Below 2.0×**'
 SMALL_CREATORS = {
     'nvarray', 'array', 'asarray', 'ascontiguousarray', 'empty', 'zeros', 'ones', 'full',
     'empty like', 'zeros like', 'ones like', 'full like', 'arange', 'linspace',
@@ -22,13 +24,31 @@ WINDOWS_INTEL_TRANSCENDENTALS = {
     'exp', 'exp2', 'expm1', 'log', 'log2', 'log10', 'log1p', 'logaddexp', 'logaddexp2',
     'pow', 'power', 'float power',
 }
+TRIAGE_LIMIT = 2.0
+
+TRIAGE_GROUPS = (
+    ('Column-major elementwise', r'column-major (?:output|input)'),
+    ('Broadcast elementwise', r'broadcast output'),
+    ('Reversed-row elementwise', r'with reversed rows'),
+    ('Reusable output', r'^output reuse:'),
+    ('Predicates and comparisons', r'predicate|truth quer|array equal|allclose|isclose|isnan|isinf|isfinite|signbit|isposinf|isneginf|\bless\b|\bgreater\b|\bequal\b'),
+    ('Indexing and assignment', r'index|indices|selection|gather|scatter|assignment|\btake\b|\bput\b'),
+    ('Sorting, search and interpolation', r'\bsort\b|argsort|searchsorted|order queries|\bunique\b|\binterp\b|bincount'),
+    ('Reductions and linear algebra', r'reduction|linalg|norm|matmul|inner|outer|vecdot|\bsum\b|\bmean\b|\bmin\b|\bmax\b|\bstd\b|\bprod\b|\barg(?:min|max)\b'),
+    ('Assembly and shape', r'concatenate|stack|reshape|resize|transpose|\b(?:move|swap|expand) ?(?:axis|dims)\b|roll|ravel|flatten|split|repeat|tile|squeeze|broadcast'),
+    ('Conversion and array protocol', r'asarray|ascontiguousarray|astype|frombuffer|fromiter|array protocol|tolist|tobytes|iterable|isscalar|\b(?:ndim|shape|size|float64|int64|intp|bool)\b'),
+    ('Creation and copy', r'\barray\b|\bcopy\b|\bzeros\b|\bones\b|\bfull\b|\bempty\b|eye|identity|diag|arange|linspace|logspace|meshgrid|random'),
+)
 
 
 def rows(path):
     for line in path.read_text(encoding='utf-8-sig').splitlines():
         if not line.startswith('| '):
             continue
-        cells = [cell.strip().replace(' **NumPy wins**', '') for cell in line.split('|')[1:-1]]
+        cells = [
+            cell.strip().replace(' **NumPy wins**', '').replace(OUTPUT_REUSE_MISS, '')
+            for cell in line.split('|')[1:-1]
+        ]
         if len(cells) != 5:
             continue
         try:
@@ -42,6 +62,8 @@ def rows(path):
 
 def target(operation, inputs, *, windows_intel=False):
     normalized = operation.lower().replace('_', ' ')
+    if normalized.startswith('output reuse: '):
+        return OUTPUT_REUSE_TARGET, '≥2.0× faster'
     if normalized in ('empty', 'empty like') or normalized.startswith('arguments: empty like shape'):
         return 1 / 1.05, 'empty allocation: ≤1.05× slower'
     if normalized == 'array protocol: len' or 'tobytes' in normalized or 'tolist' in normalized:
@@ -75,6 +97,64 @@ def aggregate_rows(sources):
         yield operation, inputs, statistics.median(b[key][0] for b in batches), statistics.median(b[key][1] for b in batches)
 
 
+def triage_ignored(operation, inputs, scalar_default):
+    name = operation.lower().replace('_', ' ')
+    if name in ('empty', 'nvarray', 'array protocol: len', 'pickle', 'array protocol: pickle'):
+        return True
+    if re.match(r'^(?:(?:array method|arguments): )?astype\b', name):
+        return True
+    name = re.sub(r'^(?:(?:output reuse|column-major output): |[234]d )+', '', name)
+    name = re.sub(r' (?:finite-domain|with broadcast output|out)$', '', name)
+    if name in ('power', 'pow', 'float power') and 'int64' in inputs and 'float64' not in inputs:
+        return False
+    return scalar_default and name in WINDOWS_INTEL_TRANSCENDENTALS
+
+
+def triage_report(source, repeats=()):
+    modes = {
+        'Transcendental math: **scalar default**' in path.read_text(encoding='utf-8-sig')
+        for path in repeats or (source,)
+    }
+    if len(modes) != 1:
+        raise ValueError('Repeated reports must use the same transcendental math mode')
+    scalar_default = modes.pop()
+    groups = {}
+    below = ignored = 0
+    measured = aggregate_rows(repeats) if repeats else rows(source)
+    for operation, inputs, numpy_ns, native_ns in measured:
+        ratio = numpy_ns / native_ns
+        if ratio >= TRIAGE_LIMIT:
+            continue
+        below += 1
+        if triage_ignored(operation, inputs, scalar_default):
+            ignored += 1
+            continue
+        description = operation.lower().replace('_', ' ')
+        group = next((
+            title for title, pattern in TRIAGE_GROUPS
+            if re.search(pattern, description)
+            or (title == 'Column-major elementwise' and 'column-major input and output' in inputs)
+        ), 'Other elementwise and scalar operations')
+        groups.setdefault(group, []).append((ratio, operation, inputs, numpy_ns, native_ns))
+    ranked = sorted(groups.items(), key=lambda item: (-len(item[1]), item[0]))
+    lines = [
+        f'# Benchmark triage below {TRIAGE_LIMIT:.1f}× NumPy', '',
+        f'{below - ignored} cases to review out of {below} below the cutoff. '
+        f'The performance triage ignore list covers {ignored}.', '',
+        '| Group | Cases | Worst NumPy / nvarray ratio |',
+        '| --- | ---: | ---: |',
+    ]
+    for name, cases in ranked:
+        lines.append(f'| {name} | {len(cases)} | {min(cases)[0]:.3f}× |')
+    for name, cases in ranked:
+        lines.extend(['', f'## {name}', '',
+                      '| Operation | Inputs | NumPy (ns) | nvarray (ns) | NumPy / nvarray |',
+                      '| --- | --- | ---: | ---: | ---: |'])
+        for ratio, operation, inputs, numpy_ns, native_ns in sorted(cases):
+            lines.append(f'| {operation} | {inputs} | {numpy_ns:,.1f} | {native_ns:,.1f} | {ratio:.3f}× |')
+    return '\n'.join(lines) + '\n'
+
+
 def report(source, repeats=()):
     platforms = set()
     run_details = ''
@@ -104,6 +184,7 @@ def report(source, repeats=()):
         '# Benchmark target status', '',
         f'{total - len(results)}/{total} comparisons meet their target in the current full run.', '',
         'Normal target: at least 1.2× NumPy. '
+        'Output reuse requires at least 2.0× NumPy. '
         + ('On Windows Intel, trigonometric, hyperbolic, exponential, logarithmic, and '
            'floating-point power operations must reach at least 1.25× NumPy. ' if windows_intel else '')
         + 'Byte/list exports and array len() target parity. '
@@ -129,13 +210,14 @@ def main():
     parser.add_argument('--write', action='store_true', help='Write the host-specific benchmark target report.')
     parser.add_argument('--reports', nargs='+', type=Path, help='Combine repeated full reports using per-backend medians.')
     parser.add_argument('--output', type=Path, help='Write the report to this path.')
+    parser.add_argument('--triage', action='store_true', help='Group all comparisons below 2.0× NumPy for optimization.')
     args = parser.parse_args()
     source = ROOT / 'benchmarks' / f'CURRENT_BENCHMARK_{REPORT_SUFFIX}'
     if not args.reports and not source.is_file():
         parser.error(f'{source.name} is missing. Run the full benchmark or supply --reports.')
-    text = report(source, args.reports or ())
+    text = (triage_report if args.triage else report)(source, args.reports or ())
     if args.write or args.output:
-        output = args.output or TARGET_REPORT
+        output = args.output or (TARGET_REPORT.with_name(f'BENCHMARK_TRIAGE_{REPORT_SUFFIX}') if args.triage else TARGET_REPORT)
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(text, encoding='utf-8')
         print(text.splitlines()[2])

@@ -1,4 +1,5 @@
 include "_platform.pxi"
+include "_parallel_elementwise.pxi"
 include "_array.pxi"
 include "_conversion.pxi"
 include "_shape.pxi"

@@ -2945,3 +2945,149 @@ def test_typed_unary_writes_strided_output(name, dtype):
     output = array[output_slice]
     assert getattr(nv, name)(array[source_slice], out=output) is output
     np.testing.assert_array_equal(array, expected)
+
+
+@pytest.mark.parametrize("length", [16, 256])
+@pytest.mark.parametrize("domain", ["wide", "adjacent", "float", "zeros"])
+def test_strided_column_sort_preserves_exact_stable_order(length, domain):
+    rng = np.random.default_rng(42)
+    shape = (length, 127)
+    if domain == "wide":
+        raw = rng.integers(-(2**60), 2**60, shape, dtype=np.int64)
+    elif domain == "adjacent":
+        raw = (2**62) + rng.integers(0, 16, shape, dtype=np.int64)
+    else:
+        raw = rng.standard_normal(shape)
+        if domain == "zeros":
+            raw[::3, ::2] = -0.0
+            raw[1::3, ::2] = +0.0
+            raw[-1, 0] = np.nan
+    values = raw[::-1, ::2]
+    source = nv.asarray(raw)[::-1, ::2]
+    expected_positions = np.argsort(values, axis=0, kind="stable")
+    expected_values = np.take_along_axis(values, expected_positions, axis=0)
+    for _ in range(12 if length == 256 else 1):
+        positions = nv.argsort(source, axis=0, kind="stable")
+        sorted_values = nv.sort(source, axis=0, kind="stable")
+    np.testing.assert_array_equal(positions, expected_positions)
+    assert sorted_values.tobytes() == expected_values.tobytes()
+
+
+@pytest.mark.parametrize("right", [False, True])
+@pytest.mark.parametrize("altered", [False, True])
+def test_strided_integral_float_search_grid_checks_interior_and_queries(right, altered):
+    points = np.arange(-64.0, 192.0, 2.0)
+    if altered:
+        points[63] += 0.25
+    backing = np.empty(points.size * 2 - 1)
+    backing[::2] = points
+    queries = np.resize(np.array([-65., -64., -1.5, -0.0, 0.5, 190., 192., np.nan]), (16, 16))
+    queries[0, 0] = 1.0
+    side = "right" if right else "left"
+    expected = np.searchsorted(points, queries, side=side)
+    actual = nv.searchsorted(nv.asarray(backing)[::2], nv.asarray(queries), side=side)
+    np.testing.assert_array_equal(actual, expected)
+
+
+@pytest.mark.parametrize("altered", [False, True])
+def test_periodic_weighted_bins_keep_sequential_accumulation(altered):
+    indices = np.arange(513, dtype=np.int64) % 7
+    if altered:
+        indices[257] = 13
+    weights = np.resize(np.array([1e16, 1., -1e16, 0.25, -0.0]), indices.size)
+    expected = np.bincount(indices, weights=weights, minlength=17)
+    actual = nv.bincount(nv.asarray(indices), weights=nv.asarray(weights), minlength=17)
+    assert actual.tobytes() == expected.tobytes()
+
+
+@pytest.mark.parametrize("name,extreme", [("argmin", -2.0), ("argmax", 2.0)])
+def test_wide_arg_extrema_preserve_first_match_across_blocks(name, extreme):
+    values = np.zeros((16, 128))
+    values[:, 31] = extreme
+    values[:, 64] = extreme
+    values[1::4, 17] = np.nan
+    values[1::4, 109] = np.nan
+    values[2::4] = -0.0
+    values[2::4, 0] = 0.0
+    expected = getattr(np, name)(values, axis=1)
+    actual = getattr(nv, name)(nv.asarray(values), axis=1)
+    np.testing.assert_array_equal(actual, expected)
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_integer_row_mean_retains_float_conversion_and_sum_tree(reverse):
+    values = np.resize(np.array([2**63 - 1, -(2**63), 2**53 + 1, -2**53, 7, -5],
+                               dtype=np.int64), (12, 65))
+    source = nv.asarray(values)
+    if reverse:
+        source = source[::-1, ::-1]
+    expected = nv.mean(source.astype(float), axis=1)
+    assert nv.mean(source, axis=1).tobytes() == expected.tobytes()
+
+
+@pytest.mark.parametrize("correction", [0, 0.5, 1])
+def test_three_column_variance_rounds_products_before_sum(correction):
+    values = np.random.default_rng(921).uniform(-10, 10, (64, 3))
+    source = nv.asarray(values)
+    differences = source - nv.mean(source, axis=1, keepdims=True)
+    variance = nv.sum(nv.multiply(differences, differences), axis=1) / (3 - correction)
+    assert nv.var(source, axis=1, correction=correction).tobytes() == variance.tobytes()
+    assert nv.std(source, axis=1, correction=correction).tobytes() == nv.sqrt(variance).tobytes()
+
+
+def test_boolean_inner_prefix_and_tail_with_noncanonical_truth_bytes():
+    left = np.zeros((8, 128), dtype=np.uint8)
+    right = np.zeros((8, 128), dtype=np.uint8)
+    left[::2, 4] = 2
+    right[::2, 4] = 4
+    left[1::2, 100] = 8
+    right[1::2, 100] = 16
+    left, right = left.view(np.bool_)[:, ::2], right.view(np.bool_)[:, ::2]
+    np.testing.assert_array_equal(nv.inner(nv.asarray(left), nv.asarray(right)), np.inner(left != 0, right != 0))
+
+
+def test_bounded_power_norm_rows_preserve_serial_order():
+    raw = np.random.default_rng(33).uniform(0.3, 2., (32, 128))
+    view = nv.asarray(raw)[:, ::2]
+    packed = nv.asarray(raw[:, ::2].copy())
+    expected = nv.linalg.norm(view, axis=1, ord=2.5).tobytes()
+    for _ in range(24):
+        assert nv.linalg.norm(packed, axis=1, ord=2.5).tobytes() == expected
+
+
+@pytest.mark.parametrize("order", [-2, 3])
+def test_bounded_vector_power_norm_keeps_scalar_power_and_sum_order(order):
+    raw = np.random.default_rng(29).uniform(0.125, 2.0, 1024)
+    view = nv.asarray(raw)[::2]
+    packed = nv.asarray(raw[::2].copy())
+    expected = nv.linalg.norm(view, ord=order, axis=0)
+    for _ in range(24):
+        assert nv.linalg.norm(packed, ord=order, axis=0) == expected
+
+
+@pytest.mark.parametrize("domain", ["inexact_terms", "exact_terms"])
+def test_exact_bounded_norm_abs_preserves_compensated_sum_and_flags(domain):
+    import ctypes
+    import platform
+
+    if platform.system() != "Linux" or platform.machine() != "aarch64":
+        pytest.skip("uses the Linux ARM64 floating-point exception mask")
+    env = ctypes.CDLL(None)
+    previous_flags = ctypes.c_uint()
+    assert env.fegetexceptflag(ctypes.byref(previous_flags), 31) == 0
+    values = np.linspace(0.125, 2., 512) if domain == "inexact_terms" else np.resize(
+        np.array([0.125, 0.25, -0.5, 1.0, 2.0]), 512
+    )
+    backing = np.empty(values.size * 2)
+    backing[::2] = values
+    packed, stepped = nv.asarray(values), nv.asarray(backing)[::2]
+    try:
+        results = []
+        for source in (stepped, packed):
+            assert env.feclearexcept(31) == 0
+            result = nv.linalg.norm(source, ord=1, axis=0)
+            flags = env.fetestexcept(31)
+            results.append((result, flags))
+        assert results[0] == results[1]
+    finally:
+        assert env.fesetexceptflag(ctypes.byref(previous_flags), 31) == 0

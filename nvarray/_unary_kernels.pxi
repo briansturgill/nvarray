@@ -67,32 +67,101 @@ cdef void _packed_unary(
         )
 
 
+cdef extern from *:
+    """
+    template<int Op>
+    static inline double nvarray_output_unary_value(double x) noexcept {
+        return Op == 0 ? -x : Op == 1 ? std::fabs(x) : x;
+    }
+    template<int Op>
+    static inline int64_t nvarray_output_unary_value(int64_t x) noexcept {
+        const uint64_t bits = static_cast<uint64_t>(x);
+        if (Op == 0) return static_cast<int64_t>(UINT64_C(0) - bits);
+        if (Op == 1) {
+            const uint64_t sign = UINT64_C(0) - (bits >> 63);
+            return static_cast<int64_t>((bits ^ sign) - sign);
+        }
+        return Op == 2 ? ~x : x;
+    }
+    template<int Op>
+    static inline unsigned char nvarray_output_unary_value(unsigned char x) noexcept {
+        return Op == 2 ? x == 0 : x != 0;
+    }
+
+    template<class T, int Op, int SrcStep = 0, int DstStep = 0, int Width = 0>
+    static void nvarray_unary_output_rows_loop(
+        const T *source, T *target, Py_ssize_t rows, Py_ssize_t columns,
+        Py_ssize_t source_row, Py_ssize_t target_row,
+        Py_ssize_t source_step, Py_ssize_t target_step
+    ) noexcept {
+        for (Py_ssize_t row = 0; row < rows; ++row) {
+            const T *src = source + row * source_row;
+            T *dst = target + row * target_row;
+            for (Py_ssize_t column = 0; column < (Width ? Width : columns); ++column)
+                dst[column * (DstStep ? DstStep : target_step)] =
+                    nvarray_output_unary_value<Op>(src[column * (SrcStep ? SrcStep : source_step)]);
+        }
+    }
+
+    template<class T, int Op>
+    static void nvarray_unary_output_rows_op(
+        const T *source, T *target, Py_ssize_t rows, Py_ssize_t columns,
+        Py_ssize_t source_row, Py_ssize_t target_row,
+        Py_ssize_t source_step, Py_ssize_t target_step
+    ) noexcept {
+        if (source_step == -2 && target_step == 2 && columns == 8)
+            nvarray_unary_output_rows_loop<T, Op, -2, 2, 8>(
+                source, target, rows, columns, source_row, target_row, source_step, target_step);
+        else if (source_step == -2 && target_step == 2)
+            nvarray_unary_output_rows_loop<T, Op, -2, 2>(
+                source, target, rows, columns, source_row, target_row, source_step, target_step);
+        else
+            nvarray_unary_output_rows_loop<T, Op>(
+                source, target, rows, columns, source_row, target_row, source_step, target_step);
+    }
+
+    template<class T>
+    static void nvarray_unary_output_rows(
+        const T *source, T *target, Py_ssize_t rows, Py_ssize_t columns,
+        Py_ssize_t source_row, Py_ssize_t target_row,
+        Py_ssize_t source_step, Py_ssize_t target_step, int op
+    ) noexcept {
+        switch (op) {
+            case 0: return nvarray_unary_output_rows_op<T, 0>(source, target, rows, columns, source_row, target_row, source_step, target_step);
+            case 1: return nvarray_unary_output_rows_op<T, 1>(source, target, rows, columns, source_row, target_row, source_step, target_step);
+            case 2: return nvarray_unary_output_rows_op<T, 2>(source, target, rows, columns, source_row, target_row, source_step, target_step);
+            default: return nvarray_unary_output_rows_op<T, 3>(source, target, rows, columns, source_row, target_row, source_step, target_step);
+        }
+    }
+    """
+    void nvarray_unary_output_rows[T](
+        const T *source, T *target, Py_ssize_t rows, Py_ssize_t columns,
+        Py_ssize_t source_row, Py_ssize_t target_row,
+        Py_ssize_t source_step, Py_ssize_t target_step, int op,
+    ) noexcept
+
+
+@cython.cdivision(True)
 cdef void _strided_unary_output(
     nvarray a, nvarray result, const _comparison_type *source,
     _comparison_type *target, Py_ssize_t size, int op,
 ) noexcept:
     cdef _BroadcastRows rows
-    cdef Py_ssize_t row, i
-    cdef const _comparison_type *src
-    cdef _comparison_type *dst
-    cdef _comparison_type value
+    cdef Py_ssize_t row, block, block_rows = 1, block_count
+    cdef Py_ssize_t source_row = 0, target_row = 0
     _broadcast_rows_init(&rows, a, result, result, size)
-    for row in range(rows.rows):
-        src = source + rows.ai
-        dst = target + rows.bi
-        for i in range(rows.inner):
-            value = src[i * rows.step_a]
-            if _comparison_type is double:
-                dst[i * rows.step_b] = -value if op == 0 else c_fabs(value) if op == 1 else value
-            elif _comparison_type is int64_t:
-                if op == 0 or (op == 1 and value < 0):
-                    value = <int64_t>(-<uint64_t>value)
-                elif op == 2:
-                    value = ~value
-                dst[i * rows.step_b] = value
-            else:
-                dst[i * rows.step_b] = value == 0 if op == 2 else value != 0
-        if row + 1 < rows.rows:
+    if rows.ndim > 1:
+        block = rows.ndim - 2
+        block_rows = rows.dims[block]
+        source_row, target_row = rows.a_steps[block], rows.b_steps[block]
+        rows.ndim -= 1
+    block_count = rows.rows // block_rows
+    for row in range(block_count):
+        nvarray_unary_output_rows(
+            source + rows.ai, target + rows.bi, block_rows, rows.inner,
+            source_row, target_row, rows.step_a, rows.step_b, op,
+        )
+        if row + 1 < block_count:
             _broadcast_rows_next(&rows)
 
 
@@ -141,6 +210,9 @@ cdef object _unary(object value, int op, object out=None):
         result = _new_array(a._shape, a._storage.kind, False)
     cdef bint contiguous_result = result is not output or _is_contiguous(result)
     cdef bint contiguous_source = _is_contiguous(a)
+    if not contiguous_result and _has_fortran_layout(a) and _has_fortran_layout(result):
+        _packed_unary(a, result, size, 1, op)
+        return result
     if contiguous_result and (
         contiguous_source or (
             op == 2 and a._storage.kind == INT and _is_reversed_contiguous_unary(a)

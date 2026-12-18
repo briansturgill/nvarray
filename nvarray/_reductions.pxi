@@ -117,6 +117,23 @@ cdef extern from *:
     """
     #include <cmath>
 
+    #if defined(__GNUC__) && !defined(__clang__)
+    __attribute__((optimize("fp-contract=off")))
+    #endif
+    static void nvarray_three_float_variance(const double *source, double *target,
+            Py_ssize_t rows, double denominator, bool square_root) noexcept {
+    #if defined(__clang__)
+        #pragma clang fp contract(off)
+    #endif
+        for (Py_ssize_t row = 0; row < rows; ++row, source += 3) {
+            const double center = (((0.0 + source[0]) + source[1]) + source[2]) / 3.0;
+            volatile double d0 = source[0] - center, d1 = source[1] - center, d2 = source[2] - center;
+            volatile double a = d0 * d0, b = d1 * d1, c = d2 * d2;
+            const double variance = (((0.0 + a) + b) + c) / denominator;
+            target[row] = square_root ? std::sqrt(variance) : variance;
+        }
+    }
+
     static inline double nvarray_nan_as_zero(double value) noexcept {
         return std::isnan(value) ? 0.0 : value;
     }
@@ -403,10 +420,72 @@ cdef extern from *:
     }
     #endif
 
-    static bool nvarray_common_arg_rows(
+    #if NVARRAY_ARM_NEON && NVARRAY_IEEE_BINARY64 && (defined(__GNUC__) || defined(__clang__))
+    template<bool maximum>
+    static double nvarray_arg_block32(const double *source) noexcept {
+        auto a = vld1q_f64(source), b = vld1q_f64(source + 2);
+        auto c = vld1q_f64(source + 4), d = vld1q_f64(source + 6);
+        for (int i = 8; i < 32; i += 8) {
+            a = maximum ? vmaxq_f64(a, vld1q_f64(source + i)) : vminq_f64(a, vld1q_f64(source + i));
+            b = maximum ? vmaxq_f64(b, vld1q_f64(source + i + 2)) : vminq_f64(b, vld1q_f64(source + i + 2));
+            c = maximum ? vmaxq_f64(c, vld1q_f64(source + i + 4)) : vminq_f64(c, vld1q_f64(source + i + 4));
+            d = maximum ? vmaxq_f64(d, vld1q_f64(source + i + 6)) : vminq_f64(d, vld1q_f64(source + i + 6));
+        }
+        return maximum ? vmaxvq_f64(vmaxq_f64(vmaxq_f64(a, b), vmaxq_f64(c, d)))
+                       : vminvq_f64(vminq_f64(vminq_f64(a, b), vminq_f64(c, d)));
+    }
+    template<bool maximum, int fixed_width = 0>
+    static bool nvarray_arg_rows_neon(const double *source, int64_t *target,
+                                      Py_ssize_t rows, Py_ssize_t width) noexcept {
+        if (fixed_width) width = fixed_width;
+        for (Py_ssize_t row = 0; row < rows; ++row, source += width) {
+            double best = nvarray_arg_block32<maximum>(source);
+            if (std::isnan(best)) return false;
+            Py_ssize_t block = 0;
+            for (Py_ssize_t i = 32; i < width; i += 32) {
+                const double value = nvarray_arg_block32<maximum>(source + i);
+                if (std::isnan(value)) return false;
+                if (maximum ? value > best : value < best) { best = value; block = i; }
+            }
+            const auto value = vdupq_n_f64(best);
+            Py_ssize_t i = block;
+            for (; i + 8 <= block + 32; i += 8) {
+                const auto matches = vorrq_u64(
+                    vorrq_u64(vceqq_f64(vld1q_f64(source + i), value),
+                              vceqq_f64(vld1q_f64(source + i + 2), value)),
+                    vorrq_u64(vceqq_f64(vld1q_f64(source + i + 4), value),
+                              vceqq_f64(vld1q_f64(source + i + 6), value)));
+                if (vgetq_lane_u64(matches, 0) | vgetq_lane_u64(matches, 1)) break;
+            }
+            while (i < block + 32 && source[i] != best) ++i;
+            if (i == block + 32) return false;
+            target[row] = i;
+        }
+        return true;
+    }
+    #endif
+
+    static bool nvarray_arg_rows(
         const double *source, int64_t *target, Py_ssize_t rows, Py_ssize_t width,
         bool maximum, bool reversed
     ) noexcept {
+    #if NVARRAY_ARM_NEON && NVARRAY_IEEE_BINARY64 && (defined(__GNUC__) || defined(__clang__))
+        if (!reversed && rows >= 8 && width >= 64 && width % 32 == 0) {
+            uint64_t control;
+            __asm__ volatile ("mrs %0, fpcr" : "=r"(control));
+            constexpr uint64_t mask = UINT64_C(3) << 24 | UINT64_C(3) |
+                                      UINT64_C(0x1f) << 8 | UINT64_C(1) << 15;
+            fenv_t saved;
+            if ((control & mask) || feholdexcept(&saved)) return false;
+            const bool usable = width == 128
+                ? (maximum ? nvarray_arg_rows_neon<true, 128>(source, target, rows, width)
+                           : nvarray_arg_rows_neon<false, 128>(source, target, rows, width))
+                : (maximum ? nvarray_arg_rows_neon<true>(source, target, rows, width)
+                           : nvarray_arg_rows_neon<false>(source, target, rows, width));
+            fesetenv(&saved);
+            return usable;
+        }
+    #endif
     #if NVARRAY_COMPILER_NAN_EXTREMA
         // The original traversal owns all NaN cases, including their flags.
         fenv_t saved;
@@ -422,6 +501,7 @@ cdef extern from *:
     }
 
     """
+    void nvarray_three_float_variance(const double *, double *, Py_ssize_t, double, bint) noexcept
     double nvarray_nansum_float(const double *data, Py_ssize_t size) noexcept
     double nvarray_nansum_float_strided(
         const double *data, Py_ssize_t size, Py_ssize_t step,
@@ -435,7 +515,7 @@ cdef extern from *:
         Py_ssize_t row_step, Py_ssize_t step, bint maximum,
     ) noexcept
     int NVARRAY_COMPILER_NAN_EXTREMA
-    bint nvarray_common_arg_rows(
+    bint nvarray_arg_rows(
         const double *source, int64_t *target, Py_ssize_t rows, Py_ssize_t width,
         bint maximum, bint reversed,
     ) noexcept
@@ -472,9 +552,28 @@ cdef double _strided_sum_float(double *data, Py_ssize_t n, Py_ssize_t step) noex
 
 
 cdef bint _all_float(double *data, Py_ssize_t n, Py_ssize_t step) noexcept:
-    cdef Py_ssize_t i
-    for i in range(n):
-        if data[i * step] == 0:
+    cdef Py_ssize_t i = 0, j
+    cdef uint64_t magnitude
+    cdef unsigned int outside
+    if step == 1 and n >= 64 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
+        # Preserve the scalar early exit for the first few values. A block of
+        # normal nonzero magnitudes (or infinities) needs no FP comparisons.
+        for i in range(8):
+            if data[i] == 0:
+                return False
+        i = 8
+        while i + 32 <= n:
+            outside = 0
+            for j in range(i, i + 32):
+                magnitude = _float_magnitude_bits(data[j])
+                outside |= magnitude - <uint64_t>0x0010000000000000 > <uint64_t>0x7fe0000000000000
+            if outside:
+                for j in range(i, i + 32):
+                    if data[j] == 0:
+                        return False
+            i += 32
+    for j in range(i, n):
+        if data[j * step] == 0:
             return False
     return True
 
@@ -605,7 +704,7 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
         a._shape
     ), ax, i, j, k, n, size, linear, coord, offset, step
     cdef Py_ssize_t inner, rows, row, inner_axis
-    cdef list shape = []
+    cdef Py_ssize_t dimensions[4], result_ndim = 0
     cdef tuple output_shape
     cdef nvarray result = None
     cdef int kind, extreme_status
@@ -709,7 +808,9 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
         ax = -1
         n = a.size
         if keepdims:
-            shape = [1] * ndim
+            result_ndim = ndim
+            for i in range(ndim):
+                dimensions[i] = 1
     else:
         ax = operator.index(axis)
         if ax < 0:
@@ -718,13 +819,12 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
             raise ValueError("axis out of bounds")
         n = a._shape[ax]
         for i in range(ndim):
-            if i != ax:
-                shape.append(a._shape[i])
-            elif keepdims:
-                shape.append(1)
+            if i != ax or keepdims:
+                dimensions[result_ndim] = a._dims[i] if i != ax else 1
+                result_ndim += 1
     if op in (1, 2) and n == 0:
         raise ValueError("zero-size array has no identity for min/max")
-    output_shape = tuple(shape)
+    output_shape = _layout_tuple(dimensions, result_ndim)
     kind = (
         BOOL
         if op in (3, 4)
@@ -1479,6 +1579,9 @@ cdef object _short_row_reduce(
         return result
     indices = <int64_t*>result._storage.data + result._offset
     denominator = n - correction
+    if n == 3 and op in (7, 8) and nvarray_can_reorder_float_elements():
+        nvarray_three_float_variance(source, target, rows, denominator, op == 8)
+        return _copy_output(result, output) if output is not None and output is not result else result
     if n == 3 and op in (2, 3):
         start = nvarray_arg_three_rows(source, indices, rows, op == 3)
     for i in range(start, rows):
@@ -1569,7 +1672,7 @@ cdef object _sum_mean_options(
     cdef tuple axes = (
         tuple(range(a._ndim)) if axis is None else _axes_tuple(axis, a._ndim)
     )
-    cdef list dims = []
+    cdef Py_ssize_t dims[4], result_ndim = 0
     cdef tuple shape
     cdef Py_ssize_t i, j, count, size, mean_count = 1, output_size
     cdef bint reduced[4]
@@ -1611,11 +1714,10 @@ cdef object _sum_mean_options(
         if reduced[j]:
             if is_mean:
                 mean_count *= a._dims[j]
-            if keepdims:
-                dims.append(1)
-        else:
-            dims.append(a._dims[j])
-    shape = tuple(dims)
+        if not reduced[j] or keepdims:
+            dims[result_ndim] = 1 if reduced[j] else a._dims[j]
+            result_ndim += 1
+    shape = _layout_tuple(dims, result_ndim)
     size = _array_size(a)
     if out is not None:
         output = _require_output(out, not shape)
@@ -2083,7 +2185,7 @@ cdef inline bint _arg_extreme_adjacent(
     if _extreme_type is double:
         if not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t):
             return False
-        if NVARRAY_COMPILER_NAN_EXTREMA and size >= 1024 and nvarray_common_arg_rows(
+        if NVARRAY_COMPILER_NAN_EXTREMA and size >= 1024 and nvarray_arg_rows(
             <const double*>forward, &grouped, 1, size, find_max, step < 0,
         ):
             result[0] = grouped
@@ -2116,10 +2218,10 @@ cdef Py_ssize_t _arg_extreme_layout(
     cdef Py_ssize_t last = a._ndim - 1
     cdef _extreme_type current
     if ax >= 0:
-        if _extreme_type is double and NVARRAY_COMPILER_NAN_EXTREMA:
+        if _extreme_type is double and (NVARRAY_COMPILER_NAN_EXTREMA or NVARRAY_ARM_NEON):
             if (
                 ax == last and n >= 64 and length >= 8 and _is_contiguous(a)
-                and nvarray_common_arg_rows(
+                and nvarray_arg_rows(
                     <const double*>data + offset, target, length, n, find_max, False,
                 )
             ):
@@ -2175,22 +2277,18 @@ cdef object _arg_extreme(object value, object axis, bint keepdims, bint find_max
     cdef nvarray a = _as_array(value), result = None
     cdef Py_ssize_t ax = -1, n, length = 1, best
     cdef int64_t *target = NULL
-    cdef list dimensions
+    cdef tuple dimensions
     if axis is None:
         n = _array_size(a)
-        dimensions = [1] * a._ndim if keepdims else []
+        dimensions = (1,) * a._ndim if keepdims else ()
     else:
         ax = _axis_index(axis, a._ndim)
         n = a._dims[ax]
-        dimensions = list(a._shape)
-        if keepdims:
-            dimensions[ax] = 1
-        else:
-            dimensions.pop(ax)
+        dimensions = a._shape[:ax] + ((1,) if keepdims else ()) + a._shape[ax + 1:]
     if n == 0:
         raise ValueError("attempt to get an index of an empty sequence")
     if dimensions:
-        result = _new_array(tuple(dimensions), INT, False)
+        result = _new_array(dimensions, INT, False)
         target = <int64_t*>result._storage.data
         length = _array_size(result)
     if a._storage.kind == FLOAT:
@@ -2613,8 +2711,7 @@ def mean(value, axis=None, keepdims=False, *, dtype=None, out=None):
             ):
                 return accelerated
         if (
-            (NVARRAY_MSVC_ARM64 or NVARRAY_X64_SSE2)
-            and ax == 1
+            ax == 1
             and a._ndim == 2
             and a._storage.kind == INT
             and a._dims[0] >= 8

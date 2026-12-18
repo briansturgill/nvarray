@@ -219,8 +219,33 @@ cdef extern from *:
         return 0;
     #endif
     }
+
+    template<int Op>
+    static void nvarray_owned_integer_binary_loop(
+        const int64_t *left, const int64_t *right, int64_t *__restrict out, Py_ssize_t size
+    ) noexcept {
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            if (Op == 1) out[i] = static_cast<int64_t>(
+                static_cast<uint64_t>(left[i]) - static_cast<uint64_t>(right[i]));
+            else if (Op == 6) out[i] = left[i] & right[i];
+            else if (Op == 7) out[i] = left[i] | right[i];
+            else out[i] = left[i] ^ right[i];
+        }
+    }
+
+    static void nvarray_owned_integer_binary(
+        const int64_t *left, const int64_t *right, int64_t *out, Py_ssize_t size, int op
+    ) noexcept {
+        if (op == 1) nvarray_owned_integer_binary_loop<1>(left, right, out, size);
+        else if (op == 6) nvarray_owned_integer_binary_loop<6>(left, right, out, size);
+        else if (op == 7) nvarray_owned_integer_binary_loop<7>(left, right, out, size);
+        else nvarray_owned_integer_binary_loop<15>(left, right, out, size);
+    }
     """
     Py_ssize_t nvarray_inplace_square_uint64(uint64_t *data, Py_ssize_t size) noexcept
+    void nvarray_owned_integer_binary(
+        const int64_t *, const int64_t *, int64_t *, Py_ssize_t, int,
+    ) noexcept
 
 
 cdef bint _inplace_integer_scalar(nvarray a, object value, int op) except -1:
@@ -432,11 +457,12 @@ cdef void _array_compare(
     unsigned char *out,
     Py_ssize_t size,
     int op,
+    bint column_major=False,
 ) noexcept:
     cdef Py_ssize_t i, start = 0
     cdef _comparison_type *temporary
     if _comparison_type is double:
-        start = nvarray_double_compare(left, right, out, size, op)
+        start = nvarray_double_compare(left, right, out, size, op, column_major)
     elif _comparison_type is int64_t:
         if size >= 16:
             start = nvarray_int64_compare(left, right, out, size, op)
@@ -684,6 +710,28 @@ cdef bint _direct_output_layout(nvarray output) noexcept:
             and output._steps[0] > 0
             and output._steps[0] // output._steps[1] >= output._dims[1]
         )
+        or _has_fortran_layout(output)
+    )
+
+
+cdef inline bint _matching_fortran_binary_output(
+    nvarray a, nvarray b, nvarray output,
+) noexcept:
+    cdef Py_ssize_t rows, columns
+    if output._ndim == 2 and a._ndim == 2 and b._ndim == 2:
+        rows, columns = output._dims[0], output._dims[1]
+        if rows > 1 and columns > 1:
+            return (
+                a._dims[0] == b._dims[0] == rows
+                and a._dims[1] == b._dims[1] == columns
+                and a._steps[0] == b._steps[0] == output._steps[0] == 1
+                and a._steps[1] == b._steps[1] == output._steps[1] == rows
+            )
+    return (
+        a._shape == b._shape == output._shape
+        and _has_fortran_layout(output)
+        and _has_fortran_layout(a)
+        and _has_fortran_layout(b)
     )
 
 
@@ -696,9 +744,15 @@ cdef struct _BroadcastRows:
 
 
 cdef void _broadcast_rows_init(
-    _BroadcastRows *it, nvarray a, nvarray b, nvarray result, Py_ssize_t size
+    _BroadcastRows *it, nvarray a, nvarray b, nvarray result, Py_ssize_t size,
+    bint packed=False,
 ) noexcept:
     cdef Py_ssize_t axis, source_axis
+    if packed:
+        it.inner, it.rows = size, 1 if size else 0
+        it.step_a = it.step_b = 1
+        it.ai, it.bi, it.ndim = a._offset, b._offset, 1
+        return
     it.inner = result._dims[result._ndim - 1]
     it.rows = size // it.inner if size else 0
     it.step_a = a._steps[a._ndim - 1] if a._dims[a._ndim - 1] != 1 else 0
@@ -1377,7 +1431,7 @@ cdef bint _strided_float_arrays_output(
         if op in (0, 2):
             if (
                 nvarray_arithmetic_strided_neon(
-                    left, right, dst, inner, astep, bstep, out_step, op
+                    left, right, dst, inner, astep, bstep, out_step, op, False
                 )
                 == 0
             ):
@@ -2182,6 +2236,7 @@ cdef bint _broadcast_binary_native(
     cdef double x0, x1, x2
     cdef Py_ssize_t first_step, second_step, first_size, second_size, operand_size
     cdef bint nan_checked = False
+    cdef bint packed = False
     if op == 3 and kind == INT and b._storage.kind == INT:
         _broadcast_int_true_divide(a, b, result, size)
         return True
@@ -2275,6 +2330,12 @@ cdef bint _broadcast_binary_native(
         or (op in (16, 17) and kind == INT)
     ):
         return False
+    if not contiguous and (
+        _matching_fortran_binary_output(a, b, result)
+        and (kind != FLOAT or nvarray_can_reorder_float_elements())
+    ):
+        packed = contiguous = True
+        out_step = 1
     if not contiguous and ((kind == FLOAT and op <= 3) or op in (16, 17)):
         return False
     if (
@@ -2297,16 +2358,19 @@ cdef bint _broadcast_binary_native(
             target[3 * row + 1] = first[3 * row + 1] - x1
             target[3 * row + 2] = first[3 * row + 2] - x2
         return True
-    _broadcast_rows_init(&it, a, b, result, size)
+    _broadcast_rows_init(&it, a, b, result, size, packed)
     if kind == FLOAT and op in (0, 2):
         if not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t):
             return False
         if (
             size >= 8
-            and a._ndim == 1
-            and b._ndim == 1
-            and result._ndim == 1
-            and a._shape == b._shape == result._shape
+            and (
+                packed
+                or (
+                    a._ndim == 1 and b._ndim == 1 and result._ndim == 1
+                    and a._shape == b._shape == result._shape
+                )
+            )
             and nvarray_arithmetic_strided_neon(
                 <double*
                 >a._storage.data + a._offset,
@@ -2315,22 +2379,23 @@ cdef bint _broadcast_binary_native(
                 <double*
                 >result._storage.data + result._offset,
                 size,
-                a._steps[0],
-                b._steps[0],
+                it.step_a if packed else a._steps[0],
+                it.step_b if packed else b._steps[0],
                 1,
                 op,
+                packed,
             )
             == size
         ):
             return True
         # Commutative vector instructions can select a different NaN payload.
-        if _is_contiguous(b):
+        if packed or _is_contiguous(b):
             operand_size = _array_size(b)
             if operand_size <= size:
                 nan_checked = not _contains_nan(
                     <double*>b._storage.data + b._offset, operand_size
                 )
-        if not nan_checked and _is_contiguous(a):
+        if not nan_checked and (packed or _is_contiguous(a)):
             operand_size = _array_size(a)
             if operand_size <= size:
                 nan_checked = not _contains_nan(
@@ -2355,11 +2420,11 @@ cdef bint _broadcast_binary_native(
                 ) and _contains_nan_strided(second, second_size, second_step):
                     return False
                 _broadcast_rows_next(&it)
-            _broadcast_rows_init(&it, a, b, result, size)
+            _broadcast_rows_init(&it, a, b, result, size, packed)
     if op == 3:
         if not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t):
             return False
-        if _is_contiguous(b):
+        if packed or _is_contiguous(b):
             operand_size = _array_size(b)
             if not _nonzero_divisors(
                 <double*>b._storage.data + b._offset, operand_size
@@ -2372,7 +2437,7 @@ cdef bint _broadcast_binary_native(
                 ):
                     return False
                 _broadcast_rows_next(&it)
-            _broadcast_rows_init(&it, a, b, result, size)
+            _broadcast_rows_init(&it, a, b, result, size, packed)
     if (
         output_supplied
         and it.ndim == 2
@@ -2530,35 +2595,62 @@ cdef void _finish_float_errors(
 
 
 cdef void _require_distinct_output_elements(nvarray output) except *:
-    cdef Py_ssize_t axis, stride, dimension, span = 0, i
-    cdef list layout
-    cdef set seen
+    cdef size_t strides[4], widths[4], stride, span = 0
+    cdef Py_ssize_t axis, dimension, count = 0, i, slot, size
+    cdef vector[Py_ssize_t] offsets
     if _direct_output_layout(output):
         return
-    layout = []
+    # Sliced row-major buffers usually retain increasing stride magnitudes.
+    for axis in range(output._ndim - 1, -1, -1):
+        dimension = output._dims[axis]
+        if dimension == 0:
+            return
+        if dimension > 1:
+            stride = <size_t>output._steps[axis]
+            if output._steps[axis] < 0:
+                stride = 0 - stride
+            if stride <= span:
+                break
+            span += (dimension - 1) * stride
+    else:
+        return
+    span = 0
+    # The axis count is bounded by four. Insert each nontrivial stride in order.
     for axis in range(output._ndim):
         dimension = output._dims[axis]
         if dimension == 0:
             return
         if dimension > 1:
-            stride = output._steps[axis]
-            layout.append((-stride if stride < 0 else stride, dimension))
+            stride = <size_t>output._steps[axis]
+            if output._steps[axis] < 0:
+                stride = 0 - stride
+            slot = count
+            while slot and strides[slot - 1] > stride:
+                strides[slot] = strides[slot - 1]
+                widths[slot] = widths[slot - 1]
+                slot -= 1
+            strides[slot] = stride
+            widths[slot] = dimension - 1
+            count += 1
     # A stride larger than the span of all faster axes cannot alias them.
-    for stride, dimension in sorted(layout):
+    for i in range(count):
+        stride = strides[i]
         if stride == 0:
             raise ValueError("out elements must not overlap")
         if stride <= span:
             break
-        span += (dimension - 1) * stride
+        span += widths[i] * stride
     else:
         return
     # Unusual buffer exporters can provide injective layouts beyond that test.
-    seen = set()
-    for i in range(output.size):
-        stride = output._linear_offset(i)
-        if stride in seen:
+    size = _array_size(output)
+    offsets.resize(size)
+    for i in range(size):
+        offsets[i] = output._linear_offset(i)
+    cpp_sort(offsets.begin(), offsets.end())
+    for i in range(1, size):
+        if offsets[i] == offsets[i - 1]:
             raise ValueError("out elements must not overlap")
-        seen.add(stride)
 
 
 cdef int _operand_kind(object value):
@@ -2781,8 +2873,10 @@ cdef bint _output_arrays_overlap(
     return False
 
 
-cdef nvarray _direct_unary_destination(object value, object out, int kind):
-    """Return a compatible disjoint contiguous destination, or None."""
+cdef nvarray _direct_unary_destination(
+    object value, object out, int kind, bint allow_fortran=False,
+):
+    """Return a compatible disjoint destination with matching dense layout."""
     cdef nvarray a, output
     cdef bint packed = False
     if type(value) is not nvarray:
@@ -2794,23 +2888,35 @@ cdef nvarray _direct_unary_destination(object value, object out, int kind):
     a, output = value, out
     if output._storage.kind != kind:
         return None
-    if a._ndim == 2 and output._ndim == 2:
+    if a._ndim == output._ndim == 1:
+        if a._dims[0] != output._dims[0]:
+            return None
+        packed = a._steps[0] == output._steps[0] == 1
+    elif a._ndim == output._ndim == 2:
         if a._dims[0] != output._dims[0] or a._dims[1] != output._dims[1]:
             return None
         packed = (
             a._steps[1] == output._steps[1] == 1
             and a._steps[0] == output._steps[0] == a._dims[1]
         )
+        if not packed and allow_fortran and a._dims[0] > 1 and a._dims[1] > 1:
+            packed = (
+                a._steps[0] == output._steps[0] == 1
+                and a._steps[1] == output._steps[1] == a._dims[0]
+            )
     elif output._shape != a._shape:
         return None
     if not packed and (not _is_contiguous(a) or not _is_contiguous(output)):
-        return None
-    output._require_writable()
-    if (
-        (a._storage == output._storage or a._storage.has_buffer or output._storage.has_buffer)
-        and _strided_storage_overlaps_output(a, output, _array_size(a))
-    ):
-        return None
+        if not allow_fortran or not _has_fortran_layout(a) or not _has_fortran_layout(output):
+            return None
+    if output._storage.readonly:
+        output._require_writable()
+    if a._storage == output._storage or a._storage.has_buffer or output._storage.has_buffer:
+        if packed:
+            if _contiguous_storage_overlaps(a, _array_size(a), output, _array_size(a)):
+                return None
+        elif _strided_storage_overlaps_output(a, output, _array_size(a)):
+            return None
     return output
 
 
