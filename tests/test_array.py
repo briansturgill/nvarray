@@ -1593,7 +1593,10 @@ def test_mirrored_float_comparison_preserves_odd_row_flags(operation, nan_bits):
         return result.tobytes(), flags
 
     try:
-        assert run(left[::-1]) == run(independent) == (bytes(values.size), 0x3)
+        # Darwin's ordered comparison is quiet for quiet NaNs; the Linux
+        # ARM64 scalar comparison raises invalid for both NaN encodings.
+        expected_flags = 0x2 if sys.platform == "darwin" and nan_bits & (1 << 51) else 0x3
+        assert run(left[::-1]) == run(independent) == (bytes(values.size), expected_flags)
     finally:
         assert fenv.fesetenv(ctypes.byref(saved)) == 0
         if gc_was_enabled:

@@ -3091,3 +3091,41 @@ def test_exact_bounded_norm_abs_preserves_compensated_sum_and_flags(domain):
         assert results[0] == results[1]
     finally:
         assert env.fesetexceptflag(ctypes.byref(previous_flags), 31) == 0
+
+
+@pytest.mark.parametrize("reuse", [False, True])
+@pytest.mark.parametrize("exceptional", [False, True])
+def test_large_column_major_floor_preserves_serial_flags(reuse, exceptional):
+    import ctypes
+    import platform
+
+    machine = platform.machine().lower()
+    if machine not in ("arm64", "aarch64", "amd64", "x86_64") or sys.platform not in (
+        "win32", "darwin", "linux"
+    ):
+        pytest.skip("requires an established floating-point exception mask")
+    env = ctypes.CDLL("ucrtbase.dll" if sys.platform == "win32" else None)
+    flags = 61 if sys.platform == "linux" and machine == "x86_64" else 31
+    previous = (ctypes.c_uint64 * 8)()
+    assert env.fegetenv(ctypes.byref(previous)) == 0
+    values = np.linspace(-3.0, 3.0, 32768).reshape(128, 256)
+    if exceptional:
+        values.view(np.uint64)[17, 19] = 0x7FF0000000001234
+        values.view(np.uint64)[32, 21] = 0x7FF8000000005678
+    packed = nv.array(values)
+    source = packed.T
+    destination = nv.empty(values.shape).T if reuse else None
+    try:
+        assert env.feclearexcept(flags) == 0
+        expected = nv.floor(packed)
+        expected_flags = env.fetestexcept(flags)
+        expected_bytes = expected.T.tobytes()
+        for _ in range(24):
+            assert env.feclearexcept(flags) == 0
+            actual = nv.floor(source, out=destination, order="K")
+            assert env.fetestexcept(flags) == expected_flags
+            assert actual.tobytes() == expected_bytes
+            if reuse:
+                assert actual is destination
+    finally:
+        assert env.fesetenv(ctypes.byref(previous)) == 0

@@ -9905,3 +9905,121 @@ output remains the dominant cost in the zero and copy cases. The small
 array constructor clears 2× on the focused calls; the full benchmark's
 invocation overhead makes that short case borderline. Keep every row and
 the existing thresholds visible, including the identity call measurements.
+
+### Cross-platform checkpoint: Boolean counting (2026-12-17)
+
+The 6b29843 checkpoint was built on the other seven environments. Native
+Windows ARM64 (MSVC 14.51.36231, CPython 3.15.2) stalled in the small
+Boolean `count_nonzero` call used by advanced indexing on both Fluffy and
+Fred. The same isolated three-element mask completed when the Boolean
+dispatch was moved into a native function with an out-of-line call
+boundary on MSVC ARM64. This also lets the vector path reuse the same
+Boolean counting implementation across the indexing and reduction entry
+points.
+
+Standalone 16,384-byte counting on iMac (Apple Clang) took 2354 ns for
+the original compiler-lane loop, 1241 ns for portable word counting,
+and 259 ns for four native NEON accumulators. George2 (GCC 11)
+measured 496, 1382, and 364 ns with SSE2; Fluffy WSL (GCC 13)
+measured 306, 917, and 169 ns with NEON. The portable lane loop remains
+the common fallback, with widening before any byte accumulator can
+overflow. The native implementation counts noncanonical Boolean bytes
+and handles reversed and step-two spans without reading past their
+storage. On Bill Windows, the full 16,384-byte count improved from
+5669.7 to 284.2 ns (2.94× NumPy); iMac improved from 2460.6 to 312.4 ns
+(2.37×). Fluffy and Fred Windows passed their full suites, each with
+11,597 passes and 859 skips, after the previously stalled mask test
+completed. The full 16,384-byte count reached 3.35× on both.
+
+Darwin's quiet-NaN ordered comparison raises no invalid flag for the
+mirrored odd-row fixture. Both 6b29843 and the independently built
+ef1f9ab extension returned that same status, and both mirrored and
+independent inputs matched. The test now expects the established Darwin
+status while continuing to check the Linux ARM64 result and signaling
+NaNs.
+
+### Cross-platform packed worker dispatch
+
+The checkpoint's Linux ARM64 worker implementation is shared across
+Darwin ARM64, native Windows ARM64, and x86-64 Linux/Windows when the
+native binary64 kernels and C++17 are available. CPU availability and
+fork/exit handling use the corresponding operating-system facilities.
+The worker loop retains the existing NEON path, reuses the x86 AVX2
+add/multiply and SSE2 comparisons, and preserves the caller's
+floating-point control and sticky status. A speculative arithmetic
+chunk which cannot preserve NaN precedence requests the original serial
+path, including warning handling. Speculative output is used only
+where the inputs and destination are disjoint. The x86-64 scalar power
+norm retains its serial implementation pending verification of its
+worker-local scalar libm status behavior.
+
+On Bill Windows (MSVC 14.51, x86-64), the first parallel trial lowered
+large column-major output-reuse add from 18.58 to 4.29 µs, multiply from
+19.14 to 4.37 µs, comparison from 9.83 to 3.25 µs, and scattered int64
+to float64 rows from 20.70 to 3.79 µs. The x86-64 C++ floor loop initially
+introduced the inexact flag on Bill Windows and George2 Linux. Reusing
+the checked directed-rounding kernel avoids that change; the longer
+Bill full run measured floor at 3.60 µs (2.74× NumPy), down from 11.67 µs.
+The Apple Clang default was C++14, which had left the worker disabled.
+Building with C++17 enabled it and improved iMac row scatter from 8.20
+to 3.75 µs (2.86×), with 22 fewer misses of the 2× cutoff in that full
+report. All benchmark fixtures and thresholds remain the same; the
+large column-major comparisons now use the longer existing paired
+measurement schedule.
+
+The first four-worker Windows ARM64 trial had markedly different
+scheduling on the two hosts. Fred X Elite (12 logical cores) sometimes
+took hundreds of microseconds to retire a worker job, while Fluffy X
+Plus (8 logical cores) often gained substantially. A per-operation
+serial timing calibration caused regressions on Fluffy and was removed.
+In the three-worker-plus-caller trial on Fred, the focused medians for
+large output reuse add, less-than, absolute, and row scatter went from
+13.69, 6.77, 8.89 and 29.28 µs to 5.97, 2.74, 2.70 and 4.89 µs.
+On Fluffy, the corresponding add and multiply medians moved from 7.46
+and 7.10 µs with four workers to 4.67 and 4.56 µs with three, also
+using the integrated NaN check rather than a separate result scan.
+Fred's integer and multiply calls and general-order norm still show
+considerable scheduling variation. Keep the measured three-worker
+configuration on Windows ARM64 and retain a short dispatch cooldown
+after unusually long waits on the desktop schedulers. The other
+platforms retain four workers plus the caller.
+
+Final checks on the eight environments used the project's existing
+Python environments and the same source files (verified by SHA-256 for
+all nine changed source, build, benchmark and test files). The full
+functional suites passed on each: 12,395 tests on each ARM64 WSL system,
+11,601 on each Windows ARM64 system, 11,452 on Bill Windows, 11,496 on
+each x86-64 Linux system, and 11,511 on iMac. Each environment matched
+2,448 repeated pre-worker observations of floating results, layout,
+warnings and exception flags, and passed 384 additional directed-rounding
+comparisons. The POSIX worker tests also exercised fork and subsequent
+parent reuse. The new directed-rounding regression test checks repeated
+large column-major floor calls against the original serial result and
+flags.
+
+The refreshed native reports are consolidated in Fluffy WSL. Where two
+unchanged-build full runs were taken, the target and triage reports use
+the median for each backend. Bill Windows uses the isolated full rerun
+(the first run overlapped a WSL prototype); Bill WSL uses its independent
+full run and the focused paired repeats. The 2× triage ignore list is
+unchanged.
+
+| Environment | Suite passes | Repository targets met (of 2291) | Eligible cases below 2× |
+| --- | ---: | ---: | ---: |
+| Fluffy WSL ARM64 | 12395 | 2192 | 154 |
+| Fred WSL ARM64 | 12395 | 2180 | 200 |
+| Bill Windows x86-64 | 11452 | 2204 | 160 |
+| iMac ARM64 | 11511 | 2171 | 143 |
+| Fluffy Windows ARM64 | 11601 | 2137 | 252 |
+| Fred Windows ARM64 | 11601 | 2147 | 234 |
+| Bill WSL x86-64 | 11496 | 2152 | 221 |
+| George2 Linux x86-64 | 11496 | 2126 | 235 |
+
+In particular, Bill Windows' isolated repeat measured 3.47× for large
+column-major add reuse, 2.60× for floor reuse, and 2.82× for large
+Boolean counting. Fred Windows' median row scatter reached 3.81×
+and iMac's reached 2.87×. Large Windows ARM64 column-major arithmetic
+still varies substantially with scheduling; Fred's large float add
+reuse remains near parity and its 2.5-order matrix norm remains below
+2× in the two full-run medians. The remaining eligible cases are
+retained in the per-host triage reports.

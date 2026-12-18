@@ -69,11 +69,8 @@ cdef Py_ssize_t _count_nonzero_vector(
     _nonzero_type *data, Py_ssize_t n, Py_ssize_t step
 ) noexcept:
     cdef Py_ssize_t i, count = 0
-    if _nonzero_type is not double and _nonzero_type is not int64_t and n >= 256:
-        if step == 2:
-            return nvarray_count_nonzero_every_other_bool(data, n)
-        if step == -2:
-            return nvarray_count_nonzero_every_other_bool(data - (n - 1) * 2, n)
+    if _nonzero_type is not double and _nonzero_type is not int64_t:
+        return nvarray_count_nonzero_bool_strided(data, n, step)
     if step == 1:
         if _nonzero_type is double and n >= 32:
             count = nvarray_count_nonzero_float(data, n)
@@ -82,8 +79,6 @@ cdef Py_ssize_t _count_nonzero_vector(
             count = 0
         if _nonzero_type is int64_t and n >= 64:
             return nvarray_count_nonzero_int64(data, n)
-        if _nonzero_type is not double and _nonzero_type is not int64_t and n >= 1024:
-            return nvarray_count_nonzero_bool(data, n)
         for i in range(n):
             count += data[i] != 0
     else:
@@ -102,14 +97,64 @@ cdef void _count_nonzero_rows(
 
 cdef extern from *:
     """
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+    template<int Step>
+    static inline uint8x16_t nvarray_load_bool_lanes(const unsigned char *src) noexcept {
+        return Step == 1 ? vld1q_u8(src) : vld2q_u8(src).val[0];
+    }
+    #elif NVARRAY_X64_SSE2
+    template<int Step>
+    static inline __m128i nvarray_load_bool_lanes(const unsigned char *src) noexcept {
+        const auto left = _mm_loadu_si128(reinterpret_cast<const __m128i *>(src));
+        if (Step == 1) return left;
+        const auto right = _mm_loadu_si128(reinterpret_cast<const __m128i *>(src + 16));
+        const auto even = _mm_set1_epi16(0x00ff);
+        return _mm_packus_epi16(_mm_and_si128(left, even), _mm_and_si128(right, even));
+    }
+    #endif
+
     template<int Step>
     static Py_ssize_t nvarray_count_bool_lanes(
         const unsigned char *data, Py_ssize_t size
     ) noexcept {
-        constexpr Py_ssize_t block = 256;
         Py_ssize_t i = 0, count = 0;
-        // For step two, leave a trailing element so a deinterleaved load
-        // always has storage for the unused byte after its last selected byte.
+        // Leave storage for the unused byte after a step-two load.
+    #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+        const auto zero = vdupq_n_u8(0);
+        for (; i <= size - 1024 - (Step - 1); i += 1024) {
+            uint8x16_t lanes[4] = {zero, zero, zero, zero};
+            for (Py_ssize_t j = 0; j < 1024; j += 64)
+                for (int k = 0; k < 4; ++k) {
+                    const auto values = nvarray_load_bool_lanes<Step>(data + (i + j + 16*k)*Step);
+                    lanes[k] = vsubq_u8(lanes[k], vcgtq_u8(values, zero));
+                }
+            count += vaddlvq_u8(vaddq_u8(vaddq_u8(lanes[0], lanes[1]), vaddq_u8(lanes[2], lanes[3])));
+        }
+        for (; i <= size - 16 - (Step - 1); i += 16) {
+            const auto values = nvarray_load_bool_lanes<Step>(data + i*Step);
+            count += vaddlvq_u8(vandq_u8(vcgtq_u8(values, zero), vdupq_n_u8(1)));
+        }
+    #elif NVARRAY_X64_SSE2
+        const auto zero = _mm_setzero_si128();
+        auto totals = zero;
+        for (; i <= size - 1024 - (Step - 1); i += 1024) {
+            __m128i lanes[4] = {zero, zero, zero, zero};
+            for (Py_ssize_t j = 0; j < 1024; j += 64)
+                for (int k = 0; k < 4; ++k) {
+                    const auto values = nvarray_load_bool_lanes<Step>(data + (i + j + 16*k)*Step);
+                    lanes[k] = _mm_sub_epi8(lanes[k], _mm_cmpeq_epi8(values, zero));
+                }
+            totals = _mm_add_epi64(totals, _mm_sad_epu8(
+                _mm_add_epi8(_mm_add_epi8(lanes[0], lanes[1]), _mm_add_epi8(lanes[2], lanes[3])), zero));
+        }
+        for (; i <= size - 16 - (Step - 1); i += 16) {
+            const auto values = nvarray_load_bool_lanes<Step>(data + i*Step);
+            const auto empty = _mm_sub_epi8(zero, _mm_cmpeq_epi8(values, zero));
+            totals = _mm_add_epi64(totals, _mm_sad_epu8(empty, zero));
+        }
+        count = i - _mm_cvtsi128_si64(totals) - _mm_cvtsi128_si64(_mm_srli_si128(totals, 8));
+    #else
+        constexpr Py_ssize_t block = 256;
         for (; i <= size - block - (Step - 1); i += block) {
             unsigned char lanes[16] = {};
             for (Py_ssize_t j = 0; j < block; j += 16)
@@ -118,6 +163,7 @@ cdef extern from *:
             for (unsigned char lane : lanes)
                 count += lane;
         }
+    #endif
         for (; i < size; ++i)
             count += data[i * Step] != 0;
         return count;
@@ -129,10 +175,23 @@ cdef extern from *:
         return nvarray_count_bool_lanes<1>(data, size);
     }
 
-    static Py_ssize_t nvarray_count_nonzero_every_other_bool(
-        const unsigned char *data, Py_ssize_t size
+    #if NVARRAY_MSVC_ARM64
+    // The inlined small-mask counting dispatch stalled on MSVC ARM64.
+    __declspec(noinline)
+    #endif
+    static Py_ssize_t nvarray_count_nonzero_bool_strided(
+        const unsigned char *data, Py_ssize_t size, Py_ssize_t step
     ) noexcept {
-        return nvarray_count_bool_lanes<2>(data, size);
+        if (size <= 0) return 0;
+        if (size >= 16) {
+            if (step == 1) return nvarray_count_bool_lanes<1>(data, size);
+            if (step == -1) return nvarray_count_bool_lanes<1>(data - (size - 1), size);
+            if (step == 2) return nvarray_count_bool_lanes<2>(data, size);
+            if (step == -2) return nvarray_count_bool_lanes<2>(data - (size - 1)*2, size);
+        }
+        Py_ssize_t count = 0;
+        for (Py_ssize_t i = 0; i < size; ++i) count += data[i * step] != 0;
+        return count;
     }
 
     static Py_ssize_t nvarray_count_nonzero_int64(const int64_t *data, Py_ssize_t size) noexcept {
@@ -234,8 +293,8 @@ cdef extern from *:
     }
     """
     Py_ssize_t nvarray_count_nonzero_bool(const unsigned char *data, Py_ssize_t size) noexcept
-    Py_ssize_t nvarray_count_nonzero_every_other_bool(
-        const unsigned char *data, Py_ssize_t size,
+    Py_ssize_t nvarray_count_nonzero_bool_strided(
+        const unsigned char *data, Py_ssize_t size, Py_ssize_t step,
     ) noexcept
     Py_ssize_t nvarray_count_nonzero_int64(const int64_t *data, Py_ssize_t size) noexcept
     void nvarray_count_adjacent_truth[Source](
