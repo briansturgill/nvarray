@@ -465,10 +465,70 @@ cdef extern from *:
     }
     #endif
 
+    #if NVARRAY_X64_SSE2 && (defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__))
+    template<bool maximum>
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2"), noinline))
+    #endif
+    static bool nvarray_arg_rows_avx2(const double *source, int64_t *target,
+                                     Py_ssize_t rows, Py_ssize_t width) noexcept {
+        for (Py_ssize_t row = 0; row < rows; ++row, source += width) {
+            double best = maximum ? -INFINITY : INFINITY;
+            Py_ssize_t block = 0;
+            for (Py_ssize_t i = 0; i < width; i += 32) {
+                auto a = _mm256_loadu_pd(source + i), b = _mm256_loadu_pd(source + i + 4);
+                auto c = _mm256_loadu_pd(source + i + 8), d = _mm256_loadu_pd(source + i + 12);
+                auto bad = _mm256_or_pd(_mm256_or_pd(_mm256_cmp_pd(a, a, _CMP_UNORD_Q), _mm256_cmp_pd(b, b, _CMP_UNORD_Q)),
+                                        _mm256_or_pd(_mm256_cmp_pd(c, c, _CMP_UNORD_Q), _mm256_cmp_pd(d, d, _CMP_UNORD_Q)));
+                for (int j = 16; j < 32; j += 4) {
+                    auto v = _mm256_loadu_pd(source + i + j);
+                    bad = _mm256_or_pd(bad, _mm256_cmp_pd(v, v, _CMP_UNORD_Q));
+                    if (j == 16) a = maximum ? _mm256_max_pd(a, v) : _mm256_min_pd(a, v);
+                    else if (j == 20) b = maximum ? _mm256_max_pd(b, v) : _mm256_min_pd(b, v);
+                    else if (j == 24) c = maximum ? _mm256_max_pd(c, v) : _mm256_min_pd(c, v);
+                    else d = maximum ? _mm256_max_pd(d, v) : _mm256_min_pd(d, v);
+                }
+                if (_mm256_movemask_pd(bad)) return false;
+                a = maximum ? _mm256_max_pd(a, b) : _mm256_min_pd(a, b);
+                c = maximum ? _mm256_max_pd(c, d) : _mm256_min_pd(c, d);
+                a = maximum ? _mm256_max_pd(a, c) : _mm256_min_pd(a, c);
+                auto pair = maximum ? _mm_max_pd(_mm256_castpd256_pd128(a), _mm256_extractf128_pd(a, 1))
+                                    : _mm_min_pd(_mm256_castpd256_pd128(a), _mm256_extractf128_pd(a, 1));
+                const auto other = _mm_unpackhi_pd(pair, pair);
+                const double value = _mm_cvtsd_f64(maximum ? _mm_max_sd(pair, other) : _mm_min_sd(pair, other));
+                if (i == 0 || (maximum ? value > best : value < best)) { best = value; block = i; }
+            }
+            const auto value = _mm256_set1_pd(best);
+            Py_ssize_t i = block;
+            for (; i < block + 32; i += 4) {
+                if (_mm256_movemask_pd(_mm256_cmp_pd(_mm256_loadu_pd(source + i), value, _CMP_EQ_OQ))) break;
+            }
+            while (i < block + 32 && source[i] != best) ++i;
+            if (i == block + 32) return false;
+            target[row] = i;
+        }
+        return true;
+    }
+    #endif
+
     static bool nvarray_arg_rows(
         const double *source, int64_t *target, Py_ssize_t rows, Py_ssize_t width,
         bool maximum, bool reversed
     ) noexcept {
+    #if NVARRAY_X64_SSE2 && (defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__))
+        if (!reversed && rows >= 8 && width >= 64 && width % 32 == 0 && nvarray_avx2_supported()) {
+            const unsigned control = _mm_getcsr();
+            if ((control & (_MM_MASK_MASK | UINT32_C(0x8040))) == _MM_MASK_MASK) {
+                const bool usable = maximum ? nvarray_arg_rows_avx2<true>(source, target, rows, width)
+                                            : nvarray_arg_rows_avx2<false>(source, target, rows, width);
+                const unsigned raised = _mm_getcsr() & ~control;
+                _mm_setcsr(control);
+                return usable && !(raised & _MM_EXCEPT_DENORM);
+            }
+        }
+    #endif
     #if NVARRAY_ARM_NEON && NVARRAY_IEEE_BINARY64 && (defined(__GNUC__) || defined(__clang__))
         if (!reversed && rows >= 8 && width >= 64 && width % 32 == 0) {
             uint64_t control;
@@ -1554,9 +1614,9 @@ cdef object _short_row_reduce(
         return result
     if NVARRAY_IEEE_BINARY64 and rows >= 8 and n >= 32 and op in (4, 5):
         status = -1
-        if NVARRAY_ARM64_KERNELS:
+        if NVARRAY_ARM64_KERNELS or NVARRAY_X64_SSE2:
             status = nvarray_nan_extreme_matrix(source, target, rows, n, n, 1, 0, op == 5)
-        else:
+        if status < 0 and not NVARRAY_ARM64_KERNELS:
             status = nvarray_nan_rows_portable(source, target, rows, n, n, 1, op == 5)
         if status >= 0:
             if status:
@@ -2218,7 +2278,7 @@ cdef Py_ssize_t _arg_extreme_layout(
     cdef Py_ssize_t last = a._ndim - 1
     cdef _extreme_type current
     if ax >= 0:
-        if _extreme_type is double and (NVARRAY_COMPILER_NAN_EXTREMA or NVARRAY_ARM_NEON):
+        if _extreme_type is double and (NVARRAY_COMPILER_NAN_EXTREMA or NVARRAY_ARM_NEON or NVARRAY_X64_SSE2):
             if (
                 ax == last and n >= 64 and length >= 8 and _is_contiguous(a)
                 and nvarray_arg_rows(
@@ -2524,7 +2584,7 @@ cdef object _nan_reduce_axis(nvarray a, Py_ssize_t axis, bint keepdims, int op):
         and a._steps[1 - axis] in (-1, 1)
     ):
         status = -1
-        if (NVARRAY_ARM64_KERNELS or (NVARRAY_X64_SSE2 and not NVARRAY_MSVC_X64)) and op != 6:
+        if (NVARRAY_ARM64_KERNELS or NVARRAY_X64_SSE2) and op != 6:
             status = nvarray_nan_extreme_matrix(
                 source + a._offset, target, n, rows, step, 1, a._steps[1 - axis], op == 5,
             )
@@ -2540,11 +2600,11 @@ cdef object _nan_reduce_axis(nvarray a, Py_ssize_t axis, bint keepdims, int op):
         and rows >= 8 and step in (-2, -1, 1, 2)
     ):
         status = -1
-        if NVARRAY_ARM64_KERNELS:
+        if NVARRAY_ARM64_KERNELS or NVARRAY_X64_SSE2:
             status = nvarray_nan_extreme_matrix(
                 source + a._offset, target, rows, n, a._steps[1 - axis], step, 0, op == 5,
             )
-        else:
+        if status < 0 and not NVARRAY_ARM64_KERNELS:
             status = nvarray_nan_rows_portable(
                 source + a._offset, target, rows, n, a._steps[1 - axis], step, op == 5,
             )

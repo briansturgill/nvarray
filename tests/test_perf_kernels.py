@@ -238,9 +238,10 @@ def test_wide_nan_extrema_return_empty_strided_output(operation):
 
 
 @pytest.mark.parametrize("operation", [nv.nanmin, nv.nanmax])
-@pytest.mark.parametrize("step", [-2, -1, 2])
-def test_nan_extrema_stepped_rows_preserve_ties_and_overlapping_output(operation, step):
-    rows, width = 12, 65
+@pytest.mark.parametrize("step", [-2, -1, 1, 2])
+@pytest.mark.parametrize("width", [64, 65])
+def test_nan_extrema_stepped_rows_preserve_ties_and_overlapping_output(operation, step, width):
+    rows = 12
     data = np.empty((rows, width * abs(step)), dtype=np.float64)
     data.fill(88)
     values = data[::-1, ::step]

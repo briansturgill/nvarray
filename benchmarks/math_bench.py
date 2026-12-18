@@ -80,6 +80,7 @@ def check_results(scalar, vector):
 def validate_layouts():
     """Check odd tails, reversed and stepped input, output reuse and fallback."""
     checked = 0
+    changed_layouts = {name: [] for name in ("packed", "reversed", "stepped", "strided output")}
     for name in OPERATIONS:
         values = inputs_for(name, 1025)
         function = getattr(nv, name)
@@ -101,7 +102,7 @@ def validate_layouts():
                 # The exceptional controls deliberately enter domain fallbacks.
                 warnings.simplefilter("ignore", RuntimeWarning)
                 reference = result_in_mode(partial(function, *packed), False)
-                for args, out, reverse in cases:
+                for layout, (args, out, reverse) in zip(changed_layouts, cases):
                     call = partial(function, *args, out=out)
                     scalar = result_in_mode(call, False)
                     expected = reference[::-1] if reverse else reference
@@ -109,8 +110,10 @@ def validate_layouts():
                     vector = result_in_mode(call, True)
                     check_results(scalar, vector)
                     np.testing.assert_array_equal(bits(result_in_mode(call, True)), bits(vector))
+                    if not exceptional and np.any(bits(scalar) != bits(vector)):
+                        changed_layouts[layout].append(name)
                     checked += 1
-    return checked
+    return checked, changed_layouts
 
 
 def time_modes(call):
@@ -140,7 +143,7 @@ def measure():
     rows = []
     cases = [(name, False) for name in OPERATIONS] + [("power", True)]
     try:
-        layouts_checked = validate_layouts()
+        layouts_checked, changed_layouts = validate_layouts()
         for size in SIZES:
             for name, periodic in cases:
                 if periodic and size < 32:
@@ -182,6 +185,7 @@ def measure():
         "started": started,
         "rounds": ROUNDS,
         "layout_checks": layouts_checked,
+        "changed_layouts": changed_layouts,
         "rows": rows,
     }
 
@@ -244,18 +248,34 @@ def render(reports):
         "",
         "## Environment and verification",
         "",
-        "| Host | OS / architecture | Python | NumPy | Layout checks | Cases with bit differences | Max ULP difference |",
-        "| --- | --- | --- | --- | ---: | ---: | ---: |",
+        "| Host | OS / architecture | Python | NumPy | Layout checks | Cases with bit differences | Distinct operations with bit differences | Max ULP difference |",
+        "| --- | --- | --- | --- | ---: | ---: | ---: | ---: |",
     ]
     for label, report in zip(labels, reports):
         rows = report["rows"]
         changed = sum(row["changed_bits"] != 0 for row in rows)
         maximum = max(row["max_ulp"] for row in rows)
+        changed_operations = {row["operation"] for row in rows if row["changed_bits"] and row["operation"] in OPERATIONS}
+        missing = [name for name in OPERATIONS if name not in changed_operations]
+        coverage = f"{len(changed_operations)}/{len(OPERATIONS)}"
+        if missing:
+            coverage += f" (unchanged: {', '.join(missing)})"
         lines.append(
             f"| {label} | {report['system']} {report['machine']} | "
             f"{report['python']} | {report['numpy']} | {report['layout_checks']} | "
-            f"{changed}/{len(rows)} | {maximum} |"
+            f"{changed}/{len(rows)} | {coverage} | {maximum} |"
         )
+
+    lines.extend(("", "## Layout coverage", "",
+                  "Number of distinct-input operations (out of 16) producing different bits with "
+                  "vector math enabled on a 1,025-element ordinary-domain fixture. A zero count "
+                  "can reflect scalar fallback or numerically identical vector results.", "",
+                  "| Host | Packed | Reversed | Stepped | Strided output |",
+                  "| --- | ---: | ---: | ---: | ---: |"))
+    for label, report in zip(labels, reports):
+        counts = [str(len(report["changed_layouts"][layout])) for layout in
+                  ("packed", "reversed", "stepped", "strided output")]
+        lines.append(f"| {label} | " + " | ".join(counts) + " |")
 
     lines.extend(("", "## Speedup summary", "",
                   "Geometric mean speedup for the 16 distinct-input operations with 1,024 elements "

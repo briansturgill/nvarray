@@ -179,6 +179,11 @@ cdef void _float_predicate_bits(
     cdef Py_ssize_t start = 0, width, done
     cdef double *block_source
     cdef unsigned char block[256]
+    if NVARRAY_X64_SSE2 and step == -1 and op in (0, 2) and length >= 128:
+        start = nvarray_reversed_predicate_avx2_prefix(source, target, length, op)
+        if start:
+            nvarray_float_predicate_portable(source - start, target + start, length - start, -1, op, 0, 0)
+            return
     if NVARRAY_PARALLEL_ELEMENTWISE and length >= 32768 and nvarray_parallel_predicate(source, target, length, step, op):
         return
     if step == 1:
@@ -938,15 +943,15 @@ cdef void _isclose_rows(
     cdef unsigned char *target = <unsigned char*>result._storage.data
     _broadcast_rows_init(&rows, a, b, result, length)
     for row in range(rows.rows):
-        if _numeric_input is double and rows.step_b == 0 and rows.inner >= 4:
-            y = right[rows.bi]
-            if c_isfinite(y):
+        if rows.step_b == 0 and rows.inner >= 4:
+            y = <double>_numeric_value(right[rows.bi])
+            if _numeric_input is not double or c_isfinite(y):
                 tolerance_ready = False
                 for i in range(rows.inner):
-                    x = left[rows.ai + i * rows.step_a]
+                    x = <double>_numeric_value(left[rows.ai + i * rows.step_a])
                     if x == y:
                         target[i] = 1
-                    elif not c_isfinite(x):
+                    elif _numeric_input is double and not c_isfinite(x):
                         target[i] = 0
                     else:
                         if not tolerance_ready:

@@ -175,10 +175,36 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_X64_SSE2 && (defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__))
+    #include <immintrin.h>
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2,no-fma"), noinline))
+    #endif
+    static void nvarray_float_tile_avx2(const double *left, const double *packed,
+                                       double *out, Py_ssize_t size, Py_ssize_t step) noexcept {
+        __m256d a = _mm256_setzero_pd(), b = a;
+        for (Py_ssize_t k = 0; k < size; ++k) {
+            const auto value = _mm256_broadcast_sd(left + k * step);
+            a = _mm256_add_pd(a, _mm256_mul_pd(value, _mm256_loadu_pd(packed + 8 * k)));
+            b = _mm256_add_pd(b, _mm256_mul_pd(value, _mm256_loadu_pd(packed + 8 * k + 4)));
+        }
+        _mm256_storeu_pd(out, a);
+        _mm256_storeu_pd(out + 4, b);
+    }
+    #endif
+
     static void nvarray_dot_float_tile(
         const double *left, const double *packed, double *out,
         Py_ssize_t size, Py_ssize_t step
     ) noexcept {
+    #if NVARRAY_X64_SSE2 && (defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__))
+        if (nvarray_avx2_supported()) {
+            nvarray_float_tile_avx2(left, packed, out, size, step);
+            return;
+        }
+    #endif
         double sums[8] = {};
         for (Py_ssize_t k = 0; k < size; ++k) {
             const double value = left[k * step];
@@ -198,6 +224,12 @@ cdef extern from *:
     ) noexcept {
     #if defined(__clang__)
         #pragma clang fp contract(off)
+    #endif
+    #if NVARRAY_X64_SSE2 && (defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__))
+        if (nvarray_avx2_supported()) {
+            nvarray_float_tile_avx2(left, packed, out, size, step);
+            return;
+        }
     #endif
         double sums[8] = {};
         for (Py_ssize_t k = 0; k < size; ++k) {

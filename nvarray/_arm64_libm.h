@@ -1,9 +1,11 @@
 #pragma once
 
-#if defined(_M_X64)
+#if defined(_M_X64) || defined(__x86_64__)
 #include "_x64_libm_simd.h"
+#define NVARRAY_ARM64_LIBM_TARGET NVARRAY_X64_LIBM_TARGET
 #else
 #include <arm_neon.h>
+#define NVARRAY_ARM64_LIBM_TARGET
 #endif
 #ifdef _MSC_VER
 #ifndef _M_X64
@@ -25,10 +27,10 @@
 // See LICENSE for the permission notice.
 
 namespace nvarray_arm64_libm {
-#ifdef _M_X64
+#if defined(_M_X64) || defined(__x86_64__)
 using namespace nvarray_x64_libm_simd;
 #else
-static inline bool default_mode() {
+NVARRAY_ARM64_LIBM_TARGET static inline bool default_mode() {
 #ifdef _MSC_VER
     const uint64_t fpcr = static_cast<uint64_t>(_ReadStatusReg(ARM64_FPCR));
 #else
@@ -40,21 +42,21 @@ static inline bool default_mode() {
 }
 #endif
 
-static inline bool any(uint64x2_t mask) {
-#ifdef _M_X64
+NVARRAY_ARM64_LIBM_TARGET static inline bool any(uint64x2_t mask) {
+#if defined(_M_X64) || defined(__x86_64__)
     return !_mm_testz_si128(mask, mask);
 #else
     return (vgetq_lane_u64(mask, 0) | vgetq_lane_u64(mask, 1)) != 0;
 #endif
 }
 
-static inline uint64x2_t magnitude(float64x2_t x) {
+NVARRAY_ARM64_LIBM_TARGET static inline uint64x2_t magnitude(float64x2_t x) {
     return vandq_u64(vreinterpretq_u64_f64(x), vdupq_n_u64(UINT64_C(0x7fffffffffffffff)));
 }
 
 // Use 256 scale values and reduce the residual in two steps.
 template <bool compensated>
-static inline float64x2_t exp_pair(float64x2_t x, float64x2_t tail) {
+NVARRAY_ARM64_LIBM_TARGET static inline float64x2_t exp_pair(float64x2_t x, float64x2_t tail) {
     const float64x2_t shift = vdupq_n_f64(0x1.8p52);
     const float64x2_t rounded = vfmaq_n_f64(shift, x, 0x1.71547652b82fep8);
     const uint64x2_t encoded = vreinterpretq_u64_f64(rounded);
@@ -74,7 +76,7 @@ static inline float64x2_t exp_pair(float64x2_t x, float64x2_t tail) {
 
 // Decompose x into 2^k*z and approximate log(z/c) near a table center c.
 template <int op = 0>
-static inline float64x2_t log_pair(float64x2_t x) {
+NVARRAY_ARM64_LIBM_TARGET static inline float64x2_t log_pair(float64x2_t x) {
     const uint64x2_t bits = vreinterpretq_u64_f64(x);
     const uint64x2_t offset = vsubq_u64(bits, vdupq_n_u64(UINT64_C(0x3fe6900900000000)));
     const int64x2_t exponent = vshrq_n_s64(vreinterpretq_s64_u64(offset), 52);
@@ -114,7 +116,7 @@ static inline float64x2_t log_pair(float64x2_t x) {
     return vfmaq_n_f64(rounded, vcvtq_f64_s64(exponent), 0x1.abc9e3b39803fp-56);
 }
 
-static inline float64x2_t log1p_pair(float64x2_t x) {
+NVARRAY_ARM64_LIBM_TARGET static inline float64x2_t log1p_pair(float64x2_t x) {
     const float64x2_t one = vdupq_n_f64(1.0);
     const float64x2_t sum = vaddq_f64(one, x);
     // Recover the part of x rounded away by 1 + x.
@@ -122,7 +124,7 @@ static inline float64x2_t log1p_pair(float64x2_t x) {
     return vaddq_f64(log_pair(sum), vdivq_f64(error, sum));
 }
 
-static inline float64x2_t expm1_pair(float64x2_t x) {
+NVARRAY_ARM64_LIBM_TARGET static inline float64x2_t expm1_pair(float64x2_t x) {
     const float64x2_t n = vrndaq_f64(vmulq_n_f64(x, 0x1.71547652b82fep+0));
     const float64x2_t hi = vfmsq_n_f64(x, n, 0x1.62e42fefa39efp-1);
     const float64x2_t r = vfmsq_n_f64(hi, n, 0x1.abc9e3b39803fp-56);
@@ -143,7 +145,7 @@ static inline float64x2_t expm1_pair(float64x2_t x) {
     return vfmaq_f64(vsubq_f64(scale, vdupq_n_f64(1.0)), scale, vfmaq_f64(r, r2, p));
 }
 
-static inline float64x2_t sinh_pair(float64x2_t x) {
+NVARRAY_ARM64_LIBM_TARGET static inline float64x2_t sinh_pair(float64x2_t x) {
     // Let t = expm1(abs(x)); this form avoids cancellation near zero.
     const float64x2_t t = expm1_pair(vabsq_f64(x));
     const float64x2_t signed_half = vbslq_f64(vdupq_n_u64(UINT64_C(0x8000000000000000)),
@@ -151,7 +153,7 @@ static inline float64x2_t sinh_pair(float64x2_t x) {
     return vmulq_f64(signed_half, vaddq_f64(t, vdivq_f64(t, vaddq_f64(t, vdupq_n_f64(1.0)))));
 }
 
-static inline float64x2_t asinh_small_pair(float64x2_t x) {
+NVARRAY_ARM64_LIBM_TARGET static inline float64x2_t asinh_small_pair(float64x2_t x) {
     const float64x2_t x2 = vmulq_f64(x, x);
     const float64x2_t x4 = vmulq_f64(x2, x2);
     const float64x2_t p01 = vfmaq_n_f64(vdupq_n_f64(-0x1.55555555554a7p-3), x2, 0x1.3333333326c7p-4);
@@ -174,7 +176,7 @@ static inline float64x2_t asinh_small_pair(float64x2_t x) {
     return vfmaq_f64(x, vmulq_f64(x, x2), p);
 }
 
-static inline float64x2_t asinh_pair(float64x2_t x) {
+NVARRAY_ARM64_LIBM_TARGET static inline float64x2_t asinh_pair(float64x2_t x) {
     const float64x2_t ax = vabsq_f64(x);
     const float64x2_t one = vdupq_n_f64(1.0);
     const uint64x2_t large = vcgeq_f64(ax, one);
@@ -187,7 +189,7 @@ static inline float64x2_t asinh_pair(float64x2_t x) {
 }
 
 template <int op>
-static inline uint64x2_t outside_unary(float64x2_t x) {
+NVARRAY_ARM64_LIBM_TARGET static inline uint64x2_t outside_unary(float64x2_t x) {
     if (op == 3) {
         const auto negative = vcltzq_s64(vreinterpretq_s64_f64(x));
         const auto high = vbslq_u64(negative, vdupq_n_u64(UINT64_C(0x3fec000000000000)), // 0.875
@@ -202,7 +204,7 @@ static inline uint64x2_t outside_unary(float64x2_t x) {
 }
 
 template <int op>
-static bool eligible_unary(const double *source, Py_ssize_t size) {
+NVARRAY_ARM64_LIBM_TARGET static bool eligible_unary(const double *source, Py_ssize_t size) {
     uint64x2_t outside = vdupq_n_u64(0);
     Py_ssize_t i = 0;
     for (; i <= size - 4; i += 4) {
@@ -216,22 +218,22 @@ static bool eligible_unary(const double *source, Py_ssize_t size) {
 }
 
 template <bool reverse>
-static inline float64x2_t load_pair(const double *source, Py_ssize_t i) {
+NVARRAY_ARM64_LIBM_TARGET static inline float64x2_t load_pair(const double *source, Py_ssize_t i) {
     if (!reverse) return vld1q_f64(source + i);
     const float64x2_t x = vld1q_f64(source - i - 1);
     return vextq_f64(x, x, 1);
 }
 
-#ifdef __APPLE__
+#if defined(__APPLE__) || (defined(__linux__) && defined(__x86_64__))
 // The positive normal inputs have already passed the applicable domain check.
-static inline uint64x2_t exact_binary_powers(float64x2_t x) {
+NVARRAY_ARM64_LIBM_TARGET static inline uint64x2_t exact_binary_powers(float64x2_t x) {
     return vceqzq_u64(vandq_u64(vreinterpretq_u64_f64(x),
                                 vdupq_n_u64(UINT64_C(0x000fffffffffffff))));
 }
 #endif
 
 template <int op>
-static inline uint64x2_t scalar_unary_input(float64x2_t x) {
+NVARRAY_ARM64_LIBM_TARGET static inline uint64x2_t scalar_unary_input(float64x2_t x) {
 #ifdef __APPLE__
     // Apple's scalar log2 returns exact integer exponents without inexact.
     if (op == 2) return exact_binary_powers(x);
@@ -242,7 +244,7 @@ static inline uint64x2_t scalar_unary_input(float64x2_t x) {
 
 // Keep zeros and tiny values on scalar libm to preserve exception behavior.
 template <int op>
-static inline double unary_scalar(double x) {
+NVARRAY_ARM64_LIBM_TARGET static inline double unary_scalar(double x) {
     if (op == 4) return std::exp(x);
     if (op == 9) return std::sinh(x);
     if (op == 2) return std::log2(x);
@@ -253,7 +255,7 @@ static inline double unary_scalar(double x) {
 }
 
 template <int op>
-static inline float64x2_t unary_pair(float64x2_t x) {
+NVARRAY_ARM64_LIBM_TARGET static inline float64x2_t unary_pair(float64x2_t x) {
     if (op == 4) return exp_pair<false>(x, vdupq_n_f64(0));
     if (op == 9) return sinh_pair(x);
     if (op == 3) return log1p_pair(x);
@@ -263,7 +265,7 @@ static inline float64x2_t unary_pair(float64x2_t x) {
 }
 
 template <int op, bool reverse>
-NVARRAY_ARM64_LIBM_NOINLINE static void scalar_unary_block(const double *source, double *target) {
+NVARRAY_ARM64_LIBM_TARGET NVARRAY_ARM64_LIBM_NOINLINE static void scalar_unary_block(const double *source, double *target) {
     for (int j = 0; j < 8; j += 2) {
         const float64x2_t x = load_pair<reverse>(source, j);
         if (!any(scalar_unary_input<op>(x))) {
@@ -278,7 +280,7 @@ NVARRAY_ARM64_LIBM_NOINLINE static void scalar_unary_block(const double *source,
 }
 
 template <int op, bool reverse>
-NVARRAY_ARM64_LIBM_NOINLINE static void run_unary(const double *source, double *target, Py_ssize_t size) {
+NVARRAY_ARM64_LIBM_TARGET NVARRAY_ARM64_LIBM_NOINLINE static void run_unary(const double *source, double *target, Py_ssize_t size) {
     Py_ssize_t i = 0;
     for (; i <= size - 8; i += 8) {
         const float64x2_t a = load_pair<reverse>(source, i);
@@ -302,10 +304,10 @@ NVARRAY_ARM64_LIBM_NOINLINE static void run_unary(const double *source, double *
 }
 
 template <bool reverse>
-#ifdef _M_X64
-__declspec(noinline)
+#if defined(_M_X64) || defined(__x86_64__)
+NVARRAY_ARM64_LIBM_NOINLINE
 #endif
-static bool unary(const double *source, double *target, Py_ssize_t size, int op) {
+NVARRAY_ARM64_LIBM_TARGET static bool unary(const double *source, double *target, Py_ssize_t size, int op) {
     if (op < 0 || op > 9 || op == 6 || op == 8 || size < 16 || !default_mode()) return false;
     const double *first = reverse ? source - (size - 1) : source;
     if (op <= 2) {
@@ -327,7 +329,7 @@ static bool unary(const double *source, double *target, Py_ssize_t size, int op)
 }
 
 // Retain the low part of the logarithm for the multiplication in power.
-static inline float64x2_t power_log(float64x2_t x, float64x2_t &tail) {
+NVARRAY_ARM64_LIBM_TARGET static inline float64x2_t power_log(float64x2_t x, float64x2_t &tail) {
     const uint64x2_t bits = vreinterpretq_u64_f64(x);
     const uint64x2_t offset = vsubq_u64(bits, vdupq_n_u64(UINT64_C(0x3fe6955500000000)));
     const int64x2_t exponent = vshrq_n_s64(vreinterpretq_s64_u64(offset), 52);
@@ -364,14 +366,14 @@ static inline float64x2_t power_log(float64x2_t x, float64x2_t &tail) {
     return result;
 }
 
-static inline float64x2_t power_from_log(float64x2_t log_x, float64x2_t log_tail,
+NVARRAY_ARM64_LIBM_TARGET static inline float64x2_t power_from_log(float64x2_t log_x, float64x2_t log_tail,
                                           float64x2_t y) {
     const float64x2_t product = vmulq_f64(y, log_x);
     const float64x2_t product_tail = vfmaq_f64(vnegq_f64(product), y, log_x);
     return exp_pair<true>(product, vfmaq_f64(product_tail, y, log_tail));
 }
 
-static inline float64x2_t power_pair(float64x2_t x, float64x2_t y) {
+NVARRAY_ARM64_LIBM_TARGET static inline float64x2_t power_pair(float64x2_t x, float64x2_t y) {
     float64x2_t log_tail;
     const float64x2_t log_x = power_log(x, log_tail);
     return power_from_log(log_x, log_tail, y);
@@ -383,7 +385,7 @@ struct PowerLogCache {
     uint64_t ready = 0;
 };
 
-static inline float64x2_t power_cached_pair(float64x2_t x, float64x2_t y,
+NVARRAY_ARM64_LIBM_TARGET static inline float64x2_t power_cached_pair(float64x2_t x, float64x2_t y,
                                              PowerLogCache &cache, Py_ssize_t slot) {
     const uint64_t bit = UINT64_C(1) << slot;
     if (!(cache.ready & bit)) {
@@ -393,7 +395,7 @@ static inline float64x2_t power_cached_pair(float64x2_t x, float64x2_t y,
     return power_from_log(cache.logs[slot], cache.tails[slot], y);
 }
 
-static inline uint64x2_t outside_power_exponent(float64x2_t y) {
+NVARRAY_ARM64_LIBM_TARGET static inline uint64x2_t outside_power_exponent(float64x2_t y) {
     constexpr uint64_t low = UINT64_C(0x3f50000000000000);  // 2^-10
     constexpr uint64_t high = UINT64_C(0x4020000000000000); // 8
     const uint64x2_t bits = magnitude(y);
@@ -401,7 +403,7 @@ static inline uint64x2_t outside_power_exponent(float64x2_t y) {
     return vbicq_u64(outside, vceqzq_u64(bits));
 }
 
-static bool eligible_power_exponents(const double *source, Py_ssize_t size) {
+NVARRAY_ARM64_LIBM_TARGET static bool eligible_power_exponents(const double *source, Py_ssize_t size) {
     uint64x2_t outside = vdupq_n_u64(0);
     Py_ssize_t i = 0;
     for (; i <= size - 4; i += 4) {
@@ -415,17 +417,17 @@ static bool eligible_power_exponents(const double *source, Py_ssize_t size) {
 }
 
 // Preserve scalar results for the common exact powers and their floating-point flags.
-static inline uint64x2_t scalar_exponents(float64x2_t y) {
+NVARRAY_ARM64_LIBM_TARGET static inline uint64x2_t scalar_exponents(float64x2_t y) {
     return vorrq_u64(vceqq_f64(vrndq_f64(y), y),
                      vceqq_u64(magnitude(y), vdupq_n_u64(UINT64_C(0x3fe0000000000000))));
 }
 
 template <bool scalar_left, bool scalar_right>
-static inline uint64x2_t scalar_power_lanes(float64x2_t x, float64x2_t y) {
+NVARRAY_ARM64_LIBM_TARGET static inline uint64x2_t scalar_power_lanes(float64x2_t x, float64x2_t y) {
     uint64x2_t lanes = vdupq_n_u64(0);
     if (!scalar_left) {
-#ifdef __APPLE__
-        // Apple's pow can return an exact power of two without inexact,
+#if defined(__APPLE__) || (defined(__linux__) && defined(__x86_64__))
+        // Scalar pow can return an exact power of two without inexact,
         // including fractional exponents such as pow(16.0, 0.25).
         lanes = exact_binary_powers(x);
 #else
@@ -437,12 +439,12 @@ static inline uint64x2_t scalar_power_lanes(float64x2_t x, float64x2_t y) {
 }
 
 template <bool scalar>
-static inline float64x2_t power_input(const double *source, Py_ssize_t i) {
+NVARRAY_ARM64_LIBM_TARGET static inline float64x2_t power_input(const double *source, Py_ssize_t i) {
     return scalar ? vld1q_dup_f64(source) : vld1q_f64(source + i);
 }
 
 template <bool scalar_left, bool scalar_right>
-NVARRAY_ARM64_LIBM_NOINLINE static void power_mixed_block(const double *left, const double *right,
+NVARRAY_ARM64_LIBM_TARGET NVARRAY_ARM64_LIBM_NOINLINE static void power_mixed_block(const double *left, const double *right,
                                                          double *target) {
     for (int i = 0; i < 4; i += 2) {
         const float64x2_t x = power_input<scalar_left>(left, i);
@@ -457,7 +459,7 @@ NVARRAY_ARM64_LIBM_NOINLINE static void power_mixed_block(const double *left, co
 }
 
 template <bool scalar_left, bool scalar_right, bool cached = false>
-NVARRAY_ARM64_LIBM_NOINLINE static void run_power(const double *left, const double *right,
+NVARRAY_ARM64_LIBM_TARGET NVARRAY_ARM64_LIBM_NOINLINE static void run_power(const double *left, const double *right,
                                                  double *target, Py_ssize_t size,
                                                  Py_ssize_t pair_period = 0) {
     PowerLogCache cache;
@@ -486,10 +488,10 @@ NVARRAY_ARM64_LIBM_NOINLINE static void run_power(const double *left, const doub
         target[i] = std::pow(left[scalar_left ? 0 : i], right[scalar_right ? 0 : i]);
 }
 
-#ifdef _M_X64
-__declspec(noinline)
+#if defined(_M_X64) || defined(__x86_64__)
+NVARRAY_ARM64_LIBM_NOINLINE
 #endif
-static bool power(const double *left, const double *right, double *target, Py_ssize_t size,
+NVARRAY_ARM64_LIBM_TARGET static bool power(const double *left, const double *right, double *target, Py_ssize_t size,
                   Py_ssize_t left_step, Py_ssize_t right_step,
                   Py_ssize_t base_period = 0) {
     if (size < 16 || (left_step != 0 && left_step != 1) ||
@@ -499,7 +501,7 @@ static bool power(const double *left, const double *right, double *target, Py_ss
         const auto base = vld1q_dup_f64(left);
         if (any(outside_unary<0>(base)) || *left == 1.0 ||
             !eligible_power_exponents(right, size)) return false;
-#ifdef __APPLE__
+#if defined(__APPLE__) || (defined(__linux__) && defined(__x86_64__))
         if (any(exact_binary_powers(base))) return false;
 #endif
         run_power<true, false>(left, right, target, size);
@@ -539,3 +541,4 @@ static bool power(const double *left, const double *right, double *target, Py_ss
 }
 
 #undef NVARRAY_ARM64_LIBM_NOINLINE
+#undef NVARRAY_ARM64_LIBM_TARGET
