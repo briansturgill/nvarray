@@ -2674,6 +2674,9 @@ cdef extern from *:
     #include <intrin.h>
     #include <arm64intr.h>
     #include "_windows_trig.h"
+    #elif NVARRAY_MSVC_X64
+    #include "_windows_trig.h"
+    #include "_arm64_libm.h"
     #endif
     #if NVARRAY_MSVC_ARM64 || (NVARRAY_IEEE_BINARY64 && defined(__linux__) && \
         NVARRAY_ARM_NEON && (defined(__GNUC__) || defined(__clang__)))
@@ -2684,6 +2687,9 @@ cdef extern from *:
     #if NVARRAY_ARM64_LIBM || NVARRAY_DARWIN_ARM64
     #define NVARRAY_ARM64_KERNELS 1
     #include "_arm64_libm.h"
+    #if NVARRAY_DARWIN_ARM64
+    #include "_windows_trig.h"
+    #endif
     #else
     #define NVARRAY_ARM64_KERNELS 0
     #endif
@@ -4395,9 +4401,19 @@ cdef extern from *:
                                           Py_ssize_t size, int op, bool quiet_small = false) {
         if (!nvarray_vector_math_enabled()) return 0;
     #if NVARRAY_SYSTEM_VECTOR_MATH
+    #if NVARRAY_DARWIN_ARM64
+        if (!nvarray_system_math::overlaps(source, target, size) &&
+            (nvarray_arm64_libm::unary<false>(source, target, size, op) ||
+             ((op == 6 || op == 8) && nvarray_windows_trig::apply<false>(source, target, size, op == 6 ? 6 : 7)))) return size;
+    #endif
         return op >= 0 && op < nvarray_system_math::trig_start &&
                nvarray_system_math::run(source, nullptr, target, size, 1, op) ? size : 0;
-    #elif NVARRAY_MSVC_ARM64
+    #elif NVARRAY_MSVC_ARM64 || NVARRAY_MSVC_X64
+    #if NVARRAY_MSVC_X64
+        if (!nvarray_arm64_libm::default_mode()) return 0;
+        if (size >= 512 && nvarray_candidate_period(source, size, size < 2048 ? 64 : 256) &&
+            nvarray_cached_scalar_libm(source, target, size, 1, op)) return size;
+    #endif
         return (nvarray_arm64_libm::unary<false>(source, target, size, op) ||
                 ((op == 6 || op == 8) &&
                  nvarray_windows_trig::apply<false>(source, target, size, op == 6 ? 6 : 7))) ? size : 0;
@@ -4882,6 +4898,19 @@ cdef extern from *:
         if (!nvarray_vector_math_enabled()) return 0;
     #endif
     #if NVARRAY_SYSTEM_VECTOR_MATH
+    #if NVARRAY_DARWIN_ARM64
+        // vForce is faster for ordinary tangent inputs. The shared kernel
+        // also handles inputs outside the system provider's screened range.
+        if (op == 3 && nvarray_system_math::run(left, nullptr, target, size, 1,
+                                               nvarray_system_math::trig_start + op - 1)) return 1;
+        if (!nvarray_system_math::overlaps(left, target, size) &&
+            (!right || !nvarray_system_math::overlaps(right, target, size))) {
+            if (op == 5) {
+                if (nvarray_windows_trig::apply_atan2(left, right, target, size)) return 1;
+            } else if (nvarray_windows_trig::apply<false>(left, target, size, op)) return 1;
+        }
+        if (op == 3) return 0;
+    #endif
         return op >= 1 && op <= 5 && (op != 5 || right) &&
                nvarray_system_math::run(left, right, target, size, 1, nvarray_system_math::trig_start + op - 1);
     #elif NVARRAY_MSVC_ARM64
@@ -4889,9 +4918,14 @@ cdef extern from *:
         return nvarray_windows_trig::apply<false>(left, target, size, op) ||
                (op >= 1 && op <= 4 && nvarray_cached_scalar_libm(left, target, size, 1, op + 9));
     #elif NVARRAY_MSVC_X64
-        if (op == 5)
-            return right && size >= 512 && nvarray_ucrt_periodic_binary<false>(left, right, target, size);
-        return nvarray_repeated_scalar_trig(left, target, size, 1, op);
+        if (op == 5) {
+            if (right && size >= 512 && nvarray_ucrt_periodic_binary<false>(left, right, target, size)) return 1;
+            return nvarray_vector_math_enabled() && nvarray_windows_trig::default_mode() &&
+                   nvarray_windows_trig::apply_atan2(left, right, target, size);
+        }
+        if (nvarray_repeated_scalar_trig(left, target, size, 1, op)) return 1;
+        return nvarray_vector_math_enabled() && nvarray_windows_trig::default_mode() &&
+               nvarray_windows_trig::apply<false>(left, target, size, op);
     #elif NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64 && \
         (defined(__GNUC__) || defined(__clang__))
         typedef __typeof__(&_ZGVnN2v_tan) unary_fn;
@@ -4996,8 +5030,9 @@ cdef extern from *:
 
     static int nvarray_vector_atan2_scalar(const double *source, double value, double *target,
                                            Py_ssize_t size, bool scalar_y) {
-    #if NVARRAY_MSVC_ARM64
+    #if NVARRAY_MSVC_ARM64 || NVARRAY_MSVC_X64
         if (!nvarray_vector_math_enabled()) return 0;
+        if (NVARRAY_MSVC_X64 && !nvarray_windows_trig::default_mode()) return 0;
         if (scalar_y) return nvarray_windows_trig::apply_atan2<true, false>(&value, source, target, size);
         return nvarray_windows_trig::apply_atan2<false, true>(source, &value, target, size);
     #else
@@ -5370,13 +5405,22 @@ cdef extern from *:
         if (!nvarray_vector_math_enabled()) return 0;
     #endif
     #if NVARRAY_SYSTEM_VECTOR_MATH
+    #if NVARRAY_DARWIN_ARM64
+        if (op == 3 && nvarray_system_math::run(source, nullptr, target, size, -1,
+                                               nvarray_system_math::trig_start + op - 1)) return 1;
+        if (!nvarray_system_math::overlaps(source - size + 1, target, size) &&
+            nvarray_windows_trig::apply<true>(source, target, size, op)) return 1;
+        if (op == 3) return 0;
+    #endif
         return op >= 1 && op <= 4 &&
                nvarray_system_math::run(source, nullptr, target, size, -1, nvarray_system_math::trig_start + op - 1);
     #elif NVARRAY_MSVC_ARM64
         return nvarray_windows_trig::apply<true>(source, target, size, op) ||
                (op >= 1 && op <= 4 && nvarray_cached_scalar_libm(source, target, size, -1, op + 9));
     #elif NVARRAY_MSVC_X64
-        return nvarray_repeated_scalar_trig(source, target, size, -1, op);
+        if (nvarray_repeated_scalar_trig(source, target, size, -1, op)) return 1;
+        return nvarray_vector_math_enabled() && nvarray_windows_trig::default_mode() &&
+               nvarray_windows_trig::apply<true>(source, target, size, op);
     #else
     #if NVARRAY_AARCH64_GLIBC_239 && NVARRAY_IEEE_BINARY64
         if ((op == 1 || op == 2) && size >= 1024 && !(size & 1) &&
@@ -5676,11 +5720,19 @@ cdef extern from *:
         }
         return nvarray_arm64_libm::power(left, right, target, size, left_step, right_step, verified_period);
     #elif NVARRAY_DARWIN_ARM64 || NVARRAY_X64_LIBMVEC
-        return size >= 512 && left_step == 1 && right_step == 1 &&
-               nvarray_periodic_pow(left, right, target, size);
+        if (size >= 512 && left_step == 1 && right_step == 1 &&
+            nvarray_periodic_pow(left, right, target, size)) return 1;
+    #if NVARRAY_DARWIN_ARM64
+        if ((left_step != 1 || !nvarray_system_math::overlaps(left, target, size)) &&
+            (right_step != 1 || !nvarray_system_math::overlaps(right, target, size)))
+            return nvarray_arm64_libm::power(left, right, target, size, left_step, right_step);
+    #endif
+        return 0;
     #elif NVARRAY_MSVC_X64
-        return size >= 512 && left_step == 1 && right_step == 1 &&
-               nvarray_ucrt_periodic_binary<true>(left, right, target, size);
+        if (size >= 512 && left_step == 1 && right_step == 1 &&
+            nvarray_ucrt_periodic_binary<true>(left, right, target, size)) return 1;
+        return nvarray_vector_math_enabled() && nvarray_arm64_libm::default_mode() &&
+               nvarray_arm64_libm::power(left, right, target, size, left_step, right_step);
     #else
         return 0;
     #endif
@@ -5690,9 +5742,19 @@ cdef extern from *:
                                                     Py_ssize_t size, int op) {
         if (!nvarray_vector_math_enabled()) return 0;
     #if NVARRAY_SYSTEM_VECTOR_MATH
+    #if NVARRAY_DARWIN_ARM64
+        if (!nvarray_system_math::overlaps(source - size + 1, target, size) &&
+            (nvarray_arm64_libm::unary<true>(source, target, size, op) ||
+             ((op == 6 || op == 8) && nvarray_windows_trig::apply<true>(source, target, size, op == 6 ? 6 : 7)))) return size;
+    #endif
         return op >= 0 && op < nvarray_system_math::trig_start &&
                nvarray_system_math::run(source, nullptr, target, size, -1, op) ? size : 0;
-    #elif NVARRAY_MSVC_ARM64
+    #elif NVARRAY_MSVC_ARM64 || NVARRAY_MSVC_X64
+    #if NVARRAY_MSVC_X64
+        if (!nvarray_arm64_libm::default_mode()) return 0;
+        if (size >= 512 && nvarray_candidate_period(source - size + 1, size, size < 2048 ? 64 : 256) &&
+            nvarray_cached_scalar_libm(source, target, size, -1, op)) return size;
+    #endif
         return (nvarray_arm64_libm::unary<true>(source, target, size, op) ||
                 ((op == 6 || op == 8) &&
                  nvarray_windows_trig::apply<true>(source, target, size, op == 6 ? 6 : 7))) ? size : 0;

@@ -1,10 +1,23 @@
 #pragma once
 
+#if defined(_M_X64)
+#include "_x64_libm_simd.h"
+#else
 #include <arm_neon.h>
+#ifdef _MSC_VER
 #include <arm64intr.h>
+#else
+#include "_arm64_libm.h"
+#endif
+#endif
 #include <cmath>
 #include <cstdint>
+#ifdef _MSC_VER
 #include <intrin.h>
+#define NVARRAY_TRIG_NOINLINE __declspec(noinline)
+#else
+#define NVARRAY_TRIG_NOINLINE __attribute__((noinline))
+#endif
 
 // The range reductions and polynomials are adapted from the AdvSIMD sin,
 // cos, tan, asin, acos, atan and atan2 routines in Arm Optimized Routines v26.07:
@@ -13,6 +26,9 @@
 // See LICENSE for the permission notice.
 
 namespace nvarray_windows_trig {
+#ifdef _M_X64
+using namespace nvarray_x64_libm_simd;
+#endif
 static inline float64x2_t polynomial_pair(float64x2_t x, double a, double b) {
     return vfmaq_n_f64(vdupq_n_f64(a), x, b);
 }
@@ -164,7 +180,11 @@ static inline uint64x2_t outside_domain(float64x2_t value, uint64x2_t span) {
 }
 
 static inline bool any(uint64x2_t mask) {
+#ifdef _M_X64
+    return !_mm_testz_si128(mask, mask);
+#else
     return (vgetq_lane_u64(mask, 0) | vgetq_lane_u64(mask, 1)) != 0;
+#endif
 }
 
 template <int op>
@@ -208,7 +228,7 @@ static inline float64x2_t load_pair(const double *source, Py_ssize_t i) {
 }
 
 template <int op, bool reverse>
-__declspec(noinline) static void run_zero_block(const double *source, double *target) {
+NVARRAY_TRIG_NOINLINE static void run_zero_block(const double *source, double *target) {
     for (int i = 0; i < 8; i += 2) {
         const float64x2_t pair = load_pair<reverse>(source, i);
         vst1q_f64(target + i, trig_pair_with_zeros<op>(pair, vceqzq_f64(pair)));
@@ -216,7 +236,7 @@ __declspec(noinline) static void run_zero_block(const double *source, double *ta
 }
 
 template <int op, bool reverse>
-__declspec(noinline) static void run(const double *source, double *target, Py_ssize_t size) {
+NVARRAY_TRIG_NOINLINE static void run(const double *source, double *target, Py_ssize_t size) {
     Py_ssize_t i = 0;
     for (; i <= size - 8; i += 8) {
         const float64x2_t a = load_pair<reverse>(source, i);
@@ -237,11 +257,17 @@ __declspec(noinline) static void run(const double *source, double *target, Py_ss
     for (; i < size; ++i) target[i] = trig_scalar<op>(source[reverse ? -i : i]);
 }
 
+#ifndef _M_X64
 static inline bool default_mode() {
+#ifdef _MSC_VER
     const uint64_t fpcr = static_cast<uint64_t>(_ReadStatusReg(ARM64_FPCR));
     return !(fpcr & (UINT64_C(0x1f) << 8 | UINT64_C(1) << 15 |
                      UINT64_C(3) << 22 | UINT64_C(3) << 24 | UINT64_C(3)));
+#else
+    return nvarray_arm64_libm::default_mode();
+#endif
 }
+#endif
 
 template <bool scalar>
 static inline float64x2_t atan2_input(const double *source, Py_ssize_t i) {
@@ -249,7 +275,7 @@ static inline float64x2_t atan2_input(const double *source, Py_ssize_t i) {
 }
 
 template <bool scalar_y = false, bool scalar_x = false>
-__declspec(noinline) static bool apply_atan2(const double *y, const double *x,
+NVARRAY_TRIG_NOINLINE static bool apply_atan2(const double *y, const double *x,
                                             double *target, Py_ssize_t size) {
     constexpr uint64_t high = UINT64_C(0x4090000000000000); // 2^10
     if (!x || size < 16 || !default_mode() || !eligible_magnitude<false>(y, scalar_y ? 1 : size, high) ||
@@ -264,6 +290,9 @@ __declspec(noinline) static bool apply_atan2(const double *y, const double *x,
 }
 
 template <bool reverse>
+#ifdef _M_X64
+__declspec(noinline)
+#endif
 static bool apply(const double *source, double *target, Py_ssize_t size, int op) {
     if (op < 1 || op > 7 || op == 5 || size < 16 || !default_mode()) return false;
     const uint64_t high = op <= 3 ? UINT64_C(0x4000000000000000)  // 2
@@ -279,3 +308,5 @@ static bool apply(const double *source, double *target, Py_ssize_t size, int op)
     return true;
 }
 }
+
+#undef NVARRAY_TRIG_NOINLINE

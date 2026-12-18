@@ -1,8 +1,14 @@
 #pragma once
 
+#if defined(_M_X64)
+#include "_x64_libm_simd.h"
+#else
 #include <arm_neon.h>
+#endif
 #ifdef _MSC_VER
+#ifndef _M_X64
 #include <arm64intr.h>
+#endif
 #include <intrin.h>
 #define NVARRAY_ARM64_LIBM_NOINLINE __declspec(noinline)
 #else
@@ -19,6 +25,9 @@
 // See LICENSE for the permission notice.
 
 namespace nvarray_arm64_libm {
+#ifdef _M_X64
+using namespace nvarray_x64_libm_simd;
+#else
 static inline bool default_mode() {
 #ifdef _MSC_VER
     const uint64_t fpcr = static_cast<uint64_t>(_ReadStatusReg(ARM64_FPCR));
@@ -29,9 +38,14 @@ static inline bool default_mode() {
     return !(fpcr & (UINT64_C(0x1f) << 8 | UINT64_C(1) << 15 |
                      UINT64_C(3) << 22 | UINT64_C(3) << 24 | UINT64_C(3)));
 }
+#endif
 
 static inline bool any(uint64x2_t mask) {
+#ifdef _M_X64
+    return !_mm_testz_si128(mask, mask);
+#else
     return (vgetq_lane_u64(mask, 0) | vgetq_lane_u64(mask, 1)) != 0;
+#endif
 }
 
 static inline uint64x2_t magnitude(float64x2_t x) {
@@ -208,7 +222,21 @@ static inline float64x2_t load_pair(const double *source, Py_ssize_t i) {
     return vextq_f64(x, x, 1);
 }
 
-static inline uint64x2_t small_unary_input(float64x2_t x) {
+#ifdef __APPLE__
+// The positive normal inputs have already passed the applicable domain check.
+static inline uint64x2_t exact_binary_powers(float64x2_t x) {
+    return vceqzq_u64(vandq_u64(vreinterpretq_u64_f64(x),
+                                vdupq_n_u64(UINT64_C(0x000fffffffffffff))));
+}
+#endif
+
+template <int op>
+static inline uint64x2_t scalar_unary_input(float64x2_t x) {
+#ifdef __APPLE__
+    // Apple's scalar log2 returns exact integer exponents without inexact.
+    if (op == 2) return exact_binary_powers(x);
+#endif
+    if (op < 3) return vdupq_n_u64(0);
     return vcltq_u64(magnitude(x), vdupq_n_u64(UINT64_C(0x3e80000000000000))); // 2^-23
 }
 
@@ -235,10 +263,10 @@ static inline float64x2_t unary_pair(float64x2_t x) {
 }
 
 template <int op, bool reverse>
-NVARRAY_ARM64_LIBM_NOINLINE static void small_unary_block(const double *source, double *target) {
+NVARRAY_ARM64_LIBM_NOINLINE static void scalar_unary_block(const double *source, double *target) {
     for (int j = 0; j < 8; j += 2) {
         const float64x2_t x = load_pair<reverse>(source, j);
-        if (!any(small_unary_input(x))) {
+        if (!any(scalar_unary_input<op>(x))) {
             vst1q_f64(target + j, unary_pair<op>(x));
         } else if (!any(magnitude(x))) {
             vst1q_f64(target + j, op == 4 ? vdupq_n_f64(1) : x);
@@ -257,9 +285,9 @@ NVARRAY_ARM64_LIBM_NOINLINE static void run_unary(const double *source, double *
         const float64x2_t b = load_pair<reverse>(source, i + 2);
         const float64x2_t c = load_pair<reverse>(source, i + 4);
         const float64x2_t d = load_pair<reverse>(source, i + 6);
-        if (op >= 3 && any(vorrq_u64(vorrq_u64(small_unary_input(a), small_unary_input(b)),
-                                     vorrq_u64(small_unary_input(c), small_unary_input(d))))) {
-            small_unary_block<op, reverse>(source + (reverse ? -i : i), target + i);
+        if (any(vorrq_u64(vorrq_u64(scalar_unary_input<op>(a), scalar_unary_input<op>(b)),
+                         vorrq_u64(scalar_unary_input<op>(c), scalar_unary_input<op>(d))))) {
+            scalar_unary_block<op, reverse>(source + (reverse ? -i : i), target + i);
         } else {
             vst1q_f64(target + i, unary_pair<op>(a));
             vst1q_f64(target + i + 2, unary_pair<op>(b));
@@ -274,6 +302,9 @@ NVARRAY_ARM64_LIBM_NOINLINE static void run_unary(const double *source, double *
 }
 
 template <bool reverse>
+#ifdef _M_X64
+__declspec(noinline)
+#endif
 static bool unary(const double *source, double *target, Py_ssize_t size, int op) {
     if (op < 0 || op > 9 || op == 6 || op == 8 || size < 16 || !default_mode()) return false;
     const double *first = reverse ? source - (size - 1) : source;
@@ -392,7 +423,15 @@ static inline uint64x2_t scalar_exponents(float64x2_t y) {
 template <bool scalar_left, bool scalar_right>
 static inline uint64x2_t scalar_power_lanes(float64x2_t x, float64x2_t y) {
     uint64x2_t lanes = vdupq_n_u64(0);
-    if (!scalar_left) lanes = vceqq_f64(x, vdupq_n_f64(1.0));
+    if (!scalar_left) {
+#ifdef __APPLE__
+        // Apple's pow can return an exact power of two without inexact,
+        // including fractional exponents such as pow(16.0, 0.25).
+        lanes = exact_binary_powers(x);
+#else
+        lanes = vceqq_f64(x, vdupq_n_f64(1.0));
+#endif
+    }
     if (!scalar_right) lanes = vorrq_u64(lanes, scalar_exponents(y));
     return lanes;
 }
@@ -447,6 +486,9 @@ NVARRAY_ARM64_LIBM_NOINLINE static void run_power(const double *left, const doub
         target[i] = std::pow(left[scalar_left ? 0 : i], right[scalar_right ? 0 : i]);
 }
 
+#ifdef _M_X64
+__declspec(noinline)
+#endif
 static bool power(const double *left, const double *right, double *target, Py_ssize_t size,
                   Py_ssize_t left_step, Py_ssize_t right_step,
                   Py_ssize_t base_period = 0) {
@@ -454,8 +496,12 @@ static bool power(const double *left, const double *right, double *target, Py_ss
         (right_step != 0 && right_step != 1) || (left_step == 0 && right_step == 0) ||
         !default_mode()) return false;
     if (left_step == 0) {
-        if (any(outside_unary<0>(vld1q_dup_f64(left))) || *left == 1.0 ||
+        const auto base = vld1q_dup_f64(left);
+        if (any(outside_unary<0>(base)) || *left == 1.0 ||
             !eligible_power_exponents(right, size)) return false;
+#ifdef __APPLE__
+        if (any(exact_binary_powers(base))) return false;
+#endif
         run_power<true, false>(left, right, target, size);
     } else if (right_step == 0) {
         const float64x2_t y = vld1q_dup_f64(right);
