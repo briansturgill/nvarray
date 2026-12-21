@@ -74,8 +74,10 @@ def test_random_uniform_is_independent_of_batch_sizes(bounds):
     suffix = nv.random.randint(-17, 23, size=64)
     nv.random.seed(1234)
     assert nv.random.randint(0, 2**32) == prefix
-    parts = [np.asarray(nv.random.uniform(*bounds, size=n)).tobytes()
-             for n in (1, 31, 32, 311, 312, 337)]
+    parts = [
+        np.asarray(nv.random.uniform(*bounds, size=n)).tobytes()
+        for n in (1, 31, 32, 311, 312, 337)
+    ]
     assert b"".join(parts) == expected
     np.testing.assert_array_equal(nv.random.randint(-17, 23, size=64), suffix)
 
@@ -155,7 +157,9 @@ def test_sorting_public_arguments(name, axis):
 
 @pytest.mark.parametrize("descending", [False, True])
 @pytest.mark.parametrize("distribution", ["narrow", "wide", "bool"])
-def test_sort_stepped_slices_preserves_integral_values_and_stable_ties(distribution, descending):
+def test_sort_stepped_slices_preserves_integral_values_and_stable_ties(
+    distribution, descending
+):
     rng = np.random.default_rng(91)
     length = 540 if distribution == "wide" else 72
     raw = rng.integers(0, 13, (2, length, 4, 3), dtype=np.int64)
@@ -173,15 +177,21 @@ def test_sort_stepped_slices_preserves_integral_values_and_stable_ties(distribut
     positions = np.argsort(~values if descending else values, axis=1, kind="stable")
     expected = np.take_along_axis(values, positions, axis=1)
     actual = nv.sort(source, axis=1, descending=descending)
-    np.testing.assert_array_equal(nv.argsort(source, axis=1, descending=descending), positions)
+    np.testing.assert_array_equal(
+        nv.argsort(source, axis=1, descending=descending), positions
+    )
     np.testing.assert_array_equal(actual, expected)
     if distribution == "bool":
-        np.testing.assert_array_equal(np.asarray(actual).view(np.uint8), expected.astype(np.uint8))
+        np.testing.assert_array_equal(
+            np.asarray(actual).view(np.uint8), expected.astype(np.uint8)
+        )
 
 
 @pytest.mark.parametrize("descending", [False, True])
 @pytest.mark.parametrize("special", [False, True])
-def test_sort_long_float_slices_preserves_zero_ties_and_nan_payloads(descending, special):
+def test_sort_long_float_slices_preserves_zero_ties_and_nan_payloads(
+    descending, special
+):
     rng = np.random.default_rng(221)
     raw = rng.standard_normal((520, 6))
     raw[::7, :] = -0.0
@@ -200,7 +210,9 @@ def test_sort_long_float_slices_preserves_zero_ties_and_nan_payloads(descending,
     else:
         indices = np.argsort(data, axis=0, kind="stable")
     expected = np.take_along_axis(data, indices, axis=0)
-    np.testing.assert_array_equal(nv.argsort(source, axis=0, descending=descending), indices)
+    np.testing.assert_array_equal(
+        nv.argsort(source, axis=0, descending=descending), indices
+    )
     actual = np.asarray(nv.sort(source, axis=0, descending=descending))
     np.testing.assert_array_equal(actual.view(np.uint64), expected.view(np.uint64))
 
@@ -216,7 +228,9 @@ def test_boolean_contractions_read_truth_from_strided_bytes():
     assert nv.vecdot(a[1], b[0]) is False
     np.testing.assert_array_equal(nv.dot(a, b.T), np.dot(x, y.T))
     np.testing.assert_array_equal(nv.inner(a, b), np.inner(x, y))
-    np.testing.assert_array_equal(nv.dot(a.reshape(2, 1, 3), b.T), np.dot(x.reshape(2, 1, 3), y.T))
+    np.testing.assert_array_equal(
+        nv.dot(a.reshape(2, 1, 3), b.T), np.dot(x.reshape(2, 1, 3), y.T)
+    )
     left = np.zeros(150, dtype=np.uint8)
     right = np.zeros(150, dtype=np.uint8)
     left[::4] = 128
@@ -905,12 +919,16 @@ def test_flat_coordinates_with_stepped_and_broadcast_inputs(order):
     )
     expected = np.ravel_multi_index(
         (lower, (raw != 0)[:, :, ::-2], upper[..., ::-2]),
-        (7, 2, 4), mode=("wrap", "raise", "clip"), order=order,
+        (7, 2, 4),
+        mode=("wrap", "raise", "clip"),
+        order=order,
     )
     np.testing.assert_array_equal(actual, expected)
     with pytest.raises(ValueError, match="invalid entry in coordinates array"):
         nv.ravel_multi_index(
-            (nv.asarray(lower), nv.asarray(upper)[..., ::2]), (7, 4), "raise",
+            (nv.asarray(lower), nv.asarray(upper)[..., ::2]),
+            (7, 4),
+            "raise",
         )
 
 
@@ -933,7 +951,8 @@ def test_bincount_stepped_indices_and_weights_preserve_accumulation_order():
     weights = np.array([5, 0, 1e16, 0, 1, 0, -1e16, 0], dtype=np.float64)[::2]
     for ref_weights in (None, weights):
         actual = nv.bincount(
-            nv.asarray(indices), weights=None if ref_weights is None else nv.asarray(ref_weights),
+            nv.asarray(indices),
+            weights=None if ref_weights is None else nv.asarray(ref_weights),
         )
         np.testing.assert_array_equal(actual, np.bincount(indices, weights=ref_weights))
 
@@ -945,7 +964,8 @@ def test_bincount_stepped_indices_and_weights_preserve_accumulation_order():
     actual = nv.bincount(nv.asarray(indices), weights=nv.asarray(special_weights))
     expected = nv.bincount(nv.asarray(indices), weights=special_weights)
     np.testing.assert_array_equal(
-        np.asarray(actual).view(np.uint64), np.asarray(expected).view(np.uint64),
+        np.asarray(actual).view(np.uint64),
+        np.asarray(expected).view(np.uint64),
     )
 
 
@@ -958,7 +978,12 @@ def test_strided_interp_keeps_query_shape_and_dtype_semantics(dtype):
         data[1, 3, 2, 3] = -0.0
     elif dtype is np.bool_:
         data = ((data.astype(np.uint8) % 2) * 128).view(np.bool_)
-    key = (slice(None, None, -1), slice(None, None, 2), slice(None), slice(None, None, -2))
+    key = (
+        slice(None, None, -1),
+        slice(None, None, 2),
+        slice(None),
+        slice(None, None, -2),
+    )
     queries = nv.asarray(data)[key]
     xp, fp = [-2, 0, 1, 3], [4, -0.0, 5, 1]
     result = nv.interp(queries, xp, fp, left=-9, right=17)
@@ -969,7 +994,7 @@ def test_strided_interp_keeps_query_shape_and_dtype_semantics(dtype):
 
 
 def test_interp_on_both_sides_of_finite_sample_points():
-    points = np.linspace(-4., 4., 128)
+    points = np.linspace(-4.0, 4.0, 128)
     values = np.cos(points)
     queries = np.stack(
         (np.nextafter(points, -np.inf), points, np.nextafter(points, np.inf)),
@@ -989,7 +1014,12 @@ def test_isclose_broadcasts_homogeneous_strided_inputs(dtype):
         data[1, 0, 0, 3] = np.nan
     elif dtype is np.bool_:
         data = ((data.astype(np.uint8) % 3) * 64).view(np.bool_)
-    key = (slice(None, None, -1), slice(None, None, 2), slice(None), slice(None, None, -2))
+    key = (
+        slice(None, None, -1),
+        slice(None, None, 2),
+        slice(None),
+        slice(None, None, -2),
+    )
     a = nv.asarray(data)[key]
     values = data[key]
     if dtype is np.bool_:

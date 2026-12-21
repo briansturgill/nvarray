@@ -23,7 +23,8 @@ def argwhere(value):
 cdef nvarray _nonzero_coordinates(_nonzero_type *data, nvarray a, Py_ssize_t size):
     cdef Py_ssize_t last = a._ndim - 1, width = a._dims[last], step = a._steps[last]
     cdef Py_ssize_t offset = a._offset, row, column, axis, count = 0, written = 0
-    cdef Py_ssize_t coordinates[4], rows = size // width
+    cdef Py_ssize_t coordinates[4]
+    cdef Py_ssize_t rows = size // width
     cdef int64_t *target
     cdef _nonzero_type *span
     cdef nvarray result
@@ -60,7 +61,12 @@ cdef nvarray _nonzero_coordinates(_nonzero_type *data, nvarray a, Py_ssize_t siz
                 written += a._ndim
         if row + 1 < rows:
             offset = nvarray_next_axis_slice(
-                a._dims, a._steps, coordinates, a._ndim, last, offset,
+                a._dims,
+                a._steps,
+                coordinates,
+                a._ndim,
+                last,
+                offset,
             )
     return result
 
@@ -71,20 +77,21 @@ cdef Py_ssize_t _count_nonzero_vector(
     cdef Py_ssize_t i, count = 0
     if _nonzero_type is not double and _nonzero_type is not int64_t:
         return nvarray_count_nonzero_bool_strided(data, n, step)
-    if step == 1:
-        if _nonzero_type is double and n >= 32:
-            count = nvarray_count_nonzero_float(data, n)
-            if count >= 0:
-                return count
-            count = 0
-        if _nonzero_type is int64_t and n >= 64:
-            return nvarray_count_nonzero_int64(data, n)
-        for i in range(n):
-            count += data[i] != 0
     else:
-        for i in range(n):
-            count += data[i * step] != 0
-    return count
+        if step == 1:
+            if _nonzero_type is double and n >= 32:
+                count = nvarray_count_nonzero_float(data, n)
+                if count >= 0:
+                    return count
+                count = 0
+            if _nonzero_type is int64_t and n >= 64:
+                return nvarray_count_nonzero_int64(data, n)
+            for i in range(n):
+                count += data[i] != 0
+        else:
+            for i in range(n):
+                count += data[i * step] != 0
+        return count
 
 
 cdef void _count_nonzero_rows(
@@ -292,16 +299,28 @@ cdef extern from *:
         }
     }
     """
-    Py_ssize_t nvarray_count_nonzero_bool(const unsigned char *data, Py_ssize_t size) noexcept
+    Py_ssize_t nvarray_count_nonzero_bool(
+        const unsigned char *data, Py_ssize_t size
+    ) noexcept
     Py_ssize_t nvarray_count_nonzero_bool_strided(
-        const unsigned char *data, Py_ssize_t size, Py_ssize_t step,
+        const unsigned char *data,
+        Py_ssize_t size,
+        Py_ssize_t step,
     ) noexcept
-    Py_ssize_t nvarray_count_nonzero_int64(const int64_t *data, Py_ssize_t size) noexcept
+    Py_ssize_t nvarray_count_nonzero_int64(
+        const int64_t *data, Py_ssize_t size
+    ) noexcept
     void nvarray_count_adjacent_truth[Source](
-        const Source *source, int64_t *target,
-        Py_ssize_t batches, Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t step,
+        const Source *source,
+        int64_t *target,
+        Py_ssize_t batches,
+        Py_ssize_t rows,
+        Py_ssize_t columns,
+        Py_ssize_t step,
     ) noexcept
-    Py_ssize_t nvarray_float_zero_prefix(const double *source, Py_ssize_t size, Py_ssize_t step) noexcept
+    Py_ssize_t nvarray_float_zero_prefix(
+        const double *source, Py_ssize_t size, Py_ssize_t step
+    ) noexcept
     void nvarray_write_dense_nonzero_offsets(
         const double *data, Py_ssize_t size, int64_t *target, Py_ssize_t count
     ) noexcept
@@ -340,10 +359,14 @@ cdef tuple _nonzero_small_vector(_nonzero_type *data, Py_ssize_t n, Py_ssize_t s
 
 
 cdef tuple _nonzero_small_matrix(
-    _nonzero_type *data, Py_ssize_t rows, Py_ssize_t cols,
-    Py_ssize_t row_step, Py_ssize_t col_step,
+    _nonzero_type *data,
+    Py_ssize_t rows,
+    Py_ssize_t cols,
+    Py_ssize_t row_step,
+    Py_ssize_t col_step,
 ):
-    cdef int64_t row_snapshot[32], column_snapshot[32]
+    cdef int64_t row_snapshot[32]
+    cdef int64_t column_snapshot[32]
     cdef Py_ssize_t row, col, count = 0
     cdef nvarray row_indices, col_indices
     for row in range(rows):
@@ -365,23 +388,41 @@ cdef tuple _small_where_nonzero(nvarray a):
     cdef int kind = a._storage.kind
     if a._ndim == 1:
         if kind == FLOAT:
-            return _nonzero_small_vector(<double*>a._storage.data + a._offset, n, a._steps[0])
+            return _nonzero_small_vector(
+                <double*>a._storage.data + a._offset, n, a._steps[0]
+            )
         if kind == INT:
-            return _nonzero_small_vector(<int64_t*>a._storage.data + a._offset, n, a._steps[0])
-        return _nonzero_small_vector(<unsigned char*>a._storage.data + a._offset, n, a._steps[0])
+            return _nonzero_small_vector(
+                <int64_t*>a._storage.data + a._offset, n, a._steps[0]
+            )
+        return _nonzero_small_vector(
+            <unsigned char*>a._storage.data + a._offset, n, a._steps[0]
+        )
     if a._ndim == 2:
         m = a._dims[1]
         if m < 32 and n * m < 32:
             if kind == FLOAT:
                 return _nonzero_small_matrix(
-                    <double*>a._storage.data + a._offset, n, m, a._steps[0], a._steps[1],
+                    <double*>a._storage.data + a._offset,
+                    n,
+                    m,
+                    a._steps[0],
+                    a._steps[1],
                 )
             if kind == INT:
                 return _nonzero_small_matrix(
-                    <int64_t*>a._storage.data + a._offset, n, m, a._steps[0], a._steps[1],
+                    <int64_t*>a._storage.data + a._offset,
+                    n,
+                    m,
+                    a._steps[0],
+                    a._steps[1],
                 )
             return _nonzero_small_matrix(
-                <unsigned char*>a._storage.data + a._offset, n, m, a._steps[0], a._steps[1],
+                <unsigned char*>a._storage.data + a._offset,
+                n,
+                m,
+                a._steps[0],
+                a._steps[1],
             )
     return None
 
@@ -490,7 +531,9 @@ def flatnonzero(value):
 
 
 cdef inline bint _any_nonzero_vector(
-    _nonzero_type *data, Py_ssize_t n, Py_ssize_t step,
+    _nonzero_type *data,
+    Py_ssize_t n,
+    Py_ssize_t step,
 ) noexcept:
     cdef Py_ssize_t i, start = 0
     if _nonzero_type is double and NVARRAY_IEEE_BINARY64 and n >= 32:
@@ -503,8 +546,13 @@ cdef inline bint _any_nonzero_vector(
 
 @cython.cdivision(True)
 cdef Py_ssize_t _reduce_truth_typed(
-    _nonzero_type *data, nvarray a, Py_ssize_t n, Py_ssize_t ax, Py_ssize_t slices,
-    void *target, bint any_value,
+    _nonzero_type *data,
+    nvarray a,
+    Py_ssize_t n,
+    Py_ssize_t ax,
+    Py_ssize_t slices,
+    void *target,
+    bint any_value,
 ) noexcept:
     cdef Py_ssize_t sample, step, offset = a._offset, total = 0, width, rows, columns
     cdef Py_ssize_t coordinates[4]
@@ -547,48 +595,89 @@ cdef Py_ssize_t _reduce_truth_typed(
             return _any_nonzero_vector(data + offset, n, step)
         return _count_nonzero_vector(data + offset, n, step)
     if not n:
-        memset(target, 0, slices * (sizeof(unsigned char) if any_value else sizeof(int64_t)))
+        memset(
+            target,
+            0,
+            slices * (sizeof(unsigned char) if any_value else sizeof(int64_t)),
+        )
         return 0
-    if not any_value and 8 <= n <= 0xFFFFFFFF and ax < dimension and (step >= 8 or step <= -8):
-        dense_axis, dense_width, dense_step = dimension, a._dims[dimension], a._steps[dimension]
+    if (
+        not any_value
+        and 8 <= n <= 0xFFFFFFFF
+        and ax < dimension
+        and (step >= 8 or step <= -8)
+    ):
+        dense_axis, dense_width, dense_step = (
+            dimension,
+            a._dims[dimension],
+            a._steps[dimension],
+        )
         if dense_step == 1 or dense_step == 2:
             _collapse_inner_span(a, &dense_axis, &dense_width, dense_step)
             if dense_axis == 0 and step > 0:
                 columns = step // dense_step
                 nvarray_count_adjacent_truth(
-                    data + offset, <int64_t*>target, slices // columns, n, columns, dense_step,
+                    data + offset, <int64_t*>target,
+                    slices // columns,
+                    n,
+                    columns,
+                    dense_step,
                 )
                 return 0
-            if (ax == 0 and dense_axis == 1 and step == -dense_width * dense_step
-                and (_nonzero_type is not double or nvarray_can_reorder_float_elements())):
+            if (
+                ax == 0
+                and dense_axis == 1
+                and step == -dense_width * dense_step
+                and (
+                    _nonzero_type is not double or nvarray_can_reorder_float_elements()
+                )
+            ):
                 nvarray_count_adjacent_truth(
                     data + offset + (n - 1) * step, <int64_t*>target,
-                    1, n, dense_width, dense_step,
+                    1,
+                    n,
+                    dense_width,
+                    dense_step,
                 )
                 return 0
     for sample in range(a._ndim):
         coordinates[sample] = 0
     for sample in range(slices):
         if any_value:
-            (<unsigned char*>target)[sample] = _any_nonzero_vector(data + offset, n, step)
+            (<unsigned char*>target)[sample] = _any_nonzero_vector(
+                data + offset, n, step
+            )
         else:
             (<int64_t*>target)[sample] = _count_nonzero_vector(data + offset, n, step)
         if sample + 1 < slices:
-            offset = nvarray_next_axis_slice(a._dims, a._steps, coordinates, a._ndim, ax, offset)
+            offset = nvarray_next_axis_slice(
+                a._dims, a._steps, coordinates, a._ndim, ax, offset
+            )
     return 0
 
 
 cdef Py_ssize_t _reduce_truth(
-    nvarray a, Py_ssize_t n, Py_ssize_t ax, Py_ssize_t slices, nvarray result, bint any_value,
+    nvarray a,
+    Py_ssize_t n,
+    Py_ssize_t ax,
+    Py_ssize_t slices,
+    nvarray result,
+    bint any_value,
 ) noexcept:
     cdef void *target = NULL if result is None else result._storage.data
     if not slices:
         return 0
     if a._storage.kind == FLOAT:
-        return _reduce_truth_typed(<double*>a._storage.data, a, n, ax, slices, target, any_value)
+        return _reduce_truth_typed(
+            <double*>a._storage.data, a, n, ax, slices, target, any_value
+        )
     if a._storage.kind == INT:
-        return _reduce_truth_typed(<int64_t*>a._storage.data, a, n, ax, slices, target, any_value)
-    return _reduce_truth_typed(<unsigned char*>a._storage.data, a, n, ax, slices, target, any_value)
+        return _reduce_truth_typed(
+            <int64_t*>a._storage.data, a, n, ax, slices, target, any_value
+        )
+    return _reduce_truth_typed(
+        <unsigned char*>a._storage.data, a, n, ax, slices, target, any_value
+    )
 
 
 def count_nonzero(value, axis=None, keepdims=False):
@@ -655,9 +744,9 @@ def count_nonzero(value, axis=None, keepdims=False):
                 ax += a._ndim
             n = a._dims[ax]
             if keepdims:
-                shape = a._shape[:ax] + (1,) + a._shape[ax + 1:]
+                shape = a._shape[:ax] + (1,) + a._shape[ax + 1 :]
             else:
-                shape = a._shape[:ax] + a._shape[ax + 1:]
+                shape = a._shape[:ax] + a._shape[ax + 1 :]
             if not shape:
                 return _reduce_truth(a, n, ax, 1, None, False)
             result = _new_array(shape, INT, False)
@@ -668,7 +757,9 @@ def count_nonzero(value, axis=None, keepdims=False):
 
 @cython.cdivision(True)
 @cython.cdivision(True)
-cdef tuple _unravel_three_small(nvarray idx, tuple dimensions, Py_ssize_t total, bint fortran):
+cdef tuple _unravel_three_small(
+    nvarray idx, tuple dimensions, Py_ssize_t total, bint fortran
+):
     cdef nvarray first = _new_array(idx._shape, INT, False)
     cdef nvarray second = _new_array(idx._shape, INT, False)
     cdef nvarray third = _new_array(idx._shape, INT, False)
@@ -757,14 +848,19 @@ def unravel_index(indices, shape, order="C"):
         raise TypeError("indices must be integers")
     length = _array_size(idx)
     if (
-        ndims == 3 and 0 < total <= 0xFFFFFFFF and length
-        and idx._storage.kind == INT and type(indices) is nvarray
+        ndims == 3
+        and 0 < total <= 0xFFFFFFFF
+        and length
+        and idx._storage.kind == INT
+        and type(indices) is nvarray
         and type(order) is str
     ):
         return _unravel_three_small(idx, dimensions, total, order == "F")
     for j in range(len(dimensions)):
         outputs.append(_new_array(idx._shape, INT, False))
-    if not _is_contiguous(idx) or (idx._storage.kind == BOOL and type(idx) is not nvarray):
+    if not _is_contiguous(idx) or (
+        idx._storage.kind == BOOL and type(idx) is not nvarray
+    ):
         idx = _copy_array(idx)
     if idx._storage.kind == BOOL:
         idx = idx.astype(int)
@@ -829,7 +925,9 @@ def unravel_index(indices, shape, order="C"):
 
 
 @cython.cdivision(True)
-cdef inline int64_t _ravel_coordinate(int64_t coordinate, Py_ssize_t dim, int mode) except? -1:
+cdef inline int64_t _ravel_coordinate(
+    int64_t coordinate, Py_ssize_t dim, int mode
+) except? -1:
     if <uint64_t>coordinate >= <uint64_t>dim:
         if mode == 1:
             if coordinate < 0:
@@ -851,8 +949,13 @@ cdef inline int64_t _ravel_coordinate(int64_t coordinate, Py_ssize_t dim, int mo
 
 @cython.cdivision(True)
 cdef void _accumulate_ravel_coordinates(
-    nvarray a, nvarray result, const _index_span_type *data, Py_ssize_t length,
-    Py_ssize_t dim, Py_ssize_t stride, int mode,
+    nvarray a,
+    nvarray result,
+    const _index_span_type *data,
+    Py_ssize_t length,
+    Py_ssize_t dim,
+    Py_ssize_t stride,
+    int mode,
 ) except *:
     cdef _BroadcastRows rows
     cdef Py_ssize_t row, i
@@ -868,7 +971,9 @@ cdef void _accumulate_ravel_coordinates(
             contributions = larger_contributions.data()
         for i in range(rows.inner):
             coordinate = _ravel_coordinate(
-                _index_span_value(data[rows.ai + i * rows.step_a]), dim, mode,
+                _index_span_value(data[rows.ai + i * rows.step_a]),
+                dim,
+                mode,
             )
             contributions[i] = coordinate * stride
         for row in range(rows.rows):
@@ -885,7 +990,9 @@ cdef void _accumulate_ravel_coordinates(
         else:
             for i in range(rows.inner):
                 coordinate = _ravel_coordinate(
-                    _index_span_value(data[rows.ai + i * rows.step_a]), dim, mode,
+                    _index_span_value(data[rows.ai + i * rows.step_a]),
+                    dim,
+                    mode,
                 )
                 target[i] += coordinate * stride
         target += rows.inner
@@ -983,9 +1090,7 @@ def ravel_multi_index(multi_index, dims, mode="raise", order="C"):
         else:
             raise ValueError("invalid mode")
     _shape_size(dimensions)
-    for j in (
-        range(ndims - 1, -1, -1) if order == "C" else range(ndims)
-    ):
+    for j in (range(ndims - 1, -1, -1) if order == "C" else range(ndims)):
         dim = dimensions[j]
         native_dims[j] = dim
         native_strides[j] = stride
@@ -1041,13 +1146,21 @@ def ravel_multi_index(multi_index, dims, mode="raise", order="C"):
                 mode_code = mode_codes[j]
                 if a._storage.kind == INT:
                     _accumulate_ravel_coordinates(
-                        a, result, <int64_t*>a._storage.data, length,
-                        dim, stride, mode_code,
+                        a,
+                        result, <int64_t*>a._storage.data,
+                        length,
+                        dim,
+                        stride,
+                        mode_code,
                     )
                 else:
                     _accumulate_ravel_coordinates(
-                        a, result, <unsigned char*>a._storage.data, length,
-                        dim, stride, mode_code,
+                        a,
+                        result, <unsigned char*>a._storage.data,
+                        length,
+                        dim,
+                        stride,
+                        mode_code,
                     )
         return _scalar_result(result, scalar)
     for i in range(length):
@@ -1228,11 +1341,23 @@ cdef extern from *:
     #endif
     }
     """
-    Py_ssize_t nvarray_weighted_bin_period(const int64_t *, Py_ssize_t, Py_ssize_t *) noexcept
-    bint nvarray_weighted_period(const int64_t *, const double *, Py_ssize_t, Py_ssize_t, double *) noexcept
+    Py_ssize_t nvarray_weighted_bin_period(
+        const int64_t *, Py_ssize_t, Py_ssize_t *
+    ) noexcept
+    bint nvarray_weighted_period(
+        const int64_t *, const double *, Py_ssize_t, Py_ssize_t, double *
+    ) noexcept
     bint nvarray_indices_within(const int64_t *, Py_ssize_t, Py_ssize_t) noexcept
-    bint nvarray_weighted_small_histogram(const int64_t *, const double *, Py_ssize_t,
-        Py_ssize_t, Py_ssize_t, double *, Py_ssize_t *, fexcept_t *) noexcept
+    bint nvarray_weighted_small_histogram(
+        const int64_t *,
+        const double *,
+        Py_ssize_t,
+        Py_ssize_t,
+        Py_ssize_t,
+        double *,
+        Py_ssize_t *,
+        fexcept_t *,
+    ) noexcept
     void nvarray_weighted_histogram_flags(const fexcept_t *) noexcept
     bint nvarray_count_small_bins(
         const int64_t *source, Py_ssize_t length, int64_t *counts, Py_ssize_t *needed
@@ -1261,9 +1386,14 @@ def bincount(value, weights=None, minlength=0):
         a = <nvarray>value
         w = <nvarray>weights
         if (
-            a._ndim == 1 and a._storage.kind == INT and a._steps[0] == 1
-            and 0 < a._dims[0] <= 16 and w._ndim == 1 and w._storage.kind == FLOAT
-            and w._dims[0] == a._dims[0] and w._steps[0] == 1
+            a._ndim == 1
+            and a._storage.kind == INT
+            and a._steps[0] == 1
+            and 0 < a._dims[0] <= 16
+            and w._ndim == 1
+            and w._storage.kind == FLOAT
+            and w._dims[0] == a._dims[0]
+            and w._steps[0] == 1
         ):
             output_size = minlength
             if output_size >= 0:
@@ -1294,37 +1424,53 @@ def bincount(value, weights=None, minlength=0):
     if type(weights) is nvarray:
         w = weights
         direct_weights = (
-            w._ndim == 1
-            and w._dims[0] == length
-            and w._storage.kind == FLOAT
+            w._ndim == 1 and w._dims[0] == length and w._storage.kind == FLOAT
         )
-        if direct_weights and a._storage.kind == INT and output_size <= 64 and nvarray_weighted_small_histogram(
-            <int64_t*>a._storage.data + a._offset, <double*>w._storage.data + w._offset,
-            length, a._steps[0], w._steps[0], small_weights, &small_size, &histogram_flags,
+        if (
+            direct_weights
+            and a._storage.kind == INT
+            and output_size <= 64
+            and nvarray_weighted_small_histogram(
+                <int64_t*
+                >a._storage.data + a._offset,
+                <double*
+                >w._storage.data + w._offset,
+                length,
+                a._steps[0],
+                w._steps[0],
+                small_weights,
+                &small_size,
+                &histogram_flags,
+            )
         ):
             output_size = max(output_size, small_size)
             result = _new_vector((output_size,), output_size, FLOAT, False)
             memcpy(result._storage.data, small_weights, output_size * sizeof(double))
             nvarray_weighted_histogram_flags(&histogram_flags)
             return result
-        if direct_weights and a._storage.kind == INT and (
-            a._steps[0] != 1 or w._steps[0] != 1
+        if (
+            direct_weights
+            and a._storage.kind == INT
+            and (a._steps[0] != 1 or w._steps[0] != 1)
         ):
             # Keep the existing generic accumulation for NaN payloads.
             direct_weights = (
-                NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+                NVARRAY_IEEE_BINARY64
+                and sizeof(double) == sizeof(uint64_t)
                 and not _contains_nan_strided(
-                    <double*>w._storage.data + w._offset, length, w._steps[0],
+                    <double*>w._storage.data + w._offset,
+                    length,
+                    w._steps[0],
                 )
             )
-    if (
-        (weights is None or direct_weights)
-        and a._storage.kind == INT
-    ):
+    if (weights is None or direct_weights) and a._storage.kind == INT:
         source = <int64_t*>a._storage.data + a._offset
         source_step = a._steps[0]
-        if weights is None and source_step == 1 and length >= 64 and nvarray_count_small_bins(
-            source, length, small_counts, &small_size
+        if (
+            weights is None
+            and source_step == 1
+            and length >= 64
+            and nvarray_count_small_bins(source, length, small_counts, &small_size)
         ):
             output_size = max(output_size, small_size)
             result = _new_vector((output_size,), output_size, INT, output_size > 64)
@@ -1335,12 +1481,27 @@ def bincount(value, weights=None, minlength=0):
             period = nvarray_weighted_bin_period(source, length, &small_size)
         if period:
             output_size = max(output_size, small_size)
-        elif direct_weights and source_step == 1 and length >= 32 and output_size > 0 and nvarray_indices_within(
-            source, length, output_size,
+        elif (
+            direct_weights
+            and source_step == 1
+            and length >= 32
+            and output_size > 0
+            and nvarray_indices_within(
+                source,
+                length,
+                output_size,
+            )
         ):
             pass
-        elif source_step == 1 and length >= 32 and nvarray_int_minmax(
-            source, length, &minimum, &maximum,
+        elif (
+            source_step == 1
+            and length >= 32
+            and nvarray_int_minmax(
+                source,
+                length,
+                &minimum,
+                &maximum,
+            )
         ):
             if minimum < 0 or maximum >= PY_SSIZE_T_MAX:
                 for i in range(length):
@@ -1367,7 +1528,9 @@ def bincount(value, weights=None, minlength=0):
             weight_data = <double*>w._storage.data + w._offset
             weight_step = w._steps[0]
             weighted_target = <double*>result._storage.data
-            if period and nvarray_weighted_period(source, weight_data, length, period, weighted_target):
+            if period and nvarray_weighted_period(
+                source, weight_data, length, period, weighted_target
+            ):
                 return result
             if source_step == 1 and weight_step == 1:
                 for i in range(length):
@@ -1740,9 +1903,18 @@ cdef extern from *:
     }
     """
     void nvarray_search(
-        const void *data, Py_ssize_t size, Py_ssize_t step, int source_kind, const void *queries,
-        const Py_ssize_t *dims, const Py_ssize_t *steps, Py_ssize_t ndim,
-        Py_ssize_t count, int query_kind, bint right, int64_t *target,
+        const void *data,
+        Py_ssize_t size,
+        Py_ssize_t step,
+        int source_kind,
+        const void *queries,
+        const Py_ssize_t *dims,
+        const Py_ssize_t *steps,
+        Py_ssize_t ndim,
+        Py_ssize_t count,
+        int query_kind,
+        bint right,
+        int64_t *target,
     ) noexcept
 
 
@@ -1856,10 +2028,17 @@ def searchsorted(value, values, side="left"):
     if type(side) is str:
         nvarray_search(
             <char*>a._storage.data + a._offset * _itemsize(a._storage.kind),
-            a._dims[0], a._steps[0], a._storage.kind,
-            <char*>v._storage.data + v._offset * _itemsize(v._storage.kind),
-            v._dims, v._steps, v._ndim, length, v._storage.kind, right,
-            <int64_t*>result._storage.data,
+            a._dims[0],
+            a._steps[0],
+            a._storage.kind,
+            <char*
+            >v._storage.data + v._offset * _itemsize(v._storage.kind),
+            v._dims,
+            v._steps,
+            v._ndim,
+            length,
+            v._storage.kind,
+            right, <int64_t*>result._storage.data,
         )
         return _scalar_result(result, _is_scalar_input(values))
     for i in range(length):
@@ -1977,7 +2156,9 @@ cdef extern from *:
     """
     Py_ssize_t nvarray_interp_interval128(const double *, double) noexcept
     bint nvarray_interp_grid128(const double *, int *, int64_t *, uint64_t *) noexcept
-    Py_ssize_t nvarray_interp_grid_interval128(const double *, double, int, int64_t, uint64_t) noexcept
+    Py_ssize_t nvarray_interp_grid_interval128(
+        const double *, double, int, int64_t, uint64_t
+    ) noexcept
     bint nvarray_interp_identity(
         const double *samples, const double *queries, Py_ssize_t size, double *output
     ) noexcept
@@ -1985,9 +2166,15 @@ cdef extern from *:
 
 @cython.cdivision(True)
 cdef void _interp_two_queries(
-    nvarray queries, const _numeric_input *data, Py_ssize_t count,
-    const double *p, const double *f, double *target, Py_ssize_t fstep,
-    double left_value, double right_value,
+    nvarray queries,
+    const _numeric_input *data,
+    Py_ssize_t count,
+    const double *p,
+    const double *f,
+    double *target,
+    Py_ssize_t fstep,
+    double left_value,
+    double right_value,
 ) noexcept:
     cdef Py_ssize_t width, rows, step, offset = queries._offset, row, j
     cdef Py_ssize_t positions[4]
@@ -2032,10 +2219,17 @@ cdef void _interp_two_queries(
 
 @cython.cdivision(True)
 cdef void _interp_queries(
-    nvarray queries, const _numeric_input *data, Py_ssize_t count,
-    const double *p, const double *f, double *target,
-    Py_ssize_t n, Py_ssize_t pstep, Py_ssize_t fstep,
-    double left_value, double right_value,
+    nvarray queries,
+    const _numeric_input *data,
+    Py_ssize_t count,
+    const double *p,
+    const double *f,
+    double *target,
+    Py_ssize_t n,
+    Py_ssize_t pstep,
+    Py_ssize_t fstep,
+    double left_value,
+    double right_value,
 ) noexcept:
     cdef Py_ssize_t row, j, width, step, rows, offset = queries._offset
     cdef Py_ssize_t positions[4]
@@ -2051,8 +2245,17 @@ cdef void _interp_queries(
     cdef double slopes[256]
     if not count:
         return
-    if n == 2 and count >= 64 and cache_slopes and pstep == 1 and NVARRAY_IEEE_BINARY64 and _strict_finite_float_order(p, n):
-        _interp_two_queries(queries, data, count, p, f, target, fstep, left_value, right_value)
+    if (
+        n == 2
+        and count >= 64
+        and cache_slopes
+        and pstep == 1
+        and NVARRAY_IEEE_BINARY64
+        and _strict_finite_float_order(p, n)
+    ):
+        _interp_two_queries(
+            queries, data, count, p, f, target, fstep, left_value, right_value
+        )
         return
     if cache_slopes:
         memset(slope_ready, 0, n)
@@ -2078,7 +2281,9 @@ cdef void _interp_queries(
                 y = right_value
             else:
                 if approximate_grid and grid_misses >= 4:
-                    index = nvarray_interp_grid_interval128(p, t, grid_exponent, grid_base, grid_scale)
+                    index = nvarray_interp_grid_interval128(
+                        p, t, grid_exponent, grid_base, grid_scale
+                    )
                 elif (
                     previous + 1 < n
                     and t >= p[(previous + 1) * pstep]
@@ -2108,7 +2313,9 @@ cdef void _interp_queries(
                             if not uniform_grid and NVARRAY_IEEE_BINARY64:
                                 ordered_table = _strict_finite_float_order(p, n)
                                 if ordered_table and n == 128:
-                                    approximate_grid = nvarray_interp_grid128(p, &grid_exponent, &grid_base, &grid_scale)
+                                    approximate_grid = nvarray_interp_grid128(
+                                        p, &grid_exponent, &grid_base, &grid_scale
+                                    )
                     if uniform_grid:
                         estimate = (t - p[0]) / grid_step
                         if estimate >= n - 1:
@@ -2123,7 +2330,9 @@ cdef void _interp_queries(
                             index += 1
                     elif approximate_grid:
                         grid_misses += 1
-                        index = nvarray_interp_grid_interval128(p, t, grid_exponent, grid_base, grid_scale)
+                        index = nvarray_interp_grid_interval128(
+                            p, t, grid_exponent, grid_base, grid_scale
+                        )
                     elif ordered_table and n == 128:
                         index = nvarray_interp_interval128(p, t)
                     elif ordered_table:
@@ -2280,28 +2489,60 @@ def interp(x, xp, fp, left=None, right=None, period=None):
         query_data = <double*>queries._storage.data + queries._offset
     output = <double*>result._storage.data
     if (
-        NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
-        and period is None and left is None and right is None
-        and n >= 64 and count == n and p == f and pstep == 1 and fstep == 1
-        and query_data != NULL and queries._steps[0] == 1
+        NVARRAY_IEEE_BINARY64
+        and sizeof(double) == sizeof(uint64_t)
+        and period is None
+        and left is None
+        and right is None
+        and n >= 64
+        and count == n
+        and p == f
+        and pstep == 1
+        and fstep == 1
+        and query_data != NULL
+        and queries._steps[0] == 1
         and nvarray_interp_identity(p, query_data, n, output)
     ):
         return result
     _begin_float_errors(&saved_errors)
     if queries._storage.kind == FLOAT:
         _interp_queries(
-            queries, <double*>queries._storage.data, count, p, f, output,
-            n, pstep, fstep, left_value, right_value,
+            queries, <double*>queries._storage.data,
+            count,
+            p,
+            f,
+            output,
+            n,
+            pstep,
+            fstep,
+            left_value,
+            right_value,
         )
     elif queries._storage.kind == INT:
         _interp_queries(
-            queries, <int64_t*>queries._storage.data, count, p, f, output,
-            n, pstep, fstep, left_value, right_value,
+            queries, <int64_t*>queries._storage.data,
+            count,
+            p,
+            f,
+            output,
+            n,
+            pstep,
+            fstep,
+            left_value,
+            right_value,
         )
     else:
         _interp_queries(
-            queries, <unsigned char*>queries._storage.data, count, p, f, output,
-            n, pstep, fstep, left_value, right_value,
+            queries, <unsigned char*>queries._storage.data,
+            count,
+            p,
+            f,
+            output,
+            n,
+            pstep,
+            fstep,
+            left_value,
+            right_value,
         )
     if fesetexceptflag(&saved_errors, error_mask) != 0:
         raise RuntimeError("could not restore floating-point exception state")
@@ -2385,14 +2626,22 @@ cdef object _sort_axis(
                 return result
         if integer_values:
             nvarray_sort_integer_values(
-                <int64_t*>a._storage.data + a._offset, source_step, n,
-                <int64_t*>result._storage.data, 1, NULL, descending, scratch,
+                <int64_t*>a._storage.data + a._offset,
+                source_step,
+                n, <int64_t*>result._storage.data,
+                1,
+                NULL,
+                descending,
+                scratch,
             )
             return result
         if boolean_values:
             nvarray_sort_boolean_values(
-                <unsigned char*>a._storage.data + a._offset, source_step, n,
-                <unsigned char*>result._storage.data, 1, descending,
+                <unsigned char*>a._storage.data + a._offset,
+                source_step,
+                n, <unsigned char*>result._storage.data,
+                1,
+                descending,
             )
             return result
         if return_indices:
@@ -2441,21 +2690,45 @@ cdef object _sort_axis(
         source_bytes = <char*>a._storage.data + a._offset * width
         target_bytes = <char*>result._storage.data
         if (
-            n == 16 and not descending
+            n == 16
+            and not descending
             and (storage_kind == INT or (NVARRAY_IEEE_BINARY64 and sizeof(double) == 8))
-            and nvarray_sort16_columns(source_bytes, target_bytes, rows,
-                source_step, a._steps[1], storage_kind, return_indices)
+            and nvarray_sort16_columns(
+                source_bytes,
+                target_bytes,
+                rows,
+                source_step,
+                a._steps[1],
+                storage_kind,
+                return_indices,
+            )
         ):
             return result
-        if nvarray_sort_columns(source_bytes, target_bytes, n, rows,
-                source_step, a._steps[1], 0, rows, storage_kind, return_indices, descending,
-                NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)):
+        if nvarray_sort_columns(
+            source_bytes,
+            target_bytes,
+            n,
+            rows,
+            source_step,
+            a._steps[1],
+            0,
+            rows,
+            storage_kind,
+            return_indices,
+            descending,
+            NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t),
+        ):
             return result
     if a._ndim == 2 and ax == 1 and n <= 16:
         if not NVARRAY_COMMON_KERNELS and n == 3 and a._storage.kind == FLOAT:
             nvarray_sort_float_triplets(
-                <double*>a._storage.data + a._offset, result._storage.data, rows,
-                a._steps[0], a._steps[1], descending, return_indices,
+                <double*>a._storage.data + a._offset,
+                result._storage.data,
+                rows,
+                a._steps[0],
+                a._steps[1],
+                descending,
+                return_indices,
             )
             return result
         indices = _new_array((n,), INT, False)
@@ -2510,18 +2783,31 @@ cdef object _sort_axis(
         source_bytes = <char*>a._storage.data + source * width
         if integer_values:
             nvarray_sort_integer_values(
-                <const int64_t*>source_bytes, source_step, n,
-                <int64_t*>result._storage.data + target, target_step,
-                positions, descending, scratch,
+                <const int64_t*>source_bytes,
+                source_step,
+                n, <int64_t*>result._storage.data + target,
+                target_step,
+                positions,
+                descending,
+                scratch,
             )
         elif boolean_values:
             nvarray_sort_boolean_values(
-                <const unsigned char*>source_bytes, source_step, n,
-                <unsigned char*>result._storage.data + target, target_step, descending,
+                <const unsigned char*>source_bytes,
+                source_step,
+                n, <unsigned char*>result._storage.data + target,
+                target_step,
+                descending,
             )
         else:
             nvarray_sort_indices(
-                source_bytes, source_step, n, storage_kind, positions, descending, scratch,
+                source_bytes,
+                source_step,
+                n,
+                storage_kind,
+                positions,
+                descending,
+                scratch,
                 NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t),
             )
             if return_indices:
@@ -2531,7 +2817,9 @@ cdef object _sort_axis(
             elif storage_kind == BOOL:
                 bool_target = <unsigned char*>result._storage.data + target
                 for k in range(n):
-                    bool_target[k * target_step] = source_bytes[positions[k] * source_step] != 0
+                    bool_target[k * target_step] = (
+                        source_bytes[positions[k] * source_step] != 0
+                    )
             else:
                 target_bytes = <char*>result._storage.data + target * width
                 for k in range(n):
@@ -2697,8 +2985,10 @@ cdef tuple _unique_vector_inverse(nvarray a):
     if kind == FLOAT and n >= 128:
         inverse = _new_array((n,), INT, False)
         count = nvarray_unique_float_inverse(
-            <double*>a._storage.data + a._offset, a._steps[0], n, bounded,
-            <int64_t*>inverse._storage.data
+            <double*>a._storage.data + a._offset,
+            a._steps[0],
+            n,
+            bounded, <int64_t*>inverse._storage.data,
         )
         if count:
             result = _new_array((count,), FLOAT, False)
@@ -2834,8 +3124,11 @@ cdef object _unique_matrix_axis0(
             offset = a._offset + position * row_step
             if width:
                 _copy_normalized_span(
-                    <char*>a._storage.data + offset * itemsize, target,
-                    width, col_step, itemsize,
+                    <char*>a._storage.data + offset * itemsize,
+                    target,
+                    width,
+                    col_step,
+                    itemsize,
                 )
                 target += width * itemsize
             if return_index:
@@ -2859,8 +3152,15 @@ cdef tuple _unique_vector_counts(nvarray a):
     cdef int64_t histogram[64]
     cdef Py_ssize_t needed, distinct = 0, bucket, at = 0
     cdef nvarray values_result, counts_result
-    if a._storage.kind == INT and a._steps[0] == 1 and nvarray_count_small_bins(
-        <int64_t*>a._storage.data + a._offset, a._dims[0], histogram, &needed,
+    if (
+        a._storage.kind == INT
+        and a._steps[0] == 1
+        and nvarray_count_small_bins(
+            <int64_t*>a._storage.data + a._offset,
+            a._dims[0],
+            histogram,
+            &needed,
+        )
     ):
         for bucket in range(needed):
             distinct += histogram[bucket] != 0
@@ -2936,8 +3236,11 @@ cdef tuple _unique_vector_counts(nvarray a):
 
 
 cdef Py_ssize_t _mark_unique_vector_groups(
-    const _numeric_input *source, Py_ssize_t step, Py_ssize_t size,
-    int64_t *order, bint equal_nan,
+    const _numeric_input *source,
+    Py_ssize_t step,
+    Py_ssize_t size,
+    int64_t *order,
+    bint equal_nan,
 ) noexcept:
     cdef Py_ssize_t i, count = 0
     cdef _numeric_input value, previous = 0
@@ -2975,11 +3278,17 @@ cdef tuple _unique_vector_options(
     cdef int64_t *frequency = NULL
     cdef list outputs
     if kind == FLOAT:
-        count = _mark_unique_vector_groups(<const double*>source, step, n, order, equal_nan)
+        count = _mark_unique_vector_groups(
+            <const double*>source, step, n, order, equal_nan
+        )
     elif kind == INT:
-        count = _mark_unique_vector_groups(<const int64_t*>source, step, n, order, equal_nan)
+        count = _mark_unique_vector_groups(
+            <const int64_t*>source, step, n, order, equal_nan
+        )
     else:
-        count = _mark_unique_vector_groups(<const unsigned char*>source, step, n, order, equal_nan)
+        count = _mark_unique_vector_groups(
+            <const unsigned char*>source, step, n, order, equal_nan
+        )
     result = _new_array((count,), kind, False)
     target = <char*>result._storage.data
     if return_index:
@@ -3070,7 +3379,11 @@ cdef object _unique_float_nan_values(nvarray a, bint equal_nan, bint return_coun
 
 
 cdef object _unique_axis0_rows(
-    nvarray a, bint return_index, bint return_inverse, bint return_counts, bint has_nan,
+    nvarray a,
+    bint return_index,
+    bint return_inverse,
+    bint return_counts,
+    bint has_nan,
 ):
     cdef nvarray matrix = a, values
     cdef Py_ssize_t width
@@ -3080,7 +3393,9 @@ cdef object _unique_axis0_rows(
         if not _is_contiguous(a):
             matrix = _copy_array(a)
         matrix = _view(matrix, (a._dims[0], width), (width, 1), matrix._offset)
-    output = _unique_matrix_axis0(matrix, return_index, return_inverse, return_counts, has_nan)
+    output = _unique_matrix_axis0(
+        matrix, return_index, return_inverse, return_counts, has_nan
+    )
     if a._ndim == 2:
         return output
     if isinstance(output, tuple):
@@ -3181,7 +3496,9 @@ cdef extern from *:
         return 0;
     }
     """
-    Py_ssize_t nvarray_unique_float_period(const double *source, Py_ssize_t size) noexcept
+    Py_ssize_t nvarray_unique_float_period(
+        const double *source, Py_ssize_t size
+    ) noexcept
 
 
 def unique(
@@ -3207,10 +3524,15 @@ def unique(
     cdef Py_ssize_t i, length, period
     cdef double *source
     if (
-        NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
-        and a._ndim == 1 and a._storage.kind == FLOAT and a._steps[0] == 1
-        and axis is None and return_inverse is False
-        and return_index is False and return_counts is False
+        NVARRAY_IEEE_BINARY64
+        and sizeof(double) == sizeof(uint64_t)
+        and a._ndim == 1
+        and a._storage.kind == FLOAT
+        and a._steps[0] == 1
+        and axis is None
+        and return_inverse is False
+        and return_index is False
+        and return_counts is False
     ):
         length = a._dims[0]
         if length >= 64:
@@ -3268,7 +3590,9 @@ def unique(
         flat = _view(a, (_array_size(a),), (1,), a._offset)
     else:
         flat = _copy_array(a, True)
-    outputs = list(_unique_vector_options(flat, return_index, return_inverse, return_counts))
+    outputs = list(
+        _unique_vector_options(flat, return_index, return_inverse, return_counts)
+    )
     if return_inverse and a._ndim > 1:
         i = 1 + bool(return_index)
         outputs[i] = outputs[i].reshape(a._shape)

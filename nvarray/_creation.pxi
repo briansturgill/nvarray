@@ -205,13 +205,23 @@ def empty_like(value, dtype=None, *, shape=None):
     if shape is None and type(value) is nvarray:
         native = <nvarray>value
         if native._ndim == 1:
-            return _new_vector(native._shape, native._dims[0],
-                               native._storage.kind if dtype is None else _dtype_code(dtype), False)
-        return _new_array(native._shape, native._storage.kind if dtype is None else _dtype_code(dtype), False)
+            return _new_vector(
+                native._shape,
+                native._dims[0],
+                native._storage.kind if dtype is None else _dtype_code(dtype),
+                False,
+            )
+        return _new_array(
+            native._shape,
+            native._storage.kind if dtype is None else _dtype_code(dtype),
+            False,
+        )
     if shape is not None:
         if type(value) is nvarray and type(shape) is tuple and shape:
             if dtype is None:
-                return _new_array(_shape_tuple(shape), (<nvarray>value)._storage.kind, False)
+                return _new_array(
+                    _shape_tuple(shape), (<nvarray>value)._storage.kind, False
+                )
             if dtype is float or dtype is int or dtype is bool:
                 return _new_array(_shape_tuple(shape), _dtype_code(dtype), False)
         target_dtype = (
@@ -573,7 +583,11 @@ def arange(start, stop=None, step=1, dtype=None):
         and (dtype is None or dtype is int)
     ):
         first = PyLong_AsLongLongAndOverflow(start, &overflow)
-        if not overflow and -(<int64_t>1 << 53) <= first <= (<int64_t>1 << 53) and first <= PY_SSIZE_T_MAX:
+        if (
+            not overflow
+            and -(<int64_t>1 << 53) <= first <= (<int64_t>1 << 53)
+            and first <= PY_SSIZE_T_MAX
+        ):
             n = <Py_ssize_t>first if first > 0 else 0
             result = _new_vector((n,), n, INT, False)
             target = <int64_t*>result._storage.data

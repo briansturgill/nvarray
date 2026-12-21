@@ -96,8 +96,11 @@ def test_contiguous_row_reductions_match_strided_values(name):
 
 @pytest.mark.parametrize(
     "layout",
-    [(slice(None), slice(None)), (slice(None, None, -1), slice(None, None, -1)),
-     (slice(None, None, 2), slice(None))],
+    [
+        (slice(None), slice(None)),
+        (slice(None, None, -1), slice(None, None, -1)),
+        (slice(None, None, 2), slice(None)),
+    ],
 )
 def test_boolean_column_counts_across_batches_and_views(layout):
     values = (np.arange(521 * 67) % 251).astype(np.uint8).reshape(521, 67)[layout]
@@ -124,9 +127,10 @@ def test_nansum_preserves_sum_order_at_kernel_boundaries(length):
     source = nv.asarray(np.repeat(data, 2, axis=1))[:, ::2]
     output = nv.empty(2)
     assert nv.nansum(source, axis=-1, out=output) is output
-    assert output.tobytes() == nv.sum(
-        nv.asarray(np.where(np.isnan(data), 0.0, data)), axis=-1
-    ).tobytes()
+    assert (
+        output.tobytes()
+        == nv.sum(nv.asarray(np.where(np.isnan(data), 0.0, data)), axis=-1).tobytes()
+    )
 
 
 def test_boolean_column_counts_preserve_overlapping_input():
@@ -220,7 +224,9 @@ def test_wide_nan_extrema_match_strided_values_and_warn_before_writing(operation
     padded = nv.asarray(np.repeat(values, 2, axis=1))[:, ::2]
     if axis == 0:
         padded = padded.T
-    assert operation(source, axis=axis).tobytes() == operation(padded, axis=axis).tobytes()
+    assert (
+        operation(source, axis=axis).tobytes() == operation(padded, axis=axis).tobytes()
+    )
 
     values[-1] = np.nan
     expected = output.tobytes()
@@ -240,7 +246,9 @@ def test_wide_nan_extrema_return_empty_strided_output(operation):
 @pytest.mark.parametrize("operation", [nv.nanmin, nv.nanmax])
 @pytest.mark.parametrize("step", [-2, -1, 1, 2])
 @pytest.mark.parametrize("width", [64, 65])
-def test_nan_extrema_stepped_rows_preserve_ties_and_overlapping_output(operation, step, width):
+def test_nan_extrema_stepped_rows_preserve_ties_and_overlapping_output(
+    operation, step, width
+):
     rows = 12
     data = np.empty((rows, width * abs(step)), dtype=np.float64)
     data.fill(88)
@@ -381,10 +389,12 @@ def test_divmod_small_quotient_boundaries(divisor):
     unit = abs(divisor)
     boundaries = np.arange(1, 4) * unit
     values = np.resize(
-        np.concatenate(
-            ([unit / 3, 0.0], boundaries, np.nextafter(boundaries, 0),
-             np.nextafter(boundaries, np.inf))
-        ),
+        np.concatenate((
+            [unit / 3, 0.0],
+            boundaries,
+            np.nextafter(boundaries, 0),
+            np.nextafter(boundaries, np.inf),
+        )),
         65,
     )
     values = np.copysign(values, divisor)
@@ -1108,8 +1118,14 @@ def test_pair_extrema_nan_payloads_with_inplace_output(name, length):
     left = np.linspace(-1.0, 1.0, length)
     right = -left
     position = length - 5
-    left.view(np.uint64)[position:position + 2] = [0x7FF8000000000011, 0x7FF0000000000022]
-    right.view(np.uint64)[position:position + 2] = [0x7FF8000000000033, 0x7FF8000000000044]
+    left.view(np.uint64)[position : position + 2] = [
+        0x7FF8000000000011,
+        0x7FF0000000000022,
+    ]
+    right.view(np.uint64)[position : position + 2] = [
+        0x7FF8000000000033,
+        0x7FF8000000000044,
+    ]
     left[-1] = -0.0
     right[-1] = 0.0
     operation = getattr(nv, name)
@@ -1151,9 +1167,14 @@ def test_windows_contiguous_sqrt_matches_strided_crt_results(inplace):
     assert crt.fegetexceptflag(ctypes.byref(old_flags), 31) == 0
     bits = np.linspace(0.01, 3.0, 521).view(np.uint64)
     bits[[0, 31, 63, 127, 385, 511, 512, 520]] = [
-        0, 1, 0x7FF0000000000017, 0x7FF8000000000019,
-        0xBFF0000000000000, 0xFFF0000000000000,
-        0x8000000000000000, 0x8000000000000001,
+        0,
+        1,
+        0x7FF0000000000017,
+        0x7FF8000000000019,
+        0xBFF0000000000000,
+        0xFFF0000000000000,
+        0x8000000000000000,
+        0x8000000000000001,
     ]
     data = bits.view(np.float64)
     reference = nv.array(np.repeat(data, 2))[::2]
@@ -1596,7 +1617,9 @@ def test_directed_round_blocks_preserve_signed_zero_and_fallback(name, reverse):
     source = nv.array(values[::-1].copy())[::-1] if reverse else nv.array(values)
     operation = getattr(nv, name)
     expected = getattr(np, name)(values).view(np.uint64)
-    np.testing.assert_array_equal(np.asarray(operation(source)).view(np.uint64), expected)
+    np.testing.assert_array_equal(
+        np.asarray(operation(source)).view(np.uint64), expected
+    )
     output = nv.empty(source.shape)
     assert operation(source, out=output) is output
     np.testing.assert_array_equal(np.asarray(output).view(np.uint64), expected)
@@ -1919,7 +1942,9 @@ def test_sparse_meshgrid_two_contiguous_views(indexing, width):
     second = nv.asarray(exported, copy=False)
     a, b = nv.meshgrid(first, second, indexing=indexing, sparse=True, copy=False)
 
-    expected = np.meshgrid(np.arange(2.0, 5.0), exported, indexing=indexing, sparse=True)
+    expected = np.meshgrid(
+        np.arange(2.0, 5.0), exported, indexing=indexing, sparse=True
+    )
     np.testing.assert_array_equal(np.asarray(a), expected[0])
     np.testing.assert_array_equal(np.asarray(b), expected[1])
     assert a.strides == ((24, 8) if indexing == "xy" else (8, 8))
@@ -2425,7 +2450,7 @@ def test_forward_scalar_vector_shift_limits_and_tail(name, count, length):
 @pytest.mark.parametrize("name", ["left_shift", "right_shift"])
 def test_variable_shift_limits_and_reflected_reversed_tail(name):
     counts = np.resize(np.array([-1, 0, 1, 63, 64, 2**63 - 1], dtype=np.int64), 35)
-    values = np.resize(np.array([17, -17, -2**63, 2**63 - 1], dtype=np.int64), 35)
+    values = np.resize(np.array([17, -17, -(2**63), 2**63 - 1], dtype=np.int64), 35)
     values_array, counts_array = nv.array(values), nv.array(counts)
     operation, reference = getattr(nv, name), getattr(np, name)
     assert operation(values_array, counts_array, out=values_array) is values_array
@@ -2455,7 +2480,9 @@ def test_expanded_vector_trig_range_and_fallback(name, special):
 def test_cos_near_half_pi_with_signed_zeros_and_reversed_input():
     half_pi = np.pi / 2
     values = np.resize(
-        np.array([-0.0, 0.0, half_pi, np.nextafter(half_pi, 0), np.nextafter(half_pi, 2)]),
+        np.array(
+            [-0.0, 0.0, half_pi, np.nextafter(half_pi, 0), np.nextafter(half_pi, 2)]
+        ),
         131,
     )
     source = nv.array(values[::-1].copy())[::-1]
@@ -2737,6 +2764,8 @@ def test_paired_integer_extrema_follow_opposite_compact_directions(name):
     np.testing.assert_array_equal(np.asarray(output), expected)
     assert operation(values, reversed_values, out=reversed_values) is reversed_values
     np.testing.assert_array_equal(np.asarray(reversed_values), expected)
+
+
 @pytest.mark.parametrize("axis", [0, 1, 2])
 @pytest.mark.parametrize("dtype", [np.int64, np.bool_])
 def test_take_multidimensional_indices_on_each_strided_axis(axis, dtype):
@@ -2840,9 +2869,15 @@ def test_boolean_counts_normalize_borrowed_bytes(size):
 
 
 @pytest.mark.parametrize("axes", [(0, 2), (1, 3)])
-@pytest.mark.parametrize("operation,dtype", [
-    ("sum", int), ("sum", bool), ("sum", float), ("mean", float),
-])
+@pytest.mark.parametrize(
+    "operation,dtype",
+    [
+        ("sum", int),
+        ("sum", bool),
+        ("sum", float),
+        ("mean", float),
+    ],
+)
 def test_typed_reductions_on_strided_four_dimensional_views(axes, operation, dtype):
     values = (np.arange(420) % 19).reshape(3, 4, 5, 7).astype(dtype)
     selection = np.s_[::-1, ::2, :, ::-2]
@@ -2865,13 +2900,14 @@ def test_typed_batched_contractions_keep_int64_wraparound(operation):
         right = nv.transpose(right, (0, 2, 1))
         expected_right = expected_right.transpose(0, 2, 1)
     np.testing.assert_array_equal(
-        getattr(nv, operation)(left, right), getattr(np, operation)(expected_left, expected_right),
+        getattr(nv, operation)(left, right),
+        getattr(np, operation)(expected_left, expected_right),
     )
 
 
 @pytest.mark.parametrize("shape", [(1, 1, 2), (8, 9, 17)])
 def test_batched_inner_rounds_each_float_product_before_accumulating(shape):
-    offset = 2.0 ** -27
+    offset = 2.0**-27
     rows, columns, width = shape
     left = np.zeros((rows, width))
     right = np.zeros((columns, width))
@@ -2917,18 +2953,28 @@ def test_multidimensional_unique_preserves_first_zero_and_result_shapes(axis):
     data[2, 0, 0] = 0.0
     data[3, 0, 2] = 8.0
     source = nv.asarray(data)[::2, :, ::-1]
-    options = dict(axis=axis, return_index=True, return_inverse=True, return_counts=True)
+    options = dict(
+        axis=axis, return_index=True, return_inverse=True, return_counts=True
+    )
     actual = nv.unique(source, **options)
     expected = np.unique(data[::2, :, ::-1], **options)
     for left, right in zip(actual, expected):
         np.testing.assert_array_equal(left, right)
-    np.testing.assert_array_equal(np.signbit(np.asarray(actual[0])), np.signbit(expected[0]))
+    np.testing.assert_array_equal(
+        np.signbit(np.asarray(actual[0])), np.signbit(expected[0])
+    )
 
 
-@pytest.mark.parametrize("name,dtype", [
-    ("negative", np.float64), ("positive", np.float64),
-    ("absolute", np.int64), ("invert", np.int64), ("invert", np.bool_),
-])
+@pytest.mark.parametrize(
+    "name,dtype",
+    [
+        ("negative", np.float64),
+        ("positive", np.float64),
+        ("absolute", np.int64),
+        ("invert", np.int64),
+        ("invert", np.bool_),
+    ],
+)
 def test_typed_unary_writes_strided_output(name, dtype):
     data = (np.arange(168, dtype=np.int64) % 19 - 9).reshape(2, 3, 4, 7).astype(dtype)
     if dtype is np.int64:
@@ -2982,7 +3028,9 @@ def test_strided_integral_float_search_grid_checks_interior_and_queries(right, a
         points[63] += 0.25
     backing = np.empty(points.size * 2 - 1)
     backing[::2] = points
-    queries = np.resize(np.array([-65., -64., -1.5, -0.0, 0.5, 190., 192., np.nan]), (16, 16))
+    queries = np.resize(
+        np.array([-65.0, -64.0, -1.5, -0.0, 0.5, 190.0, 192.0, np.nan]), (16, 16)
+    )
     queries[0, 0] = 1.0
     side = "right" if right else "left"
     expected = np.searchsorted(points, queries, side=side)
@@ -2995,7 +3043,7 @@ def test_periodic_weighted_bins_keep_sequential_accumulation(altered):
     indices = np.arange(513, dtype=np.int64) % 7
     if altered:
         indices[257] = 13
-    weights = np.resize(np.array([1e16, 1., -1e16, 0.25, -0.0]), indices.size)
+    weights = np.resize(np.array([1e16, 1.0, -1e16, 0.25, -0.0]), indices.size)
     expected = np.bincount(indices, weights=weights, minlength=17)
     actual = nv.bincount(nv.asarray(indices), weights=nv.asarray(weights), minlength=17)
     assert actual.tobytes() == expected.tobytes()
@@ -3017,8 +3065,10 @@ def test_wide_arg_extrema_preserve_first_match_across_blocks(name, extreme):
 
 @pytest.mark.parametrize("reverse", [False, True])
 def test_integer_row_mean_retains_float_conversion_and_sum_tree(reverse):
-    values = np.resize(np.array([2**63 - 1, -(2**63), 2**53 + 1, -2**53, 7, -5],
-                               dtype=np.int64), (12, 65))
+    values = np.resize(
+        np.array([2**63 - 1, -(2**63), 2**53 + 1, -(2**53), 7, -5], dtype=np.int64),
+        (12, 65),
+    )
     source = nv.asarray(values)
     if reverse:
         source = source[::-1, ::-1]
@@ -3033,7 +3083,10 @@ def test_three_column_variance_rounds_products_before_sum(correction):
     differences = source - nv.mean(source, axis=1, keepdims=True)
     variance = nv.sum(nv.multiply(differences, differences), axis=1) / (3 - correction)
     assert nv.var(source, axis=1, correction=correction).tobytes() == variance.tobytes()
-    assert nv.std(source, axis=1, correction=correction).tobytes() == nv.sqrt(variance).tobytes()
+    assert (
+        nv.std(source, axis=1, correction=correction).tobytes()
+        == nv.sqrt(variance).tobytes()
+    )
 
 
 def test_boolean_inner_prefix_and_tail_with_noncanonical_truth_bytes():
@@ -3044,11 +3097,13 @@ def test_boolean_inner_prefix_and_tail_with_noncanonical_truth_bytes():
     left[1::2, 100] = 8
     right[1::2, 100] = 16
     left, right = left.view(np.bool_)[:, ::2], right.view(np.bool_)[:, ::2]
-    np.testing.assert_array_equal(nv.inner(nv.asarray(left), nv.asarray(right)), np.inner(left != 0, right != 0))
+    np.testing.assert_array_equal(
+        nv.inner(nv.asarray(left), nv.asarray(right)), np.inner(left != 0, right != 0)
+    )
 
 
 def test_bounded_power_norm_rows_preserve_serial_order():
-    raw = np.random.default_rng(33).uniform(0.3, 2., (32, 128))
+    raw = np.random.default_rng(33).uniform(0.3, 2.0, (32, 128))
     view = nv.asarray(raw)[:, ::2]
     packed = nv.asarray(raw[:, ::2].copy())
     expected = nv.linalg.norm(view, axis=1, ord=2.5).tobytes()
@@ -3076,8 +3131,10 @@ def test_exact_bounded_norm_abs_preserves_compensated_sum_and_flags(domain):
     env = ctypes.CDLL(None)
     previous_flags = ctypes.c_uint()
     assert env.fegetexceptflag(ctypes.byref(previous_flags), 31) == 0
-    values = np.linspace(0.125, 2., 512) if domain == "inexact_terms" else np.resize(
-        np.array([0.125, 0.25, -0.5, 1.0, 2.0]), 512
+    values = (
+        np.linspace(0.125, 2.0, 512)
+        if domain == "inexact_terms"
+        else np.resize(np.array([0.125, 0.25, -0.5, 1.0, 2.0]), 512)
     )
     backing = np.empty(values.size * 2)
     backing[::2] = values
@@ -3102,7 +3159,9 @@ def test_large_column_major_floor_preserves_serial_flags(reuse, exceptional):
 
     machine = platform.machine().lower()
     if machine not in ("arm64", "aarch64", "amd64", "x86_64") or sys.platform not in (
-        "win32", "darwin", "linux"
+        "win32",
+        "darwin",
+        "linux",
     ):
         pytest.skip("requires an established floating-point exception mask")
     env = ctypes.CDLL("ucrtbase.dll" if sys.platform == "win32" else None)

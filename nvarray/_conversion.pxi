@@ -1,6 +1,7 @@
 from cpython.list cimport PyList_GET_ITEM
 from cpython.buffer cimport PyObject_CheckBuffer
 
+
 cdef extern from *:
     """
     static PyObject *nvarray_fill_long_iterator(PyObject *iterator, int64_t *target,
@@ -73,7 +74,9 @@ def fromiter(iterable, dtype, count=-1):
         while size < requested:
             if kind == INT:
                 next_item = nvarray_fill_long_iterator(
-                    iterator, <int64_t*>result._storage.data, requested, &size,
+                    iterator, <int64_t*>result._storage.data,
+                    requested,
+                    &size,
                 )
                 if size == requested:
                     break
@@ -201,19 +204,12 @@ cdef nvarray _typed_buffer_layout(
     if <uintptr_t>storage.buffer.buf % width != 0:
         raise ValueError("buffer data must be aligned for the requested dtype")
     if storage.buffer.ndim == 1:
-        if (
-            storage.buffer.suboffsets != NULL
-            and storage.buffer.suboffsets[0] >= 0
-        ):
+        if storage.buffer.suboffsets != NULL and storage.buffer.suboffsets[0] >= 0:
             raise ValueError("indirect buffers are not supported")
         dim = storage.buffer.shape[0]
         if dim < 0:
             raise ValueError("negative dimensions are not allowed")
-        stride = (
-            width
-            if storage.buffer.strides == NULL
-            else storage.buffer.strides[0]
-        )
+        stride = width if storage.buffer.strides == NULL else storage.buffer.strides[0]
         if stride % width != 0:
             raise ValueError("buffer strides must be aligned for the requested dtype")
         storage.backing.kind = kind
@@ -237,10 +233,7 @@ cdef nvarray _typed_buffer_layout(
     layout.ndim = storage.buffer.ndim
     layout.offset = 0
     for i in range(storage.buffer.ndim):
-        if (
-            storage.buffer.suboffsets != NULL
-            and storage.buffer.suboffsets[i] >= 0
-        ):
+        if storage.buffer.suboffsets != NULL and storage.buffer.suboffsets[i] >= 0:
             raise ValueError("indirect buffers are not supported")
         dim = storage.buffer.shape[i]
         if dim < 0:
@@ -262,12 +255,16 @@ cdef nvarray _typed_buffer_layout(
     return result
 
 
-cdef nvarray _typed_buffer_layout_without_strides(_Storage storage, int kind, bint writable):
+cdef nvarray _typed_buffer_layout_without_strides(
+    _Storage storage, int kind, bint writable
+):
     cdef Py_ssize_t i
     for i in range(storage.buffer.ndim):
         if storage.buffer.suboffsets != NULL and storage.buffer.suboffsets[i] >= 0:
             raise ValueError("indirect buffers are not supported")
-    cdef tuple shape = _shape_tuple(_layout_tuple(storage.buffer.shape, storage.buffer.ndim))
+    cdef tuple shape = _shape_tuple(
+        _layout_tuple(storage.buffer.shape, storage.buffer.ndim)
+    )
     _shape_size(shape)
     storage.backing.kind = kind
     storage.backing.readonly = not writable
@@ -304,7 +301,11 @@ cdef inline int _native_buffer_kind(Py_buffer *buffer) noexcept:
     if buffer.itemsize == 8:
         if format[0] == b"d":
             return FLOAT
-        if format[0] == b"q" or format[0] == b"l" or (format[0] == b"n" and not explicit_size):
+        if (
+            format[0] == b"q"
+            or format[0] == b"l"
+            or (format[0] == b"n" and not explicit_size)
+        ):
             return INT
     if buffer.itemsize == 1 and format[0] == b"?":
         return BOOL
@@ -556,12 +557,26 @@ cdef object _copy_numpy_numbers(Py_buffer *buffer, object dtype):
     if format[0] == 0 or format[1] != 0:
         return None
     code = format[0]
-    if ((code == b"d" and buffer.itemsize == 8) or
-            (code == b"f" and buffer.itemsize == 4) or
-            (code == b"e" and buffer.itemsize == 2 and NVARRAY_IEEE_BINARY64)):
+    if (
+        (code == b"d" and buffer.itemsize == 8)
+        or (code == b"f" and buffer.itemsize == 4)
+        or (code == b"e" and buffer.itemsize == 2 and NVARRAY_IEEE_BINARY64)
+    ):
         inferred = FLOAT
-    elif code in (b"b", b"h", b"i", b"l", b"q", b"n",
-                  b"B", b"H", b"I", b"L", b"Q", b"N"):
+    elif code in (
+        b"b",
+        b"h",
+        b"i",
+        b"l",
+        b"q",
+        b"n",
+        b"B",
+        b"H",
+        b"I",
+        b"L",
+        b"Q",
+        b"N",
+    ):
         inferred = INT
         if code in (b"b", b"h", b"i", b"l", b"q", b"n"):
             if buffer.itemsize == 8:
@@ -586,13 +601,17 @@ cdef object _copy_numpy_numbers(Py_buffer *buffer, object dtype):
             return None
     else:
         return None
-    requested = (inferred if buffer.len else FLOAT) if dtype is None else _dtype_code(dtype)
+    requested = (
+        (inferred if buffer.len else FLOAT) if dtype is None else _dtype_code(dtype)
+    )
     if inferred == FLOAT and requested == INT and not NVARRAY_IEEE_BINARY64:
         return None
     if code in (b"q", b"Q") and requested == FLOAT and not NVARRAY_IEEE_BINARY64:
         return None
     result = _new_array(_layout_tuple(buffer.shape, buffer.ndim), requested, False)
-    if buffer.len and not nvarray_copy_numpy_numbers(buffer, result._storage.data, code, requested, swapped):
+    if buffer.len and not nvarray_copy_numpy_numbers(
+        buffer, result._storage.data, code, requested, swapped
+    ):
         return None
     return result
 
@@ -649,7 +668,10 @@ cdef object _copy_contiguous_numpy_cast(
     if kind == INT and target_kind == FLOAT:
         for i in range(size):
             memcpy(&integer, source + i * 8, sizeof(integer))
-            if integer < -<int64_t>9007199254740992 or integer > <int64_t>9007199254740992:
+            if (
+                integer < -<int64_t>9007199254740992
+                or integer > <int64_t>9007199254740992
+            ):
                 return None
 
     result = _new_array(_layout_tuple(buffer.shape, buffer.ndim), target_kind, False)
@@ -678,7 +700,9 @@ cdef inline void _copy_numpy_payload(Py_buffer *buffer, char *target) noexcept:
     if PyBuffer_IsContiguous(buffer, "C"):
         memcpy(target, buffer.buf, buffer.len)
     elif (
-        buffer.itemsize == 8 and buffer.ndim >= 2 and buffer.len >= 1024
+        buffer.itemsize == 8
+        and buffer.ndim >= 2
+        and buffer.len >= 1024
         and buffer.strides[0] == 8
         and buffer.shape[buffer.ndim - 1] >= 2
         and PyBuffer_IsContiguous(buffer, "F")
@@ -708,7 +732,9 @@ cdef object _copy_numpy_data(object value, Py_buffer *buffer, object dtype):
         if dtype is not float and dtype is not int and dtype is not bool:
             return None
         if PyBuffer_IsContiguous(buffer, "C"):
-            converted = _copy_contiguous_numpy_cast(buffer, <const char*>buffer.buf, kind, requested)
+            converted = _copy_contiguous_numpy_cast(
+                buffer, <const char*>buffer.buf, kind, requested
+            )
             if converted is not None:
                 return converted
         if kind == INT and requested == FLOAT and NVARRAY_IEEE_BINARY64:
@@ -790,7 +816,11 @@ def frombuffer(buffer, dtype=float, count=-1, offset=0):
     cdef int kind
     cdef Py_ssize_t width, items, start, available
     cdef char *data
-    if dtype is float and count is _frombuffer_entire_length and offset is _frombuffer_start:
+    if (
+        dtype is float
+        and count is _frombuffer_entire_length
+        and offset is _frombuffer_start
+    ):
         if type(buffer) is bytearray:
             result = nvarray.__new__(nvarray)
             result._storage = nvarray_new_bytearray_storage(buffer, &items, FLOAT)
@@ -806,7 +836,9 @@ def frombuffer(buffer, dtype=float, count=-1, offset=0):
             storage.backing.has_buffer = True
             available = storage.buffer.len
             if available < 0:
-                raise ValueError("offset must be non-negative and no greater than buffer length")
+                raise ValueError(
+                    "offset must be non-negative and no greater than buffer length"
+                )
             data = <char*>storage.buffer.buf
             storage.backing.readonly = storage.buffer.readonly
         if available & 7:
@@ -815,12 +847,16 @@ def frombuffer(buffer, dtype=float, count=-1, offset=0):
         if items and (<uintptr_t>data & 7):
             raise ValueError("buffer data must be aligned for the requested dtype")
     elif (
-        dtype is float and type(buffer) is bytearray
-        and type(count) is int and type(offset) is int
+        dtype is float
+        and type(buffer) is bytearray
+        and type(count) is int
+        and type(offset) is int
     ):
         items, start = count, offset
         result = nvarray.__new__(nvarray)
-        result._storage = nvarray_new_bytearray_range_storage(buffer, &items, start, FLOAT)
+        result._storage = nvarray_new_bytearray_range_storage(
+            buffer, &items, start, FLOAT
+        )
         result._storage_pin.backing = result._storage
         return _frombuffer_vector(result, items)
     else:
@@ -869,7 +905,8 @@ cdef inline int _array_scalar_kind(object value) except -1:
 
 
 cdef tuple _array_sequence_shape(object value):
-    cdef Py_ssize_t dimensions[4], count = 0
+    cdef Py_ssize_t dimensions[4]
+    cdef Py_ssize_t count = 0
     while isinstance(value, (tuple, list)):
         if count == 4:
             raise ValueError("arrays must have one to four dimensions")
@@ -881,7 +918,9 @@ cdef tuple _array_sequence_shape(object value):
     return _layout_tuple(dimensions, count)
 
 
-cdef int _scan_array_sequence(object value, tuple shape, Py_ssize_t axis, bint infer) except -1:
+cdef int _scan_array_sequence(
+    object value, tuple shape, Py_ssize_t axis, bint infer
+) except -1:
     cdef int kind = BOOL, child_kind
     cdef object item
     if not isinstance(value, (tuple, list)) or len(value) != shape[axis]:
@@ -896,14 +935,17 @@ cdef int _scan_array_sequence(object value, tuple shape, Py_ssize_t axis, bint i
                     kind = child_kind
     else:
         for item in value:
-            child_kind = _scan_array_sequence(item, shape, axis + 1, infer and kind != FLOAT)
+            child_kind = _scan_array_sequence(
+                item, shape, axis + 1, infer and kind != FLOAT
+            )
             if child_kind < kind:
                 kind = child_kind
     return kind
 
 
-cdef void _fill_array_sequence(nvarray result, object value, Py_ssize_t axis,
-                               Py_ssize_t offset) except *:
+cdef void _fill_array_sequence(
+    nvarray result, object value, Py_ssize_t axis, Py_ssize_t offset
+) except *:
     cdef Py_ssize_t i, count = result._dims[axis], step = result._steps[axis]
     cdef object item
     cdef int64_t *integers = <int64_t*>result._storage.data
@@ -921,7 +963,8 @@ cdef void _fill_array_sequence(nvarray result, object value, Py_ssize_t axis,
 
 @cython.cdivision(True)
 cdef inline object _array_indexed_value(object value, tuple shape, Py_ssize_t position):
-    cdef Py_ssize_t indices[4], axis, width, rank = len(shape)
+    cdef Py_ssize_t indices[4]
+    cdef Py_ssize_t axis, width, rank = len(shape)
     if rank == 0:
         return value[()]
     if rank == 1:
@@ -942,7 +985,11 @@ cdef object _copy_indexed_array(object value, tuple shape, object dtype):
     if dtype is not None:
         kind = _dtype_code(dtype)
     elif not size:
-        kind = _dtype_code(str(source_dtype)) if str(source_dtype) in ("float64", "int64", "bool") else FLOAT
+        kind = (
+            _dtype_code(str(source_dtype))
+            if str(source_dtype) in ("float64", "int64", "bool")
+            else FLOAT
+        )
     elif dtype_kind == "b":
         kind = BOOL
     elif dtype_kind in ("i", "u"):
@@ -1061,18 +1108,26 @@ def array(value, dtype=None, *, copy=True):
             return (<nvarray>value).astype(dtype)
         return (<nvarray>value).copy()
     if not isinstance(value, (tuple, list)):
-        buffer_input = not isinstance(value, (bytes, bytearray)) and PyObject_CheckBuffer(value)
+        buffer_input = not isinstance(
+            value, (bytes, bytearray)
+        ) and PyObject_CheckBuffer(value)
         if buffer_input:
             converted = _copy_numpy_buffer(value, dtype)
             if converted is not None:
                 return converted
         original_shape = getattr(value, "shape", None)
         if original_shape is not None:
-            return _copy_indexed_array(value, _shape_tuple(original_shape) if original_shape else (), dtype)
+            return _copy_indexed_array(
+                value, _shape_tuple(original_shape) if original_shape else (), dtype
+            )
         if buffer_input:
             return _copy_indexed_array(value, (len(value),), dtype)
     shape = _array_sequence_shape(value)
-    kind = _scan_array_sequence(value, shape, 0, dtype is None) if shape else _array_scalar_kind(value)
+    kind = (
+        _scan_array_sequence(value, shape, 0, dtype is None)
+        if shape
+        else _array_scalar_kind(value)
+    )
     if dtype is not None:
         kind = _dtype_code(dtype)
     elif not _shape_size(shape):
@@ -1147,7 +1202,8 @@ def asarray(value, dtype=None, *, copy=None):
             storage.backing.has_buffer = True
             kind = _native_buffer_kind(&storage.buffer)
             if (
-                kind >= 0 and storage.buffer.ndim <= 4
+                kind >= 0
+                and storage.buffer.ndim <= 4
                 and (dtype is None or _dtype_code(dtype) == kind)
             ):
                 return _typed_buffer_layout(

@@ -1,5 +1,6 @@
 from libc.stdint cimport uint8_t
 
+
 cdef extern from *:
     """
     #include <cstddef>
@@ -71,7 +72,7 @@ cdef extern from *:
     struct nvarray_assignment_cast {
         bool direct = false;
     #if NVARRAY_ARM_NEON
-        uint64_t status;
+        uint64_t status = 0;
     #endif
 
         void begin() noexcept {
@@ -348,28 +349,46 @@ cdef extern from *:
     """
     double nvarray_int64_to_double(int64_t value) noexcept
     void nvarray_assign_int64_to_double(
-        const int64_t *source, double *target, Py_ssize_t size,
+        const int64_t *source,
+        double *target,
+        Py_ssize_t size,
     ) noexcept
     cppclass nvarray_assignment_cast:
         void begin() noexcept
         void assign(const int64_t *source, double *target, Py_ssize_t size) noexcept
-        void assign_rows(const int64_t *source, double *target, Py_ssize_t rows,
-                         Py_ssize_t width, Py_ssize_t source_step, Py_ssize_t target_step) noexcept
+        void assign_rows(
+            const int64_t *source,
+            double *target,
+            Py_ssize_t rows,
+            Py_ssize_t width,
+            Py_ssize_t source_step,
+            Py_ssize_t target_step,
+        ) noexcept
+
     ctypedef struct _StorageData "nvarray_storage_data":
         void *data
         uint8_t kind
         bint has_buffer
         bint readonly
+
     cppclass _StoragePin "nvarray_storage_pin":
         _StorageData *backing
         void acquire(_StorageData *storage) noexcept
         void release() noexcept
     void nvarray_copy_packed_bytes(const void *, void *, Py_ssize_t) noexcept
-    _StorageData *nvarray_new_small_storage(size_t bytes, int kind, bint zero_fill) noexcept
-    _StorageData *nvarray_new_large_storage(size_t bytes, int kind, bint zero_fill) noexcept
+    _StorageData *nvarray_new_small_storage(
+        size_t bytes, int kind, bint zero_fill
+    ) noexcept
+    _StorageData *nvarray_new_large_storage(
+        size_t bytes, int kind, bint zero_fill
+    ) noexcept
     _StorageData *nvarray_new_column_major_storage(size_t bytes, int kind) noexcept
-    _StorageData *nvarray_new_immutable_bytes_storage(object owner, char *data, int kind) noexcept
-    _StorageData *nvarray_new_bytearray_storage(object owner, Py_ssize_t *items, int kind) except NULL
+    _StorageData *nvarray_new_immutable_bytes_storage(
+        object owner, char *data, int kind
+    ) noexcept
+    _StorageData *nvarray_new_bytearray_storage(
+        object owner, Py_ssize_t *items, int kind
+    ) except NULL
     _StorageData *nvarray_new_bytearray_range_storage(
         object owner, Py_ssize_t *items, Py_ssize_t start, int kind
     ) except NULL
@@ -396,7 +415,9 @@ cdef class _Storage:
 
 
 cdef inline _StorageData *_new_owned_backing(
-    Py_ssize_t length, int kind, bint zero_fill,
+    Py_ssize_t length,
+    int kind,
+    bint zero_fill,
 ) except NULL:
     cdef Py_ssize_t width = _itemsize(kind)
     cdef Py_ssize_t count = length if length else 1
@@ -690,7 +711,10 @@ cdef class nvarray:
             (<unsigned char*>self._storage.data)[offset] = bool(value)
 
     cdef inline void _assign_cast_element(
-        self, Py_ssize_t target, nvarray source, Py_ssize_t position,
+        self,
+        Py_ssize_t target,
+        nvarray source,
+        Py_ssize_t position,
     ) except *:
         cdef int kind = source._storage.kind
         if self._storage.kind == FLOAT:
@@ -700,21 +724,21 @@ cdef class nvarray:
                 )
             else:
                 (<double*>self._storage.data)[target] = (
-                    (<unsigned char*>source._storage.data)[position] != 0
-                )
+                    <unsigned char*>source._storage.data
+                )[position] != 0
         elif self._storage.kind == BOOL:
             if kind == INT:
                 (<unsigned char*>self._storage.data)[target] = (
-                    (<int64_t*>source._storage.data)[position] != 0
-                )
+                    <int64_t*>source._storage.data
+                )[position] != 0
             else:
                 (<unsigned char*>self._storage.data)[target] = (
-                    (<double*>source._storage.data)[position] != 0.0
-                )
+                    <double*>source._storage.data
+                )[position] != 0.0
         elif kind == BOOL:
             (<int64_t*>self._storage.data)[target] = (
-                (<unsigned char*>source._storage.data)[position] != 0
-            )
+                <unsigned char*>source._storage.data
+            )[position] != 0
         else:
             # Keep assignment's checked Python float-to-integer conversion.
             self._set(target, (<double*>source._storage.data)[position])
@@ -785,10 +809,18 @@ cdef class nvarray:
                         found |= (narrow[i] != 0) == integer
                 return found
             if self._storage.kind == INT:
-                return bool(_contains_strided_value(<int64_t*>self._storage.data, self, size, integer))
-            return bool(_contains_strided_value(
-                <unsigned char*>self._storage.data, self, size, <unsigned char>integer,
-            ))
+                return bool(
+                    _contains_strided_value(
+                        <int64_t*>self._storage.data, self, size, integer
+                    )
+                )
+            return bool(
+                _contains_strided_value(
+                    <unsigned char*>self._storage.data,
+                    self,
+                    size, <unsigned char>integer,
+                )
+            )
         if self._storage.kind == FLOAT and type(value) in (float, bool):
             scalar = PyFloat_AsDouble(value)
             if self._ndim == 1:
@@ -806,15 +838,26 @@ cdef class nvarray:
                         return True
                 return False
             size = _array_size(self)
-            return bool(size and _contains_strided_value(
-                <double*>self._storage.data, self, size, scalar,
-            ))
+            return bool(
+                size
+                and _contains_strided_value(
+                    <double*>self._storage.data,
+                    self,
+                    size,
+                    scalar,
+                )
+            )
         if isinstance(value, nvarray) or type(value) in (int, float, bool):
             matches = _as_array(_binary(self, value, 10))
             size = _array_size(matches)
-            return bool(size and _contains_strided_value(
-                <unsigned char*>matches._storage.data, matches, size, <unsigned char>1,
-            ))
+            return bool(
+                size
+                and _contains_strided_value(
+                    <unsigned char*>matches._storage.data,
+                    matches,
+                    size, <unsigned char>1,
+                )
+            )
         for i in range(self.size):
             if self._get(self._linear_offset(i)) == value:
                 return True
@@ -849,7 +892,8 @@ cdef class nvarray:
                 return self._get(self._scalar_offset_2d(<tuple>key))
             if (
                 (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64)
-                and self._steps[1] == -1 and type(key) is nvarray
+                and self._steps[1] == -1
+                and type(key) is nvarray
             ):
                 selected = _gather_short_reversed_mask_neon(self, <nvarray>key)
                 if selected is not None:
@@ -925,7 +969,8 @@ cdef class nvarray:
         return self._get(selected)
 
     def __setitem__(self, key, value):
-        cdef Py_ssize_t offset, slice_steps[2]
+        cdef Py_ssize_t offset
+        cdef Py_ssize_t slice_steps[2]
         cdef _BasicIndex basic
         cdef int kind
         if self._storage.readonly:
@@ -950,7 +995,8 @@ cdef class nvarray:
             return
         if type(key) is nvarray:
             if (
-                (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64) and type(value) is nvarray
+                (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64)
+                and type(value) is nvarray
                 and _scatter_short_exact_mask(self, <nvarray>key, <nvarray>value)
             ):
                 return
@@ -996,7 +1042,9 @@ cdef class nvarray:
     cdef object _select(self, object key):
         cdef tuple keys
         cdef list expanded = []
-        cdef Py_ssize_t shape[4], strides[4], ndim = 0
+        cdef Py_ssize_t shape[4]
+        cdef Py_ssize_t strides[4]
+        cdef Py_ssize_t ndim = 0
         cdef Py_ssize_t axis = 0
         cdef Py_ssize_t offset = self._offset
         cdef Py_ssize_t index, dim, stride, start, stop, step
@@ -1055,7 +1103,9 @@ cdef class nvarray:
             raise IndexError("arrays support at most four dimensions")
         if not ndim:
             return offset
-        return _view(self, _layout_tuple(shape, ndim), _layout_tuple(strides, ndim), offset)
+        return _view(
+            self, _layout_tuple(shape, ndim), _layout_tuple(strides, ndim), offset
+        )
 
     cdef void _require_writable(self) except *:
         if self._storage.readonly:
@@ -1098,7 +1148,10 @@ cdef class nvarray:
                 if not _strided_storage_overlaps_output(other, self, size):
                     if self._ndim == 2 and (
                         self._storage.kind != BOOL
-                        or (not self._storage.has_buffer and not other._storage.has_buffer)
+                        or (
+                            not self._storage.has_buffer
+                            and not other._storage.has_buffer
+                        )
                     ):
                         _copy_disjoint_2d(
                             self._storage.data,
@@ -1161,8 +1214,12 @@ cdef class nvarray:
                     if _strided_storage_overlaps_output(other, self, size):
                         other = _copy_array(other)
                     _copy_disjoint_assignment(
-                        self, other, _itemsize(self._storage.kind), size,
-                        self._storage.kind == FLOAT and _assignment_has_signaling_nan(other),
+                        self,
+                        other,
+                        _itemsize(self._storage.kind),
+                        size,
+                        self._storage.kind == FLOAT
+                        and _assignment_has_signaling_nan(other),
                     )
                 return
             if not size:
@@ -1171,13 +1228,18 @@ cdef class nvarray:
                 other = _copy_array(other)
             int_to_float = self._storage.kind == FLOAT and other._storage.kind == INT
             if (
-                int_to_float and self._shape == other._shape
-                and _is_contiguous(self) and _is_contiguous(other)
+                int_to_float
+                and self._shape == other._shape
+                and _is_contiguous(self)
+                and _is_contiguous(other)
             ):
                 cast.begin()
                 cast.assign(
-                    <int64_t*>other._storage.data + other._offset,
-                    <double*>self._storage.data + self._offset, size,
+                    <int64_t*
+                    >other._storage.data + other._offset,
+                    <double*
+                    >self._storage.data + self._offset,
+                    size,
                 )
                 return
             _broadcast_rows_init(&rows, other, self, self, size)
@@ -1190,16 +1252,24 @@ cdef class nvarray:
                     rows.ndim -= 1
                     for y in range(block_count):
                         cast.assign_rows(
-                            <int64_t*>other._storage.data + rows.ai,
-                            <double*>self._storage.data + rows.bi,
-                            block_rows, rows.inner, rows.a_steps[block], rows.b_steps[block],
+                            <int64_t*
+                            >other._storage.data + rows.ai,
+                            <double*
+                            >self._storage.data + rows.bi,
+                            block_rows,
+                            rows.inner,
+                            rows.a_steps[block],
+                            rows.b_steps[block],
                         )
                         if y + 1 < block_count:
                             _broadcast_rows_next(&rows)
                 else:
                     cast.assign(
-                        <int64_t*>other._storage.data + rows.ai,
-                        <double*>self._storage.data + rows.bi, rows.inner,
+                        <int64_t*
+                        >other._storage.data + rows.ai,
+                        <double*
+                        >self._storage.data + rows.bi,
+                        rows.inner,
                     )
             else:
                 for y in range(rows.rows):
@@ -1297,7 +1367,11 @@ cdef class nvarray:
         else:
             result = _new_array(self._shape, kind, False)
         if size and self._storage.kind == FLOAT and result._storage.kind == INT:
-            if 2 <= size <= 64 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
+            if (
+                2 <= size <= 64
+                and NVARRAY_IEEE_BINARY64
+                and sizeof(double) == sizeof(uint64_t)
+            ):
                 if self._ndim == 1:
                     step = self._steps[0]
                 elif _is_contiguous(self):
@@ -1311,7 +1385,9 @@ cdef class nvarray:
                     for i in range(size):
                         if (
                             _float_magnitude_bits(source[i * step])
-                            >= <uint64_t>0x43E0000000000000
+                            >=
+                            <uint64_t
+                            >0x43E0000000000000
                         ):
                             break
                     else:
@@ -1329,12 +1405,20 @@ cdef class nvarray:
                 if NVARRAY_X64_SSE2:
                     start = nvarray_cast_int64_prefix(source, target, size, 1)
                 else:
-                    start = nvarray_truncate_to_int_neon(source, target, size) if size >= 64 else 0
+                    start = (
+                        nvarray_truncate_to_int_neon(source, target, size)
+                        if size >= 64
+                        else 0
+                    )
                 for i in range(start, size):
                     target[i] = <int64_t>source[i]
             elif _is_reversed_contiguous_unary(self):
                 source = <double*>self._storage.data + self._offset
-                start = nvarray_cast_int64_prefix(source, target, size, -1) if NVARRAY_X64_SSE2 else 0
+                start = (
+                    nvarray_cast_int64_prefix(source, target, size, -1)
+                    if NVARRAY_X64_SSE2
+                    else 0
+                )
                 for i in range(start, size):
                     target[i] = <int64_t>source[-i]
             else:
@@ -1433,7 +1517,9 @@ cdef class nvarray:
                             else self._linear_offset(row * inner)
                         )
                         for i in range(inner):
-                            source[row * inner + i] = nvarray_int64_to_double(target[offset + i * step])
+                            source[row * inner + i] = nvarray_int64_to_double(
+                                target[offset + i * step]
+                            )
                 return result
         for i in range(size):
             result._set(i, self._get(self._linear_offset(i)))
@@ -1457,7 +1543,9 @@ cdef class nvarray:
         cdef Py_ssize_t known = 1
         cdef Py_ssize_t i, dim
         cdef Py_ssize_t first, second, stride, size, width
-        cdef Py_ssize_t dims[4], ndim, known_count = 0, known_dims[4]
+        cdef Py_ssize_t dims[4]
+        cdef Py_ssize_t ndim, known_count = 0
+        cdef Py_ssize_t known_dims[4]
         cdef tuple dimensions
         cdef nvarray source
         cdef nvarray result
@@ -1468,30 +1556,41 @@ cdef class nvarray:
             # For a simple concrete shape and packed source, allocate the
             # requested layout directly and copy the contiguous span.
             if (
-                self._ndim == 2 and self._steps[1] == 1
+                self._ndim == 2
+                and self._steps[1] == 1
                 and self._steps[0] == self._dims[1]
-                and len(shape) == 1 and type(shape[0]) is tuple
-                and len(shape[0]) == 2 and type(shape[0][0]) is int
+                and len(shape) == 1
+                and type(shape[0]) is tuple
+                and len(shape[0]) == 2
+                and type(shape[0][0]) is int
                 and type(shape[0][1]) is int
             ):
                 dimensions = <tuple>shape[0]
                 first, second = dimensions
                 size = self._dims[0] * self._dims[1]
-                if (first >= 0 and second >= 0
+                if (
+                    first >= 0
+                    and second >= 0
                     and (first == 0 or second <= PY_SSIZE_T_MAX // first)
-                    and first * second == size):
+                    and first * second == size
+                ):
                     result = _new_array(dimensions, self._storage.kind, False)
                     width = _itemsize(self._storage.kind)
                     if size:
-                        memcpy(result._storage.data,
-                               <char*>self._storage.data + self._offset * width,
-                               size * width)
+                        memcpy(
+                            result._storage.data,
+                            <char*
+                            >self._storage.data + self._offset * width,
+                            size * width,
+                        )
                     return result
             self = _copy_array(self)
         if len(shape) == 1 and isinstance(shape[0], (tuple, list)):
             shape = tuple(shape[0])
         if (
-            len(shape) == 1 and self._ndim == 1 and self._steps[0] == 1
+            len(shape) == 1
+            and self._ndim == 1
+            and self._steps[0] == 1
             and type(shape[0]) is int
         ):
             dim = shape[0]
@@ -1580,7 +1679,9 @@ cdef class nvarray:
             if copy is False:
                 raise ValueError("this reshape requires a copy")
             source = self.copy()
-        return _view(source, dimensions, _contiguous_strides(dimensions), source._offset)
+        return _view(
+            source, dimensions, _contiguous_strides(dimensions), source._offset
+        )
 
     @cython.binding(False)
     @cython.embedsignature(True)
@@ -1651,8 +1752,20 @@ cdef class nvarray:
         """Test whether all elements are true.
 
         Test whether all elements are true over an axis or the entire array."""
-        if axis is None and keepdims is False and out is None and (self._ndim == 1 or _is_contiguous(self)):
-            return bool(_all_slice(self, self._offset, _array_size(self), self._steps[0] if self._ndim == 1 else 1))
+        if (
+            axis is None
+            and keepdims is False
+            and out is None
+            and (self._ndim == 1 or _is_contiguous(self))
+        ):
+            return bool(
+                _all_slice(
+                    self,
+                    self._offset,
+                    _array_size(self),
+                    self._steps[0] if self._ndim == 1 else 1,
+                )
+            )
         return all(self, axis=axis, keepdims=keepdims, out=out)
 
     def any(self, axis=None, keepdims=False, *, out=None):
@@ -1697,7 +1810,11 @@ cdef class nvarray:
     def __add__(a, b):
         """Add elements with broadcasting."""
         if not NVARRAY_COMMON_KERNELS:
-            if NVARRAY_X64_SSE2 and type(a) is nvarray and (<nvarray>a)._storage.kind == FLOAT:
+            if (
+                NVARRAY_X64_SSE2
+                and type(a) is nvarray
+                and (<nvarray>a)._storage.kind == FLOAT
+            ):
                 direct = _direct_float_vector_add(a, b)
                 if direct is not None:
                     return direct
@@ -2006,8 +2123,10 @@ cdef class nvarray:
         cdef nvarray left
         cdef Py_ssize_t width
         if (
-            type(self) is nvarray and type(other) is nvarray
-            and self._ndim == 2 and (<nvarray>other)._ndim == 2
+            type(self) is nvarray
+            and type(other) is nvarray
+            and self._ndim == 2
+            and (<nvarray>other)._ndim == 2
         ):
             left = <nvarray>other
             if left._storage.kind == INT and self._storage.kind == INT:
@@ -2051,7 +2170,8 @@ cdef class nvarray:
                     if size > PY_SSIZE_T_MAX // width:
                         raise OverflowError("array is too large")
                     return PyBytes_FromStringAndSize(
-                        <char*>self._storage.data + self._offset * width, size * width,
+                        <char*>self._storage.data + self._offset * width,
+                        size * width,
                     )
                 c_order = True
             else:
@@ -2077,13 +2197,20 @@ cdef class nvarray:
                 memcpy(target, source + self._offset * width, size * width)
                 return result
             if (
-                width == 8 and size >= 128 and self._dims[0] >= 2 and self._dims[1] >= 2
-                and self._steps[1] == 1 and self._steps[0] == self._dims[1]
+                width == 8
+                and size >= 128
+                and self._dims[0] >= 2
+                and self._dims[1] >= 2
+                and self._steps[1] == 1
+                and self._steps[0] == self._dims[1]
             ):
                 transposed_shape[0] = self._dims[1]
                 transposed_shape[1] = self._dims[0]
                 nvarray_copy_fortran_words(
-                    source + self._offset * 8, target, transposed_shape, 2,
+                    source + self._offset * 8,
+                    target,
+                    transposed_shape,
+                    2,
                 )
                 return result
             position = 0
@@ -2111,7 +2238,8 @@ cdef class nvarray:
                 if size > PY_SSIZE_T_MAX // width:
                     raise OverflowError("array is too large")
                 return PyBytes_FromStringAndSize(
-                    <char*>self._storage.data + self._offset * width, size * width,
+                    <char*>self._storage.data + self._offset * width,
+                    size * width,
                 )
             return self.transpose().tobytes(order="C")
         if size == 0:
@@ -2142,7 +2270,11 @@ cdef class nvarray:
             return _restore_pickled_array, (self._shape, float, values)
         # The reader accepts both these names and the older builtin type objects.
         if type(self) is nvarray:
-            dtype = "float" if self._storage.kind == FLOAT else "int" if self._storage.kind == INT else "bool"
+            dtype = (
+                "float"
+                if self._storage.kind == FLOAT
+                else "int" if self._storage.kind == INT else "bool"
+            )
         else:
             dtype = self.dtype
         return _restore_pickled_buffer, (
@@ -2190,7 +2322,11 @@ def _restore_pickled_buffer(shape, dtype, data, byteorder):
     cdef nvarray result
     cdef unsigned char *source
     cdef unsigned char *target
-    if type(shape) is tuple and len(<tuple>shape) == 1 and type((<tuple>shape)[0]) is int:
+    if (
+        type(shape) is tuple
+        and len(<tuple>shape) == 1
+        and type((<tuple>shape)[0]) is int
+    ):
         dimensions = <tuple>shape
         size = dimensions[0]
         if size < 0:
@@ -2210,7 +2346,11 @@ def _restore_pickled_buffer(shape, dtype, data, byteorder):
         raise OverflowError("pickle array is too large")
     if len(data) != size * width:
         raise ValueError("pickle byte count does not match shape")
-    result = _new_vector(dimensions, size, kind, False) if vector else _new_array(dimensions, kind, False)
+    result = (
+        _new_vector(dimensions, size, kind, False)
+        if vector
+        else _new_array(dimensions, kind, False)
+    )
     if not size:
         return result
     source = <unsigned char*>PyBytes_AS_STRING(data)
@@ -2244,7 +2384,10 @@ cdef inline Py_ssize_t _next_strided_row(
 
 @cython.cdivision(True)
 cdef inline void _collapse_inner_span(
-    nvarray value, Py_ssize_t *axis, Py_ssize_t *width, Py_ssize_t step,
+    nvarray value,
+    Py_ssize_t *axis,
+    Py_ssize_t *width,
+    Py_ssize_t step,
 ) noexcept:
     cdef Py_ssize_t dim, outer_step
     while axis[0] > 0:
@@ -2271,7 +2414,10 @@ ctypedef fused _membership_type:
 
 @cython.cdivision(True)
 cdef bint _contains_strided_value(
-    const _membership_type *data, nvarray a, Py_ssize_t size, _membership_type value,
+    const _membership_type *data,
+    nvarray a,
+    Py_ssize_t size,
+    _membership_type value,
 ) noexcept:
     cdef Py_ssize_t offset = a._offset, last = a._ndim - 1, width, step, rows, i, j
     cdef Py_ssize_t coordinates[4]
@@ -2329,17 +2475,25 @@ cdef void _copy_strided_to_contiguous(
     if size >= 16 and (value._steps[last] == -1 or inner == 1):
         if _is_reversed_contiguous_unary(value):
             _copy_reversed_bytes(
-                <char*>value._storage.data + offset * width, target, size, width,
+                <char*>value._storage.data + offset * width,
+                target,
+                size,
+                width,
             )
             return
     if (
-        width == 8 and size >= 128 and last > 0 and inner >= 2
-        and value._dims[0] >= 2 and value._steps[0] == 1
+        width == 8
+        and size >= 128
+        and last > 0
+        and inner >= 2
+        and value._dims[0] >= 2
+        and value._steps[0] == 1
         and _has_fortran_layout(value)
     ):
         nvarray_copy_fortran_words(
             <const char*>value._storage.data + offset * 8,
-            target, value._dims, <int>value._ndim
+            target,
+            value._dims, <int>value._ndim,
         )
         return
     for axis in range(last):
@@ -2379,8 +2533,11 @@ cdef inline nvarray _copy_packed_vector(nvarray value):
     cdef Py_ssize_t size = value._dims[0], width = _itemsize(value._storage.kind)
     cdef nvarray result = _new_vector(value._shape, size, value._storage.kind, False)
     if size:
-        nvarray_copy_packed_bytes(<char*>value._storage.data + value._offset * width,
-                                  result._storage.data, size * width)
+        nvarray_copy_packed_bytes(
+            <char*>value._storage.data + value._offset * width,
+            result._storage.data,
+            size * width,
+        )
     return result
 
 
@@ -2389,9 +2546,7 @@ cdef nvarray _copy_array(nvarray value, bint flatten=False):
     cdef Py_ssize_t size = value._dims[0] if value._ndim == 1 else _array_size(value)
     cdef Py_ssize_t width = _itemsize(value._storage.kind)
     cdef bint packed_matrix = (
-        value._ndim == 2
-        and value._steps[1] == 1
-        and value._steps[0] == value._dims[1]
+        value._ndim == 2 and value._steps[1] == 1 and value._steps[0] == value._dims[1]
     )
     if value._ndim == 1:
         if value._steps[0] == 1:
@@ -2407,8 +2562,11 @@ cdef nvarray _copy_array(nvarray value, bint flatten=False):
         result = _new_array(value._shape, value._storage.kind, False)
     if size:
         if packed_matrix or _is_contiguous(value):
-            nvarray_copy_packed_bytes(<char*>value._storage.data + value._offset * width,
-                                      result._storage.data, size * width)
+            nvarray_copy_packed_bytes(
+                <char*>value._storage.data + value._offset * width,
+                result._storage.data,
+                size * width,
+            )
         else:
             _copy_strided_to_contiguous(value, <char*>result._storage.data, size, width)
     return result
@@ -2432,7 +2590,9 @@ cdef inline bint _is_2d_scalar_key(object key) noexcept:
     )
 
 
-cdef inline bint _full_scalar_index(nvarray source, tuple key, Py_ssize_t *offset) except -1:
+cdef inline bint _full_scalar_index(
+    nvarray source, tuple key, Py_ssize_t *offset
+) except -1:
     cdef PyObject *indices[4]
     cdef Py_ssize_t axis, position = source._offset
     for axis in range(source._ndim):
@@ -2440,7 +2600,10 @@ cdef inline bint _full_scalar_index(nvarray source, tuple key, Py_ssize_t *offse
         if type(<object>indices[axis]) is not int:
             return False
     for axis in range(source._ndim):
-        position += _checked_scalar_index(<object>indices[axis], source._dims[axis]) * source._steps[axis]
+        position += (
+            _checked_scalar_index(<object>indices[axis], source._dims[axis])
+            * source._steps[axis]
+        )
     offset[0] = position
     return True
 
@@ -2453,7 +2616,9 @@ cdef struct _BasicIndex:
 
 
 @cython.overflowcheck(True)
-cdef inline Py_ssize_t _index_slice_stride(Py_ssize_t stride, Py_ssize_t step) except? -1:
+cdef inline Py_ssize_t _index_slice_stride(
+    Py_ssize_t stride, Py_ssize_t step
+) except? -1:
     return stride * step
 
 
@@ -2466,7 +2631,8 @@ cdef bint _basic_index(nvarray source, object key, _BasicIndex *layout) except -
     if type(key) is tuple:
         keys = key
         if (
-            source._ndim > 2 and len(keys) == source._ndim
+            source._ndim > 2
+            and len(keys) == source._ndim
             and _full_scalar_index(source, keys, &layout.offset)
         ):
             layout.ndim = 0
@@ -2513,7 +2679,9 @@ cdef bint _basic_index(nvarray source, object key, _BasicIndex *layout) except -
     for i in range(len(keys)):
         part = keys[i]
         if type(part) is int:
-            layout.offset += _checked_scalar_index(part, source._dims[axis]) * source._steps[axis]
+            layout.offset += (
+                _checked_scalar_index(part, source._dims[axis]) * source._steps[axis]
+            )
             axis += 1
         elif type(part) is slice:
             PySlice_GetIndicesEx(
@@ -2729,12 +2897,22 @@ cdef extern from *:
         object key, Py_ssize_t length, Py_ssize_t step, Py_ssize_t *first
     ) noexcept
     void nvarray_copy_sparse_two(
-        char *target, const char *source, Py_ssize_t rows, Py_ssize_t columns,
-        Py_ssize_t target_step, Py_ssize_t source_step, int width, bint reverse
+        char *target,
+        const char *source,
+        Py_ssize_t rows,
+        Py_ssize_t columns,
+        Py_ssize_t target_step,
+        Py_ssize_t source_step,
+        int width,
+        bint reverse,
     ) noexcept
     void nvarray_copy_translated_sparse_two(
-        char *dst, const char *src, Py_ssize_t rows, Py_ssize_t columns,
-        Py_ssize_t row_step, Py_ssize_t column_step
+        char *dst,
+        const char *src,
+        Py_ssize_t rows,
+        Py_ssize_t columns,
+        Py_ssize_t row_step,
+        Py_ssize_t column_step,
     ) noexcept
     void nvarray_copy_reverse_flat(
         char *target, const char *source, Py_ssize_t size, int width
@@ -2752,8 +2930,10 @@ cdef bint _copy_translated_assignment(nvarray target, nvarray source) noexcept:
     rows, columns = target._dims[0], target._dims[1]
     row_step, column_step = target._steps[0], target._steps[1]
     if (
-        row_step <= 0 or column_step <= 0
-        or row_step != source._steps[0] or column_step != source._steps[1]
+        row_step <= 0
+        or column_step <= 0
+        or row_step != source._steps[0]
+        or column_step != source._steps[1]
         or (row_step - 1) // column_step < columns - 1
     ):
         return False
@@ -2770,11 +2950,17 @@ cdef bint _copy_translated_assignment(nvarray target, nvarray source) noexcept:
     origin = first + (source._offset + tail) * 8
     destination = first + (target._offset + tail) * 8
     if column_step == 2 or column_step == -2:
-        nvarray_copy_translated_sparse_two(destination, origin, rows, columns, row_step, column_step)
+        nvarray_copy_translated_sparse_two(
+            destination, origin, rows, columns, row_step, column_step
+        )
         return True
     for row in range(rows):
         for column in range(columns):
-            memcpy(destination + column * column_step * 8, origin + column * column_step * 8, 8)
+            memcpy(
+                destination + column * column_step * 8,
+                origin + column * column_step * 8,
+                8,
+            )
         if row + 1 < rows:
             origin += row_step * 8
             destination += row_step * 8
@@ -2807,23 +2993,31 @@ cdef void _copy_disjoint_2d(
         )
         return
     if (
-        not NVARRAY_COMMON_KERNELS and size >= 32
+        not NVARRAY_COMMON_KERNELS
+        and size >= 32
         and (columns <= 1 or column_step == -1)
         and (rows <= 1 or row_step == -columns)
         and _is_contiguous(other)
     ):
         nvarray_copy_reverse_flat(
-            <char*>data + (offset - (size - 1)) * width,
-            <char*>other._storage.data + other._offset * width,
-            size,
-            <int>width,
+            <char*
+            >data + (offset - (size - 1)) * width,
+            <char*
+            >other._storage.data + other._offset * width,
+            size, <int>width,
         )
         return
     if other._steps[1] == 1 and (column_step == 2 or column_step == -2):
         nvarray_copy_sparse_two(
-            <char*>data + offset * width,
-            <char*>other._storage.data + other._offset * width,
-            rows, columns, row_step, other._steps[0], <int>width, column_step == -2,
+            <char*
+            >data + offset * width,
+            <char*
+            >other._storage.data + other._offset * width,
+            rows,
+            columns,
+            row_step,
+            other._steps[0], <int>width,
+            column_step == -2,
         )
         return
     for x in range(rows):
@@ -2872,7 +3066,10 @@ cdef bint _assignment_has_signaling_nan(nvarray source) noexcept:
 
 @cython.cdivision(True)
 cdef void _copy_disjoint_assignment(
-    nvarray target, nvarray source, Py_ssize_t width, Py_ssize_t size,
+    nvarray target,
+    nvarray source,
+    Py_ssize_t width,
+    Py_ssize_t size,
     bint check_float_values=False,
 ) noexcept:
     cdef _BroadcastRows it
@@ -2884,7 +3081,12 @@ cdef void _copy_disjoint_assignment(
     cdef char *dst
     cdef volatile bint conversion_check
     _broadcast_rows_init(&it, source, target, target, size)
-    if not check_float_values and width == 8 and it.ndim > 1 and it.step_a == it.step_b == 1:
+    if (
+        not check_float_values
+        and width == 8
+        and it.ndim > 1
+        and it.step_a == it.step_b == 1
+    ):
         # Visit a whole block of packed rows before advancing the outer cursor.
         block = it.ndim - 2
         block_rows = it.dims[block]
@@ -2898,19 +3100,39 @@ cdef void _copy_disjoint_assignment(
             dst = target_data + it.bi * 8
             if inner_bytes == 8:
                 for column in range(block_rows):
-                    memcpy(dst + column * target_row_bytes, src + column * source_row_bytes, 8)
+                    memcpy(
+                        dst + column * target_row_bytes,
+                        src + column * source_row_bytes,
+                        8,
+                    )
             elif inner_bytes == 16:
                 for column in range(block_rows):
-                    memcpy(dst + column * target_row_bytes, src + column * source_row_bytes, 16)
+                    memcpy(
+                        dst + column * target_row_bytes,
+                        src + column * source_row_bytes,
+                        16,
+                    )
             elif inner_bytes == 24:
                 for column in range(block_rows):
-                    memcpy(dst + column * target_row_bytes, src + column * source_row_bytes, 24)
+                    memcpy(
+                        dst + column * target_row_bytes,
+                        src + column * source_row_bytes,
+                        24,
+                    )
             elif inner_bytes == 32:
                 for column in range(block_rows):
-                    memcpy(dst + column * target_row_bytes, src + column * source_row_bytes, 32)
+                    memcpy(
+                        dst + column * target_row_bytes,
+                        src + column * source_row_bytes,
+                        32,
+                    )
             else:
                 for column in range(block_rows):
-                    memcpy(dst + column * target_row_bytes, src + column * source_row_bytes, inner_bytes)
+                    memcpy(
+                        dst + column * target_row_bytes,
+                        src + column * source_row_bytes,
+                        inner_bytes,
+                    )
             if row + 1 < block_count:
                 _broadcast_rows_next(&it)
         return
@@ -2934,9 +3156,12 @@ cdef void _copy_disjoint_assignment(
             _broadcast_rows_next(&it)
 
 
-cdef inline bint _assign_full_3d_int_float(nvarray target, object key, object value) except -1:
+cdef inline bint _assign_full_3d_int_float(
+    nvarray target, object key, object value
+) except -1:
     cdef nvarray source
-    cdef Py_ssize_t directions[3], offset, plane, row_step, plane_step
+    cdef Py_ssize_t directions[3]
+    cdef Py_ssize_t offset, plane, row_step, plane_step
     cdef nvarray_assignment_cast cast
     cdef const int64_t *src
     cdef double *dst
@@ -2944,10 +3169,13 @@ cdef inline bint _assign_full_3d_int_float(nvarray target, object key, object va
         return False
     source = <nvarray>value
     if (
-        source._ndim != 3 or source._storage.kind != INT
-        or source._dims[0] != target._dims[0] or source._dims[1] != target._dims[1]
+        source._ndim != 3
+        or source._storage.kind != INT
+        or source._dims[0] != target._dims[0]
+        or source._dims[1] != target._dims[1]
         or source._dims[2] != target._dims[2]
-        or source._steps[2] != 1 or target._steps[2] != 1
+        or source._steps[2] != 1
+        or target._steps[2] != 1
         or not nvarray_full_slice_directions(key, directions)
     ):
         return False
@@ -2967,8 +3195,12 @@ cdef inline bint _assign_full_3d_int_float(nvarray target, object key, object va
     cast.begin()
     for plane in range(target._dims[0]):
         cast.assign_rows(
-            src + plane * source._steps[0], dst + plane * plane_step,
-            target._dims[1], target._dims[2], source._steps[1], row_step,
+            src + plane * source._steps[0],
+            dst + plane * plane_step,
+            target._dims[1],
+            target._dims[2],
+            source._steps[1],
+            row_step,
         )
     return True
 
@@ -3028,7 +3260,9 @@ cdef nvarray _view(nvarray source, tuple shape, tuple strides, Py_ssize_t offset
     return result
 
 
-cdef nvarray _external_view(_Storage storage, tuple shape, tuple strides, Py_ssize_t offset):
+cdef nvarray _external_view(
+    _Storage storage, tuple shape, tuple strides, Py_ssize_t offset
+):
     cdef nvarray result = nvarray.__new__(nvarray)
     result._use_external_storage(storage)
     _set_view_layout(result, shape, strides, offset)
@@ -3226,7 +3460,11 @@ cdef inline nvarray _new_column_major_result(nvarray source, int dtype):
     cdef Py_ssize_t axis, size = 1
     cdef Py_ssize_t width
     cdef _StorageData *backing
-    if source._ndim == 2 and source._steps[0] == 1 and source._steps[1] == source._dims[0]:
+    if (
+        source._ndim == 2
+        and source._steps[0] == 1
+        and source._steps[1] == source._dims[0]
+    ):
         result._shape = source._shape
         result._strides = source._strides
         result._ndim = 2
@@ -3371,8 +3609,12 @@ cdef object _to_list(nvarray value, Py_ssize_t offset, Py_ssize_t axis, bint tup
         return value._get(offset)
     if axis == value._ndim - 1:
         return nvarray_sequence_to_python(
-            value._storage.data, offset, value._dims[axis], value._steps[axis],
-            value._storage.kind, tuples,
+            value._storage.data,
+            offset,
+            value._dims[axis],
+            value._steps[axis],
+            value._storage.kind,
+            tuples,
         )
     n = value._dims[axis]
     step = value._steps[axis]

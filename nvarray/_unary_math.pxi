@@ -120,12 +120,18 @@ cdef object _libm_unary(object value, int op, object out=None):
     cdef fexcept_t saved
     cdef object name
     cdef bint packed_result = (
-        out is None and a._ndim == 2 and a._storage.kind == FLOAT
-        and a._steps[1] == 1 and a._steps[0] == a._dims[1]
+        out is None
+        and a._ndim == 2
+        and a._storage.kind == FLOAT
+        and a._steps[1] == 1
+        and a._steps[0] == a._dims[1]
     )
     cdef bint packed_arcsinh = (
-        NVARRAY_AARCH64_GLIBC_239 and op == 7 and packed_result
-        and type(value) is nvarray and 16 <= length <= 96
+        NVARRAY_AARCH64_GLIBC_239
+        and op == 7
+        and packed_result
+        and type(value) is nvarray
+        and 16 <= length <= 96
     )
     if packed_result:
         result = _new_packed_matrix_like(a, length)
@@ -162,8 +168,11 @@ cdef object _libm_unary(object value, int op, object out=None):
         out is not None or packed_result or _is_contiguous(a)
     )
     if (
-        (NVARRAY_ARM64_KERNELS or NVARRAY_X64_SSE2) and op == 10
-        and out is None and contiguous and type(value) is nvarray
+        (NVARRAY_ARM64_KERNELS or NVARRAY_X64_SSE2)
+        and op == 10
+        and out is None
+        and contiguous
+        and type(value) is nvarray
     ):
         source = <double*>a._storage.data + a._offset
         target = <double*>result._storage.data + result._offset
@@ -177,15 +186,20 @@ cdef object _libm_unary(object value, int op, object out=None):
             NVARRAY_AARCH64_GLIBC_239
             and (op <= 6 or op in (8, 9) or packed_arcsinh)
             and type(value) is nvarray
-            and 16 <= length <= 96 and length % 2 == 0
+            and 16 <= length <= 96
+            and length % 2 == 0
             and nvarray_glibc_libm_small(source, target, length, op)
         ):
             return result
         vector_attempted = (
-            type(value) is nvarray and length >= 16 and (
+            type(value) is nvarray
+            and length >= 16
+            and (
                 NVARRAY_DARWIN_ARM64
                 or (
-                    NVARRAY_X64_LIBMVEC and op <= 8 and length % 4 == 0
+                    NVARRAY_X64_LIBMVEC
+                    and op <= 8
+                    and length % 4 == 0
                     and (length <= 64 or (length <= 96 and (op <= 6 or op == 8)))
                 )
             )
@@ -212,7 +226,8 @@ cdef object _libm_unary(object value, int op, object out=None):
         if (
             not start
             and (
-                NVARRAY_MSVC_SCALAR_LIBM or op in (3, 5, 7, 9)
+                NVARRAY_MSVC_SCALAR_LIBM
+                or op in (3, 5, 7, 9)
                 or (op == 1 and length >= 2048 and not nvarray_vector_math_enabled())
                 or (NVARRAY_DARWIN_ARM64 and op == 4)
             )
@@ -225,7 +240,9 @@ cdef object _libm_unary(object value, int op, object out=None):
         target = <double*>result._storage.data + result._offset
         if a._storage.kind == FLOAT:
             source = <double*>a._storage.data + a._offset
-            if NVARRAY_MSVC_ARM64 or (NVARRAY_MSVC_X64 and nvarray_vector_math_enabled()):
+            if NVARRAY_MSVC_ARM64 or (
+                NVARRAY_MSVC_X64 and nvarray_vector_math_enabled()
+            ):
                 start = nvarray_reversed_vector_libm(source, target, length, op)
                 if not start and nvarray_cached_scalar_libm(
                     source, target, length, -1, op
@@ -589,28 +606,46 @@ def trunc(value, out=None, *, casting="same_kind"):
     cdef double *data
     cdef uint64_t bits
     if (
-        NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
-        and out is None and type(value) is nvarray and type(casting) is str and casting == "same_kind"
+        NVARRAY_IEEE_BINARY64
+        and sizeof(double) == sizeof(uint64_t)
+        and out is None
+        and type(value) is nvarray
+        and type(casting) is str
+        and casting == "same_kind"
     ):
         source = value
-        if source._ndim == 1 and source._storage.kind == FLOAT and source._steps[0] == 1:
+        if (
+            source._ndim == 1
+            and source._storage.kind == FLOAT
+            and source._steps[0] == 1
+        ):
             length = source._dims[0]
             if 0 < length <= 3:
                 data = <double*>source._storage.data + source._offset
                 for i in range(length):
                     memcpy(&bits, data + i, sizeof(bits))
-                    if (bits & <uint64_t>0x7FFFFFFFFFFFFFFF) >= <uint64_t>0x7FF0000000000000:
+                    if (
+                        (bits & <uint64_t>0x7FFFFFFFFFFFFFFF)
+                        >=
+                        <uint64_t
+                        >0x7FF0000000000000
+                    ):
                         break
                 else:
                     destination = _new_vector(source._shape, length, FLOAT, False)
                     for i in range(length):
-                        (<double*>destination._storage.data)[i] = nvarray_libm_trunc(data[i])
+                        (<double*>destination._storage.data)[i] = nvarray_libm_trunc(
+                            data[i]
+                        )
                     return destination
             elif (NVARRAY_ARM64_KERNELS or NVARRAY_X64_SSE2) and length >= 16:
                 destination = _new_vector(source._shape, length, FLOAT, False)
                 if nvarray_trunc_quiet_prefix(
-                    <double*>source._storage.data + source._offset,
-                    <double*>destination._storage.data, length,
+                    <double*
+                    >source._storage.data + source._offset,
+                    <double*
+                    >destination._storage.data,
+                    length,
                 ):
                     return destination
                 return _libm_unary(source, 10, destination)
@@ -627,8 +662,10 @@ def trunc(value, out=None, *, casting="same_kind"):
                 (NVARRAY_ARM64_KERNELS or NVARRAY_X64_SSE2)
                 and source._storage.kind == FLOAT
                 and nvarray_trunc_quiet_prefix(
-                    <double*>source._storage.data + source._offset,
-                    <double*>destination._storage.data + destination._offset,
+                    <double*
+                    >source._storage.data + source._offset,
+                    <double*
+                    >destination._storage.data + destination._offset,
                     _array_size(source),
                 )
             ):
@@ -719,7 +756,9 @@ cdef inline void _contiguous_sqrt_float(
 
 
 cdef inline void _grouped_scalar_libm(
-    const double *source, double *target, Py_ssize_t size,
+    const double *source,
+    double *target,
+    Py_ssize_t size,
     double (*evaluate)(double) noexcept,
 ) noexcept:
     cdef Py_ssize_t i, end = size - size % 4
@@ -895,7 +934,9 @@ cdef void _contiguous_sign_integer(
         target[i] = (source[i] > 0) - (source[i] < 0)
 
 
-cdef inline void _contiguous_rint(double *source, double *target, Py_ssize_t size) noexcept:
+cdef inline void _contiguous_rint(
+    double *source, double *target, Py_ssize_t size
+) noexcept:
     cdef Py_ssize_t i = nvarray_round_neon(source, target, size, 1)
     for i in range(i, size):
         target[i] = nvarray_libm_nearbyint(source[i])
@@ -1003,13 +1044,17 @@ cdef object _math_unary(object value, int op):
                     size * _itemsize(kind),
                 )
         return _scalar_result(result, _is_scalar_input(value))
-    if NVARRAY_MSVC_X64 and op == 9 and kind == FLOAT and _is_reversed_contiguous_unary(a):
+    if (
+        NVARRAY_MSVC_X64
+        and op == 9
+        and kind == FLOAT
+        and _is_reversed_contiguous_unary(a)
+    ):
         result = _new_array(a._shape, FLOAT, False)
         size = _array_size(a)
         if size:
             _strided_math_unary(
-                <double*>a._storage.data + a._offset,
-                <double*>result._storage.data,
+                <double*>a._storage.data + a._offset, <double*>result._storage.data,
                 size,
                 -1,
                 op,
@@ -1269,9 +1314,13 @@ cdef bint _bounded_integer_sine_repeats(nvarray a, Py_ssize_t size) noexcept:
 
 
 cdef void _cached_integer_sine_span(
-    const int64_t *source, double *target, Py_ssize_t count,
-    Py_ssize_t source_step, Py_ssize_t target_step,
-    double *cache, uint64_t *seen,
+    const int64_t *source,
+    double *target,
+    Py_ssize_t count,
+    Py_ssize_t source_step,
+    Py_ssize_t target_step,
+    double *cache,
+    uint64_t *seen,
 ) noexcept:
     cdef Py_ssize_t i
     cdef int64_t value
@@ -1295,7 +1344,11 @@ cdef void _cached_integer_sine_span(
 
 @cython.cdivision(True)
 cdef void _transcendental_output_rows(
-    nvarray a, nvarray result, const _round_input_type *source, Py_ssize_t size, int op,
+    nvarray a,
+    nvarray result,
+    const _round_input_type *source,
+    Py_ssize_t size,
+    int op,
 ) noexcept:
     cdef Py_ssize_t last = a._ndim - 1
     cdef Py_ssize_t inner = a._dims[last], source_step = a._steps[last]
@@ -1312,13 +1365,17 @@ cdef void _transcendental_output_rows(
     cdef uint64_t seen[4]
     if _round_input_type is int64_t:
         cached_integer_sine = (
-            op == 1 and size >= 1024 and nvarray_can_reorder_float_elements()
+            op == 1
+            and size >= 1024
+            and nvarray_can_reorder_float_elements()
             and _bounded_integer_sine_repeats(a, size)
         )
         if cached_integer_sine:
             memset(seen, 0, sizeof(seen))
         vector_int_sqrt = (
-            op == 5 and source_step == 2 and target_step == 2
+            op == 5
+            and source_step == 2
+            and target_step == 2
             and (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64 or NVARRAY_PARALLEL_ELEMENTWISE)
         )
         if op == 1 or (op == 5 and source_step == 2 and target_step == 2):
@@ -1331,12 +1388,19 @@ cdef void _transcendental_output_rows(
                 last -= 1
                 inner *= a._dims[last]
     if _round_input_type is int64_t:
-        if (vector_int_sqrt and NVARRAY_PARALLEL_ELEMENTWISE and size >= 16384
-            and last <= 1 and (last == 0 or result._steps[0] >= 2 * inner)
-            and not _strided_storage_overlaps_output(a, result, size)):
+        if (
+            vector_int_sqrt
+            and NVARRAY_PARALLEL_ELEMENTWISE
+            and size >= 16384
+            and last <= 1
+            and (last == 0 or result._steps[0] >= 2 * inner)
+            and not _strided_storage_overlaps_output(a, result, size)
+        ):
             if nvarray_parallel_sqrt_step_two(
                 source + source_offset, <double*>result._storage.data + target_offset,
-                size, inner, a._steps[0] if last == 1 else 0,
+                size,
+                inner,
+                a._steps[0] if last == 1 else 0,
                 result._steps[0] if last == 1 else 0,
             ):
                 return
@@ -1357,17 +1421,25 @@ cdef void _transcendental_output_rows(
                         dst[i * target_step] = c_sin(<double>src[i * source_step])
                     else:
                         # Keep the constant arguments used for Boolean sine.
-                        dst[i * target_step] = c_sin(1.0) if src[i * source_step] else c_sin(0.0)
+                        dst[i * target_step] = (
+                            c_sin(1.0) if src[i * source_step] else c_sin(0.0)
+                        )
         else:
             start = 0
             if _round_input_type is int64_t:
                 if vector_int_sqrt:
                     start = nvarray_int64_sqrt_step_two(src, dst, inner)
             for i in range(start, inner):
-                dst[i * target_step] = c_sqrt(<double>_numeric_value(src[i * source_step]))
+                dst[i * target_step] = c_sqrt(
+                    <double>_numeric_value(src[i * source_step])
+                )
         if row + 1 < rows:
-            source_offset = _next_strided_row(a, source_offset, source_coordinates, last)
-            target_offset = _next_strided_row(result, target_offset, target_coordinates, last)
+            source_offset = _next_strided_row(
+                a, source_offset, source_coordinates, last
+            )
+            target_offset = _next_strided_row(
+                result, target_offset, target_coordinates, last
+            )
 
 
 cdef object _transcendental_output(object value, int op, object out):
@@ -1438,13 +1510,18 @@ cdef object _transcendental_output(object value, int op, object out):
         elif a._storage.kind == INT:
             _transcendental_output_rows(a, result, <int64_t*>a._storage.data, size, op)
         else:
-            _transcendental_output_rows(a, result, <unsigned char*>a._storage.data, size, op)
+            _transcendental_output_rows(
+                a, result, <unsigned char*>a._storage.data, size, op
+            )
     return _copy_output(result, output)
 
 
 cdef object _direct_math_unary(object value, object out, int op):
     cdef nvarray a, output = _direct_unary_destination(
-        value, out, FLOAT, allow_fortran=op in (5, 6, 7),
+        value,
+        out,
+        FLOAT,
+        allow_fortran=op in (5, 6, 7),
     )
     cdef double *source
     cdef double *target
@@ -1630,7 +1707,9 @@ def invert(value, out=None, *, casting="same_kind", order="C"):
                 data = <const int64_t*>source._storage.data + source._offset
                 target = <int64_t*>destination._storage.data + destination._offset
                 start = 0
-                if size >= 16 and (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64 or NVARRAY_X64_SSE2):
+                if size >= 16 and (
+                    NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64 or NVARRAY_X64_SSE2
+                ):
                     start = nvarray_integer_unary(data, target, size, 2, 1)
                 for i in range(start, size):
                     target[i] = ~data[i]
@@ -1659,8 +1738,10 @@ cdef object _allocated_sin(object value):
     if NVARRAY_AARCH64_GLIBC_239 and type(value) is nvarray:
         a = value
         if (
-            a._storage.kind == FLOAT and a._ndim == 2
-            and a._steps[1] == 1 and a._steps[0] == a._dims[1]
+            a._storage.kind == FLOAT
+            and a._ndim == 2
+            and a._steps[1] == 1
+            and a._steps[0] == a._dims[1]
         ):
             size = a._dims[0] * a._dims[1]
             if 64 <= size <= 96:
@@ -1834,8 +1915,10 @@ cdef nvarray _fresh_directed_rounding(object value, int op):
         result = _new_array(source._shape, FLOAT, False)
     if size:
         _floor_ceil(
-            <double*>source._storage.data + source._offset,
-            <double*>result._storage.data,
+            <double*
+            >source._storage.data + source._offset,
+            <double*
+            >result._storage.data,
             size,
             op,
         )
@@ -1928,7 +2011,11 @@ def radians(value, out=None, *, casting="same_kind"):
     cdef Py_ssize_t i, size = a._dims[0] if a._ndim == 1 else _array_size(a)
     cdef nvarray result = direct_output
     if result is None:
-        result = _new_vector(a._shape, size, FLOAT, False) if a._ndim == 1 else _new_array(a._shape, FLOAT, False)
+        result = (
+            _new_vector(a._shape, size, FLOAT, False)
+            if a._ndim == 1
+            else _new_array(a._shape, FLOAT, False)
+        )
     cdef double factor
     cdef double *target_data
     cdef double *floats
@@ -1986,7 +2073,11 @@ def degrees(value, out=None, *, casting="same_kind"):
     cdef Py_ssize_t i, blocks, size = a._dims[0] if a._ndim == 1 else _array_size(a)
     cdef nvarray result = direct_output
     if result is None:
-        result = _new_vector(a._shape, size, FLOAT, False) if a._ndim == 1 else _new_array(a._shape, FLOAT, False)
+        result = (
+            _new_vector(a._shape, size, FLOAT, False)
+            if a._ndim == 1
+            else _new_array(a._shape, FLOAT, False)
+        )
     cdef double factor
     cdef double *target_data
     cdef double *floats
@@ -2022,8 +2113,12 @@ def degrees(value, out=None, *, casting="same_kind"):
             return result
     target_data = <double*>result._storage.data + result._offset
     if (
-        NVARRAY_IEEE_BINARY64 and not NVARRAY_ARM64_KERNELS and direct_output is not None
-        and 4 <= size <= 32 and a._storage.kind == FLOAT and _small_float_safe(factor)
+        NVARRAY_IEEE_BINARY64
+        and not NVARRAY_ARM64_KERNELS
+        and direct_output is not None
+        and 4 <= size <= 32
+        and a._storage.kind == FLOAT
+        and _small_float_safe(factor)
     ):
         floats = <double*>a._storage.data + a._offset
         if _small_float_array_safe(floats, size):
@@ -2035,7 +2130,9 @@ def degrees(value, out=None, *, casting="same_kind"):
         overflow = nvarray_scale_float_status(floats, target_data, size, factor)
         if overflow >= 0:
             if overflow:
-                warnings.warn("overflow encountered in degrees", RuntimeWarning, stacklevel=2)
+                warnings.warn(
+                    "overflow encountered in degrees", RuntimeWarning, stacklevel=2
+                )
             return result
     if fegetexceptflag(&saved_overflow, FE_OVERFLOW) != 0:
         raise RuntimeError("could not save floating-point exception state")
@@ -2133,15 +2230,20 @@ def round(value, decimals=0, out=None):
         )
         if (
             (NVARRAY_X64_SSE2 or NVARRAY_ARM64_KERNELS)
-            and output is None and type(value) is nvarray
-            and input_kind == FLOAT and _is_contiguous(a)
+            and output is None
+            and type(value) is nvarray
+            and input_kind == FLOAT
+            and _is_contiguous(a)
         ):
             size = _array_size(a)
             source = <double*>a._storage.data + a._offset
             if nvarray_decimal_round_supported(source, size, scale):
                 rounded = _new_array(a._shape, FLOAT, False)
                 nvarray_decimal_round(
-                    source, <double*>rounded._storage.data, size, scale, digits > 0,
+                    source, <double*>rounded._storage.data,
+                    size,
+                    scale,
+                    digits > 0,
                 )
                 return rounded
         if digits > 0:
@@ -2194,8 +2296,7 @@ def rint(value, out=None, *, casting="same_kind"):
                 result = _new_array(a._shape, FLOAT, False)
             if size:
                 _contiguous_rint(
-                    <double*>a._storage.data + a._offset,
-                    <double*>result._storage.data,
+                    <double*>a._storage.data + a._offset, <double*>result._storage.data,
                     size,
                 )
             return result

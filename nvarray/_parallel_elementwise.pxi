@@ -57,6 +57,7 @@ cdef extern from *:
 
     using Kernel = bool (*)(const char *, const char *, char *, Py_ssize_t);
 
+    #if NVARRAY_MSVC_ARM64 || NVARRAY_X64_SSE2
     static bool contains_nan(const double *data, Py_ssize_t size) noexcept {
         for (Py_ssize_t i = 0; i < size; ++i) {
             uint64_t bits;
@@ -65,6 +66,7 @@ cdef extern from *:
         }
         return false;
     }
+    #endif
 
     #if NVARRAY_MSVC_ARM64
     template<int Op>
@@ -869,10 +871,18 @@ cdef extern from *:
         NVARRAY_PACKED_SQUARE
         NVARRAY_PACKED_SQRT
         NVARRAY_PACKED_FLOOR
-    bint nvarray_parallel_elementwise(const void *, const void *, void *, Py_ssize_t, int) noexcept
-    bint nvarray_parallel_predicate(const double *, unsigned char *, Py_ssize_t, Py_ssize_t, int) noexcept
-    bint nvarray_parallel_scatter_cast(const int64_t *, double *, const Py_ssize_t *,
-                                      Py_ssize_t, Py_ssize_t) noexcept
-    bint nvarray_parallel_power_norm(const double *, double *, Py_ssize_t, Py_ssize_t, double) noexcept
-    bint nvarray_parallel_sqrt_step_two(const int64_t *, double *, Py_ssize_t,
-                                       Py_ssize_t, Py_ssize_t, Py_ssize_t) noexcept
+    bint nvarray_parallel_elementwise(
+        const void *, const void *, void *, Py_ssize_t, int
+    ) noexcept
+    bint nvarray_parallel_predicate(
+        const double *, unsigned char *, Py_ssize_t, Py_ssize_t, int
+    ) noexcept
+    bint nvarray_parallel_scatter_cast(
+        const int64_t *, double *, const Py_ssize_t *, Py_ssize_t, Py_ssize_t
+    ) noexcept
+    bint nvarray_parallel_power_norm(
+        const double *, double *, Py_ssize_t, Py_ssize_t, double
+    ) noexcept
+    bint nvarray_parallel_sqrt_step_two(
+        const int64_t *, double *, Py_ssize_t, Py_ssize_t, Py_ssize_t, Py_ssize_t
+    ) noexcept

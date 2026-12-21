@@ -160,16 +160,28 @@ cdef extern from *:
     }
     """
     void nvarray_float_predicate_portable(
-        const double *source, unsigned char *target, Py_ssize_t length,
-        Py_ssize_t step, int op, Py_ssize_t rows, Py_ssize_t column_step,
+        const double *source,
+        unsigned char *target,
+        Py_ssize_t length,
+        Py_ssize_t step,
+        int op,
+        Py_ssize_t rows,
+        Py_ssize_t column_step,
     ) noexcept
     void nvarray_signbit_transposed(
-        const int64_t *data, unsigned char *target, Py_ssize_t rows, Py_ssize_t columns,
-        Py_ssize_t row_step, Py_ssize_t column_step,
+        const int64_t *data,
+        unsigned char *target,
+        Py_ssize_t rows,
+        Py_ssize_t columns,
+        Py_ssize_t row_step,
+        Py_ssize_t column_step,
     ) noexcept
     bint nvarray_all_finite(const double *source, Py_ssize_t size) noexcept
     void nvarray_signbit_int_span(
-        const int64_t *source, unsigned char *target, Py_ssize_t size, Py_ssize_t step,
+        const int64_t *source,
+        unsigned char *target,
+        Py_ssize_t size,
+        Py_ssize_t step,
     ) noexcept
 
 
@@ -182,15 +194,23 @@ cdef void _float_predicate_bits(
     if NVARRAY_X64_SSE2 and step == -1 and op in (0, 2) and length >= 128:
         start = nvarray_reversed_predicate_avx2_prefix(source, target, length, op)
         if start:
-            nvarray_float_predicate_portable(source - start, target + start, length - start, -1, op, 0, 0)
+            nvarray_float_predicate_portable(
+                source - start, target + start, length - start, -1, op, 0, 0
+            )
             return
-    if NVARRAY_PARALLEL_ELEMENTWISE and length >= 32768 and nvarray_parallel_predicate(source, target, length, step, op):
+    if (
+        NVARRAY_PARALLEL_ELEMENTWISE
+        and length >= 32768
+        and nvarray_parallel_predicate(source, target, length, step, op)
+    ):
         return
     if step == 1:
         start = nvarray_float_predicate(source, target, length, op)
     elif step == -1 and NVARRAY_COMMON_KERNELS:
         start = nvarray_reversed_finite_predicate(source, target, length, op)
-    elif step == -1 and (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64 or NVARRAY_DARWIN_ARM64):
+    elif step == -1 and (
+        NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64 or NVARRAY_DARWIN_ARM64
+    ):
         start = nvarray_reversed_float_predicate(source, target, length, op)
     elif step == -1 and op == 0:
         start = nvarray_reversed_isnan_zero_prefix(source, target, length)
@@ -201,20 +221,37 @@ cdef void _float_predicate_bits(
             done = nvarray_float_predicate(block_source, block, width, op)
             if done < width:
                 nvarray_float_predicate_portable(
-                    block_source + done, block + done, width - done, 1, op, 0, 0,
+                    block_source + done,
+                    block + done,
+                    width - done,
+                    1,
+                    op,
+                    0,
+                    0,
                 )
-            _copy_reversed_bytes(<char*>block + width - 1, <char*>target + start, width, 1)
+            _copy_reversed_bytes(
+                <char*>block + width - 1, <char*>target + start, width, 1
+            )
             start += width
         return
     if start < length:
         nvarray_float_predicate_portable(
-            source + start * step, target + start, length - start, step, op, 0, 0,
+            source + start * step,
+            target + start,
+            length - start,
+            step,
+            op,
+            0,
+            0,
         )
 
 
 @cython.cdivision(True)
 cdef void _strided_float_predicate_bits(
-    nvarray a, unsigned char *target, Py_ssize_t length, int op,
+    nvarray a,
+    unsigned char *target,
+    Py_ssize_t length,
+    int op,
 ) noexcept:
     cdef double *source = <double*>a._storage.data
     cdef Py_ssize_t last = a._ndim - 1, offset = a._offset, row, axis, width, rows, step
@@ -223,11 +260,21 @@ cdef void _strided_float_predicate_bits(
         _float_predicate_bits(source + offset, target, length, -1, op)
         return
     if last == 1 and a._steps[0] in (-1, 1) and a._dims[0] >= 8 and a._dims[1] >= 8:
-        if op == 2 and _has_fortran_layout(a) and nvarray_all_finite(source + offset, length):
+        if (
+            op == 2
+            and _has_fortran_layout(a)
+            and nvarray_all_finite(source + offset, length)
+        ):
             memset(target, 1, length)
             return
         nvarray_float_predicate_portable(
-            source + offset, target, a._dims[1], a._steps[0], op, a._dims[0], a._steps[1],
+            source + offset,
+            target,
+            a._dims[1],
+            a._steps[0],
+            op,
+            a._dims[0],
+            a._steps[1],
         )
         return
     while last and a._dims[last] == 1:
@@ -245,7 +292,10 @@ cdef void _strided_float_predicate_bits(
 
 @cython.cdivision(True)
 cdef void _integer_signbit(
-    nvarray a, unsigned char *target, Py_ssize_t length, bint contiguous,
+    nvarray a,
+    unsigned char *target,
+    Py_ssize_t length,
+    bint contiguous,
 ) noexcept:
     cdef int64_t *source = <int64_t*>a._storage.data + a._offset
     cdef Py_ssize_t i, step, width, rows, last = a._ndim - 1, offset = 0
@@ -262,7 +312,9 @@ cdef void _integer_signbit(
             target[i] = source[-i] < 0
         return
     if last == 1 and a._steps[0] in (-1, 1) and a._dims[0] >= 16 and a._dims[1] >= 16:
-        nvarray_signbit_transposed(source, target, a._dims[0], a._dims[1], a._steps[0], a._steps[1])
+        nvarray_signbit_transposed(
+            source, target, a._dims[0], a._dims[1], a._steps[0], a._steps[1]
+        )
         return
     while last and a._dims[last] == 1:
         last -= 1
@@ -277,7 +329,9 @@ cdef void _integer_signbit(
             offset = _next_strided_row(a, offset, coordinates, last)
 
 
-cdef object _numeric_predicate(object value, int op, nvarray out=None, bint keep_order=False):
+cdef object _numeric_predicate(
+    object value, int op, nvarray out=None, bint keep_order=False
+):
     cdef nvarray a, result
     cdef Py_ssize_t i, length
     cdef double x
@@ -285,7 +339,9 @@ cdef object _numeric_predicate(object value, int op, nvarray out=None, bint keep
     cdef unsigned char *target
     cdef bint negative, nan, infinity, contiguous, fortran = False
     if (
-        not NVARRAY_COMMON_KERNELS and out is None and type(value) is nvarray
+        not NVARRAY_COMMON_KERNELS
+        and out is None
+        and type(value) is nvarray
         and (NVARRAY_IEEE_BINARY64 or NVARRAY_DARWIN_ARM64)
         and sizeof(double) == sizeof(uint64_t)
     ):
@@ -295,8 +351,13 @@ cdef object _numeric_predicate(object value, int op, nvarray out=None, bint keep
             result = _new_vector(a._shape, length, BOOL, False)
             if length:
                 _float_predicate_bits(
-                    <double*>a._storage.data + a._offset,
-                    <unsigned char*>result._storage.data, length, 1, op,
+                    <double*
+                    >a._storage.data + a._offset,
+                    <unsigned char*
+                    >result._storage.data,
+                    length,
+                    1,
+                    op,
                 )
             return result
     a = value if out is not None else _as_array(value)
@@ -313,16 +374,23 @@ cdef object _numeric_predicate(object value, int op, nvarray out=None, bint keep
         target = <unsigned char*>result._storage.data + result._offset
         if a._storage.kind != FLOAT:
             if op == 3 and a._storage.kind == INT:
-                _integer_signbit(a, target, length, fortran or out is not None or _is_contiguous(a))
+                _integer_signbit(
+                    a, target, length, fortran or out is not None or _is_contiguous(a)
+                )
             else:
                 memset(target, op == 2, length)
-        elif (NVARRAY_IEEE_BINARY64 or NVARRAY_DARWIN_ARM64) and sizeof(double) == sizeof(uint64_t):
+        elif (NVARRAY_IEEE_BINARY64 or NVARRAY_DARWIN_ARM64) and sizeof(
+            double
+        ) == sizeof(uint64_t):
             # The direct-output caller already checked both layouts.
             contiguous = fortran or out is not None or _is_contiguous(a)
             if contiguous or a._ndim == 1:
                 _float_predicate_bits(
-                    <double*>a._storage.data + a._offset, target, length,
-                    1 if contiguous else a._steps[0], op,
+                    <double*>a._storage.data + a._offset,
+                    target,
+                    length,
+                    1 if contiguous else a._steps[0],
+                    op,
                 )
             else:
                 _strided_float_predicate_bits(a, target, length, op)
@@ -345,7 +413,9 @@ cdef object _numeric_predicate(object value, int op, nvarray out=None, bint keep
                     target[i] = infinity and negative
                 else:
                     target[i] = infinity and not negative
-    return result if out is not None else _scalar_result(result, _is_scalar_input(value))
+    return (
+        result if out is not None else _scalar_result(result, _is_scalar_input(value))
+    )
 
 
 cdef inline object _predicate_output(nvarray source, nvarray destination, int op):
@@ -356,8 +426,10 @@ cdef inline object _predicate_output(nvarray source, nvarray destination, int op
         and sizeof(double) == sizeof(uint64_t)
     ):
         _float_predicate_bits(
-            <double*>source._storage.data + source._offset,
-            <unsigned char*>destination._storage.data + destination._offset,
+            <double*
+            >source._storage.data + source._offset,
+            <unsigned char*
+            >destination._storage.data + destination._offset,
             _array_size(source),
             1,
             op,
@@ -378,10 +450,16 @@ cdef inline bint _keep_elementwise_order(object order) except -1:
 
 cdef inline bint _needs_elementwise_order_dispatch(object order, object out):
     return type(order) is not str or (
-        order != "C" and (order != "K" or type(out) is not nvarray or (
-            NVARRAY_PARALLEL_ELEMENTWISE and (<nvarray>out)._ndim == 2
-            and (<nvarray>out)._dims[0] * (<nvarray>out)._dims[1] >= 32768
-        ))
+        order != "C"
+        and (
+            order != "K"
+            or type(out) is not nvarray
+            or (
+                NVARRAY_PARALLEL_ELEMENTWISE
+                and (<nvarray>out)._ndim == 2
+                and (<nvarray>out)._dims[0] * (<nvarray>out)._dims[1] >= 32768
+            )
+        )
     )
 
 
@@ -399,8 +477,14 @@ cdef inline bint _prefers_column_major(nvarray a) noexcept:
     return a._ndim > 1 and not _is_contiguous(a) and _has_fortran_layout(a)
 
 
-cdef nvarray _try_column_major_unary(object function_name, object value, object out,
-                                     object casting, object order, int unary_op):
+cdef nvarray _try_column_major_unary(
+    object function_name,
+    object value,
+    object out,
+    object casting,
+    object order,
+    int unary_op,
+):
     cdef nvarray a, result
     cdef int kind, target_kind, packed_op
     cdef Py_ssize_t size
@@ -416,9 +500,16 @@ cdef nvarray _try_column_major_unary(object function_name, object value, object 
     if a is None or not _prefers_column_major(a):
         return None
     kind = a._storage.kind
-    if type(casting) is str and casting == "same_kind" and (
-        unary_op == 7 or unary_op == 1 or (unary_op == 0 and kind != BOOL)
-        or (unary_op == 2 and kind != FLOAT) or (4 <= unary_op <= 6 and kind == FLOAT)
+    if (
+        type(casting) is str
+        and casting == "same_kind"
+        and (
+            unary_op == 7
+            or unary_op == 1
+            or (unary_op == 0 and kind != BOOL)
+            or (unary_op == 2 and kind != FLOAT)
+            or (4 <= unary_op <= 6 and kind == FLOAT)
+        )
     ):
         target_kind = BOOL if unary_op == 7 else kind
         size = _array_size(a)
@@ -450,7 +541,9 @@ cdef nvarray _try_column_major_unary(object function_name, object value, object 
                 packed_op = NVARRAY_PACKED_ABSOLUTE
             elif unary_op == 2 and kind == INT:
                 packed_op = NVARRAY_PACKED_INVERT
-            if packed_op >= 0 and nvarray_parallel_elementwise(source, NULL, target, size, packed_op):
+            if packed_op >= 0 and nvarray_parallel_elementwise(
+                source, NULL, target, size, packed_op
+            ):
                 return result
         if unary_op == 7:
             _logical_packed_not(a, result, size)
@@ -469,9 +562,16 @@ cdef nvarray _try_column_major_unary(object function_name, object value, object 
     return result.T
 
 
-cdef nvarray _try_column_major_binary(object function_name, object left, object right,
-                                      object out, object casting, object order,
-                                      int op=-1, int logical_op=-1):
+cdef nvarray _try_column_major_binary(
+    object function_name,
+    object left,
+    object right,
+    object out,
+    object casting,
+    object order,
+    int op=-1,
+    int logical_op=-1,
+):
     cdef nvarray a, b, result
     cdef int kind, target_kind, packed_op
     cdef Py_ssize_t size
@@ -485,7 +585,9 @@ cdef nvarray _try_column_major_binary(object function_name, object left, object 
     if out is not None and type(out) is not nvarray:
         out = _normalize_out(out)
     if out is not None and (
-        type(out) is not nvarray or type(left) is not nvarray or type(right) is not nvarray
+        type(out) is not nvarray
+        or type(left) is not nvarray
+        or type(right) is not nvarray
     ):
         return None
     a = _column_major_operand(left)
@@ -494,11 +596,17 @@ cdef nvarray _try_column_major_binary(object function_name, object left, object 
         if a._ndim == b._ndim == 2 and a._dims[0] > 1 and a._dims[1] > 1:
             if not _matching_fortran_binary_output(a, b, a):
                 return None
-        elif a._shape != b._shape or not _prefers_column_major(a) or not _has_fortran_layout(b):
+        elif (
+            a._shape != b._shape
+            or not _prefers_column_major(a)
+            or not _has_fortran_layout(b)
+        ):
             return None
         if (
-            (op >= 0 or logical_op >= 0) and type(casting) is str
-            and casting == "same_kind" and a._storage.kind == b._storage.kind
+            (op >= 0 or logical_op >= 0)
+            and type(casting) is str
+            and casting == "same_kind"
+            and a._storage.kind == b._storage.kind
         ):
             kind = a._storage.kind
             size = _array_size(a)
@@ -508,21 +616,38 @@ cdef nvarray _try_column_major_binary(object function_name, object left, object 
                 if (
                     result._storage.kind != target_kind
                     or not _matching_fortran_binary_output(a, b, result)
-                    or ((a._storage == result._storage or a._storage.has_buffer or result._storage.has_buffer)
-                        and _contiguous_storage_overlaps(a, size, result, size))
-                    or ((b._storage == result._storage or b._storage.has_buffer or result._storage.has_buffer)
-                        and _contiguous_storage_overlaps(b, size, result, size))
+                    or (
+                        (
+                            a._storage == result._storage
+                            or a._storage.has_buffer
+                            or result._storage.has_buffer
+                        )
+                        and _contiguous_storage_overlaps(a, size, result, size)
+                    )
+                    or (
+                        (
+                            b._storage == result._storage
+                            or b._storage.has_buffer
+                            or result._storage.has_buffer
+                        )
+                        and _contiguous_storage_overlaps(b, size, result, size)
+                    )
                 ):
                     return None
-                if comparison and kind == FLOAT and not nvarray_can_reorder_float_elements():
+                if (
+                    comparison
+                    and kind == FLOAT
+                    and not nvarray_can_reorder_float_elements()
+                ):
                     return None
                 if result._storage.readonly:
                     result._require_writable()
             else:
                 result = None
-            if logical_op >= 0 and (kind != FLOAT or (
-                NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
-            )):
+            if logical_op >= 0 and (
+                kind != FLOAT
+                or (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t))
+            ):
                 if result is None:
                     result = _new_column_major_result(a, BOOL)
                     if logical_op == 0:
@@ -530,14 +655,41 @@ cdef nvarray _try_column_major_binary(object function_name, object left, object 
                         return result
                 _packed_logical_binary(a, b, result, size, logical_op)
                 return result
-            if comparison or (bitwise and kind != FLOAT) or (0 <= op <= 2 and kind == INT) or (
-                0 <= op <= 3 and kind == FLOAT and (
-                    (
-                        op < 3 and size
-                        and (size <= 256 or ((NVARRAY_ARM_NEON or op == 1 or out is not None
-                            or (NVARRAY_PARALLEL_ELEMENTWISE and size >= 32768))
-                            and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)))
-                    ) or (op == 3 and size > 1 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t))
+            if (
+                comparison
+                or (bitwise and kind != FLOAT)
+                or (0 <= op <= 2 and kind == INT)
+                or (
+                    0 <= op <= 3
+                    and kind == FLOAT
+                    and (
+                        (
+                            op < 3
+                            and size
+                            and (
+                                size <= 256
+                                or (
+                                    (
+                                        NVARRAY_ARM_NEON
+                                        or op == 1
+                                        or out is not None
+                                        or (
+                                            NVARRAY_PARALLEL_ELEMENTWISE
+                                            and size >= 32768
+                                        )
+                                    )
+                                    and NVARRAY_IEEE_BINARY64
+                                    and sizeof(double) == sizeof(uint64_t)
+                                )
+                            )
+                        )
+                        or (
+                            op == 3
+                            and size > 1
+                            and NVARRAY_IEEE_BINARY64
+                            and sizeof(double) == sizeof(uint64_t)
+                        )
+                    )
                 )
             ):
                 if result is None:
@@ -553,12 +705,21 @@ cdef nvarray _try_column_major_binary(object function_name, object left, object 
                         if op == 0:
                             packed_op = NVARRAY_PACKED_INT_ADD
                         elif bitwise:
-                            packed_op = NVARRAY_PACKED_XOR if op == 15 else NVARRAY_PACKED_AND + op - 6
+                            packed_op = (
+                                NVARRAY_PACKED_XOR
+                                if op == 15
+                                else NVARRAY_PACKED_AND + op - 6
+                            )
                     if packed_op >= 0 and nvarray_parallel_elementwise(
-                        <char*>a._storage.data + a._offset * sizeof(uint64_t),
-                        <char*>b._storage.data + b._offset * sizeof(uint64_t),
-                        <char*>result._storage.data + result._offset * _itemsize(result._storage.kind),
-                        size, packed_op,
+                        <char*
+                        >a._storage.data + a._offset * sizeof(uint64_t),
+                        <char*
+                        >b._storage.data + b._offset * sizeof(uint64_t),
+                        <char*
+                        >result._storage.data
+                        + result._offset * _itemsize(result._storage.kind),
+                        size,
+                        packed_op,
                     ):
                         return result
                 if comparison:
@@ -568,9 +729,11 @@ cdef nvarray _try_column_major_binary(object function_name, object left, object 
                 if kind == INT:
                     return _contiguous_integer_arithmetic(a, b, op, True, result)
                 if 0 <= op < 3 and (
-                    size <= 256 or (
+                    size <= 256
+                    or (
                         (NVARRAY_ARM_NEON or op == 1)
-                        and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+                        and NVARRAY_IEEE_BINARY64
+                        and sizeof(double) == sizeof(uint64_t)
                     )
                 ):
                     if out is None:
@@ -579,12 +742,22 @@ cdef nvarray _try_column_major_binary(object function_name, object left, object 
                     if NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
                         if _try_packed_float_array_output(a, b, result, size, op):
                             return result
-                if op == 3 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
-                    if size > 1 and (out is None or nvarray_can_reorder_float_elements()):
+                if (
+                    op == 3
+                    and NVARRAY_IEEE_BINARY64
+                    and sizeof(double) == sizeof(uint64_t)
+                ):
+                    if size > 1 and (
+                        out is None or nvarray_can_reorder_float_elements()
+                    ):
                         if _try_packed_float_divide(
-                            <double*>a._storage.data + a._offset,
-                            <double*>b._storage.data + b._offset,
-                            <double*>result._storage.data + result._offset, size,
+                            <double*
+                            >a._storage.data + a._offset,
+                            <double*
+                            >b._storage.data + b._offset,
+                            <double*
+                            >result._storage.data + result._offset,
+                            size,
                         ):
                             return result
         if out is not None:
@@ -606,14 +779,20 @@ cdef nvarray _try_column_major_binary(object function_name, object left, object 
 
 
 cdef inline object _apply_predicate(
-    object value, object out, object casting, int op, bint keep_order,
+    object value,
+    object out,
+    object casting,
+    int op,
+    bint keep_order,
 ):
     cdef nvarray direct_output
     if out is not None:
         direct_output = _direct_unary_destination(value, out, BOOL, allow_fortran=True)
         if direct_output is not None:
             return _predicate_output(<nvarray>value, direct_output, op)
-        return _store_result(_numeric_predicate(value, op, None, keep_order), out, casting)
+        return _store_result(
+            _numeric_predicate(value, op, None, keep_order), out, casting
+        )
     return _numeric_predicate(value, op, None, keep_order)
 
 
@@ -721,12 +900,17 @@ def isposinf(value, out=None, *, order="C"):
     return _apply_predicate(value, out, "unsafe", 5, _keep_elementwise_order(order))
 
 
-cdef void _square_packed(const double *source, double *target, Py_ssize_t length) except *:
+cdef void _square_packed(
+    const double *source, double *target, Py_ssize_t length
+) except *:
     cdef int flags
     cdef Py_ssize_t i, start
     cdef fexcept_t saved
     if (
-        NVARRAY_X64_SSE2 and source != target and 128 <= length <= 4096 and length % 4 == 0
+        NVARRAY_X64_SSE2
+        and source != target
+        and 128 <= length <= 4096
+        and length % 4 == 0
         and nvarray_multiply_contiguous_x64(source, source, target, length)
     ):
         return
@@ -787,8 +971,8 @@ cdef inline nvarray _square_new_contiguous(nvarray source):
         length = _array_size(source)
         result = _new_array(source._shape, FLOAT, False)
     _square_packed(
-        <double*>source._storage.data + source._offset,
-        <double*>result._storage.data, length,
+        <double*>source._storage.data + source._offset, <double*>result._storage.data,
+        length,
     )
     return result
 
@@ -804,8 +988,13 @@ def square(value, out=None, *, casting="same_kind", order="C"):
     a column-major contiguous input. Other inputs use row-major allocation.
     A supplied `out` sets the result layout.
     """
-    if (out is not None and type(order) is str and order == "C"
-        and type(casting) is str and casting == "same_kind"):
+    if (
+        out is not None
+        and type(order) is str
+        and order == "C"
+        and type(casting) is str
+        and casting == "same_kind"
+    ):
         direct_output = _direct_real_output(value, out, 0)
         if direct_output is not None:
             return direct_output
@@ -814,7 +1003,12 @@ def square(value, out=None, *, casting="same_kind", order="C"):
         if ordered is not None:
             return ordered
     cdef nvarray a
-    if out is None and type(value) is nvarray and type(casting) is str and casting == "same_kind":
+    if (
+        out is None
+        and type(value) is nvarray
+        and type(casting) is str
+        and casting == "same_kind"
+    ):
         a = <nvarray>value
         if a._storage.kind == FLOAT and _is_contiguous(a):
             return _square_new_contiguous(a)
@@ -852,14 +1046,21 @@ def fabs(value, out=None, *, casting="same_kind"):
     """
     cdef nvarray a, result
     cdef Py_ssize_t length
-    if out is None and type(value) is nvarray and type(casting) is str and casting == "same_kind":
+    if (
+        out is None
+        and type(value) is nvarray
+        and type(casting) is str
+        and casting == "same_kind"
+    ):
         a = <nvarray>value
         if a._ndim == 1 and a._storage.kind == FLOAT and a._steps[0] == 1:
             length = a._dims[0]
             result = _new_vector(a._shape, length, FLOAT, False)
             _strided_unary(
-                <double*>a._storage.data + a._offset,
-                <double*>result._storage.data, length, 1, 1,
+                <double*>a._storage.data + a._offset, <double*>result._storage.data,
+                length,
+                1,
+                1,
             )
             return result
     if casting != "same_kind":
@@ -932,9 +1133,15 @@ cdef inline bint _close_double(
 
 
 cdef void _isclose_rows(
-    nvarray a, nvarray b, nvarray result, Py_ssize_t length,
-    const _numeric_input *left, const _numeric_input *right,
-    double rel, double absolute, bint equal_nan,
+    nvarray a,
+    nvarray b,
+    nvarray result,
+    Py_ssize_t length,
+    const _numeric_input *left,
+    const _numeric_input *right,
+    double rel,
+    double absolute,
+    bint equal_nan,
 ) noexcept:
     cdef _BroadcastRows rows
     cdef Py_ssize_t i, row
@@ -960,14 +1167,18 @@ cdef void _isclose_rows(
                         target[i] = c_fabs(x - y) <= tolerance
             else:
                 for i in range(rows.inner):
-                    target[i] = _close_double(left[rows.ai + i * rows.step_a], y,
-                                              rel, absolute, equal_nan)
+                    target[i] = _close_double(
+                        left[rows.ai + i * rows.step_a], y, rel, absolute, equal_nan
+                    )
         else:
             for i in range(rows.inner):
                 target[i] = _close_double(
-                    <double>_numeric_value(left[rows.ai + i * rows.step_a]),
-                    <double>_numeric_value(right[rows.bi + i * rows.step_b]),
-                    rel, absolute, <bint>equal_nan,
+                    <double
+                    >_numeric_value(left[rows.ai + i * rows.step_a]),
+                    <double
+                    >_numeric_value(right[rows.bi + i * rows.step_b]),
+                    rel,
+                    absolute, <bint>equal_nan,
                 )
         target += rows.inner
         if row + 1 < rows.rows:
@@ -1017,18 +1228,34 @@ def isclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=False):
     elif a._storage.kind == b._storage.kind and type(equal_nan) is bool:
         if a._storage.kind == FLOAT:
             _isclose_rows(
-                a, b, result, length, <double*>a._storage.data, <double*>b._storage.data,
-                rel, absolute, <bint>equal_nan,
+                a,
+                b,
+                result,
+                length, <double*>a._storage.data, <double*>b._storage.data,
+                rel,
+                absolute, <bint>equal_nan,
             )
         elif a._storage.kind == INT:
             _isclose_rows(
-                a, b, result, length, <int64_t*>a._storage.data, <int64_t*>b._storage.data,
-                rel, absolute, <bint>equal_nan,
+                a,
+                b,
+                result,
+                length, <int64_t*>a._storage.data, <int64_t*>b._storage.data,
+                rel,
+                absolute, <bint>equal_nan,
             )
         else:
             _isclose_rows(
-                a, b, result, length, <unsigned char*>a._storage.data,
-                <unsigned char*>b._storage.data, rel, absolute, <bint>equal_nan,
+                a,
+                b,
+                result,
+                length,
+                <unsigned char*
+                >a._storage.data,
+                <unsigned char*
+                >b._storage.data,
+                rel,
+                absolute, <bint>equal_nan,
             )
     else:
         for i in range(length):
@@ -1185,10 +1412,16 @@ def inner(left, right):
                 ao = a._linear_offset(i * n)
                 bo = b._linear_offset(j * n)
                 if kind == BOOL:
-                    (<unsigned char*>result._storage.data)[i * columns + j] = _boolean_dot(
-                        <unsigned char*>a._storage.data + ao,
-                        <unsigned char*>b._storage.data + bo,
-                        n, astep, bstep,
+                    (<unsigned char*>result._storage.data)[i * columns + j] = (
+                        _boolean_dot(
+                            <unsigned char*
+                            >a._storage.data + ao,
+                            <unsigned char*
+                            >b._storage.data + bo,
+                            n,
+                            astep,
+                            bstep,
+                        )
                     )
                     continue
                 if same_dtype and kind == FLOAT:
@@ -1201,13 +1434,19 @@ def inner(left, right):
                 elif same_dtype:
                     integer_total = <uint64_t>_ordered_integer_dot(
                         <int64_t*>a._storage.data + ao, <int64_t*>b._storage.data + bo,
-                        n, astep, bstep,
+                        n,
+                        astep,
+                        bstep,
                     )
                 elif kind == FLOAT and a._storage.kind == BOOL:
                     # Evaluate the product even when the left factor is one.
                     for k in range(n):
-                        bool_factor = (<unsigned char*>a._storage.data)[ao + k * astep] != 0
-                        product = bool_factor * (<double*>b._storage.data)[bo + k * bstep]
+                        bool_factor = (<unsigned char*>a._storage.data)[
+                            ao + k * astep
+                        ] != 0
+                        product = (
+                            bool_factor * (<double*>b._storage.data)[bo + k * bstep]
+                        )
                         total += product
                 elif kind == FLOAT:
                     for k in range(n):
@@ -1280,7 +1519,11 @@ cdef object _short_float_vecdot(
     brow = b._steps[1 - ax2] if b._ndim == 2 and outer_b != 1 else 0
     dimensions = prefix
     if keepdims:
-        position = <Py_ssize_t>output_axis if type(output_axis) is int else operator.index(output_axis)
+        position = (
+            <Py_ssize_t>output_axis
+            if type(output_axis) is int
+            else operator.index(output_axis)
+        )
         if position < 0:
             position += len(prefix) + 1
         if position < 0 or position > len(prefix):
@@ -1431,7 +1674,8 @@ def vecdot(
         if (
             (NVARRAY_X64_LIBMVEC or NVARRAY_MSVC_X64 or NVARRAY_ARM64_KERNELS)
             and out is None
-            and a._dims[0] >= 128 and a._steps[0] == b._steps[0] == 1
+            and a._dims[0] >= 128
+            and a._steps[0] == b._steps[0] == 1
             and a._storage.kind == b._storage.kind == FLOAT
         ):
             size = a._dims[0]
@@ -1440,7 +1684,9 @@ def vecdot(
             if nvarray_vecdot_product_tree(ap, bp, size, &total):
                 return total
         elif (
-            NVARRAY_MSVC_X64 and out is None and a._dims[0] >= 128
+            NVARRAY_MSVC_X64
+            and out is None
+            and a._dims[0] >= 128
             and a._steps[0] == b._steps[0] == -1
             and a._storage.kind == b._storage.kind == FLOAT
         ):

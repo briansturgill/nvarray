@@ -322,12 +322,16 @@ def divide(left, right, out=None, *, casting="same_kind", order="C"):
     A supplied `out` sets the result layout.
     """
     if _needs_elementwise_order_dispatch(order, out):
-        ordered = _try_column_major_binary("divide", left, right, out, casting, order, 3)
+        ordered = _try_column_major_binary(
+            "divide", left, right, out, casting, order, 3
+        )
         if ordered is not None:
             return ordered
     if (
-        (NVARRAY_ARM64_KERNELS or NVARRAY_X64_SSE2) and out is None
-        and type(casting) is str and casting == "same_kind"
+        (NVARRAY_ARM64_KERNELS or NVARRAY_X64_SSE2)
+        and out is None
+        and type(casting) is str
+        and casting == "same_kind"
     ):
         direct_vector = _direct_float_vector_divide(left, right)
         if direct_vector is not None:

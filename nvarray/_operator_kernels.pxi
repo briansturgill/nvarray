@@ -244,7 +244,11 @@ cdef extern from *:
     """
     Py_ssize_t nvarray_inplace_square_uint64(uint64_t *data, Py_ssize_t size) noexcept
     void nvarray_owned_integer_binary(
-        const int64_t *, const int64_t *, int64_t *, Py_ssize_t, int,
+        const int64_t *,
+        const int64_t *,
+        int64_t *,
+        Py_ssize_t,
+        int,
     ) noexcept
 
 
@@ -303,7 +307,9 @@ cdef inline bint _inplace_integer_floor_divide(nvarray a, object value) except -
     if divisor <= 0:
         return False
     data = <int64_t*>a._storage.data + a._offset
-    return _floor_divide_by_power_of_two(data, divisor, data, _array_size(a), 1, 1, &overflow)
+    return _floor_divide_by_power_of_two(
+        data, divisor, data, _array_size(a), 1, 1, &overflow
+    )
 
 
 cdef void _float_scalar_loop(
@@ -400,7 +406,9 @@ cdef void _integer_scalar_rows(
 cdef void _float_scalar_compare(
     double *source, unsigned char *out, Py_ssize_t size, double scalar, int op
 ) noexcept:
-    cdef Py_ssize_t i, start = nvarray_scalar_double_compare(source, scalar, out, size, op)
+    cdef Py_ssize_t i, start = nvarray_scalar_double_compare(
+        source, scalar, out, size, op
+    )
     if op == 8:
         for i in range(start, size):
             out[i] = source[i] < scalar
@@ -715,7 +723,9 @@ cdef bint _direct_output_layout(nvarray output) noexcept:
 
 
 cdef inline bint _matching_fortran_binary_output(
-    nvarray a, nvarray b, nvarray output,
+    nvarray a,
+    nvarray b,
+    nvarray output,
 ) noexcept:
     cdef Py_ssize_t rows, columns
     if output._ndim == 2 and a._ndim == 2 and b._ndim == 2:
@@ -744,7 +754,11 @@ cdef struct _BroadcastRows:
 
 
 cdef void _broadcast_rows_init(
-    _BroadcastRows *it, nvarray a, nvarray b, nvarray result, Py_ssize_t size,
+    _BroadcastRows *it,
+    nvarray a,
+    nvarray b,
+    nvarray result,
+    Py_ssize_t size,
     bint packed=False,
 ) noexcept:
     cdef Py_ssize_t axis, source_axis
@@ -952,7 +966,11 @@ cdef void _strided_bitwise_scalar(
     if size == 0:
         return
     step = a._steps[a._ndim - 1]
-    inner = size if step == -1 and _is_reversed_contiguous_unary(a) else a._dims[a._ndim - 1]
+    inner = (
+        size
+        if step == -1 and _is_reversed_contiguous_unary(a)
+        else a._dims[a._ndim - 1]
+    )
     rows = size // inner
     for row in range(rows):
         offset = a._offset if row == 0 else a._linear_offset(row * inner)
@@ -1513,7 +1531,10 @@ cdef void _broadcast_compare_row(
     if _comparison_type is int64_t:
         if (
             (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64)
-            and astep == -1 and bstep == -1 and out_step == 1 and size >= 16
+            and astep == -1
+            and bstep == -1
+            and out_step == 1
+            and size >= 16
         ):
             processed = nvarray_int64_compare_reversed(left, right, out, size, op)
             size -= processed
@@ -1526,7 +1547,10 @@ cdef void _broadcast_compare_row(
         if _comparison_type is not double and _comparison_type is not int64_t:
             if (
                 (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64 or NVARRAY_X64_SSE2)
-                and astep == -1 and bstep == -1 and out_step == 1 and size >= 16
+                and astep == -1
+                and bstep == -1
+                and out_step == 1
+                and size >= 16
             ):
                 nvarray_reversed_bool_less(left, right, out, size)
                 return
@@ -1554,7 +1578,10 @@ cdef void _broadcast_compare_row(
             if (
                 not NVARRAY_COMMON_KERNELS
                 and (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64 or NVARRAY_X64_SSE2)
-                and astep == -1 and bstep == -1 and out_step == 1 and size >= 16
+                and astep == -1
+                and bstep == -1
+                and out_step == 1
+                and size >= 16
             ):
                 nvarray_reversed_bool_less(right, left, out, size)
                 return
@@ -1601,7 +1628,10 @@ cdef void _broadcast_integer_arithmetic_row(
             start = nvarray_bool_binary(left, right, out, size, op)
         elif (
             (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64 or NVARRAY_X64_SSE2)
-            and astep == -1 and bstep == -1 and out_step == 1 and size >= 16
+            and astep == -1
+            and bstep == -1
+            and out_step == 1
+            and size >= 16
         ):
             start = nvarray_reversed_bool_arithmetic(left, right, out, size, op)
         if op == 0:
@@ -1984,9 +2014,12 @@ cdef void _broadcast_mixed_float_arrays(
             and a._storage.kind != BOOL
             and b._storage.kind != BOOL
             and nvarray_darwin_remainder_columns(
-                <char*>a._storage.data + it.ai * sizeof(double),
-                <char*>b._storage.data + it.bi * sizeof(double),
-                <double*>result._storage.data + result._offset,
+                <char*
+                >a._storage.data + it.ai * sizeof(double),
+                <char*
+                >b._storage.data + it.bi * sizeof(double),
+                <double*
+                >result._storage.data + result._offset,
                 it.rows,
                 it.inner,
                 it.a_steps[0],
@@ -2004,7 +2037,10 @@ cdef void _broadcast_mixed_float_arrays(
     if (
         (
             (NVARRAY_MSVC_SCALAR_LIBM and op in (4, 5, 14))
-            or ((NVARRAY_ARM64_LIBM or NVARRAY_DARWIN_ARM64 or NVARRAY_GLIBC_X64_POW) and op == 5)
+            or (
+                (NVARRAY_ARM64_LIBM or NVARRAY_DARWIN_ARM64 or NVARRAY_GLIBC_X64_POW)
+                and op == 5
+            )
         )
         and output_supplied
         and it.ndim == 2
@@ -2247,9 +2283,13 @@ cdef bint _broadcast_binary_native(
             if (op == 14 or (NVARRAY_GLIBC_SCALE_COLUMNS and op == 4)) and (
                 (kind == FLOAT and b._storage.kind == INT)
                 or (
-                    (NVARRAY_DARWIN_ARM64 or NVARRAY_GLIBC_SCALE_COLUMNS
-                     or (NVARRAY_GLIBC_ARM64_SCALE_COLUMNS and op == 14))
-                    and kind == INT and b._storage.kind == FLOAT
+                    (
+                        NVARRAY_DARWIN_ARM64
+                        or NVARRAY_GLIBC_SCALE_COLUMNS
+                        or (NVARRAY_GLIBC_ARM64_SCALE_COLUMNS and op == 14)
+                    )
+                    and kind == INT
+                    and b._storage.kind == FLOAT
                 )
             ):
                 _broadcast_rows_init(&it, a, b, result, size)
@@ -2258,9 +2298,12 @@ cdef bint _broadcast_binary_native(
                     and it.rows >= 32
                     and it.b_steps[0] == 0
                     and nvarray_binary_scale_columns(
-                        <char*>a._storage.data + it.ai * sizeof(double),
-                        <char*>b._storage.data + it.bi * sizeof(double),
-                        <double*>result._storage.data + result._offset,
+                        <char*
+                        >a._storage.data + it.ai * sizeof(double),
+                        <char*
+                        >b._storage.data + it.bi * sizeof(double),
+                        <double*
+                        >result._storage.data + result._offset,
                         it.rows,
                         it.inner,
                         it.a_steps[0],
@@ -2367,7 +2410,9 @@ cdef bint _broadcast_binary_native(
             and (
                 packed
                 or (
-                    a._ndim == 1 and b._ndim == 1 and result._ndim == 1
+                    a._ndim == 1
+                    and b._ndim == 1
+                    and result._ndim == 1
                     and a._shape == b._shape == result._shape
                 )
             )
@@ -2560,7 +2605,9 @@ cdef void _begin_float_errors(fexcept_t *saved) except *:
         raise RuntimeError("could not clear floating-point exception state")
 
 
-cdef void _warn_float_errors(int flags, int op, bint divide_by_zero, bint invalid) except *:
+cdef void _warn_float_errors(
+    int flags, int op, bint divide_by_zero, bint invalid
+) except *:
     cdef object name
     name = (
         "divmod"
@@ -2595,7 +2642,9 @@ cdef void _finish_float_errors(
 
 
 cdef void _require_distinct_output_elements(nvarray output) except *:
-    cdef size_t strides[4], widths[4], stride, span = 0
+    cdef size_t strides[4]
+    cdef size_t widths[4]
+    cdef size_t stride, span = 0
     cdef Py_ssize_t axis, dimension, count = 0, i, slot, size
     cdef vector[Py_ssize_t] offsets
     if _direct_output_layout(output):
@@ -2874,7 +2923,10 @@ cdef bint _output_arrays_overlap(
 
 
 cdef nvarray _direct_unary_destination(
-    object value, object out, int kind, bint allow_fortran=False,
+    object value,
+    object out,
+    int kind,
+    bint allow_fortran=False,
 ):
     """Return a compatible disjoint destination with matching dense layout."""
     cdef nvarray a, output
@@ -2907,11 +2959,19 @@ cdef nvarray _direct_unary_destination(
     elif output._shape != a._shape:
         return None
     if not packed and (not _is_contiguous(a) or not _is_contiguous(output)):
-        if not allow_fortran or not _has_fortran_layout(a) or not _has_fortran_layout(output):
+        if (
+            not allow_fortran
+            or not _has_fortran_layout(a)
+            or not _has_fortran_layout(output)
+        ):
             return None
     if output._storage.readonly:
         output._require_writable()
-    if a._storage == output._storage or a._storage.has_buffer or output._storage.has_buffer:
+    if (
+        a._storage == output._storage
+        or a._storage.has_buffer
+        or output._storage.has_buffer
+    ):
         if packed:
             if _contiguous_storage_overlaps(a, _array_size(a), output, _array_size(a)):
                 return None

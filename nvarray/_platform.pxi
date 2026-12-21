@@ -39,7 +39,11 @@ from libc.math cimport (
     INFINITY,
     NAN,
 )
-from cpython.bytes cimport PyBytes_AS_STRING, PyBytes_FromStringAndSize, PyBytes_GET_SIZE
+from cpython.bytes cimport (
+    PyBytes_AS_STRING,
+    PyBytes_FromStringAndSize,
+    PyBytes_GET_SIZE,
+)
 from cpython.contextvars cimport PyContextVar_Get
 from cpython.buffer cimport (
     Py_buffer,
@@ -1272,8 +1276,13 @@ cdef extern from *:
         bint descending,
     ) noexcept
     void nvarray_sort_float_triplets(
-        const double *source, void *target, Py_ssize_t rows,
-        Py_ssize_t row_step, Py_ssize_t column_step, bint descending, bint indices,
+        const double *source,
+        void *target,
+        Py_ssize_t rows,
+        Py_ssize_t row_step,
+        Py_ssize_t column_step,
+        bint descending,
+        bint indices,
     ) noexcept
     cppclass nvarray_sort_scratch:
         nvarray_sort_scratch() noexcept
@@ -1288,21 +1297,46 @@ cdef extern from *:
         bint float_radix,
     ) except +
     void nvarray_sort_integer_values(
-        const int64_t *source, Py_ssize_t stride, Py_ssize_t count, int64_t *out,
-        Py_ssize_t output_stride, int64_t *work, bint descending,
+        const int64_t *source,
+        Py_ssize_t stride,
+        Py_ssize_t count,
+        int64_t *out,
+        Py_ssize_t output_stride,
+        int64_t *work,
+        bint descending,
         nvarray_sort_scratch &scratch,
     ) noexcept
     void nvarray_sort_boolean_values(
-        const unsigned char *source, Py_ssize_t stride, Py_ssize_t count,
-        unsigned char *out, Py_ssize_t output_stride, bint descending,
+        const unsigned char *source,
+        Py_ssize_t stride,
+        Py_ssize_t count,
+        unsigned char *out,
+        Py_ssize_t output_stride,
+        bint descending,
     ) noexcept
-    bint nvarray_sort16_columns(const void *source, void *target,
-        Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step,
-        int kind, bint indices) noexcept
-    bint nvarray_sort_columns(const char *source, char *target,
-        Py_ssize_t count, Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step,
-        Py_ssize_t first, Py_ssize_t last, int kind, bint indices, bint descending,
-        bint float_radix) noexcept
+    bint nvarray_sort16_columns(
+        const void *source,
+        void *target,
+        Py_ssize_t columns,
+        Py_ssize_t row_step,
+        Py_ssize_t column_step,
+        int kind,
+        bint indices,
+    ) noexcept
+    bint nvarray_sort_columns(
+        const char *source,
+        char *target,
+        Py_ssize_t count,
+        Py_ssize_t columns,
+        Py_ssize_t row_step,
+        Py_ssize_t column_step,
+        Py_ssize_t first,
+        Py_ssize_t last,
+        int kind,
+        bint indices,
+        bint descending,
+        bint float_radix,
+    ) noexcept
     void nvarray_sort_rows(
         const void *source,
         Py_ssize_t row_stride,
@@ -1571,8 +1605,12 @@ cdef extern from *:
 
     """
     object nvarray_sequence_to_python(
-        const void *data, Py_ssize_t offset, Py_ssize_t length, Py_ssize_t step,
-        int kind, int tuples,
+        const void *data,
+        Py_ssize_t offset,
+        Py_ssize_t length,
+        Py_ssize_t step,
+        int kind,
+        int tuples,
     )
     object nvarray_rows_to_python(
         const void *data,
@@ -1610,7 +1648,7 @@ cdef inline bint _current_vector_math() except -1:
     return enabled
 
 
-cdef inline void _snapshot_vector_math(nvarray_vector_math_scope& scope) except *:
+cdef inline void _snapshot_vector_math(nvarray_vector_math_scope &scope) except *:
     scope.use(not NVARRAY_COMMON_KERNELS and _current_vector_math())
 
 
@@ -2673,9 +2711,12 @@ cdef extern from *:
     Py_ssize_t nvarray_reversed_finite_predicate(
         const double *source, unsigned char *target, Py_ssize_t size, int op
     ) noexcept
-    Py_ssize_t nvarray_packed_finite_prefix(const double *source, Py_ssize_t size) noexcept
-    Py_ssize_t nvarray_reversed_predicate_avx2_prefix(const double *source, unsigned char *target,
-                                                       Py_ssize_t size, int op) noexcept
+    Py_ssize_t nvarray_packed_finite_prefix(
+        const double *source, Py_ssize_t size
+    ) noexcept
+    Py_ssize_t nvarray_reversed_predicate_avx2_prefix(
+        const double *source, unsigned char *target, Py_ssize_t size, int op
+    ) noexcept
     Py_ssize_t nvarray_reversed_isnan_zero_prefix(
         const double *source, unsigned char *target, Py_ssize_t size
     ) noexcept
@@ -2701,8 +2742,11 @@ cdef extern from *:
         int op,
     ) noexcept
     Py_ssize_t nvarray_int64_compare_reversed(
-        const int64_t *left, const int64_t *right, unsigned char *out,
-        Py_ssize_t size, int op,
+        const int64_t *left,
+        const int64_t *right,
+        unsigned char *out,
+        Py_ssize_t size,
+        int op,
     ) noexcept
     Py_ssize_t nvarray_bool_binary(
         const unsigned char *left,
@@ -2712,21 +2756,36 @@ cdef extern from *:
         int op,
     ) noexcept
     Py_ssize_t nvarray_reversed_bool_arithmetic(
-        const unsigned char *left, const unsigned char *right,
-        unsigned char *out, Py_ssize_t size, int op,
+        const unsigned char *left,
+        const unsigned char *right,
+        unsigned char *out,
+        Py_ssize_t size,
+        int op,
     ) noexcept
     void nvarray_mirrored_bool_rows(
-        const unsigned char *source, unsigned char *target,
-        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step, int op,
+        const unsigned char *source,
+        unsigned char *target,
+        Py_ssize_t rows,
+        Py_ssize_t columns,
+        Py_ssize_t row_step,
+        Py_ssize_t column_step,
+        int op,
     ) noexcept
     void nvarray_where_mirrored_rows(
-        const unsigned char *source, const unsigned char *condition, unsigned char *target,
-        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step,
+        const unsigned char *source,
+        const unsigned char *condition,
+        unsigned char *target,
+        Py_ssize_t rows,
+        Py_ssize_t columns,
+        Py_ssize_t row_step,
+        Py_ssize_t column_step,
         bint wide,
     ) noexcept
     void nvarray_reversed_bool_less(
-        const unsigned char *left, const unsigned char *right,
-        unsigned char *out, Py_ssize_t size,
+        const unsigned char *left,
+        const unsigned char *right,
+        unsigned char *out,
+        Py_ssize_t size,
     ) noexcept
 
 
@@ -13528,9 +13587,15 @@ cdef extern from *:
     int NVARRAY_AARCH64_GLIBC_239
     int NVARRAY_ARM64_LIBM
     int NVARRAY_ARM64_KERNELS
-    int nvarray_norm_guard_neon(const double *source, Py_ssize_t size, bint allow_zero) noexcept
-    int nvarray_norm_abs_sum_x64(const double *source, Py_ssize_t size, double *answer) noexcept
-    int nvarray_norm_abs_sum_neon(const double *source, Py_ssize_t size, double *answer, bint square) noexcept
+    int nvarray_norm_guard_neon(
+        const double *source, Py_ssize_t size, bint allow_zero
+    ) noexcept
+    int nvarray_norm_abs_sum_x64(
+        const double *source, Py_ssize_t size, double *answer
+    ) noexcept
+    int nvarray_norm_abs_sum_neon(
+        const double *source, Py_ssize_t size, double *answer, bint square
+    ) noexcept
     int nvarray_remainder_same_sign(
         const double *left, const double *right, double *target, Py_ssize_t size
     ) noexcept
@@ -13552,8 +13617,14 @@ cdef extern from *:
         const double *source, Py_ssize_t size, bint maximum, double *answer
     ) noexcept
     int nvarray_nan_extreme_matrix(
-        const double *source, double *target, Py_ssize_t rows, Py_ssize_t columns,
-        Py_ssize_t row_step, Py_ssize_t column_step, Py_ssize_t output_step, bint maximum,
+        const double *source,
+        double *target,
+        Py_ssize_t rows,
+        Py_ssize_t columns,
+        Py_ssize_t row_step,
+        Py_ssize_t column_step,
+        Py_ssize_t output_step,
+        bint maximum,
     ) noexcept
     int nvarray_nan_extreme_contiguous(
         const double *source, Py_ssize_t size, bint maximum, double *answer
@@ -13562,7 +13633,10 @@ cdef extern from *:
         const uint64_t *left, const uint64_t *right, uint64_t *target, Py_ssize_t size
     ) noexcept
     int nvarray_int64_in_range(
-        const int64_t *values, Py_ssize_t size, int64_t lower, int64_t upper,
+        const int64_t *values,
+        Py_ssize_t size,
+        int64_t lower,
+        int64_t upper,
     ) noexcept
     Py_ssize_t nvarray_cast_int64_prefix(
         const double *source, int64_t *target, Py_ssize_t count, Py_ssize_t step
@@ -13598,7 +13672,10 @@ cdef extern from *:
         bint scalar_y,
     ) noexcept
     Py_ssize_t nvarray_native_hypot(
-        const double *left, const double *right, double *target, Py_ssize_t size,
+        const double *left,
+        const double *right,
+        double *target,
+        Py_ssize_t size,
         bint scalar_right,
     ) noexcept
     int nvarray_vector_tan(
@@ -13617,13 +13694,17 @@ cdef extern from *:
         double *target, Py_ssize_t size, Py_ssize_t period
     ) noexcept
     bint nvarray_small_float_arithmetic_domain(
-        const double *left, const double *right, Py_ssize_t size,
+        const double *left,
+        const double *right,
+        Py_ssize_t size,
     ) noexcept
     bint nvarray_small_float_floor_domain(
         const double *left, const double *right, Py_ssize_t size
     ) noexcept
     bint nvarray_small_float_power_domain(
-        const double *left, const double *right, Py_ssize_t size,
+        const double *left,
+        const double *right,
+        Py_ssize_t size,
     ) noexcept
     int nvarray_vector_power_float(
         const double *left,
@@ -13695,14 +13776,23 @@ cdef extern from *:
         int op,
     ) noexcept
     void nvarray_axis0_int_extreme(
-        const int64_t *source, int64_t *target, Py_ssize_t rows,
-        Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step, int op,
+        const int64_t *source,
+        int64_t *target,
+        Py_ssize_t rows,
+        Py_ssize_t columns,
+        Py_ssize_t row_step,
+        Py_ssize_t column_step,
+        int op,
     ) noexcept
     int nvarray_arg_extreme_neon(
         const double *source, Py_ssize_t size, int find_max, Py_ssize_t *index
     ) noexcept
     bint nvarray_arg_extreme_common(
-        const double *source, Py_ssize_t size, bint maximum, bint reversed, Py_ssize_t *index
+        const double *source,
+        Py_ssize_t size,
+        bint maximum,
+        bint reversed,
+        Py_ssize_t *index,
     ) noexcept
     int NVARRAY_HAVE_NEON_COPY_NAN
     int nvarray_copy_check_nan(
@@ -13721,7 +13811,11 @@ cdef extern from *:
         const int64_t *left, const int64_t *right, int64_t *out, Py_ssize_t size, int op
     ) noexcept
     void nvarray_opposite_int_extreme(
-        const int64_t *forward, const int64_t *backward, int64_t *out, Py_ssize_t size, int op
+        const int64_t *forward,
+        const int64_t *backward,
+        int64_t *out,
+        Py_ssize_t size,
+        int op,
     ) noexcept
     int64_t nvarray_strided_int_extreme(
         const int64_t *data, Py_ssize_t size, Py_ssize_t step, int op
@@ -13737,8 +13831,11 @@ cdef extern from *:
         int *signaling,
     ) noexcept
     Py_ssize_t nvarray_logical_xor_reversed(
-        const double *left, const double *right, unsigned char *out,
-        Py_ssize_t size, int *signaling
+        const double *left,
+        const double *right,
+        unsigned char *out,
+        Py_ssize_t size,
+        int *signaling,
     ) noexcept
     Py_ssize_t nvarray_logical_xor_neon(
         const double *left,
@@ -13793,7 +13890,9 @@ cdef extern from *:
         const double *source, double *target, Py_ssize_t size, Py_ssize_t step
     ) noexcept
     Py_ssize_t nvarray_int64_sqrt_step_two(
-        const int64_t *src, double *out, Py_ssize_t size,
+        const int64_t *src,
+        double *out,
+        Py_ssize_t size,
     ) noexcept
     Py_ssize_t nvarray_integer_add_neon(
         const uint64_t *left, const uint64_t *right, uint64_t *target, Py_ssize_t size
@@ -13802,7 +13901,11 @@ cdef extern from *:
         const double *source, Py_ssize_t size, double scale
     ) noexcept
     void nvarray_decimal_round(
-        const double *source, double *target, Py_ssize_t size, double scale, bint positive
+        const double *source,
+        double *target,
+        Py_ssize_t size,
+        double scale,
+        bint positive,
     ) noexcept
     Py_ssize_t nvarray_round_neon(
         const double *source, double *target, Py_ssize_t size, int step
@@ -13859,7 +13962,10 @@ cdef extern from *:
     int NVARRAY_ORDERED_COMMON_TAIL
     double nvarray_ordered_common_tail(double left, double right, int op) noexcept
     bint nvarray_common_packed_divide(
-        const double *left, const double *right, double *out, Py_ssize_t size,
+        const double *left,
+        const double *right,
+        double *out,
+        Py_ssize_t size,
     ) noexcept
     bint nvarray_norm_exact_abs_sum(const double *, Py_ssize_t, double *) noexcept
     bint nvarray_can_reorder_float_elements() noexcept
@@ -13896,16 +14002,30 @@ cdef extern from *:
         const double *source, double *target, Py_ssize_t size, double low, double high
     ) noexcept
     int nvarray_axis1_float_reduce(
-        const double *source, double *target, Py_ssize_t rows, Py_ssize_t columns,
-        Py_ssize_t row_step, Py_ssize_t column_step, bint product
+        const double *source,
+        double *target,
+        Py_ssize_t rows,
+        Py_ssize_t columns,
+        Py_ssize_t row_step,
+        Py_ssize_t column_step,
+        bint product,
     ) noexcept
     void nvarray_sum_boolean_columns(
-        const unsigned char *source, int64_t *target, Py_ssize_t rows, Py_ssize_t columns,
-        Py_ssize_t row_step, Py_ssize_t column_step,
+        const unsigned char *source,
+        int64_t *target,
+        Py_ssize_t rows,
+        Py_ssize_t columns,
+        Py_ssize_t row_step,
+        Py_ssize_t column_step,
     ) noexcept
     bint nvarray_axis0_int64_reduce(
-        const int64_t *source, int64_t *target, Py_ssize_t rows, Py_ssize_t columns,
-        Py_ssize_t row_step, Py_ssize_t column_step, bint product,
+        const int64_t *source,
+        int64_t *target,
+        Py_ssize_t rows,
+        Py_ssize_t columns,
+        Py_ssize_t row_step,
+        Py_ssize_t column_step,
+        bint product,
     ) noexcept
     Py_ssize_t nvarray_leading_zero_product_prefix(
         const double *source, Py_ssize_t size, double *result
@@ -13936,8 +14056,12 @@ cdef extern from *:
         Py_ssize_t column_step,
     ) noexcept
     bint nvarray_axis1_int64_product(
-        const int64_t *source, int64_t *target, Py_ssize_t rows, Py_ssize_t columns,
-        Py_ssize_t row_step, Py_ssize_t column_step,
+        const int64_t *source,
+        int64_t *target,
+        Py_ssize_t rows,
+        Py_ssize_t columns,
+        Py_ssize_t row_step,
+        Py_ssize_t column_step,
     ) noexcept
     int nvarray_axis1_integer_sum(
         const void *source,
@@ -13959,25 +14083,44 @@ cdef extern from *:
     ) noexcept
     bint nvarray_can_mirror_float_add() noexcept
     bint nvarray_mirrored_add_row(
-        const double *left, const double *right, double *out, double *mirror,
-        Py_ssize_t size, Py_ssize_t step
+        const double *left,
+        const double *right,
+        double *out,
+        double *mirror,
+        Py_ssize_t size,
+        Py_ssize_t step,
     ) noexcept
     void nvarray_mirrored_int64_add(
-        const uint64_t *source, uint64_t *target,
-        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step,
+        const uint64_t *source,
+        uint64_t *target,
+        Py_ssize_t rows,
+        Py_ssize_t columns,
+        Py_ssize_t row_step,
+        Py_ssize_t column_step,
     ) noexcept
     void nvarray_int64_add(
-        const uint64_t *left, const uint64_t *right, uint64_t *target,
+        const uint64_t *left,
+        const uint64_t *right,
+        uint64_t *target,
         Py_ssize_t size,
     ) noexcept
     void nvarray_mirrored_int64_ordered_rows(
-        const int64_t *source, unsigned char *target, Py_ssize_t rows,
-        Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step,
+        const int64_t *source,
+        unsigned char *target,
+        Py_ssize_t rows,
+        Py_ssize_t columns,
+        Py_ssize_t row_step,
+        Py_ssize_t column_step,
         bint greater,
     ) noexcept
     int nvarray_packed_arithmetic_flags(
-        const double *left, const double *right, double *out, Py_ssize_t size, int op,
-        int left_step, int right_step,
+        const double *left,
+        const double *right,
+        double *out,
+        Py_ssize_t size,
+        int op,
+        int left_step,
+        int right_step,
     ) noexcept
     Py_ssize_t nvarray_arithmetic_strided_neon(
         const double *left,
@@ -13994,8 +14137,12 @@ cdef extern from *:
         const double *data, Py_ssize_t size
     ) noexcept
     void nvarray_concatenate_reversed_3_2(
-        const void *left, const void *right, void *out, Py_ssize_t rows,
-        Py_ssize_t left_step, Py_ssize_t right_step,
+        const void *left,
+        const void *right,
+        void *out,
+        Py_ssize_t rows,
+        Py_ssize_t left_step,
+        Py_ssize_t right_step,
     ) noexcept
     Py_ssize_t nvarray_where_float_neon(
         const double *left,
@@ -14006,38 +14153,72 @@ cdef extern from *:
         Py_ssize_t right_step,
     ) noexcept
     bint nvarray_where_packed_rows_64(
-        const void *left, const void *right, const unsigned char *condition, void *out,
-        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t left_row_step,
-        Py_ssize_t right_row_step, Py_ssize_t condition_row_step, Py_ssize_t column_step,
+        const void *left,
+        const void *right,
+        const unsigned char *condition,
+        void *out,
+        Py_ssize_t rows,
+        Py_ssize_t columns,
+        Py_ssize_t left_row_step,
+        Py_ssize_t right_row_step,
+        Py_ssize_t condition_row_step,
+        Py_ssize_t column_step,
     ) noexcept
     Py_ssize_t nvarray_count_nonzero_float(const double *data, Py_ssize_t size) noexcept
     Py_ssize_t nvarray_skip_zero_mask_prefix_x64(
-        const unsigned char *mask, Py_ssize_t size,
+        const unsigned char *mask,
+        Py_ssize_t size,
     ) noexcept
     Py_ssize_t nvarray_pack_bool_mask_x64(
-        const unsigned char *mask, Py_ssize_t size, uint16_t *packed,
+        const unsigned char *mask,
+        Py_ssize_t size,
+        uint16_t *packed,
     ) noexcept
     Py_ssize_t nvarray_pack_bool_mask_rows_x64(
-        const unsigned char *mask, Py_ssize_t rows, Py_ssize_t columns, uint16_t *packed,
+        const unsigned char *mask,
+        Py_ssize_t rows,
+        Py_ssize_t columns,
+        uint16_t *packed,
     ) noexcept
     void nvarray_gather_strided_bool_mask_x64(
-        const char *source, const uint16_t *packed, char *target, Py_ssize_t rows,
-        Py_ssize_t columns, Py_ssize_t row_step, Py_ssize_t column_step, Py_ssize_t width,
+        const char *source,
+        const uint16_t *packed,
+        char *target,
+        Py_ssize_t rows,
+        Py_ssize_t columns,
+        Py_ssize_t row_step,
+        Py_ssize_t column_step,
+        Py_ssize_t width,
     ) noexcept
     Py_ssize_t nvarray_pack_short_bool_mask_neon(
-        const unsigned char *mask, Py_ssize_t size, uint64_t *packed, bint require_little_endian
+        const unsigned char *mask,
+        Py_ssize_t size,
+        uint64_t *packed,
+        bint require_little_endian,
     ) noexcept
     void nvarray_gather_short_reversed_mask_neon(
-        const uint64_t *packed, const char *source, char *target,
-        Py_ssize_t groups, Py_ssize_t width
+        const uint64_t *packed,
+        const char *source,
+        char *target,
+        Py_ssize_t groups,
+        Py_ssize_t width,
     ) noexcept
     bint nvarray_scatter_mask_short_native(
-        const unsigned char *mask, Py_ssize_t size, const char *values,
-        Py_ssize_t count, char *target, Py_ssize_t width, Py_ssize_t step,
+        const unsigned char *mask,
+        Py_ssize_t size,
+        const char *values,
+        Py_ssize_t count,
+        char *target,
+        Py_ssize_t width,
+        Py_ssize_t step,
     ) noexcept
     void nvarray_gather_flat_bool_mask_x64(
-        const char *source, const uint16_t *packed, char *target,
-        Py_ssize_t size, Py_ssize_t width, int step,
+        const char *source,
+        const uint16_t *packed,
+        char *target,
+        Py_ssize_t size,
+        Py_ssize_t width,
+        int step,
     ) noexcept
     void nvarray_gather_bool_mask(
         const void *source,
@@ -14117,7 +14298,11 @@ cdef extern from *:
         const double *left, const double *right, double *out, Py_ssize_t size, int op
     ) noexcept
     Py_ssize_t nvarray_common_fextreme(
-        const double *left, const double *right, double *out, Py_ssize_t size, bint maximum,
+        const double *left,
+        const double *right,
+        double *out,
+        Py_ssize_t size,
+        bint maximum,
     ) noexcept
     Py_ssize_t nvarray_fextreme_pair_neon(
         const double *left,
@@ -14254,17 +14439,25 @@ cdef void _copy_strided_bytes(
 
 
 cdef inline void _copy_reversed_bytes(
-    char *source, char *target, Py_ssize_t size, Py_ssize_t width,
+    char *source,
+    char *target,
+    Py_ssize_t size,
+    Py_ssize_t width,
 ) noexcept:
     cdef Py_ssize_t copied = nvarray_reverse_copy_prefix(source, target, size, width)
     if copied < size:
         _copy_strided_bytes(
-            source - copied * width, target + copied * width, size - copied, -1, width,
+            source - copied * width,
+            target + copied * width,
+            size - copied,
+            -1,
+            width,
         )
 
 
 cdef tuple _shape_tuple(object dimensions):
-    cdef Py_ssize_t shape[4], count = 0
+    cdef Py_ssize_t shape[4]
+    cdef Py_ssize_t count = 0
     cdef tuple native
     cdef object value
     cdef Py_ssize_t dim, axis
@@ -14501,8 +14694,12 @@ cdef extern from *:
     }
     """
     Py_ssize_t nvarray_quiet_scalar_common_prefix(
-        const double *source, double bound, double *target, Py_ssize_t count,
-        int op, bint prefer_bound
+        const double *source,
+        double bound,
+        double *target,
+        Py_ssize_t count,
+        int op,
+        bint prefer_bound,
     ) noexcept
     Py_ssize_t nvarray_special_scalar_prefix(
         const double *source, double scalar, double *target, Py_ssize_t count, int op
@@ -14767,8 +14964,12 @@ cdef extern from *:
         const char *source, char *target, const Py_ssize_t *shape, int ndim
     ) noexcept
     void nvarray_stack_last_three_native(
-        const uint64_t *left, const uint64_t *right, uint64_t *target,
-        Py_ssize_t rows, Py_ssize_t left_step, Py_ssize_t right_step,
+        const uint64_t *left,
+        const uint64_t *right,
+        uint64_t *target,
+        Py_ssize_t rows,
+        Py_ssize_t left_step,
+        Py_ssize_t right_step,
     ) noexcept
     void nvarray_fortran_three_columns(
         const uint64_t *source, uint64_t *target, Py_ssize_t rows
@@ -15880,10 +16081,15 @@ cdef extern from *:
         const double *left, const double *right, Py_ssize_t size, double *result
     ) noexcept
     bint nvarray_unsafe_add_truncate(
-        const double *source, double scalar, int64_t *target, Py_ssize_t size,
+        const double *source,
+        double scalar,
+        int64_t *target,
+        Py_ssize_t size,
     ) noexcept
     bint nvarray_norm_squared_tree(
-        const double *source, Py_ssize_t size, double *result,
+        const double *source,
+        Py_ssize_t size,
+        double *result,
     ) noexcept
     Py_ssize_t nvarray_vecdot_three_rows(
         const double *left, const double *right, double *target, Py_ssize_t rows

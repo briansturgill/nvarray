@@ -60,8 +60,13 @@ def atleast_2d(*values):
 
 
 cdef inline void _copy_concatenate_2d_item(
-    nvarray item, char *target, Py_ssize_t columns, Py_ssize_t offset,
-    int kind, Py_ssize_t ax, Py_ssize_t width,
+    nvarray item,
+    char *target,
+    Py_ssize_t columns,
+    Py_ssize_t offset,
+    int kind,
+    Py_ssize_t ax,
+    Py_ssize_t width,
 ) noexcept:
     cdef Py_ssize_t i, j, row, destination, chunk
     cdef Py_ssize_t item_columns, row_step, column_step
@@ -93,7 +98,9 @@ cdef inline void _copy_concatenate_2d_item(
             elif not NVARRAY_COMMON_KERNELS and not contiguous and chunk >= 128:
                 _copy_reversed_bytes(
                     source + item._offset * width,
-                    target + offset * columns * width, chunk, width,
+                    target + offset * columns * width,
+                    chunk,
+                    width,
                 )
             else:
                 _copy_strided_bytes(
@@ -137,16 +144,12 @@ cdef inline void _copy_concatenate_2d_item(
                 memcpy(target_row + 24, source_row + item._steps[1] * 24, 8)
         return
     for row in range(item._dims[0]):
-        destination = (
-            (offset + row) * columns if ax == 0 else row * columns + offset
-        )
+        destination = (offset + row) * columns if ax == 0 else row * columns + offset
         if item._dims[1]:
             if kind == BOOL:
                 for j in range(item._dims[1]):
                     target[destination + j] = (
-                        source[
-                            item._offset + row * item._steps[0] + j * item._steps[1]
-                        ]
+                        source[item._offset + row * item._steps[0] + j * item._steps[1]]
                         != 0
                     )
             else:
@@ -175,7 +178,8 @@ cdef nvarray _concatenate_2d(
 
 cdef inline nvarray _concatenate_2d_pair(nvarray a, nvarray b, int kind, Py_ssize_t ax):
     cdef tuple shape = (
-        (a._dims[0] + b._dims[0], a._shape[1]) if ax == 0
+        (a._dims[0] + b._dims[0], a._shape[1])
+        if ax == 0
         else (a._shape[0], a._dims[1] + b._dims[1])
     )
     cdef nvarray result = _new_array(shape, kind, False)
@@ -188,8 +192,10 @@ cdef inline nvarray _concatenate_2d_pair(nvarray a, nvarray b, int kind, Py_ssiz
         if first_bytes:
             memcpy(target, <char*>a._storage.data + a._offset * width, first_bytes)
         if second_bytes:
-            memcpy(target + first_bytes, <char*>b._storage.data + b._offset * width,
-                   second_bytes)
+            memcpy(
+                target + first_bytes, <char*>b._storage.data + b._offset * width,
+                second_bytes,
+            )
     else:
         _copy_concatenate_2d_item(a, target, columns, 0, kind, ax, width)
         _copy_concatenate_2d_item(b, target, columns, a._dims[ax], kind, ax, width)
@@ -220,7 +226,9 @@ cdef nvarray _concatenate_two_column_blocks(nvarray left, nvarray right, int kin
     cdef const char *left_data = <const char*>left._storage.data + left._offset * 8
     cdef const char *right_data = <const char*>right._storage.data + right._offset * 8
     for row in range(left._dims[0]):
-        _copy_short_column_block(left_data + row * left_row_step * 8, target, left_columns)
+        _copy_short_column_block(
+            left_data + row * left_row_step * 8, target, left_columns
+        )
         _copy_short_column_block(
             right_data + row * right_row_step * 8, target + left_bytes, right_columns
         )
@@ -338,7 +346,11 @@ cdef void _assembly_cast_row(
 
 
 cdef bint _concatenate_flat_casts(
-    object arrays, nvarray result, int kind, Py_ssize_t width, bint allow_reuse,
+    object arrays,
+    nvarray result,
+    int kind,
+    Py_ssize_t width,
+    bint allow_reuse,
 ) except -1:
     cdef nvarray item, previous = None
     cdef Py_ssize_t step, count
@@ -352,12 +364,20 @@ cdef bint _concatenate_flat_casts(
         if not count:
             continue
         if previous is item:
-            memcpy(target + target_offset * width, target + prior_offset * width,
-                   count * width)
+            memcpy(
+                target + target_offset * width,
+                target + prior_offset * width,
+                count * width,
+            )
         else:
             step = 1 if _is_contiguous(item) else -1
             _assembly_cast_row(
-                item, result, item._offset, target_offset, count, step,
+                item,
+                result,
+                item._offset,
+                target_offset,
+                count,
+                step,
             )
             if allow_reuse:
                 previous = item
@@ -412,8 +432,10 @@ cdef object _concatenate_native_options(
             elif item._storage.kind == INT and kind == BOOL:
                 kind = INT
     if (
-        len(arrays) == 2 and arrays[1] is a
-        and type(casting) is str and _is_contiguous(a)
+        len(arrays) == 2
+        and arrays[1] is a
+        and type(casting) is str
+        and _is_contiguous(a)
         and ((output is None and ax == 0) or a._storage.kind == kind)
     ):
         if not _can_cast_output(a._storage.kind, kind, casting):
@@ -459,11 +481,20 @@ cdef object _concatenate_native_options(
             item = <nvarray>arrays[1]
             width = _itemsize(kind)
             _copy_concatenate_2d_item(
-                a, <char*>result._storage.data + result._offset * width, columns, 0, kind, ax, width,
+                a, <char*>result._storage.data + result._offset * width,
+                columns,
+                0,
+                kind,
+                ax,
+                width,
             )
             _copy_concatenate_2d_item(
                 item, <char*>result._storage.data + result._offset * width,
-                columns, a._dims[ax], kind, ax, width,
+                columns,
+                a._dims[ax],
+                kind,
+                ax,
+                width,
             )
             return result
         return _concatenate_2d(arrays, shape, kind, ax, result)
@@ -484,9 +515,14 @@ cdef object _concatenate_native_options(
                 integers[count + i] = converted_value
         elif count:
             _assembly_cast_row(a, result, a._offset, 0, count, 1)
-            memcpy(<char*>result._storage.data + count * width,
-                   result._storage.data, count * width)
-    elif ax != 0 or not _concatenate_flat_casts(arrays, result, kind, width, output is None):
+            memcpy(
+                <char*>result._storage.data + count * width,
+                result._storage.data,
+                count * width,
+            )
+    elif ax != 0 or not _concatenate_flat_casts(
+        arrays, result, kind, width, output is None
+    ):
         for item in arrays:
             if ax == 0 and _is_contiguous(item):
                 count = _array_size(item)
@@ -600,58 +636,84 @@ def concatenate(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
                 width = _itemsize(kind)
                 if a._steps[0] == 1 and item._steps[0] == 1:
                     if a._dims[0]:
-                        memcpy(target, <char*>a._storage.data + a._offset * width,
-                               a._dims[0] * width)
+                        memcpy(
+                            target, <char*>a._storage.data + a._offset * width,
+                            a._dims[0] * width,
+                        )
                     if item._dims[0]:
-                        memcpy(target + a._dims[0] * width,
-                               <char*>item._storage.data + item._offset * width,
-                               item._dims[0] * width)
+                        memcpy(
+                            target + a._dims[0] * width,
+                            <char*
+                            >item._storage.data + item._offset * width,
+                            item._dims[0] * width,
+                        )
                     return result
                 if a._dims[0]:
                     _copy_strided_bytes(
                         <char*>a._storage.data + a._offset * width,
-                        target, a._dims[0], a._steps[0], width,
+                        target,
+                        a._dims[0],
+                        a._steps[0],
+                        width,
                     )
                 if item._dims[0]:
                     _copy_strided_bytes(
                         <char*>item._storage.data + item._offset * width,
-                        target + a._dims[0] * width, item._dims[0], item._steps[0], width,
+                        target + a._dims[0] * width,
+                        item._dims[0],
+                        item._steps[0],
+                        width,
                     )
                 return result
         if a._ndim == 2 and axis is not None:
             ax = axis if axis >= 0 else axis + 2
             kind = a._storage.kind
             if (
-                not NVARRAY_COMMON_KERNELS and kind != BOOL and ax == 1
-                and len(arrays) == 2 and type(arrays[1]) is nvarray
+                not NVARRAY_COMMON_KERNELS
+                and kind != BOOL
+                and ax == 1
+                and len(arrays) == 2
+                and type(arrays[1]) is nvarray
             ):
                 item = arrays[1]
                 if (
-                    item._ndim == 2 and item._storage.kind == kind
-                    and item._dims[0] == a._dims[0] and a._dims[0]
+                    item._ndim == 2
+                    and item._storage.kind == kind
+                    and item._dims[0] == a._dims[0]
+                    and a._dims[0]
                     and a._steps[1] == item._steps[1] == 1
-                    and 0 < a._dims[1] <= 4 and 0 < item._dims[1] <= 4
+                    and 0 < a._dims[1] <= 4
+                    and 0 < item._dims[1] <= 4
                 ):
                     return _concatenate_two_column_blocks(a, item, kind)
                 if (
                     (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64)
-                    and item._ndim == 2 and item._storage.kind == kind
-                    and item._dims[0] == a._dims[0] and a._dims[0]
-                    and a._dims[1] == 3 and item._dims[1] == 2
+                    and item._ndim == 2
+                    and item._storage.kind == kind
+                    and item._dims[0] == a._dims[0]
+                    and a._dims[0]
+                    and a._dims[1] == 3
+                    and item._dims[1] == 2
                     and a._steps[1] == item._steps[1] == -1
                 ):
                     result = _new_array((a._dims[0], 5), kind, False)
                     nvarray_concatenate_reversed_3_2(
-                        <const char*>a._storage.data + a._offset * 8,
-                        <const char*>item._storage.data + item._offset * 8,
-                        <char*>result._storage.data,
-                        a._dims[0], a._steps[0], item._steps[0],
+                        <const char*
+                        >a._storage.data + a._offset * 8,
+                        <const char*
+                        >item._storage.data + item._offset * 8,
+                        <char*
+                        >result._storage.data,
+                        a._dims[0],
+                        a._steps[0],
+                        item._steps[0],
                     )
                     return result
             if len(arrays) == 2 and type(arrays[1]) is nvarray:
                 item = <nvarray>arrays[1]
                 if (
-                    item._ndim == 2 and item._storage.kind == kind
+                    item._ndim == 2
+                    and item._storage.kind == kind
                     and item._dims[1 - ax] == a._dims[1 - ax]
                     and item._dims[ax] <= PY_SSIZE_T_MAX - a._dims[ax]
                 ):
@@ -725,7 +787,7 @@ def concatenate(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
         total += item._dims[ax]
         if item._storage.kind != kind:
             same_kind = False
-    shape = a._shape[:ax] + (total,) + a._shape[ax + 1:]
+    shape = a._shape[:ax] + (total,) + a._shape[ax + 1 :]
     if a._ndim == 2 and same_kind:
         return _concatenate_2d(values, shape, kind, ax)
     result = _new_array(shape, _dtype_code(result_type(*values)), False)
@@ -941,7 +1003,10 @@ cdef object _stack_native_arrays(
                     )
             else:
                 first_row, first_column = a._steps[0] * width, a._steps[1] * width
-                second_row, second_column = item._steps[0] * width, item._steps[1] * width
+                second_row, second_column = (
+                    item._steps[0] * width,
+                    item._steps[1] * width,
+                )
                 for row in range(outer):
                     source_offset, second_offset = row * first_row, row * second_row
                     dest_offset = 6 * row * width
@@ -1013,8 +1078,11 @@ cdef object _stack_native_arrays(
                 )
             elif ax == item._ndim - 1:
                 _copy_normalized_span(
-                    source + source_offset * width, target + dest_offset * width,
-                    inner, item._steps[ax], width,
+                    source + source_offset * width,
+                    target + dest_offset * width,
+                    inner,
+                    item._steps[ax],
+                    width,
                 )
             elif kind == BOOL:
                 for j in range(inner):
@@ -1043,26 +1111,41 @@ cdef object _stack_native_arrays(
 cdef object _stack_last_three_direct(object arrays, object axis):
     cdef nvarray a, b, result
     if (
-        type(axis) is not int or axis not in (-1, 2)
-        or type(arrays) not in (tuple, list) or len(arrays) != 2
-        or type(arrays[0]) is not nvarray or type(arrays[1]) is not nvarray
+        type(axis) is not int
+        or axis not in (-1, 2)
+        or type(arrays) not in (tuple, list)
+        or len(arrays) != 2
+        or type(arrays[0]) is not nvarray
+        or type(arrays[1]) is not nvarray
     ):
         return None
     a, b = arrays[0], arrays[1]
     if (
-        a._ndim != 2 or b._ndim != 2
-        or a._dims[1] != 3 or b._dims[1] != 3
-        or a._dims[0] < 16 or a._dims[0] != b._dims[0]
-        or a._storage.kind == BOOL or a._storage.kind != b._storage.kind
-        or a._steps[1] != 1 or b._steps[1] != 1
-        or a._steps[0] not in (-3, 3) or b._steps[0] not in (-3, 3)
+        a._ndim != 2
+        or b._ndim != 2
+        or a._dims[1] != 3
+        or b._dims[1] != 3
+        or a._dims[0] < 16
+        or a._dims[0] != b._dims[0]
+        or a._storage.kind == BOOL
+        or a._storage.kind != b._storage.kind
+        or a._steps[1] != 1
+        or b._steps[1] != 1
+        or a._steps[0] not in (-3, 3)
+        or b._steps[0] not in (-3, 3)
     ):
         return None
     result = _new_array((a._dims[0], 3, 2), a._storage.kind, False)
     nvarray_stack_last_three_native(
-        <const uint64_t*>a._storage.data + a._offset,
-        <const uint64_t*>b._storage.data + b._offset,
-        <uint64_t*>result._storage.data, a._dims[0], a._steps[0], b._steps[0],
+        <const uint64_t*
+        >a._storage.data + a._offset,
+        <const uint64_t*
+        >b._storage.data + b._offset,
+        <uint64_t*
+        >result._storage.data,
+        a._dims[0],
+        a._steps[0],
+        b._steps[0],
     )
     return result
 
@@ -1348,7 +1431,7 @@ def hstack(arrays):
         if item._dims[axis] > PY_SSIZE_T_MAX - size:
             raise OverflowError("array is too large")
         size += item._dims[axis]
-    shape = a._shape[:axis] + (size,) + a._shape[axis + 1:]
+    shape = a._shape[:axis] + (size,) + a._shape[axis + 1 :]
     result = _new_array(shape, _dtype_code(result_type(*values)))
     for item in values:
         end = offset + item._dims[axis]

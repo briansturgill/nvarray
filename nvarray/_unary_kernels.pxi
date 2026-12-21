@@ -48,22 +48,41 @@ cdef void _strided_unary(
 
 
 cdef void _packed_unary(
-    nvarray a, nvarray result, Py_ssize_t size, Py_ssize_t step, int op,
+    nvarray a,
+    nvarray result,
+    Py_ssize_t size,
+    Py_ssize_t step,
+    int op,
 ) noexcept:
     if a._storage.kind == FLOAT:
         _strided_unary(
-            <double*>a._storage.data + a._offset,
-            <double*>result._storage.data + result._offset, size, step, op,
+            <double*
+            >a._storage.data + a._offset,
+            <double*
+            >result._storage.data + result._offset,
+            size,
+            step,
+            op,
         )
     elif a._storage.kind == INT:
         _strided_unary(
-            <int64_t*>a._storage.data + a._offset,
-            <int64_t*>result._storage.data + result._offset, size, step, op,
+            <int64_t*
+            >a._storage.data + a._offset,
+            <int64_t*
+            >result._storage.data + result._offset,
+            size,
+            step,
+            op,
         )
     else:
         _strided_unary(
-            <unsigned char*>a._storage.data + a._offset,
-            <unsigned char*>result._storage.data + result._offset, size, step, op,
+            <unsigned char*
+            >a._storage.data + a._offset,
+            <unsigned char*
+            >result._storage.data + result._offset,
+            size,
+            step,
+            op,
         )
 
 
@@ -135,16 +154,26 @@ cdef extern from *:
     }
     """
     void nvarray_unary_output_rows[T](
-        const T *source, T *target, Py_ssize_t rows, Py_ssize_t columns,
-        Py_ssize_t source_row, Py_ssize_t target_row,
-        Py_ssize_t source_step, Py_ssize_t target_step, int op,
+        const T *source,
+        T *target,
+        Py_ssize_t rows,
+        Py_ssize_t columns,
+        Py_ssize_t source_row,
+        Py_ssize_t target_row,
+        Py_ssize_t source_step,
+        Py_ssize_t target_step,
+        int op,
     ) noexcept
 
 
 @cython.cdivision(True)
 cdef void _strided_unary_output(
-    nvarray a, nvarray result, const _comparison_type *source,
-    _comparison_type *target, Py_ssize_t size, int op,
+    nvarray a,
+    nvarray result,
+    const _comparison_type *source,
+    _comparison_type *target,
+    Py_ssize_t size,
+    int op,
 ) noexcept:
     cdef _BroadcastRows rows
     cdef Py_ssize_t row, block, block_rows = 1, block_count
@@ -158,8 +187,15 @@ cdef void _strided_unary_output(
     block_count = rows.rows // block_rows
     for row in range(block_count):
         nvarray_unary_output_rows(
-            source + rows.ai, target + rows.bi, block_rows, rows.inner,
-            source_row, target_row, rows.step_a, rows.step_b, op,
+            source + rows.ai,
+            target + rows.bi,
+            block_rows,
+            rows.inner,
+            source_row,
+            target_row,
+            rows.step_a,
+            rows.step_b,
+            op,
         )
         if row + 1 < block_count:
             _broadcast_rows_next(&rows)
@@ -214,9 +250,8 @@ cdef object _unary(object value, int op, object out=None):
         _packed_unary(a, result, size, 1, op)
         return result
     if contiguous_result and (
-        contiguous_source or (
-            op == 2 and a._storage.kind == INT and _is_reversed_contiguous_unary(a)
-        )
+        contiguous_source
+        or (op == 2 and a._storage.kind == INT and _is_reversed_contiguous_unary(a))
     ):
         step = 1 if contiguous_source else -1
         if size:
@@ -267,16 +302,28 @@ cdef object _unary(object value, int op, object out=None):
     if size:
         if a._storage.kind == FLOAT:
             _strided_unary_output(
-                a, result, <double*>a._storage.data, <double*>result._storage.data, size, op,
+                a,
+                result, <double*>a._storage.data, <double*>result._storage.data,
+                size,
+                op,
             )
         elif a._storage.kind == INT:
             _strided_unary_output(
-                a, result, <int64_t*>a._storage.data, <int64_t*>result._storage.data, size, op,
+                a,
+                result, <int64_t*>a._storage.data, <int64_t*>result._storage.data,
+                size,
+                op,
             )
         else:
             _strided_unary_output(
-                a, result, <unsigned char*>a._storage.data,
-                <unsigned char*>result._storage.data, size, op,
+                a,
+                result,
+                <unsigned char*
+                >a._storage.data,
+                <unsigned char*
+                >result._storage.data,
+                size,
+                op,
             )
     if options:
         return _copy_output(result, output)

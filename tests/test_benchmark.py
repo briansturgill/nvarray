@@ -1073,7 +1073,12 @@ def test_new_option_benchmark(benchmark, backend, size, case):
     # Long vector norm batches amortize worker scheduling and warm-up.
     iterations = 200 if size == 512 and case.startswith("vector_norm_") else 10
     result = benchmark.pedantic(
-        operation, args=args, kwargs=kwargs, rounds=20, iterations=iterations, warmup_rounds=2
+        operation,
+        args=args,
+        kwargs=kwargs,
+        rounds=20,
+        iterations=iterations,
+        warmup_rounds=2,
     )
     if kwargs.get("out") is not None:
         assert result is kwargs["out"]
@@ -1144,7 +1149,11 @@ def test_multidimensional_selection_layout_benchmark(
         "gather": (row_indices, row_indices_data),
     }.get(name, (mask, mask_data))
     result = benchmark.pedantic(
-        operation, args=(original, module, extra), rounds=20, iterations=128, warmup_rounds=2
+        operation,
+        args=(original, module, extra),
+        rounds=20,
+        iterations=128,
+        warmup_rounds=2,
     )
     expected = operation(source, np, reference_extra)
     np.testing.assert_array_equal(result.tolist(), expected)

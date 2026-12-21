@@ -2,13 +2,16 @@ PYTHON ?= ./bin/python
 
 .PHONY: all documents test benchmark savebenchmark package check-package wheels download clean
 
-all: force_build test documents
+all: early_checks force_build test documents
+
+early_checks:
+	actionlint
+	black nvarray tests *.py 
 
 force_build:
 	CYTHON_FORCE_REGEN=1 ./bin/python setup.py build_ext --inplace --force
 
 documents:
-	black nvarray tests *.py 
 	$(PYTHON) -m pdoc --html --force --output-dir docs --template-dir templates-pdoc3 nvarray
 	mv docs/nvarray/* docs
 	rmdir docs/nvarray

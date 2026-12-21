@@ -561,24 +561,43 @@ cdef extern from *:
     }
 
     """
-    void nvarray_three_float_variance(const double *, double *, Py_ssize_t, double, bint) noexcept
+    void nvarray_three_float_variance(
+        const double *, double *, Py_ssize_t, double, bint
+    ) noexcept
     double nvarray_nansum_float(const double *data, Py_ssize_t size) noexcept
     double nvarray_nansum_float_strided(
-        const double *data, Py_ssize_t size, Py_ssize_t step,
+        const double *data,
+        Py_ssize_t size,
+        Py_ssize_t step,
     ) noexcept
     bint nvarray_nan_columns(
-        const double *source, double *target, Py_ssize_t rows, Py_ssize_t columns,
-        Py_ssize_t row_step, Py_ssize_t column_step, int op,
+        const double *source,
+        double *target,
+        Py_ssize_t rows,
+        Py_ssize_t columns,
+        Py_ssize_t row_step,
+        Py_ssize_t column_step,
+        int op,
     ) noexcept
     int nvarray_nan_rows_portable(
-        const double *source, double *target, Py_ssize_t rows, Py_ssize_t columns,
-        Py_ssize_t row_step, Py_ssize_t step, bint maximum,
+        const double *source,
+        double *target,
+        Py_ssize_t rows,
+        Py_ssize_t columns,
+        Py_ssize_t row_step,
+        Py_ssize_t step,
+        bint maximum,
     ) noexcept
     int NVARRAY_COMPILER_NAN_EXTREMA
     bint nvarray_arg_rows(
-        const double *source, int64_t *target, Py_ssize_t rows, Py_ssize_t width,
-        bint maximum, bint reversed,
+        const double *source,
+        int64_t *target,
+        Py_ssize_t rows,
+        Py_ssize_t width,
+        bint maximum,
+        bint reversed,
     ) noexcept
+
 
 cdef double _contiguous_squared_sum(double *data, Py_ssize_t n) noexcept:
     cdef double squares[128]
@@ -615,7 +634,12 @@ cdef bint _all_float(double *data, Py_ssize_t n, Py_ssize_t step) noexcept:
     cdef Py_ssize_t i = 0, j
     cdef uint64_t magnitude
     cdef unsigned int outside
-    if step == 1 and n >= 64 and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
+    if (
+        step == 1
+        and n >= 64
+        and NVARRAY_IEEE_BINARY64
+        and sizeof(double) == sizeof(uint64_t)
+    ):
         # Preserve the scalar early exit for the first few values. A block of
         # normal nonzero magnitudes (or infinities) needs no FP comparisons.
         for i in range(8):
@@ -626,7 +650,14 @@ cdef bint _all_float(double *data, Py_ssize_t n, Py_ssize_t step) noexcept:
             outside = 0
             for j in range(i, i + 32):
                 magnitude = _float_magnitude_bits(data[j])
-                outside |= magnitude - <uint64_t>0x0010000000000000 > <uint64_t>0x7fe0000000000000
+                outside |= (
+                    magnitude -
+                    <uint64_t
+                    >0x0010000000000000
+                    >
+                    <uint64_t
+                    >0x7FE0000000000000
+                )
             if outside:
                 for j in range(i, i + 32):
                     if data[j] == 0:
@@ -764,7 +795,8 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
         a._shape
     ), ax, i, j, k, n, size, linear, coord, offset, step
     cdef Py_ssize_t inner, rows, row, inner_axis
-    cdef Py_ssize_t dimensions[4], result_ndim = 0
+    cdef Py_ssize_t dimensions[4]
+    cdef Py_ssize_t result_ndim = 0
     cdef tuple output_shape
     cdef nvarray result = None
     cdef int kind, extreme_status
@@ -899,20 +931,33 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
         return bool(iacc) if scalar_output else result
     if op == 5:
         if (
-            a._storage.kind == INT and ndim == 2 and ax == 1 and n >= 8 and size
+            a._storage.kind == INT
+            and ndim == 2
+            and ax == 1
+            and n >= 8
+            and size
             and nvarray_axis1_int64_product(
-                <int64_t*>a._storage.data + a._offset,
-                <int64_t*>result._storage.data,
-                size, n, a._steps[0], a._steps[1],
+                <int64_t*>a._storage.data + a._offset, <int64_t*>result._storage.data,
+                size,
+                n,
+                a._steps[0],
+                a._steps[1],
             )
         ):
             return result
         if (
-            a._storage.kind == INT and ndim == 2 and ax == 0 and n and size >= 4
+            a._storage.kind == INT
+            and ndim == 2
+            and ax == 0
+            and n
+            and size >= 4
             and nvarray_axis0_int64_reduce(
-                <int64_t*>a._storage.data + a._offset,
-                <int64_t*>result._storage.data,
-                n, size, a._steps[0], a._steps[1], True,
+                <int64_t*>a._storage.data + a._offset, <int64_t*>result._storage.data,
+                n,
+                size,
+                a._steps[0],
+                a._steps[1],
+                True,
             )
         ):
             return result
@@ -922,7 +967,11 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
             and ax == 1
             and nvarray_axis1_float_reduce(
                 <double*>a._storage.data + a._offset, <double*>result._storage.data,
-                size, n, a._steps[0], a._steps[1], True,
+                size,
+                n,
+                a._steps[0],
+                a._steps[1],
+                True,
             )
         ):
             return result
@@ -1010,7 +1059,11 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
         and a._steps[1] != 1
         and nvarray_axis1_float_reduce(
             <double*>a._storage.data + a._offset, <double*>result._storage.data,
-            size, n, a._steps[0], a._steps[1], False,
+            size,
+            n,
+            a._steps[0],
+            a._steps[1],
+            False,
         )
     ):
         return result
@@ -1064,22 +1117,36 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
     ):
         return result
     if (
-        op == 0 and a._storage.kind == BOOL and ndim == 2 and ax == 0
-        and n and size >= 16 and a._steps[1] in (-1, 1)
+        op == 0
+        and a._storage.kind == BOOL
+        and ndim == 2
+        and ax == 0
+        and n
+        and size >= 16
+        and a._steps[1] in (-1, 1)
     ):
         nvarray_sum_boolean_columns(
-            <unsigned char*>a._storage.data + a._offset,
-            <int64_t*>result._storage.data,
-            n, size, a._steps[0], a._steps[1],
+            <unsigned char*>a._storage.data + a._offset, <int64_t*>result._storage.data,
+            n,
+            size,
+            a._steps[0],
+            a._steps[1],
         )
         return result
     if (
-        op == 0 and a._storage.kind == INT and ndim == 2 and ax == 0
-        and n and size >= 4
+        op == 0
+        and a._storage.kind == INT
+        and ndim == 2
+        and ax == 0
+        and n
+        and size >= 4
         and nvarray_axis0_int64_reduce(
-            <int64_t*>a._storage.data + a._offset,
-            <int64_t*>result._storage.data,
-            n, size, a._steps[0], a._steps[1], False,
+            <int64_t*>a._storage.data + a._offset, <int64_t*>result._storage.data,
+            n,
+            size,
+            a._steps[0],
+            a._steps[1],
+            False,
         )
     ):
         return result
@@ -1152,8 +1219,7 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
         and a._steps[1] in (-1, 1)
     ):
         nvarray_axis0_int_extreme(
-            <int64_t*>a._storage.data + a._offset,
-            <int64_t*>result._storage.data,
+            <int64_t*>a._storage.data + a._offset, <int64_t*>result._storage.data,
             n,
             size,
             a._steps[0],
@@ -1172,7 +1238,9 @@ cdef object _reduce(object value, object axis, bint keepdims, int op):
                         extreme_status = nvarray_contiguous_float_extreme(
                             <double*>a._storage.data + a._offset, n, op, &acc
                         )
-                    elif not _contains_float_nan(<double*>a._storage.data + a._offset, n):
+                    elif not _contains_float_nan(
+                        <double*>a._storage.data + a._offset, n
+                    ):
                         acc = _contiguous_extreme(
                             <double*>a._storage.data + a._offset, n, op
                         )
@@ -1559,9 +1627,14 @@ cdef object _short_row_reduce(
         ):
             return _ARG_MISSING
         output._require_writable()
-        if rows and n > 16 and op in (4, 5) and (
-            rows * n > 512
-            or _contains_nan(<double*>a._storage.data + a._offset, rows * n)
+        if (
+            rows
+            and n > 16
+            and op in (4, 5)
+            and (
+                rows * n > 512
+                or _contains_nan(<double*>a._storage.data + a._offset, rows * n)
+            )
         ):
             # Stage before any warning. For small inputs the scan can save an allocation.
             result = _new_array(shape, result_kind, False)
@@ -1615,13 +1688,19 @@ cdef object _short_row_reduce(
     if NVARRAY_IEEE_BINARY64 and rows >= 8 and n >= 32 and op in (4, 5):
         status = -1
         if NVARRAY_ARM64_KERNELS or NVARRAY_X64_SSE2:
-            status = nvarray_nan_extreme_matrix(source, target, rows, n, n, 1, 0, op == 5)
+            status = nvarray_nan_extreme_matrix(
+                source, target, rows, n, n, 1, 0, op == 5
+            )
         if status < 0 and not NVARRAY_ARM64_KERNELS:
             status = nvarray_nan_rows_portable(source, target, rows, n, n, 1, op == 5)
         if status >= 0:
             if status:
                 warnings.warn("All-NaN slice encountered", RuntimeWarning, stacklevel=2)
-            return _copy_output(result, output) if output is not None and output is not result else result
+            return (
+                _copy_output(result, output)
+                if output is not None and output is not result
+                else result
+            )
     if op == _ROW_PTP:
         return result if nvarray_ptp_three_rows(source, target, rows) else _ARG_MISSING
     if op in (_ROW_MIN, _ROW_MAX):
@@ -1641,7 +1720,11 @@ cdef object _short_row_reduce(
     denominator = n - correction
     if n == 3 and op in (7, 8) and nvarray_can_reorder_float_elements():
         nvarray_three_float_variance(source, target, rows, denominator, op == 8)
-        return _copy_output(result, output) if output is not None and output is not result else result
+        return (
+            _copy_output(result, output)
+            if output is not None and output is not result
+            else result
+        )
     if n == 3 and op in (2, 3):
         start = nvarray_arg_three_rows(source, indices, rows, op == 3)
     for i in range(start, rows):
@@ -1680,13 +1763,20 @@ cdef object _short_row_reduce(
             target[i] = c_sqrt(total) if op == 8 else total
     if missing:
         warnings.warn("All-NaN slice encountered", RuntimeWarning, stacklevel=2)
-    return _copy_output(result, output) if output is not None and output is not result else result
+    return (
+        _copy_output(result, output)
+        if output is not None and output is not result
+        else result
+    )
 
 
 @cython.cdivision(True)
 cdef void _sum_mean_strided(
-    nvarray a, const _numeric_input *source, _numeric_input *target,
-    const bint *reduced, Py_ssize_t size,
+    nvarray a,
+    const _numeric_input *source,
+    _numeric_input *target,
+    const bint *reduced,
+    Py_ssize_t size,
 ) noexcept:
     cdef _BroadcastRows rows
     cdef Py_ssize_t last = a._ndim - 1, stride = 1, axis, row, i
@@ -1720,7 +1810,9 @@ cdef void _sum_mean_strided(
                     <uint64_t>dst[i * rows.step_b] + <uint64_t>src[i * rows.step_a]
                 )
             else:
-                dst[i * rows.step_b] = (dst[i * rows.step_b] != 0 or src[i * rows.step_a] != 0)
+                dst[i * rows.step_b] = (
+                    dst[i * rows.step_b] != 0 or src[i * rows.step_a] != 0
+                )
         if row + 1 < rows.rows:
             _broadcast_rows_next(&rows)
 
@@ -1732,7 +1824,8 @@ cdef object _sum_mean_options(
     cdef tuple axes = (
         tuple(range(a._ndim)) if axis is None else _axes_tuple(axis, a._ndim)
     )
-    cdef Py_ssize_t dims[4], result_ndim = 0
+    cdef Py_ssize_t dims[4]
+    cdef Py_ssize_t result_ndim = 0
     cdef tuple shape
     cdef Py_ssize_t i, j, count, size, mean_count = 1, output_size
     cdef bint reduced[4]
@@ -1763,9 +1856,15 @@ cdef object _sum_mean_options(
         and nvarray_can_reorder_float_columns(True, 3, 1, 3)
     )
     sum_boolean_matrix = (
-        not is_mean and kind == INT and type(a) is nvarray
-        and a._storage.kind == BOOL and a._ndim == 2 and axes in ((0,), (1,))
-        and a._dims[0] and a._dims[1] >= 16 and a._steps[1] in (-1, 1)
+        not is_mean
+        and kind == INT
+        and type(a) is nvarray
+        and a._storage.kind == BOOL
+        and a._ndim == 2
+        and axes in ((0,), (1,))
+        and a._dims[0]
+        and a._dims[1] >= 16
+        and a._steps[1] in (-1, 1)
     )
     if a._storage.kind != kind and not fuse_float_truth and not sum_boolean_matrix:
         a = a.astype(_dtype_object(kind))
@@ -1811,16 +1910,30 @@ cdef object _sum_mean_options(
             _sum_boolean_rows_into(a, int_target)
         else:
             nvarray_sum_boolean_columns(
-                <unsigned char*>a._storage.data + a._offset, int_target,
-                a._dims[0], a._dims[1], a._steps[0], a._steps[1],
+                <unsigned char*>a._storage.data + a._offset,
+                int_target,
+                a._dims[0],
+                a._dims[1],
+                a._steps[0],
+                a._steps[1],
             )
         return _copy_output(result, output) if output is not None else result
     if (
-        size and not is_mean and kind == INT and a._ndim == 2 and axes == (1,)
+        size
+        and not is_mean
+        and kind == INT
+        and a._ndim == 2
+        and axes == (1,)
         and nvarray_axis1_integer_sum(
-            <int64_t*>a._storage.data + a._offset,
-            <int64_t*>result._storage.data + result._offset,
-            a._dims[0], a._dims[1], a._steps[0], a._steps[1], False,
+            <int64_t*
+            >a._storage.data + a._offset,
+            <int64_t*
+            >result._storage.data + result._offset,
+            a._dims[0],
+            a._dims[1],
+            a._steps[0],
+            a._steps[1],
+            False,
         )
     ):
         size = 0
@@ -1848,11 +1961,21 @@ cdef object _sum_mean_options(
                     )
         size = 0
     if (
-        size and not is_mean and kind == INT and a._ndim == 2 and axes == (0,)
+        size
+        and not is_mean
+        and kind == INT
+        and a._ndim == 2
+        and axes == (0,)
         and nvarray_axis0_int64_reduce(
-            <int64_t*>a._storage.data + a._offset,
-            <int64_t*>result._storage.data + result._offset,
-            a._dims[0], a._dims[1], a._steps[0], a._steps[1], False,
+            <int64_t*
+            >a._storage.data + a._offset,
+            <int64_t*
+            >result._storage.data + result._offset,
+            a._dims[0],
+            a._dims[1],
+            a._steps[0],
+            a._steps[1],
+            False,
         )
     ):
         size = 0
@@ -1862,18 +1985,33 @@ cdef object _sum_mean_options(
     if size:
         if kind == FLOAT:
             _sum_mean_strided(
-                a, <double*>a._storage.data + a._offset,
-                <double*>result._storage.data + result._offset, reduced, size,
+                a,
+                <double*
+                >a._storage.data + a._offset,
+                <double*
+                >result._storage.data + result._offset,
+                reduced,
+                size,
             )
         elif kind == INT:
             _sum_mean_strided(
-                a, <int64_t*>a._storage.data + a._offset,
-                <int64_t*>result._storage.data + result._offset, reduced, size,
+                a,
+                <int64_t*
+                >a._storage.data + a._offset,
+                <int64_t*
+                >result._storage.data + result._offset,
+                reduced,
+                size,
             )
         else:
             _sum_mean_strided(
-                a, <unsigned char*>a._storage.data + a._offset,
-                <unsigned char*>result._storage.data + result._offset, reduced, size,
+                a,
+                <unsigned char*
+                >a._storage.data + a._offset,
+                <unsigned char*
+                >result._storage.data + result._offset,
+                reduced,
+                size,
             )
     if is_mean:
         if not mean_count:
@@ -1934,14 +2072,21 @@ def sum(value, axis=None, keepdims=False, *, dtype=None, out=None):
     """
     cdef nvarray matrix
     if (
-        not NVARRAY_COMMON_KERNELS and dtype is None and out is None
-        and type(value) is nvarray and type(axis) is int and axis in (-1, 1)
+        not NVARRAY_COMMON_KERNELS
+        and dtype is None
+        and out is None
+        and type(value) is nvarray
+        and type(axis) is int
+        and axis in (-1, 1)
         and type(keepdims) is bool
     ):
         matrix = value
         if (
-            matrix._ndim == 2 and matrix._storage.kind == BOOL
-            and matrix._dims[0] and matrix._dims[1] >= 16 and matrix._steps[1] in (-1, 1)
+            matrix._ndim == 2
+            and matrix._storage.kind == BOOL
+            and matrix._dims[0]
+            and matrix._dims[1] >= 16
+            and matrix._steps[1] in (-1, 1)
         ):
             return _sum_boolean_rows(matrix, keepdims)
     direct_rows = _short_row_reduce(value, axis, keepdims, dtype, out, 0)
@@ -1956,12 +2101,18 @@ def sum(value, axis=None, keepdims=False, *, dtype=None, out=None):
     return _sum_mean_options(value, axis, keepdims, dtype, out, False)
 
 
-cdef inline bint _has_nonempty_boolean_columns(object value, object axis, object keepdims):
+cdef inline bint _has_nonempty_boolean_columns(
+    object value, object axis, object keepdims
+):
     # A single row retains the raw Boolean bytes in the extrema identity copy.
     return (
-        not NVARRAY_COMMON_KERNELS and type(value) is nvarray
-        and (<nvarray>value)._storage.kind == BOOL and (<nvarray>value)._ndim == 2
-        and (<nvarray>value)._dims[0] > 1 and type(axis) is int and axis in (-2, 0)
+        not NVARRAY_COMMON_KERNELS
+        and type(value) is nvarray
+        and (<nvarray>value)._storage.kind == BOOL
+        and (<nvarray>value)._ndim == 2
+        and (<nvarray>value)._dims[0] > 1
+        and type(axis) is int
+        and axis in (-2, 0)
         and type(keepdims) is bool
     )
 
@@ -2013,7 +2164,8 @@ cdef nvarray _all_boolean_columns(nvarray source, bint keepdims):
     cdef Py_ssize_t row_step = source._steps[0], column_step = source._steps[1]
     cdef tuple shape = (columns,)
     cdef nvarray result
-    cdef unsigned char *values, *target
+    cdef unsigned char *values
+    cdef unsigned char *target
     if keepdims:
         shape = (1, columns)
     result = _new_array(shape, BOOL, False)
@@ -2030,9 +2182,13 @@ cdef nvarray _all_boolean_columns(nvarray source, bint keepdims):
 
 cdef inline bint _is_boolean_row_truth(object value, object axis, object keepdims):
     return (
-        not NVARRAY_COMMON_KERNELS and type(value) is nvarray
-        and (<nvarray>value)._storage.kind == BOOL and (<nvarray>value)._ndim == 2
-        and type(axis) is int and axis in (-1, 1) and type(keepdims) is bool
+        not NVARRAY_COMMON_KERNELS
+        and type(value) is nvarray
+        and (<nvarray>value)._storage.kind == BOOL
+        and (<nvarray>value)._ndim == 2
+        and type(axis) is int
+        and axis in (-1, 1)
+        and type(keepdims) is bool
     )
 
 
@@ -2041,7 +2197,8 @@ cdef nvarray _reduce_boolean_rows(nvarray source, bint keepdims, bint require_al
     cdef Py_ssize_t row_step = source._steps[0], column_step = source._steps[1]
     cdef tuple shape = (rows,)
     cdef nvarray result
-    cdef unsigned char *values, *target
+    cdef unsigned char *values
+    cdef unsigned char *target
     if keepdims:
         shape = (rows, 1)
     result = _new_array(shape, BOOL, False)
@@ -2058,7 +2215,10 @@ cdef nvarray _reduce_boolean_rows(nvarray source, bint keepdims, bint require_al
     else:
         for row in range(rows):
             target[row] = _small_integer_extreme(
-                values + row * row_step, columns, column_step, 2,
+                values + row * row_step,
+                columns,
+                column_step,
+                2,
             )
     return result
 
@@ -2072,9 +2232,14 @@ def all(value, axis=None, keepdims=False, out=None):
     Reduction outputs permit dtype conversion.
     """
     if (
-        not NVARRAY_COMMON_KERNELS and out is None and type(value) is nvarray
-        and type(axis) is int and axis in (-2, 0) and type(keepdims) is bool
-        and (<nvarray>value)._ndim == 2 and (<nvarray>value)._storage.kind == BOOL
+        not NVARRAY_COMMON_KERNELS
+        and out is None
+        and type(value) is nvarray
+        and type(axis) is int
+        and axis in (-2, 0)
+        and type(keepdims) is bool
+        and (<nvarray>value)._ndim == 2
+        and (<nvarray>value)._storage.kind == BOOL
     ):
         return _all_boolean_columns(<nvarray>value, keepdims)
     direct_rows = _short_row_reduce(value, axis, keepdims, None, out, _ROW_ALL)
@@ -2095,7 +2260,8 @@ cdef nvarray _any_boolean_columns(nvarray source, bint keepdims):
     cdef Py_ssize_t row_step = source._steps[0], column_step = source._steps[1]
     cdef tuple shape = (columns,)
     cdef nvarray result
-    cdef unsigned char *values, *target
+    cdef unsigned char *values
+    cdef unsigned char *target
     if keepdims:
         shape = (1, columns)
     result = _new_array(shape, BOOL, not rows)
@@ -2104,7 +2270,10 @@ cdef nvarray _any_boolean_columns(nvarray source, bint keepdims):
         target = <unsigned char*>result._storage.data
         for column in range(columns):
             target[column] = _small_integer_extreme(
-                values + column * column_step, rows, row_step, 2,
+                values + column * column_step,
+                rows,
+                row_step,
+                2,
             )
     return result
 
@@ -2118,9 +2287,14 @@ def any(value, axis=None, keepdims=False, out=None):
     Reduction outputs permit dtype conversion.
     """
     if (
-        not NVARRAY_COMMON_KERNELS and out is None and type(value) is nvarray
-        and (<nvarray>value)._storage.kind == BOOL and (<nvarray>value)._ndim == 2
-        and type(axis) is int and axis in (-2, 0) and type(keepdims) is bool
+        not NVARRAY_COMMON_KERNELS
+        and out is None
+        and type(value) is nvarray
+        and (<nvarray>value)._storage.kind == BOOL
+        and (<nvarray>value)._ndim == 2
+        and type(axis) is int
+        and axis in (-2, 0)
+        and type(keepdims) is bool
     ):
         return _any_boolean_columns(<nvarray>value, keepdims)
     direct_rows = _short_row_reduce(value, axis, keepdims, None, out, _ROW_ANY)
@@ -2185,7 +2359,9 @@ cdef extern from *:
     }
     """
     Py_ssize_t nvarray_arg_first_false(
-        const unsigned char *data, Py_ssize_t size, Py_ssize_t step,
+        const unsigned char *data,
+        Py_ssize_t size,
+        Py_ssize_t step,
     ) noexcept
 
 
@@ -2197,8 +2373,14 @@ cdef inline _extreme_type _arg_extreme_value(_extreme_type x) noexcept:
 
 
 cdef inline void _arg_extreme_scan(
-    const _extreme_type *data, Py_ssize_t start, Py_ssize_t size, Py_ssize_t step,
-    Py_ssize_t base, bint find_max, _extreme_type *best_value, Py_ssize_t *best_index,
+    const _extreme_type *data,
+    Py_ssize_t start,
+    Py_ssize_t size,
+    Py_ssize_t step,
+    Py_ssize_t base,
+    bint find_max,
+    _extreme_type *best_value,
+    Py_ssize_t *best_index,
 ) noexcept:
     cdef Py_ssize_t k
     cdef _extreme_type candidate, current = best_value[0]
@@ -2217,22 +2399,27 @@ cdef inline void _arg_extreme_scan(
                         best_index[0] = base + k
                         break
         return
-    for k in range(start, size):
-        candidate = _arg_extreme_value(data[k * step])
-        if _extreme_type is double:
-            if not c_isnan(current) and (
-                c_isnan(candidate) or (candidate > current if find_max else candidate < current)
-            ):
-                current, best = candidate, base + k
-        else:
-            if candidate > current if find_max else candidate < current:
-                current, best = candidate, base + k
-    best_value[0] = current
-    best_index[0] = best
+    else:
+        for k in range(start, size):
+            candidate = _arg_extreme_value(data[k * step])
+            if _extreme_type is double:
+                if not c_isnan(current) and (
+                    c_isnan(candidate)
+                    or (candidate > current if find_max else candidate < current)
+                ):
+                    current, best = candidate, base + k
+            else:
+                if candidate > current if find_max else candidate < current:
+                    current, best = candidate, base + k
+        best_value[0] = current
+        best_index[0] = best
 
 
 cdef inline bint _arg_extreme_adjacent(
-    const _extreme_type *data, Py_ssize_t size, Py_ssize_t step, bint find_max,
+    const _extreme_type *data,
+    Py_ssize_t size,
+    Py_ssize_t step,
+    bint find_max,
     Py_ssize_t *result,
 ) noexcept:
     cdef const _extreme_type *forward
@@ -2245,8 +2432,17 @@ cdef inline bint _arg_extreme_adjacent(
     if _extreme_type is double:
         if not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t):
             return False
-        if NVARRAY_COMPILER_NAN_EXTREMA and size >= 1024 and nvarray_arg_rows(
-            <const double*>forward, &grouped, 1, size, find_max, step < 0,
+        if (
+            NVARRAY_COMPILER_NAN_EXTREMA
+            and size >= 1024
+            and nvarray_arg_rows(
+                <const double*>forward,
+                &grouped,
+                1,
+                size,
+                find_max,
+                step < 0,
+            )
         ):
             result[0] = grouped
             return True
@@ -2258,31 +2454,47 @@ cdef inline bint _arg_extreme_adjacent(
         extreme = forward[physical]
     elif _extreme_type is int64_t:
         extreme = _contiguous_extreme(<int64_t*>forward, size, 2 if find_max else 1)
+    if _extreme_type is double or _extreme_type is int64_t:
+        # Scan in logical order so the first tie wins for both stride signs.
+        for k in range(size):
+            if data[k * step] == extreme:
+                result[0] = k
+                return True
+        return False
     else:
         return False
-    # Scan in logical order so the first tie wins for both stride signs.
-    for k in range(size):
-        if data[k * step] == extreme:
-            result[0] = k
-            return True
-    return False
 
 
 @cython.cdivision(True)
 cdef Py_ssize_t _arg_extreme_layout(
-    const _extreme_type *data, nvarray a, Py_ssize_t n, Py_ssize_t ax,
-    int64_t *target, Py_ssize_t length, bint find_max,
+    const _extreme_type *data,
+    nvarray a,
+    Py_ssize_t n,
+    Py_ssize_t ax,
+    int64_t *target,
+    Py_ssize_t length,
+    bint find_max,
 ) noexcept:
     cdef Py_ssize_t i, rows, width, step, best = 0, offset = a._offset
     cdef Py_ssize_t coordinates[4]
     cdef Py_ssize_t last = a._ndim - 1
     cdef _extreme_type current
     if ax >= 0:
-        if _extreme_type is double and (NVARRAY_COMPILER_NAN_EXTREMA or NVARRAY_ARM_NEON or NVARRAY_X64_SSE2):
+        if _extreme_type is double and (
+            NVARRAY_COMPILER_NAN_EXTREMA or NVARRAY_ARM_NEON or NVARRAY_X64_SSE2
+        ):
             if (
-                ax == last and n >= 64 and length >= 8 and _is_contiguous(a)
+                ax == last
+                and n >= 64
+                and length >= 8
+                and _is_contiguous(a)
                 and nvarray_arg_rows(
-                    <const double*>data + offset, target, length, n, find_max, False,
+                    <const double*>data + offset,
+                    target,
+                    length,
+                    n,
+                    find_max,
+                    False,
                 )
             ):
                 return target[length - 1]
@@ -2293,11 +2505,15 @@ cdef Py_ssize_t _arg_extreme_layout(
             best = 0
             if not _arg_extreme_adjacent(data + offset, n, step, find_max, &best):
                 current = _arg_extreme_value(data[offset])
-                _arg_extreme_scan(data + offset, 1, n, step, 0, find_max, &current, &best)
+                _arg_extreme_scan(
+                    data + offset, 1, n, step, 0, find_max, &current, &best
+                )
             if target != NULL:
                 target[i] = best
             if i + 1 < length:
-                offset = nvarray_next_axis_slice(a._dims, a._steps, coordinates, a._ndim, ax, offset)
+                offset = nvarray_next_axis_slice(
+                    a._dims, a._steps, coordinates, a._ndim, ax, offset
+                )
         return best
 
     current = _arg_extreme_value(data[offset])
@@ -2320,8 +2536,14 @@ cdef Py_ssize_t _arg_extreme_layout(
         coordinates[i] = 0
     for i in range(rows):
         _arg_extreme_scan(
-            data + offset, 1 if i == 0 else 0, width, step, i * width,
-            find_max, &current, &best,
+            data + offset,
+            1 if i == 0 else 0,
+            width,
+            step,
+            i * width,
+            find_max,
+            &current,
+            &best,
         )
         if _extreme_type is not double and _extreme_type is not int64_t:
             if current == find_max:
@@ -2344,7 +2566,7 @@ cdef object _arg_extreme(object value, object axis, bint keepdims, bint find_max
     else:
         ax = _axis_index(axis, a._ndim)
         n = a._dims[ax]
-        dimensions = a._shape[:ax] + ((1,) if keepdims else ()) + a._shape[ax + 1:]
+        dimensions = a._shape[:ax] + ((1,) if keepdims else ()) + a._shape[ax + 1 :]
     if n == 0:
         raise ValueError("attempt to get an index of an empty sequence")
     if dimensions:
@@ -2352,12 +2574,22 @@ cdef object _arg_extreme(object value, object axis, bint keepdims, bint find_max
         target = <int64_t*>result._storage.data
         length = _array_size(result)
     if a._storage.kind == FLOAT:
-        best = _arg_extreme_layout(<double*>a._storage.data, a, n, ax, target, length, find_max)
+        best = _arg_extreme_layout(
+            <double*>a._storage.data, a, n, ax, target, length, find_max
+        )
     elif a._storage.kind == INT:
-        best = _arg_extreme_layout(<int64_t*>a._storage.data, a, n, ax, target, length, find_max)
+        best = _arg_extreme_layout(
+            <int64_t*>a._storage.data, a, n, ax, target, length, find_max
+        )
     else:
         best = _arg_extreme_layout(
-            <unsigned char*>a._storage.data, a, n, ax, target, length, find_max,
+            <unsigned char*>a._storage.data,
+            a,
+            n,
+            ax,
+            target,
+            length,
+            find_max,
         )
     if result is None:
         return int(best)
@@ -2497,8 +2729,11 @@ def nansum(value, axis=None, keepdims=False, out=None, *, dtype=None):
             return _nan_reduce_axis(a, ax, keepdims, 6)
         elif (
             not NVARRAY_MSVC_X64
-            and a._ndim == 2 and type(axis) is int and axis in (-2, 0)
-            and a._dims[1] >= 8 and a._steps[1] in (-1, 1)
+            and a._ndim == 2
+            and type(axis) is int
+            and axis in (-2, 0)
+            and a._dims[1] >= 8
+            and a._steps[1] in (-1, 1)
         ):
             # MSVC x64 is faster with the existing clean-then-sum column path.
             return _nan_reduce_axis(a, 0, keepdims, 6)
@@ -2525,8 +2760,11 @@ def nansum(value, axis=None, keepdims=False, out=None, *, dtype=None):
 
 
 cdef inline bint _accumulate_nan_extreme(
-    const double *source, Py_ssize_t count, Py_ssize_t step,
-    bint find_max, double *best,
+    const double *source,
+    Py_ssize_t count,
+    Py_ssize_t step,
+    bint find_max,
+    double *best,
 ) noexcept:
     cdef Py_ssize_t i
     cdef double x, current = best[0]
@@ -2551,7 +2789,9 @@ cdef inline bint _accumulate_nan_extreme(
 
 @cython.cdivision(True)
 cdef inline Py_ssize_t _reduction_axis_offset(
-    nvarray a, Py_ssize_t axis, Py_ssize_t linear,
+    nvarray a,
+    Py_ssize_t axis,
+    Py_ssize_t linear,
 ) noexcept:
     cdef Py_ssize_t i, offset = a._offset
     for i in range(a._ndim - 1, -1, -1):
@@ -2563,7 +2803,9 @@ cdef inline Py_ssize_t _reduction_axis_offset(
 
 cdef object _nan_reduce_axis(nvarray a, Py_ssize_t axis, bint keepdims, int op):
     cdef Py_ssize_t n = a._dims[axis], i, rows, offset, step = a._steps[axis]
-    cdef tuple shape = a._shape[:axis] + ((1,) if keepdims else ()) + a._shape[axis + 1:]
+    cdef tuple shape = a._shape[:axis] + ((1,) if keepdims else ()) + a._shape[
+        axis + 1 :
+    ]
     cdef nvarray result
     cdef double *source = <double*>a._storage.data
     cdef double *target
@@ -2580,33 +2822,66 @@ cdef object _nan_reduce_axis(nvarray a, Py_ssize_t axis, bint keepdims, int op):
     else:
         target = &total
     if (
-        a._ndim == 2 and rows >= 8 and n > 0 and (op != 6 or axis == 0)
+        a._ndim == 2
+        and rows >= 8
+        and n > 0
+        and (op != 6 or axis == 0)
         and a._steps[1 - axis] in (-1, 1)
     ):
         status = -1
         if (NVARRAY_ARM64_KERNELS or NVARRAY_X64_SSE2) and op != 6:
             status = nvarray_nan_extreme_matrix(
-                source + a._offset, target, n, rows, step, 1, a._steps[1 - axis], op == 5,
+                source + a._offset,
+                target,
+                n,
+                rows,
+                step,
+                1,
+                a._steps[1 - axis],
+                op == 5,
             )
         if status < 0:
             status = nvarray_nan_columns(
-                source + a._offset, target, n, rows, step, a._steps[1 - axis], op,
+                source + a._offset,
+                target,
+                n,
+                rows,
+                step,
+                a._steps[1 - axis],
+                op,
             )
         if status:
             warnings.warn("All-NaN slice encountered", RuntimeWarning, stacklevel=2)
         return result
     if (
-        NVARRAY_IEEE_BINARY64 and op != 6 and a._ndim == 2 and n >= 32
-        and rows >= 8 and step in (-2, -1, 1, 2)
+        NVARRAY_IEEE_BINARY64
+        and op != 6
+        and a._ndim == 2
+        and n >= 32
+        and rows >= 8
+        and step in (-2, -1, 1, 2)
     ):
         status = -1
         if NVARRAY_ARM64_KERNELS or NVARRAY_X64_SSE2:
             status = nvarray_nan_extreme_matrix(
-                source + a._offset, target, rows, n, a._steps[1 - axis], step, 0, op == 5,
+                source + a._offset,
+                target,
+                rows,
+                n,
+                a._steps[1 - axis],
+                step,
+                0,
+                op == 5,
             )
         if status < 0 and not NVARRAY_ARM64_KERNELS:
             status = nvarray_nan_rows_portable(
-                source + a._offset, target, rows, n, a._steps[1 - axis], step, op == 5,
+                source + a._offset,
+                target,
+                rows,
+                n,
+                a._steps[1 - axis],
+                step,
+                op == 5,
             )
         if status >= 0:
             if status:
@@ -2616,12 +2891,16 @@ cdef object _nan_reduce_axis(nvarray a, Py_ssize_t axis, bint keepdims, int op):
         if not n:
             target[i] = 0.0
             continue
-        offset = a._offset + i * n if packed_rows else _reduction_axis_offset(a, axis, i)
+        offset = (
+            a._offset + i * n if packed_rows else _reduction_axis_offset(a, axis, i)
+        )
         if op == 6:
             target[i] = nvarray_nansum_float_strided(source + offset, n, step)
         else:
             target[i] = identity
-            if not _accumulate_nan_extreme(source + offset, n, step, op == 5, target + i):
+            if not _accumulate_nan_extreme(
+                source + offset, n, step, op == 5, target + i
+            ):
                 target[i] = NAN
                 missing = True
     if missing:
@@ -2640,14 +2919,20 @@ cdef object _nan_extreme(object value, object axis, bint keepdims, bint find_max
     if a._storage.kind != FLOAT:
         return _reduce(a, axis, keepdims, 2 if find_max else 1)
     if axis is not None:
-        return _nan_reduce_axis(a, _axis_index(axis, a._ndim), keepdims, 5 if find_max else 4)
+        return _nan_reduce_axis(
+            a, _axis_index(axis, a._ndim), keepdims, 5 if find_max else 4
+        )
     length = _array_size(a)
     if length == 0:
         raise ValueError("zero-size array has no identity for min/max")
     if _is_contiguous(a):
-        status = nvarray_nan_extreme_contiguous(source + a._offset, length, find_max, &best)
+        status = nvarray_nan_extreme_contiguous(
+            source + a._offset, length, find_max, &best
+        )
         if status < 0:
-            found = _accumulate_nan_extreme(source + a._offset, length, 1, find_max, &best)
+            found = _accumulate_nan_extreme(
+                source + a._offset, length, 1, find_max, &best
+            )
         else:
             found = status == 1
     else:
@@ -2742,8 +3027,13 @@ def mean(value, axis=None, keepdims=False, *, dtype=None, out=None):
             raise ValueError("axis out of bounds")
         count = a._dims[ax]
         if (
-            not NVARRAY_COMMON_KERNELS and ax == 1 and a._ndim == 2 and count
-            and a._storage.kind == BOOL and type(value) is nvarray and type(axis) is int
+            not NVARRAY_COMMON_KERNELS
+            and ax == 1
+            and a._ndim == 2
+            and count
+            and a._storage.kind == BOOL
+            and type(value) is nvarray
+            and type(axis) is int
         ):
             return sum(a, axis, keepdims) / count
         if (
@@ -2815,17 +3105,16 @@ cdef inline bint _bounded_integer_row_variance_layout(nvarray a) noexcept:
         17 <= columns <= 128
         and (
             _is_contiguous(a)
-            or (
-                a._steps[1] in (-1, 1)
-                and a._steps[0] in (-columns, columns)
-            )
+            or (a._steps[1] in (-1, 1) and a._steps[0] in (-columns, columns))
         )
         and fegetround() == FE_TONEAREST
         and nvarray_can_reorder_float_columns(True, columns, 1, columns)
     )
 
 
-cdef double _squared_deviation_sum(double *source, Py_ssize_t size, double center) noexcept:
+cdef double _squared_deviation_sum(
+    double *source, Py_ssize_t size, double center
+) noexcept:
     cdef double squares[128]
     cdef double difference
     cdef Py_ssize_t i, middle
@@ -2900,8 +3189,12 @@ def var(
     cdef double denominator, delta, variation
     cdef object center, differences, total
     if (
-        NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
-        and type(value) is nvarray and axis is None and keepdims is False and dtype is None
+        NVARRAY_IEEE_BINARY64
+        and sizeof(double) == sizeof(uint64_t)
+        and type(value) is nvarray
+        and axis is None
+        and keepdims is False
+        and dtype is None
         and correction is _ARG_MISSING
         and (ddof is _ARG_MISSING or type(ddof) is int and ddof == 0)
     ):
@@ -2926,10 +3219,13 @@ def var(
     if dtype is not None:
         _dtype_code(dtype)
     if (
-        dtype is None and type(value) is nvarray
-        and type(axis) is int and axis in (-2, -1, 0, 1)
+        dtype is None
+        and type(value) is nvarray
+        and type(axis) is int
+        and axis in (-2, -1, 0, 1)
         and (ddof is _ARG_MISSING or type(ddof) is int and ddof == 0)
-        and type(keepdims) is bool and _bounded_integer_row_variance_layout(a)
+        and type(keepdims) is bool
+        and _bounded_integer_row_variance_layout(a)
     ):
         if axis in (-1, 1):
             direct_variance = _bounded_integer_row_variance(a, keepdims, False)
@@ -2957,7 +3253,9 @@ def var(
 
 
 cdef inline bint _bounded_integer_variance_values(
-    nvarray source, uint64_t limit, bint check_ends=False,
+    nvarray source,
+    uint64_t limit,
+    bint check_ends=False,
 ) noexcept:
     cdef Py_ssize_t i, rows = source._dims[0], columns = source._dims[1]
     cdef Py_ssize_t row_step = source._steps[0], column_step = source._steps[1]
@@ -2977,7 +3275,9 @@ cdef inline bint _bounded_integer_variance_values(
                 or <uint64_t>physical_start[tail_start + i] + limit > 2 * limit
             ):
                 return False
-    packed_range = nvarray_int64_in_range(physical_start, size, -<int64_t>limit, <int64_t>limit)
+    packed_range = nvarray_int64_in_range(
+        physical_start, size, -<int64_t>limit, <int64_t>limit
+    )
     if packed_range == 0:
         return False
     if packed_range < 0:
@@ -2991,7 +3291,9 @@ cdef inline bint _bounded_integer_variance_values(
 
 
 @cython.cdivision(True)
-cdef nvarray _bounded_integer_row_variance(nvarray source, bint keepdims, bint square_root):
+cdef nvarray _bounded_integer_row_variance(
+    nvarray source, bint keepdims, bint square_root
+):
     cdef Py_ssize_t i, j, rows = source._dims[0], columns = source._dims[1]
     cdef Py_ssize_t row_step = source._steps[0], column_step = source._steps[1]
     cdef int64_t *values = <int64_t*>source._storage.data + source._offset
@@ -3029,7 +3331,9 @@ cdef nvarray _bounded_integer_row_variance(nvarray source, bint keepdims, bint s
 
 @cython.cdivision(True)
 cdef nvarray _bounded_integer_column_variance(
-    nvarray source, bint keepdims, bint square_root,
+    nvarray source,
+    bint keepdims,
+    bint square_root,
 ):
     cdef Py_ssize_t i, j, rows = source._dims[0], columns = source._dims[1]
     cdef Py_ssize_t row_step = source._steps[0], column_step = source._steps[1]

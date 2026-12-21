@@ -23,8 +23,11 @@ cdef double _contiguous_float_dot(double *left, double *right, Py_ssize_t n) noe
 
 
 cdef bint _boolean_dot_tail(
-    const unsigned char *left, const unsigned char *right,
-    Py_ssize_t n, Py_ssize_t left_step, Py_ssize_t right_step,
+    const unsigned char *left,
+    const unsigned char *right,
+    Py_ssize_t n,
+    Py_ssize_t left_step,
+    Py_ssize_t right_step,
 ) noexcept:
     cdef Py_ssize_t i = 0, j
     cdef unsigned int found
@@ -51,8 +54,11 @@ cdef bint _boolean_dot_tail(
 
 
 cdef inline bint _boolean_dot(
-    const unsigned char *left, const unsigned char *right,
-    Py_ssize_t n, Py_ssize_t left_step, Py_ssize_t right_step,
+    const unsigned char *left,
+    const unsigned char *right,
+    Py_ssize_t n,
+    Py_ssize_t left_step,
+    Py_ssize_t right_step,
 ) noexcept:
     cdef Py_ssize_t k, head = n if n < 8 else 8
     for k in range(head):
@@ -60,15 +66,18 @@ cdef inline bint _boolean_dot(
             return True
     if n > head:
         return _boolean_dot_tail(
-            left + head * left_step, right + head * right_step,
-            n - head, left_step, right_step,
+            left + head * left_step,
+            right + head * right_step,
+            n - head,
+            left_step,
+            right_step,
         )
     return False
 
 
 cdef inline uint64_t _boolean_truth_word(const unsigned char *source) noexcept:
     cdef uint64_t word
-    cdef uint64_t low = <uint64_t>0x7f7f7f7f7f7f7f7f
+    cdef uint64_t low = <uint64_t>0x7F7F7F7F7F7F7F7F
     memcpy(&word, source, sizeof(word))
     # Each high bit marks a nonzero byte, including noncanonical true bytes.
     return (word | ((word & low) + low)) & <uint64_t>0x8080808080808080
@@ -76,7 +85,9 @@ cdef inline uint64_t _boolean_truth_word(const unsigned char *source) noexcept:
 
 cdef bint _boolean_inner_rows(nvarray a, nvarray b, nvarray result) noexcept:
     cdef Py_ssize_t rows, columns, n, step, words, i, j, k
-    cdef const unsigned char *left, *right, *source
+    cdef const unsigned char *left
+    cdef const unsigned char *right
+    cdef const unsigned char *source
     cdef unsigned char *out
     cdef unsigned char selected[8]
     cdef uint64_t lane_mask = <uint64_t>-1
@@ -87,7 +98,15 @@ cdef bint _boolean_inner_rows(nvarray a, nvarray b, nvarray result) noexcept:
         return False
     rows, columns, n = a._dims[0], b._dims[0], a._dims[1]
     step = a._steps[1]
-    if rows < 2 or columns < 2 or rows > 32 or columns > 32 or n < 32 or step not in (1, 2) or b._steps[1] != step:
+    if (
+        rows < 2
+        or columns < 2
+        or rows > 32
+        or columns > 32
+        or n < 32
+        or step not in (1, 2)
+        or b._steps[1] != step
+    ):
         return False
     if step == 2:
         for i in range(8):
@@ -114,22 +133,30 @@ cdef bint _boolean_inner_rows(nvarray a, nvarray b, nvarray result) noexcept:
     for i in range(rows):
         for j in range(columns):
             found = (
-                (left_masks[i][0] & right_masks[j][0]) | (left_masks[i][1] & right_masks[j][1])
-                | (left_masks[i][2] & right_masks[j][2]) | (left_masks[i][3] & right_masks[j][3])
+                (left_masks[i][0] & right_masks[j][0])
+                | (left_masks[i][1] & right_masks[j][1])
+                | (left_masks[i][2] & right_masks[j][2])
+                | (left_masks[i][3] & right_masks[j][3])
             )
             if found:
                 out[i * columns + j] = 1
             else:
                 out[i * columns + j] = _boolean_dot(
                     left + i * a._steps[0] + 16 * step,
-                    right + j * b._steps[0] + 16 * step, n - 16, step, step,
+                    right + j * b._steps[0] + 16 * step,
+                    n - 16,
+                    step,
+                    step,
                 )
     return True
 
 
 cdef double _ordered_float_dot(
-    const double *left, const double *right, Py_ssize_t n,
-    Py_ssize_t left_step, Py_ssize_t right_step,
+    const double *left,
+    const double *right,
+    Py_ssize_t n,
+    Py_ssize_t left_step,
+    Py_ssize_t right_step,
 ) noexcept:
     cdef Py_ssize_t k
     cdef double total = 0.0
@@ -139,8 +166,11 @@ cdef double _ordered_float_dot(
 
 
 cdef int64_t _ordered_integer_dot(
-    const int64_t *left, const int64_t *right, Py_ssize_t n,
-    Py_ssize_t left_step, Py_ssize_t right_step,
+    const int64_t *left,
+    const int64_t *right,
+    Py_ssize_t n,
+    Py_ssize_t left_step,
+    Py_ssize_t right_step,
 ) noexcept:
     cdef Py_ssize_t k
     cdef uint64_t total = 0
@@ -261,21 +291,34 @@ cdef extern from *:
     """
     bint nvarray_can_group_float_contractions() noexcept
     void nvarray_dot_float_tile(
-        const double *left, const double *packed, double *out,
-        Py_ssize_t size, Py_ssize_t step,
+        const double *left,
+        const double *packed,
+        double *out,
+        Py_ssize_t size,
+        Py_ssize_t step,
     ) noexcept
     void nvarray_inner_float_tile(
-        const double *left, const double *packed, double *out,
-        Py_ssize_t size, Py_ssize_t step,
+        const double *left,
+        const double *packed,
+        double *out,
+        Py_ssize_t size,
+        Py_ssize_t step,
     ) noexcept
     void nvarray_integer_dot_tile(
-        const uint64_t *left, const uint64_t *const *right, uint64_t *out,
-        Py_ssize_t size, Py_ssize_t left_step, Py_ssize_t right_step,
+        const uint64_t *left,
+        const uint64_t *const *right,
+        uint64_t *out,
+        Py_ssize_t size,
+        Py_ssize_t left_step,
+        Py_ssize_t right_step,
     ) noexcept
 
 
 cdef bint _bounded_float_contractions(
-    nvarray a, Py_ssize_t axis, Py_ssize_t rows, Py_ssize_t width,
+    nvarray a,
+    Py_ssize_t axis,
+    Py_ssize_t rows,
+    Py_ssize_t width,
 ) noexcept:
     cdef const double *data = <double*>a._storage.data
     cdef const double *row
@@ -293,8 +336,12 @@ cdef bint _bounded_float_contractions(
 
 @cython.cdivision(True)
 cdef bint _try_tiled_contractions(
-    nvarray a, nvarray b, nvarray result, Py_ssize_t axis,
-    Py_ssize_t n, bint inner,
+    nvarray a,
+    nvarray b,
+    nvarray result,
+    Py_ssize_t axis,
+    Py_ssize_t n,
+    bint inner,
 ) noexcept:
     cdef Py_ssize_t rows, columns, i, j, k, lane, width, source_offset
     cdef Py_ssize_t last = a._ndim - 1, astep = a._steps[last], bstep = b._steps[axis]
@@ -310,7 +357,12 @@ cdef bint _try_tiled_contractions(
     cdef double packed[8 * 256]
     cdef char *out = <char*>result._storage.data
     cdef bint floating = a._storage.kind == FLOAT
-    if n < 16 or n > 256 or a._storage.kind != b._storage.kind or a._storage.kind == BOOL:
+    if (
+        n < 16
+        or n > 256
+        or a._storage.kind != b._storage.kind
+        or a._storage.kind == BOOL
+    ):
         return False
     rows = _array_size(a) // n
     if rows < 8:
@@ -319,7 +371,8 @@ cdef bint _try_tiled_contractions(
     if columns < 8:
         return False
     if floating and (
-        not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
+        not NVARRAY_IEEE_BINARY64
+        or sizeof(double) != sizeof(uint64_t)
         or not nvarray_can_group_float_contractions()
         or not _bounded_float_contractions(a, last, rows, n)
         or not _bounded_float_contractions(b, axis, columns, n)
@@ -329,7 +382,9 @@ cdef bint _try_tiled_contractions(
         width = min(8, columns - j)
         for lane in range(8):
             # Pad partial tiles by repeating an existing, valid right operand.
-            right_offsets[lane] = _reduction_axis_offset(b, axis, j + (lane if lane < width else 0))
+            right_offsets[lane] = _reduction_axis_offset(
+                b, axis, j + (lane if lane < width else 0)
+            )
         if floating:
             for k in range(n):
                 for lane in range(8):
@@ -343,12 +398,18 @@ cdef bint _try_tiled_contractions(
         for i in range(rows):
             if floating:
                 if inner:
-                    nvarray_inner_float_tile(left_float + source_offset, packed, float_tile, n, astep)
+                    nvarray_inner_float_tile(
+                        left_float + source_offset, packed, float_tile, n, astep
+                    )
                 else:
-                    nvarray_dot_float_tile(left_float + source_offset, packed, float_tile, n, astep)
+                    nvarray_dot_float_tile(
+                        left_float + source_offset, packed, float_tile, n, astep
+                    )
                 memcpy(out + (i * columns + j) * 8, float_tile, width * 8)
             else:
-                nvarray_integer_dot_tile(left_int + source_offset, right_words, integer_tile, n, astep, bstep)
+                nvarray_integer_dot_tile(
+                    left_int + source_offset, right_words, integer_tile, n, astep, bstep
+                )
                 memcpy(out + (i * columns + j) * 8, integer_tile, width * 8)
             if i + 1 < rows:
                 source_offset = _next_strided_row(a, source_offset, positions, last)
@@ -369,8 +430,13 @@ cdef object _dot_vectors(nvarray a, nvarray b):
         raise ValueError("shapes are not aligned for dot product")
     if a._storage.kind == b._storage.kind == BOOL:
         return _boolean_dot(
-            <unsigned char*>a._storage.data + a._offset,
-            <unsigned char*>b._storage.data + b._offset, n, a._steps[0], b._steps[0],
+            <unsigned char*
+            >a._storage.data + a._offset,
+            <unsigned char*
+            >b._storage.data + b._offset,
+            n,
+            a._steps[0],
+            b._steps[0],
         )
     if a._storage.kind == FLOAT and b._storage.kind == FLOAT:
         if n == 0:
@@ -573,18 +639,23 @@ cdef void _matrix_integer_rows(
         for j in range(columns):
             if _bitwise_type is not int64_t and _matrix_int_right_type is not int64_t:
                 bool_out[i * columns + j] = _boolean_dot(
-                    left + i * ar, right + j * bc, n, ac, br,
+                    left + i * ar,
+                    right + j * bc,
+                    n,
+                    ac,
+                    br,
                 )
                 continue
-            total = 0
-            for k in range(n):
-                total += (
-                    <int64_t
-                    >_numeric_value(left[i * ar + k * ac]) *
-                    <int64_t
-                    >_numeric_value(right[k * br + j * bc])
-                )
-            out[i * columns + j] = total
+            else:
+                total = 0
+                for k in range(n):
+                    total += (
+                        <int64_t
+                        >_numeric_value(left[i * ar + k * ac]) *
+                        <int64_t
+                        >_numeric_value(right[k * br + j * bc])
+                    )
+                out[i * columns + j] = total
 
 
 cdef Py_ssize_t _matrix_integer_row_tiles(
@@ -812,9 +883,16 @@ cdef extern from *:
     }
     """
     bint nvarray_matrix_integer_three_bounded(
-        const uint64_t *left, const uint64_t *right, uint64_t *out,
-        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t size,
-        Py_ssize_t ar, Py_ssize_t ac, Py_ssize_t br, Py_ssize_t bc
+        const uint64_t *left,
+        const uint64_t *right,
+        uint64_t *out,
+        Py_ssize_t rows,
+        Py_ssize_t columns,
+        Py_ssize_t size,
+        Py_ssize_t ar,
+        Py_ssize_t ac,
+        Py_ssize_t br,
+        Py_ssize_t bc,
     ) noexcept
 
 
@@ -834,8 +912,13 @@ cdef void _matrix_integer_columns(
     cdef uint64_t x
     cdef uint64_t *target_row
     cdef uint64_t *right_row
-    if rows == 3 and columns >= 16 and n >= 16 and nvarray_matrix_integer_three_bounded(
-        left, right, out, rows, columns, n, ar, ac, br, bc
+    if (
+        rows == 3
+        and columns >= 16
+        and n >= 16
+        and nvarray_matrix_integer_three_bounded(
+            left, right, out, rows, columns, n, ar, ac, br, bc
+        )
     ):
         return
     if (NVARRAY_MSVC_X64 or NVARRAY_MSVC_ARM64) and rows >= 3:
@@ -1039,7 +1122,8 @@ cdef nvarray _matrix_rows(nvarray a, nvarray b, Py_ssize_t n):
 cdef object _direct_float_matrix_output(object left, object right, object out):
     cdef nvarray a, b, output
     cdef Py_ssize_t size, i, n, rows, row_step, column_step
-    cdef double *ap, *row
+    cdef double *ap
+    cdef double *row
     cdef double *bp
     cdef double *target
     cdef double total, x0, x1, x2
@@ -1212,31 +1296,41 @@ def dot(left, right, out=None):
             bo += coordinate * bsteps[j]
         if n and same_dtype and kind == FLOAT:
             (<double*>result._storage.data)[i] = _ordered_float_dot(
-                <double*>a._storage.data + ao, <double*>b._storage.data + bo, n, astep, bstep,
+                <double*>a._storage.data + ao, <double*>b._storage.data + bo,
+                n,
+                astep,
+                bstep,
             )
         elif n and same_dtype and kind == INT:
             (<int64_t*>result._storage.data)[i] = _ordered_integer_dot(
-                <int64_t*>a._storage.data + ao, <int64_t*>b._storage.data + bo, n, astep, bstep,
+                <int64_t*>a._storage.data + ao, <int64_t*>b._storage.data + bo,
+                n,
+                astep,
+                bstep,
             )
         elif kind == FLOAT:
             total = 0
             for k in range(n):
-                total += _read_double(
-                    a._storage, ao + k * astep
-                ) * _read_double(b._storage, bo + k * bstep)
+                total += _read_double(a._storage, ao + k * astep) * _read_double(
+                    b._storage, bo + k * bstep
+                )
             _write_double(result._storage, i, total)
         elif kind == BOOL:
             (<unsigned char*>result._storage.data)[i] = _boolean_dot(
-                <unsigned char*>a._storage.data + ao,
-                <unsigned char*>b._storage.data + bo, n,
-                astep, bstep,
+                <unsigned char*
+                >a._storage.data + ao,
+                <unsigned char*
+                >b._storage.data + bo,
+                n,
+                astep,
+                bstep,
             )
         else:
             total_int = 0
             for k in range(n):
-                total_int += _read_int(
-                    a._storage, ao + k * astep
-                ) * _read_int(b._storage, bo + k * bstep)
+                total_int += _read_int(a._storage, ao + k * astep) * _read_int(
+                    b._storage, bo + k * bstep
+                )
             _write_int(result._storage, i, total_int)
     return result
 
@@ -1369,7 +1463,9 @@ cdef bint _coplanar_float(
     cdef const double *third = second + row_step
     cdef const double *point
     cdef double x = points[0], y = points[col_step], z = points[2 * col_step]
-    cdef double u[3], v[3], normal[3]
+    cdef double u[3]
+    cdef double v[3]
+    cdef double normal[3]
     cdef volatile double dx, dy, dz
     cdef Py_ssize_t i
     u[0], u[1], u[2] = second[0] - x, second[col_step] - y, second[2 * col_step] - z

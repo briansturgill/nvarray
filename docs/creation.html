@@ -77,7 +77,8 @@ buffer as a one-dimensional sequence of bytes in the requested dtype.</p>
 <p><code>copy=True</code> creates independent storage; False requires sharing, and
 None shares when possible. Dtype conversion requires a copy.</p>
 <p>A scalar input returns a Python scalar. Arrays support one to four
-dimensions and <code>float</code>, <code>int</code>, or <code>bool</code> dtypes.</p></div>
+dimensions and <code>float</code>, <code>int</code>, or <code>bool</code> dtypes.
+Shaped input is read through its buffer or indexed elements.</p></div>
 </dd>
 <dt id="nvarray.creation.asarray"><code class="name flex">
 <span>def <span class="ident">asarray</span></span>(<span>value, dtype=None, *, copy=None)</span>

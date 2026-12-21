@@ -108,6 +108,7 @@ def test_vector_math_setting_benchmark(benchmark, backend, name):
         finally:
             nv.set_vector_math(previous)
     else:
+
         def run():
             with nv.vector_math(not previous):
                 pass
@@ -118,8 +119,22 @@ def test_vector_math_setting_benchmark(benchmark, backend, name):
 @pytest.mark.parametrize(
     "name",
     (
-        "sin", "cos", "tan", "arcsin", "arccos", "arctan", "arcsinh", "sinh",
-        "exp", "expm1", "log", "log1p", "log2", "log10", "arctan2", "power",
+        "sin",
+        "cos",
+        "tan",
+        "arcsin",
+        "arccos",
+        "arctan",
+        "arcsinh",
+        "sinh",
+        "exp",
+        "expm1",
+        "log",
+        "log1p",
+        "log2",
+        "log10",
+        "arctan2",
+        "power",
     ),
 )
 @nv.vector_math(False)
@@ -133,10 +148,16 @@ def test_scalar_math_matches_across_layouts(name):
         [function(*(float(v) for v in row)) for row in zip(*inputs)]
     ).view(np.uint64)
 
-    np.testing.assert_array_equal(np.asarray(function(*packed)).view(np.uint64), reference)
-    np.testing.assert_array_equal(np.asarray(function(*stepped)).view(np.uint64), reference)
+    np.testing.assert_array_equal(
+        np.asarray(function(*packed)).view(np.uint64), reference
+    )
+    np.testing.assert_array_equal(
+        np.asarray(function(*stepped)).view(np.uint64), reference
+    )
     reversed_result = function(*(operand[::-1] for operand in packed))
-    np.testing.assert_array_equal(np.asarray(reversed_result).view(np.uint64), reference[::-1])
+    np.testing.assert_array_equal(
+        np.asarray(reversed_result).view(np.uint64), reference[::-1]
+    )
     out = nv.empty(2 * values.size)[::2]
     assert function(*packed, out=out) is out
     np.testing.assert_array_equal(np.asarray(out).view(np.uint64), reference)
@@ -149,7 +170,9 @@ def test_repeated_log10_keeps_scalar_bits_and_domain_warning():
     values = np.abs((np.arange(3072) % 161 - 80) / 100) + 0.125
     source = nv.array(values.tolist())
     expected = np.array([nv.log10(float(x)) for x in values]).view(np.uint64)
-    np.testing.assert_array_equal(np.asarray(nv.log10(source)).view(np.uint64), expected)
+    np.testing.assert_array_equal(
+        np.asarray(nv.log10(source)).view(np.uint64), expected
+    )
     aliased = source.copy()
     assert nv.log10(aliased, out=aliased) is aliased
     np.testing.assert_array_equal(np.asarray(aliased).view(np.uint64), expected)
@@ -157,7 +180,9 @@ def test_repeated_log10_keeps_scalar_bits_and_domain_warning():
     source[-1] = -1.0
     with pytest.warns(RuntimeWarning, match="invalid value encountered in log10"):
         assert nv.log10(source, out=source) is source
-    np.testing.assert_array_equal(np.asarray(source[:-1]).view(np.uint64), expected[:-1])
+    np.testing.assert_array_equal(
+        np.asarray(source[:-1]).view(np.uint64), expected[:-1]
+    )
     assert np.isnan(source[-1])
 
 
@@ -172,6 +197,7 @@ def test_native_vector_backend_changes_bits(name):
     arm64 = machine in ("arm64", "aarch64")
     if sys.platform == "linux" and (x64 or arm64):
         import ctypes
+
         libc, version = platform.libc_ver()
         minimum = (2, 35) if x64 else (2, 39)
         if libc != "glibc" or tuple(map(int, version.split("."))) < minimum:
@@ -180,11 +206,14 @@ def test_native_vector_backend_changes_bits(name):
             ctypes.CDLL("libmvec.so.1")
         except OSError:
             pytest.skip("the platform vector library is unavailable")
-    elif not ((sys.platform == "win32" and (x64 or arm64)) or
-              (sys.platform == "darwin" and arm64)):
+    elif not (
+        (sys.platform == "win32" and (x64 or arm64))
+        or (sys.platform == "darwin" and arm64)
+    ):
         pytest.skip("requires a supported native vector backend")
     if x64:
         from numpy._core._multiarray_umath import __cpu_features__
+
         required = ("AVX", "FMA3", "SSE42")
         if sys.platform == "linux":
             required += ("AVX2",)
@@ -206,17 +235,26 @@ def test_native_vector_backend_changes_bits(name):
         assert np.any(reused.view(np.uint64) != scalar.view(np.uint64))
         np.testing.assert_array_max_ulp(reused, scalar, maxulp=4)
         assert function(*args, out=out) is out
-        np.testing.assert_array_equal(np.asarray(out).view(np.uint64), reused.view(np.uint64))
+        np.testing.assert_array_equal(
+            np.asarray(out).view(np.uint64), reused.view(np.uint64)
+        )
     with nv.vector_math(False):
-        np.testing.assert_array_equal(np.asarray(function(*args)).view(np.uint64), scalar.view(np.uint64))
+        np.testing.assert_array_equal(
+            np.asarray(function(*args)).view(np.uint64), scalar.view(np.uint64)
+        )
 
 
-@pytest.mark.skipif(sys.platform != "darwin" or platform.machine().lower() != "arm64",
-                    reason="Apple Silicon floating-point environment")
-@pytest.mark.parametrize("name, values, exponent", (
-    ("log2", [0.125, 0.5, 1.0, 2.0, 16.0], None),
-    ("power", [16.0, 256.0, 0.0625], 0.25),
-))
+@pytest.mark.skipif(
+    sys.platform != "darwin" or platform.machine().lower() != "arm64",
+    reason="Apple Silicon floating-point environment",
+)
+@pytest.mark.parametrize(
+    "name, values, exponent",
+    (
+        ("log2", [0.125, 0.5, 1.0, 2.0, 16.0], None),
+        ("power", [16.0, 256.0, 0.0625], 0.25),
+    ),
+)
 def test_darwin_vector_math_exact_binary_powers(name, values, exponent):
     import ctypes
     import gc

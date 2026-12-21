@@ -110,7 +110,11 @@ cdef void _contiguous_floor_divide_int(
         left, right[0], out, size, left_step, 1, overflow
     ):
         return
-    if (NVARRAY_ARM64_KERNELS or NVARRAY_X64_LIBMVEC) and size >= 512 and left_step == right_step == 1:
+    if (
+        (NVARRAY_ARM64_KERNELS or NVARRAY_X64_LIBMVEC)
+        and size >= 512
+        and left_step == right_step == 1
+    ):
         period = nvarray_int64_pair_period_with_suffix(left, right, size, 32)
         if period:
             compute = period
@@ -327,16 +331,31 @@ cdef extern from *:
     int NVARRAY_GLIBC_SCALE_COLUMNS
     int NVARRAY_GLIBC_ARM64_SCALE_COLUMNS
     bint nvarray_binary_scale_columns(
-        const void *source, const void *divisors, double *target,
-        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t source_row,
-        Py_ssize_t source_col, Py_ssize_t divisor_col, Py_ssize_t target_row,
-        Py_ssize_t target_col, bint float_source, bint remainder
+        const void *source,
+        const void *divisors,
+        double *target,
+        Py_ssize_t rows,
+        Py_ssize_t columns,
+        Py_ssize_t source_row,
+        Py_ssize_t source_col,
+        Py_ssize_t divisor_col,
+        Py_ssize_t target_row,
+        Py_ssize_t target_col,
+        bint float_source,
+        bint remainder,
     ) noexcept
     bint nvarray_darwin_remainder_columns(
-        const void *source, const void *divisors, double *target,
-        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t source_row,
-        Py_ssize_t source_col, Py_ssize_t divisor_col, Py_ssize_t target_row,
-        Py_ssize_t target_col, bint float_source
+        const void *source,
+        const void *divisors,
+        double *target,
+        Py_ssize_t rows,
+        Py_ssize_t columns,
+        Py_ssize_t source_row,
+        Py_ssize_t source_col,
+        Py_ssize_t divisor_col,
+        Py_ssize_t target_row,
+        Py_ssize_t target_col,
+        bint float_source,
     ) noexcept
 
 
@@ -356,15 +375,21 @@ cdef void _contiguous_floor_divide_float(
                 out[i] = _floor_divide_float(left[i], right[i])
             nvarray_repeat_double_period(out, size, period)
             return
-    if size >= 64 and left_step == 1 and right_step == 0 and (
-        nvarray_bounded_scalar_divmod(left, right[0], NULL, out, size & ~1)
+    if (
+        size >= 64
+        and left_step == 1
+        and right_step == 0
+        and (nvarray_bounded_scalar_divmod(left, right[0], NULL, out, size & ~1))
     ):
         start = size & ~1
     if (
         (NVARRAY_ARM64_LIBM or NVARRAY_DARWIN_ARM64 or NVARRAY_MSVC_X64)
         and size >= 32
         and left_step == 1
-        and (right_step == 0 or ((NVARRAY_MSVC_ARM64 or NVARRAY_DARWIN_ARM64) and right_step == 1))
+        and (
+            right_step == 0
+            or ((NVARRAY_MSVC_ARM64 or NVARRAY_DARWIN_ARM64) and right_step == 1)
+        )
     ):
         start = nvarray_float_division(left, right, out, NULL, size, right_step == 0)
     for i in range(start, size):
@@ -408,7 +433,11 @@ cdef void _contiguous_remainder_int(
 ) noexcept:
     cdef Py_ssize_t i, start, period, compute = size
     cdef int64_t x, y
-    if (NVARRAY_ARM64_KERNELS or NVARRAY_X64_LIBMVEC) and size >= 512 and left_step == right_step == 1:
+    if (
+        (NVARRAY_ARM64_KERNELS or NVARRAY_X64_LIBMVEC)
+        and size >= 512
+        and left_step == right_step == 1
+    ):
         period = nvarray_int64_pair_period(left, right, size)
         if period:
             compute = period
@@ -426,7 +455,9 @@ cdef void _contiguous_remainder_int(
     _repeat_int64_prefix(out, compute, size)
 
 
-cdef inline bint _small_remainder_is_left(nvarray a, nvarray b, Py_ssize_t size) noexcept:
+cdef inline bint _small_remainder_is_left(
+    nvarray a, nvarray b, Py_ssize_t size
+) noexcept:
     cdef const double *left = <double*>a._storage.data + a._offset
     cdef const double *right = <double*>b._storage.data + b._offset
     cdef uint64_t lhs, rhs, x, y
@@ -598,7 +629,11 @@ cdef extern from *:
     }
     """
     bint nvarray_bounded_scalar_divmod(
-        const double *source, double divisor, double *target, double *quotient, Py_ssize_t size
+        const double *source,
+        double divisor,
+        double *target,
+        double *quotient,
+        Py_ssize_t size,
     ) noexcept
 
 
@@ -611,8 +646,11 @@ cdef void _contiguous_remainder_float(
     Py_ssize_t right_step,
 ) noexcept:
     cdef Py_ssize_t i, start = 0, stop = size, period = 0
-    if size >= 64 and left_step == 1 and right_step == 0 and (
-        nvarray_bounded_scalar_divmod(left, right[0], out, NULL, size)
+    if (
+        size >= 64
+        and left_step == 1
+        and right_step == 0
+        and (nvarray_bounded_scalar_divmod(left, right[0], out, NULL, size))
     ):
         return
     if (
@@ -624,7 +662,8 @@ cdef void _contiguous_remainder_float(
         return
     if (
         (NVARRAY_DARWIN_ARM64 or NVARRAY_AARCH64_GLIBC_239)
-        and size >= 64 and left_step == right_step == 1
+        and size >= 64
+        and left_step == right_step == 1
     ):
         if NVARRAY_DARWIN_ARM64 and size >= 512:
             period = nvarray_periodic_bounded_pair(left, right, size)
@@ -743,8 +782,9 @@ cdef extern from *:
         else nvarray_scalar_power_mode<5>(source, out, size, step);
     }
     """
-    void nvarray_scalar_power_arithmetic(const double *source, double *out,
-        Py_ssize_t size, Py_ssize_t step, int mode) noexcept
+    void nvarray_scalar_power_arithmetic(
+        const double *source, double *out, Py_ssize_t size, Py_ssize_t step, int mode
+    ) noexcept
 
 
 cdef void _contiguous_power_float(
@@ -1048,8 +1088,11 @@ cdef inline void _divmod_float(
 
 
 cdef bint _periodic_divmod_float(
-    const double *left, const double *right, double *quotient, double *remainder,
-    Py_ssize_t size
+    const double *left,
+    const double *right,
+    double *quotient,
+    double *remainder,
+    Py_ssize_t size,
 ) noexcept:
     cdef Py_ssize_t i, period = nvarray_periodic_bounded_pair(left, right, size)
     cdef Py_ssize_t start = 0
@@ -1214,8 +1257,12 @@ cdef object _divmod(object left, object right, object out):
                 and (b is None or _strided_output_safe(b, partial_output, size))
             )
     if direct:
-        quotient = _new_array(shape, kind, False) if quotient_out is None else quotient_out
-        remainder = _new_array(shape, kind, False) if remainder_out is None else remainder_out
+        quotient = (
+            _new_array(shape, kind, False) if quotient_out is None else quotient_out
+        )
+        remainder = (
+            _new_array(shape, kind, False) if remainder_out is None else remainder_out
+        )
     else:
         quotient = _new_array(shape, kind, False)
         remainder = _new_array(shape, kind, False)
@@ -1256,7 +1303,8 @@ cdef object _divmod(object left, object right, object out):
             compute = size
             if (
                 (NVARRAY_ARM64_KERNELS or NVARRAY_X64_LIBMVEC)
-                and size >= 512 and left_step == right_step == 1
+                and size >= 512
+                and left_step == right_step == 1
             ):
                 period = nvarray_int64_pair_period(ip, jp, size)
                 if period:
@@ -1295,17 +1343,32 @@ cdef object _divmod(object left, object right, object out):
             qp = <double*>quotient._storage.data + quotient._offset
             rp = <double*>remainder._storage.data + remainder._offset
             if (
-                (NVARRAY_ARM64_LIBM or NVARRAY_DARWIN_ARM64 or NVARRAY_MSVC_X64 or NVARRAY_X64_LIBMVEC)
+                (
+                    NVARRAY_ARM64_LIBM
+                    or NVARRAY_DARWIN_ARM64
+                    or NVARRAY_MSVC_X64
+                    or NVARRAY_X64_LIBMVEC
+                )
                 and size >= (
-                    16 if NVARRAY_DARWIN_ARM64 and right_step == 0
-                    else 24 if NVARRAY_X64_LIBMVEC or (NVARRAY_AARCH64_GLIBC_239 and right_step == 0) else 32
+                    16
+                    if NVARRAY_DARWIN_ARM64 and right_step == 0
+                    else (
+                        24
+                        if NVARRAY_X64_LIBMVEC
+                        or (NVARRAY_AARCH64_GLIBC_239 and right_step == 0)
+                        else 32
+                    )
                 )
                 and left_step == 1
                 and (right_step == 0 or NVARRAY_MSVC_ARM64)
             ):
                 start = nvarray_float_division(xp, yp, qp, rp, size, right_step == 0)
-            if not start and size >= 64 and left_step == 1 and right_step == 0 and (
-                nvarray_bounded_scalar_divmod(xp, yp[0], rp, qp, size & ~1)
+            if (
+                not start
+                and size >= 64
+                and left_step == 1
+                and right_step == 0
+                and (nvarray_bounded_scalar_divmod(xp, yp[0], rp, qp, size & ~1))
             ):
                 start = size & ~1
             if (
@@ -1317,7 +1380,12 @@ cdef object _divmod(object left, object right, object out):
                 and _periodic_divmod_float(xp, yp, qp, rp, size)
             ):
                 start = size
-            if NVARRAY_DARWIN_ARM64 and not start and size >= 64 and left_step == right_step == 1:
+            if (
+                NVARRAY_DARWIN_ARM64
+                and not start
+                and size >= 64
+                and left_step == right_step == 1
+            ):
                 start = nvarray_float_division(xp, yp, qp, rp, size, False)
             for i in range(start, size):
                 _divmod_float(xp[i * left_step], yp[i * right_step], qp + i, rp + i)
@@ -1471,7 +1539,11 @@ cdef object _divmod(object left, object right, object out):
     if options:
         return (
             quotient if quotient_out is None else _copy_output(quotient, quotient_out),
-            remainder if remainder_out is None else _copy_output(remainder, remainder_out),
+            (
+                remainder
+                if remainder_out is None
+                else _copy_output(remainder, remainder_out)
+            ),
         )
     if _is_scalar_input(left) and _is_scalar_input(right):
         return _scalar_result(quotient, True), _scalar_result(remainder, True)

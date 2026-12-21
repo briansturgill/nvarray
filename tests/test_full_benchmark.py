@@ -18,7 +18,9 @@ from nvarray import _core
 
 @pytest.mark.parametrize("size, shape", [(3, (16, 8)), (1024, (128, 256))])
 @pytest.mark.parametrize("module", [np, qa])
-@pytest.mark.parametrize("case", [name for name in COLUMN_MAJOR_CASES if not name.endswith("_out")])
+@pytest.mark.parametrize(
+    "case", [name for name in COLUMN_MAJOR_CASES if not name.endswith("_out")]
+)
 def test_column_major_compares_allocation_and_output_reuse(size, shape, module, case):
     allocate = _supplemental_case(case, size, module)
     reuse = _supplemental_case(f"{case}_out", size, module)
@@ -39,7 +41,9 @@ def test_native_benchmark_rejects_common_build(monkeypatch):
 
     monkeypatch.setattr(_core, "_common_kernels", True, raising=False)
     monkeypatch.setattr("benchmarks.full_benchmark.subprocess.run", unexpected_run)
-    with pytest.raises(RuntimeError, match="the native benchmark requires a native-kernel build"):
+    with pytest.raises(
+        RuntimeError, match="the native benchmark requires a native-kernel build"
+    ):
         run_benchmark()
 
 
@@ -480,7 +484,11 @@ def test_small_benchmark_inputs_exercise_distinct_results():
 
 
 def test_benchmark_inventory_covers_public_native_callables():
-    names = set(SUPPLEMENTAL_CASES) | set(VECTOR_MATH_SETTINGS) | {case.values[0] for case in _cases()}
+    names = (
+        set(SUPPLEMENTAL_CASES)
+        | set(VECTOR_MATH_SETTINGS)
+        | {case.values[0] for case in _cases()}
+    )
     covered = {id(getattr(qa, name)) for name in names if hasattr(qa, name)}
     missing = []
     for name in qa.__all__:
