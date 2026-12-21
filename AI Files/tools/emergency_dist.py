@@ -112,18 +112,45 @@ def remote(version, directory):
     ]
     if not matches:
         raise SystemExit(f"No matching wheels.yml run for {tag}.")
-    run(
-        "gh",
-        "run",
-        "download",
-        str(matches[0]["databaseId"]),
-        "--pattern",
-        "wheels-*",
-        "--pattern",
-        "source-distribution",
-        "--dir",
-        directory,
+    run_id = str(matches[0]["databaseId"])
+    artifacts = json.loads(
+        output(
+            "gh",
+            "api",
+            "--paginate",
+            "--slurp",
+            f"repos/{{owner}}/{{repo}}/actions/runs/{run_id}/artifacts?per_page=100",
+        )
     )
+    cache = Path("build/artifact-cache") / run_id
+    cache.mkdir(parents=True, exist_ok=True)
+    for page in artifacts:
+        for artifact in page["artifacts"]:
+            name = artifact["name"]
+            if not (name.startswith("wheels-") or name == "source-distribution"):
+                continue
+            bundle = cache / str(int(artifact["id"]))
+            if not bundle.is_dir():
+                with tempfile.TemporaryDirectory(dir=cache) as tmp:
+                    content = Path(tmp) / "content"
+                    run(
+                        "gh",
+                        "run",
+                        "download",
+                        run_id,
+                        "--name",
+                        name,
+                        "--dir",
+                        content,
+                    )
+                    try:
+                        content.rename(bundle)
+                    except OSError:
+                        if not bundle.is_dir():
+                            raise
+            for package in bundle.rglob("*"):
+                if package.is_file() and package.name.endswith((".whl", ".tar.gz")):
+                    shutil.copy2(package, directory / package.name)
 
 
 def main():
@@ -191,6 +218,12 @@ def main():
                 f"Incomplete release for {version}. Missing wheels: {sorted(expected-covered)}"
             )
         run(sys.executable, "-m", "twine", "check", *files)
+        if mode == "man_download":
+            destination = Path("dist")
+            destination.mkdir(exist_ok=True)
+            for package in files:
+                shutil.copy2(package, destination / package.name)
+            return
         run(
             sys.executable,
             "-m",

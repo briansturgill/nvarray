@@ -94,6 +94,7 @@ cdef extern from *:
     #include <cstdint>
     #include "_kernels/platform.h"
     #if !NVARRAY_COMMON_KERNELS && (defined(_M_X64) || defined(__x86_64__)) && (defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__))
+    #include <immintrin.h>
     #include "_kernels/avx2.h"
     #endif
     static std::atomic<bool> nvarray_vector_math_default{false};
