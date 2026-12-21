@@ -790,6 +790,147 @@ def test_allocating_repeated_three_values(name, dtype, reverse, zero_divisor):
     )
 
 
+@pytest.mark.parametrize("name", ("add", "subtract", "multiply", "divide"))
+@pytest.mark.parametrize("width", (2, 3, 4, 5))
+@pytest.mark.parametrize("reverse", (False, True))
+@pytest.mark.parametrize("special", (False, True))
+def test_column_row_arithmetic(name, width, reverse, special):
+    values = np.resize(
+        [1.0, -2.0, -0.0, np.inf, np.nan] if special else [1.0, -2.0, 0.5, 3.0],
+        (257, 1),
+    )
+    row = np.arange(2.0, width + 2)
+    if special:
+        row[0] = 0.0
+        row[1] = np.nan
+    args = (row, values) if reverse else (values, row)
+    with np.errstate(all="ignore"):
+        expected = getattr(np, name)(*args)
+    operation = getattr(nv, name)
+    column = nv.array(values)
+    vector = nv.array(row)
+    strided_column = nv.array(np.repeat(values, 2, axis=0))[::2]
+    for source in (column, strided_column):
+        native_args = (vector, source) if reverse else (source, vector)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore", RuntimeWarning)
+            actual = operation(*native_args)
+            np.testing.assert_array_equal(actual, expected)
+            valid = ~np.isnan(expected)
+            np.testing.assert_array_equal(np.signbit(np.asarray(actual)[valid]), np.signbit(expected[valid]))
+            out = nv.empty(expected.shape)
+            assert operation(*native_args, out=out) is out
+            np.testing.assert_array_equal(out, expected)
+
+
+def test_column_row_arithmetic_overlapping_output():
+    values = np.arange(257 * 3, dtype=float)
+    backing = nv.array(values)
+    column = backing[:257].reshape(257, 1)
+    output = backing.reshape(257, 3)
+    row = np.array([2.0, -3.0, 4.0])
+    assert nv.multiply(column, nv.array(row), out=output) is output
+    np.testing.assert_array_equal(output, values[:257, None] * row)
+
+
+@pytest.mark.parametrize("name", ("add", "subtract", "multiply", "divide"))
+@pytest.mark.parametrize("width", (2, 3, 4, 5))
+@pytest.mark.parametrize("reverse", (False, True))
+@pytest.mark.parametrize("special", (False, True))
+def test_reversed_float_row_broadcast_into_strided_output(name, width, reverse, special):
+    values = np.resize([0.5, -2.0, -0.0, np.inf, np.nan] if special else [0.5, -2.0, 1.0],
+                       (257, width))
+    row = np.arange(2.0, width + 2)
+    if special:
+        row[0] = np.nan
+        row[1] = 0.0
+    a, b = nv.array(values)[::-1, ::-1], nv.array(row)[::-1]
+    expected_args = (row[::-1], values[::-1, ::-1]) if reverse else (values[::-1, ::-1], row[::-1])
+    native_args = (b, a) if reverse else (a, b)
+    storage = nv.full((257, width * 2 + 2), -99.0)
+    out = storage[:, 1:width * 2:2]
+    with warnings.catch_warnings(record=True) as expected_warnings:
+        warnings.simplefilter("always")
+        expected = getattr(np, name)(*expected_args)
+    with warnings.catch_warnings(record=True) as actual_warnings:
+        warnings.simplefilter("always")
+        assert getattr(nv, name)(*native_args, out=out) is out
+    np.testing.assert_array_equal(out, expected)
+    np.testing.assert_array_equal(np.asarray(storage)[:, ::2], -99.0)
+    assert {str(w.message) for w in actual_warnings} == {str(w.message) for w in expected_warnings}
+
+
+@pytest.mark.parametrize("name", ("minimum", "maximum"))
+@pytest.mark.parametrize("width", (2, 3, 4, 5))
+@pytest.mark.parametrize("reverse", (False, True))
+def test_repeated_float_extreme_preserves_payloads_and_ties(name, width, reverse):
+    bits = np.resize(np.array([
+        0x8000000000000000, 0, 0x7FF8000000000011, 0x7FF0000000000022,
+        0x3FF0000000000000, 0xFFF0000000000000,
+    ], dtype=np.uint64), (257, width))
+    values = bits.view(np.float64)
+    row_bits = np.resize(np.array([0, 0x8000000000000000, 0x7FF8000000000033],
+                                  dtype=np.uint64), width)
+    row = nv.array(row_bits.view(np.float64))
+    matrix = nv.array(values)
+    stepped = nv.array(np.repeat(values, 2, axis=1))[:, ::2]
+    args = (row, matrix) if reverse else (matrix, row)
+    reference_args = (row, stepped) if reverse else (stepped, row)
+    operation = getattr(nv, name)
+    expected = operation(*reference_args)
+    assert operation(*args).tobytes() == expected.tobytes()
+    output = nv.empty(expected.shape)
+    assert operation(*args, out=output) is output
+    assert output.tobytes() == expected.tobytes()
+
+
+@pytest.mark.parametrize("name", ("add", "subtract", "multiply", "divide", "minimum", "maximum"))
+@pytest.mark.parametrize("width", (3, 9, 65))
+@pytest.mark.parametrize("reverse", (False, True))
+@pytest.mark.parametrize("strided", (False, True))
+def test_matrix_column_arithmetic_and_extrema(name, width, reverse, strided):
+    values = (np.arange(257 * width).reshape(257, width) % 11 + 0.5).astype(float)
+    bounds = np.linspace(0.125, 1.125, 257).reshape(-1, 1)
+    matrix, column = nv.array(values), nv.array(bounds)
+    if strided:
+        values, bounds = values[::-1, ::-1], bounds[::-1]
+        matrix, column = matrix[::-1, ::-1], column[::-1]
+        out = nv.empty((257, width * 2))[:, ::2]
+    else:
+        out = nv.empty((257, width))
+    args = (column, matrix) if reverse else (matrix, column)
+    expected_args = (bounds, values) if reverse else (values, bounds)
+    expected = getattr(np, name)(*expected_args)
+    operation = getattr(nv, name)
+    np.testing.assert_array_equal(operation(*args), expected)
+    assert operation(*args, out=out) is out
+    np.testing.assert_array_equal(out, expected)
+
+
+@pytest.mark.parametrize("name", ("less", "less_equal", "equal", "not_equal", "greater", "greater_equal",
+                                  "logical_and", "logical_or", "logical_xor"))
+@pytest.mark.parametrize("width", (3, 9))
+@pytest.mark.parametrize("column", (False, True))
+@pytest.mark.parametrize("special", (False, True))
+def test_repeated_float_comparison(name, width, column, special):
+    matrix = (np.arange(257 * width).reshape(257, width) % 5).astype(float)
+    vector = (np.arange(257, dtype=float).reshape(257, 1) % 5
+              if column else np.arange(width, dtype=float))
+    if special:
+        matrix[0, 0] = np.nan
+    actual_matrix, actual_vector = nv.array(matrix)[::-1, ::-1], nv.array(vector)[::-1]
+    matrix, vector = matrix[::-1, ::-1], vector[::-1]
+    operation = getattr(nv, name)
+    for reverse in (False, True):
+        args = (actual_vector, actual_matrix) if reverse else (actual_matrix, actual_vector)
+        expected_args = (vector, matrix) if reverse else (matrix, vector)
+        expected = getattr(np, name)(*expected_args)
+        np.testing.assert_array_equal(operation(*args), expected)
+        output = nv.empty((257, width * 2), dtype=bool)[:, ::2]
+        assert operation(*args, out=output) is output
+        np.testing.assert_array_equal(output, expected)
+
+
 @pytest.mark.parametrize("mask", [[True, False, True], [True] * 3, [False] * 3])
 @pytest.mark.parametrize("rows", [0, 65])
 def test_where_repeated_three_mask_preserves_bits(mask, rows):

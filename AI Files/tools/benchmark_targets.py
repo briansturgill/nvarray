@@ -1,6 +1,7 @@
 """List full-benchmark rows below the agreed targets."""
 
 import argparse
+import csv
 from pathlib import Path
 import platform
 import re
@@ -28,7 +29,7 @@ TRIAGE_LIMIT = 2.0
 
 TRIAGE_GROUPS = (
     ('Column-major elementwise', r'column-major (?:output|input)'),
-    ('Broadcast elementwise', r'broadcast (?:output|row)'),
+    ('Broadcast elementwise', r'broadcast (?:output|row)|(?:matrix and column|column and row) broadcast'),
     ('Reversed-row elementwise', r'with reversed rows'),
     ('Reusable output', r'^output reuse:'),
     ('Predicates and comparisons', r'predicate|truth quer|array equal|allclose|isclose|isnan|isinf|isfinite|signbit|isposinf|isneginf|\bless\b|\bgreater\b|\bequal\b'),
@@ -41,7 +42,46 @@ TRIAGE_GROUPS = (
 )
 
 
+def _comparison_csv(path):
+    if path.suffix.lower() == '.csv':
+        return path
+    candidate = path.with_suffix('.csv')
+    if not candidate.is_file():
+        return None
+    # A Markdown report copied from an older run may have a stale sibling.
+    header, _, details, *_ = path.read_text(encoding='utf-8-sig').splitlines()
+    with candidate.open(encoding='utf-8-sig', newline='') as handle:
+        record = next(csv.DictReader(handle), None)
+    if record and (record['report_header'], record['run_details']) == (header, details):
+        return candidate
+    return None
+
+
+def _report_metadata(path):
+    companion = _comparison_csv(path)
+    if companion is not None:
+        with companion.open(encoding='utf-8-sig', newline='') as handle:
+            record = next(csv.DictReader(handle))
+        return record['report_header'], record['run_details'], record['math_mode']
+    text = path.read_text(encoding='utf-8-sig')
+    lines = text.splitlines()
+    details = next((line for line in lines if line.startswith('**Run started** ')), '')
+    mode = ('scalar default' if 'Transcendental math: **scalar default**' in text
+            else 'vector opt-in' if 'Transcendental math: **vector opt-in**' in text
+            else 'unspecified')
+    return lines[0], details, mode
+
+
 def rows(path):
+    companion = _comparison_csv(path)
+    if companion is not None:
+        with companion.open(encoding='utf-8-sig', newline='') as handle:
+            for record in csv.DictReader(handle):
+                if not record['numpy_ns']:
+                    continue
+                yield (record['operation'].strip(), record['inputs'].strip(), float(record['numpy_ns']),
+                       float(record['nvarray_ns']))
+        return
     for line in path.read_text(encoding='utf-8-sig').splitlines():
         if not line.startswith('| '):
             continue
@@ -114,6 +154,44 @@ def aggregate_rows(sources):
         yield operation, inputs, statistics.median(b[key][0] for b in batches), statistics.median(b[key][1] for b in batches)
 
 
+def regression_report(baseline, current, minimum_change=0.10):
+    """Compare per-backend medians across two builds of the same host."""
+    def signature(path):
+        header, details, mode = _report_metadata(path)
+        host = re.search(r'\*\*Run started\*\* .* on \*\*([^*]+)\*\*', details)
+        return header, host.group(1) if host else None, mode
+
+    if len({signature(path) for path in (*baseline, *current)}) != 1:
+        raise ValueError('Regression reports must use the same host, platform and math mode')
+    before = {(op, inputs): (numpy_ns, native_ns)
+              for op, inputs, numpy_ns, native_ns in aggregate_rows(baseline)}
+    after = {(op, inputs): (numpy_ns, native_ns)
+             for op, inputs, numpy_ns, native_ns in aggregate_rows(current)}
+    shared = before.keys() & after.keys()
+    regressions = sorted(
+        ((after[key][1] / before[key][1], key) for key in shared
+         if after[key][1] / before[key][1] >= 1 + minimum_change), reverse=True
+    )
+    lines = [
+        '# Same-host benchmark regressions', '',
+        f'{len(regressions)}/{len(shared)} shared cases increased native time by '
+        f'at least {minimum_change:.0%}. Repeat suspicious cases with the same builds.', '',
+        '| Operation | Inputs | Native before (ns) | Native after (ns) | Native change | NumPy change | Current NumPy/native |',
+        '| --- | --- | ---: | ---: | ---: | ---: | ---: |',
+    ]
+    for ratio, key in regressions:
+        old_numpy, old_native = before[key]
+        new_numpy, new_native = after[key]
+        lines.append(f'| {key[0]} | {key[1]} | {old_native:,.1f} | {new_native:,.1f} | '
+                     f'{ratio - 1:+.1%} | {new_numpy / old_numpy - 1:+.1%} | '
+                     f'{new_numpy / new_native:.3f}× |')
+    for title, differences in (('Missing comparisons', before.keys() - after.keys()),
+                               ('New comparisons', after.keys() - before.keys())):
+        lines.extend(['', f'## {title} ({len(differences)})', ''])
+        lines.extend(f'- {operation} ({inputs})' for operation, inputs in sorted(differences))
+    return '\n'.join(lines) + '\n'
+
+
 def triage_ignored(operation, inputs, scalar_default):
     name = operation.lower().replace('_', ' ')
     if name in ('empty', 'nvarray', 'array protocol: len', 'pickle', 'array protocol: pickle'):
@@ -129,7 +207,7 @@ def triage_ignored(operation, inputs, scalar_default):
 
 def triage_report(source, repeats=()):
     modes = {
-        'Transcendental math: **scalar default**' in path.read_text(encoding='utf-8-sig')
+        _report_metadata(path)[2] == 'scalar default'
         for path in repeats or (source,)
     }
     if len(modes) != 1:
@@ -176,14 +254,10 @@ def report(source, repeats=()):
     platforms = set()
     run_details = ''
     for path in repeats or (source,):
-        with path.open(encoding='utf-8-sig') as file:
-            header = file.readline().strip().lower()
-            platforms.add(header.endswith(('(amd64, windows)', '(x86_64, windows)')))
-            if not repeats:
-                file.readline()
-                details = file.readline().strip()
-                if details.startswith('**Run started** '):
-                    run_details = details
+        header, details, _ = _report_metadata(path)
+        platforms.add(header.lower().endswith(('(amd64, windows)', '(x86_64, windows)')))
+        if not repeats:
+            run_details = details
     if len(platforms) != 1:
         raise ValueError('Repeated reports must use the same benchmark target policy')
     windows_intel = platforms.pop()
@@ -228,13 +302,25 @@ def main():
     parser.add_argument('--reports', nargs='+', type=Path, help='Combine repeated full reports using per-backend medians.')
     parser.add_argument('--output', type=Path, help='Write the report to this path.')
     parser.add_argument('--triage', action='store_true', help='Group all comparisons below 2.0× NumPy for optimization.')
+    parser.add_argument('--baseline-reports', nargs='+', type=Path,
+                        help='Compare with full reports from a prior build of the same host.')
+    parser.add_argument('--minimum-regression', type=float, default=0.10,
+                        help='Fractional native slowdown to report with --baseline-reports.')
     args = parser.parse_args()
     source = ROOT / 'benchmarks' / f'CURRENT_BENCHMARK_{REPORT_SUFFIX}'
     if not args.reports and not source.is_file():
         parser.error(f'{source.name} is missing. Run the full benchmark or supply --reports.')
-    text = (triage_report if args.triage else report)(source, args.reports or ())
+    if args.baseline_reports:
+        if args.triage or args.minimum_regression < 0:
+            parser.error('Regression comparison requires a nonnegative threshold and cannot use --triage')
+        text = regression_report(args.baseline_reports, args.reports or (source,), args.minimum_regression)
+    else:
+        text = (triage_report if args.triage else report)(source, args.reports or ())
     if args.write or args.output:
-        output = args.output or (TARGET_REPORT.with_name(f'BENCHMARK_TRIAGE_{REPORT_SUFFIX}') if args.triage else TARGET_REPORT)
+        output = args.output or (
+            TARGET_REPORT.with_name(f'BENCHMARK_REGRESSIONS_{REPORT_SUFFIX}') if args.baseline_reports
+            else TARGET_REPORT.with_name(f'BENCHMARK_TRIAGE_{REPORT_SUFFIX}') if args.triage else TARGET_REPORT
+        )
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(text, encoding='utf-8')
         print(text.splitlines()[2])

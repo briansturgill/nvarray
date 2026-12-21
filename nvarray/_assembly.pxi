@@ -841,7 +841,7 @@ def column_stack(arrays):
     return concatenate(values, axis=1)
 
 
-cdef object _stack_vector_columns(object arrays, object axis):
+cdef object _stack_vector_columns(object arrays, object axis, nvarray destination=None):
     cdef nvarray a, b, c = None, result
     cdef Py_ssize_t n, count, i, astep, bstep, cstep = 0, width
     cdef char *ap
@@ -871,7 +871,12 @@ cdef object _stack_vector_columns(object arrays, object axis):
         if c._shape != a._shape or c._storage.kind != a._storage.kind:
             return None
     n = a._dims[0]
-    result = _new_array((n, count), a._storage.kind, False)
+    if destination is not None:
+        if destination._storage.kind != a._storage.kind:
+            return None
+        result = destination
+    else:
+        result = _new_array((n, count), a._storage.kind, False)
     if not n:
         return result
     width = _itemsize(a._storage.kind)
@@ -881,7 +886,7 @@ cdef object _stack_vector_columns(object arrays, object axis):
     if count == 3:
         cp = <char*>c._storage.data + c._offset * width
         cstep = c._steps[0] * width
-    out = <char*>result._storage.data
+    out = <char*>result._storage.data + result._offset * width
     if width == 8:
         if count == 2:
             for i in range(n):
@@ -969,6 +974,10 @@ cdef object _stack_native_arrays(
         result = output
     else:
         result = _new_array(shape, kind, False)
+    if a._ndim == 1 and ax == 1:
+        vector_stack = _stack_vector_columns(arrays, axis, result)
+        if vector_stack is not None:
+            return vector_stack
     for i in range(ax):
         outer *= a._dims[i]
     for i in range(ax, a._ndim):

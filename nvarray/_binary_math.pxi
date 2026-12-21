@@ -1,24 +1,17 @@
-cdef inline uint64_t _quiet_extreme_bits(
-    uint64_t abits, uint64_t bbits, int op, uint64_t *signaling
-) noexcept:
-    cdef uint64_t nan_a = <uint64_t>(
-        (abits & <uint64_t>0x7FFFFFFFFFFFFFFF) > <uint64_t>0x7FF0000000000000
-    )
-    cdef uint64_t nan_b = <uint64_t>(
-        (bbits & <uint64_t>0x7FFFFFFFFFFFFFFF) > <uint64_t>0x7FF0000000000000
-    )
-    cdef uint64_t unordered = <uint64_t>0 - (nan_a | nan_b)
-    cdef uint64_t safe_a = abits & ~unordered
-    cdef uint64_t safe_b = bbits & ~unordered
-    cdef uint64_t select_a, selected
-    cdef double x, y
-    memcpy(&x, &safe_a, sizeof(x))
-    memcpy(&y, &safe_b, sizeof(y))
-    select_a = <uint64_t>0 - (<uint64_t>(x > y if op == 0 else x < y) | nan_a)
-    selected = (abits & select_a) | (bbits & ~select_a)
-    # If either input is NaN, the selected operand is NaN.
-    signaling[0] |= (nan_a | nan_b) & ((selected & <uint64_t>0x0008000000000000) == 0)
-    return selected
+cdef extern from "_kernels/arithmetic.h":
+    uint64_t _quiet_extreme_bits "nvarray_quiet_extreme_bits"(
+        uint64_t abits, uint64_t bbits, int op, uint64_t *signaling
+    ) noexcept
+    uint64_t nvarray_strided_broadcast_extreme(
+        const double *left, const double *right, double *target,
+        Py_ssize_t rows, Py_ssize_t columns, Py_ssize_t left_row,
+        Py_ssize_t left_column, Py_ssize_t right_row, Py_ssize_t right_column,
+        Py_ssize_t target_row, Py_ssize_t target_column, int op, bint nan_free,
+    ) noexcept
+    void nvarray_xor_three_truth_int64(
+        const int64_t *source, unsigned char *target, Py_ssize_t size,
+        bint first, bint second, bint third,
+    ) noexcept
 
 
 cdef inline uint64_t _float_extreme_loop(
@@ -1033,6 +1026,111 @@ cdef void _broadcast_binary_math_native(
         _broadcast_rows_next(&it)
 
 
+cdef bint _packed_repeated_float_extreme(
+    nvarray a, nvarray b, nvarray result, Py_ssize_t size, int op
+) except -1:
+    cdef nvarray matrix, vector
+    cdef bint reverse, column = False, vector_column, dense, nan_free = False
+    cdef Py_ssize_t width, rows, block, i, count, source_size, vector_size
+    cdef Py_ssize_t source_row, source_column, value_row, value_column, target_row, target_column
+    cdef uint64_t signaling
+    cdef double bounds[512]
+    cdef double *source
+    cdef double *target
+    cdef double *row
+    cdef double *source_start
+    if (
+        op >= 2 or not size or result._ndim < 2
+        or (size < 96 and (result._ndim != 2 or _is_contiguous(result)))
+        or result._storage.kind != FLOAT
+        or a._storage.kind != FLOAT or b._storage.kind != FLOAT
+        or not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
+        or not nvarray_can_reorder_float_elements()
+    ):
+        return False
+    width = result._dims[result._ndim - 1]
+    if width < 2:
+        return False
+    rows = size // width
+    if a._shape == result._shape:
+        matrix, vector, reverse = a, b, False
+    elif b._shape == result._shape:
+        matrix, vector, reverse = b, a, True
+    elif _matches_singleton_column(a, result):
+        matrix, vector, reverse, column = a, b, False, True
+    elif _matches_singleton_column(b, result):
+        matrix, vector, reverse, column = b, a, True, True
+    else:
+        return False
+    vector_column = not column and _matches_singleton_column(vector, result)
+    if not vector_column and (
+        vector._ndim > result._ndim or _array_size(vector) != width
+        or vector._dims[vector._ndim - 1] != width
+    ):
+        return False
+    source_size = rows if column else size
+    vector_size = rows if vector_column else width
+    dense = _is_contiguous(matrix) and _is_contiguous(vector) and _is_contiguous(result)
+    if dense:
+        if _contiguous_storage_overlaps(matrix, source_size, result, size) or _contiguous_storage_overlaps(vector, vector_size, result, size):
+            return False
+    elif (
+        result._ndim != 2
+        or _strided_storage_overlaps_output(matrix, result, size)
+        or _strided_storage_overlaps_output(vector, result, size)
+    ):
+        return False
+    result._require_writable()
+    if not dense:
+        _require_distinct_output_elements(result)
+    source = <double*>matrix._storage.data + matrix._offset
+    target = <double*>result._storage.data + result._offset
+    row = <double*>vector._storage.data + vector._offset
+    # Expand a bounded, invariant row on the stack to reuse the existing
+    # contiguous extrema providers over hundreds of elements per call.
+    if dense and not column and not vector_column and width <= 512:
+        block = width * min(128, 512 // width)
+        for i in range(0, block, width):
+            memcpy(bounds + i, row, width * sizeof(double))
+        for i in range(0, size, block):
+            count = min(block, size - i)
+            if reverse:
+                _float_extreme_row(bounds, source + i, target + i, count, 1, 1, op)
+            else:
+                _float_extreme_row(source + i, bounds, target + i, count, 1, 1, op)
+    elif dense and not column and not vector_column:
+        for i in range(0, size, width):
+            if reverse:
+                _float_extreme_row(row, source + i, target + i, width, 1, 1, op)
+            else:
+                _float_extreme_row(source + i, row, target + i, width, 1, 1, op)
+    else:
+        source_row = (1 if column else width) if dense else matrix._steps[0]
+        source_column = 0 if column else matrix._steps[matrix._ndim - 1]
+        value_row = (1 if dense else vector._steps[0]) if vector_column else 0
+        value_column = 0 if vector_column else vector._steps[vector._ndim - 1]
+        target_row = width if dense else result._steps[0]
+        target_column = result._steps[result._ndim - 1]
+        if _is_contiguous(matrix) or _is_reversed_contiguous_unary(matrix):
+            source_start = source if _is_contiguous(matrix) else source - (source_size - 1)
+            nan_free = not _contains_nan(source_start, source_size) and not _contains_nan_strided(
+                row, vector_size, value_row if vector_column else value_column
+            )
+        if reverse:
+            signaling = nvarray_strided_broadcast_extreme(
+                row, source, target, rows, width, value_row, value_column,
+                source_row, source_column, target_row, target_column, op, nan_free,
+            )
+        else:
+            signaling = nvarray_strided_broadcast_extreme(
+                source, row, target, rows, width, source_row, source_column,
+                value_row, value_column, target_row, target_column, op, nan_free,
+            )
+        if signaling and feraiseexcept(FE_INVALID) != 0:
+            raise RuntimeError("could not raise floating-point invalid exception")
+    return True
+
+
 cdef bint _broadcast_math_native(
     nvarray a, nvarray b, nvarray result, Py_ssize_t size, int op
 ) except -1:
@@ -1046,6 +1144,13 @@ cdef bint _broadcast_math_native(
     cdef uint64_t abits, bbits, rbits, signaling = 0
     if op not in (0, 1, 4):
         return False
+    if _packed_repeated_float_extreme(a, b, result, size, op):
+        return True
+    if (
+        op == 4 and a._storage.kind == b._storage.kind == FLOAT
+        and _packed_repeated_float_broadcast(a, b, result, size, 20)
+    ):
+        return True
     if a._storage.kind != b._storage.kind:
         if a._storage.kind != FLOAT and b._storage.kind != FLOAT:
             _broadcast_mixed_math(a, b, result, size, 2 if op == 4 else op)
@@ -1532,7 +1637,7 @@ cdef object _math_binary(object left, object right, int op):
         kind = BOOL
     else:
         kind = INT
-    result = _new_array(shape, kind, op not in (2, 3, 4))
+    result = _new_array(shape, kind, False)
     if op in (2, 3):
         _broadcast_binary_math_native(a, b, result, _shape_size(shape), op)
         return _scalar_result(
@@ -1769,6 +1874,13 @@ cdef object _direct_binary_math_output(object left, object right, object out, in
             and b._storage.kind == INT
         ):
             return _direct_int_extreme_output(a, b, out, op)
+        return None
+    if op < 2 and b is not None and b._shape != a._shape:
+        out = _normalize_out(out)
+        if type(out) is nvarray:
+            output = out
+            if _packed_repeated_float_extreme(a, b, output, _array_size(output), op):
+                return output
         return None
     output = _direct_unary_destination(a, out, FLOAT)
     if output is None:
@@ -2531,10 +2643,13 @@ cdef uint64_t _mixed_float_xor_three_columns(
         signaling |= (magnitude > <uint64_t>0x7FF0000000000000) & (
             (magnitude & <uint64_t>0x0008000000000000) == 0
         )
-    for i in range(0, size, 3):
-        out[i] = (integers[i] != 0) != truth[0]
-        out[i + 1] = (integers[i + 1] != 0) != truth[1]
-        out[i + 2] = (integers[i + 2] != 0) != truth[2]
+    if _bitwise_type is int64_t:
+        nvarray_xor_three_truth_int64(integers, out, size, truth[0], truth[1], truth[2])
+    else:
+        for i in range(0, size, 3):
+            out[i] = (integers[i] != 0) != truth[0]
+            out[i + 1] = (integers[i + 1] != 0) != truth[1]
+            out[i + 2] = (integers[i + 2] != 0) != truth[2]
     return signaling
 
 
@@ -2805,6 +2920,11 @@ cdef bint _broadcast_logical_native(
         and op < 2
         and size >= 96
         and _broadcast_dominant_logical_row(a, b, result, size, op == 1, contiguous)
+    ):
+        return True
+    if (
+        a._storage.kind == b._storage.kind == FLOAT
+        and _packed_repeated_float_broadcast(a, b, result, size, op + 20)
     ):
         return True
     if (
@@ -3774,6 +3894,14 @@ cdef object _direct_native_array_output(object left, object right, object out, i
                 and a._ndim == b._ndim == output._ndim == 1
                 and a._dims[0] == b._dims[0] == output._dims[0]
                 and a._steps[0] == b._steps[0] == output._steps[0] == 1
+            )
+            or (
+                op < 3
+                and output._ndim > 1
+                and a._shape == b._shape == output._shape
+                and _is_contiguous(a)
+                and _is_contiguous(b)
+                and _is_contiguous(output)
             )
             or (
                 output._ndim == 2

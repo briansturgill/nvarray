@@ -28,12 +28,12 @@ ROOT = Path(__file__).resolve().parents[2]
 # Reviewed against the current binary64/int64 representation and dispatch.
 # Source hashes are checked before accepting this evidence.
 REVIEWED_UNREACHED_SITES = {
-    ("_binary_math.pxi", 1568): "Native dispatch handles the supported math operands",
-    ("_binary_math.pxi", 5872): "Earlier where branches handle supported storage types",
-    ("_binary_math.pxi", 5873): "Earlier where branches handle supported storage types",
+    ("_binary_math.pxi", 1673): "Native dispatch handles the supported math operands",
+    ("_binary_math.pxi", 6000): "Earlier where branches handle supported storage types",
+    ("_binary_math.pxi", 6001): "Earlier where branches handle supported storage types",
 }
 REVIEWED_BINARY_MATH_HASH = (
-    "e85c3599ba6aa27611618f7a016e5090618940370c84af6f256656595d9783f4"
+    "89229268703088013fdadede30479a0ac868aa749fe375ad646b38f61c60f9e7"
 )
 
 
@@ -92,7 +92,7 @@ def instrument(checkout):
     core = checkout / "nvarray/_core.pyx"
     core.write_text(
         f"cdef unsigned long long _audit_sites[{len(sites)}]\n"
-        "cdef unsigned long long _audit_work[16]\n"
+        "cdef unsigned long long _audit_work[22]\n"
         "cdef int _audit_fault[1]\n" + core.read_text() + """
 def _audit_reset(fault=0):
     for i in range(sizeof(_audit_sites) // sizeof(unsigned long long)):
@@ -135,11 +135,29 @@ def _audit_counts():
     )
     replace(
         "_operator_kernels.pxi",
-        "    nvarray_repeated_row_arithmetic(source, target, values, size, width, op, reverse)\n",
-        "    _audit_work[5] += 1\n    _audit_work[6] += size\n"
-        "    nvarray_repeated_row_arithmetic(source, target, values, size, width, op, reverse)\n"
-        "    if _audit_fault[0] == 2 and op == 3 and reverse:\n"
-        "        target[size - 1] = 42.0\n"
+        "        nvarray_repeated_row_arithmetic(source, target, values, size, width, op, reverse, column)\n",
+        "        _audit_work[5] += 1\n        _audit_work[6] += size\n"
+        "        nvarray_repeated_row_arithmetic(source, target, values, size, width, op, reverse, column)\n"
+        "        if _audit_fault[0] == 2 and op == 3 and reverse:\n"
+        "            target[size - 1] = 42.0\n"
+    )
+    replace(
+        "_operator_kernels.pxi",
+        "        nvarray_strided_repeated_row_arithmetic(\n",
+        "        _audit_work[16] += 1\n        _audit_work[17] += size\n"
+        "        nvarray_strided_repeated_row_arithmetic(\n"
+    )
+    replace(
+        "_binary_math.pxi",
+        "    row = <double*>vector._storage.data + vector._offset\n",
+        "    row = <double*>vector._storage.data + vector._offset\n"
+        "    _audit_work[18] += 1\n    _audit_work[19] += size\n"
+    )
+    replace(
+        "_operator_kernels.pxi",
+        "        nvarray_strided_broadcast_compare(\n",
+        "        _audit_work[20] += 1\n        _audit_work[21] += size\n"
+        "        nvarray_strided_broadcast_compare(\n"
     )
     replace(
         "_division.pxi",
@@ -202,6 +220,12 @@ def run(checkout):
         "math_output_elements",
         "column_reduce_calls",
         "column_reduce_elements",
+        "strided_row_calls",
+        "strided_row_elements",
+        "repeated_extreme_calls",
+        "repeated_extreme_elements",
+        "broadcast_compare_calls",
+        "broadcast_compare_elements",
     ]
     observations = []
     for width, reuse, reverse, fault in (
@@ -252,6 +276,87 @@ def run(checkout):
         )
     finally:
         _core._audit_reset()
+
+    column_row_observations = []
+    for operation in ("add", "subtract", "multiply", "divide"):
+        for width in (2, 3, 4, 5):
+            column = np.linspace(0.125, 1.0, 257).reshape(-1, 1)
+            row = np.arange(2.0, width + 2)
+            for reverse in (False, True):
+                expected_args = (row, column) if reverse else (column, row)
+                expected = getattr(np, operation)(*expected_args)
+                for stepped in (False, True):
+                    a = (nv.array(np.repeat(column, 2, axis=0))[::2]
+                         if stepped else nv.array(column))
+                    b = nv.array(row)
+                    args = (b, a) if reverse else (a, b)
+                    for reuse in (False, True):
+                        out = nv.empty(expected.shape) if reuse else None
+                        _core._audit_reset()
+                        actual = getattr(nv, operation)(*args, out=out)
+                        _, work = _core._audit_counts()
+                        np.testing.assert_array_equal(actual, expected)
+                        if reuse:
+                            assert actual is out
+                        packed = width <= 4 and not stepped
+                        strided = not packed
+                        observation = dict(operation=operation, width=width, reverse=reverse,
+                                           reuse=reuse, stepped=stepped,
+                                           packed_calls=work[5], packed_elements=work[6],
+                                           strided_calls=work[16], strided_elements=work[17])
+                        assert work[5] == int(packed), observation
+                        assert work[6] == (expected.size if packed else 0), observation
+                        assert work[16] == int(strided), observation
+                        assert work[17] == (expected.size if strided else 0), observation
+                        column_row_observations.append(observation)
+
+    repeated_row_observations = []
+    for operation in ("add", "subtract", "multiply", "divide", "minimum", "maximum", "less", "greater_equal", "equal", "not_equal", "logical_and", "logical_or", "logical_xor"):
+        for width in (2, 3, 4, 5):
+            matrix = np.linspace(0.125, 1.0, 257 * width).reshape(257, width)
+            row = np.arange(2.0, width + 2)
+            if operation.startswith("logical_"):
+                row[0] = 0.0
+            for reverse in (False, True):
+                for strided in (False, True):
+                    a, b = nv.array(matrix), nv.array(row)
+                    ma, rb = matrix, row
+                    if strided:
+                        a, b = a[::-1, ::-1], b[::-1]
+                        ma, rb = ma[::-1, ::-1], rb[::-1]
+                    expected = getattr(np, operation)(*(rb, ma) if reverse else (ma, rb))
+                    args = (b, a) if reverse else (a, b)
+                    dtype = bool if expected.dtype.kind == "b" else float
+                    out = (nv.empty((257, width * 2), dtype=dtype)[:, ::2] if strided
+                           else nv.empty(expected.shape, dtype=dtype))
+                    _core._audit_reset()
+                    actual = getattr(nv, operation)(*args, out=out)
+                    _, work = _core._audit_counts()
+                    assert actual is out
+                    np.testing.assert_array_equal(actual, expected)
+                    extreme = operation in ("minimum", "maximum")
+                    expected_index = 20 if dtype is bool else 18 if extreme else 16 if strided or width > 4 else 5
+                    packed_expected = True
+                    observation = dict(operation=operation, width=width, reverse=reverse,
+                                       strided=strided, expected_calls=int(packed_expected),
+                                       calls=work[expected_index], elements=work[expected_index+1])
+                    assert work[expected_index] == int(packed_expected), observation
+                    assert work[expected_index+1] == (expected.size if packed_expected else 0), observation
+                    repeated_row_observations.append(observation)
+
+    physical = np.arange(2 * 129 * 6, dtype=float).reshape(2, 129, 6)
+    a, b = nv.array(physical)[..., ::2], nv.array([2.0, 3.0, 4.0])
+    _core._audit_reset()
+    np.testing.assert_array_equal(nv.multiply(a, b), physical[..., ::2] * [2.0, 3.0, 4.0])
+    _, work = _core._audit_counts()
+    assert work[5] == work[16] == 0
+    physical[0, 0, 0] = np.nan
+    a = nv.array(physical.reshape(-1, 6))
+    b = nv.array(np.arange(1.0, 7.0))
+    _core._audit_reset()
+    np.testing.assert_array_equal(nv.less(a, b), physical.reshape(-1, 6) < np.arange(1.0, 7.0))
+    _, work = _core._audit_counts()
+    assert work[20] == 0
 
     unary_observations = []
     rows, width = 4097, 3
@@ -318,6 +423,8 @@ def run(checkout):
         json.dumps(
             {
                 "observations": observations,
+                "column_row_observations": column_row_observations,
+                "repeated_row_observations": repeated_row_observations,
                 "unary_observations": unary_observations,
                 "column_observations": column_observations,
                 "common_kernels": bool(_core._common_kernels),

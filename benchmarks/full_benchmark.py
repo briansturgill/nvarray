@@ -1,6 +1,7 @@
 """Run the full comparison and write the chart to the benchmarks directory."""
 
 import argparse
+import csv
 import json
 import math
 import os
@@ -26,6 +27,8 @@ if __name__ == "__main__" and not __package__:
     sys.path.insert(0, str(ROOT))
 
 import numpy as np
+from benchmarks.temporary_arrays import CASES as TEMPORARY_CASES, SIZES as TEMPORARY_SIZES
+from benchmarks.temporary_arrays import case as temporary_case
 
 
 target_reports = import_module("AI Files.tools.benchmark_targets")
@@ -87,6 +90,37 @@ def has_output(options):
 def _mark_output(run, out):
     run.output_reuse = has_output({"out": out})
     return run
+
+
+def _workload_benchmark_key(case, size):
+    if case in TEMPORARY_CASES:
+        operation, layout, reuse = TEMPORARY_CASES[case]
+        name = f"Temporary arrays: {operation}"
+        dimensions = f"{size:,} × 3" if operation in ("add", "Weave field evaluation") else f"{size:,} elements"
+        inputs = f"{dimensions}, float64, {layout}"
+    else:
+        operation, width, reverse, reuse = BROADCAST_WORKLOAD_CASES[case]
+        if case in MATRIX_COLUMN_CASES:
+            name = f"2D {operation} with matrix and column broadcast"
+            shapes = (f"{size:,} × {width}", f"{size:,} × 1")
+        else:
+            name = f"2D {operation} with column and row broadcast"
+            shapes = (f"{size:,} × 1", str(width))
+        if reverse:
+            shapes = shapes[::-1]
+        inputs = f"{' by '.join(shapes)}, float64/float64"
+    if reuse:
+        name = f"Output reuse: {name}"
+    return name, inputs, "full"
+
+
+def _require_workload_benchmarks(groups):
+    for cases, sizes in ((TEMPORARY_CASES, TEMPORARY_SIZES), (BROADCAST_WORKLOAD_CASES, (512, 35937))):
+        for case in cases:
+            for size in sizes:
+                key = _workload_benchmark_key(case, size)
+                if set(groups.get(key, ())) != {"numpy", "nvarray"}:
+                    raise ValueError(f"Missing workload comparison for {case} ({size})")
 
 
 def _option_benchmark_key(case, size):
@@ -261,10 +295,11 @@ def _layout_benchmark_key(fullname, params):
     return name, inputs, "layout"
 
 
-def chart(data, *, common=False, started_at=None, vector_math=None):
+def chart(data, *, common=False, started_at=None, vector_math=None, csv_path=None):
     import nvarray as qa
 
     groups = defaultdict(dict)
+    faults = defaultdict(dict)
     for benchmark in data["benchmarks"]:
         params = benchmark["params"]
         backend = params["backend"]
@@ -280,7 +315,9 @@ def chart(data, *, common=False, started_at=None, vector_math=None):
             key = (f'{params["dimension"]}D vector {operation}', "pre-existing rows", "vector")
         elif benchmark["fullname"].startswith("tests/test_full_benchmark.py::test_full_operation_benchmark"):
             name, size = params["name"], params["size"]
-            if name in ("determinant", "linalg.det"):
+            if name in TEMPORARY_CASES or name in BROADCAST_WORKLOAD_CASES:
+                name, inputs, _ = _workload_benchmark_key(name, size)
+            elif name in ("determinant", "linalg.det"):
                 inputs = "3 × 3" if size == 3 else "32 × 32"
             elif name in ("method.tolist.rows", "method.tolist.rows.int",
                           "method.tolistoftuples", "method.tolistoftuples.int"):
@@ -486,6 +523,9 @@ def chart(data, *, common=False, started_at=None, vector_math=None):
         if not math.isfinite(median) or median <= 0:
             raise ValueError(f"Invalid median for {key}: {median}")
         groups[key][backend] = median
+        minor_faults = benchmark.get("extra_info", {}).get("minor_faults")
+        if minor_faults is not None:
+            faults[key][backend] = minor_faults
 
     public = {name for name in dir(qa) if not name.startswith("_") and callable(getattr(qa, name))}
     methods = {
@@ -534,6 +574,7 @@ def chart(data, *, common=False, started_at=None, vector_math=None):
         for size in OPTION_SIZES:
             if _option_benchmark_key(case, size) not in groups:
                 raise ValueError(f"Missing option benchmark for {case} ({size})")
+    _require_workload_benchmarks(groups)
 
     rows = []
     for (name, inputs, category), times in groups.items():
@@ -545,7 +586,7 @@ def chart(data, *, common=False, started_at=None, vector_math=None):
         numpy_display = float(f'{times["numpy"]:.1f}') if "numpy" in times else None
         if q_display == 0 or numpy_display == 0:
             raise ValueError(f"Benchmark median rounds to zero for {name} ({inputs})")
-        ratio = q_display / numpy_display if numpy_display is not None else None
+        ratio = q / times["numpy"] if numpy_display is not None else None
         numpy_wins = ratio is not None and ratio > 1
         rows.append((ratio, name, inputs, times, numpy_wins))
     rows.sort(key=lambda row: row[0] if row[0] is not None else -math.inf, reverse=True)
@@ -600,11 +641,23 @@ def chart(data, *, common=False, started_at=None, vector_math=None):
     def time(value):
         return "—" if value is None else f"{value:,.1f}"
 
+    csv_rows = []
     for ratio, name, inputs, times, numpy_wins in rows:
         label = (
             f"Array method: {name.removeprefix('method.')}"
             if name.startswith("method.") else name.replace("_", " ")
-        )
+        ).strip()
+        csv_rows.append(dict(
+            operation=label, inputs=inputs, numpy_ns=times.get("numpy"),
+            nvarray_ns=times["nvarray"], numpy_over_nvarray=None if ratio is None else 1 / ratio,
+            output_reuse=target_reports.is_output_reuse(name),
+            numpy_minor_faults=faults[(name, inputs, "full")].get("numpy"),
+            nvarray_minor_faults=faults[(name, inputs, "full")].get("nvarray"),
+            report_header=lines[0], run_details=lines[2],
+            math_mode="unspecified" if vector_math is None else ("vector opt-in" if vector_math else "scalar default"),
+            numpy_version=np.__version__, nvarray_version=qa.__version__,
+            python_version=platform.python_version(),
+        ))
         if target_reports.is_output_reuse(name):
             if ratio > 1 / output_target:
                 label += target_reports.OUTPUT_REUSE_MISS
@@ -649,6 +702,11 @@ def chart(data, *, common=False, started_at=None, vector_math=None):
         "include benchmark invocation overhead and vary between runs.",
         "",
     ])
+    if csv_path is not None:
+        with csv_path.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.DictWriter(handle, fieldnames=list(csv_rows[0]), lineterminator="\n")
+            writer.writeheader()
+            writer.writerows(csv_rows)
     return "\n".join(lines)
 
 
@@ -853,6 +911,29 @@ AUDIT_BROADCAST_CASES = {
     if mode == "out" or width != 3 or operation == "add"
 }
 
+COLUMN_ROW_CASES = {
+    f"column_row.{operation}.{width}.{direction}.{mode}": (
+        operation, width, direction == "reverse", mode == "out"
+    )
+    for operation in ("add", "subtract", "multiply", "divide", "minimum", "maximum", "less",
+                      "logical_and", "logical_or", "logical_xor")
+    for width in (2, 3, 4, 8, 9)
+    for direction in (("forward", "reverse") if operation in ("subtract", "divide", "less") else ("forward",))
+    for mode in ("allocate", "out")
+}
+
+MATRIX_COLUMN_CASES = {
+    f"matrix_column.{operation}.{width}.{direction}.{mode}": (
+        operation, width, direction == "reverse", mode == "out"
+    )
+    for operation in ("add", "subtract", "multiply", "divide", "minimum", "maximum", "less",
+                      "logical_and", "logical_or", "logical_xor")
+    for width in (3, 9)
+    for direction in (("forward", "reverse") if operation in ("subtract", "divide", "less") else ("forward",))
+    for mode in ("allocate", "out")
+}
+BROADCAST_WORKLOAD_CASES = {**COLUMN_ROW_CASES, **MATRIX_COLUMN_CASES}
+
 SUPPLEMENTAL_CASES = (
     "asarray", "ascontiguousarray", "empty_like", "ones_like", "full",
     "full_like", "eye", "identity", "atleast_1d", "atleast_2d",
@@ -876,7 +957,8 @@ SUPPLEMENTAL_CASES = (
     "bincount", "searchsorted", "operator.matmul",
     *ORDER_LAYOUT_CASES,
     *COLUMN_MAJOR_CASES,
-    *BROADCAST_ROW_CASES, *AUDIT_BROADCAST_CASES, "minimum.columns",
+    *BROADCAST_ROW_CASES, *AUDIT_BROADCAST_CASES, *BROADCAST_WORKLOAD_CASES, "minimum.columns",
+    *TEMPORARY_CASES,
     *SORT_LAYOUT_CASES,
     *BOOLEAN_CONTRACTION_CASES,
     *TYPED_INDEX_CASES,
@@ -926,6 +1008,8 @@ def _np_coplanar(points):
 
 
 def _supplemental_case(name, size, module):
+    if name in TEMPORARY_CASES:
+        return temporary_case(name, size, module)
     import nvarray as qa
 
     if name in AUDIT_BROADCAST_CASES:
@@ -937,6 +1021,29 @@ def _supplemental_case(name, size, module):
             output = module.empty(matrix.shape, dtype=bool if operation == "less" else float)
             return _mark_output(lambda: function(matrix, row, out=output), output)
         return lambda: function(matrix, row)
+    if name in BROADCAST_WORKLOAD_CASES:
+        operation, width, reverse, reuse = BROADCAST_WORKLOAD_CASES[name]
+        logical = operation.startswith("logical_")
+        column_values = np.linspace(0.125, 1.0, size).reshape(size, 1)
+        if logical:
+            column_values[::3] = 0.0
+        column = module.array(column_values)
+        if name in MATRIX_COLUMN_CASES:
+            matrix_values = np.linspace(0.25, 2.0, size * width).reshape(size, width)
+            if logical:
+                matrix_values[::4, ::2] = 0.0
+            matrix = module.array(matrix_values)
+            args = (matrix, column)
+        else:
+            row = module.array(np.resize([0.0 if logical else 2.7, -5.4, 1.0, 3.7], width))
+            args = (column, row)
+        if reverse:
+            args = args[::-1]
+        function = getattr(module, operation)
+        if reuse:
+            output = module.empty((size, width), dtype=bool if operation == "less" or logical else float)
+            return _mark_output(lambda: function(*args, out=output), output)
+        return lambda: function(*args)
     if name in BROADCAST_ROW_CASES:
         operation, _ = BROADCAST_ROW_CASES[name]
         integer = operation in ("floor_divide", "power")
@@ -1515,7 +1622,9 @@ def benchmark_supplemental():
 
     results = []
     for name in SUPPLEMENTAL_CASES:
-        if name in BROADCAST_ROW_CASES or name in AUDIT_BROADCAST_CASES or name == "minimum.columns":
+        if name in TEMPORARY_CASES:
+            sizes = TEMPORARY_SIZES
+        elif name in BROADCAST_ROW_CASES or name in AUDIT_BROADCAST_CASES or name in BROADCAST_WORKLOAD_CASES or name == "minimum.columns":
             sizes = (512, 35937)
         else:
             sizes = (3,) if name == "random.seed" else (3, 1024)
@@ -1536,12 +1645,37 @@ def benchmark_supplemental():
                     if AUDIT_BROADCAST_CASES[name][2]:
                         assert nvarray_run() is actual
                         assert numpy_run() is expected
+                if name in BROADCAST_WORKLOAD_CASES:
+                    assert actual.shape == expected.shape
+                    assert np.dtype(actual.dtype) == expected.dtype
+                    if BROADCAST_WORKLOAD_CASES[name][3]:
+                        assert nvarray_run() is actual
+                        assert numpy_run() is expected
                 if name in COLUMN_MAJOR_CASES:
                     actual = np.asarray(actual)
                     if not expected.flags.f_contiguous or (
                         actual.dtype, actual.strides
                     ) != (expected.dtype, expected.strides):
                         raise AssertionError(f"Mismatched column-major output for {name}")
+            if name in TEMPORARY_CASES:
+                # Separate processes keep allocator adaptation and retained
+                # buffers from one backend out of the other backend's run.
+                _, _, reuse = TEMPORARY_CASES[name]
+                if reuse:
+                    assert nvarray_run() is actual
+                    assert numpy_run() is expected
+                for backend in ("numpy", "nvarray"):
+                    timing = json.loads(subprocess.check_output(
+                        [sys.executable, "-m", "benchmarks.temporary_arrays", name, str(size), backend],
+                        cwd=ROOT, text=True,
+                    ))
+                    results.append({
+                        "fullname": "tests/test_full_benchmark.py::test_full_operation_benchmark",
+                        "params": {"name": name, "size": size, "backend": backend},
+                        "stats": {"median": timing["median"]},
+                        "extra_info": {"output_reuse": reuse, "minor_faults": timing["minor_faults"]},
+                    })
+                continue
             # Longer paired batches reduce scheduling variance in large
             # fixtures that can exercise the worker team.
             large_worker_case = size == 1024 and (
@@ -1608,10 +1742,12 @@ def run_benchmark(report_path=REPORT, *, common=False):
         raise ValueError("No benchmark results were produced")
     report_path.write_text(
         chart(data, common=common, started_at=started_at,
-              vector_math=not built_common and _core.get_vector_math()),
+              vector_math=not built_common and _core.get_vector_math(),
+              csv_path=report_path.with_suffix(".csv")),
         encoding="utf-8",
     )
     print(f"Chart saved to {report_path}")
+    print(f"Comparison CSV saved to {report_path.with_suffix('.csv')}")
     target_summary = target_reports.report(report_path)
     if common:
         print(target_summary.splitlines()[2])

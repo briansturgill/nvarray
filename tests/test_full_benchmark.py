@@ -7,11 +7,15 @@ import pytest
 import nvarray as qa
 from benchmarks.full_benchmark import (
     COLUMN_MAJOR_CASES,
+    BROADCAST_WORKLOAD_CASES,
     SUPPLEMENTAL_CASES,
     VECTOR_MATH_SETTINGS,
     _supplemental_case,
+    _require_workload_benchmarks,
+    _workload_benchmark_key,
     run_benchmark,
 )
+from benchmarks.temporary_arrays import CASES as TEMPORARY_CASES, SIZES as TEMPORARY_SIZES
 from lin_math import Geom, Mat3, Vec3
 from nvarray import _core
 
@@ -45,6 +49,88 @@ def test_native_benchmark_rejects_common_build(monkeypatch):
         RuntimeError, match="the native benchmark requires a native-kernel build"
     ):
         run_benchmark()
+
+
+@pytest.mark.parametrize("size", TEMPORARY_SIZES)
+@pytest.mark.parametrize("name", TEMPORARY_CASES)
+def test_temporary_array_workload_fixtures(name, size):
+    native = _supplemental_case(name, size, qa)
+    numpy = _supplemental_case(name, size, np)
+    actual, expected = native(), numpy()
+    np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-12)
+    assert actual.shape == expected.shape
+    assert np.asarray(actual).dtype == expected.dtype
+    if TEMPORARY_CASES[name][2]:
+        assert native() is actual
+        assert numpy() is expected
+    else:
+        assert native() is not actual
+
+
+@pytest.mark.parametrize("size", (512, 35937))
+@pytest.mark.parametrize("name", BROADCAST_WORKLOAD_CASES)
+def test_column_row_workload_fixtures(name, size):
+    native = _supplemental_case(name, size, qa)
+    numpy = _supplemental_case(name, size, np)
+    actual, expected = native(), numpy()
+    np.testing.assert_array_equal(actual, expected)
+    if BROADCAST_WORKLOAD_CASES[name][3]:
+        assert native() is actual
+        assert numpy() is expected
+    else:
+        assert native() is not actual
+
+
+def test_required_workload_benchmarks_detect_missing_comparisons():
+    cases = ((TEMPORARY_CASES, TEMPORARY_SIZES), (BROADCAST_WORKLOAD_CASES, (512, 35937)))
+    keys = [_workload_benchmark_key(name, size)
+            for family, sizes in cases for name in family for size in sizes]
+    assert len(keys) == len(set(keys))
+    assert all(name in SUPPLEMENTAL_CASES for family, _ in cases for name in family)
+    groups = {key: {"numpy": 100.0, "nvarray": 50.0} for key in keys}
+    _require_workload_benchmarks(groups)
+    groups[keys[-1]].pop("nvarray")
+    with pytest.raises(ValueError, match="Missing workload comparison"):
+        _require_workload_benchmarks(groups)
+
+
+def test_regression_report_flags_slowdown_even_above_numpy_target(tmp_path):
+    target_reports = import_module("AI Files.tools.benchmark_targets")
+    header = "# nvarray full benchmark (aarch64, linux)\n\n**Run started** today on **fluffy**\n"
+    before = tmp_path / "before.md"
+    after = tmp_path / "after.md"
+    before.write_text(header + "| add | vector | 300 | 100 | 3× faster |\n"
+                      "| multiply | vector | 300 | 100 | 3× faster |\n", encoding="utf-8")
+    after.write_text(header + "| add | vector | 300 | 150 | 2× faster |\n"
+                     "| divide | vector | 300 | 100 | 3× faster |\n", encoding="utf-8")
+    result = target_reports.regression_report((before,), (after,))
+    assert "1/1 shared cases" in result
+    assert "| add | vector | 100.0 | 150.0 | +50.0% | +0.0% | 2.000× |" in result
+    assert "Missing comparisons (1)" in result and "multiply (vector)" in result
+    assert "New comparisons (1)" in result and "divide (vector)" in result
+
+
+def test_target_report_prefers_matching_comparison_csv(tmp_path):
+    import csv
+
+    target_reports = import_module("AI Files.tools.benchmark_targets")
+    report = tmp_path / "benchmark.md"
+    header = "# nvarray full benchmark (aarch64, linux)"
+    details = "**Run started** today on **fluffy**"
+    report.write_text(f"{header}\n\n{details}\n\n| add | 3 elements | 120.0 | 100.0 | 1.2× faster |\n",
+                      encoding="utf-8")
+    record = dict(operation="add", inputs="3 elements", numpy_ns=119.951,
+                  nvarray_ns=100.049, report_header=header, run_details=details,
+                  math_mode="scalar default")
+    with report.with_suffix(".csv").open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(record))
+        writer.writeheader()
+        writer.writerow(record)
+    assert list(target_reports.rows(report)) == [("add", "3 elements", 119.951, 100.049)]
+    assert "0/1 comparisons" in target_reports.report(report)
+    assert target_reports.report(report) == target_reports.report(report.with_suffix(".csv"))
+    report.write_text(report.read_text().replace("today", "yesterday"), encoding="utf-8")
+    assert list(target_reports.rows(report)) == [("add", "3 elements", 120.0, 100.0)]
 
 
 def test_triage_groups_below_two_and_applies_ignore_list(tmp_path):

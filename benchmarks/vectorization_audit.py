@@ -11,7 +11,48 @@ import nvarray as nv
 from benchmarks.full_benchmark import _mark_output, _paired_benchmark_rows, target_reports
 
 
+BROADCAST_LAYOUTS = (
+    "matrix-row", "row-matrix", "matrix-column", "column-matrix",
+    "column-row", "row-column", "reversed-matrix-row", "row-reversed-matrix",
+)
+BROADCAST_OPERATIONS = (
+    "add", "subtract", "multiply", "divide", "minimum", "maximum",
+    "less", "less_equal", "greater", "greater_equal", "equal", "not_equal",
+    "logical_and", "logical_or", "logical_xor", "floor_divide", "remainder", "power",
+)
+
+
+def broadcast_fixture(module, name, rows, width, layout, mode):
+    """Cross independent operand expansion, order and destination layout."""
+    values = ((np.arange(rows * width).reshape(rows, width) % 13) + 1).astype(float)
+    matrix = module.array(values)
+    column = module.array(np.linspace(0.125, 1.0, rows).reshape(rows, 1))
+    row = module.array(np.arange(1, width + 1, dtype=float))
+    operands = {"matrix": matrix, "column": column, "row": row}
+    reversed_layout = "reversed" in layout
+    if reversed_layout:
+        operands["matrix"] = matrix[::-1, ::-1]
+        operands["row"] = row[::-1]
+    left, right = layout.replace("reversed-", "").split("-")
+    args = (operands[left], operands[right])
+    operation = getattr(module, name)
+    options = {}
+    if mode == "reuse":
+        expected = np.asarray(operation(*args))
+        dtype = {"f": float, "i": int, "b": bool}[expected.dtype.kind]
+        if reversed_layout:
+            output = module.empty((rows, width * 2), dtype=dtype)[:, ::2]
+        else:
+            output = module.empty(expected.shape, dtype=dtype)
+        options["out"] = output
+    elif module is np:
+        options["order"] = "C"
+    return _mark_output(lambda: operation(*args, **options), options.get("out"))
+
+
 def fixture(module, name, rows, width, layout, mode):
+    if layout in BROADCAST_LAYOUTS:
+        return broadcast_fixture(module, name, rows, width, layout, mode)
     values = (np.arange(rows * width).reshape(rows, width) % 13 - 6).astype(float)
     if name in ("power", "floor_divide", "remainder", "sort", "take"):
         values = values.astype(np.int64)
@@ -98,6 +139,15 @@ def cases():
                     yield name, rows, width, layout, "allocate"
 
 
+def broadcast_cases():
+    for rows in (512, 35937):
+        for width in (2, 3, 4, 8, 9):
+            for layout in BROADCAST_LAYOUTS:
+                for name in BROADCAST_OPERATIONS:
+                    for mode in ("allocate", "reuse"):
+                        yield name, rows, width, layout, mode
+
+
 def differential_sweep(seed=20261221, count=512):
     """Check irregular broadcast shapes, mixed types and offset/reversed views."""
     rng = np.random.default_rng(seed)
@@ -164,26 +214,18 @@ def differential_sweep(seed=20261221, count=512):
     print(f"{count} seeded differential cases matched NumPy (seed {seed})")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("output", type=Path, nargs="?")
-    parser.add_argument("--differential-only", action="store_true")
-    parser.add_argument("--seed", type=int, default=20261221)
-    args = parser.parse_args()
-    if args.differential_only:
-        differential_sweep(args.seed)
-        return
-    if args.output is None:
-        parser.error("supply an output CSV or --differential-only")
-    records = []
-    for name, rows, width, layout, mode in cases():
+def measure_case(name, rows, width, layout, mode, sweep_target=None):
+    try:
         expected_run = fixture(np, name, rows, width, layout, mode)
         native_run = fixture(nv, name, rows, width, layout, mode)
         expected, actual = expected_run(), native_run()
         assert (
             actual.shape == expected.shape and np.dtype(actual.dtype) == expected.dtype
         )
-        np.testing.assert_array_equal(actual, expected)
+        if name == "power" and expected.dtype.kind == "f":
+            np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=0)
+        else:
+            np.testing.assert_array_equal(actual, expected)
         layout_matches = np.asarray(actual).strides == np.asarray(expected).strides
         if mode.endswith("reuse"):
             assert native_run() is actual
@@ -199,33 +241,63 @@ def main():
             windows_intel=platform.system() == "Windows"
             and platform.machine().lower() in ("amd64", "x86_64"),
         )
-        records.append(
-            dict(
-                operation=name,
-                rows=rows,
-                width=width,
-                layout=layout,
-                mode=mode,
-                numpy_ns=numpy_time * 1e9,
-                native_ns=native_time * 1e9,
-                ratio=numpy_time / native_time,
-                output_layout_matches=layout_matches,
-                target=target,
-            )
+        if sweep_target is not None:
+            target = sweep_target
+        return dict(
+            operation=name, rows=rows, width=width, layout=layout, mode=mode,
+            numpy_ns=numpy_time * 1e9, native_ns=native_time * 1e9,
+            ratio=numpy_time / native_time, output_layout_matches=layout_matches, target=target,
         )
+    except Exception as exc:
+        raise AssertionError(f"{name}, {rows} × {width}, {layout}, {mode}") from exc
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("output", type=Path, nargs="?")
+    parser.add_argument("--differential-only", action="store_true")
+    parser.add_argument("--broadcast-only", action="store_true",
+                        help="Sweep independent column and row broadcasting at application sizes.")
+    parser.add_argument("--operation", action="append", help="Repeat only the named operations.")
+    parser.add_argument("--layout", action="append", help="Repeat only the named layouts.")
+    parser.add_argument("--target", type=float,
+                        help="Sweep review ratio; defaults to 3.0 for --broadcast-only.")
+    parser.add_argument("--seed", type=int, default=20261221)
+    args = parser.parse_args()
+    if args.differential_only:
+        differential_sweep(args.seed)
+        return
+    if args.output is None:
+        parser.error("supply an output CSV or --differential-only")
+    if args.target is not None and args.target <= 0:
+        parser.error("--target must be positive")
+    sweep_target = args.target if args.target is not None else (3.0 if args.broadcast_only else None)
+    selected = [case for case in (broadcast_cases() if args.broadcast_only else cases())
+                if (not args.operation or case[0] in args.operation)
+                and (not args.layout or case[3] in args.layout)]
+    if not selected:
+        parser.error("no matching sweep cases")
+    records = []
     args.output.parent.mkdir(parents=True, exist_ok=True)
     with args.output.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.DictWriter(
-            handle, fieldnames=list(records[0]), lineterminator="\n"
-        )
-        writer.writeheader()
-        writer.writerows(records)
+        for case in selected:
+            record = measure_case(*case, sweep_target=sweep_target)
+            if not records:
+                writer = csv.DictWriter(handle, fieldnames=list(record), lineterminator="\n")
+                writer.writeheader()
+            writer.writerow(record)
+            handle.flush()
+            records.append(record)
     misses = [record for record in records if record["ratio"] < record["target"]]
     print(
         f"{len(records)-len(misses)}/{len(records)} cases meet target on {platform.node()}"
     )
     for record in sorted(misses, key=lambda record: record["ratio"])[:20]:
         print(record)
+    print("Largest absolute native time losses:")
+    for record in sorted(misses, key=lambda record: record["native_ns"] - record["numpy_ns"], reverse=True)[:20]:
+        if record["native_ns"] > record["numpy_ns"]:
+            print(record)
 
 
 if __name__ == "__main__":

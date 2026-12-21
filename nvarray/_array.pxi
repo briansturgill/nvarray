@@ -151,6 +151,48 @@ cdef extern from *:
 
     static thread_local nvarray_buffer_spare nvarray_spare_buffer;
 
+    // Temporary arrays of several different sizes can be live together.
+    // Keep their released backing blocks resident in a bounded per-thread
+    // pool so subsequent allocations need not fault in the same pages again.
+    struct nvarray_large_buffer_cache {
+        static constexpr size_t capacity = 32;
+        static constexpr size_t byte_limit = 16 * 1024 * 1024;
+        static constexpr size_t block_limit = 1024 * 1024;
+        struct Entry { void *data; size_t bytes; };
+        Entry entries[capacity];
+        size_t count = 0;
+        size_t bytes = 0;
+
+        ~nvarray_large_buffer_cache() {
+            for (size_t i = 0; i < count; ++i) std::free(entries[i].data);
+        }
+
+        void *take(size_t size) noexcept {
+            for (size_t i = count; i > 0; --i) {
+                if (entries[i - 1].bytes != size) continue;
+                void *data = entries[i - 1].data;
+                for (size_t j = i; j < count; ++j) entries[j - 1] = entries[j];
+                --count;
+                bytes -= size;
+                return data;
+            }
+            return nullptr;
+        }
+
+        void retain(void *data, size_t size) noexcept {
+            while (count == capacity || bytes + size > byte_limit) {
+                std::free(entries[0].data);
+                bytes -= entries[0].bytes;
+                for (size_t i = 1; i < count; ++i) entries[i - 1] = entries[i];
+                --count;
+            }
+            entries[count++] = {data, size};
+            bytes += size;
+        }
+    };
+
+    static thread_local nvarray_large_buffer_cache nvarray_large_buffers;
+
     static inline nvarray_storage_data *nvarray_new_small_storage(
             size_t bytes, int kind, bool zero_fill) {
         void *block = PyMem_Malloc(nvarray_storage_header + bytes);
@@ -166,18 +208,22 @@ cdef extern from *:
     }
 
     static nvarray_storage_data *nvarray_new_large_storage(
-            size_t bytes, int kind, bool zero_fill, bool retain_large = false) {
-        const bool reusable = bytes <= (retain_large ? 524288 : 16384);
+            size_t bytes, int kind, bool zero_fill) {
         constexpr size_t cache_line = 64;
         const size_t alignment = bytes >= 1024 ? cache_line : nvarray_storage_alignment;
         const size_t padding = alignment > nvarray_storage_alignment ? alignment - 1 : 0;
         const size_t total = nvarray_storage_header + padding + bytes;
+        const bool reusable = total <= nvarray_large_buffer_cache::block_limit;
         void *block = nullptr;
         if (reusable) {
-            auto &spare = nvarray_spare_buffer;
-            if (spare.bytes == total) {
-                block = spare.data;
-                spare.data = nullptr;
+            if (bytes <= 16384) {
+                auto &spare = nvarray_spare_buffer;
+                if (spare.bytes == total) {
+                    block = spare.data;
+                    spare.data = nullptr;
+                }
+            } else {
+                block = nvarray_large_buffers.take(total);
             }
         }
         const bool clear_data = zero_fill && block != nullptr;
@@ -232,7 +278,7 @@ cdef extern from *:
 
     static inline nvarray_storage_data *nvarray_new_column_major_storage(size_t bytes, int kind) {
         if (bytes < 64) return nvarray_new_small_storage(bytes, kind, false);
-        return nvarray_new_large_storage(bytes, kind, false, NVARRAY_PARALLEL_ELEMENTWISE);
+        return nvarray_new_large_storage(bytes, kind, false);
     }
 
     struct nvarray_immutable_bytes_storage {
@@ -321,10 +367,16 @@ cdef extern from *:
             }
             PyMem_Free(storage);
         } else if (storage->reusable_bytes) {
-            auto &spare = nvarray_spare_buffer;
-            if (spare.data != nullptr) std::free(spare.data);
-            spare.data = storage;
-            spare.bytes = storage->reusable_bytes;
+            const size_t bytes = storage->reusable_bytes;
+            // The alignment padding is fixed for storage above 16 KiB.
+            if (bytes <= 16384 + nvarray_storage_header + 63) {
+                auto &spare = nvarray_spare_buffer;
+                if (spare.data != nullptr) std::free(spare.data);
+                spare.data = storage;
+                spare.bytes = bytes;
+            } else {
+                nvarray_large_buffers.retain(storage, bytes);
+            }
         } else {
             std::free(storage);
         }

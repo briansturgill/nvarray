@@ -250,6 +250,44 @@ def test_scalar_broadcast_and_output_tuples():
         nv.add([1], 1, out=nv.zeros(1), casting="no")
 
 
+@pytest.mark.parametrize("name", ("add", "subtract", "multiply"))
+@pytest.mark.parametrize("shape", ((257, 3), (17, 5, 3)))
+@pytest.mark.parametrize("dtype", (float, int))
+def test_dense_arithmetic_output_views(name, shape, dtype):
+    size = int(np.prod(shape))
+    values = np.arange(size + 1, dtype=dtype)
+    source = values[:-1].reshape(shape)
+    other = np.full(shape, 2, dtype=dtype)
+    expected = getattr(np, name)(source, other)
+    operation = getattr(nv, name)
+    storage = nv.array(values)
+    left = storage[:-1].reshape(shape)
+    right = nv.array(other)
+    destination = nv.empty(size + 1, dtype=dtype)[1:].reshape(shape)
+    assert operation(left, right, out=destination) is destination
+    np.testing.assert_array_equal(destination, expected)
+    destination = storage[1:].reshape(shape)
+    assert operation(left, right, out=destination) is destination
+    np.testing.assert_array_equal(destination, expected)
+    left = nv.array(source)
+    assert operation(left, right, out=left) is left
+    np.testing.assert_array_equal(left, expected)
+
+
+@pytest.mark.parametrize("dtype", (float, int, bool))
+def test_stack_vector_column_output_views(dtype):
+    values = np.arange(257 * 3).reshape(257, 3).astype(dtype)
+    first, second, third = values[:, 0].copy(), values[:, 1].copy(), values[:, 2]
+    expected = np.stack((first, second, third), axis=-1)
+    storage = nv.array(values)
+    args = (nv.array(first), nv.array(second), storage[:, 2])
+    output = nv.empty(257 * 3 + 1, dtype=dtype)[1:].reshape(257, 3)
+    assert nv.stack(args, axis=-1, out=output) is output
+    np.testing.assert_array_equal(output, expected)
+    assert nv.stack(args, axis=-1, out=storage) is storage
+    np.testing.assert_array_equal(storage, expected)
+
+
 def test_divmod_partial_outputs_and_alias_rejection():
     output = nv.zeros(3)
     quotient, remainder = nv.divmod([1.0, 2.0, 3.0], 2.0, out=(None, output))

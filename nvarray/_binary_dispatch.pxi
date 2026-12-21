@@ -3139,7 +3139,7 @@ cdef object _binary(object left, object right, int op, object out=None):
             and scalar_array._storage.kind == FLOAT
             and scalar_contiguous
         ):
-            result = _new_array(scalar_array._shape, FLOAT)
+            result = _new_array(scalar_array._shape, FLOAT, False)
             if size:
                 _begin_float_errors(&saved_errors)
                 _float_scalar_loop(

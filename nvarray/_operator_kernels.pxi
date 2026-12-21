@@ -1998,73 +1998,176 @@ cdef extern from "_kernels/arithmetic.h":
         Py_ssize_t width,
         int op,
         bint reverse,
+        bint column,
     ) noexcept
+    void nvarray_strided_repeated_row_arithmetic(
+        const double *source, double *target, const double *values,
+        Py_ssize_t rows, Py_ssize_t width, Py_ssize_t source_row,
+        Py_ssize_t source_column, Py_ssize_t value_row, Py_ssize_t value_column,
+        Py_ssize_t target_row, Py_ssize_t target_column,
+        int op, bint reverse,
+    ) noexcept
+    void nvarray_strided_broadcast_compare(
+        const double *source, unsigned char *target, const double *values,
+        Py_ssize_t rows, Py_ssize_t width, Py_ssize_t source_row,
+        Py_ssize_t source_column, Py_ssize_t value_row, Py_ssize_t value_column,
+        Py_ssize_t target_row, Py_ssize_t target_column, int op,
+    ) noexcept
+
+
+cdef inline bint _matches_singleton_column(nvarray candidate, nvarray result) noexcept:
+    cdef Py_ssize_t axis
+    if (
+        result._ndim < 2 or candidate._ndim != result._ndim
+        or candidate._dims[candidate._ndim - 1] != 1
+    ):
+        return False
+    for axis in range(result._ndim - 1):
+        if candidate._dims[axis] != result._dims[axis]:
+            return False
+    return True
 
 
 @cython.cdivision(True)
 cdef bint _packed_repeated_float_broadcast(
     nvarray a, nvarray b, nvarray result, Py_ssize_t size, int op
 ) noexcept:
-    # Load a repeated short row once and traverse the packed matrix.
+    # Load a repeated short row once and traverse the matrix or column.
     # Reused destinations must be disjoint from both operands.
     cdef nvarray matrix, vector
-    cdef bint reverse
+    cdef bint reverse, column = False, vector_column, packed, dense
+    cdef bint logical = 20 <= op <= 22
+    cdef bint comparison = 8 <= op <= 13 or logical
     cdef double *source
+    cdef double *source_start
     cdef double *target
-    cdef double values[4]
-    cdef Py_ssize_t i, width
+    cdef double *repeated
+    cdef double values[64]
+    cdef Py_ssize_t i, width, rows, source_size, vector_size, vector_step, row
+    cdef Py_ssize_t source_row, source_column, value_row, value_column, target_row, target_column
     if (
-        op > 3
-        or size < 96
+        (op > 3 and not comparison)
+        or result._storage.kind != (BOOL if comparison else FLOAT)
+        or (comparison and (a._storage.kind != FLOAT or b._storage.kind != FLOAT))
+        or not size
+        or (size < 96 and (result._ndim != 2 or _is_contiguous(result)))
         or result._ndim < 2
-        or result._dims[result._ndim - 1] not in (2, 3, 4)
-        or result._storage.kind != FLOAT
-        or not _is_contiguous(result)
+        or result._dims[result._ndim - 1] < 2
+        or (logical and (not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)))
         or not nvarray_can_reorder_float_elements()
     ):
         return False
     width = result._dims[result._ndim - 1]
+    rows = size // width
     if a._shape == result._shape:
         matrix, vector, reverse = a, b, False
     elif b._shape == result._shape:
         matrix, vector, reverse = b, a, True
+    elif _matches_singleton_column(a, result):
+        matrix, vector, reverse, column = a, b, False, True
+    elif _matches_singleton_column(b, result):
+        matrix, vector, reverse, column = b, a, True, True
     else:
         return False
-    if (
-        matrix._storage.kind != FLOAT
-        or vector._storage.kind not in (FLOAT, INT)
-        or vector._dims[vector._ndim - 1] != width
-        or _array_size(vector) != width
-        or not _is_contiguous(matrix)
-        or not _is_contiguous(vector)
+    if matrix._storage.kind != FLOAT or vector._storage.kind not in (FLOAT, INT):
+        return False
+    vector_column = not column and _matches_singleton_column(vector, result)
+    vector_size = rows if vector_column else width
+    if not vector_column and (_array_size(vector) != width or vector._dims[vector._ndim - 1] != width):
+        return False
+    if vector._storage.kind == INT and (vector_column or width > 64):
+        return False
+    source_size = rows if column else size
+    dense = _is_contiguous(matrix) and _is_contiguous(vector) and _is_contiguous(result)
+    packed = dense and not vector_column and width <= 4 and not comparison
+    if dense:
+        if _contiguous_storage_overlaps(
+            matrix, source_size, result, size
+        ) or _contiguous_storage_overlaps(vector, vector_size, result, size):
+            return False
+    elif (
+        result._ndim != 2
+        or _strided_storage_overlaps_output(matrix, result, size)
+        or _strided_storage_overlaps_output(vector, result, size)
     ):
         return False
-    if _contiguous_storage_overlaps(
-        matrix, size, result, size
-    ) or _contiguous_storage_overlaps(vector, width, result, size):
-        return False
     source = <double*>matrix._storage.data + matrix._offset
-    target = <double*>result._storage.data + result._offset
+    if not comparison:
+        target = <double*>result._storage.data + result._offset
+    vector_step = (1 if dense else vector._steps[0]) if vector_column else vector._steps[vector._ndim - 1]
+    source_row = (1 if column else width) if dense else matrix._steps[0]
+    source_column = 0 if column else matrix._steps[matrix._ndim - 1]
+    target_row = width if dense else result._steps[0]
+    target_column = result._steps[result._ndim - 1]
+    value_row = vector_step if vector_column else 0
+    value_column = 0 if vector_column else vector_step
     if vector._storage.kind == FLOAT:
-        if op in (0, 2) and _contains_nan(
-            <double*>vector._storage.data + vector._offset, width
+        repeated = <double*>vector._storage.data + vector._offset
+        if op in (0, 2) and _contains_nan_strided(
+            repeated, vector_size, vector_step
         ):
             # Retain the ordinary operand-order handling for NaN payloads.
             return False
-        for i in range(width):
-            values[i] = (<double*>vector._storage.data)[vector._offset + i]
+        if not vector_column and width <= 64:
+            for i in range(width):
+                values[i] = repeated[i * vector_step]
+            repeated = values
+            value_column = 1
     else:
         for i in range(width):
-            values[i] = <double>(<int64_t*>vector._storage.data)[vector._offset + i]
+            values[i] = <double>(<int64_t*>vector._storage.data)[vector._offset + i * vector_step]
+        repeated = values
+        value_column = 1
+    if comparison:
+        # Retain the existing comparison providers for NaNs because their
+        # floating-point invalid flags can depend on the instruction used.
+        # Logical AND/OR only inspect the bits. XOR retains its signaling
+        # NaN handling through the existing fallback.
+        if op not in (20, 21):
+            if _is_contiguous(matrix):
+                source_start = source
+            elif _is_reversed_contiguous_unary(matrix):
+                source_start = source - (source_size - 1)
+            else:
+                return False
+            if _contains_nan(source_start, source_size) or _contains_nan_strided(
+                repeated, vector_size, value_row if vector_column else value_column
+            ):
+                return False
+        if reverse:
+            if op in (8, 9):
+                op += 4
+            elif op in (12, 13):
+                op -= 4
+        nvarray_strided_broadcast_compare(
+            source, <unsigned char*>result._storage.data + result._offset,
+            repeated, rows, width, source_row, source_column, value_row, value_column,
+            target_row, target_column, op,
+        )
+        return True
     if op == 3:
         if reverse:
-            if not _nonzero_divisors(source, size):
-                return False
-        else:
-            for i in range(width):
-                if _float_magnitude_bits(values[i]) == 0:
+            if _is_contiguous(matrix):
+                if not _nonzero_divisors(source, source_size):
                     return False
-    nvarray_repeated_row_arithmetic(source, target, values, size, width, op, reverse)
+            elif _is_reversed_contiguous_unary(matrix):
+                if not _nonzero_divisors(source - (source_size - 1), source_size):
+                    return False
+            else:
+                for row in range(matrix._dims[0]):
+                    if not _nonzero_strided_divisors(
+                        source + row * matrix._steps[0], 1 if column else width, source_column
+                    ):
+                        return False
+        elif not _nonzero_strided_divisors(repeated, vector_size, value_row if vector_column else value_column):
+            return False
+    if packed:
+        nvarray_repeated_row_arithmetic(source, target, values, size, width, op, reverse, column)
+    else:
+        nvarray_strided_repeated_row_arithmetic(
+            source, target, repeated, rows, width,
+            source_row, source_column, value_row, value_column, target_row, target_column, op, reverse,
+        )
     return True
 
 

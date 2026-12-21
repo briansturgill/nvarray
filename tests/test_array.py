@@ -14,6 +14,26 @@ import nvarray as qa
 from nvarray._core import _restore_pickled_buffer, _typed_buffer_view
 
 
+def test_reused_large_storage_preserves_live_views_and_zero_initialization():
+    sizes = (9801, 35937, 3 * 35937)
+    owners = [qa.full(size, i + 1.0) for i, size in enumerate(sizes)]
+    views = [np.asarray(owner[::2]) for owner in owners]
+    del owners
+    for _ in range(3):
+        # Several same-size temporaries coexist in an expression, and
+        # subsequently released float storage can also back integer zeros.
+        for size, count in zip(sizes, (36, 4, 20), strict=True):
+            # Exceed the cache's block count with small blocks and its byte
+            # limit with large blocks, while the exported views stay live.
+            blocks = [qa.full(size, i + 10.0) for i in range(count)]
+            for i, block in enumerate(blocks):
+                assert np.all(np.asarray(block) == i + 10.0)
+            del block, blocks
+            assert np.all(np.asarray(qa.zeros(size, dtype=int)) == 0)
+    for i, view in enumerate(views):
+        assert np.all(view == i + 1.0)
+
+
 @pytest.mark.parametrize("dtype", [float, int, bool])
 @pytest.mark.parametrize("protocol", [0, pickle.HIGHEST_PROTOCOL])
 def test_pickle_array_round_trip(dtype, protocol):
