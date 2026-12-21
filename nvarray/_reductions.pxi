@@ -1553,6 +1553,25 @@ cdef enum:
     _ROW_PTP = 14
 
 
+cdef extern from "_kernels/arithmetic.h":
+    void nvarray_short_column_sum(
+        const double *source,
+        double *target,
+        Py_ssize_t rows,
+        Py_ssize_t columns,
+        Py_ssize_t column_step,
+        bint mean,
+    ) noexcept
+    void nvarray_short_column_truth(
+        const double *source,
+        unsigned char *target,
+        Py_ssize_t rows,
+        Py_ssize_t columns,
+        Py_ssize_t column_step,
+        bint all_values,
+    ) noexcept
+
+
 cdef object _short_row_reduce(
     object value,
     object axis,
@@ -1576,16 +1595,26 @@ cdef object _short_row_reduce(
     cdef double x, total, center, denominator
     cdef double squares[16]
     cdef volatile double difference
-    cdef bint found, missing = False
+    cdef bint found, missing = False, column_rows = False
     if type(value) is not nvarray or type(axis) is not int:
         return _ARG_MISSING
     a = value
     kind = a._storage.kind
+    column_rows = (
+        a._ndim == 2
+        and kind == FLOAT
+        and a._dims[0] >= 32
+        and 2 <= a._dims[1] <= 16
+        and a._steps[0] == 1
+        and a._steps[1] != 1
+        and op in (0, 1, _ROW_MIN, _ROW_MAX, _ROW_ALL, _ROW_ANY)
+        and nvarray_can_reorder_float_elements()
+    )
     if (
         a._ndim < 2
         or axis not in (-1, a._ndim - 1)
         or (kind != FLOAT and not (op == _ROW_PROD and kind == INT))
-        or not _is_contiguous(a)
+        or (not column_rows and not _is_contiguous(a))
     ):
         return _ARG_MISSING
     if dtype is not None and _dtype_code(dtype) != FLOAT:
@@ -1654,6 +1683,42 @@ cdef object _short_row_reduce(
             indices[i] = <int64_t>product
         return result
     source = <double*>a._storage.data + a._offset
+    if column_rows:
+        if op in (_ROW_ALL, _ROW_ANY):
+            nvarray_short_column_truth(
+                source, <unsigned char*>result._storage.data + result._offset,
+                rows,
+                n,
+                a._steps[1],
+                op == _ROW_ALL,
+            )
+            return result
+        target = <double*>result._storage.data + result._offset
+        if op <= 1:
+            nvarray_short_column_sum(source, target, rows, n, a._steps[1], op == 1)
+            # Retain the original scalar path's NaN operand selection.
+            if _contains_float_nan(target, rows):
+                return _ARG_MISSING
+        elif (
+            nvarray_axis0_extreme(
+                source,
+                target,
+                n,
+                rows,
+                a._steps[1],
+                1,
+                1 if op == _ROW_MIN else 2,
+            )
+            != 1
+        ):
+            for i in range(rows):
+                target[i] = _small_float_extreme(
+                    source + i,
+                    n,
+                    a._steps[1],
+                    1 if op == _ROW_MIN else 2,
+                )
+        return result
     if op in (_ROW_ALL, _ROW_ANY):
         truth = <unsigned char*>result._storage.data + result._offset
         if n == 3:
@@ -1817,10 +1882,25 @@ cdef void _sum_mean_strided(
             _broadcast_rows_next(&rows)
 
 
+cdef extern from *:
+    """
+    static inline int64_t nvarray_empty_integer_mean() noexcept {
+        // NumPy's empty integer mean uses the native invalid conversion
+        // result. Express it directly instead of casting NaN to an integer.
+    #if defined(__aarch64__) || defined(_M_ARM64)
+        return 0;
+    #else
+        return INT64_MIN;
+    #endif
+    }
+    """
+    int64_t nvarray_empty_integer_mean() noexcept
+
+
 cdef object _sum_mean_options(
     object value, object axis, bint keepdims, object dtype, object out, bint is_mean
 ):
-    cdef nvarray a = _as_array(value), result, output = None, invalid_cast
+    cdef nvarray a = _as_array(value), result, output = None
     cdef tuple axes = (
         tuple(range(a._ndim)) if axis is None else _axes_tuple(axis, a._ndim)
     )
@@ -2016,10 +2096,10 @@ cdef object _sum_mean_options(
     if is_mean:
         if not mean_count:
             if result.size and kind == INT:
-                invalid_cast = _new_array((1,), FLOAT, False)
-                _write_double(invalid_cast._storage, 0, NAN)
-                invalid_cast = invalid_cast.astype(int)
-                invalid_integer = _read_int(invalid_cast._storage, 0)
+                invalid_integer = nvarray_empty_integer_mean()
+                warnings.warn(
+                    "invalid value encountered in cast", RuntimeWarning, stacklevel=2
+                )
             for i in range(result._offset, result._offset + result.size):
                 if kind == FLOAT:
                     _write_double(result._storage, i, NAN)

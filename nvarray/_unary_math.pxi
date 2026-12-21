@@ -108,7 +108,7 @@ cdef object _libm_unary(object value, int op, object out=None):
     # A supplied output has already validated the exact input type and both layouts.
     cdef nvarray a = _as_array(value) if out is None else <nvarray>value
     cdef nvarray result
-    cdef Py_ssize_t i, start, row, inner, offset
+    cdef Py_ssize_t i, start, row, inner, offset, last, step
     cdef Py_ssize_t length = _array_size(a)
     cdef double x
     cdef uint64_t bits, magnitude
@@ -280,16 +280,20 @@ cdef object _libm_unary(object value, int op, object out=None):
                 <unsigned char*>a._storage.data + a._offset, target, length, -1, op
             )
     elif a._ndim > 0 and length:
-        inner = a._dims[a._ndim - 1]
+        last = a._ndim - 1
+        while last and a._dims[last] == 1:
+            last -= 1
+        inner, step = a._dims[last], a._steps[last]
+        _collapse_inner_span(a, &last, &inner, step)
         for row in range(length // inner):
-            offset = a._offset if a._ndim == 1 else a._linear_offset(row * inner)
+            offset = a._offset if last == 0 else a._linear_offset(row * inner)
             target = <double*>result._storage.data + result._offset + row * inner
             if a._storage.kind == FLOAT:
                 _strided_libm_unary(
                     <double*>a._storage.data + offset,
                     target,
                     inner,
-                    a._steps[a._ndim - 1],
+                    step,
                     op,
                 )
             elif a._storage.kind == INT:
@@ -297,7 +301,7 @@ cdef object _libm_unary(object value, int op, object out=None):
                     <int64_t*>a._storage.data + offset,
                     target,
                     inner,
-                    a._steps[a._ndim - 1],
+                    step,
                     op,
                 )
             else:
@@ -305,7 +309,7 @@ cdef object _libm_unary(object value, int op, object out=None):
                     <unsigned char*>a._storage.data + offset,
                     target,
                     inner,
-                    a._steps[a._ndim - 1],
+                    step,
                     op,
                 )
     else:
@@ -802,7 +806,7 @@ cdef void _strided_math_unary(
             target[i] = acos(<double>_numeric_value(source[i * step]))
     elif op == 5:
         if _round_input_type is double:
-            if step == -1:
+            if step == -1 or (step in (2, -2) and nvarray_can_reorder_float_elements()):
                 i = nvarray_sqrt_neon(source, target, size, step)
         for i in range(i, size):
             target[i] = c_sqrt(<double>_numeric_value(source[i * step]))
@@ -861,10 +865,13 @@ cdef void _strided_scale(
 cdef void _strided_scale_rows(
     nvarray a, double *out, Py_ssize_t size, double factor
 ) noexcept:
-    cdef Py_ssize_t row, offset, inner = a._dims[a._ndim - 1]
-    cdef Py_ssize_t step = a._steps[a._ndim - 1]
+    cdef Py_ssize_t row, offset, last = a._ndim - 1, inner, step
+    while last and a._dims[last] == 1:
+        last -= 1
+    inner, step = a._dims[last], a._steps[last]
+    _collapse_inner_span(a, &last, &inner, step)
     for row in range(size // inner):
-        offset = a._offset if a._ndim == 1 else a._linear_offset(row * inner)
+        offset = a._offset if last == 0 else a._linear_offset(row * inner)
         if a._storage.kind == FLOAT:
             _strided_scale(
                 <double*>a._storage.data + offset,
@@ -946,7 +953,7 @@ cdef object _math_unary(object value, int op):
     cdef nvarray a
     cdef int kind
     cdef nvarray result
-    cdef Py_ssize_t i, offset, size, inner, row, rows, step
+    cdef Py_ssize_t i, offset, size, inner, row, rows, step, last
     cdef double x, z
     cdef double *source
     cdef double *target
@@ -1178,11 +1185,14 @@ cdef object _math_unary(object value, int op):
         result = _new_array(a._shape, kind, False)
         size = a._dims[0] if a._ndim == 1 else _array_size(a)
         if size:
-            inner = a._dims[a._ndim - 1]
+            last = a._ndim - 1
+            while last and a._dims[last] == 1:
+                last -= 1
+            inner, step = a._dims[last], a._steps[last]
+            _collapse_inner_span(a, &last, &inner, step)
             rows = size // inner
-            step = a._steps[a._ndim - 1]
             for row in range(rows):
-                offset = a._offset if a._ndim == 1 else a._linear_offset(row * inner)
+                offset = a._offset if last == 0 else a._linear_offset(row * inner)
                 if kind == FLOAT:
                     _strided_absolute(
                         <double*
@@ -1215,11 +1225,14 @@ cdef object _math_unary(object value, int op):
         result = _new_array(a._shape, kind, False)
         size = a._dims[0] if a._ndim == 1 else _array_size(a)
         if size:
-            inner = a._dims[a._ndim - 1]
+            last = a._ndim - 1
+            while last and a._dims[last] == 1:
+                last -= 1
+            inner, step = a._dims[last], a._steps[last]
+            _collapse_inner_span(a, &last, &inner, step)
             rows = size // inner
-            step = a._steps[a._ndim - 1]
             for row in range(rows):
-                offset = a._offset if a._ndim == 1 else a._linear_offset(row * inner)
+                offset = a._offset if last == 0 else a._linear_offset(row * inner)
                 if kind == FLOAT:
                     target = <double*>result._storage.data + row * inner
                     if a._storage.kind == FLOAT:
@@ -1351,8 +1364,7 @@ cdef void _transcendental_output_rows(
     int op,
 ) noexcept:
     cdef Py_ssize_t last = a._ndim - 1
-    cdef Py_ssize_t inner = a._dims[last], source_step = a._steps[last]
-    cdef Py_ssize_t target_step = result._steps[last]
+    cdef Py_ssize_t inner, source_step, target_step, target_last, target_inner
     cdef Py_ssize_t source_offset = a._offset, target_offset = result._offset
     cdef Py_ssize_t rows, row, i, start
     cdef Py_ssize_t source_coordinates[4]
@@ -1363,6 +1375,14 @@ cdef void _transcendental_output_rows(
     cdef bint cached_integer_sine = False
     cdef double sine_cache[256]
     cdef uint64_t seen[4]
+    while last and a._dims[last] == 1:
+        last -= 1
+    inner, source_step, target_step = a._dims[last], a._steps[last], result._steps[last]
+    target_last, target_inner = last, inner
+    _collapse_inner_span(a, &last, &inner, source_step)
+    _collapse_inner_span(result, &target_last, &target_inner, target_step)
+    if target_last > last:
+        last, inner = target_last, target_inner
     if _round_input_type is int64_t:
         cached_integer_sine = (
             op == 1
@@ -1378,15 +1398,6 @@ cdef void _transcendental_output_rows(
             and target_step == 2
             and (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64 or NVARRAY_PARALLEL_ELEMENTWISE)
         )
-        if op == 1 or (op == 5 and source_step == 2 and target_step == 2):
-            # Extend the inner span only while both buffers keep the same pitch.
-            while (
-                last > 0
-                and a._steps[last - 1] == inner * source_step
-                and result._steps[last - 1] == inner * target_step
-            ):
-                last -= 1
-                inner *= a._dims[last]
     if _round_input_type is int64_t:
         if (
             vector_int_sqrt
@@ -1429,6 +1440,13 @@ cdef void _transcendental_output_rows(
             if _round_input_type is int64_t:
                 if vector_int_sqrt:
                     start = nvarray_int64_sqrt_step_two(src, dst, inner)
+            elif _round_input_type is double:
+                if (
+                    target_step == 1
+                    and source_step in (2, -2)
+                    and nvarray_can_reorder_float_elements()
+                ):
+                    start = nvarray_sqrt_neon(src, dst, inner, source_step)
             for i in range(start, inner):
                 dst[i * target_step] = c_sqrt(
                     <double>_numeric_value(src[i * source_step])

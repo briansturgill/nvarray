@@ -1255,6 +1255,43 @@ cdef void _broadcast_float_row(
     int op,
 ) noexcept:
     cdef Py_ssize_t i
+    if (
+        NVARRAY_COMMON_KERNELS
+        and astep != 0
+        and bstep != 0
+        and nvarray_common_commutative_arithmetic(
+            left, right, out, size, astep, bstep, op
+        )
+    ):
+        return
+    if (
+        NVARRAY_ORDERED_X64_ARITHMETIC
+        and op in (0, 2)
+        and astep != 0
+        and bstep != 0
+        and nvarray_ordered_x64_arithmetic(left, right, out, size, astep, bstep, op)
+        == size
+    ):
+        return
+    if (
+        NVARRAY_ARM_NEON
+        and op in (0, 2)
+        and astep != 0
+        and bstep != 0
+        and nvarray_arithmetic_strided_neon(
+            left,
+            right,
+            out,
+            size,
+            astep,
+            bstep,
+            1,
+            op,
+            astep == 1 and bstep == 1,
+        )
+        == size
+    ):
+        return
     if astep == 1 and bstep == 0:
         if op == 3:
             _float_scalar_divide(left, out, size, right[0], False)
@@ -1952,6 +1989,85 @@ cdef bint _contains_nan_strided(
     return has_nan != 0
 
 
+cdef extern from "_kernels/arithmetic.h":
+    void nvarray_repeated_row_arithmetic(
+        const double *source,
+        double *target,
+        const double *values,
+        Py_ssize_t size,
+        Py_ssize_t width,
+        int op,
+        bint reverse,
+    ) noexcept
+
+
+@cython.cdivision(True)
+cdef bint _packed_repeated_float_broadcast(
+    nvarray a, nvarray b, nvarray result, Py_ssize_t size, int op
+) noexcept:
+    # Load a repeated short row once and traverse the packed matrix.
+    # Reused destinations must be disjoint from both operands.
+    cdef nvarray matrix, vector
+    cdef bint reverse
+    cdef double *source
+    cdef double *target
+    cdef double values[4]
+    cdef Py_ssize_t i, width
+    if (
+        op > 3
+        or size < 96
+        or result._ndim < 2
+        or result._dims[result._ndim - 1] not in (2, 3, 4)
+        or result._storage.kind != FLOAT
+        or not _is_contiguous(result)
+        or not nvarray_can_reorder_float_elements()
+    ):
+        return False
+    width = result._dims[result._ndim - 1]
+    if a._shape == result._shape:
+        matrix, vector, reverse = a, b, False
+    elif b._shape == result._shape:
+        matrix, vector, reverse = b, a, True
+    else:
+        return False
+    if (
+        matrix._storage.kind != FLOAT
+        or vector._storage.kind not in (FLOAT, INT)
+        or vector._dims[vector._ndim - 1] != width
+        or _array_size(vector) != width
+        or not _is_contiguous(matrix)
+        or not _is_contiguous(vector)
+    ):
+        return False
+    if _contiguous_storage_overlaps(
+        matrix, size, result, size
+    ) or _contiguous_storage_overlaps(vector, width, result, size):
+        return False
+    source = <double*>matrix._storage.data + matrix._offset
+    target = <double*>result._storage.data + result._offset
+    if vector._storage.kind == FLOAT:
+        if op in (0, 2) and _contains_nan(
+            <double*>vector._storage.data + vector._offset, width
+        ):
+            # Retain the ordinary operand-order handling for NaN payloads.
+            return False
+        for i in range(width):
+            values[i] = (<double*>vector._storage.data)[vector._offset + i]
+    else:
+        for i in range(width):
+            values[i] = <double>(<int64_t*>vector._storage.data)[vector._offset + i]
+    if op == 3:
+        if reverse:
+            if not _nonzero_divisors(source, size):
+                return False
+        else:
+            for i in range(width):
+                if _float_magnitude_bits(values[i]) == 0:
+                    return False
+    nvarray_repeated_row_arithmetic(source, target, values, size, width, op, reverse)
+    return True
+
+
 cdef inline bint _broadcast_columns(_BroadcastRows *it) noexcept:
     cdef Py_ssize_t astep, bstep, rows
     if (
@@ -2273,6 +2389,8 @@ cdef bint _broadcast_binary_native(
     cdef Py_ssize_t first_step, second_step, first_size, second_size, operand_size
     cdef bint nan_checked = False
     cdef bint packed = False
+    if _packed_repeated_float_broadcast(a, b, result, size, op):
+        return True
     if op == 3 and kind == INT and b._storage.kind == INT:
         _broadcast_int_true_divide(a, b, result, size)
         return True
@@ -2433,8 +2551,18 @@ cdef bint _broadcast_binary_native(
             == size
         ):
             return True
-        # Commutative vector instructions can select a different NaN payload.
-        if packed or _is_contiguous(b):
+        # The ordered row providers preserve payloads even when both inputs
+        # contain NaNs. Other row paths must retain the prior guard.
+        nan_checked = (
+            (
+                NVARRAY_COMMON_KERNELS
+                or NVARRAY_ORDERED_X64_ARITHMETIC
+                or NVARRAY_ARM_NEON
+            )
+            and it.step_a != 0
+            and it.step_b != 0
+        )
+        if not nan_checked and (packed or _is_contiguous(b)):
             operand_size = _array_size(b)
             if operand_size <= size:
                 nan_checked = not _contains_nan(

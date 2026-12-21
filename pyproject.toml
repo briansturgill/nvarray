@@ -22,7 +22,7 @@ build = ["cp312-*", "cp313-*", "cp314-*", "cp315-*"]
 skip = ["*musllinux*"]
 archs = ["native"]
 test-extras = ["test"]
-test-command = "python -m pytest --benchmark-disable --import-mode=importlib -o pythonpath= {project}/tests/test_array.py"
+test-command = "python -m pytest --benchmark-disable --import-mode=importlib -o pythonpath= {project}/tests/test_array.py {project}/tests/test_vectorization_audit.py"
 
 [tool.cibuildwheel.environment]
 # manifold3d's NumPy minimum includes a beta, which lets pip select later prereleases.

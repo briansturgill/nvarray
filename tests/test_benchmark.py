@@ -799,8 +799,8 @@ def test_axis_reduction_layout_benchmark(
 @pytest.mark.parametrize("rows", [8, 512], ids=["small", "batch"])
 @pytest.mark.parametrize(
     "dtypes",
-    [(float, int), (int, float), (int, int)],
-    ids=["float-int", "int-float", "int-int"],
+    [(float, float), (float, int), (int, float), (int, int)],
+    ids=["float-float", "float-int", "int-float", "int-int"],
 )
 @pytest.mark.parametrize("strided", [False, True], ids=["contiguous", "strided"])
 @pytest.mark.parametrize(
@@ -865,6 +865,7 @@ def test_broadcast_output_benchmark(benchmark, backend, rows, dtypes, strided, n
         left_data, right_data = left_data[::-1, ::-1], right_data[:, ::-1]
         getattr(np, name)(left_data, right_data, out=expected)
     out = storage[:, ::2] if strided else storage
+    benchmark.extra_info["output_reuse"] = True
     result = benchmark.pedantic(
         getattr(module, name),
         args=(left, right),
@@ -1066,6 +1067,9 @@ def _assert_option_result(actual, expected):
 @pytest.mark.parametrize("case", OPTION_CASES)
 def test_new_option_benchmark(benchmark, backend, size, case):
     operation, args, kwargs = _new_option_arguments(case, size, backend)
+    from benchmarks.full_benchmark import has_output
+
+    benchmark.extra_info["output_reuse"] = has_output(kwargs)
     reference, reference_args, reference_kwargs = _new_option_arguments(
         case, size, "numpy"
     )

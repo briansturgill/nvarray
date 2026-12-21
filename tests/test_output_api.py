@@ -283,6 +283,9 @@ def test_public_output_benchmark(benchmark, name, size, backend):
     operation, args, options, expected = output_case(
         name, size, nv if backend == "nvarray" else np
     )
+    from benchmarks.full_benchmark import has_output
+
+    benchmark.extra_info["output_reuse"] = has_output(options)
     actual = benchmark.pedantic(
         operation, args=args, kwargs=options, rounds=20, iterations=10, warmup_rounds=2
     )

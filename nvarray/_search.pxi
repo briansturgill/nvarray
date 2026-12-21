@@ -182,8 +182,8 @@ cdef extern from *:
         return nvarray_count_bool_lanes<1>(data, size);
     }
 
-    #if NVARRAY_MSVC_ARM64
-    // The inlined small-mask counting dispatch stalled on MSVC ARM64.
+    #if defined(_MSC_VER) && defined(_M_ARM64)
+    // MSVC ARM64 can stall in the inlined Boolean dispatch in both kernel modes.
     __declspec(noinline)
     #endif
     static Py_ssize_t nvarray_count_nonzero_bool_strided(

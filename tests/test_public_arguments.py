@@ -327,6 +327,9 @@ def test_argument_fixtures_preserve_sharing_and_buffer_offsets():
 @pytest.mark.parametrize("backend", ["numpy", "nvarray"])
 def test_public_argument_benchmark(benchmark, case, size, backend):
     operation, args, options = argument_case(case, size, backend)
+    from benchmarks.full_benchmark import has_output
+
+    benchmark.extra_info["output_reuse"] = has_output(options)
     reference, ref_args, ref_options = argument_case(case, size, "numpy")
     expected = reference(*ref_args, **ref_options)
     # Amortize timer overhead for short public calls, keeping the same

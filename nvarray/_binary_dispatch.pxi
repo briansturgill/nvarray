@@ -577,8 +577,7 @@ cdef nvarray _strided_float_2d_arithmetic(nvarray a, nvarray b, int op):
             ap = left + row * a._steps[0]
             bp = right + row * b._steps[0]
             out = target + row * columns
-            for col in range(columns):
-                out[col] = ap[col * a._steps[1]] + bp[col * b._steps[1]]
+            _broadcast_float_row(ap, bp, out, columns, a._steps[1], b._steps[1], 0)
     elif op == 1:
         for row in range(rows):
             ap = left + row * a._steps[0]
@@ -591,8 +590,7 @@ cdef nvarray _strided_float_2d_arithmetic(nvarray a, nvarray b, int op):
             ap = left + row * a._steps[0]
             bp = right + row * b._steps[0]
             out = target + row * columns
-            for col in range(columns):
-                out[col] = ap[col * a._steps[1]] * bp[col * b._steps[1]]
+            _broadcast_float_row(ap, bp, out, columns, a._steps[1], b._steps[1], 2)
     _finish_float_errors(&saved, op, False, False)
     return result
 
@@ -868,6 +866,19 @@ cdef object _binary(object left, object right, int op, object out=None):
     cdef uint64_t *int_left
     cdef uint64_t *int_right
     cdef uint64_t *int_result
+    if op == 5 and type(left) is nvarray and type(right) is nvarray:
+        a, b = left, right
+        if (
+            b._storage.kind == FLOAT
+            and b._ndim <= a._ndim
+            and _array_size(b) == 1
+            and _read_double(b._storage, b._offset) == 0.5
+        ):
+            # A singleton exponent has the same shape effect as 0.5 here.
+            # Use the same sqrt-based computation for both public forms.
+            right = 0.5
+            half_power = True
+        a = b = None
     if (
         not options
         and op <= 2
@@ -910,15 +921,11 @@ cdef object _binary(object left, object right, int op, object out=None):
             if NVARRAY_ORDERED_COMMON_TAIL and op != 1 and size >= 5 and size & 1:
                 packed_size = size - 1
             _begin_float_errors(&saved_errors)
-            if op == 0:
-                for i in range(packed_size):
-                    out_data[i] = ap[i] + bp[i]
-            elif op == 1:
+            if op == 1:
                 for i in range(size):
                     out_data[i] = ap[i] - bp[i]
             else:
-                for i in range(packed_size):
-                    out_data[i] = ap[i] * bp[i]
+                _broadcast_float_row(ap, bp, out_data, packed_size, 1, 1, op)
             if NVARRAY_ORDERED_COMMON_TAIL and packed_size < size:
                 out_data[packed_size] = nvarray_ordered_common_tail(
                     ap[packed_size], bp[packed_size], op
@@ -1996,23 +2003,24 @@ cdef object _binary(object left, object right, int op, object out=None):
             size = _shape_size(shape)
             result = _new_array(shape, FLOAT, False)
             if size:
-                _broadcast_rows_init(&broadcast_rows, a, b, result, size)
                 _begin_float_errors(&saved_errors)
-                for row in range(broadcast_rows.rows):
-                    _divide_strided_with_zeros(
-                        <double*
-                        >a._storage.data + broadcast_rows.ai,
-                        <double*
-                        >b._storage.data + broadcast_rows.bi,
-                        <double*
-                        >result._storage.data + row * broadcast_rows.inner,
-                        broadcast_rows.inner,
-                        broadcast_rows.step_a,
-                        broadcast_rows.step_b,
-                        &divide_by_zero,
-                        &invalid,
-                    )
-                    _broadcast_rows_next(&broadcast_rows)
+                if not _packed_repeated_float_broadcast(a, b, result, size, op):
+                    _broadcast_rows_init(&broadcast_rows, a, b, result, size)
+                    for row in range(broadcast_rows.rows):
+                        _divide_strided_with_zeros(
+                            <double*
+                            >a._storage.data + broadcast_rows.ai,
+                            <double*
+                            >b._storage.data + broadcast_rows.bi,
+                            <double*
+                            >result._storage.data + row * broadcast_rows.inner,
+                            broadcast_rows.inner,
+                            broadcast_rows.step_a,
+                            broadcast_rows.step_b,
+                            &divide_by_zero,
+                            &invalid,
+                        )
+                        _broadcast_rows_next(&broadcast_rows)
                 _finish_float_errors(&saved_errors, op, divide_by_zero, invalid)
             return result
         if (

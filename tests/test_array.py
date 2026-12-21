@@ -2391,6 +2391,31 @@ def test_contiguous_extrema_match_strided_nan_bits_and_flags(operation):
                 sa = _typed_buffer_view(np.repeat(left, 2).view(np.float64))[::2]
                 sb = _typed_buffer_view(np.repeat(right, 2).view(np.float64))[::2]
                 assert run(a, b) == run(sa, sb)
+        for size in (4095, 4096, 4097, 4609):
+            for index in (0, 511, 512, 513, 1024, size - 1):
+                left = np.resize(bits[:6], size)
+                right = np.resize(bits[:6][::-1], size)
+                for special_left, special_right in (
+                    (bits[8], bits[7]),
+                    (bits[6], bits[7]),
+                    (bits[8], bits[9]),
+                ):
+                    left[index], right[index] = special_left, special_right
+                    a = _typed_buffer_view(left.view(np.float64))
+                    b = _typed_buffer_view(right.view(np.float64))
+                    sa = _typed_buffer_view(np.repeat(left, 2).view(np.float64))[::2]
+                    sb = _typed_buffer_view(np.repeat(right, 2).view(np.float64))[::2]
+                    assert run(a, b) == run(sa, sb)
+                    # A disjoint prefix may replay a block. Exact aliasing must
+                    # use a path that preserves the original operand values.
+                    alias = _typed_buffer_view(left.view(np.float64)).copy()
+                    expected, flags = run(sa, sb)
+                    assert fenv.feclearexcept(31) == 0
+                    assert fenv.feraiseexcept(2) == 0
+                    assert operation(alias, b, out=alias) is alias
+                    actual_flags = fenv.fetestexcept(31)
+                    assert alias.tobytes() == expected
+                    assert actual_flags == flags
     finally:
         assert fenv.fesetexceptflag(ctypes.byref(saved), 31) == 0
 
@@ -5929,6 +5954,82 @@ def _linux_binary64_fenv():
     return fenv, flag_type, exceptions, modes, divide_by_zero
 
 
+def test_integer_assignment_to_float_uses_nearest_under_directed_rounding():
+    fenv, flag_type, exceptions, modes, divide_by_zero = _linux_binary64_fenv()
+    values = np.resize(
+        np.array(
+            [0, 1, -1, 2**53 + 1, -(2**53 + 1), 2**63 - 1, -(2**63)], dtype=np.int64
+        ),
+        (17, 8),
+    )
+    source = qa.array(values)
+    expected = np.array([float(value) for value in values.ravel()]).reshape(
+        values.shape
+    )
+    target = qa.empty(values.shape)
+    saved = flag_type()
+    assert fenv.fegetexceptflag(ctypes.byref(saved), exceptions) == 0
+    saved_rounding = fenv.fegetround()
+    try:
+        for mode in modes:
+            assert fenv.fesetround(mode) == 0
+            assert fenv.feclearexcept(exceptions) == 0
+            assert fenv.feraiseexcept(divide_by_zero) == 0
+            target[:, :] = source
+            flags = fenv.fetestexcept(exceptions)
+            assert flags == divide_by_zero
+            assert target.tobytes() == expected.tobytes()
+    finally:
+        assert fenv.fesetround(saved_rounding) == 0
+        assert fenv.fesetexceptflag(ctypes.byref(saved), exceptions) == 0
+
+
+@pytest.mark.parametrize("name", ["sum", "mean", "amin", "amax", "all", "any"])
+@pytest.mark.parametrize("reuse", [False, True])
+def test_column_major_reduction_bits_and_flags(name, reuse):
+    fenv, flag_type, exceptions, modes, divide_by_zero = _linux_binary64_fenv()
+    values = np.resize(
+        np.array(
+            [
+                0,
+                0x7FF0000000001234,
+                0x8000000000000000,
+                0x3FF0000000000000,
+                0xFFF8000000004321,
+                0x7FF0000000000000,
+                0xFFF0000000000000,
+                0x0000000000000001,
+                0xBFF0000000000000,
+            ],
+            dtype=np.uint64,
+        ),
+        (129, 3),
+    ).view(np.float64)
+    source = _typed_buffer_view(values.T.copy()).T
+    fallback = _typed_buffer_view(np.repeat(values.T, 2, axis=1)).T[::2]
+    dtype = bool if name in ("all", "any") else float
+    output = qa.empty(129, dtype=dtype) if reuse else None
+    operation = getattr(qa, name)
+    saved = flag_type()
+    assert fenv.fegetexceptflag(ctypes.byref(saved), exceptions) == 0
+    saved_rounding = fenv.fegetround()
+
+    def run(value):
+        assert fenv.feclearexcept(exceptions) == 0
+        assert fenv.feraiseexcept(divide_by_zero) == 0
+        result = operation(value, axis=1, out=output)
+        flags = fenv.fetestexcept(exceptions)
+        return result.tobytes(), flags
+
+    try:
+        for mode in modes:
+            assert fenv.fesetround(mode) == 0
+            assert run(source) == run(fallback)
+    finally:
+        assert fenv.fesetround(saved_rounding) == 0
+        assert fenv.fesetexceptflag(ctypes.byref(saved), exceptions) == 0
+
+
 @pytest.mark.parametrize("signaling", [False, True])
 def test_sign_in_place_preserves_nan_bits_and_flags_across_blocks(signaling):
     fenv, flag_type, exceptions, _, divide_by_zero = _linux_binary64_fenv()
@@ -6007,7 +6108,7 @@ def test_sqrt_reversed_exceptional_bits_flags_and_rounding(
     values[(position + 1) % len(values)] = 0x7FF0000000001234
     values[(position + 2) % len(values)] = 0xFFF8000000004321
     source = _typed_buffer_view(values[::-1].copy().view(np.float64))[::-1]
-    fallback = _typed_buffer_view(np.repeat(values, 2).view(np.float64))[::2]
+    fallback = _typed_buffer_view(np.repeat(values, 3).view(np.float64))[::3]
     saved = flag_type()
     assert fenv.fegetexceptflag(ctypes.byref(saved), exceptions) == 0
     saved_rounding = fenv.fegetround()
@@ -6016,6 +6117,54 @@ def test_sqrt_reversed_exceptional_bits_flags_and_rounding(
 
     def run(value):
         assert fenv.feclearexcept(exceptions) == 0
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            result = qa.sqrt(value, out=output)
+            flags = fenv.fetestexcept(exceptions)
+        return (
+            result.tobytes(),
+            flags,
+            [(item.category, str(item.message)) for item in caught],
+        )
+
+    try:
+        for mode in modes:
+            assert fenv.fesetround(mode) == 0
+            assert run(source) == run(fallback)
+    finally:
+        assert fenv.fesetround(saved_rounding) == 0
+        assert fenv.fesetexceptflag(ctypes.byref(saved), exceptions) == 0
+
+
+@pytest.mark.parametrize("position", [0, 127, 128, 255, 256, 386])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("reuse", [False, True])
+def test_sqrt_step_two_exceptional_bits_flags_and_rounding(position, reverse, reuse):
+    fenv, flag_type, exceptions, modes, divide_by_zero = _linux_binary64_fenv()
+    bits = np.resize(
+        np.array([0x4000000000000000, 0x0000000000000001], dtype=np.uint64), 387
+    )
+    bits[position] = 0xBFF0000000000000
+    bits[(position + 1) % len(bits)] = 0x7FF0000000001234
+    bits[(position + 2) % len(bits)] = 0xFFF8000000004321
+    bits[(position + 3) % len(bits)] = 0x8000000000000000
+    if reverse:
+        physical = np.repeat(bits[::-1], 2).reshape(129, 6).copy()
+        source = _typed_buffer_view(physical.view(np.float64))[::-1, ::-2]
+    else:
+        physical = np.repeat(bits, 2).reshape(129, 6)
+        source = _typed_buffer_view(physical.view(np.float64))[:, ::2]
+    fallback = _typed_buffer_view(np.repeat(bits, 3).reshape(129, 9).view(np.float64))[
+        :, ::3
+    ]
+    output = qa.empty(source.shape) if reuse else None
+    saved = flag_type()
+    assert fenv.fegetexceptflag(ctypes.byref(saved), exceptions) == 0
+    saved_rounding = fenv.fegetround()
+
+    def run(value):
+        assert fenv.feclearexcept(exceptions) == 0
+        assert fenv.feraiseexcept(divide_by_zero) == 0
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             result = qa.sqrt(value, out=output)

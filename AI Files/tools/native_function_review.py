@@ -1,0 +1,656 @@
+"""Review zero-hit native function records against source and other builds.
+
+The ledger deliberately retains open instances and distinguishes an exact
+symbol hit in another build from a source-proven excluding guard.
+Run after refreshing the compiler coverage CSVs.
+"""
+
+import argparse
+import csv
+import io
+import json
+import runpy
+import re
+from pathlib import Path
+from collections import defaultdict, Counter
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument(
+    "--check", action="store_true", help="fail on ledger drift or open function records"
+)
+args = parser.parse_args()
+root = Path(__file__).resolve().parents[1] / "vectorization-audit"
+inventories = {}
+for path in sorted(root.glob("native-functions-*.csv")):
+    inventories[path.stem.removeprefix("native-functions-")] = list(
+        csv.DictReader(path.open())
+    )
+supplemental = {}
+llvm_arm64 = root / "windows-arm64-llvm/functions.csv"
+if llvm_arm64.is_file():
+    supplemental["arm64-windows-clang"] = list(csv.DictReader(llvm_arm64.open()))
+sancov_arm64 = root / "windows-arm64-msvc/sancov-functions.csv"
+msvc_arm64_hits = (
+    {r["mangled"] for r in csv.DictReader(sancov_arm64.open()) if int(r["calls"])}
+    if sancov_arm64.is_file()
+    else set()
+)
+hits = defaultdict(set)
+for build, rows in (inventories | supplemental).items():
+    for r in rows:
+        if int(r["calls"]):
+            hits[r["function"]].add(build)
+
+
+# Cython's generated internal identifiers uniquely name the fused instance;
+# MSVC omits the parameter list in its XML. Simple explicit template
+# arguments are likewise stable across demanglers and LP64/LLP64 spelling.
+# Keep other symbol families on exact matching.
+def semantic_symbol(symbol, build):
+    match = re.search(r"((?:__pyx_fuse_[0-9_]+)?__pyx_f_7nvarray_5_core_\w+)", symbol)
+    if match:
+        return match.group(1)
+    match = re.search(r"(nvarray_[\w:]+)<([^<>{}]+)>", symbol)
+    if match and "lambda" not in symbol:
+        name, args = match.groups()
+        args = re.sub(r"\b(?:__int64|long long)\b", "int64", args)
+        if "windows" not in build:
+            args = re.sub(r"\blong\b", "int64", args)
+        args = re.sub(r"\btrue\b", "1", args)
+        args = re.sub(r"\bfalse\b", "0", args)
+        return name + "<" + re.sub(r"\s+", "", args) + ">"
+    return None
+
+
+semantic_hits = defaultdict(set)
+for build, rows in (inventories | supplemental).items():
+    for row in rows:
+        key = semantic_symbol(row["function"], build)
+        if key and int(row["calls"]):
+            semantic_hits[key].add(build)
+
+
+def plain_native_name(symbol):
+    # Match a non-template function's qualified name before its parameter list.
+    # Exclude overloaded names within each inventory below.
+    match = re.search(r"\b(nvarray_\w+(?:::\w+)*)$", symbol.split("(", 1)[0].strip())
+    return match.group(1) if match else None
+
+
+plain_names = defaultdict(lambda: defaultdict(set))
+plain_hits = defaultdict(set)
+for build, rows in (inventories | supplemental).items():
+    for row in rows:
+        key = plain_native_name(row["function"])
+        if key:
+            plain_names[key][build].add(row["function"])
+            if int(row["calls"]):
+                plain_hits[key].add(build)
+
+# MSVC emits one validation and one conversion visitor per parent template
+# at /Od. Lambda names are opaque, but source type, FlattenReversed and
+# counts are visible. Reconcile the whole group against live parents:
+# every successful conversion invokes its conversion visitor, whereas
+# only float/uint64 -> int64 invokes the validation visitor. The separate
+# half import adds a visitor for each endian. Require both emitted and
+# executed counts to match before accepting any zero-hit visitor.
+visitor_emitted = Counter()
+visitor_executed = Counter()
+visitor_expected = Counter()
+visitor_expected_emitted = Counter()
+for row in inventories.get("amd64-windows", []):
+    symbol = row["function"]
+    called = int(row["calls"]) > 0
+    visitor = re.fullmatch(
+        r"nvarray_visit_numpy_rows<([^,]+),([01]),<lambda_[^>]+> >", symbol
+    )
+    if visitor:
+        key = visitor.groups()
+        visitor_emitted[key] += 1
+        visitor_executed[key] += called
+    parent = re.fullmatch(
+        r"nvarray_convert_numpy_buffer<([^,]+),([^,]+),([01])>", symbol
+    )
+    if parent:
+        source, target, swapped = parent.groups()
+        key = (source, "0" if target == "unsigned char" else "1")
+        validation = (source, "1")
+        visitor_expected_emitted[key] += 1
+        visitor_expected_emitted[validation] += 1
+        if called:
+            visitor_expected[key] += 1
+            if target == "__int64" and source in (
+                "double",
+                "float",
+                "unsigned __int64",
+            ):
+                visitor_expected[validation] += 1
+    if re.fullmatch(r"nvarray_copy_numpy_half<[01]>", symbol):
+        key = ("unsigned short", "1")
+        visitor_expected_emitted[key] += 1
+        visitor_expected[key] += called
+
+arm_visitor_emitted = Counter()
+arm_visitor_executed = Counter()
+arm_visitor_expected = Counter()
+arm_visitor_expected_emitted = Counter()
+for row in inventories.get("arm64-windows", []):
+    symbol = row["function"]
+    called = int(row["calls"]) > 0
+    visitor = re.search(
+        r"nvarray_visit_numpy_rows<([^,]+),\s*([01]),\s*class <lambda_", symbol
+    )
+    if visitor:
+        key = visitor.groups()
+        arm_visitor_emitted[key] += 1
+        arm_visitor_executed[key] += called
+    parent = re.search(
+        r"nvarray_convert_numpy_buffer<([^,]+),\s*([^,]+),\s*([01])>", symbol
+    )
+    if parent and "lambda" not in symbol:
+        source, target, swapped = parent.groups()
+        key = (source, "0" if target == "unsigned char" else "1")
+        validation = (source, "1")
+        arm_visitor_expected_emitted[key] += 1
+        arm_visitor_expected_emitted[validation] += 1
+        if called:
+            arm_visitor_expected[key] += 1
+            if target == "__int64" and source in (
+                "double", "float", "unsigned __int64"
+            ):
+                arm_visitor_expected[validation] += 1
+    if re.search(r"nvarray_copy_numpy_half<[01]>", symbol) and "lambda" not in symbol:
+        key = ("unsigned short", "1")
+        arm_visitor_expected_emitted[key] += 1
+        arm_visitor_expected[key] += called
+
+
+# Source-derived rules. Other-platform function hits alone do not prove a
+# missed branch is inaccessible on the reviewed build.
+def review(build, r):
+    name, source = r["function"], r["source"]
+    if build == "arm64-windows" and "static_instructions" in r:
+        if r["mangled"] in msvc_arm64_hits:
+            return (
+                "executed in native build",
+                "The identical MSVC ARM64 mangled symbol has a nonzero compiler-inserted sanitizer edge counter in the separate final-source full suite.",
+            )
+        if int(r["static_instructions"]) == 0:
+            return (
+                "compiler omitted",
+                "MSVC PGO reports zero static instructions for this record. No separate executable function body is represented in this profile.",
+            )
+        if (
+            re.search(r"__cdecl (?:std::|__Pyx_|_Py)", name)
+            or (name.startswith("??$") and "@std@@" in name)
+            or re.search(
+                r"::(?:PowerLogCache|nvarray_assignment_cast|Job|nvarray_storage_pin|nvarray_vector_math_scope)\(void\)",
+                name,
+            )
+            or (re.search(r"<lambda_[^>]+>::<lambda_[^>]+>\(", name) and "nvarray_parallel::Team" in name)
+        ):
+            return (
+                "generated runtime",
+                "Compiler-generated Cython or C++ standard-library helper instantiated with an nvarray type. Retained in the inventory outside the vector kernel families.",
+            )
+        visitor = re.search(
+            r"nvarray_visit_numpy_rows<([^,]+),\s*([01]),\s*class <lambda_", name
+        )
+        if visitor:
+            key = visitor.groups()
+            if (
+                arm_visitor_emitted[key] == arm_visitor_expected_emitted[key]
+                and arm_visitor_executed[key] == arm_visitor_expected[key]
+            ):
+                return (
+                    "guard excluded",
+                    f"_conversion.pxi:410-428,454: group {key} has {arm_visitor_emitted[key]} emitted visitors and {arm_visitor_executed[key]} executed, exactly matching conversion and validation parent dispatch.",
+                )
+        match = re.search(r"nvarray_double_compare_loop_neon<(\d+)>", name)
+        if match and not 8 <= int(match[1]) <= 13:
+            return (
+                "guard excluded",
+                "_platform.pxi:1329-1334 dispatches only comparison operations 8 through 13.",
+            )
+        match = re.search(r"nvarray_parallel::arithmetic_pair<(\d+)>", name)
+        if match and int(match[1]) > 3:
+            return (
+                "guard excluded",
+                "_parallel_elementwise.pxi:88-102 selects arithmetic_pair only for operations 0 through 3; square uses multiply (2).",
+            )
+        if re.search(r"nvarray_arm64_libm::log_pair<[34579]>", name):
+            return (
+                "guard excluded",
+                "_arm64_libm.h:258-264 returns the exp, log1p, expm1, sinh or asinh provider before log_pair for these operations.",
+            )
+        if "nvarray_arm64_libm::scalar_unary_block<2, 1>" in name:
+            return (
+                "guard excluded",
+                "_arm64_libm.h:238-245 selects scalar fallback for exact binary powers of log2 on Apple only; on Windows the op 2 scalar-input mask is always zero.",
+            )
+        if "nvarray_load_where_pair<0>" in name:
+            return (
+                "guard excluded",
+                "_platform.pxi:10685 uses a preloaded scalar pair for RightStep == 0, so nvarray_load_where_pair<0> is not called.",
+            )
+        if "nvarray_add_contiguous_edges" in name:
+            return (
+                "platform dispatch",
+                "_binary_math.pxi:3705 only uses the edge guard inside the x64 SSE2 packed-output path.",
+            )
+    if (
+        re.search(r"__pyx_(?:tp_|sq_|specialmethod_|gb_|unpickle_)", name)
+        or "__reduce_cython__" in name
+        or "__setstate_cython__" in name
+        or "__pyx_unpickle_" in name
+        or "__defaults__" in name
+        or "CYTHON_UNUSED_VAR" in name
+        or "QArrayIterator_1__init__" in name
+        or "QArrayIterator___init__" in name
+    ):
+        return (
+            "generated runtime",
+            "Cython object lifecycle, protocol adapter, pickle/default wrapper or generator machinery. Outside the vector kernel inventory; retain the zero record.",
+        )
+    if "_typed_buffer_layout_without_strides" in name:
+        return (
+            "guard excluded",
+            "_conversion.pxi requests PyBUF_FULL[_RO]; a compliant multidimensional strided exporter provides strides. Null-stride fallback remains defensive.",
+        )
+    if (
+        "nvarray_convert_numpy" in name
+        or "nvarray_load_numpy_word" in name
+        or "nvarray_visit_numpy_rows" in name
+    ):
+        if re.search(
+            r"nvarray_convert_numpy_(?:row|buffer)<(?:double,\s*double|(?:long(?: long)?|__int64),\s*(?:long(?: long)?|__int64|unsigned char)),\s*(?:false|0)[,>]",
+            name,
+        ):
+            return (
+                "guard excluded",
+                "_copy_numpy_data uses native payload copies for identical native float64/int64; typed buffer astype handles native int64 to bool. _conversion.pxi:678.",
+            )
+        if re.search(
+            r"nvarray_convert_numpy_(?:row|buffer|endian)<(?:signed char|unsigned char),[^,>]+,\s*(?:true|1)[,>]",
+            name,
+        ) or re.search(
+            r"nvarray_load_numpy_word<(?:signed char|unsigned char),\s*(?:true|1)>",
+            name,
+        ):
+            return (
+                "guard excluded",
+                "_conversion.pxi:437 only calls swapped conversion if sizeof(Source)>1.",
+            )
+        if re.search(
+            r"nvarray_convert_numpy_row<[^,]+,\s*unsigned char,\s*(?:true|false|0|1),\s*-1>",
+            name,
+        ):
+            return (
+                "guard excluded",
+                "_conversion.pxi:427 dispatches negative strides to the generic stride template for Boolean targets.",
+            )
+        if re.search(
+            r"nvarray_(?:visit_numpy_rows|convert_numpy_buffer).*(?:nvarray_convert_numpy_buffer<)(?:double,\s*double|long,\s*(?:long|unsigned char)),\s*false>",
+            name,
+        ):
+            return (
+                "guard excluded",
+                "_copy_numpy_data bypasses these same native representation / native int-to-bool conversion templates.",
+            )
+    if "nvarray_unary_output_rows" in name or "nvarray_output_unary_value" in name:
+        if (
+            re.search(r"<double,\s*2[,>]|<unsigned char,\s*[03][,>]", name)
+            or ("nvarray_output_unary_value<2>" in name and name.startswith("double "))
+            or (
+                re.search(r"nvarray_output_unary_value<[03]>", name)
+                and name.startswith("unsigned char ")
+            )
+        ):
+            return (
+                "guard excluded",
+                "_unary_kernels.pxi typed output loop emits all op/type combinations; float invert and Boolean negative/positive are rejected by public unary dispatch.",
+            )
+    if "_floor_ceil" in name and ("fuse_1" in name or "fuse_2" in name):
+        return (
+            "guard excluded",
+            "floor/ceil nonfloat public dispatch returns array(value); direct float output requires FLOAT. _unary_math.pxi:1942,1977.",
+        )
+    if (
+        "nvarray_cumulative_transposed<unsigned char, unsigned char" in name
+        or "nvarray_cumulative_transposed<unsigned char,unsigned char" in name
+    ):
+        return (
+            "guard excluded",
+            "_cumulative group_slices requires kind != BOOL in _shape.pxi:1070.",
+        )
+    if "nvarray_count_adjacent_truth" in name and "unsigned char" in name:
+        return (
+            "guard excluded",
+            "Boolean count_nonzero takes sum for nontrivial axes; any uses the any_value path which rejects this counting kernel. _search.pxi.",
+        )
+    if "nvarray_directed_round_" in name and re.search(r"<10,\s*1>", name):
+        return (
+            "guard excluded",
+            "Forward truncation uses separate contiguous truncation helper; directed-round op 10 reached for reversed spans. _unary_math.pxi, _platform.pxi:3303.",
+        )
+    if "nvarray_norm_guard_loop<true>" in name and build == "aarch64-linux":
+        return (
+            "guard excluded",
+            "Little-endian native ARM norm abs/square uses normal_bound or abs_sum_bound; alternate template only on other builds. _platform.pxi:2390.",
+        )
+    if "nvarray_common_commutative" in name and "common" not in build:
+        return (
+            "platform dispatch",
+            "_platform.pxi and _operator_kernels.pxi shared paired-NaN correction is common-build only.",
+        )
+    if "nvarray_ordered_x64_arithmetic" in name and (build != "x86_64-linux"):
+        return (
+            "platform dispatch",
+            "_platform.pxi ordered arithmetic uses the native x64 GCC/Clang instruction path.",
+        )
+    if "nvarray_mixed_three_row" in name and "common" not in build:
+        return (
+            "platform dispatch",
+            "_operator_kernels.pxi:2200 requires NVARRAY_COMMON_KERNELS; the common build exercises the mixed three-row scalar loop.",
+        )
+    if "_ordered_float_without_nan" in name and "windows" not in build:
+        return (
+            "platform dispatch",
+            "_search.pxi:1635 ordered-native shortcut is Windows-only.",
+        )
+    if "nvarray_reversed_finite_predicate" in name and "common" not in build:
+        return (
+            "platform dispatch",
+            "_predicates.pxi:209 uses this helper only in the common build.",
+        )
+    if "nvarray_reversed_isnan_zero_prefix" in name and build in {
+        "aarch64-linux",
+        "arm64-darwin",
+    }:
+        return (
+            "platform dispatch",
+            "_predicates.pxi:211 selects native ARM reversed predicate before the non-ARM fallback.",
+        )
+    if "nvarray_quiet_scalar_common_prefix" in name and "common" not in build:
+        return (
+            "platform dispatch",
+            "_binary_math.pxi:119 common scalar prefix is guarded by NVARRAY_COMMON_KERNELS.",
+        )
+    if re.search(
+        r"nvarray_numpy_fits_int64<(?:signed char|unsigned char|short|unsigned short|int|unsigned int|__int64|long(?: long)?),",
+        name,
+    ):
+        return (
+            "guard excluded",
+            "_conversion.pxi:412 invokes validation only for floating sources or uint64 when destination is int64.",
+        )
+    if re.search(
+        r"nvarray_search_(?:ordered_block|is_ordered)<double,\s*(?:long(?: long)?|__int64|unsigned char)",
+        name,
+    ) or re.search(
+        r"nvarray_search_ordered_block<double,\s*double,\s*(?:long(?: long)?|__int64|unsigned char)",
+        name,
+    ):
+        return (
+            "guard excluded",
+            "_kernels/search.cpp:91-100 permits grouped float search only when both source and query are double; generated mixed-type ordered templates are unreachable.",
+        )
+    if re.search(r"nvarray_predicate_stride_two<[345]>", name):
+        return "guard excluded", "_predicates.pxi:62 dispatch requires op <= 2."
+    if re.search(r"nvarray_arm64_libm::scalar_unary_block<[01],", name):
+        return (
+            "guard excluded",
+            "_arm64_libm.h:241 makes the scalar-lane guard identically false for log/log10.",
+        )
+    if "nvarray_ordered_common_tail" in name and build != "aarch64-linux":
+        return (
+            "platform dispatch",
+            "_platform.pxi common GCC AArch64-only ordered-tail guard.",
+        )
+    if "nvarray_logical_xor_scalar_neon" in name and build != "arm64-windows":
+        return (
+            "platform dispatch",
+            "_platform.pxi:7023 MSVC ARM64-only scalar logical XOR.",
+        )
+    if "nvarray_remainder_same_sign" in name and build != "arm64-windows":
+        return (
+            "platform dispatch",
+            "_platform.pxi:2417 MSVC ARM64-only remainder provider.",
+        )
+    if "nvarray_vecdot_product_tree_reversed" in name and build != "amd64-windows":
+        return (
+            "platform dispatch",
+            "_predicates.pxi:1687 and _platform.pxi:14441 MSVC x64-only reversed product tree.",
+        )
+    if "amd64-windows" == build:
+        for symbol, proof in {
+            "nvarray_common_packed_divide": "_platform.pxi common GCC AArch64-only packed division guard",
+            "nvarray_scale_float_status": "_unary_math.pxi:2142 ARM64 scale status guard",
+            "nvarray_gather_bool_mask": "_indexing_kernels.pxi:922 ARM64 gather dispatch calls this helper",
+            "nvarray_contiguous_float_extreme": "_reductions.pxi:1238 requires extreme_status==0 and n>=64; native x64 SSE2 extrema returns 1 or 2 for all n>=8",
+            "nvarray_nan_free_exponent_prefix": "_platform.pxi:1107 is disabled on MSVC; the contiguous extrema fallback is also bypassed by native SSE2",
+            "nvarray_pack_short_bool_mask_neon": "_platform.pxi:10985 native ARM64 mask pack guard",
+            "nvarray_truncate_to_int_neon": "_platform.pxi:281 native ARM64 truncation guard",
+            "nvarray_norm_guard_neon": "_platform.pxi:2264 native ARM64 norm guard",
+            "nvarray_int64_pair_period": "_platform.pxi:4567 ARM64 or glibc libmvec guard",
+            "nvarray_small_float_arithmetic_domain": "_platform.pxi:4728 ARM64 small-vector guard",
+            "nvarray_small_float_power_domain": "_platform.pxi:4775 ARM64 or glibc libmvec guard",
+            "nvarray_int64_compare_reversed": "_platform.pxi:5634 ARM64 comparison guard",
+            "nvarray_copy_check_nan": "_platform.pxi:6564 ARM NEON guard",
+            "nvarray_int64_true_divide_neon": "_platform.pxi:8583 ARM64 division guard",
+            "nvarray_add_quiet_neon": "_platform.pxi GCC ARM64 addition guard",
+            "nvarray_positive_normal": "_platform.pxi:9333 ARM NEON guard",
+            "nvarray_concatenate_reversed_3_2": "_platform.pxi ARM64 reversed assembly guard",
+            "nvarray_gather_short_reversed_mask_neon": "_platform.pxi:11028 ARM64 mask gather guard",
+            "nvarray_scatter_mask_short_native": "_platform.pxi:11037 ARM64 mask scatter guard",
+            "nvarray_bounded_array_remainder": "_platform.pxi Darwin or glibc vector library guard",
+            "nvarray_mixed_ge_three_rows": "_platform.pxi ARM64 mixed row guard",
+            "nvarray_darwin_remainder_columns": "_arithmetic_kernels.pxi:326 Darwin ARM64 guard",
+            "_direct_float_vector_extreme": "_binary_math.pxi:1645 ARM64 kernel guard",
+            "_direct_packed_add_output": "_binary_math.pxi:4105 ARM NEON guard",
+            "_direct_float_vector_arithmetic": "_binary_math.pxi:4137 ARM64 guard",
+            "_direct_short_float_power": "_binary_math.pxi ARM64 native short power guard",
+            "_gather_bool_mask_neon": "_indexing_kernels.pxi:922 ARM native gather guard",
+            "_scatter_short_exact_mask": "_array.pxi:998 ARM64 mask scatter guard",
+            "_fresh_directed_rounding": "_unary_math.pxi:1967 ARM64 directed rounding guard",
+            "nvarray_reversed_float_predicate": "_predicates.pxi:211 ARM64 reversed predicate guard",
+            "nvarray_glibc_libm_small": "_platform.pxi:3932 glibc AArch64 2.39 guard",
+            "nvarray_common_fextreme": "_platform.pxi:11928 common AArch64 guard",
+            "nvarray_norm_abs_sum_neon": "_platform.pxi:2386 native ARM64 guard",
+            "nvarray_owned_integer_binary_loop<15>": "_binary_dispatch.pxi:659 native bitwise dispatch bypasses portable loop",
+            "nvarray_owned_integer_binary_loop<6>": "_binary_dispatch.pxi:659 native bitwise dispatch bypasses portable loop",
+            "nvarray_owned_integer_binary_loop<7>": "_binary_dispatch.pxi:659 native bitwise dispatch bypasses portable loop",
+            "nvarray_packed_arithmetic_flags": "_binary_math.pxi:3711 ordered native flags helper requires ARM NEON",
+        }.items():
+            if symbol in name:
+                return "platform dispatch", proof
+        if "nvarray_visit_numpy_rows" in name and "<lambda_" in name:
+            visitor = re.fullmatch(
+                r"nvarray_visit_numpy_rows<([^,]+),([01]),<lambda_[^>]+> >", name
+            )
+            if visitor:
+                key = visitor.groups()
+                emitted = visitor_emitted[key]
+                executed = visitor_executed[key]
+                if (
+                    emitted == visitor_expected_emitted[key]
+                    and executed == visitor_expected[key]
+                ):
+                    return "guard excluded", (
+                        f"_conversion.pxi:410-428,454: group {key} has {emitted} emitted visitors, "
+                        f"{executed} executed, exactly matching conversion/validation dispatch from executed parents. "
+                        "Remaining visitors belong to inactive dtype/endian or validation combinations; MSVC lambda hashes obscure individual target attribution."
+                    )
+            return (
+                "open",
+                "MSVC visitor counts do not reconcile with parent template dispatch; inspect PDB call attribution.",
+            )
+    if build == "arm64-darwin":
+        if re.search(
+            r"nvarray_arm64_libm::(?:run_unary|scalar_unary_block)<[012],\s*true>", name
+        ):
+            return (
+                "guard excluded",
+                "_unary_math.pxi:255 calls reversed vector libm on Darwin only for op 3 through 9. Reversed log/log10/log2 use existing scalar traversal.",
+            )
+        if "apple_sparse_unary<-1, true>" in name:
+            return (
+                "guard excluded",
+                "_platform.pxi:2039 selects Positive=true only for log/log10/log2; _unary_math.pxi:255 excludes these op codes from Darwin reversed vector libm.",
+            )
+        if "nvarray_cast_int64_prefix" in name:
+            return (
+                "platform dispatch",
+                "_platform.pxi:5579 requires x64 AVX2 variable-shift kernel support.",
+            )
+        if "nvarray_vector_atan2_scalar" in name:
+            return (
+                "platform dispatch",
+                "_binary_math.pxi:1827 calls scalar atan2 vector helper only on MSVC ARM64/x64.",
+            )
+    if build == "arm64-darwin" and "nvarray_disjoint_int_extreme_x64" in name:
+        return (
+            "platform dispatch",
+            "_platform.pxi:6707 x64-only disjoint integer extrema kernel.",
+        )
+    if "power_cached_pair" in name and build in {
+        "x86_64-linux",
+        "amd64-windows",
+        "arm64-darwin",
+    }:
+        return (
+            "platform dispatch",
+            "_platform.pxi:4819 passes a verified base period only for NVARRAY_ARM64_LIBM. The libmvec, Darwin, and MSVC x64 branches call power with its default zero period.",
+        )
+    if name in hits:
+        return (
+            "executed in other build",
+            ", ".join(sorted(hits[name]))
+            + "; identical recorded symbol has a hit. Review local dispatch before claiming exclusion.",
+        )
+    key = semantic_symbol(name, build)
+    alternatives = semantic_hits.get(key, set()) - {build}
+    if alternatives:
+        return (
+            "executed in other build",
+            ", ".join(sorted(alternatives))
+            + "; same Cython identifier or explicit template instantiation after ABI/demangler normalization. Local guard still needs review.",
+        )
+    if build == "arm64-windows":
+        key = plain_native_name(name)
+        if key and all(len(names) == 1 for names in plain_names[key].values()):
+            alternatives = plain_hits[key] - {build}
+            if alternatives:
+                return (
+                    "executed in other build",
+                    ", ".join(sorted(alternatives))
+                    + "; matching unique non-template native function name. Local dispatch still needs review.",
+                )
+    return (
+        "open",
+        "No executed matching symbol or proven excluding guard; needs local source/dispatch review.",
+    )
+
+
+fields = ["build", "source", "line", "function", "status", "reason", "other_build_hits"]
+counts = Counter()
+with io.StringIO(newline="") as f:
+    w = csv.DictWriter(f, fields)
+    w.writeheader()
+    for build, rows in inventories.items():
+        for row in rows:
+            if not int(row["calls"]):
+                status, reason = review(build, row)
+                counts[build, status] += 1
+                w.writerow(
+                    dict(
+                        build=build,
+                        source=row["source"],
+                        line=row["line"],
+                        function=row["function"],
+                        status=status,
+                        reason=reason,
+                        other_build_hits=", ".join(
+                            sorted(
+                                (
+                                    hits[row["function"]]
+                                    | semantic_hits.get(
+                                        semantic_symbol(row["function"], build), set()
+                                    )
+                                )
+                                - {build}
+                            )
+                        ),
+                    )
+                )
+    ledger = f.getvalue()
+path = root / "native-function-review.csv"
+if args.check:
+    if not path.is_file() or path.read_text().replace("\r\n", "\n") != ledger.replace(
+        "\r\n", "\n"
+    ):
+        raise SystemExit("Native function review ledger needs regeneration")
+else:
+    path.write_text(ledger)
+for (build, status), count in sorted(counts.items()):
+    print(build, status, count)
+if args.check:
+    audit_tool = Path(__file__).with_name("vectorization_audit.py")
+    checkout = root.parents[1]
+    current_hashes = runpy.run_path(str(audit_tool))["source_hashes"](checkout)
+    stale = False
+    evidence_files = {
+        build: (
+            root / "audit-results.json"
+            if build == "aarch64-linux"
+            else root / f"audit-results-{build}.json"
+        )
+        for build in inventories
+    }
+    if llvm_arm64.is_file():
+        evidence_files["arm64-windows-clang"] = llvm_arm64.with_name("audit-results.json")
+    if sancov_arm64.is_file():
+        evidence_files["arm64-windows-sancov"] = sancov_arm64.with_name("sancov-audit-results.json")
+        evidence_files["arm64-windows-sancov-noinline"] = sancov_arm64.with_name("sancov-noinline-audit-results.json")
+    for build, evidence in evidence_files.items():
+        if not evidence.is_file():
+            print(build, "missing source-hash evidence")
+            stale = True
+            continue
+        result = json.loads(evidence.read_text())
+        if result["pytest_exit"]:
+            print(build, "profile has failing tests")
+            stale = True
+        saved = result["source_hashes"]
+        changed = {
+            name
+            for name in saved.keys() | current_hashes.keys()
+            if saved.get(name) != current_hashes.get(name)
+        }
+        if changed:
+            stale = True
+            print(
+                build,
+                "source/test changes require a refreshed profile:",
+                ", ".join(sorted(changed)),
+            )
+    if stale:
+        raise SystemExit("Native function review has stale compiler profiles")
+    required_path = root / "required-audit-cases.txt"
+    if not required_path.is_file():
+        raise SystemExit("Required audit test manifest is missing")
+    required = set(required_path.read_text().splitlines())
+    groups = set()
+    for path in (root / "test-groups").glob("*.txt"):
+        groups.update(
+            line
+            for line in path.read_text().splitlines()
+            if line.startswith("tests/test_vectorization_audit.py::")
+        )
+    missing = required - groups
+    if missing:
+        raise SystemExit(
+            f"Missing required audit tests from group evidence: {sorted(missing)}"
+        )
+    if any(status == "open" for _, status in counts):
+        raise SystemExit("Native function review has unresolved records")

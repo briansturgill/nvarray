@@ -28,7 +28,7 @@ TRIAGE_LIMIT = 2.0
 
 TRIAGE_GROUPS = (
     ('Column-major elementwise', r'column-major (?:output|input)'),
-    ('Broadcast elementwise', r'broadcast output'),
+    ('Broadcast elementwise', r'broadcast (?:output|row)'),
     ('Reversed-row elementwise', r'with reversed rows'),
     ('Reusable output', r'^output reuse:'),
     ('Predicates and comparisons', r'predicate|truth quer|array equal|allclose|isclose|isnan|isinf|isfinite|signbit|isposinf|isneginf|\bless\b|\bgreater\b|\bequal\b'),
@@ -60,9 +60,26 @@ def rows(path):
         yield cells[0], cells[1], numpy_ns, native_ns
 
 
+def is_output_reuse(operation):
+    """Recognize current and historical preallocated-output report labels."""
+    name = operation.lower().replace('_', ' ')
+    return (
+        name.startswith('output reuse: ')
+        or name.endswith(' with broadcast output')
+        or name in ('sin out', 'sqrt out')
+        or name.startswith(('sum method:', 'sum function:', 'mean method:', 'mean function:'))
+        and name.endswith('out')
+        or name in (
+            'arguments: fmax zero out', 'arguments: fmin zero out',
+            'arguments: add casting unsafe', 'arguments: add output broadcast',
+            'arguments: divmod partial out',
+        )
+    )
+
+
 def target(operation, inputs, *, windows_intel=False):
     normalized = operation.lower().replace('_', ' ')
-    if normalized.startswith('output reuse: '):
+    if is_output_reuse(operation):
         return OUTPUT_REUSE_TARGET, '≥2.0× faster'
     if normalized in ('empty', 'empty like') or normalized.startswith('arguments: empty like shape'):
         return 1 / 1.05, 'empty allocation: ≤1.05× slower'
@@ -73,7 +90,7 @@ def target(operation, inputs, *, windows_intel=False):
         return 1 / 1.05, 'small creation: ≤1.05× slower'
     if windows_intel:
         name = normalized.removeprefix('output reuse: ').removeprefix('2d ')
-        name = name.removesuffix(' with broadcast output').removesuffix(' finite-domain').removesuffix(' out')
+        name = name.removesuffix(' with broadcast output').removesuffix(' with broadcast row').removesuffix(' finite-domain').removesuffix(' out')
         if name in WINDOWS_INTEL_TRANSCENDENTALS and not (
             name in ('pow', 'power') and 'int64/int64' in inputs
         ):
@@ -104,7 +121,7 @@ def triage_ignored(operation, inputs, scalar_default):
     if re.match(r'^(?:(?:array method|arguments): )?astype\b', name):
         return True
     name = re.sub(r'^(?:(?:output reuse|column-major output): |[234]d )+', '', name)
-    name = re.sub(r' (?:finite-domain|with broadcast output|out)$', '', name)
+    name = re.sub(r' (?:finite-domain|with broadcast (?:output|row)|out)$', '', name)
     if name in ('power', 'pow', 'float power') and 'int64' in inputs and 'float64' not in inputs:
         return False
     return scalar_default and name in WINDOWS_INTEL_TRANSCENDENTALS

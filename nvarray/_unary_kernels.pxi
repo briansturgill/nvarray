@@ -13,8 +13,15 @@ cdef void _strided_unary(
         if step == 1 and size >= 16:
             start = nvarray_float_sign_unary(source, target, size, op)
         if op == 0:
-            for i in range(start, size):
-                target[i] = -source[i * step]
+            if step == 2:
+                for i in range(size):
+                    target[i] = -source[2 * i]
+            elif step == -2:
+                for i in range(size):
+                    target[i] = -source[-2 * i]
+            else:
+                for i in range(start, size):
+                    target[i] = -source[i * step]
         elif op == 1:
             for i in range(start, size):
                 target[i] = c_fabs(source[i * step])
@@ -205,7 +212,7 @@ cdef object _unary(object value, int op, object out=None):
     cdef nvarray a = _as_array(value)
     cdef nvarray result, output = None
     cdef bint options = out is not None
-    cdef Py_ssize_t i, pos, size, inner, rows, row, step
+    cdef Py_ssize_t i, pos, size, inner, rows, row, step, last
     cdef double *source
     cdef double *target
     cdef int64_t *int_source
@@ -261,11 +268,14 @@ cdef object _unary(object value, int op, object out=None):
         return _scalar_result(result, _is_scalar_input(value))
     if contiguous_result:
         if size:
-            inner = a._dims[a._ndim - 1]
+            last = a._ndim - 1
+            while last and a._dims[last] == 1:
+                last -= 1
+            inner, step = a._dims[last], a._steps[last]
+            _collapse_inner_span(a, &last, &inner, step)
             rows = size // inner
-            step = a._steps[a._ndim - 1]
             for row in range(rows):
-                pos = a._offset if a._ndim == 1 else a._linear_offset(row * inner)
+                pos = a._offset if last == 0 else a._linear_offset(row * inner)
                 if a._storage.kind == FLOAT:
                     _strided_unary(
                         <double*

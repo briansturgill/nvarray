@@ -78,6 +78,17 @@ VECTOR_OPERATIONS = {
 }
 
 
+def has_output(options):
+    """Return whether a call supplies at least one writable destination."""
+    out = options.get("out")
+    return any(item is not None for item in out) if isinstance(out, tuple) else out is not None
+
+
+def _mark_output(run, out):
+    run.output_reuse = has_output({"out": out})
+    return run
+
+
 def _option_benchmark_key(case, size):
     if case.startswith("matrix_norm_"):
         side = 3 if size == 8 else 8
@@ -335,6 +346,19 @@ def chart(data, *, common=False, started_at=None, vector_math=None):
                 else:
                     name = f"Column-major output: {operation}"
                     inputs = f"{dimensions}, {np.dtype(dtype).name}, transposed"
+            elif name in AUDIT_BROADCAST_CASES:
+                operation, width, reuse = AUDIT_BROADCAST_CASES[name]
+                name = f"2D {operation} with broadcast row"
+                if reuse:
+                    name = f"Output reuse: {name}"
+                inputs = f"{size:,} × {width}, float64/float64"
+            elif name in BROADCAST_ROW_CASES:
+                operation, description = BROADCAST_ROW_CASES[name]
+                name = f"2D {operation} with broadcast row"
+                inputs = f"{size:,} × 3, {description}"
+            elif name == "minimum.columns":
+                name = "minimum"
+                inputs = f"{size:,} × 1, float64"
             elif name in SORT_LAYOUT_CASES:
                 operation, distribution, description = SORT_LAYOUT_CASES[name]
                 name = operation
@@ -452,6 +476,9 @@ def chart(data, *, common=False, started_at=None, vector_math=None):
             key = _layout_benchmark_key(benchmark["fullname"], params)
         else:
             raise ValueError(f'Unexpected benchmark: {benchmark["fullname"]}')
+        declared_reuse = benchmark.get("extra_info", {}).get("output_reuse")
+        if declared_reuse is not None and declared_reuse != target_reports.is_output_reuse(key[0]):
+            raise ValueError(f"Destination mode disagrees with benchmark label: {key}")
         if backend in groups[key]:
             raise ValueError(f"Duplicate benchmark for {key}: {backend}")
         calls_per_round = benchmark.get("extra_info", {}).get("calls_per_round", 1)
@@ -537,7 +564,7 @@ def chart(data, *, common=False, started_at=None, vector_math=None):
         raise ValueError("No NumPy comparisons were produced")
     q_faster_numpy = sum(row[0] is not None and row[0] < 1 for row in rows)
     numpy_count = len(speeds)
-    output_ratios = [ratio for ratio, name, *_ in rows if name.startswith("Output reuse: ")]
+    output_ratios = [ratio for ratio, name, *_ in rows if target_reports.is_output_reuse(name)]
     output_target = target_reports.OUTPUT_REUSE_TARGET
     output_met = sum(ratio <= 1 / output_target for ratio in output_ratios)
     title = "common-path full benchmark" if common else "full benchmark"
@@ -578,7 +605,7 @@ def chart(data, *, common=False, started_at=None, vector_math=None):
             f"Array method: {name.removeprefix('method.')}"
             if name.startswith("method.") else name.replace("_", " ")
         )
-        if name.startswith("Output reuse: "):
+        if target_reports.is_output_reuse(name):
             if ratio > 1 / output_target:
                 label += target_reports.OUTPUT_REUSE_MISS
         elif numpy_wins:
@@ -804,6 +831,28 @@ PREDICATE_LAYOUT_CASES = {
     },
 }
 
+BROADCAST_ROW_CASES = {
+    "add.broadcast_row": ("add", "float64/int64"),
+    "multiply.broadcast_row": ("multiply", "float64/float64"),
+    "divide.broadcast_row": ("divide", "float64/float64"),
+    "remainder.broadcast_row": ("remainder", "float64/float64"),
+    "floor_divide.broadcast_row": ("floor_divide", "int64/int64"),
+    "power.broadcast_row": ("power", "int64/int64"),
+    "minimum.broadcast_row": ("minimum", "float64/float64"),
+    "less.broadcast_row": ("less", "float64/float64"),
+    "where.broadcast_row": ("where", "Boolean row mask, float64 and scalar"),
+    "clip.broadcast_row": ("clip", "float64, row bounds"),
+}
+
+# Keep the handoff cases unchanged. Add adjacent widths and matching out= calls.
+AUDIT_BROADCAST_CASES = {
+    f"audit.{operation}.{width}.{mode}": (operation, width, mode == "out")
+    for operation in ("divide", "add", "multiply", "less", "minimum")
+    for width in (2, 3, 4)
+    for mode in ("allocate", "out")
+    if mode == "out" or width != 3 or operation == "add"
+}
+
 SUPPLEMENTAL_CASES = (
     "asarray", "ascontiguousarray", "empty_like", "ones_like", "full",
     "full_like", "eye", "identity", "atleast_1d", "atleast_2d",
@@ -827,6 +876,7 @@ SUPPLEMENTAL_CASES = (
     "bincount", "searchsorted", "operator.matmul",
     *ORDER_LAYOUT_CASES,
     *COLUMN_MAJOR_CASES,
+    *BROADCAST_ROW_CASES, *AUDIT_BROADCAST_CASES, "minimum.columns",
     *SORT_LAYOUT_CASES,
     *BOOLEAN_CONTRACTION_CASES,
     *TYPED_INDEX_CASES,
@@ -878,6 +928,36 @@ def _np_coplanar(points):
 def _supplemental_case(name, size, module):
     import nvarray as qa
 
+    if name in AUDIT_BROADCAST_CASES:
+        operation, width, reuse = AUDIT_BROADCAST_CASES[name]
+        matrix = module.array((np.arange(size * width).reshape(size, width) % 11 - 5).astype(float))
+        row = module.array([2.7, 5.4, 1.0, 3.7][:width])
+        function = getattr(module, operation)
+        if reuse:
+            output = module.empty(matrix.shape, dtype=bool if operation == "less" else float)
+            return _mark_output(lambda: function(matrix, row, out=output), output)
+        return lambda: function(matrix, row)
+    if name in BROADCAST_ROW_CASES:
+        operation, _ = BROADCAST_ROW_CASES[name]
+        integer = operation in ("floor_divide", "power")
+        values = (np.arange(size * 3).reshape(size, 3) % 11 - 5).astype(
+            np.int64 if integer else np.float64
+        )
+        value = module.array(values)
+        row = module.array(
+            [2, 3, 4] if integer or operation == "add" else [2.7, 5.4, 1.0]
+        )
+        if operation == "where":
+            mask = module.array([True, True, False])
+            return lambda: module.where(mask, value, 0)
+        if operation == "clip":
+            lower = -row
+            return lambda: module.clip(value, lower, row)
+        return lambda: getattr(module, operation)(value, row)
+    if name == "minimum.columns":
+        left = module.array((np.arange(size, dtype=float) % 11 - 5).reshape(-1, 1))
+        right = module.array((np.arange(size, dtype=float) % 7 - 3).reshape(-1, 1))
+        return lambda: module.minimum(left, right)
     if name == "coplanar":
         points = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]
         points += [(float(i), float(i % 11), 0.0) for i in range(1 if size == 3 else size - 3)]
@@ -1019,7 +1099,7 @@ def _supplemental_case(name, size, module):
             value = value[:, ::step]
         output = module.empty(rows)
         operation = getattr(module, operation_name)
-        return lambda: operation(value, axis=1, out=output)
+        return _mark_output(lambda: operation(value, axis=1, out=output), output)
     if name in NAN_LAYOUT_CASES:
         operation_name, axis = NAN_LAYOUT_CASES[name]
         rows, columns = (8, 33) if size == 3 else (512, 64)
@@ -1028,7 +1108,7 @@ def _supplemental_case(name, size, module):
         value = qa.array(source) if module is qa else source
         output = module.empty(columns if axis == 0 else rows)
         operation = getattr(module, operation_name)
-        return lambda: operation(value, axis=axis, out=output)
+        return _mark_output(lambda: operation(value, axis=axis, out=output), output)
     if name in CUMULATIVE_LAYOUT_CASES:
         operation_name, axis, layout = CUMULATIVE_LAYOUT_CASES[name]
         rows, columns = (8, 12) if size == 3 else (512, 32)
@@ -1040,7 +1120,7 @@ def _supplemental_case(name, size, module):
             value = value.T
         output = module.empty(rows * columns if axis is None else value.shape)
         operation = getattr(module, operation_name)
-        return lambda: operation(value, axis=axis, out=output)
+        return _mark_output(lambda: operation(value, axis=axis, out=output), output)
     if name in TRUTH_LAYOUT_CASES:
         operation_name, _ = TRUTH_LAYOUT_CASES[name]
         packed = name == "count_nonzero.packed_columns"
@@ -1148,7 +1228,7 @@ def _supplemental_case(name, size, module):
         value = (qa.asarray(data) if module is qa else data)[::-1, :, ::2]
         output = module.empty(shape)[:, :, ::2]
         operation = getattr(module, STRIDED_TRANSCENDENTAL_OUTPUT_CASES[name])
-        return lambda: operation(value, out=output)
+        return _mark_output(lambda: operation(value, out=output), output)
     if name in STRIDED_UNARY_OUTPUT_CASES:
         operation_name, dtype, native_dtype = STRIDED_UNARY_OUTPUT_CASES[name]
         shape = (4, 4 if size == 3 else 512, 16)
@@ -1156,7 +1236,7 @@ def _supplemental_case(name, size, module):
         value = (qa.asarray(data) if module is qa else data)[::-1, :, ::-2]
         output = module.empty(shape, dtype=native_dtype if module is qa else dtype)[:, :, ::2]
         operation = getattr(module, operation_name)
-        return lambda: operation(value, out=output)
+        return _mark_output(lambda: operation(value, out=output), output)
     if name in MIXED_ASSIGNMENT_CASES:
         shape = (4, 4, 8) if size == 3 else (64, 48, 8)
         source = module.asarray(np.random.default_rng(42).integers(-100, 100, size=shape))
@@ -1182,7 +1262,7 @@ def _supplemental_case(name, size, module):
         rng = np.random.default_rng(1730)
         left, right = (module.array(rng.uniform(-1.0, 1.0, length)) for _ in range(2))
         output = module.empty(length, dtype=float)
-        return lambda: module.add(left, right, out=output)
+        return _mark_output(lambda: module.add(left, right, out=output), output)
     if name in BOOLEAN_COUNT_CASES:
         length = 128 if size == 3 else 16384
         operation_name, _, step = BOOLEAN_COUNT_CASES[name]
@@ -1291,7 +1371,7 @@ def _supplemental_case(name, size, module):
             result_dtype = getattr(np, operation_name)(*((empty,) * count)).dtype
             output_kind = {"b": bool, "i": int, "f": float}[result_dtype.kind]
             output = module.empty(shape, dtype=output_kind).T
-            return lambda: operation(*values, out=output, order="K")
+            return _mark_output(lambda: operation(*values, out=output, order="K"), output)
         return lambda: operation(*values, order="K")
     if name in PREDICATE_LAYOUT_CASES:
         operation_name, dtype, _, layout = PREDICATE_LAYOUT_CASES[name]
@@ -1331,7 +1411,7 @@ def _supplemental_case(name, size, module):
         source = (np.arange(rows * 64) % 7 < 3).reshape(rows, 64)
         value = qa.array(source) if module is qa else source
         output = module.empty(rows, dtype=int)
-        return lambda: module.sum(value, axis=(1,), dtype=int, out=output)
+        return _mark_output(lambda: module.sum(value, axis=(1,), dtype=int, out=output), output)
     if name == "repeat.boolean_columns":
         shape = (8, 12) if size == 3 else (64, 48)
         rng = np.random.default_rng(42)
@@ -1380,6 +1460,11 @@ def _supplemental_case(name, size, module):
 
 
 def _paired_benchmark_rows(numpy_run, nvarray_run, fullname, params, *, iterations=200, rounds=6):
+    def reuse(run):
+        return getattr(run, "output_reuse", has_output(getattr(run, "keywords", None) or {}))
+
+    if reuse(numpy_run) != reuse(nvarray_run):
+        raise ValueError(f"Destination mode differs between backends: {params}")
     timers = (timeit.Timer(numpy_run), timeit.Timer(nvarray_run))
     samples = ([], [])
     for round_number in range(rounds):
@@ -1390,6 +1475,7 @@ def _paired_benchmark_rows(numpy_run, nvarray_run, fullname, params, *, iteratio
             "fullname": fullname,
             "params": {**params, "backend": backend},
             "stats": {"median": statistics.median(times)},
+            "extra_info": {"output_reuse": reuse(numpy_run)},
         }
         for backend, times in zip(("numpy", "nvarray"), samples)
     ]
@@ -1429,7 +1515,11 @@ def benchmark_supplemental():
 
     results = []
     for name in SUPPLEMENTAL_CASES:
-        for size in ((3,) if name == "random.seed" else (3, 1024)):
+        if name in BROADCAST_ROW_CASES or name in AUDIT_BROADCAST_CASES or name == "minimum.columns":
+            sizes = (512, 35937)
+        else:
+            sizes = (3,) if name == "random.seed" else (3, 1024)
+        for size in sizes:
             nvarray_run = _supplemental_case(name, size, qa)
             numpy_run = _supplemental_case(name, size, np)
             if name not in ("empty_like", "random.rand", "random.uniform",
@@ -1440,6 +1530,12 @@ def benchmark_supplemental():
                         np.testing.assert_allclose(actual_part, expected_part)
                 else:
                     np.testing.assert_allclose(actual, expected)
+                if name in AUDIT_BROADCAST_CASES:
+                    assert actual.shape == expected.shape
+                    assert np.dtype(actual.dtype) == expected.dtype
+                    if AUDIT_BROADCAST_CASES[name][2]:
+                        assert nvarray_run() is actual
+                        assert numpy_run() is expected
                 if name in COLUMN_MAJOR_CASES:
                     actual = np.asarray(actual)
                     if not expected.flags.f_contiguous or (
@@ -1526,7 +1622,7 @@ def run_benchmark(report_path=REPORT, *, common=False):
     print(f"Target status saved to {target_path}")
 
 
-def run_common_benchmark():
+def run_common_benchmark(*, verify=False):
     with tempfile.TemporaryDirectory(prefix="nvarray-common-benchmark-") as directory:
         checkout = Path(directory).resolve()
         ignore = shutil.ignore_patterns("__pycache__", "*.pyc", "_core.cpp", "_core.c",
@@ -1537,6 +1633,9 @@ def run_common_benchmark():
         for name in ("setup.py", "pyproject.toml", "README.md"):
             shutil.copy2(ROOT / name, checkout / name)
 
+        if verify:
+            shutil.copy2(ROOT / "AI Files/PUBLIC_API_COVERAGE.csv",
+                         checkout / "AI Files/PUBLIC_API_COVERAGE.csv")
         env = os.environ.copy()
         paths = [directory]
         if env.get("PYTHONPATH"):
@@ -1551,6 +1650,9 @@ def run_common_benchmark():
             [sys.executable, "setup.py", "build_ext", "--inplace"],
             cwd=checkout, env=env, check=True,
         )
+        if verify:
+            subprocess.run([sys.executable, "-m", "pytest", "-q"],
+                           cwd=checkout, env=env, check=True)
         subprocess.run(
             [sys.executable, "-c",
              ("from pathlib import Path; import sys; "
@@ -1565,9 +1667,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--common", action="store_true",
                         help="build and benchmark the portable kernels")
+    parser.add_argument("--verify-common", action="store_true",
+                        help="run the functional suite in the isolated common build before timing")
     args = parser.parse_args()
+    if args.verify_common and not args.common:
+        parser.error("--verify-common requires --common")
     if args.common:
-        run_common_benchmark()
+        run_common_benchmark(verify=args.verify_common)
     else:
         run_benchmark()
 

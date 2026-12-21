@@ -3882,6 +3882,15 @@ cdef object _direct_native_array_output(object left, object right, object out, i
     ):
         return output
     if op in (4, 5, 14) and (a._storage.kind == FLOAT) != (b._storage.kind == FLOAT):
+        if (
+            op == 5
+            and b._storage.kind == FLOAT
+            and b._ndim <= a._ndim
+            and _array_size(b) == 1
+            and _read_double(b._storage, b._offset) == 0.5
+        ):
+            # _binary handles shape-preserving half powers with the scalar provider.
+            return None
         _begin_float_errors(&saved)
         performed = _broadcast_binary_native(a, b, output, size, op, True)
         _finish_float_errors(&saved, op, False, False)
@@ -5342,6 +5351,10 @@ def where(condition, x=_WHERE_MISSING, y=_WHERE_MISSING):
     cdef int kind
     cdef Py_ssize_t i, offset, size, astep, bstep, cstep, row, start
     cdef double scalar
+    cdef double *source
+    cdef double *target
+    cdef unsigned char *mask
+    cdef bint first, second, third
     cdef bint row_broadcast, column_broadcast
     cdef _BroadcastRows values, conditions
     if x is _WHERE_MISSING and y is _WHERE_MISSING:
@@ -5581,6 +5594,34 @@ def where(condition, x=_WHERE_MISSING, y=_WHERE_MISSING):
         else (BOOL if a._storage.kind == BOOL and b._storage.kind == BOOL else INT)
     )
     result = _new_array(shape, kind, False)
+    if (
+        c._storage.kind == BOOL
+        and kind == FLOAT
+        and a._storage.kind == FLOAT
+        and a._shape == shape
+        and a._ndim >= 2
+        and a._dims[a._ndim - 1] == 3
+        and c._dims[c._ndim - 1] == 3
+        and _array_size(c) == 3
+        and _array_size(b) == 1
+        and _is_contiguous(a)
+        and _is_contiguous(c)
+    ):
+        size = _array_size(a)
+        if size:
+            source = <double*>a._storage.data + a._offset
+            target = <double*>result._storage.data
+            mask = <unsigned char*>c._storage.data + c._offset
+            first, second, third = mask[0] != 0, mask[1] != 0, mask[2] != 0
+            if first and second and third:
+                memcpy(target, source, size * sizeof(double))
+            else:
+                scalar = _read_double(b._storage, b._offset)
+                for i in range(0, size, 3):
+                    target[i] = source[i] if first else scalar
+                    target[i + 1] = source[i + 1] if second else scalar
+                    target[i + 2] = source[i + 2] if third else scalar
+        return result
     if (
         c._storage.kind == BOOL
         and a._storage.kind == b._storage.kind

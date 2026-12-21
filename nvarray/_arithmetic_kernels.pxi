@@ -159,9 +159,31 @@ cdef inline bint _divmod_round_up(double value) noexcept:
     return isgreater(value, 0.5)
 
 
+cdef inline double _rounded_divmod_quotient(double quotient) noexcept:
+    cdef double rounded = c_floor(quotient)
+    cdef volatile double incremented
+    if _divmod_round_up(quotient - rounded):
+        rounded += 1.0
+    elif (
+        NVARRAY_DARWIN_ARM64
+        and
+        <uint64_t
+        >0x4340000000000000
+        <= _float_magnitude_bits(rounded)
+        <
+        <uint64_t
+        >0x7FF0000000000000
+    ):
+        # The packed Apple binary-scale loop evaluates this increment even
+        # when it selects the unincremented result. Retain the established
+        # scalar inexact status under compilers that do not speculate it.
+        incremented = rounded + 1.0
+    return rounded
+
+
 @cython.cdivision(True)
 cdef inline double _floor_divide_float(double x, double y) noexcept:
-    cdef double remainder, quotient, rounded
+    cdef double remainder, quotient
     if y == 0:
         return x / y
     remainder = fmod(x, y)
@@ -172,10 +194,7 @@ cdef inline double _floor_divide_float(double x, double y) noexcept:
         quotient -= 1.0
     if quotient == 0:
         return c_copysign(0.0, x / y)
-    rounded = c_floor(quotient)
-    if _divmod_round_up(quotient - rounded):
-        rounded += 1.0
-    return rounded
+    return _rounded_divmod_quotient(quotient)
 
 
 cdef extern from *:
@@ -1037,7 +1056,7 @@ cdef inline void _divmod_float(
     double x, double y, double *quotient, double *remainder
 ) noexcept:
     cdef double rem = fmod(x, y)
-    cdef double div, rounded
+    cdef double div
     remainder[0] = rem
     if y == 0:
         quotient[0] = x / y
@@ -1051,10 +1070,7 @@ cdef inline void _divmod_float(
     if div == 0:
         quotient[0] = c_copysign(0.0, x / y)
     else:
-        rounded = c_floor(div)
-        if _divmod_round_up(div - rounded):
-            rounded += 1.0
-        quotient[0] = rounded
+        quotient[0] = _rounded_divmod_quotient(div)
 
 
 cdef bint _periodic_divmod_float(

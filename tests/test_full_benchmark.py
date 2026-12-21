@@ -79,7 +79,7 @@ def test_triage_groups_below_two_and_applies_ignore_list(tmp_path):
 @pytest.mark.parametrize(
     "platform, expected_misses",
     [
-        ("amd64, windows", 3),
+        ("amd64, windows", 1),
         ("arm64, windows", 0),
         ("x86_64, linux", 0),
     ],
@@ -111,11 +111,11 @@ def test_target_report_uses_transcendental_threshold_for_measured_platform(
         target_reports.report(source, repeats=(source, source)),
     ):
         assert (
-            f"{len(rows) - expected_misses - 1}/{len(rows)} comparisons meet their target"
+            f"{len(rows) - expected_misses - 4}/{len(rows)} comparisons meet their target"
             in report
         )
         assert report.count("| ≥1.25× faster |") == expected_misses
-        assert report.count("| ≥2.0× faster |") == 1
+        assert report.count("| ≥2.0× faster |") == 4
 
 
 _UNARY = (
@@ -668,3 +668,66 @@ def test_inplace_new_operator_benchmark(benchmark, backend, size, name, operatio
     expected = data.copy()
     operation(expected, 2)
     np.testing.assert_array_equal(_as_numpy(result), expected)
+
+
+@pytest.mark.parametrize(
+    "label",
+    [
+        "2D divide with broadcast output",
+        "Output reuse: divide",
+        "Arguments: divmod partial out",
+        "Arguments: add casting unsafe",
+        "mean method: axis=(0,2), dtype=float64, out",
+        "sin out",
+    ],
+)
+def test_output_target_uses_destination_mode(label):
+    targets = import_module("AI Files.tools.benchmark_targets")
+    assert targets.target(label, "512 elements")[0] == 2.0
+    assert targets.target("Column-major output: divide", "512 elements")[0] == 1.2
+    assert targets.target("2D divide with broadcast row", "512 elements")[0] == 1.2
+
+
+def test_benchmark_output_mode_matches_actual_arguments():
+    from benchmarks.full_benchmark import (
+        AUDIT_BROADCAST_CASES,
+        OPTION_CASES,
+        _option_benchmark_key,
+        has_output,
+        target_reports,
+    )
+    from tests.test_benchmark import _new_option_arguments
+    from tests.test_public_arguments import CASES as ARGUMENT_CASES, argument_case
+
+    for case in OPTION_CASES:
+        _, _, options = _new_option_arguments(case, 8, "numpy")
+        label, _, _ = _option_benchmark_key(case, 8)
+        assert target_reports.is_output_reuse(label) == has_output(options), case
+    for case in ARGUMENT_CASES:
+        _, _, options = argument_case(case, 8, "numpy")
+        assert target_reports.is_output_reuse(f"Arguments: {case}") == has_output(
+            options
+        ), case
+    for case, (_, _, reuse) in AUDIT_BROADCAST_CASES.items():
+        for backend in (np, qa):
+            assert (
+                getattr(_supplemental_case(case, 512, backend), "output_reuse", False)
+                == reuse
+            )
+    assert has_output({"out": (None, np.empty(1))})
+    assert not has_output({"out": (None, None)})
+
+
+@pytest.mark.parametrize("name", ["sum", "mean", "amin", "argmax", "all"])
+@pytest.mark.parametrize("layout", ["packed", "columns", "stepped"])
+def test_audit_reduction_sweep_pairs_allocation_with_reuse(name, layout):
+    from benchmarks.vectorization_audit import cases, fixture
+
+    assert (name, 4097, 3, layout, "axis1-reuse") in set(cases())
+    for module in (np, qa):
+        allocate = fixture(module, name, 33, 3, layout, "axis1")
+        reuse = fixture(module, name, 33, 3, layout, "axis1-reuse")
+        assert not allocate.output_reuse and reuse.output_reuse
+        expected, output = allocate(), reuse()
+        assert reuse() is output
+        np.testing.assert_array_equal(expected, output)

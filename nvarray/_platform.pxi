@@ -92,6 +92,7 @@ cdef extern from *:
     #include <atomic>
     #include <random>
     #include <cstdint>
+    #include <fenv.h>
     #include "_kernels/platform.h"
     #if !NVARRAY_COMMON_KERNELS && (defined(_M_X64) || defined(__x86_64__)) && (defined(_MSC_VER) || defined(__GNUC__) || defined(__clang__))
     #include <immintrin.h>
@@ -7822,11 +7823,13 @@ cdef extern from *:
     // This builtin is called only after rejecting inputs that can set errno.
     extern "C" double __builtin_sqrt(double) __attribute__((const));
     #define NVARRAY_COMPILER_SQRT __builtin_sqrt
+    #elif NVARRAY_IEEE_BINARY64 && defined(_MSC_VER)
+    #define NVARRAY_COMPILER_SQRT std::sqrt
     #endif
 
     #if defined(NVARRAY_COMPILER_SQRT)
     template <int step>
-    #if !defined(__clang__)
+    #if defined(__GNUC__) && !defined(__clang__)
     __attribute__((optimize("no-math-errno")))
     #endif
     static Py_ssize_t nvarray_sqrt_compiler_vectorized(const double *source, double *target,
@@ -7926,6 +7929,13 @@ cdef extern from *:
 
     static Py_ssize_t nvarray_sqrt_neon(const double *source, double *target,
                                        Py_ssize_t size, Py_ssize_t step) {
+        if (step != 1 && step != -1) {
+    #if defined(NVARRAY_COMPILER_SQRT)
+            if (step == 2) return nvarray_sqrt_compiler_vectorized<2>(source, target, size);
+            if (step == -2) return nvarray_sqrt_compiler_vectorized<-2>(source, target, size);
+    #endif
+            return 0;
+        }
     #if NVARRAY_MSVC_ARM64
         if (!nvarray_arm64_extreme_fpcr_supported()) return 0;
         // Let MSVC vectorize the regular loop while retaining the CRT sqrt semantics.
@@ -8664,6 +8674,101 @@ cdef extern from *:
     #else
         return op == 0 ? left + right : left * right;
     #endif
+    }
+
+    // Keep paired NaN payload selection independent of compiler operand
+    // allocation in the portable build. The operation is still evaluated
+    // when both inputs are NaNs so signaling operands raise invalid.
+    #if NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64
+    template<int Op>
+    static void nvarray_common_commutative_loop(
+        const double *left, const double *right, double *out, Py_ssize_t size,
+        Py_ssize_t left_step, Py_ssize_t right_step) noexcept {
+        constexpr uint64_t magnitude = UINT64_C(0x7fffffffffffffff);
+        constexpr uint64_t infinity = UINT64_C(0x7ff0000000000000);
+        constexpr uint64_t quiet = UINT64_C(0x0008000000000000);
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            const double a = left[i * left_step], b = right[i * right_step];
+            uint64_t abits, bbits;
+            memcpy(&abits, &a, sizeof(abits));
+            memcpy(&bbits, &b, sizeof(bbits));
+            if ((abits & magnitude) > infinity && (bbits & magnitude) > infinity) {
+                volatile double evaluated = Op == 0 ? a + b : a * b;
+                (void)evaluated;
+            #if defined(__aarch64__) || defined(_M_ARM64)
+                // ARM propagates a signaling operand ahead of a quiet operand.
+                if ((abits & quiet) && !(bbits & quiet)) abits = bbits;
+            #endif
+                abits |= quiet;
+                memcpy(out + i, &abits, sizeof(abits));
+            } else {
+                out[i] = Op == 0 ? a + b : a * b;
+            }
+        }
+    }
+    #endif
+    static bool nvarray_common_commutative_arithmetic(
+        const double *left, const double *right, double *out, Py_ssize_t size,
+        Py_ssize_t left_step, Py_ssize_t right_step, int op) noexcept {
+    #if NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64
+        if (op == 0)
+            nvarray_common_commutative_loop<0>(left, right, out, size, left_step, right_step);
+        else if (op == 2)
+            nvarray_common_commutative_loop<2>(left, right, out, size, left_step, right_step);
+        else
+            return false;
+        return true;
+    #else
+        return false;
+    #endif
+    }
+
+    // A binary64 result with two NaN inputs must keep the scalar operand
+    // preference. GCC and Clang may exchange commutative operands in
+    // auto-vectorized loops, which can change the selected NaN payload.
+    #if NVARRAY_X64_SSE2 && (defined(__GNUC__) || defined(__clang__)) && !defined(_MSC_VER)
+    #define NVARRAY_ORDERED_X64_ARITHMETIC 1
+    template<int Op>
+    static Py_ssize_t nvarray_ordered_x64_arithmetic_loop(
+        const double *left, const double *right, double *out, Py_ssize_t size,
+        Py_ssize_t left_step, Py_ssize_t right_step) noexcept {
+        Py_ssize_t i = 0;
+        if (left_step == 1 && right_step == 1) {
+            for (; i + 2 <= size; i += 2) {
+                __m128d a = _mm_loadu_pd(left + i);
+                const __m128d b = _mm_loadu_pd(right + i);
+                if constexpr (Op == 0)
+                    __asm__ volatile ("addpd %1, %0" : "+x"(a) : "x"(b));
+                else
+                    __asm__ volatile ("mulpd %1, %0" : "+x"(a) : "x"(b));
+                _mm_storeu_pd(out + i, a);
+            }
+        }
+        for (; i < size; ++i) {
+            double a = left[i * left_step];
+            const double b = right[i * right_step];
+            if constexpr (Op == 0)
+                __asm__ volatile ("addsd %1, %0" : "+x"(a) : "x"(b));
+            else
+                __asm__ volatile ("mulsd %1, %0" : "+x"(a) : "x"(b));
+            out[i] = a;
+        }
+        return size;
+    }
+    #else
+    #define NVARRAY_ORDERED_X64_ARITHMETIC 0
+    #endif
+
+    static Py_ssize_t nvarray_ordered_x64_arithmetic(
+        const double *left, const double *right, double *out, Py_ssize_t size,
+        Py_ssize_t left_step, Py_ssize_t right_step, int op) noexcept {
+    #if NVARRAY_X64_SSE2 && (defined(__GNUC__) || defined(__clang__)) && !defined(_MSC_VER)
+        if (op == 0) return nvarray_ordered_x64_arithmetic_loop<0>(
+            left, right, out, size, left_step, right_step);
+        if (op == 2) return nvarray_ordered_x64_arithmetic_loop<2>(
+            left, right, out, size, left_step, right_step);
+    #endif
+        return 0;
     }
 
     static bool nvarray_common_packed_divide(
@@ -11274,7 +11379,6 @@ cdef extern from *:
             vreinterpretq_u64_f64(vld1q_f64(right)), out);
     }
 
-    #if NVARRAY_MSVC_ARM64
     template <int op>
     static inline void nvarray_extreme_ordered_left(float64x2_t a, float64x2_t b,
                                                     double *out) {
@@ -11282,6 +11386,7 @@ cdef extern from *:
         vst1q_f64(out, vbslq_f64(select, a, b));
     }
 
+    #if NVARRAY_MSVC_ARM64
     template <int op>
     static inline void nvarray_extreme_quiet(float64x2_t a, float64x2_t b, double *out) {
         // Self-equality recognizes NaNs and raises invalid for signaling NaNs.
@@ -11294,7 +11399,7 @@ cdef extern from *:
 
     #endif
 
-    #if NVARRAY_MSVC_ARM64 || NVARRAY_AARCH64_GLIBC_239
+    #if NVARRAY_MSVC_ARM64 || (NVARRAY_ARM_NEON && (defined(__GNUC__) || defined(__clang__)))
     static inline uint64_t nvarray_extreme_read_status() {
     #if NVARRAY_MSVC_ARM64
         return static_cast<uint64_t>(_ReadStatusReg(ARM64_FPSR));
@@ -11313,6 +11418,46 @@ cdef extern from *:
     #endif
     }
 
+    template <int op>
+    static Py_ssize_t nvarray_extreme_compare_prefix(
+            const double *left, const double *right, double *out, Py_ssize_t size) {
+        constexpr uint64_t invalid = 1;
+        constexpr Py_ssize_t block = 512;
+        if (size < 4096 || !nvarray_can_reorder_float_elements()) return 0;
+        const auto output = reinterpret_cast<uintptr_t>(out);
+        const auto bytes = size * sizeof(double);
+        const auto disjoint = [=](const double *source) {
+            const auto input = reinterpret_cast<uintptr_t>(source);
+            return (input < output ? output - input : input - output) >= bytes;
+        };
+        if (!disjoint(left) || !disjoint(right)) return 0;
+        uint64_t before = nvarray_extreme_read_status();
+        if (before & invalid) return 0;
+        const Py_ssize_t end = size - size % 8;
+        Py_ssize_t start = 0;
+        while (start < end) {
+            const Py_ssize_t stop = std::min(start + block, end);
+            for (Py_ssize_t i = start; i < stop; i += 8) {
+                for (int j = 0; j < 8; j += 2) {
+                    nvarray_extreme_ordered_left<op>(
+                        vld1q_f64(left + i + j), vld1q_f64(right + i + j), out + i + j);
+                }
+            }
+            const uint64_t after = nvarray_extreme_read_status();
+            // ARM's ordered vector comparisons signal invalid for every NaN.
+            // Replay the affected block with the payload-preserving kernel.
+            if (after & invalid) {
+                nvarray_extreme_restore_status(before);
+                break;
+            }
+            start = stop;
+            before = after;
+        }
+        return start;
+    }
+    #endif
+
+    #if NVARRAY_MSVC_ARM64 || NVARRAY_AARCH64_GLIBC_239
     template <int op>
     static inline uint64x2_t nvarray_extreme_value_bits(
             const double *left, const double *right, double *out) {
@@ -11430,6 +11575,9 @@ cdef extern from *:
                                                double *out, Py_ssize_t size, int *signaling) {
         uint64x2_t signals = vdupq_n_u64(0);
         Py_ssize_t i = 0;
+    #if NVARRAY_MSVC_ARM64 || (NVARRAY_ARM_NEON && (defined(__GNUC__) || defined(__clang__)))
+        i = nvarray_extreme_compare_prefix<op>(left, right, out, size);
+    #endif
     #if NVARRAY_MSVC_ARM64
         if (size >= 16 && nvarray_arm64_extreme_fpcr_supported()) {
             if (512 <= size && size <= 2048)
@@ -12781,6 +12929,25 @@ cdef extern from *:
     bint nvarray_can_divide_without_warning() noexcept
     int nvarray_divide_without_warning(
         const double *left, const double *right, double *out, Py_ssize_t size
+    ) noexcept
+    bint nvarray_common_commutative_arithmetic(
+        const double *left,
+        const double *right,
+        double *out,
+        Py_ssize_t size,
+        Py_ssize_t left_step,
+        Py_ssize_t right_step,
+        int op,
+    ) noexcept
+    int NVARRAY_ORDERED_X64_ARITHMETIC
+    Py_ssize_t nvarray_ordered_x64_arithmetic(
+        const double *left,
+        const double *right,
+        double *out,
+        Py_ssize_t size,
+        Py_ssize_t left_step,
+        Py_ssize_t right_step,
+        int op,
     ) noexcept
     int NVARRAY_ORDERED_COMMON_TAIL
     double nvarray_ordered_common_tail(double left, double right, int op) noexcept

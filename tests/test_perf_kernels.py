@@ -765,6 +765,47 @@ def test_mixed_repeated_three_values_with_special_floats(name, integer_left):
     assert (np.asarray(backing)[:, 1::2] == 0).all()
 
 
+@pytest.mark.parametrize("name", ["add", "subtract", "multiply", "divide"])
+@pytest.mark.parametrize("dtype", [float, int])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("zero_divisor", [False, True])
+def test_allocating_repeated_three_values(name, dtype, reverse, zero_divisor):
+    values = np.resize(np.array([1.0, -2.0, 3.0, -0.0, np.inf, np.nan]), (65, 3))
+    row = np.array([2, 0 if zero_divisor else -3, 7], dtype=dtype)
+    source = nv.array(values)
+    strided = nv.array(np.repeat(values, 2, axis=1))[:, ::2]
+    vector = nv.array(row)
+    operation = getattr(nv, name)
+    with warnings.catch_warnings(record=True) as expected_warnings:
+        warnings.simplefilter("always")
+        expected = operation(vector, strided) if reverse else operation(strided, vector)
+    with warnings.catch_warnings(record=True) as actual_warnings:
+        warnings.simplefilter("always")
+        actual = operation(vector, source) if reverse else operation(source, vector)
+    np.testing.assert_array_equal(actual, expected)
+    np.testing.assert_array_equal(np.signbit(actual), np.signbit(expected))
+    assert (
+        {str(w.message) for w in actual_warnings}
+        == {str(w.message) for w in expected_warnings}
+    )
+
+
+@pytest.mark.parametrize("mask", [[True, False, True], [True] * 3, [False] * 3])
+@pytest.mark.parametrize("rows", [0, 65])
+def test_where_repeated_three_mask_preserves_bits(mask, rows):
+    bits = np.resize(
+        np.array(
+            [0x7FF0000000001234, 0x8000000000000000, 0xFFF8000000005678],
+            dtype=np.uint64,
+        ),
+        (rows, 3),
+    )
+    source = nv.asarray(bits.view(np.float64))
+    actual = nv.where(nv.array(mask), source, 0)
+    expected = np.where(mask, bits, np.uint64(0))
+    assert actual.tobytes() == expected.tobytes()
+
+
 @pytest.mark.parametrize(("name", "other"), [("nanmin", 1.0), ("nanmax", -1.0)])
 def test_nan_extrema_contiguous_signed_zero_and_empty_reduction(name, other):
     operation = getattr(nv, name)
