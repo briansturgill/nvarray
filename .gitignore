@@ -17,4 +17,5 @@
 __pycache__/
 .pytest_cache/
 *.cpp
+!nvarray/_kernels/*.cpp
 /docs/nvarray/

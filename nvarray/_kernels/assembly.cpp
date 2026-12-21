@@ -1,0 +1,192 @@
+#include "assembly.h"
+#include "platform.h"
+#include "columns.h"
+#include <cstring>
+#if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+#include <arm_neon.h>
+#endif
+
+#if defined(__has_builtin)
+#if __has_builtin(__builtin_shufflevector) && !defined(_MSC_VER)
+#define NVARRAY_TRANSPOSE_WORD_SHUFFLE 1
+#endif
+#endif
+
+static inline void nvarray_transpose_two_by_two_words(
+        const char *src, char *dst, Py_ssize_t source_stride,
+        Py_ssize_t target_stride) noexcept {
+#ifdef NVARRAY_TRANSPOSE_WORD_SHUFFLE
+    using WordPair = uint64_t __attribute__((vector_size(16)));
+    WordPair first, second;
+    memcpy(&first, src, sizeof(first));
+    memcpy(&second, src + source_stride, sizeof(second));
+    const WordPair upper = __builtin_shufflevector(first, second, 0, 2);
+    const WordPair lower = __builtin_shufflevector(first, second, 1, 3);
+    memcpy(dst, &upper, sizeof(upper));
+    memcpy(dst + target_stride, &lower, sizeof(lower));
+#else
+    uint64_t first[2], second[2];
+    memcpy(first, src, sizeof(first));
+    memcpy(second, src + source_stride, sizeof(second));
+    const uint64_t upper[2] = {first[0], second[0]};
+    const uint64_t lower[2] = {first[1], second[1]};
+    memcpy(dst, upper, sizeof(upper));
+    memcpy(dst + target_stride, lower, sizeof(lower));
+#endif
+}
+#undef NVARRAY_TRANSPOSE_WORD_SHUFFLE
+
+void nvarray_copy_fortran_words(const char *source, char *target,
+                                       const Py_ssize_t *shape, int ndim) noexcept {
+    const Py_ssize_t rows = shape[0], cols = shape[ndim - 1];
+    const Py_ssize_t middle0 = ndim >= 3 ? shape[1] : 1;
+    const Py_ssize_t middle1 = ndim == 4 ? shape[2] : 1;
+    const Py_ssize_t source_stride = rows * middle0 * middle1 * 8;
+    const Py_ssize_t target_stride = cols * middle0 * middle1 * 8;
+    for (Py_ssize_t a = 0; a < middle0; ++a) {
+        for (Py_ssize_t b = 0; b < middle1; ++b) {
+            const char *src = source + (a + b * middle0) * rows * 8;
+            char *dst = target + (a * middle1 + b) * cols * 8;
+            Py_ssize_t row = 0;
+            for (; row < rows - 1; row += 2) {
+                Py_ssize_t col = 0;
+                for (; col < cols - 1; col += 2) {
+                    nvarray_transpose_two_by_two_words(
+                        src + col * source_stride + row * 8,
+                        dst + row * target_stride + col * 8,
+                        source_stride, target_stride);
+                }
+                if (col < cols) {
+                    memcpy(dst + row * target_stride + col * 8,
+                           src + col * source_stride + row * 8, 8);
+                    memcpy(dst + (row + 1) * target_stride + col * 8,
+                           src + col * source_stride + (row + 1) * 8, 8);
+                }
+            }
+            if (row < rows) {
+                for (Py_ssize_t col = 0; col < cols; ++col)
+                    memcpy(dst + row * target_stride + col * 8,
+                           src + col * source_stride + row * 8, 8);
+            }
+        }
+    }
+}
+
+#if NVARRAY_X64_SSE2
+
+static inline void nvarray_fortran_store_three_pairs_sse2(
+    const uint64_t *input, uint64_t *target, Py_ssize_t rows) noexcept {
+    const auto a = _mm_loadu_si128(reinterpret_cast<const __m128i *>(input));
+    const auto b = _mm_loadu_si128(reinterpret_cast<const __m128i *>(input + 2));
+    const auto c = _mm_loadu_si128(reinterpret_cast<const __m128i *>(input + 4));
+    const auto columns = nvarray_unpack_three_columns_sse2(
+        _mm_castsi128_pd(a), _mm_castsi128_pd(b), _mm_castsi128_pd(c));
+    _mm_storeu_si128(reinterpret_cast<__m128i *>(target),
+        _mm_castpd_si128(columns.values[0]));
+    _mm_storeu_si128(reinterpret_cast<__m128i *>(target + rows),
+        _mm_castpd_si128(columns.values[1]));
+    _mm_storeu_si128(reinterpret_cast<__m128i *>(target + 2 * rows),
+        _mm_castpd_si128(columns.values[2]));
+}
+#endif
+
+#if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+template<bool LeftReverse, bool RightReverse>
+static void nvarray_stack_last_three(const uint64_t *left, const uint64_t *right,
+                                     uint64_t *target, Py_ssize_t rows) {
+    constexpr int left_step = LeftReverse ? -3 : 3;
+    constexpr int right_step = RightReverse ? -3 : 3;
+    if (!LeftReverse && !RightReverse) {
+        Py_ssize_t i = 0;
+        for (; i + 1 < 3 * rows; i += 2) {
+            const uint64x2x2_t pair = {{vld1q_u64(left + i), vld1q_u64(right + i)}};
+            vst2q_u64(target + 2 * i, pair);
+        }
+        if (i < 3 * rows) {
+            memcpy(target + 2 * i, left + i, 8);
+            memcpy(target + 2 * i + 1, right + i, 8);
+        }
+        return;
+    }
+
+    Py_ssize_t row = 0;
+    for (; row + 1 < rows; row += 2) {
+        const uint64_t *ap = left + row * left_step + (LeftReverse ? -3 : 0);
+        const uint64_t *bp = right + row * right_step + (RightReverse ? -3 : 0);
+        const auto a0 = vld1q_u64(ap), a1 = vld1q_u64(ap + 2), a2 = vld1q_u64(ap + 4);
+        const auto b0 = vld1q_u64(bp), b1 = vld1q_u64(bp + 2), b2 = vld1q_u64(bp + 4);
+        // Rotate the three-lane rows within each reversed six-lane pair.
+        const uint64x2x2_t first = {{LeftReverse ? vextq_u64(a1, a2, 1) : a0,
+                                     RightReverse ? vextq_u64(b1, b2, 1) : b0}};
+        const uint64x2x2_t middle = {{LeftReverse ? vextq_u64(a2, a0, 1) : a1,
+                                      RightReverse ? vextq_u64(b2, b0, 1) : b1}};
+        const uint64x2x2_t last = {{LeftReverse ? vextq_u64(a0, a1, 1) : a2,
+                                    RightReverse ? vextq_u64(b0, b1, 1) : b2}};
+        vst2q_u64(target + 6 * row, first);
+        vst2q_u64(target + 6 * row + 4, middle);
+        vst2q_u64(target + 6 * row + 8, last);
+    }
+    if (row < rows) {
+        for (int col = 0; col < 3; ++col) {
+            memcpy(target + 6 * row + 2 * col, left + left_step * row + col, 8);
+            memcpy(target + 6 * row + 2 * col + 1, right + right_step * row + col, 8);
+        }
+    }
+}
+#endif
+
+void nvarray_stack_last_three_native(const uint64_t *left, const uint64_t *right,
+                                            uint64_t *target, Py_ssize_t rows,
+                                            Py_ssize_t left_step, Py_ssize_t right_step) {
+#if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+    if (left_step == 3 && right_step == 3)
+        nvarray_stack_last_three<false, false>(left, right, target, rows);
+    else if (left_step == -3 && right_step == 3)
+        nvarray_stack_last_three<true, false>(left, right, target, rows);
+    else if (left_step == 3)
+        nvarray_stack_last_three<false, true>(left, right, target, rows);
+    else
+        nvarray_stack_last_three<true, true>(left, right, target, rows);
+#else
+    for (Py_ssize_t row = 0; row < rows; ++row) {
+        const uint64_t *a = left + left_step * row;
+        const uint64_t *b = right + right_step * row;
+        uint64_t *destination = target + 6 * row;
+        for (int column = 0; column < 3; ++column) {
+            memcpy(destination + 2 * column, a + column, sizeof(uint64_t));
+            memcpy(destination + 2 * column + 1, b + column, sizeof(uint64_t));
+        }
+    }
+#endif
+}
+
+void nvarray_fortran_three_columns(const uint64_t *source, uint64_t *target,
+                                             Py_ssize_t rows) noexcept {
+    Py_ssize_t i = 0;
+#if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
+    for (; i <= rows - 2; i += 2) {
+        const uint64x2x3_t values = vld3q_u64(source + i * 3);
+        vst1q_u64(target + i, values.val[0]);
+        vst1q_u64(target + rows + i, values.val[1]);
+        vst1q_u64(target + rows * 2 + i, values.val[2]);
+    }
+#elif NVARRAY_X64_SSE2
+    if (rows >= 64) {
+        for (; rows - i >= 8; i += 8) {
+            const uint64_t *input = source + 3 * i;
+            uint64_t *output = target + i;
+            nvarray_fortran_store_three_pairs_sse2(input, output, rows);
+            nvarray_fortran_store_three_pairs_sse2(input + 6, output + 2, rows);
+            nvarray_fortran_store_three_pairs_sse2(input + 12, output + 4, rows);
+            nvarray_fortran_store_three_pairs_sse2(input + 18, output + 6, rows);
+        }
+        for (; rows - i >= 2; i += 2)
+            nvarray_fortran_store_three_pairs_sse2(source + 3 * i, target + i, rows);
+    }
+#endif
+    for (; i < rows; ++i) {
+        memcpy(target + i, source + i * 3, 8);
+        memcpy(target + rows + i, source + i * 3 + 1, 8);
+        memcpy(target + rows * 2 + i, source + i * 3 + 2, 8);
+    }
+}

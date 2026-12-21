@@ -28,6 +28,7 @@ Specialize for an **architecture/platform pairing** only when broader implementa
 - Skip array protocol `len()` when choosing optimization work. Keep its parity target and report its timings.
 - Skip pickle and astype comparisons when choosing optimization work. Keep their benchmark rows and target counts.
 - Record worthwhile techniques in [AI Files/DEVELOPMENT_ISSUES.md](AI%20Files/DEVELOPMENT_ISSUES.md) as soon as they are discovered. Include the platform, compiler, measured cases, before-and-after timings, and any limits or failed experiments that matter for future work.
+- During development, rebuild after native edits and run focused pytest selections for the changed operation and its callers. Run the full functional suite before committing or after changing shared headers.
 - At the end of each optimization session, run the full functional suite and the native full benchmark from the final checkout with the project's Python environment.
 
   ```text
