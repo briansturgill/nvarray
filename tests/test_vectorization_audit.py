@@ -1768,3 +1768,25 @@ def test_apple_integer_assignment_directed_rounding():
         assert_result(target, expected)
     finally:
         assert env.fesetenv(ctypes.byref(saved)) == 0
+
+
+@pytest.mark.parametrize("operation", [nv.add, nv.multiply])
+@pytest.mark.parametrize("size", [2, 3, 4, 8, 127, 128, 129, 192, 1024, 4096, 4097])
+@pytest.mark.parametrize("singleton", [False, True])
+def test_quiet_nan_operand_priority(operation, size, singleton):
+    # Signaling NaNs trigger a different replay path. Keep these quiet.
+    left_bits = np.arange(size, dtype=np.uint64) + np.uint64(0x7FF8000000010000)
+    right_bits = np.arange(1 if singleton else size, dtype=np.uint64) + np.uint64(
+        0xFFF8000000020000
+    )
+    if singleton:
+        left_bits = left_bits[:, None]
+        right_bits = right_bits[:, None]
+    for a, b in ((left_bits, right_bits), (right_bits, left_bits)):
+        args = nv.array(a.view(float)), nv.array(b.view(float))
+        expected = np.broadcast_to(a, left_bits.shape)
+        allocated = operation(*args)
+        np.testing.assert_array_equal(np.asarray(allocated).view(np.uint64), expected)
+        target = nv.empty(left_bits.shape)
+        assert operation(*args, out=target) is target
+        np.testing.assert_array_equal(np.asarray(target).view(np.uint64), expected)

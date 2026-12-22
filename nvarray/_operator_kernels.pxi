@@ -316,6 +316,16 @@ cdef void _float_scalar_loop(
     double *source, double *out, Py_ssize_t size, double scalar, int op, bint reverse
 ) noexcept:
     cdef Py_ssize_t i
+    if (
+        NVARRAY_IEEE_BINARY64
+        and op in (0, 2)
+        and _float_magnitude_bits(scalar) > <uint64_t>0x7ff0000000000000
+    ):
+        if reverse:
+            nvarray_common_commutative_arithmetic(&scalar, source, out, size, 0, 1, op)
+        else:
+            nvarray_common_commutative_arithmetic(source, &scalar, out, size, 1, 0, op)
+        return
     if reverse:
         if op == 0:
             for i in range(size):

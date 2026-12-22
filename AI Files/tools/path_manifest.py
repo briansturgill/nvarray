@@ -7,7 +7,7 @@ import argparse
 import json
 from pathlib import Path
 
-from path_coverage import EVIDENCE, HOSTS, MODES, ROOT, RUN_TOOLS, sha, document
+from path_coverage import EVIDENCE, HISTORY, HOSTS, MODES, ROOT, RUN_TOOLS, sha, document
 
 
 HOST_INFO = {
@@ -30,7 +30,7 @@ def manifest(base):
             report = (ROOT / "AI Files/benchmarks" / f"CURRENT_BENCHMARK_{suffix}.csv"
                       if mode == "native" else folder / "samples.json.gz")
             compiler = "pgo" if host in ("bill", "fred") else "llvm" if host == "theburrow" else "gcov"
-            profile = "pgo-" if compiler == "pgo" and mode == "native" else ""
+            profile = "pgo-" if compiler == "pgo" else ""
             audit = document(folder / "audit-results.json.gz")
             coverage = document(folder / f"{profile}audit-results.json.gz")
             release = document(folder / "samples.json.gz")
@@ -43,10 +43,7 @@ def manifest(base):
                 "native-function-review.csv") and "review" not in p.relative_to(base).parts
              and "__pycache__" not in p.parts}
     tools = {key: sha(ROOT/"AI Files/tools"/key) for key in RUN_TOOLS}
-    history = {"required-audit-cases.txt": sha(base.parent/"required-audit-cases.txt")}
-    for host in HOSTS:
-        name = f"continued-pattern/{host}-full-final.csv"
-        history[name] = sha(base.parent/name)
+    history = {name: sha(base.parent / name) for name in HISTORY}
     return dict(schema=1, profiles=profiles, tools=tools, files=files, history=history)
 
 

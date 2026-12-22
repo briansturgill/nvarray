@@ -16,6 +16,13 @@ from benchmarks.temporary_arrays import CASES, SIZES, case
 from benchmarks.vectorization_audit import measure_case
 
 
+def sweep_path(source, group):
+    """Read current per-host sweeps, retaining support for the earlier stage layout."""
+    host, stage, _ = source.name.partition("-release4-")
+    name = f"{host}-sweep4-{group}.csv" if stage else f"{group}.csv"
+    return source.with_name(name)
+
+
 def measure(source):
     with gzip.open(source, "rt") as stream:
         release = json.load(stream)["build"]
@@ -23,7 +30,7 @@ def measure(source):
         raise RuntimeError("Wrong release checkout or extension")
     repeats = []
     for group in ("sweep", "extra", "irregular", "shape"):
-        path = source.with_name(source.name.split("-release4-")[0] + f"-sweep4-{group}.csv")
+        path = sweep_path(source, group)
         with path.open(encoding="utf-8-sig", newline="") as stream:
             for row in csv.DictReader(stream):
                 if row["operation"] != "power" or float(row["ratio"]) >= 1:

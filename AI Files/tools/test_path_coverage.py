@@ -7,7 +7,7 @@ import pytest
 
 from path_coverage import (EVIDENCE, ROOT, RANGE_LABELS, build_issues, differences,
                            fault_issues, public_issues, range_issues, read, source_issues,
-                           sweep_issues)
+                           suite_issues, sweep_issues)
 
 
 def controls():
@@ -94,10 +94,10 @@ def test_reject_skipped_unbound_or_unasserted_subject():
 
 def test_reject_relabelled_output_or_unpaired_samples():
     row = dict(operation="add", layout="column-row", rows=32, width=3, mode="reuse",
-               output_reuse="True", numpy_ns=1.0, native_ns=1.0,
+               output_reuse="True", numpy_ns=1.0, native_ns=1.0, ratio=1.0,
                numpy_seconds=json.dumps([1e-9] * 6), native_seconds=json.dumps([1e-9] * 6))
     assert not sweep_issues("controls", [row], [row])
-    for change in (dict(output_reuse="False"), dict(native_ns=2.0), dict(mode="allocate")):
+    for change in (dict(output_reuse="False"), dict(native_ns=2.0), dict(mode="allocate"), dict(ratio=10)):
         assert sweep_issues("controls", [row], [{**row, **change}])
 
 
@@ -172,3 +172,124 @@ def test_chart_rejects_wrong_backend_and_unfinished_call():
     record["status"] = "passed"
     sample["params"]["backend"] = "numpy"
     assert chart_issues([sample], trace, "b", "xyz", 2)
+
+
+def test_require_both_functional_and_benchmark_runs():
+    functional = "21310 passed, 93 skipped, 72 warnings in 15.64s"
+    benchmark = "2 passed, 27 deselected in 26.11s"
+    observations = dict(passed=21310, skipped=93)
+    rows = [dict(fullname="a", options={}), dict(fullname="b", options={}), dict(fullname="other")]
+    combined = functional + "\n" + benchmark
+    assert not suite_issues(combined, combined, observations, rows)
+    assert not suite_issues(functional, benchmark, observations, rows)
+    assert suite_issues(benchmark, benchmark, observations, rows)
+    assert suite_issues(functional, functional, observations, rows)
+    assert suite_issues("1" + functional, benchmark, observations, rows)
+    assert suite_issues(functional, "1" + benchmark, observations, rows)
+    assert suite_issues(functional, benchmark, observations, [rows[0], rows[0]])
+
+
+def test_cast_records_are_independent_of_unsafe_add():
+    from path_coverage import cast_issues, sha
+    import path_cast
+    from pathlib import Path
+
+    records = [path_cast.execute(*case) for case in path_cast.fixtures()]
+    data = dict(records=records, script=sha(Path(path_cast.__file__)), build={"sha256": "expected"})
+    assert not cast_issues(data, data["build"])
+    records[0]["digest"] = "wrong"
+    assert cast_issues(data, data["build"])
+    records[0] = records[1]
+    assert cast_issues(data, data["build"])
+
+
+def test_guard_witnesses_require_passing_observations():
+    from path_coverage import coverage_rows
+
+    site = dict(source="example", line=1, kind="guard", id="s", family="binary")
+    marks = [dict(site, evaluated=True), site]
+    suite = dict(results={"bad": "failed", "ignored": "skipped"},
+                 markers={"bad": {"0": 1, "1": 1}, "ignored": {"0": 1}}, subjects={})
+    hit = dict(status="passed", node="hit", markers={"0": 1, "1": 1})
+    miss = dict(status="passed", node="miss", markers={"0": 1})
+    result = lambda *observations: next(coverage_rows([site], marks, suite, observations))
+    assert result()["status"] == "unentered"
+    assert result(hit)["status"] == "taken only"
+    assert result(miss)["status"] == "rejected only"
+    row = result(hit, miss)
+    assert row["status"] == "both outcomes"
+    assert (row["entered_by"], row["rejected_by"]) == ("hit", "miss")
+    with pytest.raises(ValueError, match="unpaired"):
+        next(coverage_rows([site], marks[:1], suite))
+
+
+def test_payloads_use_input_bits_and_record_numpy_variation():
+    import path_payload
+    from path_coverage import payload_issues, sha
+    from pathlib import Path
+
+    rows = list(path_payload.probes())
+    data = dict(build={"sha256": "expected"}, script=sha(Path(path_payload.__file__)), records=rows)
+    assert not payload_issues(data, data["build"])
+    # Simulate a recorded NumPy preference for the right operand.
+    n = rows[0]["elements"]
+    rows[0].update(numpy=[0, n], changed=n, first=0, numpy_digest="different")
+    assert not payload_issues(data, data["build"])
+    rows[0].update(native=[0, n], digest="different")
+    assert payload_issues(data, data["build"])
+    rows[0] = rows[1]
+    assert payload_issues(data, data["build"])
+
+
+def test_cross_platform_results_count_ids_once_and_keep_skips_separate():
+    from path_report import test_outcomes
+
+    profiles = {
+        "linux": {"a": "passed", "b": "skipped", "c": "passed", "d": "skipped"},
+        "windows": {"a": "passed", "b": "passed", "d": "skipped"},
+    }
+    rows = list(test_outcomes(profiles))
+    assert [(row["test"], row["passed"], row["skipped"], row["missing"]) for row in rows] == [
+        ("a", 2, 0, 0), ("b", 1, 1, 0), ("c", 1, 0, 1), ("d", 0, 2, 0)
+    ]
+    assert rows[2]["windows"] == "missing"
+
+
+def test_skip_reasons_expire_with_their_source_and_evidence():
+    import path_skips
+    from path_coverage import sha, skip_issues
+
+    cases = path_skips.controls()
+    assert len(cases) == 8
+    current = dict(path_skips.REVIEWED)
+    data = dict(build="release", script=sha(ROOT / "AI Files/tools/path_skips.py"),
+                sources=current.copy(), reasons=cases.copy())
+    assert not skip_issues(data, "release", current, cases)
+    assert skip_issues(data, "other", current, cases)
+    data["reasons"].popitem()
+    assert skip_issues(data, "release", current, cases)
+    data["reasons"] = cases
+    current["tests/test_array.py"] = "changed"
+    assert skip_issues(data, "release", current, cases)
+
+
+def test_generated_expression_instrumentation_preserves_nested_calls():
+    from path_loop_calls import instrument, end_call
+
+    rows = []
+    text = 'value = PyNumber_Add(PyLong_FromLong(2), get(")"));'
+    observed = instrument(text, rows, ("nvarray/unit.pxi", 34), 200)
+    assert observed == 'value = (nv_probe[0]++, PyNumber_Add((nv_probe[1]++, PyLong_FromLong(2)), get(")")));'
+    assert [r["helper"] for r in rows] == ["PyNumber_Add", "PyLong_FromLong"]
+    with pytest.raises(ValueError):
+        end_call("a + b", 0)
+
+
+def test_generated_helper_fixtures_distinguish_zero_counts_and_repeated_calls():
+    from path_loop_review import summarize
+
+    record = dict(source="nvarray/unit.pxi", line=15, helper="PyIter_Next")
+    rows = list(summarize([record, record], [
+        dict(name="object", n=4, hits={"0": 1, "1": 4}), dict(name="empty", n=0, hits={})
+    ]))
+    assert [(row["helper"],row["count"]) for row in rows] == [("PyIter_Next",5),("",0)]

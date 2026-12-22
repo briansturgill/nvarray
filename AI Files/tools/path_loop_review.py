@@ -1,0 +1,138 @@
+"""Reconcile Fluffy's generated helper counts with the source and test inventories."""
+
+from collections import Counter
+from pathlib import Path
+
+from path_inventory import read
+
+CASES = (
+    "arange integer",
+    "arange float dtype",
+    "arange float stop",
+    "linspace default",
+    "linspace no endpoint",
+    "linspace explicit float",
+    "isclose independent",
+    "allclose independent",
+    "contains missing",
+    "integer cast",
+    "integer cast reversed",
+    "buffer array",
+    "list array",
+    "fromiter",
+    "reversed searchsorted",
+    "reversed take",
+    "repeat",
+    "repeat typed vector",
+    "ravel indices",
+    "stack",
+    "hstack reversed",
+    "norm",
+    "norm matrix",
+    "norm axis",
+    "norm order one",
+    "coplanar bounded",
+    "coplanar wide integers",
+)
+
+
+def summarize(records, fixtures):
+    """Keep macros and object calls distinct. A macro may just read a field."""
+    for row in fixtures:
+        totals = Counter()
+        for key, count in row["hits"].items():
+            r = records[int(key)]
+            totals[r["source"], r["line"], r["helper"]] += count
+        if not totals:
+            totals["", "", ""] = 0
+        for (source, line, helper), count in totals.items():
+            yield dict(
+                fixture=row["name"],
+                length=row["n"],
+                source=source,
+                line=line,
+                helper=helper,
+                count=count,
+            )
+
+
+def check(base, release, tests, write):
+    from path_coverage import document, save_rows, sha
+
+    directory = base / "diagnostic-controls"
+    build = document(directory / "loop-build.json.gz")
+    suite = document(directory / "loop-suite.json.gz")
+    probes = document(directory / "loop-fixtures.json.gz")
+    records = build["records"]
+    errors = []
+    if (
+        release["sources"] != build["sources"]
+        or release["sha256"] == build["binary"]
+        or build["script"] != sha(Path(__file__).with_name("path_loop_calls.py"))
+        or any(
+            obj["script"] != sha(Path(__file__).with_name("path_loop_probe.py"))
+            or obj["binary"] != build["binary"]
+            for obj in (suite, probes)
+        )
+    ):
+        errors.append("wrong generated expression build or driver")
+    source = {
+        (r["source"], int(r["line"]), name)
+        for r in read(base / "current-generated-python.csv.gz")
+        for name in r["calls"].split()
+    }
+    if {(r["source"], r["line"], r["helper"]) for r in records} != source:
+        errors.append(
+            "generated helper expressions differ from the source loop inventory"
+        )
+    if (
+        suite["results"] != tests["results"]
+        or any(
+            k not in suite["hits"]
+            for k, result in tests["results"].items()
+            if result == "passed"
+        )
+        or not suite["hits"].keys() <= tests["results"].keys()
+    ):
+        errors.append("generated helper suite coverage differs from primary suite")
+    required = Counter((name, n) for n in (8, 576, 4097) for name in CASES)
+    fixtures = probes["records"]
+    if Counter((row["name"], row["n"]) for row in fixtures) != required:
+        errors.append("missing or duplicate generated helper probes")
+    witnesses = {}
+    counts = Counter()
+    for node, hits in suite["hits"].items():
+        if tests["results"].get(node) == "passed":
+            counts.update(hits)
+            for key in hits:
+                witnesses.setdefault(key, node)
+    for hits in [*suite["hits"].values(), *(r["hits"] for r in fixtures)]:
+        if any(
+            not 0 <= int(k) < len(records) or not isinstance(v, int) or v < 1
+            for k, v in hits.items()
+        ):
+            return errors + ["invalid generated helper index or count"]
+    summary = list(summarize(records, fixtures))
+    for row in fixtures:
+        if row["name"].startswith("arange ") and row["hits"]:
+            errors.append(
+                f"generated object helper in ordinary range {row['name']} {row['n']}"
+            )
+        if row["name"] == "fromiter":
+            writes = sum(
+                v for k, v in row["hits"].items() if records[int(k)]["helper"] == "_set"
+            )
+            if writes != row["n"]:
+                errors.append("fromiter positive control failed")
+    if write:
+        review = base / "review"
+        review.mkdir(exist_ok=True)
+        save_rows(review / "loop-fixtures.csv.gz", summary)
+        save_rows(
+            review / "loop-expressions.csv.gz",
+            (
+                dict(**r, hits=counts[str(i)], witness=witnesses.get(str(i), ""))
+                for i, r in enumerate(records)
+            ),
+        )
+    return errors

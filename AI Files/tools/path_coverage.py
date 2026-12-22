@@ -8,6 +8,7 @@ Use --range-check with --report to inspect an individual range experiment.
 
 import argparse
 from collections import Counter, defaultdict
+from functools import cache
 import csv
 import gzip
 import hashlib
@@ -38,17 +39,33 @@ RANGE_LABELS = {
 RANGE_API = ("nvarray.arange", "nvarray.creation.arange")
 TEST_PREFIX = "tests/test_public_paths.py::"
 SWEEP_FIELDS = ("operation", "rows", "width", "layout", "mode")
-RUN_TOOLS = ("path_coverage.py", "path_inventory.py", "path_trace.py", "path_generated.py", "path_chart.py",
+RUN_TOOLS = ("path_coverage.py", "path_lines.py", "path_inventory.py", "path_trace.py", "path_generated.py", "path_chart.py",
+             "path_loop_calls.py", "path_loop_probe.py", "path_loop_review.py",
+             "path_scipy_filter.py", "path_scipy_outputs.py", "path_scipy_calls.py", "path_skips.py",
+             "path_workloads.py", "test_path_workloads.py",
              "path_common.py", "path_msvc_common.py", "path_msvc_inline.py", "path_scipy.py",
              "path_report.py", "path_measure.py", "path_boundaries.py", "path_manifest.py", "path_forms.py",
-             "path_replay.py", "vectorization_audit.py", "msvc_pgo_audit.py",
+             "path_cast.py", "path_payload.py", "path_replay.py", "path_effects.py", "path_effect_cases.py", "test_path_effects.py",
+             "vectorization_audit.py", "msvc_pgo_audit.py",
              "msvc_pgo_inventory.py", "native_function_review.py", "test_path_coverage.py")
+HISTORY = ("required-audit-cases.txt", *(f"continued-pattern/{h}-full-final.csv" for h in HOSTS),
+           "full-pattern/scipy/pytest_numpy_audit.py",
+           "continued-pattern/scipy/pytest_numpy_out_audit.py",
+           "continued-pattern/scipy/pytest_numpy_timing.py")
+WORKLOADS = ("timings.csv", "timing-operations.csv", "timed-results-operations.csv",
+             "direct-ranges.csv", "pure-results-operations.csv", "internal-results-operations.csv",
+             "weave-run.log", "summarize_timing.py", *(f"filter-{i}.json.gz" for i in range(1, 4)),
+             *(f"calls-{i}.json.gz" for i in range(1, 4)),
+             *(f"{folder}/{file}.gz" for folder in ("first", "second")
+               for file in ("timings.csv", "timing-operations.csv", "timed-results-operations.csv", "timed-run.log")),
+             *(f"{name}-run.log" for name in ("direct", "pure", "timed", "out", "internal")))
+CONTROLS = ("wheel-pytest.log.gz", "asan-O3-pytest.log.gz", "ubsan-scoped-pytest.log.gz")
 RUN_REQUIRED = ("required-ranges.csv.gz", "required-public.csv.gz", "required-sites.csv.gz",
                 "required-tests.txt.gz", "required-timings.csv.gz", "required-sweeps.csv.gz")
 PROFILE_REQUIRED = ("audit-results.json.gz", "samples.json.gz", "path-tests.json.gz",
                     "path-sites.json.gz", "division-work.json", "guard-work.json",
                     "range-work.json", "faults.json", "native-functions.csv.gz", "replay.json.gz",
-                    "chart.json.gz", "boundaries.json.gz", "forms.json.gz")
+                    "chart.json.gz", "boundaries.json.gz", "forms.json.gz", "effects.json.gz")
 
 
 def sha(path):
@@ -216,10 +233,98 @@ def form_issues(observed, binary):
     return errors, observed
 
 
+@cache
+def required_probes():
+    """Regenerate every challenge ID from live fixtures on the reviewing host."""
+    import path_effects as effects
+
+    return tuple(keys(effects.probes(), ("api", "argument", "kind", "tag")))
+
+
+def effect_issues(data, build):
+    """Require a discriminating assertion or rejection for every optional argument."""
+    import path_effects as effects
+
+    errors = []
+    if data["scripts"] != effects.fingerprints() or data["build"] != build:
+        errors.append("wrong effect script or build")
+    fields = ("api", "argument", "kind", "tag")
+    probes = Counter(keys(data["records"], fields))
+    errors.extend(differences("option probe", required_probes(), probes.elements()))
+    required = effects.requirements()
+    observed = effects.evidence(data["records"])
+    errors.extend(differences("optional argument effect", required, observed.keys()))
+    return errors, observed
+
+
+def cast_issues(data, build):
+    """Check exact cases and independently recompute the expected output bytes."""
+    import path_cast
+
+    errors = []
+    if data["script"] != sha(Path(path_cast.__file__)) or data["build"] != build:
+        errors.append("wrong cast script or build")
+    fields = ("size", "step", "case", "special")
+    required = list(path_cast.fixtures())
+    errors.extend(differences("cast", required, [tuple(r[k] for k in fields) for r in data["records"]]))
+    expected = {case: path_cast.execute(*case)["digest"] for case in required}
+    for record in data["records"]:
+        case = tuple(record[f] for f in fields)
+        if record["warnings"] or record["digest"] != expected.get(case):
+            errors.append(f"cast result or warning {case}")
+    return errors
+
+
+@cache
+def payload_oracles():
+    """Use the input bits as the oracle even where the host NumPy disagrees."""
+    import path_payload
+    import numpy as np
+
+    digests = {}
+    for n in path_payload.SIZES:
+        for layout in path_payload.LAYOUTS:
+            a, b = path_payload.matrices(n, layout)
+            for reverse, source in enumerate((a, b)):
+                bits = np.broadcast_to(np.asarray(source).view(np.uint64), a.shape)
+                digest = hashlib.sha256(bits.tobytes()).hexdigest()
+                for name in ("add", "multiply"):
+                    for mode in ("allocation", "reuse", "stepped-out"):
+                        digests[n, layout, name, bool(reverse), mode] = (bits.size, digest)
+    return digests
+
+
+def payload_issues(data, build):
+    import path_payload
+
+    errors = []
+    if data["script"] != sha(Path(path_payload.__file__)) or data["build"] != build:
+        errors.append("wrong payload script or build")
+    fields = ("size", "layout", "operation", "reverse", "mode")
+    cases = [tuple(r[k] for k in fields) for r in data["records"]]
+    expected = payload_oracles()
+    errors.extend(differences("quiet NaN priority", expected.keys(), cases))
+    for case, row in zip(cases, data["records"], strict=True):
+        if case not in expected:
+            continue
+        n, digest = expected[case]
+        if (row["elements"] != n or row["digest"] != digest or row["native"] != [n, 0]):
+            errors.append(f"wrong quiet NaN payload {case}")
+        if (sum(row["numpy"]) != n or min(row["numpy"]) < 0 or row["changed"] != row["numpy"][1]
+                or bool(row["changed"]) != (row["first"] is not None)
+                or (row["first"] is not None and not 0 <= row["first"] < n)
+                or (row["numpy_digest"] == digest) != (row["changed"] == 0)):
+            errors.append(f"inconsistent NumPy payload comparison {case}")
+    return errors
+
+
 def sweep_issues(label, required, observed):
     errors = list(differences(label, keys(required, SWEEP_FIELDS), keys(observed, SWEEP_FIELDS)))
     for row in observed:
-        if row["output_reuse"] != str(row["mode"].endswith("reuse")):
+        if not math.isclose(float(row["ratio"]) * float(row["native_ns"]), float(row["numpy_ns"]),
+                            rel_tol=1e-10):
+            errors.append(f"{label} invalid ratio {keys([row], SWEEP_FIELDS)[0]}")
+        if str(row["output_reuse"]) != str(row["mode"].endswith("reuse")):
             errors.append(f"{label} output reuse {row['operation']} {row['mode']}")
         for backend in ("numpy", "native"):
             samples = json.loads(row[backend + "_seconds"])
@@ -307,6 +412,8 @@ def boundary_issues(observations, binary, marker_count):
         elif len(row["work"]) != 34 or any(not 0 <= int(i) < marker_count or n <= 0
                                            for i, n in row["markers"].items()):
             errors.append(f"invalid boundary witness {node}")
+        elif any(row["work"][32:]):
+            errors.append(f"unexpected Python element work in boundary {node}")
     return errors
 
 
@@ -325,6 +432,11 @@ def repeat_issues(folder, measured, build, release):
     errors.extend(differences("power repeat", required,
                   [(r["group"], *map(str, r["params"])) for r in samples["power"]]))
     for row in samples["power"]:
+        identity = dict(zip(SWEEP_FIELDS, row["params"], strict=True))
+        for sample in row["samples"]:
+            errors.extend(sweep_issues("power repetition", [identity], [sample]))
+        if not math.isclose(row["ratio"] * row["native_ns"], row["numpy_ns"], rel_tol=1e-10):
+            errors.append(f"invalid repeated power ratio {row['params']}")
         if len(row["samples"]) != 3 or any(
                 median(r[field] for r in row["samples"]) != row[field] for field in ("numpy_ns", "native_ns")):
             errors.append(f"invalid power repeat {row['params']}")
@@ -391,18 +503,38 @@ def source_issues(base):
 
 
 def coverage_rows(site_rows, markers, tests, replays=()):
-    counts = Counter()
-    subjects = Counter()
-    for node, hits in tests["markers"].items():
-        if tests["results"].get(node) == "passed":
-            counts.update({int(k): v for k, v in hits.items()})
-    for node, calls in tests["subjects"].items():
-        if tests["results"].get(node) == "passed":
-            for call in calls:
-                subjects.update({int(k): v for k, v in call["markers"].items()})
+    counts, subjects = Counter(), Counter()
+    taken, rejected = {}, {}
+    decisions = {i: i + 1 for i, mark in enumerate(markers) if mark.get("evaluated")}
+    for i, body in decisions.items():
+        if (body >= len(markers) or markers[body].get("evaluated") or
+                any(markers[i][field] != markers[body][field] for field in ("source", "line"))):
+            raise ValueError(f"unpaired decision marker {i}")
+
+    def record(target, node, hits):
+        visits = {int(k): v for k, v in hits.items()}
+        for i, count in visits.items():
+            if not 0 <= i < len(markers) or count <= 0:
+                raise ValueError(f"invalid visit in {node} at {i}")
+            if i in decisions:
+                if count > visits.get(decisions[i], 0):
+                    rejected.setdefault(i, node)
+            else:
+                taken.setdefault(i, node)
+        target.update(visits)
+
+    # Prefer an isolated call as a witness. Keep setup-inclusive observations
+    # identifiable when that is the only evidence for a site.
     for case in replays:
         if case["status"] == "passed":
-            subjects.update({int(k): v for k, v in case["markers"].items()})
+            record(subjects, case["node"], case["markers"])
+    for node, calls in tests["subjects"].items():
+        if tests["results"].get(node) == "passed":
+            for index, call in enumerate(calls):
+                record(subjects, f"{node}#call-{index}", call["markers"])
+    for node, hits in tests["markers"].items():
+        if tests["results"].get(node) == "passed":
+            record(counts, f"suite:{node}", hits)
     positions = defaultdict(dict)
     predicates = {}
     inactive = {}
@@ -425,7 +557,8 @@ def coverage_rows(site_rows, markers, tests, replays=()):
         hit = counts[entered] + subjects[entered]
         evaluated = indices.get("evaluated")
         missed = counts[evaluated] + subjects[evaluated] - hit if evaluated is not None else None
-        status = "unmapped" if entered is None else "unentered" if not hit else (
+        status = "unmapped" if entered is None else (
+            "rejected only" if missed and missed > 0 else "unentered") if not hit else (
             "body entered" if row["kind"] == "loop" else
             "both outcomes" if missed and missed > 0 else "taken only")
         if location in predicates:
@@ -434,7 +567,8 @@ def coverage_rows(site_rows, markers, tests, replays=()):
             status = "excluded by build"
         yield dict(id=row["id"], family=row["family"], kind=row["kind"], status=status,
                    entered=hit, rejected=missed, subject_hits=subjects[entered],
-                   inactive_from=inactive.get(location, ""))
+                   inactive_from=inactive.get(location, ""),
+                   entered_by=taken.get(entered, ""), rejected_by=rejected.get(evaluated, ""))
 
 
 def guard_issues(observations, required):
@@ -545,24 +679,29 @@ def artifact_issues(run, base):
         if run.get("tools", {}).get(name) != sha(Path(__file__).with_name(name)):
             errors.append(f"stale audit tool {name}")
     expected = set(RUN_REQUIRED)
-    previous = ["required-audit-cases.txt", *(f"continued-pattern/{h}-full-final.csv" for h in HOSTS)]
-    for name in previous:
+    expected.update("workloads/" + name for name in WORKLOADS)
+    expected.update("diagnostic-controls/" + name for name in CONTROLS)
+    expected.update(f"diagnostic-controls/loop-{kind}.json.gz" for kind in ("build", "fixtures", "suite"))
+    expected.add("current-generated-python.csv.gz")
+    for name in HISTORY:
         path = base.parent/name
         if not path.is_file() or run.get("history", {}).get(name) != sha(path):
             errors.append(f"missing or changed earlier requirement or baseline {name}")
     for host in HOSTS:
+        expected.add(f"{host}-native/skip-controls.json")
+        if host in ("fluffy", "george2"):
+            expected.update(f"{host}-{mode}/compiler-lines.json.gz" for mode in MODES)
         if host in ("bill", "fred"):
-            expected.update(f"{host}-native/{name}" for name in
-                            ("pgo-audit-results.json.gz", "pgo-path-tests.json.gz", "plain.log.gz"))
             for mode in MODES:
                 expected.update(f"{host}-{mode}/{name}" for name in
-                                ("pgomgr-detail.txt.gz", "merge.log.gz", "audit-run.log.gz"))
+                                ("pgomgr-detail.txt.gz", "merge.log.gz", "audit-run.log.gz",
+                                 "pgo-audit-results.json.gz", "pgo-path-tests.json.gz", "plain.log.gz"))
         else:
             evidence = "merged.profdata.gz" if host == "theburrow" else "_core.gcov.json.gz"
             expected.update(f"{host}-{mode}/{evidence}" for mode in MODES)
         expected.update(f"{host}-native/{name}" for name in (
-            "repeat.csv.gz", "repeat-power.json.gz", "pytest.log.gz", "differential.log.gz",
-            "inventory.log.gz", "small.csv.gz", "unary.csv.gz", "temporary.csv.gz"))
+            "cast.json.gz", "payload.json.gz", "repeat.csv.gz", "repeat-power.json.gz", "pytest.log.gz", "differential.log.gz",
+            "inventory.log.gz", "full.log.gz", "small.csv.gz", "unary.csv.gz", "temporary.csv.gz"))
         expected.add(f"{host}-common/common.log.gz")
         for mode in MODES:
             expected.update(f"{host}-{mode}/{file}" for file in PROFILE_REQUIRED)
@@ -579,7 +718,38 @@ def artifact_issues(run, base):
     return errors
 
 
+def suite_issues(functional_log, benchmark_log, observations, samples):
+    """Require two separate pytest summaries even in a combined common log."""
+    errors = []
+    passed = observations["passed"]
+    skipped = observations["skipped"]
+    expected = f"{passed} passed" + (f", {skipped} skipped" if skipped else "")
+    # Supplemental timers have no pytest-benchmark options or node IDs.
+    cases = [row["fullname"] for row in samples if "options" in row]
+    if not passed or not re.search(
+            rf"^{expected}(?:, [0-9]+ warnings?)? in ", functional_log, re.MULTILINE):
+        errors.append("release and diagnostic test counts differ")
+    if (not cases or len(cases) != len(set(cases)) or not re.search(
+            rf"^{len(cases)} passed, [0-9]+ deselected(?:, [0-9]+ warnings?)? in ",
+            benchmark_log, re.MULTILINE)):
+        errors.append("benchmark suite count does not match sampled pytest cases")
+    return errors
+
+
+def skip_issues(data, build, current, controls):
+    from path_skips import REVIEWED
+
+    errors = []
+    if (data["build"] != build or data["script"] != sha(Path(__file__).with_name("path_skips.py"))
+            or data["sources"] != REVIEWED or any(current.get(k) != v for k, v in REVIEWED.items())):
+        errors.append("stale skip controls or different release binary")
+    if data["reasons"] != controls:
+        errors.append("different skipped cases or unsupported-type results")
+    return errors
+
+
 def manifest_checks(path, write=False):
+    from path_skips import controls
     base = path.resolve().parent
     run = document(path)
     current = source_hashes(ROOT)
@@ -606,6 +776,8 @@ def manifest_checks(path, write=False):
     extra = Counter(row["kind"] for row in site_rows if row["kind"] not in ("guard", "loop", "file"))
     if extra:
         open_items.append(f"source candidates without individual work certification {dict(extra)}")
+    outcomes = defaultdict(Counter)
+    reviewed_skips = controls()
     for name in expected_profiles:
         if name not in run["profiles"]:
             continue
@@ -623,21 +795,25 @@ def manifest_checks(path, write=False):
         issue = list(differences("full chart", keys(required, fields), keys(rows, fields)))
         audit = document(folder / "audit-results.json.gz")
         tests = document(folder / "path-tests.json.gz")
+        for node, result in tests["results"].items():
+            outcomes[node][result] += 1
         points = document(folder / "path-sites.json.gz")
         release = document(folder / "samples.json.gz")
         issue.extend(timing_issues(rows, release["rows"], common=mode == "common"))
-        issue.extend(guard_issues(document(folder / "guard-work.json"), required))
+        guards = document(folder / "guard-work.json")
+        issue.extend(guard_issues(guards, required))
         build = release["build"]
         compiler = audit
-        if host in ("fred", "bill") and mode == "native":
+        if host in ("fred", "bill"):
             compiler = document(folder / "pgo-audit-results.json.gz")
             profile_tests = document(folder / "pgo-path-tests.json.gz")
-            if (compiler["source_hashes"] != current or compiler["common_kernels"] or
+            if (compiler["source_hashes"] != current or compiler["common_kernels"] != (mode == "common") or
                     compiler["build"]["host"].lower() != info["node"].lower() or
                     compiler["build"]["sha256"] == audit["build"]["sha256"]):
                 issue.append("stale or mixed PGO data")
             failed = [node for node, status in profile_tests["results"].items() if status == "failed"]
-            if bool(compiler["pytest_exit"]) != bool(failed):
+            if (bool(compiler["pytest_exit"]) != bool(failed)
+                    or profile_tests["results"].keys() != tests["results"].keys()):
                 issue.append("PGO status disagrees with archived test results")
             if failed:
                 open_items.append(f"{name} separate PGO build failed {len(failed)} tests, profile quarantined")
@@ -664,16 +840,62 @@ def manifest_checks(path, write=False):
             issue.append("primary test failures")
         observations = Counter(tests["results"].values())
         if mode == "native":
+            issue.extend(skip_issues(document(folder / "skip-controls.json"), build, current, reviewed_skips))
             differential = gzip.decompress((folder/"differential.log.gz").read_bytes())
             if b"512 seeded differential cases matched NumPy (seed 20261221)" not in differential:
                 issue.append("seeded differential suite incomplete")
-            release_log = gzip.decompress((folder/"pytest.log.gz").read_bytes())
-            expected = f"{observations['passed']} passed, {observations['skipped']} skipped"
-            if expected.encode() not in release_log:
-                issue.append("release and diagnostic test counts differ")
-        elif b"3287 passed" not in gzip.decompress((folder/"common.log.gz").read_bytes()):
-            issue.append("common release verification incomplete")
-        issue.extend(range_issues(checklist, rows, document(folder / "range-work.json")))
+            inventory = gzip.decompress((folder/"inventory.log.gz").read_bytes()).decode()
+            if f"Inventory matches {len(checklist)} entry and argument rows." not in inventory:
+                issue.append("release API inventory incomplete")
+        def log_text(key):
+            return gzip.decompress((folder/f"{key}.log.gz").read_bytes()).decode(errors="replace")
+        if mode == "native":
+            functional_log, benchmark_log = log_text("pytest"), log_text("full")
+        else:
+            functional_log = benchmark_log = log_text("common")
+        issue.extend(suite_issues(functional_log, benchmark_log, observations, release["rows"]))
+        if host == "fluffy" and mode == "native":
+            from path_loop_review import check as check_loops
+            issue.extend(check_loops(base, build, tests, write))
+            from path_workloads import call_issues, filter_issues, timing_issues as scipy_timing_issues
+            workloads = base / "workloads"
+            for index in range(1, 4):
+                issue.extend(call_issues(document(workloads / f"calls-{index}.json.gz"),
+                                          build["sha256"], sha(Path(__file__).with_name("path_scipy_calls.py"))))
+                issue.extend(filter_issues(document(workloads / f"filter-{index}.json.gz"),
+                                            build["sha256"], sha(Path(__file__).with_name("path_scipy_filter.py"))))
+            issue.extend(scipy_timing_issues(workloads))
+            for folder_name in ("first", "second"):
+                issue.extend(scipy_timing_issues(workloads / folder_name, compressed=True))
+            direct = read(workloads / "direct-ranges.csv")
+            if not direct or not any(r["original_result"] == "matched" for r in direct):
+                issue.append("missing SciPy original arange calls")
+            for field in ("original_result", "translated_result"):
+                mismatches = sum(r[field].startswith("mismatch:") for r in direct)
+                if mismatches:
+                    open_items.append(f"SciPy arange {field} mismatches {mismatches}")
+            for key in ("direct", "pure", "timed", "out", "internal"):
+                log = (workloads / f"{key}-run.log").read_text()
+                if not re.search(r"^[1-9][0-9]* passed", log, re.MULTILINE):
+                    issue.append(f"SciPy {key} suite did not finish successfully")
+            internal = read(workloads / "internal-results-operations.csv")
+            if not any(x["status"] == "matched" and int(x["calls"]) > 0 for x in internal):
+                issue.append("no verified SciPy implementation out= calls")
+            for label in ("internal", "pure"):
+                for item in read(workloads / f"{label}-results-operations.csv"):
+                    if item["status"] == "mismatch":
+                        open_items.append(f'SciPy {label} mismatch {item["operation"]} {item["calls"]}')
+            for key in CONTROLS:
+                control = gzip.decompress((base / "diagnostic-controls" / key).read_bytes()).decode()
+                if key.startswith("wheel"):
+                    if "/site/nvarray/_core." not in control or not re.search(
+                            r"^[1-9][0-9]* passed", control, re.MULTILINE):
+                        issue.append("missing installed wheel verification")
+                elif (suite_issues(control, benchmark_log, observations, release["rows"]) or
+                      "runtime error:" in control or "ERROR: AddressSanitizer" in control):
+                    issue.append(f"failed or incomplete sanitizer suite {key}")
+        ranges = document(folder / "range-work.json")
+        issue.extend(range_issues(checklist, rows, ranges))
         fallback = host in ("theburrow", "fred", "bill") and mode == "common"
         if fallback and audit.get("driver") != sha(Path(__file__).with_name("path_common.py")):
             issue.append("unexpected fallback driver")
@@ -691,7 +913,27 @@ def manifest_checks(path, write=False):
         forms = document(folder/"forms.json.gz")
         problems, bindings = form_issues(forms, audit["build"]["sha256"])
         issue.extend(problems)
+        # Common builds are temporary. Their omission tests run in the common
+        # diagnostic checkout. Ordinary native builds retain the release extension.
+        problems, effects = effect_issues(document(folder / "effects.json.gz"),
+                                          build if mode == "native" else audit["build"])
+        issue.extend(problems)
         issue.extend(f"missing prior test {node}" for node in set(original) - tests["results"].keys())
+        if host in ("fluffy", "george2"):
+            import path_lines
+            problems, compiler_lines = path_lines.validate(
+                folder, audit["build"]["sha256"], document(folder / "compiler-lines.json.gz"))
+            issue.extend(problems)
+            if write:
+                review = base / "review"
+                review.mkdir(exist_ok=True)
+                def compiler_rows():
+                    for site in site_rows:
+                        counts = compiler_lines.get((site["source"], int(site["line"])), {})
+                        yield dict(id=site["id"], family=site["family"], kind=site["kind"],
+                                   mapped=bool(counts), hits=counts.get("hits", ""),
+                                   taken=counts.get("taken", ""), outcomes=counts.get("outcomes", ""))
+                save_rows(review/f"{name}-gcc.csv.gz", compiler_rows())
         functions = read(folder / "native-functions.csv.gz")
         if not functions or not any(int(x["calls"]) for x in functions):
             issue.append("empty native inventory")
@@ -700,6 +942,8 @@ def manifest_checks(path, write=False):
             actual = read(base / f"{host}-native/{group}.csv.gz")
             measured.update({(group, *key): r for key, r in zip(keys(actual, SWEEP_FIELDS), actual)})
         if mode == "native":
+            issue.extend(payload_issues(document(folder / "payload.json.gz"), build))
+            issue.extend(cast_issues(document(folder / "cast.json.gz"), build))
             issue.extend(trial_issues(base, host))
             issue.extend(repeat_issues(folder, measured, build, release["rows"]))
             for group in ("sweep", "extra", "irregular", "shape"):
@@ -715,10 +959,15 @@ def manifest_checks(path, write=False):
         boundaries = document(folder / "boundaries.json.gz")
         issue.extend(boundary_issues(boundaries, audit["build"]["sha256"], len(points)))
         errors.extend(f"{name} {error}" for error in issue)
-        details = list(coverage_rows(site_rows, points, tests,
-                       replay["records"] + chart["records"] + boundaries["records"] +
-                       [dict(status=r["status"], markers=s["markers"]) for r in forms["records"]
-                        for s in r["subjects"]]))
+        subjects = [dict(node=f'{r["node"]}#call-{i}', status=r["status"], markers=s["markers"])
+                    for r in forms["records"] for i, s in enumerate(r["subjects"])]
+        for filename, records, field in (("guard-work", guards["records"], "marks"),
+                                         ("range-work", ranges, "markers"),
+                                         ("division-work", divisions, "markers")):
+            subjects.extend(dict(node=f"{filename}.json#{i}", status="passed", markers=r[field])
+                            for i, r in enumerate(records))
+        details = list(coverage_rows(site_rows, points, tests, subjects +
+                       replay["records"] + chart["records"] + boundaries["records"]))
         totals = Counter((r["family"], r["kind"], r["status"]) for r in details)
         unresolved = sum(v for (_, _, status), v in totals.items()
                          if status not in ("body entered", "both outcomes", "compiled",
@@ -733,7 +982,9 @@ def manifest_checks(path, write=False):
             save_rows(folder / "bindings.csv.gz", (dict(api=r["api"], argument=r["argument"],
                       **{style: " | ".join(bindings.get((r["api"], r["argument"], style), ()))
                          for style in ("default", "positional", "keyword")},
-                      tests=" | ".join(witnesses[r["api"], r["argument"]])) for r in checklist))
+                      tests=" | ".join(witnesses[r["api"], r["argument"]]),
+                      **{"omission_" + field: effects.get((r["api"], r["argument"]), {}).get(field, "")
+                         for field in ("kind", "tag", "outcome")}) for r in checklist))
             save_rows(folder / "skips.csv.gz", (dict(test=k, outcome=v)
                       for k, v in tests["results"].items() if v != "passed"))
             result = dict(tests=Counter(tests["results"].values()), functions=len(functions),
@@ -741,10 +992,23 @@ def manifest_checks(path, write=False):
                           charts=len(chart["records"]), sweeps=len(replay["records"]),
                           boundaries=len(boundaries["records"]),
                           forms=len(forms["records"]),
+                          optional_effects=Counter(r["outcome"] for r in effects.values()),
                           unmarked=[r["node"] for r in chart["records"] if not r["markers"]],
                           source={" ".join(key): count for key, count in sorted(totals.items())})
             (folder / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
         print(name, Counter(tests["results"].values()), len(rows), "chart rows,", len(issue), "errors")
+    for node, counts in sorted(outcomes.items()):
+        if counts.total() != len(expected_profiles):
+            errors.append(f"missing test collection in one or more profiles {node}")
+        if not counts["passed"] and node not in reviewed_skips:
+            open_items.append(f"no passing configuration for {node}")
+    for node in reviewed_skips:
+        if outcomes[node]["skipped"] != len(expected_profiles):
+            errors.append(f"obsolete skip review {node}")
+        if "[True-shape" in node:
+            sibling = node.replace("[True-shape", "[False-shape")
+            if outcomes[sibling]["passed"] != len(expected_profiles):
+                errors.append(f"missing equivalent one-dimensional test {sibling}")
     return errors, open_items
 
 

@@ -1,5 +1,6 @@
 """Derive case ledgers from a validated path-coverage manifest."""
 import argparse
+import csv
 from collections import Counter, defaultdict
 from pathlib import Path
 import json
@@ -81,6 +82,42 @@ def allocations(folder):
                        dtype=row["result"]["dtype"], shape=row["result"]["shape"])
 
 
+def test_outcomes(profiles):
+    """Count each parameterized test once, retaining missing and skipped hosts."""
+    nodes = sorted(set().union(*(results.keys() for results in profiles.values())))
+    for node in nodes:
+        outcomes = {name: results.get(node, "missing") for name, results in profiles.items()}
+        yield dict(test=node, passed=sum(s == "passed" for s in outcomes.values()),
+                   skipped=sum(s == "skipped" for s in outcomes.values()),
+                   missing=sum(s == "missing" for s in outcomes.values()), **outcomes)
+
+
+def test_summary(directory, mode, profiles):
+    """Write the host-by-test matrix and a short table for the presentation."""
+    nodes = list(test_outcomes(profiles))
+    save_rows(directory / f"{mode}-test-matrix.csv.gz", nodes)
+    modules = defaultdict(list)
+    for row in nodes:
+        modules[row["test"].split("::", 1)[0]].append(row)
+
+    def summary(name, group):
+        return dict(module=name, unique=len(group),
+                    all_hosts=sum(r["passed"] == len(profiles) for r in group),
+                    some_hosts=sum(0 < r["passed"] < len(profiles) for r in group),
+                    never_passed=sum(r["passed"] == 0 for r in group),
+                    absent=sum(r["missing"] for r in group),
+                    passed=sum(r["passed"] for r in group),
+                    skipped=sum(r["skipped"] for r in group))
+
+    totals = [summary(name, group) for name, group in sorted(modules.items())]
+    totals.append(summary("TOTAL", nodes))
+    with (directory / f"{mode}-test-summary.csv").open("w", newline="") as output:
+        writer = csv.DictWriter(output, fieldnames=list(totals[0]), lineterminator="\n")
+        writer.writeheader()
+        writer.writerows(totals)
+    print(mode, totals[-1])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, required=True)
@@ -90,11 +127,13 @@ def main():
     derived = base / "review"
     derived.mkdir(exist_ok=True)
     cohorts, sweeps, families = [], [], []
+    outcomes = defaultdict(dict)
     for host in HOSTS:
         previous = figures(read(base.parent/"continued-pattern"/f"{host}-full-final.csv"), host)
         for mode in MODES:
             build = f"{host}-{mode}"
             folder = base / build
+            outcomes[mode][host] = document(folder / "path-tests.json.gz")["results"]
             rows = figures(report_rows(folder, mode, run["profiles"][build]), host)
             items = list(compare(rows, host, previous if mode == "native" else {}))
             save_rows(derived / f"{build}-timings.csv.gz", items)
@@ -119,8 +158,9 @@ def main():
                 families.append(dict(build=build, family=family, kind=kind, required=sum(counts.values()),
                                      unverified=sum(counts.values())-reviewed, **{key: counts[key] for key in
                                      ("both outcomes", "body entered", "compiled", "inactive predicate",
-                                      "excluded by build", "taken only", "unentered", "unmapped")}))
-    import csv
+                                      "excluded by build", "taken only", "rejected only", "unentered", "unmapped")}))
+    for mode, profiles in outcomes.items():
+        test_summary(derived, mode, profiles)
     for name, rows in (("cohorts", cohorts), ("sweeps", sweeps), ("families", families)):
         with (derived/f"{name}.csv").open("w", newline="") as out:
             writer = csv.DictWriter(out, fieldnames=list(rows[0]), lineterminator="\n")

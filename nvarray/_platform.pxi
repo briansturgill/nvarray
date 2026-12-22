@@ -8643,7 +8643,7 @@ cdef extern from *:
     // Keep paired NaN payload selection independent of compiler operand
     // allocation in the portable build. The operation is still evaluated
     // when both inputs are NaNs so signaling operands raise invalid.
-    #if NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64
+    #if NVARRAY_IEEE_BINARY64
     template<int Op>
     static void nvarray_common_commutative_loop(
         const double *left, const double *right, double *out, Py_ssize_t size,
@@ -8674,7 +8674,7 @@ cdef extern from *:
     static bool nvarray_common_commutative_arithmetic(
         const double *left, const double *right, double *out, Py_ssize_t size,
         Py_ssize_t left_step, Py_ssize_t right_step, int op) noexcept {
-    #if NVARRAY_COMMON_KERNELS && NVARRAY_IEEE_BINARY64
+    #if NVARRAY_IEEE_BINARY64
         if (op == 0)
             nvarray_common_commutative_loop<0>(left, right, out, size, left_step, right_step);
         else if (op == 2)
@@ -9134,8 +9134,8 @@ cdef extern from *:
                 const auto a = vld1q_f64(left + i + lane);
                 const auto b = vld1q_f64(right + i + lane);
                 float64x2_t sum;
-                // Preserve the operand order of the existing packed GCC addition.
-                __asm__("fadd %0.2d, %1.2d, %2.2d" : "=w"(sum) : "w"(b), "w"(a));
+                // Match the left operand priority of the ordered output path.
+                __asm__("fadd %0.2d, %1.2d, %2.2d" : "=w"(sum) : "w"(a), "w"(b));
                 vst1q_f64(target + i + lane, sum);
             }
         }

@@ -2128,15 +2128,14 @@ cdef object _binary(object left, object right, int op, object out=None):
                 ):
                     return result
                 _begin_float_errors(&saved_errors)
-                if op == 0:
-                    for i in range(size):
-                        out_data[i] = ap[i] + bp[i]
+                if op in (0, 2):
+                    # The short-vector fallback must preserve the left quiet NaN.
+                    nvarray_common_commutative_arithmetic(
+                        ap, bp, out_data, size, 1, 1, op
+                    )
                 elif op == 1:
                     for i in range(size):
                         out_data[i] = ap[i] - bp[i]
-                elif op == 2:
-                    for i in range(size):
-                        out_data[i] = ap[i] * bp[i]
                 elif op == 4:
                     _contiguous_remainder_float(ap, bp, out_data, size, 1, 1)
                 else:

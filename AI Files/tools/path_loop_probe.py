@@ -1,0 +1,166 @@
+"""Run from the isolated generated-call build with PYTHONPATH pointing to it."""
+
+from collections import Counter
+import ctypes
+import gzip
+import hashlib
+import json
+from pathlib import Path
+import sys
+
+import numpy as np
+import nvarray as nv
+import pytest
+
+
+def sha(source):
+    return hashlib.sha256(source.read_bytes()).hexdigest()
+
+
+def data():
+    root = Path.cwd()
+    build = json.loads((root / "loop-build.json").read_text())
+    binary = Path(nv._core.__file__).resolve()
+    assert binary.parent == root / "nvarray" and sha(binary) == build["binary"]
+    dll = ctypes.CDLL(str(binary))
+    dll.nv_probe_data.restype = ctypes.POINTER(
+        ctypes.c_ulonglong * len(build["records"])
+    )
+    counts = dll.nv_probe_data().contents
+    return build, counts
+
+
+def clear(counts):
+    ctypes.memset(ctypes.addressof(counts), 0, ctypes.sizeof(counts))
+
+
+def snapshot(counts):
+    return {i: v for i, v in enumerate(counts) if v}
+
+
+class Suite:
+    """Observe setup-inclusive test bodies separately from the single-call fixtures."""
+
+    def __init__(self, counts):
+        self.counts = counts
+        self.results = {}
+        self.calls = {}
+
+    @pytest.hookimpl(hookwrapper=True)
+    def pytest_runtest_call(self, item):
+        clear(self.counts)
+        yield
+        self.calls[item.nodeid] = snapshot(self.counts)
+
+    def pytest_runtest_logreport(self, report):
+        if report.when == "call" or not report.passed:
+            self.results[report.nodeid] = report.outcome
+
+
+SIZES = (8, 576, 4097)
+
+
+def fixtures(n):
+    i = np.arange(n, dtype=np.int64)
+    x = np.linspace(0.125, 1.875, n)
+    a, b, k = nv.array(x), nv.array(x.copy()), nv.array(i)
+    f = np.arange(n, dtype=float)
+    yield "arange integer", lambda: nv.arange(n), i
+    yield "arange float dtype", lambda: nv.arange(n, dtype=float), f
+    yield "arange float stop", lambda: nv.arange(float(n)), f
+    yield "linspace default", lambda: nv.linspace(0.0, 1.0, n), np.linspace(0.0, 1.0, n)
+    yield (
+        "linspace no endpoint",
+        lambda: nv.linspace(0.0, 1.0, n, endpoint=False),
+        np.linspace(0.0, 1.0, n, endpoint=False),
+    )
+    yield (
+        "linspace explicit float",
+        lambda: nv.linspace(0.0, 1.0, n, dtype=float),
+        np.linspace(0.0, 1.0, n),
+    )
+    yield "isclose independent", lambda: nv.isclose(a, b), np.isclose(x, x)
+    yield "allclose independent", lambda: nv.allclose(a, b), True
+    yield "contains missing", lambda: -1.0 in a, False
+    yield "integer cast", lambda: a.astype(int), x.astype(int)
+    yield "integer cast reversed", lambda: a[::-1].astype(int), x[::-1].astype(int)
+    yield "buffer array", lambda: nv.array(x), x
+    items = list(map(float, x))
+    it = iter(items)
+    repeats = nv.ones(n, dtype=int)
+    mat = np.stack((x, x), axis=1)
+    matrix = nv.array(mat)
+    points = np.zeros((n, 3), dtype=np.int64)
+    points[:, 0] = i
+    points[2, 1] = 1
+    ordinary = nv.array(points)
+    wide = nv.array(points + 2**54)
+    yield "list array", lambda: nv.array(items), x
+    yield "fromiter", lambda: nv.fromiter(it, float), x
+    yield (
+        "reversed searchsorted",
+        lambda: nv.searchsorted(a, b[::-1], side="right"),
+        np.searchsorted(x, x[::-1], side="right"),
+    )
+    yield "reversed take", lambda: nv.take(a, k[::-1]), x[::-1]
+    yield "repeat", lambda: nv.repeat(a, 2), np.repeat(x, 2)
+    yield "repeat typed vector", lambda: nv.repeat(a, repeats), x
+    yield "ravel indices", lambda: nv.ravel_multi_index((k, k), (n, n)), i * n + i
+    yield "stack", lambda: nv.stack([a, b]), np.stack([x, x])
+    yield "hstack reversed", lambda: nv.hstack((a, b[::-1])), np.hstack((x, x[::-1]))
+    yield "norm", lambda: nv.linalg.norm(a), np.linalg.norm(x)
+    yield "norm matrix", lambda: nv.linalg.norm(matrix), np.linalg.norm(mat)
+    yield (
+        "norm axis",
+        lambda: nv.linalg.norm(matrix, axis=1),
+        np.linalg.norm(mat, axis=1),
+    )
+    yield (
+        "norm order one",
+        lambda: nv.linalg.norm(matrix, ord=1),
+        np.linalg.norm(mat, ord=1),
+    )
+    yield "coplanar bounded", lambda: nv.coplanar(ordinary), True
+    yield "coplanar wide integers", lambda: nv.coplanar(wide), True
+
+
+def run(counts):
+    records = []
+    for n in SIZES:
+        for name, call, reference in fixtures(n):
+            clear(counts)
+            observed = call()
+            hits = snapshot(counts)
+            a, b = np.asarray(observed), np.asarray(reference)
+            assert a.shape == b.shape and a.dtype == b.dtype, (
+                name,
+                n,
+                a.shape,
+                b.shape,
+                a.dtype,
+                b.dtype,
+            )
+            np.testing.assert_allclose(a, b, rtol=2e-14, atol=1e-15, err_msg=name)
+            records.append(dict(name=name, n=n, hits=hits))
+    return records
+
+
+if __name__ == "__main__":
+    build, counts = data()
+    output = dict(script=sha(Path(__file__)), binary=build["binary"])
+    if "--suite" in sys.argv:
+        audit = Suite(counts)
+        rc = pytest.main(
+            ["tests", "-q", "--disable-warnings", "--tb=short"], plugins=[audit]
+        )
+        output.update(results=audit.results, hits=audit.calls)
+        print("generated helper suite", Counter(audit.results.values()))
+        label = "suite"
+    else:
+        output["records"] = run(counts)
+        rc = 0
+        label = "fixtures"
+    Path("loop-" + label + ".json.gz").write_bytes(
+        gzip.compress(json.dumps(output).encode(), mtime=0)
+    )
+    sys.exit(rc)

@@ -49,11 +49,12 @@ if args.manifest:
         if build in inventories:
             raise SystemExit(f"Duplicate compiler profile {build}")
         profiles[build] = key
-        if key in ("fred-native", "bill-native"):
+        if key.split("-")[0] in ("fred", "bill"):
             compiler = document(root / key / "pgo-audit-results.json.gz")
             if (compiler["source_hashes"] != current or compiler["build"]["sha256"] != info["compiler_binary"]
                     or compiler["build"]["host"].lower() != info["node"].lower()
-                    or compiler["common_kernels"] or compiler["pytest_exit"] != info["compiler_status"]):
+                    or compiler["common_kernels"] != record["common_kernels"]
+                    or compiler["pytest_exit"] != info["compiler_status"]):
                 raise SystemExit(f"Stale PGO profile {key}")
             if compiler["pytest_exit"]:
                 quarantined.add(build)

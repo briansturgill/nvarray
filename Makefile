@@ -25,7 +25,14 @@ documents:
 	$(PYTHON) mk_qh_html.py
 
 test:
-	$(PYTHON) -m pytest tests
+	$(PYTHON) -m pytest tests "AI Files/tools/test_path_effects.py"
+
+.PHONY: audit_tests audit_coverage
+audit_tests:
+	$(PYTHON) -m pytest -q "AI Files/tools"
+
+audit_coverage:
+	$(PYTHON) "AI Files/tools/path_coverage.py" --manifest "AI Files/vectorization-audit/path-coverage/manifest.json"
 
 benchmark:
 	$(PYTHON) -m pytest tests --benchmark-enable --benchmark-only
