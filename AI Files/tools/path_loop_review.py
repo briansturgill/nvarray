@@ -31,9 +31,39 @@ CASES = (
     "norm matrix",
     "norm axis",
     "norm order one",
+    "norm integer matrix frobenius",
+    "norm integer matrix columns",
+    "norm integer vector order two",
+    "norm default tuple axis",
+    "hstack three dimensional strides",
     "coplanar bounded",
     "coplanar wide integers",
 )
+
+
+def bulk_loop_gaps(base):
+    from path_coverage import document
+
+    directory = base / "diagnostic-controls"
+    records = document(directory / "loop-build.json.gz")["records"]
+    fixtures = document(directory / "loop-fixtures.json.gz")["records"]
+    bulk = {
+        "norm integer matrix frobenius",
+        "norm integer matrix columns",
+        "norm integer vector order two",
+        "norm default tuple axis",
+        "hstack three dimensional strides",
+    }
+    for row in fixtures:
+        if row["name"] not in bulk or row["n"] != 4097:
+            continue
+        counts = Counter()
+        for key, count in row["hits"].items():
+            record = records[int(key)]
+            counts[record["source"], record["line"], record["helper"]] += count
+        for (source, line, helper), count in counts.items():
+            if count >= row["n"]:
+                yield f'{row["name"]}: {count} calls to {helper} at {source}:{line} for {row["n"]} elements'
 
 
 def summarize(records, fixtures):

@@ -41,6 +41,14 @@ Specialize for an **architecture/platform pairing** only when broader implementa
 
 ## Public API changes
 
+Use ordinary Python scalars for scalar API arguments. Keep new NumPy
+interoperability at the `asarray` boundary. Preserve existing interoperability
+behavior unless the maintainer asks for a change. Dtype arguments accept
+Python float, int, bool, supported strings and None wherever allowed.
+NumPy dtype objects and NumPy scalar classes are rejected. Use NumPy as a reference
+for the shared supported behavior. Workload substitution adapters are test
+infrastructure and do not define new public API requirements.
+
 Ask the maintainer directly and obtain approval before restoring any
 deliberately removed function, argument, or behavior. Check the decisions
 in [TODO.md](TODO.md) and the current public signatures first. Historical

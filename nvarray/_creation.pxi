@@ -118,7 +118,7 @@ class _Random:
 
         The upper bound is exclusive. If `high` is omitted, sample from zero
         up to `low`. A missing size or
-        empty shape returns a scalar.
+        empty shape returns a scalar. The dtype is int or bool.
         """
         cdef int kind = _dtype_code(dtype)
         if kind not in (INT, BOOL):
@@ -157,7 +157,7 @@ def empty(shape, dtype=float):
 
     Create uninitialized array storage; write every element before reading.
 
-    An empty shape returns a zero scalar.
+    An empty shape returns a zero scalar. The dtype defaults to float.
     """
     if type(shape) is int:
         return _new_shape_array(shape, dtype, False)
@@ -274,7 +274,10 @@ def ones_like(value, dtype=None, *, shape=None):
 def full(shape, fill_value, dtype=None):
     """Create an array filled with specified values.
 
-    Create an array of the given shape filled with broadcastable values."""
+    Create an array of the given shape filled with broadcastable values.
+
+    The dtype is inferred from the fill value unless supplied.
+    """
     cdef int kind
     cdef nvarray result
     cdef Py_ssize_t i, size, dim
@@ -351,7 +354,10 @@ def full_like(value, fill_value, dtype=None, *, shape=None):
 def eye(N, M=None, k=0, dtype=float):
     """Create a matrix with a diagonal of ones.
 
-    Create a matrix with ones on diagonal `k` and zeros elsewhere."""
+    Create a matrix with ones on diagonal `k` and zeros elsewhere.
+
+    The dtype determines the element type and defaults to float.
+    """
     cdef Py_ssize_t rows = operator.index(N)
     cdef Py_ssize_t columns = rows if M is None else operator.index(M)
     cdef Py_ssize_t diagonal = operator.index(k)
@@ -374,7 +380,10 @@ def eye(N, M=None, k=0, dtype=float):
 
 
 def identity(n, dtype=float):
-    """Create an n-by-n identity matrix."""
+    """Create an n-by-n identity matrix.
+
+    The dtype determines the element type and defaults to float.
+    """
     return eye(n, dtype=dtype)
 
 
@@ -410,9 +419,13 @@ def ones(shape, dtype=float):
 def linspace(start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis=0):
     """Create evenly spaced samples between endpoints.
 
-    Return evenly spaced samples between broadcastable endpoints."""
+    Return evenly spaced samples between broadcastable endpoints.
+
+    The dtype defaults to float. Integer outputs round down.
+    """
     cdef Py_ssize_t n = operator.index(num)
     cdef Py_ssize_t i, k, ax, inner, base_size, position, divisor, row_count
+    cdef int output_kind
     cdef double first, last, step, delta
     cdef double *target
     cdef nvarray result, starts, stops, steps
@@ -459,19 +472,35 @@ def linspace(start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis
         delta = last - first
         divisor = n - 1 if endpoint else n
         step = delta / divisor if divisor > 0 else NAN
-        for k in range(n):
-            if endpoint and n > 1 and k == n - 1:
-                target[k] = last
-            elif divisor <= 0:
-                target[k] = first + k * delta
+        if exact_endpoint:
+            row_count = n - 1 if endpoint is True and n > 1 else n
+            if divisor <= 0:
+                for k in range(row_count):
+                    target[k] = first + k * delta
             elif step == 0:
-                target[k] = first + (<double>k / divisor) * delta
+                for k in range(row_count):
+                    target[k] = first + (<double>k / divisor) * delta
             else:
-                target[k] = first + k * step
+                for k in range(row_count):
+                    target[k] = first + k * step
+            if row_count < n:
+                target[row_count] = last
+        else:
+            for k in range(n):
+                if endpoint and n > 1 and k == n - 1:
+                    target[k] = last
+                elif divisor <= 0:
+                    target[k] = first + k * delta
+                elif step == 0:
+                    target[k] = first + (<double>k / divisor) * delta
+                else:
+                    target[k] = first + k * step
         if dtype is not None:
-            if _dtype_code(dtype) == INT:
+            output_kind = _dtype_code(dtype)
+            if output_kind == INT:
                 result = floor(result)
-            result = result.astype(dtype)
+            if output_kind != FLOAT:
+                result = result.astype(dtype)
         if retstep:
             return result, step
         return result
@@ -536,9 +565,11 @@ def linspace(start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis
             else:
                 _write_double(result._storage, position, first + k * step)
     if dtype is not None:
-        if _dtype_code(dtype) == INT:
+        output_kind = _dtype_code(dtype)
+        if output_kind == INT:
             result = floor(result)
-        result = result.astype(dtype)
+        if output_kind != FLOAT:
+            result = result.astype(dtype)
     if retstep:
         step_result = NAN if divisor <= 0 else steps if base_shape else steps._get(0)
         return result, step_result
@@ -568,6 +599,25 @@ cdef extern from *:
     // Independent lanes expose vector stores even on targets where converting
     // a vector of 64-bit indexes to doubles requires several instructions.
     static constexpr int nvarray_range_lanes = 16;
+
+    static void nvarray_fill_int_range(int64_t *target, Py_ssize_t count,
+                                         int64_t start, int64_t step) noexcept {
+        if (start == 0 && step == 1 && nvarray_copy_unit_range(target, count)) return;
+        constexpr int lanes = 8;
+        uint64_t offsets[lanes];
+        const uint64_t stride = static_cast<uint64_t>(step);
+        uint64_t base = static_cast<uint64_t>(start);
+        for (int j = 0; j < lanes; ++j)
+            offsets[j] = j * stride;
+        Py_ssize_t i = 0;
+        for (; i <= count - lanes; i += lanes) {
+            for (int j = 0; j < lanes; ++j)
+                reinterpret_cast<uint64_t *>(target)[i + j] = base + offsets[j];
+            base += lanes * stride;
+        }
+        for (; i < count; ++i)
+            reinterpret_cast<uint64_t *>(target)[i] = static_cast<uint64_t>(start) + i * stride;
+    }
 
     // Python rounds the product before adding the start, even on FMA targets.
     #if defined(__GNUC__) && !defined(__clang__)
@@ -621,6 +671,7 @@ cdef extern from *:
     """
     bint nvarray_copy_unit_range(int64_t *target, Py_ssize_t count) noexcept
     bint nvarray_cast_real_range(int64_t *integer, unsigned char *boolean, Py_ssize_t count, double start, double step) noexcept
+    void nvarray_fill_int_range(int64_t *target, Py_ssize_t count, int64_t start, int64_t step) noexcept
     void nvarray_fill_float_range(double *target, Py_ssize_t count, double start, double step) noexcept
 
 
@@ -667,9 +718,7 @@ def arange(start, stop=None, step=1, dtype=None):
             else:
                 result = _new_vector((n,), n, INT, False)
                 target = <int64_t*>result._storage.data
-                if not nvarray_copy_unit_range(target, n):
-                    for i in range(n):
-                        target[i] = i
+                nvarray_fill_int_range(target, n, 0, 1)
             return result
     if stop is None:
         start, stop = 0, start
@@ -708,8 +757,7 @@ def arange(start, stop=None, step=1, dtype=None):
         ):
             if kind == INT:
                 target = <int64_t*>result._storage.data
-                for i in range(n):
-                    target[i] = first + i * stride
+                nvarray_fill_int_range(target, n, first, stride)
             elif kind == BOOL:
                 truth = <unsigned char*>result._storage.data
                 for i in range(n):

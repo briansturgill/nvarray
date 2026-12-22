@@ -3763,6 +3763,7 @@ def test_exact_bounded_norm_abs_preserves_compensated_sum_and_flags(domain):
 @pytest.mark.parametrize("exceptional", [False, True])
 def test_large_column_major_floor_preserves_serial_flags(reuse, exceptional):
     import ctypes
+    import gc
     import platform
 
     machine = platform.machine().lower()
@@ -3783,6 +3784,9 @@ def test_large_column_major_floor_preserves_serial_flags(reuse, exceptional):
     packed = nv.array(values)
     source = packed.T
     destination = nv.empty(values.shape).T if reuse else None
+    was_enabled = gc.isenabled()
+    gc.collect()
+    gc.disable()
     try:
         assert env.feclearexcept(flags) == 0
         expected = nv.floor(packed)
@@ -3797,3 +3801,20 @@ def test_large_column_major_floor_preserves_serial_flags(reuse, exceptional):
                 assert actual is destination
     finally:
         assert env.fesetenv(ctypes.byref(previous)) == 0
+        if was_enabled:
+            gc.enable()
+
+
+@pytest.mark.parametrize("equal_nan", [False, True])
+@pytest.mark.parametrize("size", [8, 576, 4097])
+def test_packed_close_distinct_arrays(equal_nan, size):
+    values = np.linspace(-3.0, 4.0, size)
+    values[-2:] = [np.nan, np.inf]
+    other = values.copy()
+    a, b = nv.array(values), nv.array(other)
+    kwargs = dict(rtol=1e-6, atol=1e-8, equal_nan=equal_nan)
+    np.testing.assert_array_equal(nv.isclose(a, b, **kwargs), np.isclose(values, other, **kwargs))
+    assert nv.allclose(a, b, **kwargs) == np.allclose(values, other, **kwargs)
+    b[0] = other[0] = 7.0
+    np.testing.assert_array_equal(nv.isclose(a, b, **kwargs), np.isclose(values, other, **kwargs))
+    assert nv.allclose(a, b, **kwargs) == np.allclose(values, other, **kwargs)

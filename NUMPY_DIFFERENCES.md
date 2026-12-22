@@ -17,14 +17,20 @@
   value. Use Python types or the supported string spellings for `dtype`.
   An integer zero in the first addition preserves the other operand's
   zero sign.
+  Supply ordinary Python scalar values for range arguments. Convert
+  foreign array inputs through `asarray` at the interoperability boundary.
 
 - The supported data types are `bool`, `int64`, and `float64`. Complex numbers,
   structured dtypes used by upstream STL code, and `float32` mesh output are
   unsupported.
-- nvarray implements part of the Python Array API standard. NumPy dtype objects,
-  NumPy ufunc dispatch, and a NumPy-free port of SciPy are outside its scope.
-- The complete original SDF program has yet to be validated with nvarray as a
-  drop-in replacement.
+- Dtype arguments accept Python `float`, `int`, `bool`, the supported
+  string spellings, and `None` wherever that default is supported. NumPy
+  dtype objects and NumPy scalar classes raise TypeError, including at
+  the `asarray` boundary. nvarray implements part of the Python Array API
+  standard. NumPy ufunc dispatch is outside its scope.
+- SciPy and SDF substitution runs are compatibility and performance probes
+  for supported operations. The public interface follows nvarray's own
+  supported contract.
 
 ## Copies, views, and serialization
 

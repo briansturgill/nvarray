@@ -120,6 +120,37 @@ def fixtures(n):
         lambda: nv.linalg.norm(matrix, ord=1),
         np.linalg.norm(mat, ord=1),
     )
+    integers = np.stack((i % 7 + 1, i % 5 + 2), axis=1)
+    integer_matrix = nv.asarray(integers)
+    integer_vector = nv.asarray(i % 11 + 1)
+    yield (
+        "norm integer matrix frobenius",
+        lambda: nv.linalg.norm(integer_matrix, ord="fro"),
+        np.linalg.norm(integers, ord="fro"),
+    )
+    yield (
+        "norm integer matrix columns",
+        lambda: nv.linalg.norm(integer_matrix, ord=1),
+        np.linalg.norm(integers, ord=1),
+    )
+    yield (
+        "norm integer vector order two",
+        lambda: nv.linalg.norm(integer_vector, ord=2),
+        np.linalg.norm(i % 11 + 1, ord=2),
+    )
+    yield (
+        "norm default tuple axis",
+        lambda: nv.linalg.norm(matrix, axis=(1,)),
+        np.linalg.norm(mat, axis=(1,)),
+    )
+    cube = np.arange(n * 6, dtype=float).reshape(n, 2, 3)
+    cube_view = cube[:, ::-1, ::-1]
+    source3d = nv.asarray(cube_view)
+    yield (
+        "hstack three dimensional strides",
+        lambda: nv.hstack((source3d, source3d)),
+        np.hstack((cube_view, cube_view)),
+    )
     yield "coplanar bounded", lambda: nv.coplanar(ordinary), True
     yield "coplanar wide integers", lambda: nv.coplanar(wide), True
 

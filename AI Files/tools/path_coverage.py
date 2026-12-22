@@ -44,7 +44,7 @@ RUN_TOOLS = ("path_coverage.py", "path_lines.py", "path_inventory.py", "path_tra
              "path_scipy_filter.py", "path_scipy_outputs.py", "path_scipy_calls.py", "path_skips.py",
              "path_workloads.py", "test_path_workloads.py",
              "path_common.py", "path_msvc_common.py", "path_msvc_inline.py", "path_scipy.py",
-             "path_report.py", "path_measure.py", "path_boundaries.py", "path_manifest.py", "path_forms.py",
+             "path_report.py", "path_gap_review.py", "path_measure.py", "path_boundaries.py", "path_manifest.py", "path_forms.py",
              "path_cast.py", "path_payload.py", "path_replay.py", "path_effects.py", "path_effect_cases.py", "test_path_effects.py",
              "vectorization_audit.py", "msvc_pgo_audit.py",
              "msvc_pgo_inventory.py", "native_function_review.py", "test_path_coverage.py")
@@ -180,6 +180,54 @@ def public_issues(checklist, tests, required):
         if not witnesses[key]:
             errors.append(f"unobserved public binding {key}")
     return errors, witnesses
+
+
+def reviewed_link_issues(checklist, tests, samples=()):
+    """Check that reviewed behavior and timing references have passing case IDs."""
+    passed = {node for node, status in tests["results"].items() if status == "passed"}
+    # A test-family link is useful when its parameter matrix is required
+    # separately. A concrete parameter ID must exist without modification.
+    families = {node.partition("[")[0] for node in passed}
+    measured_fullnames = {r["fullname"] for r in samples}
+    measured = {
+        (r["fullname"].partition("[")[0], r["params"].get("backend"),
+         str(r["params"].get("size")), r["params"].get("name", r["params"].get("case")))
+        for r in samples
+    }
+    errors = []
+    for row in checklist:
+        if row["status"] != "reviewed":
+            continue
+        for field in ("functional_tests", "default_tests", "nondefault_tests",
+                      "edge_tests", "invalid_tests", "interaction_tests", "benchmark"):
+            for link in row[field].split("; "):
+                if link.startswith("not applicable") and len(link) > len("not applicable"):
+                    continue
+                if (field == "benchmark" and row["api"] in RANGE_API and link in
+                        ("benchmarks/ranges.py::cases",
+                         "benchmarks/full_benchmark.py::benchmark_supplemental")):
+                    # range_issues requires every timed supplemental fixture.
+                    continue
+                if field == "benchmark":
+                    prefix = "benchmarks/full_benchmark.py::benchmark_supplemental["
+                    if link.startswith(prefix) and link.endswith("]"):
+                        name = link[len(prefix):-1]
+                        expected = {("tests/test_full_benchmark.py::test_full_operation_benchmark", backend, size, name)
+                                    for backend in ("numpy", "nvarray") for size in ("3", "1024")}
+                        if not expected <= measured:
+                            errors.append(f'{row["api"]} {row["argument"]}: missing timed fixture {name}')
+                        continue
+                    if samples and link.startswith(("tests/test_output_api.py::test_public_output_benchmark[",
+                                                    "tests/test_public_arguments.py::test_public_argument_benchmark[")):
+                        family, _, parameters = link.partition("[")
+                        backend, size, name = parameters[:-1].split("-", 2)
+                        if (family, backend, size, name) not in measured:
+                            errors.append(f'{row["api"]} {row["argument"]}: missing timed case {link}')
+                    elif samples and link.startswith("tests/") and "[" in link and link not in measured_fullnames:
+                        errors.append(f'{row["api"]} {row["argument"]}: missing timed case {link}')
+                if link not in (passed if "[" in link else families):
+                    errors.append(f'{row["api"]} {row["argument"]} {field}: no passing test {link}')
+    return errors
 
 
 def form_issues(observed, binary):
@@ -392,6 +440,20 @@ def chart_issues(samples, observations, binary, digest, marker_count):
         # The field fixture constructs one fixed three-element parameter
         # vector. Its work must stay constant as the number of points grows.
         limit = 3 if "[temporary.weave-" in node else 1
+        boundary = re.fullmatch(
+            r"tests/test_public_arguments\.py::test_public_argument_benchmark"
+            r"\[nvarray-(\d+)-(array_dtype|ravel_multi_index_order)\]", node
+        )
+        if boundary:
+            size, name = int(boundary[1]), boundary[2]
+            # These two fixtures deliberately enter through Python values.
+            # List construction converts each of its 3*size values; the
+            # coordinate call converts exactly two scalar operands once.
+            limit = 3 * size if name == "array_dtype" else 2
+            shape = [size, 3] if name == "array_dtype" else [size]
+            if (not isinstance(row["result"], dict) or row["result"].get("shape") != shape
+                    or row["work"][32]):
+                errors.append(f"wrong Python-boundary work or shape in {node}")
         if sum(row["work"][32:]) > limit:
             errors.append(f"unexpected object access in {node} {row['work'][32:]}")
     return errors
@@ -506,6 +568,10 @@ def coverage_rows(site_rows, markers, tests, replays=()):
     counts, subjects = Counter(), Counter()
     taken, rejected = {}, {}
     decisions = {i: i + 1 for i, mark in enumerate(markers) if mark.get("evaluated")}
+    switch_cases = defaultdict(list)
+    for index, mark in enumerate(markers):
+        if "switch_parent" in mark:
+            switch_cases[mark["switch_parent"]].append(index)
     for i, body in decisions.items():
         if (body >= len(markers) or markers[body].get("evaluated") or
                 any(markers[i][field] != markers[body][field] for field in ("source", "line"))):
@@ -521,6 +587,9 @@ def coverage_rows(site_rows, markers, tests, replays=()):
                     rejected.setdefault(i, node)
             else:
                 taken.setdefault(i, node)
+            for case in switch_cases[i]:
+                if count > visits.get(case, 0):
+                    rejected.setdefault(case, node)
         target.update(visits)
 
     # Prefer an isolated call as a witness. Keep setup-inclusive observations
@@ -556,6 +625,9 @@ def coverage_rows(site_rows, markers, tests, replays=()):
         entered = indices.get("entered")
         hit = counts[entered] + subjects[entered]
         evaluated = indices.get("evaluated")
+        switch_parent = markers[entered].get("switch_parent") if entered is not None else None
+        if switch_parent is not None:
+            evaluated = switch_parent
         missed = counts[evaluated] + subjects[evaluated] - hit if evaluated is not None else None
         status = "unmapped" if entered is None else (
             "rejected only" if missed and missed > 0 else "unentered") if not hit else (
@@ -563,12 +635,16 @@ def coverage_rows(site_rows, markers, tests, replays=()):
             "both outcomes" if missed and missed > 0 else "taken only")
         if location in predicates:
             status = "compiled" if predicates[location] else "inactive predicate"
-        elif location in inactive and not hit and not missed:
+        elif location in inactive and not hit and (not missed or switch_parent is not None):
             status = "excluded by build"
+            missed = None
+        elif entered is not None and markers[entered].get("switch") and hit:
+            status = "switch evaluated"
         yield dict(id=row["id"], family=row["family"], kind=row["kind"], status=status,
                    entered=hit, rejected=missed, subject_hits=subjects[entered],
                    inactive_from=inactive.get(location, ""),
-                   entered_by=taken.get(entered, ""), rejected_by=rejected.get(evaluated, ""))
+                   entered_by=taken.get(entered, ""),
+                   rejected_by=rejected.get(entered if switch_parent is not None else evaluated, ""))
 
 
 def guard_issues(observations, required):
@@ -748,6 +824,23 @@ def skip_issues(data, build, current, controls):
     return errors
 
 
+def unsupported_direct_range(row):
+    """Recognize the observed unsupported direct scalar calls, after conversion succeeds."""
+    if (row["original_result"] != "mismatch: dtype int64 vs float64"
+            or row["translated_result"] != "matched"):
+        return False
+    try:
+        original, kwargs = ast.literal_eval(row["original"])
+        translated, options = ast.literal_eval(row["translated"])
+    except (ValueError, SyntaxError):
+        return False
+    if kwargs or options or len(original) != 1 or len(translated) != 1:
+        return False
+    match = (re.fullmatch(r"int64\(np.int64\((-?\d+)\)\)", original[0])
+             or re.fullmatch(r"ndarray\(ndarray\(\(\),int64,strides=\(\),(-?\d+)\)\)", original[0]))
+    return bool(match and translated[0] == f"int({match[1]})")
+
+
 def manifest_checks(path, write=False):
     from path_skips import controls
     base = path.resolve().parent
@@ -855,8 +948,9 @@ def manifest_checks(path, write=False):
             functional_log = benchmark_log = log_text("common")
         issue.extend(suite_issues(functional_log, benchmark_log, observations, release["rows"]))
         if host == "fluffy" and mode == "native":
-            from path_loop_review import check as check_loops
+            from path_loop_review import check as check_loops, bulk_loop_gaps
             issue.extend(check_loops(base, build, tests, write))
+            open_items.extend(bulk_loop_gaps(base))
             from path_workloads import call_issues, filter_issues, timing_issues as scipy_timing_issues
             workloads = base / "workloads"
             for index in range(1, 4):
@@ -871,7 +965,11 @@ def manifest_checks(path, write=False):
             if not direct or not any(r["original_result"] == "matched" for r in direct):
                 issue.append("missing SciPy original arange calls")
             for field in ("original_result", "translated_result"):
-                mismatches = sum(r[field].startswith("mismatch:") for r in direct)
+                mismatches = sum(
+                    r[field].startswith("mismatch:") and
+                    (field != "original_result" or not unsupported_direct_range(r))
+                    for r in direct
+                )
                 if mismatches:
                     open_items.append(f"SciPy arange {field} mismatches {mismatches}")
             for key in ("direct", "pure", "timed", "out", "internal"):
@@ -910,6 +1008,7 @@ def manifest_checks(path, write=False):
             issue.append("division prefix/tail accounting")
         problems, witnesses = public_issues(checklist, tests, required_tests)
         issue.extend(problems)
+        issue.extend(reviewed_link_issues(checklist, tests, release["rows"]))
         forms = document(folder/"forms.json.gz")
         problems, bindings = form_issues(forms, audit["build"]["sha256"])
         issue.extend(problems)
@@ -970,7 +1069,7 @@ def manifest_checks(path, write=False):
                        replay["records"] + chart["records"] + boundaries["records"]))
         totals = Counter((r["family"], r["kind"], r["status"]) for r in details)
         unresolved = sum(v for (_, _, status), v in totals.items()
-                         if status not in ("body entered", "both outcomes", "compiled",
+                         if status not in ("body entered", "both outcomes", "switch evaluated", "compiled",
                                            "inactive predicate", "excluded by build"))
         if unresolved:
             open_items.append(f"{name} {unresolved} source candidates need guard or loop evidence")

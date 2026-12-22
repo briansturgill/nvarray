@@ -24,6 +24,18 @@ cdef void _fill_packed_float_arithmetic(
                 _warn_float_errors(flags, op, False, False)
             return
     _begin_float_errors(&saved)
+    if (
+        NVARRAY_IEEE_BINARY64
+        and not NVARRAY_COMMON_KERNELS
+        and not NVARRAY_ARM_NEON
+        and not NVARRAY_ORDERED_X64_ARITHMETIC
+        and op in (0, 2)
+        and _packed_contains_nan(right, size)
+        and _packed_contains_nan(left, size)
+    ):
+        nvarray_common_commutative_arithmetic(left, right, target, size, 1, 1, op)
+        _finish_float_errors(&saved, op, False, False)
+        return
     if not (
         NVARRAY_ARM_NEON
         and op != 1
@@ -2130,9 +2142,15 @@ cdef object _binary(object left, object right, int op, object out=None):
                 _begin_float_errors(&saved_errors)
                 if op in (0, 2):
                     # The short-vector fallback must preserve the left quiet NaN.
-                    nvarray_common_commutative_arithmetic(
+                    if not nvarray_common_commutative_arithmetic(
                         ap, bp, out_data, size, 1, 1, op
-                    )
+                    ):
+                        if op == 0:
+                            for i in range(size):
+                                out_data[i] = ap[i] + bp[i]
+                        else:
+                            for i in range(size):
+                                out_data[i] = ap[i] * bp[i]
                 elif op == 1:
                     for i in range(size):
                         out_data[i] = ap[i] - bp[i]
@@ -3570,11 +3588,25 @@ cdef object _binary(object left, object right, int op, object out=None):
                 else _read_double(b._storage, bi)
             )
             if op == 0:
-                z = x + y
+                if (
+                    NVARRAY_IEEE_BINARY64
+                    and _float_magnitude_bits(x) > <uint64_t>0x7ff0000000000000
+                    and _float_magnitude_bits(y) > <uint64_t>0x7ff0000000000000
+                ):
+                    nvarray_common_commutative_arithmetic(&x, &y, &z, 1, 0, 0, op)
+                else:
+                    z = x + y
             elif op == 1:
                 z = x - y
             elif op == 2:
-                z = x * y
+                if (
+                    NVARRAY_IEEE_BINARY64
+                    and _float_magnitude_bits(x) > <uint64_t>0x7ff0000000000000
+                    and _float_magnitude_bits(y) > <uint64_t>0x7ff0000000000000
+                ):
+                    nvarray_common_commutative_arithmetic(&x, &y, &z, 1, 0, 0, op)
+                else:
+                    z = x * y
             elif op == 3:
                 if y == 0:
                     if c_isnan(x):

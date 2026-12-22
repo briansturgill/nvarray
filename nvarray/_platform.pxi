@@ -13451,12 +13451,13 @@ cdef int _dtype_code(object dtype) except -1:
         return INT
     if dtype is bool:
         return BOOL
-    if dtype == "float64" or dtype == "float":
-        return FLOAT
-    if dtype == "int64" or dtype == "int":
-        return INT
-    if dtype == "bool":
-        return BOOL
+    if isinstance(dtype, str):
+        if dtype == "float64" or dtype == "float":
+            return FLOAT
+        if dtype == "int64" or dtype == "int":
+            return INT
+        if dtype == "bool":
+            return BOOL
     raise TypeError(f"unsupported dtype: {dtype!r}")
 
 

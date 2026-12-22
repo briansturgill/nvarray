@@ -3462,6 +3462,7 @@ def logical_and(left, right, out=None, *, casting="same_kind", order="C"):
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Inputs of different numeric types are tested for truth without casting.
     Outputs may expand the broadcast shape.
 
     `order="C"` allocates a row-major result. `order="K"` preserves layout for
@@ -3475,9 +3476,6 @@ def logical_and(left, right, out=None, *, casting="same_kind", order="C"):
         )
         if ordered is not None:
             return ordered
-    if casting != "same_kind":
-        _check_input_casting(casting, left, right, floating=False)
-
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
@@ -3515,6 +3513,7 @@ def logical_or(left, right, out=None, *, casting="same_kind", order="C"):
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Inputs of different numeric types are tested for truth without casting.
     Outputs may expand the broadcast shape.
 
     `order="C"` allocates a row-major result. `order="K"` preserves layout for
@@ -3528,9 +3527,6 @@ def logical_or(left, right, out=None, *, casting="same_kind", order="C"):
         )
         if ordered is not None:
             return ordered
-    if casting != "same_kind":
-        _check_input_casting(casting, left, right, floating=False)
-
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:
@@ -3566,6 +3562,7 @@ def logical_xor(left, right, out=None, *, casting="same_kind", order="C"):
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Inputs of different numeric types are tested for truth without casting.
     Outputs may expand the broadcast shape.
 
     `order="C"` allocates a row-major result. `order="K"` preserves layout for
@@ -3579,9 +3576,6 @@ def logical_xor(left, right, out=None, *, casting="same_kind", order="C"):
         )
         if ordered is not None:
             return ordered
-    if casting != "same_kind":
-        _check_input_casting(casting, left, right, floating=False)
-
     if casting != "same_kind":
         _validate_casting(casting)
     if out is not None:

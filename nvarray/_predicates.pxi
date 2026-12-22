@@ -920,6 +920,7 @@ def signbit(value, out=None, *, casting="same_kind", order="C"):
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+    Integer and Boolean inputs require a conversion-permitting casting rule.
     Outputs may expand the broadcast shape.
 
     `order="C"` allocates a row-major result. `order="K"` preserves
@@ -927,7 +928,7 @@ def signbit(value, out=None, *, casting="same_kind", order="C"):
     row-major results otherwise. A supplied `out` sets the result layout.
     """
     if casting != "same_kind":
-        _check_input_casting(casting, value, _ARG_MISSING, floating=False)
+        _check_input_casting(casting, value, _ARG_MISSING, floating=True)
 
     if casting != "same_kind":
         _validate_casting(casting)
@@ -1285,8 +1286,12 @@ def isclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=False):
         ap = <double*>a._storage.data + a._offset
         bp = <double*>b._storage.data + b._offset
         target = <unsigned char*>result._storage.data
-        for i in range(length):
-            target[i] = _close_double(ap[i], bp[i], rel, absolute, equal_nan)
+        if equal_nan is True:
+            for i in range(length):
+                target[i] = _close_double(ap[i], bp[i], rel, absolute, True)
+        else:
+            for i in range(length):
+                target[i] = _close_double(ap[i], bp[i], rel, absolute, False)
     elif a._storage.kind == b._storage.kind and type(equal_nan) is bool:
         if a._storage.kind == FLOAT:
             _isclose_rows(

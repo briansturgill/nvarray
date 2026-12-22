@@ -822,7 +822,7 @@ def unravel_index(indices, shape, order="C"):
     cdef int64_t *destinations[4]
     cdef int64_t *source
     cdef int64_t index
-    if type(indices) is int and -9223372036854775808 <= indices <= 9223372036854775807:
+    if type(indices) in (int, bool) and -9223372036854775808 <= indices <= 9223372036854775807:
         index = indices
         total = _shape_size(dimensions)
         if order not in ("C", "F"):
@@ -1101,7 +1101,7 @@ def ravel_multi_index(multi_index, dims, mode="raise", order="C"):
         stride *= dim
     for value in multi_index:
         scalar = scalar and _is_scalar_input(value)
-        a = _index_array(value)
+        a = _as_array(value) if type(value) in (int, bool) else _index_array(value)
         if a._storage.kind not in (INT, BOOL):
             raise TypeError("indices must be integers")
         arrays.append(a)

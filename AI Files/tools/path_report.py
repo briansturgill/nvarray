@@ -153,11 +153,11 @@ def main():
             for row in read(folder/"site-review.csv.gz"):
                 totals[row["family"], row["kind"]][row["status"]] += 1
             for (family, kind), counts in sorted(totals.items()):
-                reviewed = sum(counts[s] for s in ("both outcomes", "body entered", "compiled",
+                reviewed = sum(counts[s] for s in ("both outcomes", "body entered", "switch evaluated", "compiled",
                                                   "inactive predicate", "excluded by build"))
                 families.append(dict(build=build, family=family, kind=kind, required=sum(counts.values()),
                                      unverified=sum(counts.values())-reviewed, **{key: counts[key] for key in
-                                     ("both outcomes", "body entered", "compiled", "inactive predicate",
+                                     ("both outcomes", "body entered", "switch evaluated", "compiled", "inactive predicate",
                                       "excluded by build", "taken only", "rejected only", "unentered", "unmapped")}))
     for mode, profiles in outcomes.items():
         test_summary(derived, mode, profiles)

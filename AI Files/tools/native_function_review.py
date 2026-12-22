@@ -207,8 +207,61 @@ for row in inventories.get("arm64-windows", []):
 
 # Source-derived rules. Other-platform function hits alone do not prove a
 # missed branch is inaccessible on the reviewed build.
+REVIEWED_ARITHMETIC_SOURCES = {
+    "nvarray/_kernels/arithmetic.cpp": "5973ef90f2cf9330e923e6a6ab388695595f5d42549a77afbebabbe12a0aa690",
+    "nvarray/_platform.pxi": "9be362fbeecfd6d37ccd4973c0cf3b37790ed79ceb776429d995a7159bcea113",
+    "nvarray/_parallel_elementwise.pxi": "faf03b7b0cc9c9f1ce2ab7511a0e76b4d9a7aa1b1ab7692b1a2a2403bfe24796",
+    "nvarray/_arm64_libm.h": "1a930e7e7a7dc198826254c5aaba8808d4dc82c1ec84a92fdbd49275f96676cd",
+}
+arithmetic_review_current = bool(args.manifest) and all(
+    current.get(source) == digest for source, digest in REVIEWED_ARITHMETIC_SOURCES.items()
+)
+
+
 def review(build, r):
     name, source = r["function"], r["source"]
+    # The manifest has already checked the exact source hashes. The
+    # ordinary template branches can emit unused specializations at -O1.
+    if arithmetic_review_current and build in ("aarch64-linux", "arm64-darwin"):
+        match = re.search(r"nvarray_ordered_arithmetic_(?:pair|packed)<(\d+)", name)
+        if match and int(match[1]) > 3:
+            return ("guard excluded",
+                    "The platform dispatcher selects operations 0 through 3. "
+                    "The parallel kernel's arithmetic branch selects only those "
+                    "operations and maps square to multiply (2).")
+        match = re.search(r"nvarray_double_compare_loop_neon<(\d+)>", name)
+        if match and not 8 <= int(match[1]) <= 13:
+            return ("guard excluded",
+                    "Both the platform comparison switch and the parallel "
+                    "comparison branch select only operation codes 8 through 13.")
+        match = re.search(r"nvarray_quiet_predicate_compare<(\d+),", name)
+        if match and int(match[1]) not in (0, 1):
+            return ("guard excluded",
+                    "The sole caller in nvarray_float_predicate_neon requires op 0 or 1.")
+        if re.search(r"nvarray_arm64_libm::log_pair<[34579]>", name):
+            return ("guard excluded",
+                    "unary_pair returns the exp, log1p, expm1, sinh or asinh "
+                    "provider before the log_pair call for these operations.")
+    if arithmetic_review_current and build == "aarch64-linux" and source == "nvarray/_kernels/arithmetic.cpp":
+        if re.search(r"nvarray_paired_compare_block<(?:20|21|22), true, [234]>", name):
+            return ("guard excluded",
+                    "The GCC ARM64 scalar-row caller requires count > 4 and op < 20.")
+        match = re.search(r"nvarray_dense_column_rows<([234]), true, .*?\{lambda\(double, double\)#1\}", name)
+        if match:
+            return ("guard excluded",
+                    "The first nvarray_strided_row_loop lambda selects the true "
+                    "dense-column provider on GCC ARM64 only at count >= 8. "
+                    "This fixed width is 2, 3 or 4. The outer broadcast has a separate lambda.")
+        if re.search(r"nvarray_dense_column_rows<0, true, unsigned char, nvarray_strided_row_loop<0, (?:8|9|10|11|12|13),", name) and "{lambda(double, double)#1}" in name:
+            return ("guard excluded",
+                    "The GCC ARM64 comparison branch returns through "
+                    "nvarray_paired_compare_block when count > 4. The following "
+                    "true dense-column branch requires count >= 8.")
+    if arithmetic_review_current and build == "x86_64-linux" and re.search(
+            r"nvarray_stepped_row_extreme_avx2<\d+, (?:true|false), -?1, [234]>", name):
+        return ("guard excluded",
+                "The caller requires columns >= 5 and the fixed-width dispatch "
+                "selects this specialization only at columns 2, 3 or 4.")
     if build == "arm64-windows" and "static_instructions" in r:
         if r["mangled"] in msvc_arm64_hits:
             return (
@@ -595,7 +648,7 @@ def review(build, r):
 fields = ["build", "source", "line", "function", "status", "reason", "other_build_hits"]
 counts = Counter()
 with io.StringIO(newline="") as f:
-    w = csv.DictWriter(f, fields)
+    w = csv.DictWriter(f, fields, lineterminator="\n")
     w.writeheader()
     for build, rows in blocked.items():
         for row in rows:

@@ -128,7 +128,7 @@ def target(operation, inputs, *, windows_intel=False):
     normalized = operation.lower().replace('_', ' ')
     if is_output_reuse(operation):
         return OUTPUT_REUSE_TARGET, '≥2.0× faster'
-    if normalized in ('empty', 'empty like') or normalized.startswith('arguments: empty like shape'):
+    if normalized in ('empty', 'empty like') or normalized in ('arguments: empty like shape', 'arguments: empty dtype', 'arguments: empty like dtype'):
         return 1 / 1.05, 'empty allocation: ≤1.05× slower'
     if normalized == 'array protocol: len' or 'tobytes' in normalized or 'tolist' in normalized:
         return 1., 'parity'
@@ -201,7 +201,7 @@ def regression_report(baseline, current, minimum_change=0.10):
 
 def triage_ignored(operation, inputs, scalar_default):
     name = operation.lower().replace('_', ' ')
-    if name in ('empty', 'nvarray', 'array protocol: len', 'pickle', 'array protocol: pickle'):
+    if name in ('empty', 'nvarray', 'arguments: empty dtype', 'arguments: nvarray dtype', 'array protocol: len', 'pickle', 'array protocol: pickle'):
         return True
     if re.match(r'^(?:(?:array method|arguments): )?astype\b', name):
         return True

@@ -1791,19 +1791,28 @@ cdef class nvarray:
     def min(self, axis=None, keepdims=False, *, out=None):
         """Find minimum values along an axis.
 
-        Return the minimum over one axis or the entire array."""
+        Return the minimum over one axis or the entire array.
+
+        `out` reuses a writable destination with the exact result shape.
+        """
         return amin(self, axis=axis, keepdims=keepdims, out=out)
 
     def max(self, axis=None, keepdims=False, *, out=None):
         """Find maximum values along an axis.
 
-        Return the maximum over one axis or the entire array."""
+        Return the maximum over one axis or the entire array.
+
+        `out` reuses a writable destination with the exact result shape.
+        """
         return amax(self, axis=axis, keepdims=keepdims, out=out)
 
     def all(self, axis=None, keepdims=False, *, out=None):
         """Test whether all elements are true.
 
-        Test whether all elements are true over an axis or the entire array."""
+        Test whether all elements are true over an axis or the entire array.
+
+        `out` reuses a writable destination with the exact result shape.
+        """
         if (
             axis is None
             and keepdims is False
@@ -1823,7 +1832,10 @@ cdef class nvarray:
     def any(self, axis=None, keepdims=False, *, out=None):
         """Test whether any element is true.
 
-        Test whether any element is true over an axis or the entire array."""
+        Test whether any element is true over an axis or the entire array.
+
+        `out` reuses a writable destination with the exact result shape.
+        """
         return any(self, axis=axis, keepdims=keepdims, out=out)
 
     def mean(self, axis=None, keepdims=False, *, dtype=None, out=None):
@@ -1835,7 +1847,11 @@ cdef class nvarray:
     def prod(self, axis=None, keepdims=False, *, dtype=None, out=None):
         """Compute products along an axis.
 
-        Multiply elements over one axis or the entire array."""
+        Multiply elements over one axis or the entire array.
+
+        Supply dtype to select the accumulation and result type.
+        `out` reuses a writable destination with the exact result shape.
+        """
         if dtype is None and out is None:
             return _reduce(self, axis, keepdims, 5)
         return prod(self, axis=axis, keepdims=keepdims, out=out, dtype=dtype)

@@ -220,6 +220,22 @@ def _layout_benchmark_key(fullname, params):
             inputs = f"count={size:,}, offset=8, float64 bytes"
         elif case == "fromiter_count":
             inputs = f"{size:,} Python integers"
+        elif case in ("array_dtype", "empty_dtype", "empty_like_dtype", "eye_dtype",
+                      "full_dtype", "full_like_dtype", "nvarray_dtype", "ones_dtype",
+                      "ones_like_dtype", "zeros_dtype"):
+            inputs = f"{size:,} × 3, int64"
+        elif case == "identity_dtype":
+            inputs = f"{size:,} × {size:,}, int64"
+        elif case == "indices_dtype":
+            inputs = f"2 × {size:,} × 3, float64"
+        elif case == "frombuffer_dtype":
+            inputs = f"{size:,} int64 elements"
+        elif case == "randint_dtype":
+            inputs = f"{size:,} Boolean elements"
+        elif case == "trace_dtype":
+            inputs = f"{size:,} × 3 × 3, int64 result"
+        elif case in ("ravel_multi_index_order", "unravel_index_order"):
+            inputs = f"{size:,} coordinates, F order"
         return f"Arguments: {case}", inputs, "argument"
     dtypes = {
         "UNSERIALIZABLE[<class 'float'>]": "float64",

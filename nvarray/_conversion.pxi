@@ -1128,7 +1128,7 @@ def asarray(value, dtype=None, *, copy=None):
     cdef object view, converted
     cdef Py_buffer *buffer
     cdef bint writable
-    cdef int kind = -1
+    cdef int kind = -1, requested_kind
     cdef _Storage storage
     if dtype is None and type(value) is nvarray and (copy is None or copy is False):
         return value
@@ -1138,11 +1138,12 @@ def asarray(value, dtype=None, *, copy=None):
         if dtype is None and type(value) is nvarray:
             return _copy_array(<nvarray>value)
         return array(value, dtype=dtype)
+    requested_kind = -1 if dtype is None else _dtype_code(dtype)
     if isinstance(value, nvarray):
         a = value
         if dtype is None:
             return a
-        kind = _dtype_code(dtype)
+        kind = requested_kind
         if kind == a._storage.kind:
             return a
         if copy is False:
@@ -1165,7 +1166,7 @@ def asarray(value, dtype=None, *, copy=None):
             if (
                 kind >= 0
                 and storage.buffer.ndim <= 4
-                and (dtype is None or _dtype_code(dtype) == kind)
+                and (dtype is None or requested_kind == kind)
             ):
                 return _typed_buffer_layout(
                     storage, kind, storage.buffer.itemsize, not storage.buffer.readonly
@@ -1192,7 +1193,7 @@ def asarray(value, dtype=None, *, copy=None):
         return array(value, dtype=dtype)
     buffer = PyMemoryView_GET_BUFFER(view)
     kind = _native_buffer_kind(buffer)
-    if kind < 0 or (dtype is not None and _dtype_code(dtype) != kind):
+    if kind < 0 or (dtype is not None and requested_kind != kind):
         if copy is False and not _is_scalar_input(value):
             raise ValueError("a copy is required for this input")
         converted = _copy_numpy_data(view, buffer, dtype)
@@ -1224,7 +1225,10 @@ def asarray(value, dtype=None, *, copy=None):
 def ascontiguousarray(value, dtype=None):
     """Return a contiguous array.
 
-    Return a contiguous array, copying only when necessary."""
+    Return a contiguous array, copying only when necessary.
+
+    Supply dtype to convert to the requested element type.
+    """
     cdef object converted
     cdef nvarray a
     if dtype is None and type(value) is nvarray:

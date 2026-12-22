@@ -34,6 +34,39 @@ def native_decision(line, index):
     return None
 
 
+def native_loop_decision(line, index):
+    """Count successful loop conditions, including unbraced loop bodies."""
+    start = re.match(r"^\s*(?:}\s*)?(for|while)\s*\(", line)
+    if not start or line.rstrip().endswith("\\"):
+        return None
+    depth = 1
+    separators = []
+    for i in range(start.end(), len(line)):
+        char = line[i]
+        # A quoted literal, lambda or comment needs a full parser.
+        if char in ('"', "'", "{", "}") or line[i:i + 2] in ("//", "/*"):
+            return None
+        if depth == 1 and char == ";":
+            separators.append(i)
+        depth += (char == "(") - (char == ")")
+        if depth != 0:
+            continue
+        if start[1] == "for":
+            if len(separators) != 2:
+                return None
+            before, after = separators[0] + 1, separators[1]
+        else:
+            if separators:
+                return None
+            before, after = start.end(), i
+        condition = line[before:after].strip() or "true"
+        if "auto " in condition:
+            return None
+        return (line[:before] + f"nv_audit_decide({index}, static_cast<bool>("
+                + condition + "))" + line[after:])
+    return None
+
+
 def build_choices(indices):
     # Only macros actually defined at their original location reach this
     # registration. Multiple translation units contribute to the same table.
@@ -49,11 +82,13 @@ def build_choices(indices):
 def instrument_paths(checkout):
     package = checkout / "nvarray"
     markers = [dict(source="nvarray/_creation.pxi", line=0, native=True, statement=name)
-               for name in ("copy", "block", "tail", "cast")]
+               for name in ("copy", "block", "tail", "cast", "typed integer")]
     header = package / "_kernels" / "audit_counters.h"
     choices = []
     translation_units = []
     original_positions = {}
+    fused = {name for path in package.glob("*.pxi")
+             for name in re.findall(r"^ctypedef fused (\w+):", path.read_text(), re.MULTILINE)}
     for source in sorted(package.rglob("*")):
         if source.suffix not in (".pxi", ".h", ".cpp") or source.name == "_core.cpp":
             continue
@@ -67,12 +102,20 @@ def instrument_paths(checkout):
         cpp = source.suffix != ".pxi"
         preceding = ""
         active, pending, multi = [], None, {}
+        wrapped_ends = set()
+        switches = []
         mapped = {}
         for number, line in enumerate(lines, 1):
             position = locations.get(number, 0)
             if position:
                 mapped[len(output) + 1] = position
             output.append(line)
+            if number in wrapped_ends:
+                code, marker, comment = line.partition("#")
+                code = code.rstrip()
+                assert code.endswith(":")
+                output[-1] = code[:-1] + "):" + (" " + marker + comment.rstrip() if marker else "") + "\n"
+                continue
             if source.suffix == ".pxi" and line.strip() in ('"""', 'r"""'):
                 cpp = not cpp if cpp or preceding.startswith("cdef extern from") else False
             preceding = line.strip()
@@ -93,7 +136,42 @@ def instrument_paths(checkout):
                     pending = None
                 continue
 
-            if cpp and (changed := native_decision(line, len(markers))) is not None:
+            if cpp:
+                indent = len(line) - len(line.lstrip())
+                if line.lstrip().startswith("}"):
+                    while switches and indent <= switches[-1][0]:
+                        switches.pop()
+                switch = re.fullmatch(r"( *)switch\s*\((\w+)\)\s*\{\s*", line)
+                if switch:
+                    index = len(markers)
+                    state = f"nv_audit_switch_{index}"
+                    output[-1] = (
+                        f"{switch[1]}switch (auto {state} = nv_audit_switch_begin({index}, "
+                        f"{switch[2]}); {state}.value) {{\n"
+                    )
+                    switches.append((indent, index, state))
+                    markers.append(dict(source=relative, line=position, statement=line.strip(),
+                                        native=True, switch=True))
+                    continue
+                label = re.match(r"^(\s*)(case\s+(-?\d+|'[^']')|default)\s*:", line)
+                if switches and label:
+                    _, parent, state = switches[-1]
+                    index = len(markers)
+                    call = (f"nv_audit_switch_case({index}, {state}, {label[3]});"
+                            if label[3] else f"if (!{state}.matched) nv_audit_mark({index});")
+                    output[-1] = line[:label.end()] + " " + call + line[label.end():]
+                    markers.append(dict(source=relative, line=position, statement=line.strip(),
+                                        native=True, switch_parent=parent))
+                    continue
+
+            # This loop builds the immutable unit-range table during
+            # constant evaluation. A runtime counter would make its
+            # constexpr initializer ill-formed.
+            if (relative == "nvarray/_creation.pxi"
+                    and line.strip() == "for (int i = 0; i < size; ++i) values[i] = i;"):
+                continue
+            if cpp and (changed := native_decision(line, len(markers))
+                        or native_loop_decision(line, len(markers))) is not None:
                 output[-1] = changed
                 markers.append(dict(source=relative, line=position, statement=line.strip(),
                                     native=True, evaluated=True))
@@ -110,6 +188,18 @@ def instrument_paths(checkout):
                     depth += text.count("(") - text.count(")")
                     if depth <= 0:
                         if depth == 0 and text.endswith(":") and end >= number:
+                            condition = " ".join(lines[number-1:end+1])
+                            if match[2] == "elif" and not any(
+                                re.search(r"\b" + re.escape(name) + r"\b", condition) for name in fused
+                            ):
+                                index = len(markers)
+                                output[-1] = re.sub(r"^( *)elif\s+", r"\1elif nv_audit_decide(" + str(index) + ", ", line, count=1)
+                                # Add the closing call parenthesis at the original colon.
+                                wrapped_ends.add(end + 1)
+                                markers.append(dict(source=relative, line=position, statement=line.strip(),
+                                                    native=False, evaluated=True))
+                                markers.append(dict(source=relative, line=position, statement=line.strip(), native=False))
+                                break
                             if match[2] == "if":
                                 output.insert(-1, match[1] + f"nv_audit_mark({len(markers)})\n")
                                 mapped[len(output)] = position
@@ -121,6 +211,18 @@ def instrument_paths(checkout):
                         break
                 continue
             elif not cpp and (match := CYTHON.fullmatch(line)):
+                if line.lstrip().startswith("elif ") and not any(
+                    re.search(r"\b" + re.escape(name) + r"\b", line) for name in fused
+                ):
+                    code, marker, comment = line.partition("#")
+                    code = code.rstrip()
+                    if code.endswith(":"):
+                        index = len(markers)
+                        output[-1] = re.sub(r"^( *)elif\s+", r"\1elif nv_audit_decide(" + str(index) + ", ", code[:-1], count=1) + "):" + (" " + marker + comment.rstrip() if marker else "") + "\n"
+                        markers.append(dict(source=relative, line=position, statement=line.strip(),
+                                            native=False, evaluated=True))
+                        markers.append(dict(source=relative, line=position, statement=line.strip(), native=False))
+                        continue
                 if line.lstrip().startswith("if "):
                     output.insert(-1, match[1] + f"nv_audit_mark({len(markers)})\n")
                     mapped[len(output)] = position
@@ -161,6 +263,22 @@ inline bool nv_audit_decide(unsigned site, bool condition) noexcept {
     if (condition) nv_audit_mark(site + 1);
     return condition;
 }
+template<class T> struct NvAuditSwitch {
+    T value;
+    bool matched;
+};
+template<class T>
+inline NvAuditSwitch<T> nv_audit_switch_begin(unsigned site, T value) noexcept {
+    nv_audit_mark(site);
+    return {value, false};
+}
+template<class T, class U>
+inline void nv_audit_switch_case(unsigned site, NvAuditSwitch<T>& state, U value) noexcept {
+    if (state.value == value) {
+        state.matched = true;
+        nv_audit_mark(site);
+    }
+}
 inline void nv_audit_enable(bool enabled) noexcept {
     nv_audit_enabled.store(enabled, std::memory_order_relaxed);
 }
@@ -173,6 +291,7 @@ inline uint64_t nv_audit_read(unsigned site) noexcept {
     unsigned char nv_audit_selected[]
     void nv_audit_enable(bint) noexcept
     void nv_audit_mark(unsigned int) noexcept
+    bint nv_audit_decide(unsigned int, bint) noexcept
     unsigned long long nv_audit_read(unsigned int) noexcept
 
 ''' + core.read_text() + '''
@@ -237,17 +356,16 @@ def instrument_range(checkout):
            "        for (; i < count; ++i) { target[i] = start + static_cast<double>(i) * step; nv_audit_mark(2); }")
     inject("                boolean[i] = value != 0.0;\n            }",
            "                boolean[i] = value != 0.0;\n            }\n            nv_audit_mark(3);")
+    inject("reinterpret_cast<uint64_t *>(target)[i + j] = base + offsets[j];",
+           "{ reinterpret_cast<uint64_t *>(target)[i + j] = base + offsets[j]; nv_audit_mark(4); }")
+    inject("reinterpret_cast<uint64_t *>(target)[i] = static_cast<uint64_t>(start) + i * stride;",
+           "{ reinterpret_cast<uint64_t *>(target)[i] = static_cast<uint64_t>(start) + i * stride; nv_audit_mark(4); }")
     for anchor, value in (
         ("                    memset(truth + 1, 1, n - 1)", "n"),
-        ("                        target[i] = i\n            return result", None),
-        ("                    target[i] = first + i * stride", "1"),
         ("                    truth[i] = (first + i * stride) != 0", "1"),
         ("                        real[i] = nvarray_int64_to_double(first + i * stride)", "1"),
     ):
-        if value:
-            inject(anchor, anchor + "\n" + " " * (len(anchor) - len(anchor.lstrip())) + "_audit_work[29] += " + value)
-        else:
-            inject(anchor, anchor.replace(" = i\n", " = i\n                        _audit_work[29] += 1\n"))
+        inject(anchor, anchor + "\n" + " " * (len(anchor) - len(anchor.lstrip())) + "_audit_work[29] += " + value)
     path.write_text(source)
 
 
@@ -297,7 +415,7 @@ def range_controls(checkout, module):
         _, work = _core._audit_counts()
         np.testing.assert_array_equal(np.asarray(result), expected, strict=True)
         completed = dict(zip(("copy", "block", "tail", "cast"), (markers.get(i, 0) for i in range(4))))
-        completed["typed"] = work[29]
+        completed["typed"] = work[29] + markers.get(4, 0)
         assert sum(completed.values()) == size, (size, name, completed)
         records.append(dict(case=name, size=size, args=repr(args), options=repr(options),
                             completed=completed, allocations=work[30], bytes=work[31],

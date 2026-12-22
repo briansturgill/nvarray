@@ -174,6 +174,26 @@ def test_chart_rejects_wrong_backend_and_unfinished_call():
     assert chart_issues([sample], trace, "b", "xyz", 2)
 
 
+@pytest.mark.parametrize("case,shape,limit", [
+    ("array_dtype", [8, 3], 24), ("ravel_multi_index_order", [8], 2),
+])
+def test_chart_bounds_python_boundary_work(case, shape, limit):
+    from path_coverage import chart_issues, sha
+
+    node = f"tests/test_public_arguments.py::test_public_argument_benchmark[nvarray-8-{case}]"
+    record = dict(node=node, work=[0] * 33 + [limit], markers={"0": 2},
+                  result={"shape": shape}, status="passed")
+    sample = dict(fullname=node, param="fixture", params=dict(backend="nvarray"))
+    trace = dict(binary="b", script=sha(ROOT / "AI Files/tools/path_chart.py"),
+                 samples="xyz", records=[record])
+    assert not chart_issues([sample], trace, "b", "xyz", 2)
+    record["work"][-1] += 1
+    assert chart_issues([sample], trace, "b", "xyz", 2)
+    record["work"][-1] = 0
+    record["work"][-2] = 1
+    assert chart_issues([sample], trace, "b", "xyz", 2)
+
+
 def test_require_both_functional_and_benchmark_runs():
     functional = "21310 passed, 93 skipped, 72 warnings in 15.64s"
     benchmark = "2 passed, 27 deselected in 26.11s"
@@ -293,3 +313,134 @@ def test_generated_helper_fixtures_distinguish_zero_counts_and_repeated_calls():
         dict(name="object", n=4, hits={"0": 1, "1": 4}), dict(name="empty", n=0, hits={})
     ]))
     assert [(row["helper"],row["count"]) for row in rows] == [("PyIter_Next",5),("",0)]
+
+
+@pytest.mark.parametrize("source,expected", [
+    ("for (int i = 0; i < n; ++i) out[i] = 0;",
+     "for (int i = 0;nv_audit_decide(5, static_cast<bool>(i < n)); ++i) out[i] = 0;"),
+    ("while (next(i) && i < n) ++i;",
+     "while (nv_audit_decide(5, static_cast<bool>(next(i) && i < n))) ++i;"),
+    ("for (auto value : values) sum += value;", None),
+    ("for (; i < n;", None),
+])
+def test_native_loop_markers_cover_unbraced_bodies(source, expected):
+    from path_trace import native_loop_decision
+
+    assert native_loop_decision(source, 5) == expected
+
+
+def test_open_path_group_keeps_line_hits_separate_from_call_evidence():
+    from path_gap_review import group_sites
+
+    site = dict(id="x", source="x.cpp", line=1, owner="f", kind="loop", family="binary")
+    observations = {
+        "native": [dict(id="x", status="unmapped", entered=0, rejected="", entered_by="", rejected_by="")],
+        "common": [dict(id="x", status="unentered", entered=0, rejected="", entered_by="", rejected_by="")],
+    }
+    row, = list(group_sites([site], observations, {"gcc": [dict(id="x", hits="8")]}))
+    assert row["all_profiles_unresolved"] and not row["any_body_entered"] and row["gcc_line_hits"] == 8
+
+
+def test_api_review_notes_do_not_change_signature_fingerprint(tmp_path):
+    from vectorization_audit import api_contract_hash
+
+    path = tmp_path / "api.csv"
+    header = "api,kind,argument,signature,status,functional_tests\n"
+    path.write_text(header + "nv.add,callable,left,(left),binding tested,test_a\n")
+    old = api_contract_hash(path)
+    path.write_text(header + "nv.add,callable,left,(left),reviewed,test_b\n")
+    assert api_contract_hash(path) == old
+    path.write_text(header + "nv.add,callable,value,(value),reviewed,test_b\n")
+    assert api_contract_hash(path) != old
+
+
+def test_reviewed_links_require_passing_test_ids():
+    from path_coverage import reviewed_link_issues
+
+    fields = ("functional_tests", "default_tests", "nondefault_tests", "edge_tests",
+              "invalid_tests", "interaction_tests", "benchmark")
+    row = dict(api="x", argument="casting", status="reviewed", **dict.fromkeys(fields, "tests/a.py::test_x[a]"))
+    passed = dict(results={"tests/a.py::test_x[a]": "passed"})
+    assert not reviewed_link_issues([row], passed)
+    missing = dict(results={"tests/a.py::test_x[b]": "passed"})
+    assert len(reviewed_link_issues([row], missing)) == len(fields)
+
+
+def test_switch_selection_does_not_treat_fallthrough_as_selection():
+    from path_coverage import coverage_rows
+
+    sites = [
+        dict(id=name, source="unit.cpp", line=i+1, kind="guard", family="binary")
+        for i, name in enumerate(("switch", "a", "b", "default"))
+    ]
+    markers = [dict(sites[0], switch=True), *(dict(site, switch_parent=0) for site in sites[1:])]
+    observations = [
+        dict(node="a selected", status="passed", markers={"0": 1, "1": 1}),
+        dict(node="default selected", status="passed", markers={"0": 1, "3": 1}),
+        dict(node="switch not reached", status="passed", markers={}),
+    ]
+    tests = dict(results={}, markers={}, subjects={})
+    result = list(coverage_rows(sites, markers, tests, observations))
+    assert [r["status"] for r in result] == ["switch evaluated", "both outcomes", "rejected only", "both outcomes"]
+    assert result[1]["entered_by"] == "a selected"
+    assert result[1]["rejected_by"] == "default selected"
+    assert result[2]["rejected"] == 2
+    assert result[2]["rejected_by"] == "a selected"
+
+
+def test_direct_numpy_range_requires_successful_boundary_conversion():
+    from path_coverage import unsupported_direct_range
+
+    row = dict(
+        original="(['int64(np.int64(7))'], {})",
+        translated="(['int(7)'], {})",
+        original_result="mismatch: dtype int64 vs float64",
+        translated_result="matched",
+    )
+    assert unsupported_direct_range(row)
+    assert unsupported_direct_range(
+        dict(row, original="(['ndarray(ndarray((),int64,strides=(),7))'], {})")
+    )
+    assert not unsupported_direct_range(dict(row, translated_result="mismatch: values"))
+    assert not unsupported_direct_range(dict(row, original="(['int(7)'], {})"))
+    assert not unsupported_direct_range(dict(row, translated="(['int(8)'], {})"))
+
+
+def test_reviewed_layout_requires_actual_timing_samples():
+    from path_coverage import reviewed_link_issues
+
+    witness = "tests/a.py::test_x[a]"
+    fields = ("functional_tests", "default_tests", "nondefault_tests",
+              "edge_tests", "invalid_tests", "interaction_tests")
+    row = dict(api="nvarray.add", argument="order", status="reviewed",
+               **dict.fromkeys(fields, witness),
+               benchmark="benchmarks/full_benchmark.py::benchmark_supplemental[add.column_major]")
+    tests = dict(results={witness: "passed"})
+    samples = [
+        dict(fullname="tests/test_full_benchmark.py::test_full_operation_benchmark",
+             params=dict(name="add.column_major", size=size, backend=backend))
+        for size in (3, 1024) for backend in ("numpy", "nvarray")
+    ]
+    assert not reviewed_link_issues([row], tests, samples)
+    assert reviewed_link_issues([row], tests, samples[:-1])
+
+
+def test_bulk_generated_helpers_are_reported_by_fixture(tmp_path):
+    import gzip
+    import json
+    from path_loop_review import bulk_loop_gaps
+
+    controls = tmp_path / "diagnostic-controls"
+    controls.mkdir()
+    records = [
+        dict(source="nvarray/_determinant.pxi", line=400, helper="PyFloat_FromDouble"),
+        dict(source="nvarray/_determinant.pxi", line=401, helper="PyTuple_GET_ITEM"),
+    ]
+    fixtures = [
+        dict(name="norm integer matrix frobenius", n=4097, hits={"0": 8194, "1": 2}),
+        dict(name="norm integer matrix frobenius", n=8, hits={"0": 16}),
+    ]
+    for name, data in (("loop-build", dict(records=records)), ("loop-fixtures", dict(records=fixtures))):
+        (controls / f"{name}.json.gz").write_bytes(gzip.compress(json.dumps(data).encode()))
+    assert len(list(bulk_loop_gaps(tmp_path))) == 1
+    assert "8194 calls to PyFloat_FromDouble" in next(bulk_loop_gaps(tmp_path))

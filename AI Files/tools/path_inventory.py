@@ -26,7 +26,7 @@ FAMILY = {stem: family for family, stems in FAMILIES.items() for stem in stems}
 # Source candidates are independent of which symbols survive compilation.
 PATTERNS = {
     "loop": r"^(?:for|while)\b\s*(?:\(|\w)|^do\s*\{|\bfor\s+\w+\s+in\s+",
-    "guard": r"^(?:if|elif|else if|case|switch|#\s*(?:if|elif)\w*)\b",
+    "guard": r"^(?:if|elif|else if|case|switch|default|#\s*(?:if|elif)\w*)\b",
     "object": r"\._(?:get|set)\(|\bPy(?:Number|Float|Long|Object)_\w+\(",
     "copy": r"\b(?:memmove|memcpy|memset)\(",
     "vector": r"\b(?:_mm\w*_|v\w+q?_)[a-zA-Z0-9_]+\(",
@@ -92,10 +92,11 @@ def public_review():
         if row["argument"] != "<entry>":
             by_api[row["api"]].append(row)
     evidence = [key for key in rows[0] if key.endswith("_tests") and key != "candidate_tests"]
-    evidence.append("benchmark")
+    evidence.extend(("benchmark", "docstring_review", "deferred_reason"))
     duplicates = {api for api, args in by_api.items() if len(args) > 1 and
                   len({tuple(r[k] for k in evidence) for r in args}) == 1}
-    return [dict(api=r["api"], argument=r["argument"], prior_status=r["status"],
+    return [dict(api=r["api"], argument=r["argument"], kind=r["kind"], signature=r["signature"],
+                 prior_status=r["status"],
                  same_evidence_across_arguments=r["api"] in duplicates,
                  evidence_hash=digest(json.dumps([r[k] for k in evidence])))
             for r in rows]

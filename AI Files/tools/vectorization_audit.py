@@ -29,12 +29,21 @@ ROOT = Path(__file__).resolve().parents[2]
 # Source hashes are checked before accepting this evidence.
 REVIEWED_UNREACHED_SITES = {
     ("_binary_math.pxi", 1721): "Native dispatch handles the supported math operands",
-    ("_binary_math.pxi", 6076): "Earlier where branches handle supported storage types",
-    ("_binary_math.pxi", 6077): "Earlier where branches handle supported storage types",
+    ("_binary_math.pxi", 6070): "Earlier where branches handle supported storage types",
+    ("_binary_math.pxi", 6071): "Earlier where branches handle supported storage types",
 }
 REVIEWED_BINARY_MATH_HASH = (
-    "8907c0bfab4ce7c8ad9df3bc84d05a19448d68af85e6698529c4824232c7bcc2"
+    "3e7c8d6b366ee4934320d3e605d68bc3f30b022d394e26cadf1857e37d504d43"
 )
+
+
+def api_contract_hash(path):
+    """Hash the required API and signatures independently of review notes."""
+    with path.open(newline="", encoding="utf-8-sig") as stream:
+        rows = list(csv.DictReader(stream))
+    signatures = sorted(tuple(row[k] for k in ("api", "kind", "argument", "signature"))
+                        for row in rows)
+    return hashlib.sha256(json.dumps(signatures).encode()).hexdigest()
 
 
 def source_hashes(root):
@@ -54,14 +63,16 @@ def source_hashes(root):
         root / "AI Files/tools/path_trace.py",
         root / "AI Files/tools/public_api_checklist.py",
         root / "AI Files/tools/msvc_pgo_audit.py",
-        root / "AI Files/PUBLIC_API_COVERAGE.csv",
     ]
-    return {
+    result = {
         path.relative_to(root).as_posix(): (
             hashlib.sha256(path.read_text().encode()).hexdigest()
         )
         for path in sorted(paths)
     }
+    api = "AI Files/PUBLIC_API_COVERAGE.csv"
+    result[api] = api_contract_hash(root / api)
+    return result
 
 
 def instrument(checkout):

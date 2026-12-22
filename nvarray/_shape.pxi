@@ -233,7 +233,7 @@ def indices(dimensions, dtype=int, sparse=False):
     """Return coordinate grids for the given dimensions.
 
     Sparse output is a tuple; dense output is stacked and must fit within
-    the four-dimensional array limit.
+    the four-dimensional array limit. The dtype defaults to int.
     """
     cdef tuple shape = _shape_tuple(dimensions)
     cdef list coordinates

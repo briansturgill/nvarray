@@ -5,6 +5,26 @@ import pytest
 
 import nvarray as nv
 
+DTYPE_CREATION_CASES = (
+    "array",
+    "empty",
+    "empty_like",
+    "eye",
+    "frombuffer",
+    "full",
+    "full_like",
+    "identity",
+    "indices",
+    "nvarray",
+    "ones",
+    "ones_like",
+    "randint",
+    "trace",
+    "zeros",
+)
+DTYPE_CASES = tuple(f"{name}_dtype" for name in DTYPE_CREATION_CASES)
+
+
 CASES = (
     "astype_dtype",
     "asarray_dtype",
@@ -65,6 +85,9 @@ CASES = (
     "ones_like_shape",
     "empty_like_shape",
     "full_like_shape",
+    *DTYPE_CASES,
+    "ravel_multi_index_order",
+    "unravel_index_order",
 )
 
 
@@ -82,6 +105,47 @@ def argument_case(case, size, backend):
         return module.array(value.tolist(), dtype=dtype)
 
     source = array(values)
+    if case in DTYPE_CASES:
+        name = case.removesuffix("_dtype")
+        if name in ("empty", "ones", "zeros"):
+            return getattr(module, name), ((size, 3),), {"dtype": int}
+        if name in ("empty_like", "ones_like"):
+            return getattr(module, name), (source,), {"dtype": int}
+        if name == "array":
+            return module.array, (values.tolist(),), {"dtype": int}
+        if name == "nvarray":
+            return (
+                (nv.nvarray if module is nv else np.zeros),
+                ((size, 3),),
+                {"dtype": int},
+            )
+        if name == "eye":
+            return module.eye, (size, 3), {"dtype": int}
+        if name == "identity":
+            return module.identity, (size,), {"dtype": int}
+        if name == "indices":
+            return module.indices, ((size, 3),), {"dtype": float}
+        if name == "frombuffer":
+            return (
+                module.frombuffer,
+                (np.arange(size, dtype=np.int64).tobytes(),),
+                {"dtype": int},
+            )
+        if name == "full":
+            return module.full, ((size, 3), 1.25), {"dtype": int}
+        if name == "full_like":
+            return module.full_like, (source, 1.25), {"dtype": int}
+        if name == "randint":
+            return module.random.randint, (0, 2), {"size": size, "dtype": bool}
+        if name == "trace":
+            data = array(np.arange(size * 9, dtype=float).reshape(size, 3, 3) % 11)
+            return module.trace, (data,), {"axis1": 1, "axis2": 2, "dtype": int}
+    if case == "ravel_multi_index_order":
+        coords = (module.asarray(np.arange(size, dtype=np.int64)), 1, 2)
+        return module.ravel_multi_index, (coords, (size, 3, 5)), {"order": "F"}
+    if case == "unravel_index_order":
+        indices = module.asarray(np.arange(size, dtype=np.int64) * 7)
+        return module.unravel_index, (indices, (size, 3, 5)), {"order": "F"}
     if case in ("fmax_zero_out", "fmin_zero_out"):
         return (
             getattr(module, case.split("_")[0]),
@@ -298,17 +362,21 @@ def assert_result(actual, expected):
         )
 
 
+def assert_argument_result(case, actual, expected):
+    if case in ("empty_like_shape", "empty_dtype", "empty_like_dtype", "randint_dtype"):
+        assert actual.shape == expected.shape
+        assert np.asarray(actual).dtype == expected.dtype
+    else:
+        assert_result(actual, expected)
+
+
 @pytest.mark.parametrize("case", CASES)
 @pytest.mark.parametrize("size", [8, 512])
 def test_public_argument_results(case, size):
     operation, args, options = argument_case(case, size, "nvarray")
     reference, ref_args, ref_options = argument_case(case, size, "numpy")
     actual, expected = operation(*args, **options), reference(*ref_args, **ref_options)
-    if case == "empty_like_shape":
-        assert actual.shape == expected.shape
-        assert np.asarray(actual).dtype == expected.dtype
-    else:
-        assert_result(actual, expected)
+    assert_argument_result(case, actual, expected)
 
 
 def test_argument_fixtures_preserve_sharing_and_buffer_offsets():
@@ -343,8 +411,4 @@ def test_public_argument_benchmark(benchmark, case, size, backend):
         iterations=iterations,
         warmup_rounds=2,
     )
-    if case != "empty_like_shape":
-        assert_result(actual, expected)
-    else:
-        assert actual.shape == expected.shape
-        assert np.asarray(actual).dtype == expected.dtype
+    assert_argument_result(case, actual, expected)
