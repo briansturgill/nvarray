@@ -138,7 +138,11 @@ def main():
     old = {}
     if DESTINATION.exists():
         with DESTINATION.open(newline="") as handle:
-            old = {(row["api"], row["argument"]): row for row in csv.DictReader(handle)}
+            for row in csv.DictReader(handle):
+                key = row["api"], row["argument"]
+                if key in old:
+                    raise SystemExit(f"Duplicate public coverage row: {key}")
+                old[key] = row
     generated = rows()
     current = {(row["api"], row["argument"]): row for row in generated}
     drift = set(old) ^ set(current)

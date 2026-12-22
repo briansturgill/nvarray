@@ -104,7 +104,41 @@ cdef void _strided_libm_unary(
             target[i] = nvarray_libm_trunc(<double>_numeric_value(source[i * step]))
 
 
-cdef object _libm_unary(object value, int op, object out=None):
+cdef void _finish_libm_errors(fexcept_t *saved, int op) except *:
+    cdef int mask = FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW
+    cdef int flags = fetestexcept(mask)
+    cdef object name
+    if fesetexceptflag(saved, mask) != 0:
+        raise RuntimeError("could not restore floating-point exception state")
+    if flags:
+        name = (
+            "log",
+            "log10",
+            "log2",
+            "log1p",
+            "exp",
+            "expm1",
+            "arcsin",
+            "arcsinh",
+            "arctan",
+            "sinh",
+            "trunc",
+        )[op]
+    if flags & FE_DIVBYZERO:
+        warnings.warn(
+            f"divide by zero encountered in {name}", RuntimeWarning, stacklevel=2
+        )
+    if flags & FE_OVERFLOW:
+        warnings.warn(f"overflow encountered in {name}", RuntimeWarning, stacklevel=2)
+    if flags & FE_INVALID:
+        warnings.warn(
+            f"invalid value encountered in {name}", RuntimeWarning, stacklevel=2
+        )
+
+
+cdef object _libm_unary(object value, int op, object out=None,
+                        bint physical_span=False, Py_ssize_t source_offset=0,
+                        Py_ssize_t target_offset=0):
     # A supplied output has already validated the exact input type and both layouts.
     cdef nvarray a = _as_array(value) if out is None else <nvarray>value
     cdef nvarray result
@@ -217,8 +251,8 @@ cdef object _libm_unary(object value, int op, object out=None):
                 raise RuntimeError("could not clear floating-point exception state")
             start = 0
     if op == 10 and contiguous:
-        source = <double*>a._storage.data + a._offset
-        target = <double*>result._storage.data + result._offset
+        source = <double*>a._storage.data + (source_offset if physical_span else a._offset)
+        target = <double*>result._storage.data + (target_offset if physical_span else result._offset)
         start = nvarray_trunc_neon(source, target, length)
         for i in range(start, length):
             target[i] = nvarray_libm_trunc(source[i])
@@ -316,33 +350,7 @@ cdef object _libm_unary(object value, int op, object out=None):
         for i in range(start, length):
             x = _read_double(a._storage, a._linear_offset(i))
             _write_double(result._storage, i, _libm_unary_value(x, op))
-    flags = fetestexcept(mask)
-    if fesetexceptflag(&saved, mask) != 0:
-        raise RuntimeError("could not restore floating-point exception state")
-    if flags:
-        name = (
-            "log",
-            "log10",
-            "log2",
-            "log1p",
-            "exp",
-            "expm1",
-            "arcsin",
-            "arcsinh",
-            "arctan",
-            "sinh",
-            "trunc",
-        )[op]
-    if flags & FE_DIVBYZERO:
-        warnings.warn(
-            f"divide by zero encountered in {name}", RuntimeWarning, stacklevel=2
-        )
-    if flags & FE_OVERFLOW:
-        warnings.warn(f"overflow encountered in {name}", RuntimeWarning, stacklevel=2)
-    if flags & FE_INVALID:
-        warnings.warn(
-            f"invalid value encountered in {name}", RuntimeWarning, stacklevel=2
-        )
+    _finish_libm_errors(&saved, op)
     if type(value) is nvarray:
         return result
     return _scalar_result(result, _is_scalar_input(value))
@@ -606,7 +614,7 @@ def trunc(value, out=None, *, casting="same_kind"):
     Outputs may expand the broadcast shape.
     """
     cdef nvarray source, destination
-    cdef Py_ssize_t length, i
+    cdef Py_ssize_t length, i, source_offset, target_offset
     cdef double *data
     cdef uint64_t bits
     if (
@@ -675,6 +683,21 @@ def trunc(value, out=None, *, casting="same_kind"):
             ):
                 return destination
             return _libm_unary(value, 10, destination)
+        destination = _direct_unary_span_destination(
+            value, out, FLOAT, False, &source_offset, &target_offset)
+        if destination is not None:
+            source = value
+            if source._storage.kind == FLOAT:
+                length = _array_size(source)
+                data = <double*>source._storage.data + source_offset
+                if not nvarray_trunc_quiet_prefix(
+                    data, <double*>destination._storage.data + target_offset, length
+                ):
+                    return _libm_unary(value, 10, destination, True, source_offset, target_offset)
+                return destination
+        direct_output = _direct_strided_real_math_output(value, out, 10)
+        if direct_output is not None:
+            return direct_output
         return _store_result(trunc(value), out, casting)
     if _operand_kind(value) != FLOAT:
         return array(value)
@@ -1534,24 +1557,99 @@ cdef object _transcendental_output(object value, int op, object out):
     return _copy_output(result, output)
 
 
+cdef object _direct_strided_real_math_output(object value, object out, int op):
+    cdef nvarray a, output
+    cdef _BroadcastRows it
+    cdef Py_ssize_t size, row, i, start
+    cdef double *src
+    cdef double *dst
+    cdef fexcept_t saved
+    if type(value) is not nvarray or (<nvarray>value)._storage.kind != FLOAT:
+        return None
+    output = _direct_strided_unary_destination(value, out, FLOAT)
+    if output is None:
+        return None
+    a = value
+    size = _array_size(a)
+    if not size:
+        return output
+    if op in (0, 10):
+        _begin_float_errors(&saved)
+    _broadcast_rows_init(&it, a, output, output, size)
+    _collapse_matching_output_span(&it)
+    for row in range(it.rows):
+        src = <double*>a._storage.data + it.ai
+        dst = <double*>output._storage.data + it.bi
+        start = 0
+        # MSVC ARM64 generates faster scalar floor and ceil for this layout.
+        if (
+            it.step_b != 1 and op in (6, 7, 9, 10) and it.inner >= 8
+            and (not NVARRAY_MSVC_ARM64 or op in (9, 10))
+        ):
+            start = nvarray_round_strided_output(
+                src, dst, it.inner, it.step_a, it.step_b, op
+            )
+        if op == 0:
+            for i in range(start, it.inner):
+                dst[i * it.step_b] = src[i * it.step_a] * src[i * it.step_a]
+        elif op == 1:
+            for i in range(start, it.inner):
+                dst[i * it.step_b] = c_fabs(src[i * it.step_a])
+        elif op == 3:
+            for i in range(start, it.inner):
+                dst[i * it.step_b] = -src[i * it.step_a]
+        elif it.step_b == 1:
+            if op == 10:
+                _strided_libm_unary(src, dst, it.inner, it.step_a, op)
+            else:
+                _strided_math_unary(src, dst, it.inner, it.step_a, op)
+        elif op == 5:
+            for i in range(start, it.inner):
+                dst[i * it.step_b] = c_sqrt(src[i * it.step_a])
+        elif op == 6:
+            for i in range(start, it.inner):
+                dst[i * it.step_b] = nvarray_libm_floor(src[i * it.step_a])
+        elif op == 7:
+            for i in range(start, it.inner):
+                dst[i * it.step_b] = nvarray_libm_ceil(src[i * it.step_a])
+        elif op == 9:
+            for i in range(start, it.inner):
+                dst[i * it.step_b] = nvarray_libm_nearbyint(src[i * it.step_a])
+        else:
+            for i in range(start, it.inner):
+                dst[i * it.step_b] = nvarray_libm_trunc(src[i * it.step_a])
+        _broadcast_rows_next(&it)
+    if op == 0:
+        _finish_float_errors(&saved, 2, False, False)
+    elif op == 10:
+        _finish_libm_errors(&saved, 10)
+    return output
+
+
 cdef object _direct_math_unary(object value, object out, int op):
-    cdef nvarray a, output = _direct_unary_destination(
-        value,
-        out,
-        FLOAT,
-        allow_fortran=op in (5, 6, 7),
-    )
+    cdef nvarray a, output
+    cdef Py_ssize_t source_offset, target_offset
+    if op in (5, 6, 7, 9):
+        output = _direct_unary_span_destination(
+            value, out, FLOAT, op in (5, 6, 7), &source_offset, &target_offset)
+    else:
+        output = _direct_unary_destination(value, out, FLOAT)
+        if output is not None:
+            a = value
+            source_offset, target_offset = a._offset, output._offset
     cdef double *source
     cdef double *target
     cdef Py_ssize_t size
     if output is None:
+        if op in (5, 6, 7, 9):
+            return _direct_strided_real_math_output(value, out, op)
         return None
     a = value
     if a._storage.kind != FLOAT:
         return None
     size = _array_size(a)
-    source = <double*>a._storage.data + a._offset
-    target = <double*>output._storage.data + output._offset
+    source = <double*>a._storage.data + source_offset
+    target = <double*>output._storage.data + target_offset
     if op == 5:
         _contiguous_sqrt_float(source, target, size)
     elif op == 1:

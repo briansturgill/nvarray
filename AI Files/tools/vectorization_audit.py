@@ -1,7 +1,7 @@
 """Build an isolated instrumented extension and audit broadcast dispatch.
 
 Run with the project's Python from the repository root. The diagnostic
-build records native work counts and supports two controlled faults. Timing
+build records native work counts and checks controlled faults. Timing
 must use an ordinary build.
 """
 
@@ -28,12 +28,12 @@ ROOT = Path(__file__).resolve().parents[2]
 # Reviewed against the current binary64/int64 representation and dispatch.
 # Source hashes are checked before accepting this evidence.
 REVIEWED_UNREACHED_SITES = {
-    ("_binary_math.pxi", 1673): "Native dispatch handles the supported math operands",
-    ("_binary_math.pxi", 6000): "Earlier where branches handle supported storage types",
-    ("_binary_math.pxi", 6001): "Earlier where branches handle supported storage types",
+    ("_binary_math.pxi", 1721): "Native dispatch handles the supported math operands",
+    ("_binary_math.pxi", 6076): "Earlier where branches handle supported storage types",
+    ("_binary_math.pxi", 6077): "Earlier where branches handle supported storage types",
 }
 REVIEWED_BINARY_MATH_HASH = (
-    "89229268703088013fdadede30479a0ac868aa749fe375ad646b38f61c60f9e7"
+    "8907c0bfab4ce7c8ad9df3bc84d05a19448d68af85e6698529c4824232c7bcc2"
 )
 
 
@@ -45,12 +45,16 @@ def source_hashes(root):
         *root.glob("nvarray/*.h"),
         *root.glob("nvarray/_kernels/*.cpp"),
         *root.glob("nvarray/_kernels/*.h"),
-        *root.glob("tests/test_*.py"),
+        *root.glob("tests/*.py"),
         *root.glob("benchmarks/*.py"),
         root / "setup.py",
         root / "pyproject.toml",
         root / "AI Files/tools/benchmark_targets.py",
         root / "AI Files/tools/vectorization_audit.py",
+        root / "AI Files/tools/path_trace.py",
+        root / "AI Files/tools/public_api_checklist.py",
+        root / "AI Files/tools/msvc_pgo_audit.py",
+        root / "AI Files/PUBLIC_API_COVERAGE.csv",
     ]
     return {
         path.relative_to(root).as_posix(): (
@@ -92,7 +96,7 @@ def instrument(checkout):
     core = checkout / "nvarray/_core.pyx"
     core.write_text(
         f"cdef unsigned long long _audit_sites[{len(sites)}]\n"
-        "cdef unsigned long long _audit_work[22]\n"
+        "cdef unsigned long long _audit_work[34]\n"
         "cdef int _audit_fault[1]\n" + core.read_text() + """
 def _audit_reset(fault=0):
     for i in range(sizeof(_audit_sites) // sizeof(unsigned long long)):
@@ -113,6 +117,18 @@ def _audit_counts():
         if source.count(old) != 1:
             raise RuntimeError(f"Instrumentation anchor changed in {path}: {old}")
         path.write_text(source.replace(old, new, 1))
+
+    replace(
+        "_array.pxi",
+        "    if count * width < 64:\n",
+        "    _audit_work[30] += 1\n    _audit_work[31] += count * width\n"
+        "    if count * width < 64:\n",
+    )
+    for slot, anchor in enumerate((
+        "    cdef object _get(self, Py_ssize_t offset):\n",
+        "    cdef void _set(self, Py_ssize_t offset, object value) except *:\n",
+    ), 32):
+        replace("_array.pxi", anchor, anchor + f"        _audit_work[{slot}] += 1\n")
 
     replace(
         "_operator_kernels.pxi",
@@ -186,12 +202,41 @@ def _audit_counts():
         "        src = source + source_offset\n        dst = <double*>result._storage.data + target_offset\n",
     )
     replace(
+        "_unary_math.pxi",
+        "    for row in range(it.rows):\n        src = <double*>a._storage.data + it.ai\n",
+        "    for row in range(it.rows):\n"
+        "        _audit_work[22] += 1\n        _audit_work[23] += it.inner\n"
+        "        src = <double*>a._storage.data + it.ai\n",
+    )
+    replace(
+        "_operator_kernels.pxi",
+        "    if _strided_storage_overlaps_output(a, output, size):\n"
+        "        return None\n    return output\n",
+        "    if _strided_storage_overlaps_output(a, output, size):\n"
+        "        return None\n"
+        "    _audit_work[24] += 1\n    _audit_work[25] += size\n"
+        "    return output\n",
+    )
+    replace(
+        "_predicates.pxi",
+        "                    for row in range(it.rows):\n"
+        "                        source = <double*>a._storage.data + it.ai\n",
+        "                    for row in range(it.rows):\n"
+        "                        _audit_work[26] += 1\n"
+        "                        _audit_work[27] += it.inner\n"
+        "                        source = <double*>a._storage.data + it.ai\n",
+    )
+    replace(
         "_reductions.pxi",
         "    if column_rows:\n        if op in (_ROW_ALL, _ROW_ANY):\n",
         "    if column_rows:\n"
         "        _audit_work[14] += 1\n        _audit_work[15] += rows * n\n"
         "        if op in (_ROW_ALL, _ROW_ANY):\n",
     )
+    from path_trace import instrument_paths, instrument_range
+
+    instrument_range(checkout)
+    instrument_paths(checkout)
     (checkout / "audit-sites.json").write_text(json.dumps(sites, indent=2))
 
 
@@ -372,14 +417,48 @@ def run(checkout):
                 result = getattr(nv, name)(source, out=out)
                 _, work = _core._audit_counts()
                 assert np.array_equal(result, expected)
-                spans = work[8] + work[10] + work[12]
-                elements = work[9] + work[11] + work[13]
+                if reuse:
+                    spans, elements = work[22:24]
+                else:
+                    spans = work[8] + work[10] + work[12]
+                    elements = work[9] + work[11] + work[13]
                 assert spans == (rows if padded else 1), work
                 assert elements == rows * width, work
                 unary_observations.append(dict(
                     operation=name, reuse=reuse, padded=padded,
                     spans=spans, elements=elements,
                 ))
+
+    physical = np.arange(1.0, 4 * 32 * 32 + 1).reshape(4, 32, 32)
+    source = nv.array(physical)[::-1, ::-1, ::-1]
+    for name in ("negative", "sqrt", "rint", "signbit"):
+        expected = getattr(np, name)(physical[::-1, ::-1, ::-1])
+        out = nv.empty(physical.shape, dtype=bool if name == "signbit" else float)[::-1, ::-1, ::-1]
+        _core._audit_reset()
+        assert getattr(nv, name)(source, out=out) is out
+        _, work = _core._audit_counts()
+        np.testing.assert_array_equal(out, expected)
+        assert work[24:26] == [1, physical.size], work
+        unary_observations.append(dict(operation=name, reuse=True, layout="reversed-dense",
+                                       spans=work[24], elements=work[25]))
+
+    physical = np.arange(1.0, rows * width * 2 + 1).reshape(rows, width * 2)
+    source = nv.array(physical)[:, ::2]
+    for name in ("negative", "rint", "isfinite"):
+        expected = getattr(np, name)(physical[:, ::2].copy())
+        dtype = bool if name == "isfinite" else float
+        sentinel = False if dtype is bool else -123.0
+        backing = nv.full(physical.shape, sentinel, dtype=dtype)
+        out = backing[:, ::2]
+        _core._audit_reset()
+        assert getattr(nv, name)(source, out=out) is out
+        _, work = _core._audit_counts()
+        np.testing.assert_array_equal(out, expected)
+        np.testing.assert_array_equal(backing[:, 1::2], sentinel)
+        index = 26 if dtype is bool else 22
+        assert work[index:index+2] == [1, rows * width], work
+        unary_observations.append(dict(operation=name, reuse=True, layout="stepped",
+                                       spans=work[index], elements=work[index+1]))
 
     column_observations = []
     physical = np.arange(1.0, rows * width + 1).reshape(width, rows)
@@ -397,24 +476,50 @@ def run(checkout):
                 operation=name, reuse=reuse, calls=work[14], elements=work[15],
             ))
 
+    from path_trace import guard_controls, range_controls, mutation_controls
+    range_controls(checkout, nv)
+    mutation_controls(checkout, nv)
+    guard_controls(checkout, nv)
+
     class SiteCoverage:
         def __init__(self):
             self.total = [0] * len(sites)
+            self.executed = {}
+            self.results = {}
+            self.subjects = {}
             self.cases = [[] for _ in sites]
 
         @pytest.hookimpl(hookwrapper=True)
         def pytest_runtest_call(self, item):
             _core._audit_reset()
+            _core._trace_start()
             yield
+            self.executed[item.nodeid] = _core._trace_end()
+            subjects = [details for tag, details in item.user_properties if tag == "subject"]
+            if subjects:
+                self.subjects[item.nodeid] = subjects
+            if item.nodeid in self.results and self.results[item.nodeid] != "passed":
+                return
             counts, _ = _core._audit_counts()
             for index, count in enumerate(counts):
                 if count:
                     self.total[index] += count
                     self.cases[index].append(item.nodeid)
 
+        def pytest_runtest_logreport(self, report):
+            if report.when == "call" or not report.passed:
+                self.results[report.nodeid] = report.outcome
+
     coverage = SiteCoverage()
     _core._audit_reset()
     status = pytest.main(["-q", "--disable-warnings"], plugins=[coverage])
+    for index, cases in enumerate(coverage.cases):
+        coverage.cases[index] = [case for case in cases if coverage.results.get(case) == "passed"]
+        if not coverage.cases[index]:
+            coverage.total[index] = 0
+    with gzip.open(checkout / "path-tests.json.gz", "wt", encoding="utf-8") as output:
+        json.dump({"results": coverage.results, "markers": coverage.executed, "subjects": coverage.subjects}, output)
+    from benchmarks.audit_build import build_record
     hits = coverage.total
     for site, count, cases in zip(sites, hits, coverage.cases, strict=True):
         site["hits"] = count
@@ -422,6 +527,7 @@ def run(checkout):
     (checkout / "audit-results.json").write_text(
         json.dumps(
             {
+                "build": build_record(),
                 "observations": observations,
                 "column_row_observations": column_row_observations,
                 "repeated_row_observations": repeated_row_observations,
@@ -444,9 +550,15 @@ def run(checkout):
 
 
 def native_source_locations(checkout):
-    original_lines = {}
+    line_file = checkout / "native-lines.json"
+    original_lines = {
+        relative: {int(k): v for k, v in lines.items()}
+        for relative, lines in (json.loads(line_file.read_text()) if line_file.exists() else {}).items()
+    }
     for path in sorted((ROOT / "nvarray").glob("*.pxi")):
         relative = path.relative_to(ROOT).as_posix()
+        if relative in original_lines:
+            continue
         original = path.read_text().splitlines()
         instrumented = (checkout / relative).read_text().splitlines()
         if original != instrumented:
@@ -461,7 +573,8 @@ def native_source_locations(checkout):
     # Match unique five-line windows in those blocks to recover their location.
     embedded = defaultdict(list)
     for path in sorted((ROOT / "nvarray").glob("*.pxi")):
-        source = path.read_text()
+        relative = path.relative_to(ROOT).as_posix()
+        source = (checkout / relative).read_text()
         for block in re.finditer(
             r'(?m)^cdef extern from \*:\n    (?:r)?"""\n(.*?)^    """',
             source,
@@ -471,7 +584,7 @@ def native_source_locations(checkout):
             first = source.count("\n", 0, block.start(1)) + 1
             for offset in range(len(lines) - 4):
                 embedded[tuple(lines[offset:offset + 5])].append(
-                    (path.relative_to(ROOT).as_posix(), first + offset)
+                    (relative, original_lines.get(relative, {}).get(first + offset, 0))
                 )
     generated = (checkout / "nvarray/_core.cpp").read_text().splitlines()
     mappings = []
@@ -486,11 +599,13 @@ def native_source_locations(checkout):
             index = bisect_right(mapping_lines, line) - 1
             if index >= 0 and line - mappings[index][0] <= 35:
                 _, relative, mapped = mappings[index]
-                return relative, original_lines.get(relative, {}).get(mapped, mapped)
+                return relative, original_lines[relative].get(mapped, 0) if relative in original_lines else mapped
             window = tuple(value.strip() for value in generated[line - 1:line + 4])
             matches = embedded.get(window, ())
             if len(matches) == 1:
                 return matches[0]
+        if relative in original_lines:
+            return relative, original_lines[relative].get(line, 0)
         return relative, line
 
     return location

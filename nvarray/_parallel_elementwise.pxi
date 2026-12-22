@@ -736,6 +736,22 @@ cdef extern from *:
     }
     #endif
 
+    // Use the same checked packed SIMD work as a single serial span.
+    // The caller must keep both inputs intact for an exceptional replay.
+    static bool nvarray_serial_packed_commutative(const double *left,
+            const double *right, double *target, Py_ssize_t size, int op) noexcept {
+    #if NVARRAY_PARALLEL_ELEMENTWISE
+        const auto *a = reinterpret_cast<const char*>(left);
+        const auto *b = reinterpret_cast<const char*>(right);
+        auto *out = reinterpret_cast<char*>(target);
+        if (op == 0)
+            return nvarray_parallel::kernel<NVARRAY_PACKED_ADD>(a, b, out, size);
+        return nvarray_parallel::kernel<NVARRAY_PACKED_MULTIPLY>(a, b, out, size);
+    #else
+        return false;
+    #endif
+    }
+
     static bool nvarray_parallel_elementwise(const void *left, const void *right, void *out,
                                             Py_ssize_t size, int op) noexcept {
     #if NVARRAY_PARALLEL_ELEMENTWISE
@@ -871,6 +887,9 @@ cdef extern from *:
         NVARRAY_PACKED_SQUARE
         NVARRAY_PACKED_SQRT
         NVARRAY_PACKED_FLOOR
+    bint nvarray_serial_packed_commutative(
+        const double *, const double *, double *, Py_ssize_t, int
+    ) noexcept
     bint nvarray_parallel_elementwise(
         const void *, const void *, void *, Py_ssize_t, int
     ) noexcept

@@ -27,6 +27,8 @@ if __name__ == "__main__" and not __package__:
     sys.path.insert(0, str(ROOT))
 
 import numpy as np
+from benchmarks import guard_cases, ranges
+import warnings
 from benchmarks.temporary_arrays import CASES as TEMPORARY_CASES, SIZES as TEMPORARY_SIZES
 from benchmarks.temporary_arrays import case as temporary_case
 
@@ -34,7 +36,7 @@ from benchmarks.temporary_arrays import case as temporary_case
 target_reports = import_module("AI Files.tools.benchmark_targets")
 REPORT_SUFFIX = target_reports.REPORT_SUFFIX
 REPORT = BENCHMARK_DIR / f"CURRENT_BENCHMARK_{REPORT_SUFFIX}"
-COMMON_REPORT = BENCHMARK_DIR / f"COMMMON_FULL_BENCHMARK_{REPORT_SUFFIX}"
+COMMON_REPORT = ROOT / "build" / "benchmarks" / "common" / REPORT_SUFFIX
 VECTOR_MATH_SETTINGS = ("get_vector_math", "set_vector_math", "vector_math")
 OPTION_CASES = (
     "sin_out", "sqrt_out",
@@ -100,7 +102,10 @@ def _workload_benchmark_key(case, size):
         inputs = f"{dimensions}, float64, {layout}"
     else:
         operation, width, reverse, reuse = BROADCAST_WORKLOAD_CASES[case]
-        if case in MATRIX_COLUMN_CASES:
+        if case in IRREGULAR_EXTREMA_CASES:
+            name = f"2D {operation} with irregular reversed broadcast row"
+            shapes = (f"{size:,} × {width}", str(width))
+        elif case in MATRIX_COLUMN_CASES:
             name = f"2D {operation} with matrix and column broadcast"
             shapes = (f"{size:,} × {width}", f"{size:,} × 1")
         else:
@@ -109,6 +114,8 @@ def _workload_benchmark_key(case, size):
         if reverse:
             shapes = shapes[::-1]
         inputs = f"{' by '.join(shapes)}, float64/float64"
+        if case in IRREGULAR_EXTREMA_CASES and reuse:
+            inputs += ", strided output"
     if reuse:
         name = f"Output reuse: {name}"
     return name, inputs, "full"
@@ -303,7 +310,11 @@ def chart(data, *, common=False, started_at=None, vector_math=None, csv_path=Non
     for benchmark in data["benchmarks"]:
         params = benchmark["params"]
         backend = params["backend"]
-        if benchmark["fullname"].startswith("tests/test_benchmark.py::test_linear_math_tuple_comparison"):
+        if benchmark["fullname"] == "benchmarks.guard_cases":
+            key = (params["name"], f'{params["size"]:,} elements', "guard")
+        elif benchmark["fullname"] == "benchmarks.ranges":
+            key = (f'arange: {params["name"]}', f'{params["size"]:,} elements', "range")
+        elif benchmark["fullname"].startswith("tests/test_benchmark.py::test_linear_math_tuple_comparison"):
             operation = VECTOR_OPERATIONS[params["name"]]
             key = (
                 f'{params["dimension"]}D vector {operation}',
@@ -575,6 +586,12 @@ def chart(data, *, common=False, started_at=None, vector_math=None, csv_path=Non
             if _option_benchmark_key(case, size) not in groups:
                 raise ValueError(f"Missing option benchmark for {case} ({size})")
     _require_workload_benchmarks(groups)
+    for label, size, *_ in guard_cases.cases():
+        if (label, f"{size:,} elements", "guard") not in groups:
+            raise ValueError(f"Missing mixed or guarded comparison for {label} ({size})")
+    for size, case, _, _ in ranges.cases():
+        if (f"arange: {case}", f"{size:,} elements", "range") not in groups:
+            raise ValueError(f"Missing arange comparison for {case} ({size})")
 
     rows = []
     for (name, inputs, category), times in groups.items():
@@ -932,7 +949,23 @@ MATRIX_COLUMN_CASES = {
     for direction in (("forward", "reverse") if operation in ("subtract", "divide", "less") else ("forward",))
     for mode in ("allocate", "out")
 }
-BROADCAST_WORKLOAD_CASES = {**COLUMN_ROW_CASES, **MATRIX_COLUMN_CASES}
+IRREGULAR_EXTREMA_CASES = {
+    f"irregular_extrema.{operation}.{width}.{direction}.{mode}": (
+        operation, width, direction == "reverse", mode == "out"
+    )
+    for operation in ("minimum", "maximum")
+    for width in (9, 17)
+    for direction in ("forward", "reverse")
+    for mode in ("allocate", "out")
+}
+BROADCAST_WORKLOAD_CASES = {
+    **COLUMN_ROW_CASES, **MATRIX_COLUMN_CASES, **IRREGULAR_EXTREMA_CASES,
+}
+
+
+def _irregular_extrema_values(rows, width):
+    rng = np.random.default_rng(20261221)
+    return rng.uniform(-100.0, 100.0, (rows, width)), rng.uniform(-100.0, 100.0, width)
 
 SUPPLEMENTAL_CASES = (
     "asarray", "ascontiguousarray", "empty_like", "ones_like", "full",
@@ -1023,6 +1056,17 @@ def _supplemental_case(name, size, module):
         return lambda: function(matrix, row)
     if name in BROADCAST_WORKLOAD_CASES:
         operation, width, reverse, reuse = BROADCAST_WORKLOAD_CASES[name]
+        if name in IRREGULAR_EXTREMA_CASES:
+            values, bounds = _irregular_extrema_values(size, width)
+            matrix, row = module.array(values)[::-1, ::-1], module.array(bounds)[::-1]
+            args = (row, matrix) if reverse else (matrix, row)
+            function = getattr(module, operation)
+            if reuse:
+                output = module.empty((size, width * 2))[:, ::2]
+                return _mark_output(lambda: function(*args, out=output), output)
+            if module is np:
+                return lambda: function(*args, order="C")
+            return lambda: function(*args)
         logical = operation.startswith("logical_")
         column_values = np.linspace(0.125, 1.0, size).reshape(size, 1)
         if logical:
@@ -1581,7 +1625,7 @@ def _paired_benchmark_rows(numpy_run, nvarray_run, fullname, params, *, iteratio
         {
             "fullname": fullname,
             "params": {**params, "backend": backend},
-            "stats": {"median": statistics.median(times)},
+            "stats": {"median": statistics.median(times), "data": times},
             "extra_info": {"output_reuse": reuse(numpy_run)},
         }
         for backend, times in zip(("numpy", "nvarray"), samples)
@@ -1621,6 +1665,19 @@ def benchmark_supplemental():
     import nvarray as qa
 
     results = []
+    for label, size, *arguments in guard_cases.cases():
+        functions = guard_cases.pair(qa, size, *arguments)
+        with warnings.catch_warnings():
+            if arguments[0] == "mean":
+                warnings.simplefilter("ignore", RuntimeWarning)
+            results.extend(_paired_benchmark_rows(
+                *functions, "benchmarks.guard_cases", {"name": label, "size": size},
+            ))
+    for size, case, args, options in ranges.cases():
+        functions = ranges.pair(qa, size, case, args, options)
+        results.extend(_paired_benchmark_rows(
+            *functions, "benchmarks.ranges", {"name": case, "size": size},
+        ))
     for name in SUPPLEMENTAL_CASES:
         if name in TEMPORARY_CASES:
             sizes = TEMPORARY_SIZES
@@ -1740,14 +1797,23 @@ def run_benchmark(report_path=REPORT, *, common=False):
     data["benchmarks"].extend(benchmark_supplemental())
     if not data["benchmarks"]:
         raise ValueError("No benchmark results were produced")
+    csv_path = target_reports.comparison_path(report_path)
+    csv_path.parent.mkdir(parents=True, exist_ok=True)
     report_path.write_text(
         chart(data, common=common, started_at=started_at,
               vector_math=not built_common and _core.get_vector_math(),
-              csv_path=report_path.with_suffix(".csv")),
+              csv_path=csv_path),
         encoding="utf-8",
     )
+    if destination := os.environ.get("NVARRAY_AUDIT_SAMPLES"):
+        import gzip
+        from benchmarks.audit_build import build_record
+
+        suffix = "common" if common else "native"
+        with gzip.open(f"{destination}-{suffix}.json.gz", "wt", encoding="utf-8") as output:
+            json.dump(dict(build=build_record(), rows=data["benchmarks"]), output)
     print(f"Chart saved to {report_path}")
-    print(f"Comparison CSV saved to {report_path.with_suffix('.csv')}")
+    print(f"Comparison CSV saved to {csv_path}")
     target_summary = target_reports.report(report_path)
     if common:
         print(target_summary.splitlines()[2])
@@ -1762,8 +1828,7 @@ def run_common_benchmark(*, verify=False):
     with tempfile.TemporaryDirectory(prefix="nvarray-common-benchmark-") as directory:
         checkout = Path(directory).resolve()
         ignore = shutil.ignore_patterns("__pycache__", "*.pyc", "_core.cpp", "_core.c",
-                                        "*.so", "*.pyd", "CURRENT_BENCHMARK_*.md",
-                                        "COMMMON_FULL_BENCHMARK_*.md")
+                                        "*.so", "*.pyd", "CURRENT_BENCHMARK_*.md")
         for name in ("nvarray", "tests", "benchmarks", "AI Files/tools"):
             shutil.copytree(ROOT / name, checkout / name, ignore=ignore)
         for name in ("setup.py", "pyproject.toml", "README.md"):

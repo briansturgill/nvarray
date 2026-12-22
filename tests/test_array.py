@@ -3597,6 +3597,61 @@ def test_packed_float_vector_arithmetic_output(operation, layout):
     np.testing.assert_array_equal(output, expected)
 
 
+@pytest.mark.parametrize("operation", [qa.add, qa.multiply])
+@pytest.mark.parametrize("size", [128, 129, 9801])
+@pytest.mark.parametrize("layout", ["separate", "same", "shifted"])
+def test_packed_float_arithmetic_output_preserves_nan_bits_and_warnings(operation, size, layout):
+    values = np.linspace(-1.0, 1.0, size + 1)
+    other = np.linspace(0.125, 1.0, size)
+    values.view(np.uint64)[size - 1] = 0x7FF8000000001234
+    other.view(np.uint64)[size - 1] = 0xFFF8000000005678
+    values.view(np.uint64)[size // 2] = 0x7FF0000000009876
+    other.view(np.uint64)[size // 3] = 0x7FF8000000004567
+    storage = qa.array(values)
+    left, right = storage[:-1], qa.array(other)
+    with warnings.catch_warnings(record=True) as expected_warnings:
+        warnings.simplefilter("always", RuntimeWarning)
+        expected = operation(left, right).tobytes()
+    output = qa.empty(size) if layout == "separate" else left if layout == "same" else storage[1:]
+    with warnings.catch_warnings(record=True) as actual_warnings:
+        warnings.simplefilter("always", RuntimeWarning)
+        assert operation(left, right, out=output) is output
+    assert output.tobytes() == expected
+    assert {str(w.message) for w in actual_warnings} == {str(w.message) for w in expected_warnings}
+
+
+@pytest.mark.parametrize("shape", [(32767,), (32768,), (128, 256), (129, 256)])
+@pytest.mark.parametrize("column_major", [False, True])
+def test_dense_divide_reused_output_exception_replay(shape, column_major):
+    if len(shape) == 1 and column_major:
+        pytest.skip("one-dimensional layout has no column-major distinction")
+    size = math.prod(shape)
+    values = np.linspace(-1., 1., size).reshape(shape)
+    divisors = np.linspace(.125, 2., size).reshape(shape)
+    if column_major:
+        values, divisors = values.T.copy().T, divisors.T.copy().T
+    a, b = qa.asarray(values.copy(order="K")), qa.asarray(divisors.copy(order="K"))
+    out = qa.asarray(np.empty_like(values, order="K"))
+    for _ in range(12):
+        assert qa.divide(a, b, out=out) is out
+    np.testing.assert_array_equal(out, values / divisors)
+    values.flat[17] = 0.
+    divisors.flat[17] = 0.
+    divisors.flat[29] = -0.
+    values.flat[size // 2] = np.array([0x7FF8000000001234], dtype=np.uint64).view(float)[0]
+    divisors.flat[size // 2] = np.array([0xFFF8000000005678], dtype=np.uint64).view(float)[0]
+    a = qa.asarray(values.copy(order="K"))
+    b = qa.asarray(divisors.copy(order="K"))
+    with warnings.catch_warnings(record=True) as expected_warnings:
+        warnings.simplefilter("always", RuntimeWarning)
+        expected = qa.divide(a, b)
+    with warnings.catch_warnings(record=True) as actual_warnings:
+        warnings.simplefilter("always", RuntimeWarning)
+        assert qa.divide(a, b, out=out) is out
+    assert out.tobytes() == expected.tobytes()
+    assert {str(w.message) for w in actual_warnings} == {str(w.message) for w in expected_warnings}
+
+
 @pytest.mark.parametrize("name", ["add", "subtract", "multiply", "divide"])
 @pytest.mark.parametrize("column_major", [False, True])
 @pytest.mark.parametrize("reverse", [False, True])
@@ -8548,6 +8603,63 @@ def test_numeric_predicates_on_rank_four_views_and_strided_outputs(name, dtype):
     assert operation(source, out=out) is out
     np.testing.assert_array_equal(out, expected)
     assert qa.all(storage[..., 1::2])
+
+
+@pytest.mark.parametrize("name", ["isfinite", "isnan", "isinf", "signbit", "isneginf", "isposinf"])
+@pytest.mark.parametrize("width", [255, 256, 257])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_numeric_predicates_large_strided_outputs(name, width, reverse):
+    values = np.linspace(-2.0, 3.0, 128 * width).reshape(128, width)
+    values[0, :5] = [-0.0, 0.0, np.nan, np.inf, -np.inf]
+    backing = np.zeros((128, 2 * width), dtype=float)
+    backing[:, ::2] = values
+    source = qa.array(backing)[:, ::2]
+    if reverse:
+        source = source[::-1, ::-1]
+        values = values[::-1, ::-1].copy()
+    expected = getattr(np, name)(values)
+    target = np.ones((128, 2 * width), dtype=bool)
+    # Every output lane begins with the opposite of the expected result.
+    target[:, ::2] = ~expected
+    storage = qa.array(target)
+    output = storage[:, ::2]
+    assert getattr(qa, name)(source, out=output) is output
+    np.testing.assert_array_equal(output, expected)
+    np.testing.assert_array_equal(storage[:, 1::2], True)
+
+
+@pytest.mark.parametrize("name", ["negative", "absolute", "square", "sqrt", "floor", "ceil", "trunc", "rint"])
+@pytest.mark.parametrize("layout", ["fortran", "reversed", "stepped"])
+def test_unary_matching_and_strided_destination_special_values(name, layout):
+    data = np.resize([-0.0, 0.0, -2.75, 0.125, 3.5, np.inf, -np.inf, np.nan], (4, 16, 17))
+    data.view(np.uint64)[-1, -1, -1] = 0x7FF0000000001234
+    if layout == "fortran":
+        source = qa.array(data.T.copy()).T
+        storage = qa.full(data.T.shape, -999.0)
+        out = storage.T
+    elif layout == "reversed":
+        source = qa.array(data[::-1, ::-1, ::-1].copy())[::-1, ::-1, ::-1]
+        storage = qa.full(data.shape, -999.0)
+        out = storage[::-1, ::-1, ::-1]
+    else:
+        backing = np.zeros((4, 16, 34))
+        backing[..., ::2] = data
+        source = qa.array(backing)[..., ::2]
+        storage = qa.full(backing.shape, -999.0)
+        out = storage[..., ::2]
+    operation = getattr(qa, name)
+    with warnings.catch_warnings(record=True) as expected_warnings:
+        warnings.simplefilter("always", RuntimeWarning)
+        expected = operation(source)
+    with warnings.catch_warnings(record=True) as actual_warnings:
+        warnings.simplefilter("always", RuntimeWarning)
+        assert operation(source, out=out) is out
+    np.testing.assert_array_equal(out, expected)
+    valid = ~np.isnan(np.asarray(expected))
+    np.testing.assert_array_equal(np.signbit(np.asarray(out)[valid]), np.signbit(np.asarray(expected)[valid]))
+    assert {str(w.message) for w in actual_warnings} == {str(w.message) for w in expected_warnings}
+    if layout == "stepped":
+        np.testing.assert_array_equal(storage[..., 1::2], -999.0)
 
 
 def test_membership_compares_noncanonical_booleans_and_large_integers_on_views():

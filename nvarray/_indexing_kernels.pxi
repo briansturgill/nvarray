@@ -1342,7 +1342,13 @@ cdef bint _fill_exact_index_value(nvarray target, object value) except -1:
     if not _array_size(target):
         return True
     if not _exact_fill_bits(target._storage.kind, value, &bits):
-        return False
+        # Exact builtins have no user conversion hooks. Match _set's
+        # conversion once, after the empty check and before any writes.
+        if type(value) is not float and type(value) is not int and type(value) is not bool:
+            return False
+        value = _dtype_object(target._storage.kind)(value)
+        if not _exact_fill_bits(target._storage.kind, value, &bits):
+            return False
     _fill_index_block(
         target, target._offset, 0, _index_contiguous_suffix(target, 0), bits
     )

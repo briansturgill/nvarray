@@ -789,6 +789,24 @@ cdef void _broadcast_rows_init(
         )
 
 
+cdef inline void _collapse_matching_output_span(_BroadcastRows *it) noexcept:
+    cdef Py_ssize_t axis, dimension
+    while it.ndim > 1:
+        axis = it.ndim - 2
+        dimension = it.dims[axis]
+        if it.inner == 1:
+            it.step_a = it.a_steps[axis]
+            it.step_b = it.b_steps[axis]
+        elif dimension > 1 and (
+            it.a_steps[axis] != it.inner * it.step_a
+            or it.b_steps[axis] != it.inner * it.step_b
+        ):
+            break
+        it.inner *= dimension
+        it.rows //= dimension
+        it.ndim -= 1
+
+
 cdef inline void _broadcast_rows_next(_BroadcastRows *it) noexcept:
     cdef Py_ssize_t axis
     # Advance the outer coordinates without per-row division.
@@ -2007,6 +2025,10 @@ cdef extern from "_kernels/arithmetic.h":
         Py_ssize_t target_row, Py_ssize_t target_column,
         int op, bint reverse,
     ) noexcept
+    bint nvarray_try_dense_column_broadcast(
+        const double *source, void *target, const double *values,
+        Py_ssize_t rows, Py_ssize_t width, Py_ssize_t value_row, int op
+    ) noexcept
     void nvarray_strided_broadcast_compare(
         const double *source, unsigned char *target, const double *values,
         Py_ssize_t rows, Py_ssize_t width, Py_ssize_t source_row,
@@ -2118,6 +2140,40 @@ cdef bint _packed_repeated_float_broadcast(
             values[i] = <double>(<int64_t*>vector._storage.data)[vector._offset + i * vector_step]
         repeated = values
         value_column = 1
+    if (
+        vector_column
+        and source_column == target_column == 1
+        and source_row == target_row == width
+        and (
+            (8 <= op <= 13 and (5 <= width <= 7 or (NVARRAY_X64_SSE2 and width >= 16)))
+            or (op == 3 and reverse and (
+                5 <= width <= 7
+                or (8 <= width <= 9 and (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64)
+                    and not NVARRAY_DARWIN_ARM64)
+                or (NVARRAY_X64_SSE2 and width >= 16)
+            ))
+        )
+    ):
+        if comparison:
+            if reverse:
+                if op in (8, 9):
+                    op += 4
+                elif op in (12, 13):
+                    op -= 4
+            if nvarray_try_dense_column_broadcast(
+                source, <unsigned char*>result._storage.data + result._offset,
+                repeated, rows, width, value_row, op
+            ):
+                return True
+            if reverse:
+                if op in (8, 9):
+                    op += 4
+                elif op in (12, 13):
+                    op -= 4
+        elif nvarray_try_dense_column_broadcast(
+            source, target, repeated, rows, width, value_row, op
+        ):
+            return True
     if comparison:
         # Retain the existing comparison providers for NaNs because their
         # floating-point invalid flags can depend on the instruction used.
@@ -2221,8 +2277,22 @@ cdef void _broadcast_mixed_float_arrays(
     cdef unsigned char *comparison
     cdef char *target
     cdef double (*cached_operation)(double, double) noexcept
+    cdef bint bounded_mixed, small_mixed
     cached_operation = NULL
     _broadcast_rows_init(&it, a, b, result, size)
+    bounded_mixed = (
+        output_supplied and op in (4, 14)
+        and a._storage.kind != BOOL and b._storage.kind != BOOL
+        and result._ndim == 2
+        and (
+            not NVARRAY_AARCH64_GLIBC_239
+            or (it.rows >= 32 and a._storage.kind == FLOAT and it.step_a == 1 and out_step == 1)
+        )
+        and nvarray_can_reorder_float_elements()
+    )
+    small_mixed = it.rows < 32 or (NVARRAY_MSVC_SCALAR_LIBM and it.rows == 32)
+    if bounded_mixed and small_mixed and _broadcast_bounded_mixed_divmod(a, b, result, &it, op):
+        return
     if op == 4:
         if (
             NVARRAY_DARWIN_ARM64
@@ -2284,6 +2354,11 @@ cdef void _broadcast_mixed_float_arrays(
             a._storage.kind == FLOAT,
             cached_operation,
         )
+    ):
+        return
+    if (
+        bounded_mixed and not small_mixed
+        and _broadcast_bounded_mixed_divmod(a, b, result, &it, op)
     ):
         return
     if (
@@ -2492,7 +2567,9 @@ cdef bint _broadcast_binary_native(
     cdef Py_ssize_t first_step, second_step, first_size, second_size, operand_size
     cdef bint nan_checked = False
     cdef bint packed = False
-    if _packed_repeated_float_broadcast(a, b, result, size, op):
+    if (op <= 3 or 8 <= op <= 13 or 20 <= op <= 22) and _packed_repeated_float_broadcast(
+        a, b, result, size, op
+    ):
         return True
     if op == 3 and kind == INT and b._storage.kind == INT:
         _broadcast_int_true_divide(a, b, result, size)
@@ -2501,7 +2578,10 @@ cdef bint _broadcast_binary_native(
         if (kind == FLOAT or b._storage.kind == FLOAT) and (
             op <= 3 or 8 <= op <= 13 or (output_supplied and op in (4, 5, 14))
         ):
-            if (op == 14 or (NVARRAY_GLIBC_SCALE_COLUMNS and op == 4)) and (
+            if (
+                result._ndim == 2 and result._dims[0] >= 32
+                and (op == 14 or (NVARRAY_GLIBC_SCALE_COLUMNS and op == 4))
+            ) and (
                 (kind == FLOAT and b._storage.kind == INT)
                 or (
                     (
@@ -3086,9 +3166,10 @@ cdef inline nvarray _validated_output(object out, tuple shape, int kind, bint sc
 
 
 cdef inline nvarray _copy_output(nvarray result, nvarray output):
-    cdef Py_ssize_t i, size, width
+    cdef Py_ssize_t i, size, width, row
     cdef char *source
     cdef char *target
+    cdef _BroadcastRows it
     if result is output:
         return output
     size = result.size
@@ -3100,6 +3181,11 @@ cdef inline nvarray _copy_output(nvarray result, nvarray output):
     # Callers provide either the destination itself or an independent result.
     if _is_contiguous(result) and _is_contiguous(output):
         memcpy(target, source, size * width)
+    elif (
+        not NVARRAY_COMMON_KERNELS and size >= 32
+        and _is_contiguous(result) and _is_reversed_contiguous_unary(output)
+    ):
+        nvarray_copy_reverse_flat(target - (size - 1) * width, source, size, <int>width)
     elif _is_contiguous(result) and output._ndim == 2:
         _copy_disjoint_2d(
             output._storage.data,
@@ -3111,6 +3197,21 @@ cdef inline nvarray _copy_output(nvarray result, nvarray output):
             result,
             width,
         )
+    elif result._shape == output._shape:
+        _broadcast_rows_init(&it, result, output, output, size)
+        _collapse_matching_output_span(&it)
+        for row in range(it.rows):
+            source = <char*>result._storage.data + it.ai * width
+            target = <char*>output._storage.data + it.bi * width
+            if it.step_a == it.step_b == 1:
+                memcpy(target, source, it.inner * width)
+            elif width == 8:
+                for i in range(it.inner):
+                    memcpy(target + i * it.step_b * 8, source + i * it.step_a * 8, 8)
+            else:
+                for i in range(it.inner):
+                    target[i * it.step_b] = source[i * it.step_a]
+            _broadcast_rows_next(&it)
     else:
         for i in range(size):
             memcpy(
@@ -3121,6 +3222,44 @@ cdef inline nvarray _copy_output(nvarray result, nvarray output):
                 width,
             )
     return output
+
+
+@cython.cdivision(True)
+cdef size_t _output_stride_gcd(nvarray a, size_t period, size_t width) noexcept:
+    cdef Py_ssize_t axis
+    cdef size_t stride, remainder
+    for axis in range(a._ndim):
+        if a._dims[axis] <= 1:
+            continue
+        stride = <size_t>a._steps[axis]
+        if a._steps[axis] < 0:
+            stride = 0 - stride
+        if stride > <size_t>PY_SSIZE_T_MAX // width:
+            return 1
+        stride *= width
+        while stride:
+            remainder = period % stride
+            period = stride
+            stride = remainder
+    return period
+
+
+@cython.cdivision(True)
+cdef bint _disjoint_interleaved_outputs(
+    nvarray left, nvarray right, size_t width, size_t right_width
+) noexcept:
+    # Every element starts at the same residue as its own view's origin
+    # modulo the gcd of all active byte strides. Check the entire element,
+    # including both directions around the period for unaligned buffers.
+    cdef size_t a, b, gap
+    cdef size_t period = _output_stride_gcd(left, 0, width)
+    period = _output_stride_gcd(right, period, right_width)
+    if period < width + right_width:
+        return False
+    a = <uintptr_t>(<char*>left._storage.data + left._offset * <Py_ssize_t>width) % period
+    b = <uintptr_t>(<char*>right._storage.data + right._offset * <Py_ssize_t>right_width) % period
+    gap = b - a if b >= a else period - (a - b)
+    return gap >= width and period - gap >= right_width
 
 
 cdef bint _output_arrays_overlap(
@@ -3140,6 +3279,8 @@ cdef bint _output_arrays_overlap(
         return False
     if _is_contiguous(left) and _is_contiguous(right):
         return True
+    if _disjoint_interleaved_outputs(left, right, width, right_width):
+        return False
     addresses = set()
     for i in range(left.size):
         address = left_start + left._linear_offset(i) * width
@@ -3208,6 +3349,82 @@ cdef nvarray _direct_unary_destination(
                 return None
         elif _strided_storage_overlaps_output(a, output, _array_size(a)):
             return None
+    return output
+
+
+cdef nvarray _direct_unary_span_destination(
+    object value, object out, int kind, bint allow_fortran,
+    Py_ssize_t *source_offset, Py_ssize_t *target_offset,
+):
+    """Validate a disjoint output with the same dense physical traversal."""
+    cdef nvarray a, output
+    cdef Py_ssize_t size, axis, dimension, expected = 1, step
+    cdef unsigned remaining = 0
+    output = _direct_unary_destination(value, out, kind, allow_fortran)
+    if output is not None:
+        a = value
+        source_offset[0], target_offset[0] = a._offset, output._offset
+        return output
+    if type(value) is not nvarray:
+        return None
+    if type(out) is not nvarray:
+        out = _normalize_out(out)
+    if type(out) is not nvarray:
+        return None
+    a, output = value, out
+    if a._shape != output._shape or output._storage.kind != kind:
+        return None
+    if a._storage.kind == FLOAT and not nvarray_can_reorder_float_elements():
+        return None
+    size = _array_size(a)
+    source_offset[0], target_offset[0] = a._offset, output._offset
+    if size:
+        for axis in range(a._ndim):
+            if a._dims[axis] > 1:
+                if a._steps[axis] != output._steps[axis]:
+                    return None
+                remaining |= 1 << axis
+        # Every nontrivial axis must extend the span without a gap.
+        while remaining:
+            for axis in range(a._ndim):
+                if remaining & (1 << axis):
+                    step = a._steps[axis]
+                    if step == expected or step == -expected:
+                        dimension = a._dims[axis]
+                        if step < 0:
+                            source_offset[0] += (dimension - 1) * step
+                            target_offset[0] += (dimension - 1) * step
+                        expected *= dimension
+                        remaining &= ~(1 << axis)
+                        break
+            else:
+                return None
+        if expected != size:
+            return None
+    if output._storage.readonly:
+        output._require_writable()
+    if _strided_storage_overlaps_output(a, output, size):
+        return None
+    return output
+
+
+cdef nvarray _direct_strided_unary_destination(object value, object out, int kind):
+    cdef nvarray a, output
+    cdef Py_ssize_t size
+    if type(value) is not nvarray:
+        return None
+    if type(out) is not nvarray:
+        out = _normalize_out(out)
+    if type(out) is not nvarray:
+        return None
+    a, output = value, out
+    if a._shape != output._shape or output._storage.kind != kind:
+        return None
+    size = _array_size(a)
+    if _strided_storage_overlaps_output(a, output, size):
+        return None
+    output._require_writable()
+    _require_distinct_output_elements(output)
     return output
 
 

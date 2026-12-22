@@ -902,6 +902,18 @@ cdef object _binary(object left, object right, int op, object out=None):
                 if a._ndim == 1
                 else _new_array(a._shape, FLOAT, False)
             )
+            if (
+                NVARRAY_PARALLEL_ELEMENTWISE
+                and NVARRAY_MSVC_X64
+                and size >= 32768
+                and nvarray_parallel_elementwise(
+                    <double*>a._storage.data + a._offset,
+                    <double*>b._storage.data + b._offset,
+                    <double*>result._storage.data,
+                    size, NVARRAY_PACKED_ADD + op,
+                )
+            ):
+                return result
             if NVARRAY_ARM_NEON:
                 _fill_packed_float_arithmetic(a, b, result, size, op)
                 return result
@@ -3387,6 +3399,15 @@ cdef object _binary(object left, object right, int op, object out=None):
     float_errors = not integer and (op <= 5 or op == 14)
     if float_errors:
         _begin_float_errors(&saved_errors)
+    if (
+        options and scalar_array is None and op in (4, 14)
+        and akind == bkind == FLOAT and output._ndim == 2
+        and _strided_output_safe(a, output, size)
+        and _strided_output_safe(b, output, size)
+        and _broadcast_repeated_float_divmod_output(a, b, output, size, op)
+    ):
+        _finish_float_errors(&saved_errors, op, False, False)
+        return output
     if (
         options
         and scalar_array is None

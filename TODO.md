@@ -27,6 +27,11 @@ coverage checklist links the executable evidence.
 
 ## Intentionally excluded
 
+Keep the standalone `where` selection and index function. The `where=`
+keyword has been removed. Complex storage is outside the project scope.
+Keep `real`, `imag`, `conjugate`, `iscomplex` and `iscomplexobj` out of the
+public API. Ask the maintainer directly before reversing these decisions.
+
 Do not add sig/signature, initial, subok, device, like, precomputed mean,
 stable, cross axisa/axisb/axisc, ndmin/ndmax, unique sorted, or searchsorted
 sorter. NumPy arrays must be converted explicitly before use as indices.

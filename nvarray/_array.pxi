@@ -157,7 +157,7 @@ cdef extern from *:
     struct nvarray_large_buffer_cache {
         static constexpr size_t capacity = 32;
         static constexpr size_t byte_limit = 16 * 1024 * 1024;
-        static constexpr size_t block_limit = 1024 * 1024;
+        static constexpr size_t block_limit = byte_limit;
         struct Entry { void *data; size_t bytes; };
         Entry entries[capacity];
         size_t count = 0;

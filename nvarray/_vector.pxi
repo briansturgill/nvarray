@@ -1482,6 +1482,38 @@ cdef bint _coplanar_float(
     return True
 
 
+cdef int _coplanar_bounded_integer(
+    nvarray points, Py_ssize_t count, Py_ssize_t row_step, Py_ssize_t col_step
+) noexcept:
+    # With |coordinate| <= 2**18, differences are at most 2**19,
+    # cross products at most 2**39, and the triple product < 2**60.
+    # Return -1 to repeat with arbitrary precision if a coordinate is wider.
+    cdef int64_t xyz[3][3]
+    cdef int64_t x, y, z, ux, uy, uz, vx, vy, vz, nx, ny, nz
+    cdef Py_ssize_t i, j, offset
+    for i in range(3):
+        offset = points._offset + i * row_step
+        for j in range(3):
+            x = _read_int(points._storage, offset + j * col_step)
+            if x < -262144 or x > 262144:
+                return -1
+            xyz[i][j] = x
+    ux, uy, uz = xyz[1][0] - xyz[0][0], xyz[1][1] - xyz[0][1], xyz[1][2] - xyz[0][2]
+    vx, vy, vz = xyz[2][0] - xyz[0][0], xyz[2][1] - xyz[0][1], xyz[2][2] - xyz[0][2]
+    nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+    for i in range(3, count):
+        offset = points._offset + i * row_step
+        x = _read_int(points._storage, offset)
+        y = _read_int(points._storage, offset + col_step)
+        z = _read_int(points._storage, offset + 2 * col_step)
+        if (x < -262144 or x > 262144 or y < -262144 or y > 262144 or
+                z < -262144 or z > 262144):
+            return -1
+        if nx * (x - xyz[0][0]) + ny * (y - xyz[0][1]) + nz * (z - xyz[0][2]):
+            return 0
+    return 1
+
+
 def coplanar(points):
     """Test whether points lie in one plane.
 
@@ -1506,6 +1538,9 @@ def coplanar(points):
         return _coplanar_float(
             <const double*>a._storage.data + o, n, row_step, col_step
         )
+    cdef int bounded = _coplanar_bounded_integer(a, n, row_step, col_step)
+    if bounded >= 0:
+        return bool(bounded)
     x0 = a._get(o)
     y0 = a._get(o + col_step)
     z0 = a._get(o + 2 * col_step)

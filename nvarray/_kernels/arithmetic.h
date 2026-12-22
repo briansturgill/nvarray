@@ -36,6 +36,10 @@ void nvarray_strided_repeated_row_arithmetic(
         Py_ssize_t target_row, Py_ssize_t target_column,
         int op, bool reverse) noexcept;
 
+bool nvarray_try_dense_column_broadcast(
+        const double *source, void *target, const double *values,
+        Py_ssize_t rows, Py_ssize_t width, Py_ssize_t value_row, int op) noexcept;
+
 void nvarray_strided_broadcast_compare(
         const double *source, unsigned char *target, const double *values,
         Py_ssize_t rows, Py_ssize_t width, Py_ssize_t source_row, Py_ssize_t source_column,
@@ -44,6 +48,10 @@ void nvarray_strided_broadcast_compare(
 
 void nvarray_xor_three_truth_int64(const int64_t *source, unsigned char *target,
                                   Py_ssize_t size, bool first, bool second, bool third) noexcept;
+
+void nvarray_clip_repeated_row(const double *source, const double *lower,
+                               const double *upper, double *target,
+                               Py_ssize_t size, Py_ssize_t width) noexcept;
 
 uint64_t nvarray_strided_broadcast_extreme(
         const double *left, const double *right, double *target,
@@ -57,3 +65,15 @@ void nvarray_short_column_sum(const double *source, double *target,
 void nvarray_short_column_truth(const double *source, unsigned char *target,
                                 Py_ssize_t rows, Py_ssize_t columns,
                                 Py_ssize_t column_step, bool all) noexcept;
+
+bool nvarray_bounded_broadcast_divmod(
+        const double *left, const double *right, double *target,
+        Py_ssize_t rows, Py_ssize_t width, Py_ssize_t left_row, Py_ssize_t left_col,
+        Py_ssize_t right_row, Py_ssize_t right_col, Py_ssize_t target_row,
+        Py_ssize_t target_col, bool quotient) noexcept;
+
+bool nvarray_bounded_mixed_divmod(
+        const double *floating, const int64_t *integer, double *target,
+        Py_ssize_t rows, Py_ssize_t width, Py_ssize_t float_row, Py_ssize_t float_col,
+        Py_ssize_t int_row, Py_ssize_t int_col, Py_ssize_t target_row,
+        Py_ssize_t target_col, bool quotient, bool integer_left) noexcept;

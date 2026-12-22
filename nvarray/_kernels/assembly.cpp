@@ -6,6 +6,67 @@
 #include <arm_neon.h>
 #endif
 
+#if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64 || NVARRAY_MSVC_X64
+template<int count, int third_step>
+static void nvarray_stack_vector_words_loop(
+        const char *first, const char *second, const char *third,
+        char *__restrict target, Py_ssize_t rows) noexcept {
+    Py_ssize_t i = 0;
+#if NVARRAY_MSVC_ARM64 || (NVARRAY_ARM_NEON && defined(__GNUC__) && !defined(__clang__))
+    for (; i + 1 < rows; i += 2) {
+        uint64x2_t a, b;
+        std::memcpy(&a, first + i * sizeof(uint64_t), sizeof(a));
+        std::memcpy(&b, second + i * sizeof(uint64_t), sizeof(b));
+        auto *out = reinterpret_cast<uint64_t *>(target + i * count * sizeof(uint64_t));
+        if constexpr (count == 2) {
+            const uint64x2x2_t words = {{a, b}};
+            vst2q_u64(out, words);
+        } else {
+            uint64x2_t c;
+            if constexpr (third_step == 1) {
+                std::memcpy(&c, third + i * sizeof(uint64_t), sizeof(c));
+            } else {
+                uint64_t first_word, second_word;
+                std::memcpy(&first_word, third + i * third_step * sizeof(uint64_t), sizeof(first_word));
+                std::memcpy(&second_word, third + (i + 1) * third_step * sizeof(uint64_t), sizeof(second_word));
+                c = vsetq_lane_u64(second_word, vdupq_n_u64(first_word), 1);
+            }
+            const uint64x2x3_t words = {{a, b, c}};
+            vst3q_u64(out, words);
+        }
+    }
+#endif
+    for (; i < rows; ++i) {
+        char *out = target + i * count * sizeof(uint64_t);
+        std::memcpy(out, first + i * sizeof(uint64_t), sizeof(uint64_t));
+        std::memcpy(out + sizeof(uint64_t), second + i * sizeof(uint64_t), sizeof(uint64_t));
+        if constexpr (count == 3)
+            std::memcpy(out + 2 * sizeof(uint64_t),
+                        third + i * third_step * sizeof(uint64_t), sizeof(uint64_t));
+    }
+}
+#endif
+
+bool nvarray_stack_vector_words(const char *first, const char *second, const char *third,
+        char *target, Py_ssize_t rows, Py_ssize_t count,
+        Py_ssize_t first_step, Py_ssize_t second_step, Py_ssize_t third_step) noexcept {
+#if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64 || NVARRAY_MSVC_X64
+    if (first_step != sizeof(uint64_t) || second_step != sizeof(uint64_t))
+        return false;
+    if (count == 2)
+        nvarray_stack_vector_words_loop<2, 0>(first, second, third, target, rows);
+    else if (count == 3 && third_step == sizeof(uint64_t))
+        nvarray_stack_vector_words_loop<3, 1>(first, second, third, target, rows);
+    else if (count == 3 && third_step == 3 * sizeof(uint64_t))
+        nvarray_stack_vector_words_loop<3, 3>(first, second, third, target, rows);
+    else
+        return false;
+    return true;
+#else
+    return false;
+#endif
+}
+
 #if defined(__has_builtin)
 #if __has_builtin(__builtin_shufflevector) && !defined(_MSC_VER)
 #define NVARRAY_TRANSPOSE_WORD_SHUFFLE 1

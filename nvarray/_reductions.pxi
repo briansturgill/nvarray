@@ -3170,8 +3170,10 @@ def mean(value, axis=None, keepdims=False, *, dtype=None, out=None):
         return result / count
     warnings.warn("Mean of empty slice.", RuntimeWarning, stacklevel=2)
     if isinstance(result, nvarray):
-        for i in range((<nvarray>result).size):
-            (<nvarray>result)._set(i, NAN)
+        # _reduce allocated a contiguous float64 sum for every empty group.
+        accelerated = result
+        for i in range(_array_size(accelerated)):
+            (<double*>accelerated._storage.data)[i] = NAN
         return result
     return float("nan")
 

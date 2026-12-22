@@ -41,6 +41,11 @@ Specialize for an **architecture/platform pairing** only when broader implementa
 
 ## Public API changes
 
+Ask the maintainer directly and obtain approval before restoring any
+deliberately removed function, argument, or behavior. Check the decisions
+in [TODO.md](TODO.md) and the current public signatures first. Historical
+audits and NumPy signatures can describe features intentionally excluded here.
+
 When adding, removing, or changing a public function, method, or argument:
 
 - Update all affected tests and benchmarks in the same change. Remove obsolete cases and update benchmark inputs, expected results, and report labels as needed.

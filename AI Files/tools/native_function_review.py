@@ -18,21 +18,60 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument(
     "--check", action="store_true", help="fail on ledger drift or open function records"
 )
+parser.add_argument("--manifest", type=Path, help="read only the named path coverage run")
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[1] / "vectorization-audit"
 inventories = {}
-for path in sorted(root.glob("native-functions-*.csv")):
-    inventories[path.stem.removeprefix("native-functions-")] = list(
-        csv.DictReader(path.open())
-    )
+if args.manifest:
+    from path_coverage import HOSTS, MODES, ROOT, artifact_issues, document, read, sha, source_hashes
+
+    root = args.manifest.resolve().parent
+    run = document(args.manifest)
+    problems = artifact_issues(run, root)
+    if problems:
+        raise SystemExit("\n".join(problems))
+    current = source_hashes(ROOT)
+    required_builds = {f"{host}-{mode}" for host in HOSTS for mode in MODES}
+    if set(run["profiles"]) != required_builds:
+        raise SystemExit("Incomplete path coverage matrix")
+    profiles, quarantined = {}, set()
+    for key, info in sorted(run["profiles"].items()):
+        for file in ("audit-results.json.gz", "native-functions.csv.gz", "path-tests.json.gz"):
+            name = f"{key}/{file}"
+            if run["files"].get(name) != sha(root / name):
+                raise SystemExit(f"Missing or changed {name}")
+        record = document(root / key / "audit-results.json.gz")
+        if (record["source_hashes"] != current or record["pytest_exit"] or
+                record["common_kernels"] != key.endswith("-common") or
+                record["build"]["host"].lower() != info["node"].lower()):
+            raise SystemExit(f"Stale or mismatched compiler profile {key}")
+        build = info["platform"] + ("-common" if record["common_kernels"] else "")
+        if build in inventories:
+            raise SystemExit(f"Duplicate compiler profile {build}")
+        profiles[build] = key
+        if key in ("fred-native", "bill-native"):
+            compiler = document(root / key / "pgo-audit-results.json.gz")
+            if (compiler["source_hashes"] != current or compiler["build"]["sha256"] != info["compiler_binary"]
+                    or compiler["build"]["host"].lower() != info["node"].lower()
+                    or compiler["common_kernels"] or compiler["pytest_exit"] != info["compiler_status"]):
+                raise SystemExit(f"Stale PGO profile {key}")
+            if compiler["pytest_exit"]:
+                quarantined.add(build)
+        inventories[build] = read(root / key / "native-functions.csv.gz")
+else:
+    for path in sorted(root.glob("native-functions-*.csv")):
+        inventories[path.stem.removeprefix("native-functions-")] = list(
+            csv.DictReader(path.open())
+        )
+blocked = {name: inventories.pop(name) for name in sorted(quarantined)} if args.manifest else {}
 supplemental = {}
 llvm_arm64 = root / "windows-arm64-llvm/functions.csv"
-if llvm_arm64.is_file():
+if not args.manifest and llvm_arm64.is_file():
     supplemental["arm64-windows-clang"] = list(csv.DictReader(llvm_arm64.open()))
 sancov_arm64 = root / "windows-arm64-msvc/sancov-functions.csv"
 msvc_arm64_hits = (
     {r["mangled"] for r in csv.DictReader(sancov_arm64.open()) if int(r["calls"])}
-    if sancov_arm64.is_file()
+    if not args.manifest and sancov_arm64.is_file()
     else set()
 )
 hits = defaultdict(set)
@@ -557,6 +596,12 @@ counts = Counter()
 with io.StringIO(newline="") as f:
     w = csv.DictWriter(f, fields)
     w.writeheader()
+    for build, rows in blocked.items():
+        for row in rows:
+            counts[build, "quarantined"] += 1
+            w.writerow(dict(build=build, source=row["source"], line=row["line"],
+                            function=row["function"], status="quarantined",
+                            reason="Separate PGO binary failed numerical tests. See the failure list."))
     for build, rows in inventories.items():
         for row in rows:
             if not int(row["calls"]):
@@ -594,7 +639,17 @@ else:
     path.write_text(ledger)
 for (build, status), count in sorted(counts.items()):
     print(build, status, count)
-if args.check:
+if args.check and args.manifest:
+    required = set((root.parent / "required-audit-cases.txt").read_text().splitlines())
+    for build, key in profiles.items():
+        results = document(root / key / "path-tests.json.gz")["results"]
+        missing = required - set(results)
+        if missing:
+            raise SystemExit(f"{build} missing required tests: {sorted(missing)}")
+        print(build, sum(results[node] != "passed" for node in required), "required tests without passes")
+    if blocked or any(status == "open" for _, status in counts):
+        raise SystemExit("Native function review has unresolved records")
+elif args.check:
     audit_tool = Path(__file__).with_name("vectorization_audit.py")
     checkout = root.parents[1]
     current_hashes = runpy.run_path(str(audit_tool))["source_hashes"](checkout)
@@ -607,9 +662,9 @@ if args.check:
         )
         for build in inventories
     }
-    if llvm_arm64.is_file():
+    if not args.manifest and llvm_arm64.is_file():
         evidence_files["arm64-windows-clang"] = llvm_arm64.with_name("audit-results.json")
-    if sancov_arm64.is_file():
+    if not args.manifest and sancov_arm64.is_file():
         evidence_files["arm64-windows-sancov"] = sancov_arm64.with_name("sancov-audit-results.json")
         evidence_files["arm64-windows-sancov-noinline"] = sancov_arm64.with_name("sancov-noinline-audit-results.json")
     for build, evidence in evidence_files.items():

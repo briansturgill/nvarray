@@ -1,4 +1,8 @@
 cdef extern from "_kernels/arithmetic.h":
+    void nvarray_clip_repeated_row(
+        const double *source, const double *lower, const double *upper,
+        double *target, Py_ssize_t size, Py_ssize_t width,
+    ) noexcept
     uint64_t _quiet_extreme_bits "nvarray_quiet_extreme_bits"(
         uint64_t abits, uint64_t bbits, int op, uint64_t *signaling
     ) noexcept
@@ -594,7 +598,7 @@ cdef object _logical_scalar(object left, object right, int op, object out=None):
         if (
             op == 0
             and source._storage.kind == FLOAT
-            and (scalar_int > 9007199254740992 or scalar_int < -9007199254740992)
+            and (scalar_int > <int64_t>9007199254740992 or scalar_int < -<int64_t>9007199254740992)
         ):
             return None
         scalar = scalar_int != 0
@@ -603,8 +607,8 @@ cdef object _logical_scalar(object left, object right, int op, object out=None):
         integer_source = <int64_t*>source._storage.data + source._offset
         for i in range(size):
             if (
-                integer_source[i] > 9007199254740992
-                or integer_source[i] < -9007199254740992
+                integer_source[i] > <int64_t>9007199254740992
+                or integer_source[i] < -<int64_t>9007199254740992
             ):
                 return None
     if out is None:
@@ -1033,6 +1037,7 @@ cdef bint _packed_repeated_float_extreme(
     cdef bint reverse, column = False, vector_column, dense, nan_free = False
     cdef Py_ssize_t width, rows, block, i, count, source_size, vector_size
     cdef Py_ssize_t source_row, source_column, value_row, value_column, target_row, target_column
+    cdef Py_ssize_t block_rows, block_count
     cdef uint64_t signaling
     cdef double bounds[512]
     cdef double *source
@@ -1089,6 +1094,21 @@ cdef bint _packed_repeated_float_extreme(
     # Expand a bounded, invariant row on the stack to reuse the existing
     # contiguous extrema providers over hundreds of elements per call.
     if dense and not column and not vector_column and width <= 512:
+        # The existing x86 and MSVC ARM64 vector providers are faster on
+        # packed repeated rows, including irregular input values.
+        if (
+            not (NVARRAY_X64_SSE2 or NVARRAY_MSVC_ARM64)
+            and size >= 512 and not _contains_nan(source, size) and not _contains_nan(row, width)
+        ):
+            if reverse:
+                nvarray_strided_broadcast_extreme(
+                    row, source, target, rows, width, 0, 1, width, 1, width, 1, op, True,
+                )
+            else:
+                nvarray_strided_broadcast_extreme(
+                    source, row, target, rows, width, width, 1, 0, 1, width, 1, op, True,
+                )
+            return True
         block = width * min(128, 512 // width)
         for i in range(0, block, width):
             memcpy(bounds + i, row, width * sizeof(double))
@@ -1104,6 +1124,34 @@ cdef bint _packed_repeated_float_extreme(
                 _float_extreme_row(row, source + i, target + i, width, 1, 1, op)
             else:
                 _float_extreme_row(source + i, row, target + i, width, 1, 1, op)
+    elif (
+        dense and vector_column and size >= 65536
+        and (
+            (NVARRAY_AARCH64_GLIBC_239 and width >= 16)
+            or ((NVARRAY_X64_SSE2 or NVARRAY_MSVC_ARM64) and width >= 31)
+        )
+    ):
+        # Keep the inspected data cache-resident while selecting extrema.
+        # The stepped and short-row providers benefit from larger spans.
+        block_rows = max(1, 4096 // width)
+        signaling = 0
+        for i in range(0, rows, block_rows):
+            block_count = min(block_rows, rows - i)
+            nan_free = not _contains_nan(source + i * width, block_count * width) and not _contains_nan(
+                row + i, block_count
+            )
+            if reverse:
+                signaling |= nvarray_strided_broadcast_extreme(
+                    row + i, source + i * width, target + i * width,
+                    block_count, width, 1, 0, width, 1, width, 1, op, nan_free,
+                )
+            else:
+                signaling |= nvarray_strided_broadcast_extreme(
+                    source + i * width, row + i, target + i * width,
+                    block_count, width, width, 1, 1, 0, width, 1, op, nan_free,
+                )
+        if signaling and feraiseexcept(FE_INVALID) != 0:
+            raise RuntimeError("could not raise floating-point invalid exception")
     else:
         source_row = (1 if column else width) if dense else matrix._steps[0]
         source_column = 0 if column else matrix._steps[matrix._ndim - 1]
@@ -3813,8 +3861,11 @@ cdef bint _try_packed_float_array_output(
     if target != left_data and target != right_data:
         if (
             NVARRAY_PARALLEL_ELEMENTWISE
-            and a._ndim == 1
             and size >= 32768
+            and (
+                a._ndim == 1
+                or ((NVARRAY_X64_SSE2 or NVARRAY_DARWIN_ARM64) and _is_contiguous(a))
+            )
             and nvarray_parallel_elementwise(
                 left_data, right_data, target, size, NVARRAY_PACKED_ADD + op
             )
@@ -3828,6 +3879,17 @@ cdef bint _try_packed_float_array_output(
                 left_data, right_data, target, size
             ):
                 return True
+        if (
+            NVARRAY_PARALLEL_ELEMENTWISE and not ordered and op in (0, 2)
+            and size >= 128 and (not NVARRAY_X64_SSE2 or size % 4 != 0)
+            and nvarray_can_reorder_float_elements()
+        ):
+            _begin_float_errors(&saved)
+            if nvarray_serial_packed_commutative(left_data, right_data, target, size, op):
+                _finish_float_errors(&saved, op, False, False)
+                return True
+            if fesetexceptflag(&saved, FE_INVALID | FE_DIVBYZERO | FE_OVERFLOW) != 0:
+                raise RuntimeError("could not restore floating-point exception state")
     if ordered:
         flags = nvarray_packed_arithmetic_flags(
             left_data, right_data, target, size, op, 1, 1
@@ -3838,6 +3900,7 @@ cdef bint _try_packed_float_array_output(
             return True
     elif (
         op != 1
+        and not NVARRAY_ORDERED_X64_ARITHMETIC
         and _packed_contains_nan(right_data, size)
         and _packed_contains_nan(left_data, size)
     ):
@@ -3890,24 +3953,23 @@ cdef object _direct_native_array_output(object left, object right, object out, i
         )
         and (
             (
-                op < 3
-                and a._ndim == b._ndim == output._ndim == 1
+                a._ndim == b._ndim == output._ndim == 1
                 and a._dims[0] == b._dims[0] == output._dims[0]
                 and a._steps[0] == b._steps[0] == output._steps[0] == 1
-            )
-            or (
-                op < 3
-                and output._ndim > 1
-                and a._shape == b._shape == output._shape
-                and _is_contiguous(a)
-                and _is_contiguous(b)
-                and _is_contiguous(output)
             )
             or (
                 output._ndim == 2
                 and output._dims[0] > 1
                 and output._dims[1] > 1
+                and output._steps[0] == 1
                 and _matching_fortran_binary_output(a, b, output)
+            )
+            or (
+                output._ndim > 1
+                and _is_contiguous(output)
+                and a._shape == b._shape == output._shape
+                and _is_contiguous(a)
+                and _is_contiguous(b)
             )
         )
     ):
@@ -3934,14 +3996,23 @@ cdef object _direct_native_array_output(object left, object right, object out, i
                 left_distance >= width
                 and right_distance >= width
                 and nvarray_can_reorder_float_elements()
-                and _try_packed_float_divide(
-                    <double*
-                    >a._storage.data + a._offset,
-                    <double*
-                    >b._storage.data + b._offset,
-                    <double*
-                    >output._storage.data + output._offset,
-                    size,
+                and (
+                    (
+                        NVARRAY_PARALLEL_ELEMENTWISE and size >= 32768
+                        and (NVARRAY_X64_SSE2 or NVARRAY_DARWIN_ARM64)
+                        and nvarray_parallel_elementwise(
+                            <double*>a._storage.data + a._offset,
+                            <double*>b._storage.data + b._offset,
+                            <double*>output._storage.data + output._offset,
+                            size, NVARRAY_PACKED_DIVIDE,
+                        )
+                    )
+                    or _try_packed_float_divide(
+                        <double*>a._storage.data + a._offset,
+                        <double*>b._storage.data + b._offset,
+                        <double*>output._storage.data + output._offset,
+                        size,
+                    )
                 )
             ):
                 return output
@@ -4021,6 +4092,11 @@ cdef object _direct_native_array_output(object left, object right, object out, i
             return None
         _begin_float_errors(&saved)
         performed = _broadcast_binary_native(a, b, output, size, op, True)
+        _finish_float_errors(&saved, op, False, False)
+        return output if performed else None
+    if op in (4, 14) and a_kind == b_kind == FLOAT and output._ndim == 2:
+        _begin_float_errors(&saved)
+        performed = _broadcast_repeated_float_divmod_output(a, b, output, size, op, True)
         _finish_float_errors(&saved, op, False, False)
         return output if performed else None
     if op in (4, 5, 14):
@@ -6545,6 +6621,33 @@ def clip(
                 _broadcast_rows_next(&upper_rows)
         return _scalar_result(result, scalar_output)
     if a._storage.kind == FLOAT:
+        if (
+            NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+            and size >= 512 and result._ndim >= 2 and a._shape == shape
+            and lower is not None and upper is not None
+            and lower_kind == FLOAT and upper_kind == FLOAT
+            and 1 < result._dims[result._ndim - 1] <= 512
+            and _array_size(lower) == _array_size(upper) == result._dims[result._ndim - 1]
+            and lower._dims[lower._ndim - 1] == result._dims[result._ndim - 1]
+            and upper._dims[upper._ndim - 1] == result._dims[result._ndim - 1]
+            and _is_contiguous(a) and _is_contiguous(lower) and _is_contiguous(upper)
+        ):
+            inner = result._dims[result._ndim - 1]
+            source = <double*>a._storage.data + a._offset
+            lower_data = <double*>lower._storage.data + lower._offset
+            upper_data = <double*>upper._storage.data + upper._offset
+            if (
+                not _contains_nan(source, size)
+                and not _contains_nan(lower_data, inner)
+                and not _contains_nan(upper_data, inner)
+                and _nonzero_divisors(lower_data, inner)
+                and _nonzero_divisors(upper_data, inner)
+            ):
+                nvarray_clip_repeated_row(
+                    source, lower_data, upper_data, <double*>result._storage.data,
+                    size, inner,
+                )
+                return _scalar_result(result, scalar_output)
         lower_source = lower if lower is not None else a
         upper_source = upper if upper is not None else a
         _broadcast_rows_init(&lower_rows, a, lower_source, result, size)

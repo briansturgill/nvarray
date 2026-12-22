@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 AUDIT = Path(__file__).with_name("vectorization_audit.py")
 
 
-def run(checkout, pgomgr, undname):
+def run(checkout, pgomgr, undname, common=False):
     checkout.mkdir(parents=True)
     ignore = shutil.ignore_patterns("__pycache__", "*.so", "*.pyd", "_core.cpp")
     for name in ("nvarray", "tests", "benchmarks", "AI Files"):
@@ -31,7 +31,7 @@ def run(checkout, pgomgr, undname):
         "PYTHONPATH": str(checkout),
         "OPENBLAS_NUM_THREADS": "1",
         "OMP_NUM_THREADS": "1",
-        "_CL_": "/O2 /Ob0 /GL /Zi",
+        "_CL_": "/O2 /Ob0 /GL /Zi" + (" /DNVARRAY_COMMON_KERNELS" if common else ""),
         "_LINK_": f'/LTCG /GENPROFILE:COUNTER64,EXACT /PGD:"{pgd}" /OPT:NOREF /OPT:NOICF',
     }
     with (checkout / "build.log").open("w") as log:
@@ -64,7 +64,8 @@ def run(checkout, pgomgr, undname):
             [str(pgomgr), "/summary", "/detail", "/unique", str(pgd)],
             cwd=checkout, stdout=log, stderr=subprocess.STDOUT, check=True,
         )
-    inventory(report, destination / "native-functions.csv", undname)
+    if undname:
+        inventory(report, destination / "native-functions.csv", undname)
     return status
 
 
@@ -73,5 +74,6 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     parser.add_argument("--pgomgr", type=Path, required=True)
     parser.add_argument("--undname", default="llvm-undname")
+    parser.add_argument("--common", action="store_true")
     args = parser.parse_args()
-    raise SystemExit(run(args.directory.resolve(), args.pgomgr.resolve(), args.undname))
+    raise SystemExit(run(args.directory.resolve(), args.pgomgr.resolve(), args.undname, args.common))

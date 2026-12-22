@@ -185,10 +185,13 @@ def test_all_project_sources_parse_and_are_idempotent():
 def test_real_source_with_artificial_spacing_changes():
     path = ROOT / "nvarray" / "_array.pxi"
     original = path.read_bytes()
-    altered = original.replace(b"self.data = NULL", b"self.data=NULL", 1)
-    assert altered != original
+    # Introduce a known defect without depending on a particular storage implementation.
+    newline = b"\r\n" if b"\r\n" in original else b"\n"
+    prefix = original + newline + b"cdef void _spacing_probe():" + newline
+    altered = prefix + b"    cdef void *data=NULL" + newline
     result = format_bytes(altered, ".pxi")
-    assert result == original
+    assert result == format_bytes(prefix + b"    cdef void *data = NULL" + newline, ".pxi")
+    assert result.endswith(b"    cdef void *data = NULL" + newline)
     assert format_bytes(result, ".pxi") == result
 
 

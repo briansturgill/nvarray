@@ -10,6 +10,14 @@
 
 ## Data types and compatibility
 
+- `arange` converts each computed value to the output dtype. For example,
+  `arange(0, 2, 0.6, dtype=int)` returns `[0, 0, 1, 1]`. NumPy converts the
+  effective step to an integer and produces four zeros. Boolean ranges of
+  more than two elements are allowed and convert each value to its truth
+  value. Use Python types or the supported string spellings for `dtype`.
+  An integer zero in the first addition preserves the other operand's
+  zero sign.
+
 - The supported data types are `bool`, `int64`, and `float64`. Complex numbers,
   structured dtypes used by upstream STL code, and `float32` mesh output are
   unsupported.

@@ -145,6 +145,27 @@ cdef extern from *:
         }
     }
 
+    template<int op>
+    static void nvarray_predicate_strided_destination(
+            const double *source, unsigned char *target, Py_ssize_t length,
+            Py_ssize_t source_step, Py_ssize_t target_step) noexcept {
+        for (Py_ssize_t i = 0; i < length; ++i)
+            target[i * target_step] = nvarray_classify_word<double, op>(source + i * source_step);
+    }
+
+    static void nvarray_float_predicate_strided_output(
+            const double *source, unsigned char *target, Py_ssize_t length,
+            Py_ssize_t source_step, Py_ssize_t target_step, int op) noexcept {
+        switch (op) {
+            case 0: return nvarray_predicate_strided_destination<0>(source, target, length, source_step, target_step);
+            case 1: return nvarray_predicate_strided_destination<1>(source, target, length, source_step, target_step);
+            case 2: return nvarray_predicate_strided_destination<2>(source, target, length, source_step, target_step);
+            case 3: return nvarray_predicate_strided_destination<3>(source, target, length, source_step, target_step);
+            case 4: return nvarray_predicate_strided_destination<4>(source, target, length, source_step, target_step);
+            default: return nvarray_predicate_strided_destination<5>(source, target, length, source_step, target_step);
+        }
+    }
+
     static bool nvarray_all_finite(const double *source, Py_ssize_t size) noexcept {
         // Reduce one cache-sized block at a time so sparse exceptional
         // values still fail promptly and the compiler can vectorize.
@@ -175,6 +196,9 @@ cdef extern from *:
         Py_ssize_t columns,
         Py_ssize_t row_step,
         Py_ssize_t column_step,
+    ) noexcept
+    void nvarray_float_predicate_strided_output(
+        const double *, unsigned char *, Py_ssize_t, Py_ssize_t, Py_ssize_t, int
     ) noexcept
     bint nvarray_all_finite(const double *source, Py_ssize_t size) noexcept
     void nvarray_signbit_int_span(
@@ -669,16 +693,7 @@ cdef nvarray _try_column_major_binary(
                             and (
                                 size <= 256
                                 or (
-                                    (
-                                        NVARRAY_ARM_NEON
-                                        or op == 1
-                                        or out is not None
-                                        or (
-                                            NVARRAY_PARALLEL_ELEMENTWISE
-                                            and size >= 32768
-                                        )
-                                    )
-                                    and NVARRAY_IEEE_BINARY64
+                                    NVARRAY_IEEE_BINARY64
                                     and sizeof(double) == sizeof(uint64_t)
                                 )
                             )
@@ -731,8 +746,7 @@ cdef nvarray _try_column_major_binary(
                 if 0 <= op < 3 and (
                     size <= 256
                     or (
-                        (NVARRAY_ARM_NEON or op == 1)
-                        and NVARRAY_IEEE_BINARY64
+                        NVARRAY_IEEE_BINARY64
                         and sizeof(double) == sizeof(uint64_t)
                     )
                 ):
@@ -785,11 +799,57 @@ cdef inline object _apply_predicate(
     int op,
     bint keep_order,
 ):
-    cdef nvarray direct_output
+    cdef nvarray a, direct_output
+    cdef Py_ssize_t source_offset, target_offset, size, row, i
+    cdef _BroadcastRows it
+    cdef unsigned char *target
+    cdef double *source
     if out is not None:
         direct_output = _direct_unary_destination(value, out, BOOL, allow_fortran=True)
         if direct_output is not None:
             return _predicate_output(<nvarray>value, direct_output, op)
+        direct_output = _direct_unary_span_destination(
+            value, out, BOOL, True, &source_offset, &target_offset)
+        if direct_output is not None:
+            a = value
+            if a._storage.kind == FLOAT and not (
+                (NVARRAY_IEEE_BINARY64 or NVARRAY_DARWIN_ARM64)
+                and sizeof(double) == sizeof(uint64_t)
+            ):
+                return _store_result(
+                    _numeric_predicate(value, op, None, keep_order), out, casting)
+            size = _array_size(a)
+            if size:
+                target = <unsigned char*>direct_output._storage.data + target_offset
+                if a._storage.kind == FLOAT:
+                    _float_predicate_bits(<double*>a._storage.data + source_offset,
+                                          target, size, 1, op)
+                elif op == 3 and a._storage.kind == INT:
+                    nvarray_signbit_int_span(<int64_t*>a._storage.data + source_offset,
+                                             target, size, 1)
+                else:
+                    memset(target, op == 2, size)
+            return direct_output
+        if type(value) is nvarray and (<nvarray>value)._storage.kind == FLOAT and (
+            NVARRAY_IEEE_BINARY64 or NVARRAY_DARWIN_ARM64
+        ) and sizeof(double) == sizeof(uint64_t):
+            direct_output = _direct_strided_unary_destination(value, out, BOOL)
+            if direct_output is not None:
+                a = value
+                size = _array_size(a)
+                if size:
+                    _broadcast_rows_init(&it, a, direct_output, direct_output, size)
+                    _collapse_matching_output_span(&it)
+                    for row in range(it.rows):
+                        source = <double*>a._storage.data + it.ai
+                        target = <unsigned char*>direct_output._storage.data + it.bi
+                        if it.step_b == 1:
+                            _float_predicate_bits(source, target, it.inner, it.step_a, op)
+                        else:
+                            nvarray_float_predicate_strided_output(
+                                source, target, it.inner, it.step_a, it.step_b, op)
+                        _broadcast_rows_next(&it)
+                return direct_output
         return _store_result(
             _numeric_predicate(value, op, None, keep_order), out, casting
         )
@@ -928,7 +988,7 @@ cdef void _square_packed(
 
 cdef object _direct_real_output(object value, object out, int op):
     cdef nvarray a, output
-    cdef Py_ssize_t i, length, start
+    cdef Py_ssize_t i, length, start, source_offset, target_offset
     cdef double *source
     cdef double *target
     if type(value) is not nvarray:
@@ -936,11 +996,13 @@ cdef object _direct_real_output(object value, object out, int op):
     a = value
     if a._storage.kind != FLOAT:
         return None
-    output = _direct_unary_destination(a, out, FLOAT, allow_fortran=True)
+    output = _direct_unary_span_destination(a, out, FLOAT, True, &source_offset, &target_offset)
     if output is None:
+        if op in (0, 1, 3):
+            return _direct_strided_real_math_output(value, out, op)
         return None
-    source = <double*>a._storage.data + a._offset
-    target = <double*>output._storage.data + output._offset
+    source = <double*>a._storage.data + source_offset
+    target = <double*>output._storage.data + target_offset
     length = _array_size(a)
     if op == 0:
         _square_packed(source, target, length)

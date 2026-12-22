@@ -547,40 +547,106 @@ def linspace(start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis
 
 cdef extern from *:
     """
+    #include <cmath>
+    template<class T>
     struct nvarray_unit_range_prefix {
         static constexpr int size = 1024;
-        int64_t values[size];
+        T values[size];
         constexpr nvarray_unit_range_prefix() : values{} {
             for (int i = 0; i < size; ++i) values[i] = i;
         }
     };
 
-    static bool nvarray_copy_unit_range(int64_t *target, Py_ssize_t count) noexcept {
-        if (count < 32 || count > nvarray_unit_range_prefix::size) return false;
-        static constexpr nvarray_unit_range_prefix prefix;
-        memcpy(target, prefix.values, count * sizeof(int64_t));
+    template<class T>
+    static bool nvarray_copy_unit_range(T *target, Py_ssize_t count) noexcept {
+        if (count < 32 || count > nvarray_unit_range_prefix<T>::size) return false;
+        static constexpr nvarray_unit_range_prefix<T> prefix;
+        memcpy(target, prefix.values, count * sizeof(T));
+        return true;
+    }
+
+    // Independent lanes expose vector stores even on targets where converting
+    // a vector of 64-bit indexes to doubles requires several instructions.
+    static constexpr int nvarray_range_lanes = 16;
+
+    // Python rounds the product before adding the start, even on FMA targets.
+    #if defined(__GNUC__) && !defined(__clang__)
+    __attribute__((noinline, optimize("fp-contract=off")))
+    #endif
+    static void nvarray_fill_float_range(double *target, Py_ssize_t count,
+                                         double start, double step) noexcept {
+    #if defined(__clang__)
+        #pragma clang fp contract(off)
+    #endif
+        const bool unit = start == 0.0 && step == 1.0 && !std::signbit(start);
+        if (unit && nvarray_copy_unit_range(target, count)) return;
+        constexpr int lanes = nvarray_range_lanes;
+        Py_ssize_t i = 0;
+        if (count <= (INT64_C(1) << 53) - lanes) {
+            // Increment only the exactly representable indices. Accumulating
+            // the floating-point step itself changes rounding over the range.
+            double indices[lanes];
+            for (int j = 0; j < lanes; ++j) indices[j] = j;
+            for (; i <= count - lanes; i += lanes) {
+                for (int j = 0; j < lanes; ++j) {
+                    target[i + j] = unit ? indices[j] : start + indices[j] * step;
+                    indices[j] += lanes;
+                }
+            }
+        }
+        for (; i < count; ++i) target[i] = start + static_cast<double>(i) * step;
+    }
+
+    // Conversion is per value. In particular a fractional step need not
+    // become zero when producing integers. Replay exceptional casts in Python.
+    #if defined(__GNUC__) && !defined(__clang__)
+    __attribute__((noinline, optimize("fp-contract=off")))
+    #endif
+    static bool nvarray_cast_real_range(int64_t *integer, unsigned char *boolean,
+                                         Py_ssize_t count, double start, double step) noexcept {
+    #if defined(__clang__)
+        #pragma clang fp contract(off)
+    #endif
+        for (Py_ssize_t i = 0; i < count; ++i) {
+            const double value = start + static_cast<double>(i) * step;
+            if (integer) {
+                if (!(value >= -0x1p63 && value < 0x1p63)) return false;
+                integer[i] = static_cast<int64_t>(value);
+            } else {
+                boolean[i] = value != 0.0;
+            }
+        }
         return true;
     }
     """
     bint nvarray_copy_unit_range(int64_t *target, Py_ssize_t count) noexcept
+    bint nvarray_cast_real_range(int64_t *integer, unsigned char *boolean, Py_ssize_t count, double start, double step) noexcept
+    void nvarray_fill_float_range(double *target, Py_ssize_t count, double start, double step) noexcept
 
 
 def arange(start, stop=None, step=1, dtype=None):
     """Create evenly spaced values in a half-open range.
 
-    Return evenly spaced values from `start` up to but excluding `stop`."""
+    A single argument supplies the exclusive stop. Each value is computed
+    as `start + i * step` before conversion to the requested dtype.
+    Boolean output converts each value to its truth value.
+    """
     cdef Py_ssize_t n, i
     cdef int kind, overflow
     cdef nvarray result
     cdef object delta, last
+    cdef bint small
     cdef int64_t first, stride
     cdef int64_t *target
+    cdef double *real
+    cdef unsigned char *truth
+    cdef double origin, increment
     if (
         stop is None
         and type(start) is int
         and type(step) is int
         and step == 1
-        and (dtype is None or dtype is int)
+        and (dtype is None or dtype is int or dtype is float or dtype is bool)
     ):
         first = PyLong_AsLongLongAndOverflow(start, &overflow)
         if (
@@ -589,11 +655,21 @@ def arange(start, stop=None, step=1, dtype=None):
             and first <= PY_SSIZE_T_MAX
         ):
             n = <Py_ssize_t>first if first > 0 else 0
-            result = _new_vector((n,), n, INT, False)
-            target = <int64_t*>result._storage.data
-            if not nvarray_copy_unit_range(target, n):
-                for i in range(n):
-                    target[i] = i
+            if dtype is float:
+                result = _new_vector((n,), n, FLOAT, False)
+                nvarray_fill_float_range(<double*>result._storage.data, n, 0.0, 1.0)
+            elif dtype is bool:
+                result = _new_vector((n,), n, BOOL, False)
+                if n:
+                    truth = <unsigned char*>result._storage.data
+                    truth[0] = 0
+                    memset(truth + 1, 1, n - 1)
+            else:
+                result = _new_vector((n,), n, INT, False)
+                target = <int64_t*>result._storage.data
+                if not nvarray_copy_unit_range(target, n):
+                    for i in range(n):
+                        target[i] = i
             return result
     if stop is None:
         start, stop = 0, start
@@ -610,29 +686,69 @@ def arange(start, stop=None, step=1, dtype=None):
         )
     else:
         kind = _dtype_code(dtype)
-    if (
-        n
-        and kind == INT
-        and type(start) is int
-        and type(stop) is int
-        and type(step) is int
-    ):
-        delta = (n - 1) * step
-        last = start + delta
-        if (
+    result = _new_vector((n,), n, kind, False)
+    if not n:
+        return result
+    if type(start) is int and type(step) is int:
+        # With these limits the product and both endpoints fit exactly
+        # in binary64 as well as int64. Check wider cases before narrowing.
+        first = PyLong_AsLongLongAndOverflow(start, &overflow)
+        small = not overflow and -2147483647 <= first <= 2147483647
+        stride = PyLong_AsLongLongAndOverflow(step, &overflow)
+        small = (small and not overflow and -2147483647 <= stride <= 2147483647
+                 and n <= 4194304)
+        if not small:
+            delta = (n - 1) * step
+            last = start + delta
+        if small or (
             -(1 << 63) <= start < (1 << 63)
             and -(1 << 63) <= step < (1 << 63)
             and -(1 << 63) <= delta < (1 << 63)
             and -(1 << 63) <= last < (1 << 63)
         ):
-            first = start
-            stride = step
-            result = _new_array((n,), kind, False)
-            target = <int64_t*>result._storage.data
-            for i in range(n):
-                target[i] = first + i * stride
+            if kind == INT:
+                target = <int64_t*>result._storage.data
+                for i in range(n):
+                    target[i] = first + i * stride
+            elif kind == BOOL:
+                truth = <unsigned char*>result._storage.data
+                for i in range(n):
+                    truth[i] = (first + i * stride) != 0
+            else:
+                real = <double*>result._storage.data
+                # Integer arguments perform exact integer arithmetic before conversion.
+                if ((small or (-(1 << 53) <= start <= (1 << 53) and
+                        -(1 << 53) <= last <= (1 << 53) and
+                        -(1 << 53) <= delta <= (1 << 53))) and
+                        fegetround() == FE_TONEAREST):
+                    nvarray_fill_float_range(real, n, first, stride)
+                else:
+                    for i in range(n):
+                        real[i] = nvarray_int64_to_double(first + i * stride)
             return result
-    result = _new_array((n,), kind)
+    elif (
+        (type(start) is int or type(start) is float)
+        and (type(step) is float or (type(step) is int and
+             -(1 << 53) <= (n - 1) * step <= (1 << 53) and n > 1))
+    ):
+        origin = start
+        increment = step
+        if kind == FLOAT:
+            real = <double*>result._storage.data
+            nvarray_fill_float_range(real, n, origin, increment)
+            # The object arithmetic returns the other operand unchanged when
+            # adding an integer zero. Preserve the sign of the first element.
+            if type(step) is int and origin == 0.0:
+                real[0] = origin
+            elif type(start) is int and origin == 0.0 and increment < 0.0:
+                real[0] = -0.0
+            return result
+        if nvarray_cast_real_range(
+            <int64_t*>result._storage.data if kind == INT else NULL,
+            <unsigned char*>result._storage.data if kind == BOOL else NULL,
+            n, origin, increment,
+        ):
+            return result
     for i in range(n):
         result._set(i, start + i * step)
     return result

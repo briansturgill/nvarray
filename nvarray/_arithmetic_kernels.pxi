@@ -774,6 +774,12 @@ cdef extern from "_kernels/arithmetic.h":
     void nvarray_scalar_power_arithmetic(
         const double *source, double *out, Py_ssize_t size, Py_ssize_t step, int mode
     ) noexcept
+    bint nvarray_bounded_mixed_divmod(
+        const double *floating, const int64_t *integer, double *target,
+        Py_ssize_t rows, Py_ssize_t width, Py_ssize_t float_row, Py_ssize_t float_col,
+        Py_ssize_t int_row, Py_ssize_t int_col, Py_ssize_t target_row,
+        Py_ssize_t target_col, bint quotient, bint integer_left
+    ) noexcept
 
 
 cdef void _contiguous_power_float(
@@ -920,6 +926,8 @@ cdef bint _broadcast_repeated_integer_output(
     cdef int64_t *left
     cdef int64_t *right
     cdef int64_t *target
+    if a._ndim == 0 or b._ndim == 0:
+        return False
     _broadcast_rows_init(&rows, a, b, output, size)
     if rows.b_steps[0] != 0 or not _broadcast_columns(&rows):
         return False
@@ -965,6 +973,152 @@ cdef bint _broadcast_repeated_integer_output(
     return True
 
 
+cdef extern from "_kernels/arithmetic.h":
+    bint nvarray_bounded_broadcast_divmod(
+        const double *left, const double *right, double *target,
+        Py_ssize_t rows, Py_ssize_t width, Py_ssize_t left_row, Py_ssize_t left_col,
+        Py_ssize_t right_row, Py_ssize_t right_col, Py_ssize_t target_row,
+        Py_ssize_t target_col, bint quotient
+    ) noexcept
+
+
+cdef bint _broadcast_bounded_float_divmod(
+    nvarray a, nvarray b, nvarray output, _BroadcastRows *rows, int op
+) noexcept:
+    cdef Py_ssize_t block_rows, row, count, j, k
+    cdef double *left
+    cdef double *right
+    cdef double *target
+    if (
+        not NVARRAY_IEEE_BINARY64 or rows.ndim != 2 or rows.rows < 32
+        or rows.inner <= 1 or rows.inner > 512
+        or rows.rows * rows.inner < 128
+        or (rows.step_a != 0 and rows.step_b != 0
+            and rows.a_steps[0] != 0 and rows.b_steps[0] != 0)
+        or fegetround() != FE_TONEAREST
+    ):
+        return False
+    left = <double*>a._storage.data + rows.ai
+    right = <double*>b._storage.data + rows.bi
+    target = <double*>output._storage.data + output._offset
+    block_rows = 512 // rows.inner
+    for row in range(0, rows.rows, block_rows):
+        count = min(block_rows, rows.rows - row)
+        if not nvarray_bounded_broadcast_divmod(
+            left + row * rows.a_steps[0], right + row * rows.b_steps[0],
+            target + row * output._steps[0], count, rows.inner,
+            rows.a_steps[0], rows.step_a, rows.b_steps[0], rows.step_b,
+            output._steps[0], output._steps[1], op == 14
+        ):
+            if row == 0:
+                return False
+            for j in range(row, row + count):
+                for k in range(rows.inner):
+                    if op == 4:
+                        target[j * output._steps[0] + k * output._steps[1]] = _remainder_float(
+                            left[j * rows.a_steps[0] + k * rows.step_a],
+                            right[j * rows.b_steps[0] + k * rows.step_b])
+                    else:
+                        target[j * output._steps[0] + k * output._steps[1]] = _floor_divide_float(
+                            left[j * rows.a_steps[0] + k * rows.step_a],
+                            right[j * rows.b_steps[0] + k * rows.step_b])
+    return True
+
+
+cdef bint _broadcast_bounded_mixed_divmod(
+    nvarray a, nvarray b, nvarray output, _BroadcastRows *it, int op
+) noexcept:
+    cdef double *floating
+    cdef double *target = <double*>output._storage.data + output._offset
+    cdef int64_t *integer
+    cdef bint integer_left = a._storage.kind == INT
+    cdef Py_ssize_t int_row, int_column, float_row, float_column
+    cdef Py_ssize_t row, count, block_rows, j, k
+    cdef double x, y
+    if (
+        not NVARRAY_IEEE_BINARY64 or it.ndim != 2
+        or it.inner <= 1 or it.inner > 512
+        or it.rows * it.inner < 24
+        or (it.step_a != 0 and it.step_b != 0
+            and it.a_steps[0] != 0 and it.b_steps[0] != 0)
+        or fegetround() != FE_TONEAREST
+    ):
+        return False
+    if integer_left:
+        integer = <int64_t*>a._storage.data + it.ai
+        floating = <double*>b._storage.data + it.bi
+        int_row, int_column = it.a_steps[0], it.step_a
+        float_row, float_column = it.b_steps[0], it.step_b
+    else:
+        integer = <int64_t*>b._storage.data + it.bi
+        floating = <double*>a._storage.data + it.ai
+        int_row, int_column = it.b_steps[0], it.step_b
+        float_row, float_column = it.a_steps[0], it.step_a
+    block_rows = 512 // it.inner
+    for row in range(0, it.rows, block_rows):
+        count = min(block_rows, it.rows - row)
+        if not nvarray_bounded_mixed_divmod(
+            floating + row * float_row, integer + row * int_row,
+            target + row * output._steps[0], count, it.inner,
+            float_row, float_column, int_row, int_column,
+            output._steps[0], output._steps[1], op == 14, integer_left
+        ):
+            if row == 0:
+                return False
+            # Earlier blocks have committed, so replay only this block.
+            for j in range(row, row + count):
+                for k in range(it.inner):
+                    x = _read_double(a._storage, it.ai + j * it.a_steps[0] + k * it.step_a)
+                    y = _read_double(b._storage, it.bi + j * it.b_steps[0] + k * it.step_b)
+                    if op == 4:
+                        target[j * output._steps[0] + k * output._steps[1]] = _remainder_float(x, y)
+                    else:
+                        target[j * output._steps[0] + k * output._steps[1]] = _floor_divide_float(x, y)
+    return True
+
+
+cdef bint _broadcast_repeated_float_divmod_output(
+    nvarray a, nvarray b, nvarray output, Py_ssize_t size, int op,
+    bint allow_short=False
+) noexcept:
+    cdef _BroadcastRows rows
+    cdef Py_ssize_t row, i, out_step, row_step, left_step, right_step
+    cdef bint columns
+    cdef double *left
+    cdef double *right
+    cdef double *target
+    # Process short broadcast rows directly, including the transposed
+    # repeated-row traversal. Longer rows retain their packed providers.
+    if a._ndim == 0 or b._ndim == 0 or not nvarray_can_reorder_float_elements():
+        return False
+    _broadcast_rows_init(&rows, a, b, output, size)
+    if _broadcast_bounded_float_divmod(a, b, output, &rows, op):
+        return True
+    columns = _broadcast_columns(&rows)
+    if not columns and (
+        rows.ndim != 2 or rows.inner <= 1 or rows.inner >= 32
+        or (rows.rows < 32 and not allow_short)
+        or (rows.step_a != 0 and rows.step_b != 0
+            and (rows.rows >= 32 or (rows.a_steps[0] != 0 and rows.b_steps[0] != 0)))
+    ):
+        return False
+    out_step = output._steps[0] if columns else output._steps[1]
+    row_step = output._steps[1] if columns else output._steps[0]
+    left_step, right_step = rows.step_a, rows.step_b
+    for row in range(rows.rows):
+        left = <double*>a._storage.data + rows.ai
+        right = <double*>b._storage.data + rows.bi
+        target = <double*>output._storage.data + output._offset + row * row_step
+        if op == 4:
+            for i in range(rows.inner):
+                target[i * out_step] = _remainder_float(left[i * left_step], right[i * right_step])
+        else:
+            for i in range(rows.inner):
+                target[i * out_step] = _floor_divide_float(left[i * left_step], right[i * right_step])
+        _broadcast_rows_next(&rows)
+    return True
+
+
 cdef bint _broadcast_division_rows(
     nvarray a,
     nvarray b,
@@ -986,6 +1140,21 @@ cdef bint _broadcast_division_rows(
         return False
     if a._storage.kind not in (INT, FLOAT):
         return False
+    if (
+        a._storage.kind == INT
+        and result._ndim == 2
+        and _broadcast_repeated_integer_output(
+            a, b, result, size, op, divide_by_zero, overflow
+        )
+    ):
+        return True
+    if (
+        a._storage.kind == FLOAT
+        and op in (4, 14)
+        and result._ndim == 2
+        and _broadcast_repeated_float_divmod_output(a, b, result, size, op)
+    ):
+        return True
     _broadcast_rows_init(&it, a, b, result, size)
     for row in range(it.rows):
         if a._storage.kind == INT:

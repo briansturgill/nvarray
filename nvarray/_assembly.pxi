@@ -841,6 +841,14 @@ def column_stack(arrays):
     return concatenate(values, axis=1)
 
 
+cdef extern from "_kernels/assembly.h":
+    bint nvarray_stack_vector_words(
+        const char *first, const char *second, const char *third, char *target,
+        Py_ssize_t rows, Py_ssize_t count,
+        Py_ssize_t first_step, Py_ssize_t second_step, Py_ssize_t third_step
+    ) noexcept
+
+
 cdef object _stack_vector_columns(object arrays, object axis, nvarray destination=None):
     cdef nvarray a, b, c = None, result
     cdef Py_ssize_t n, count, i, astep, bstep, cstep = 0, width
@@ -888,6 +896,13 @@ cdef object _stack_vector_columns(object arrays, object axis, nvarray destinatio
         cstep = c._steps[0] * width
     out = <char*>result._storage.data + result._offset * width
     if width == 8:
+        if (
+            (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64 or NVARRAY_MSVC_X64)
+            and n >= 128 and nvarray_stack_vector_words(
+                ap, bp, cp, out, n, count, astep, bstep, cstep
+            )
+        ):
+            return result
         if count == 2:
             for i in range(n):
                 memcpy(out + (i * 2) * 8, ap + i * astep, 8)

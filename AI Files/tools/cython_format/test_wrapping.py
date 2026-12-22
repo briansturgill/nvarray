@@ -88,23 +88,30 @@ def test_full_file_guard_rejects_corrupt_backend(monkeypatch):
 
 
 def test_all_real_files_wrap_idempotently_without_modifying_sources():
-    changed = []
-    for path in sorted((ROOT / "nvarray").iterdir()):
-        if path.suffix not in {".pxi", ".pyx"}:
-            continue
+    paths = sorted(p for p in (ROOT / "nvarray").iterdir() if p.suffix in {".pxi", ".pyx"})
+    assert paths
+    for path in paths:
         original = path.read_bytes()
         output, report = wrap_bytes(original, path.suffix)
         assert wrap_bytes(output, path.suffix)[0] == output, path
         if output != original:
-            changed.append(path.name)
             assert report.wrapped > 0
         # Comment token spelling/order is preserved independently of Cython's lexer.
         comments = lambda data: [t.string for t in _tokens(data.decode()) if t.type == tokenize.COMMENT]
         assert comments(original) == comments(output), path
         assert path.read_bytes() == original
-    assert "_array.pxi" in changed
-    assert "_binary_math.pxi" in changed
-    assert "_search.pxi" in changed
+
+
+@pytest.mark.parametrize("filename", ["_array.pxi", "_binary_math.pxi", "_search.pxi"])
+def test_long_call_wraps_in_real_source(filename):
+    original = (ROOT / "nvarray" / filename).read_bytes()
+    newline = b"\r\n" if b"\r\n" in original else b"\n"
+    call = b"probe_result = calculate(first_argument, second_argument, third_argument, fourth_argument, fifth_argument)"
+    source = original + newline + call + newline
+    result, report = wrap_bytes(source, ".pxi")
+    assert report.wrapped > 0
+    assert b"probe_result = calculate(" + newline in result
+    assert wrap_bytes(result, ".pxi")[0] == result
 
 
 def test_cli_wrap_preview_check_and_write(tmp_path):

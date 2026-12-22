@@ -13,3 +13,7 @@ void nvarray_stack_last_three_native(const uint64_t *left, const uint64_t *right
 
 void nvarray_fortran_three_columns(const uint64_t *source, uint64_t *target,
                                              Py_ssize_t rows) noexcept;
+
+bool nvarray_stack_vector_words(const char *first, const char *second, const char *third,
+        char *target, Py_ssize_t rows, Py_ssize_t count,
+        Py_ssize_t first_step, Py_ssize_t second_step, Py_ssize_t third_step) noexcept;

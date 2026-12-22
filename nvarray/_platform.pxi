@@ -607,35 +607,7 @@ cdef extern from *:
     #include <arm_neon.h>
     #endif
     #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
-    template<bool Reversed = false, bool Invert = false>
-    static inline void nvarray_store_bool_masks(unsigned char *target, const uint64x2_t *masks) {
-        const uint32x4_t low = vuzp1q_u32(
-            vreinterpretq_u32_u64(masks[0]), vreinterpretq_u32_u64(masks[1]));
-        const uint32x4_t high = vuzp1q_u32(
-            vreinterpretq_u32_u64(masks[2]), vreinterpretq_u32_u64(masks[3]));
-        const uint16x8_t halves = vuzp1q_u16(vreinterpretq_u16_u32(low), vreinterpretq_u16_u32(high));
-        const uint8x8_t packed = vmovn_u16(halves);
-        const uint8x8_t one = vdup_n_u8(1);
-        const uint8x8_t bytes = Invert ? vbic_u8(one, packed) : vand_u8(packed, one);
-        vst1_u8(target, Reversed ? vrev64_u8(bytes) : bytes);
-    }
-    template<bool Reversed = false, bool Invert = false>
-    static inline void nvarray_store_bool_masks16(unsigned char *target, const uint64x2_t *masks) {
-        uint32x4_t words[4];
-        for (int j = 0; j < 4; ++j)
-            words[j] = vuzp1q_u32(vreinterpretq_u32_u64(masks[2*j]),
-                                 vreinterpretq_u32_u64(masks[2*j+1]));
-        const auto lo = vuzp1q_u16(vreinterpretq_u16_u32(words[0]), vreinterpretq_u16_u32(words[1]));
-        const auto hi = vuzp1q_u16(vreinterpretq_u16_u32(words[2]), vreinterpretq_u16_u32(words[3]));
-        const auto packed = vuzp1q_u8(vreinterpretq_u8_u16(lo), vreinterpretq_u8_u16(hi));
-        const auto one = vdupq_n_u8(1);
-        auto bytes = Invert ? vbicq_u8(one, packed) : vandq_u8(packed, one);
-        if (Reversed) {
-            bytes = vrev64q_u8(bytes);
-            bytes = vextq_u8(bytes, bytes, 8);
-        }
-        vst1q_u8(target, bytes);
-    }
+    #include "_kernels/boolean_masks.h"
     #endif
 
     template<bool reversed>
@@ -901,15 +873,7 @@ cdef extern from *:
     }
 
     #if NVARRAY_X64_SSE2
-    static inline __m128i nvarray_pack_double_masks_sse2(const __m128 *masks) noexcept {
-        // Each double's two 32-bit words contain the same mask.
-        const __m128i lo = _mm_castps_si128(
-            _mm_shuffle_ps(masks[0], masks[1], _MM_SHUFFLE(2, 0, 2, 0)));
-        const __m128i hi = _mm_castps_si128(
-            _mm_shuffle_ps(masks[2], masks[3], _MM_SHUFFLE(2, 0, 2, 0)));
-        const __m128i packed = _mm_packs_epi32(lo, hi);
-        return _mm_packs_epi16(packed, packed);
-    }
+    #include "_kernels/boolean_masks.h"
 
     template<int block_size = 64>
     #if defined(_MSC_VER)
@@ -8926,6 +8890,81 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_IEEE_BINARY64 && (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64)
+    template<int op>
+    static Py_ssize_t nvarray_round_output_pairs(const double *source, double *target,
+            Py_ssize_t size, Py_ssize_t source_step, Py_ssize_t target_step) noexcept {
+        Py_ssize_t i = 0;
+        for (; i + 1 < size; i += 2) {
+            const double *src = source + i * source_step;
+            auto values = source_step == 1 ? vld1q_f64(src) : vdupq_n_f64(src[0]);
+            if (source_step != 1) values = vsetq_lane_f64(src[source_step], values, 1);
+            float64x2_t result;
+            if constexpr (op == 6) result = vrndmq_f64(values);
+            else if constexpr (op == 7) result = vrndpq_f64(values);
+            else if constexpr (op == 9) result = vrndiq_f64(values);
+            else result = vrndq_f64(values);
+            double *dst = target + i * target_step;
+            if (target_step == 1) vst1q_f64(dst, result);
+            else {
+                vst1q_lane_f64(dst, result, 0);
+                vst1q_lane_f64(dst + target_step, result, 1);
+            }
+        }
+        return i;
+    }
+    #elif NVARRAY_X64_SSE41_ROUND
+    template<int rounding>
+    #if defined(__GNUC__) || defined(__clang__)
+    __attribute__((target("sse4.1")))
+    #elif defined(_MSC_VER)
+    __declspec(noinline)
+    #endif
+    static Py_ssize_t nvarray_round_output_pairs(const double *source, double *target,
+            Py_ssize_t size, Py_ssize_t source_step, Py_ssize_t target_step) noexcept {
+        Py_ssize_t i = 0;
+        for (; i + 1 < size; i += 2) {
+            const double *src = source + i * source_step;
+            const auto values = source_step == 1 ? _mm_loadu_pd(src) : _mm_set_pd(src[source_step], src[0]);
+            if (_mm_movemask_pd(_mm_cmpunord_pd(values, values))) break;
+            const auto result = _mm_round_pd(values, rounding | _MM_FROUND_NO_EXC);
+            double *dst = target + i * target_step;
+            if (target_step == 1) _mm_storeu_pd(dst, result);
+            else {
+                _mm_store_sd(dst, result);
+                _mm_storeh_pd(dst + target_step, result);
+            }
+        }
+        return i;
+    }
+    #endif
+
+    static Py_ssize_t nvarray_round_strided_output(const double *source, double *target,
+            Py_ssize_t size, Py_ssize_t source_step, Py_ssize_t target_step, int op) noexcept {
+    #if NVARRAY_IEEE_BINARY64 && NVARRAY_ARM64_KERNELS
+        if (!nvarray_arm64_libm::default_mode()) return 0;
+        switch (op) {
+            case 6: return nvarray_round_output_pairs<6>(source, target, size, source_step, target_step);
+            case 7: return nvarray_round_output_pairs<7>(source, target, size, source_step, target_step);
+            case 9: return nvarray_round_output_pairs<9>(source, target, size, source_step, target_step);
+            default: return nvarray_round_output_pairs<10>(source, target, size, source_step, target_step);
+        }
+    #elif NVARRAY_X64_SSE41_ROUND
+        if (!nvarray_sse41_round_supported() ||
+            (_mm_getcsr() & (_MM_MASK_MASK | UINT32_C(0x8040))) != _MM_MASK_MASK)
+            return 0;
+        switch (op) {
+            case 6: return nvarray_round_output_pairs<_MM_FROUND_TO_NEG_INF>(source, target, size, source_step, target_step);
+            case 7: return nvarray_round_output_pairs<_MM_FROUND_TO_POS_INF>(source, target, size, source_step, target_step);
+            case 9: return nvarray_round_output_pairs<_MM_FROUND_CUR_DIRECTION>(source, target, size, source_step, target_step);
+            default: return nvarray_round_output_pairs<_MM_FROUND_TO_ZERO>(source, target, size, source_step, target_step);
+        }
+    #else
+        return 0;
+    #endif
+    }
+
+
     static bool nvarray_norm_exact_abs_sum(const double *source, Py_ssize_t size,
                                            double *answer) noexcept {
     #if NVARRAY_IEEE_BINARY64 && defined(__SIZEOF_INT128__)
@@ -10164,6 +10203,32 @@ cdef extern from *:
     #endif
     }
 
+    #if NVARRAY_X64_VARIABLE_SHIFT
+    #if defined(_MSC_VER)
+    __declspec(noinline)
+    #else
+    __attribute__((target("avx2")))
+    #endif
+    static Py_ssize_t nvarray_contains_nan_avx2(const double *data, Py_ssize_t size) noexcept {
+        const auto magnitude = _mm256_set1_epi64x(INT64_MAX);
+        const auto infinity = _mm256_set1_epi64x(INT64_C(0x7ff0000000000000));
+        auto found = _mm256_setzero_si256();
+        Py_ssize_t i = 0;
+        for (; i <= size - 16; i += 16) {
+            for (int j = 0; j < 16; j += 4) {
+                const auto bits = _mm256_castpd_si256(_mm256_loadu_pd(data + i + j));
+                found = _mm256_or_si256(found,
+                    _mm256_cmpgt_epi64(_mm256_and_si256(bits, magnitude), infinity));
+            }
+        }
+        const bool has_nan = _mm256_movemask_pd(_mm256_castsi256_pd(found)) != 0;
+    #if defined(_MSC_VER)
+        _mm256_zeroupper();
+    #endif
+        return has_nan ? -1 : i;
+    }
+    #endif
+
     static Py_ssize_t nvarray_contains_nan_neon(const double *data, Py_ssize_t size) {
     #if NVARRAY_DARWIN_ARM64 || (NVARRAY_IEEE_BINARY64 && \
         (NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64))
@@ -10179,6 +10244,9 @@ cdef extern from *:
         }
         return (vgetq_lane_u64(found, 0) | vgetq_lane_u64(found, 1)) ? -1 : i;
     #elif NVARRAY_X64_SSE2
+    #if NVARRAY_X64_VARIABLE_SHIFT
+        if (size >= 64 && nvarray_avx2_supported()) return nvarray_contains_nan_avx2(data, size);
+    #endif
         __m128d found = _mm_setzero_pd();
         Py_ssize_t i = 0;
         for (; i <= size - 8; i += 8) {
@@ -12958,6 +13026,9 @@ cdef extern from *:
         Py_ssize_t size,
     ) noexcept
     bint nvarray_norm_exact_abs_sum(const double *, Py_ssize_t, double *) noexcept
+    Py_ssize_t nvarray_round_strided_output(
+        const double *, double *, Py_ssize_t, Py_ssize_t, Py_ssize_t, int
+    ) noexcept
     bint nvarray_can_reorder_float_elements() noexcept
     int nvarray_can_reorder_float_columns(
         bint simple_operation,

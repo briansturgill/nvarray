@@ -110,11 +110,21 @@ def test_regression_report_flags_slowdown_even_above_numpy_target(tmp_path):
     assert "New comparisons (1)" in result and "divide (vector)" in result
 
 
-def test_target_report_prefers_matching_comparison_csv(tmp_path):
+@pytest.mark.parametrize("project_chart", [False, True])
+def test_target_report_prefers_matching_comparison_csv(tmp_path, monkeypatch, project_chart):
     import csv
 
     target_reports = import_module("AI Files.tools.benchmark_targets")
-    report = tmp_path / "benchmark.md"
+    monkeypatch.setattr(target_reports, "ROOT", tmp_path)
+    if project_chart:
+        report = tmp_path / "benchmarks" / "CURRENT_BENCHMARK_example.md"
+        csv_path = tmp_path / "AI Files" / "benchmarks" / "CURRENT_BENCHMARK_example.csv"
+        report.parent.mkdir()
+        csv_path.parent.mkdir(parents=True)
+    else:
+        report = tmp_path / "benchmark.md"
+        csv_path = report.with_suffix(".csv")
+    assert target_reports.comparison_path(report) == csv_path
     header = "# nvarray full benchmark (aarch64, linux)"
     details = "**Run started** today on **fluffy**"
     report.write_text(f"{header}\n\n{details}\n\n| add | 3 elements | 120.0 | 100.0 | 1.2× faster |\n",
@@ -122,13 +132,13 @@ def test_target_report_prefers_matching_comparison_csv(tmp_path):
     record = dict(operation="add", inputs="3 elements", numpy_ns=119.951,
                   nvarray_ns=100.049, report_header=header, run_details=details,
                   math_mode="scalar default")
-    with report.with_suffix(".csv").open("w", newline="", encoding="utf-8") as handle:
+    with csv_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(record))
         writer.writeheader()
         writer.writerow(record)
     assert list(target_reports.rows(report)) == [("add", "3 elements", 119.951, 100.049)]
     assert "0/1 comparisons" in target_reports.report(report)
-    assert target_reports.report(report) == target_reports.report(report.with_suffix(".csv"))
+    assert target_reports.report(report) == target_reports.report(csv_path)
     report.write_text(report.read_text().replace("today", "yesterday"), encoding="utf-8")
     assert list(target_reports.rows(report)) == [("add", "3 elements", 120.0, 100.0)]
 
@@ -802,6 +812,61 @@ def test_benchmark_output_mode_matches_actual_arguments():
             )
     assert has_output({"out": (None, np.empty(1))})
     assert not has_output({"out": (None, None)})
+
+
+def test_width_transition_review_includes_fast_cases(tmp_path):
+    import csv
+
+    from benchmarks.vectorization_audit import broadcast_cases, width_transition_review
+
+    cases = set(broadcast_cases(widths=[7, 13], row_counts=[100]))
+    assert ("add", 100, 7, "column-row", "allocate") in cases
+    assert ("minimum", 100, 13, "irregular-matrix-row", "reuse") in cases
+    assert {case[1:3] for case in cases} == {(100, 7), (100, 13)}
+    source = tmp_path / "sweep.csv"
+    source.write_text(
+        "operation,rows,width,layout,mode,numpy_ns,native_ns,ratio\n"
+        "add,100,4,column-row,reuse,4000,400,10\n"
+        "add,100,8,column-row,reuse,6400,1600,4\n"
+        "multiply,100,4,column-row,reuse,800,400,2\n"
+        "multiply,100,8,column-row,reuse,1600,800,2\n"
+    )
+    destination = tmp_path / "review.csv"
+    width_transition_review(source, destination)
+    with destination.open(newline="") as stream:
+        records = list(csv.DictReader(stream))
+    assert len(records) == 2
+    assert records[0]["operation"] == "add"
+    assert float(records[0]["native_cost_factor"]) == 2
+    assert float(records[0]["later_ratio"]) == 4
+    assert float(records[1]["native_cost_factor"]) == 1
+
+
+def test_irregular_logical_sweep_preserves_truth_and_output():
+    from benchmarks.vectorization_audit import irregular_logical_cases, fixture
+
+    assert ("logical_xor", 35937, 17, "irregular-logical-column-row", "reuse") in set(irregular_logical_cases())
+    for layout in ("irregular-logical-column-row", "irregular-logical-reversed-matrix-row"):
+        expected = fixture(np, "logical_and", 512, 9, layout, "allocate")()
+        native = fixture(qa, "logical_and", 512, 9, layout, "reuse")
+        actual = native()
+        assert native.output_reuse and native() is actual
+        assert np.any(expected) and not np.all(expected)
+        np.testing.assert_array_equal(actual, expected)
+
+
+@pytest.mark.parametrize("name", ("minimum", "maximum"))
+@pytest.mark.parametrize("layout", ("irregular-reversed-matrix-row", "irregular-row-reversed-matrix"))
+def test_irregular_extrema_sweep_includes_stepped_output(name, layout):
+    from benchmarks.vectorization_audit import broadcast_cases, fixture
+
+    assert (name, 35937, 17, layout, "reuse") in set(broadcast_cases())
+    expected = fixture(np, name, 512, 17, layout, "allocate")()
+    native = fixture(qa, name, 512, 17, layout, "reuse")
+    actual = native()
+    assert native.output_reuse and native() is actual
+    np.testing.assert_array_equal(actual, expected)
+    assert np.asarray(actual).strides[-1] == 2 * expected.itemsize
 
 
 @pytest.mark.parametrize("name", ["sum", "mean", "amin", "argmax", "all"])

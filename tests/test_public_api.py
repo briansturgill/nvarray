@@ -16,6 +16,21 @@ def test_public_exports_exist_and_are_unique():
         assert hasattr(nv, name), name
 
 
+def test_intentionally_removed_arguments_stay_out_of_public_signatures():
+    """Check the removals in TODO.md independently of the generated checklist."""
+    checklist = import_module("AI Files.tools.public_api_checklist")
+    excluded = {"where", "sig", "signature", "initial", "subok", "device", "like",
+                "mean", "stable", "ndmin", "ndmax"}
+    specific = {"cross": {"axisa", "axisb", "axisc"}, "unique": {"sorted"},
+                "searchsorted": {"sorter"}}
+    for api, _, _, signature in checklist.entries():
+        if signature is None:
+            continue
+        name = api.rsplit(".", 1)[-1]
+        restored = (excluded | specific.get(name, set())).intersection(signature.parameters)
+        assert not restored, (api, restored)
+
+
 @pytest.mark.parametrize(
     "name", ("builtins", "itertools", "math", "numbers", "operator", "sys", "warnings")
 )
@@ -1100,7 +1115,7 @@ def test_public_coverage_checklist_matches_api_and_has_review_decisions():
     with (root / "AI Files" / "PUBLIC_API_COVERAGE.csv").open(newline="") as handle:
         rows = list(csv.DictReader(handle))
     for row in rows:
-        assert row["status"] in ("reviewed", "deferred"), row["api"]
+        assert row["status"] in ("binding tested", "reviewed", "deferred"), row["api"]
         if row["status"] == "deferred":
             assert row["deferred_reason"], row["api"]
         else:

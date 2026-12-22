@@ -42,13 +42,20 @@ TRIAGE_GROUPS = (
 )
 
 
+def comparison_path(path):
+    """Locate full-precision values for a benchmark chart."""
+    if path.parent.resolve() == ROOT / 'benchmarks' and path.name.startswith('CURRENT_BENCHMARK_'):
+        return ROOT / 'AI Files' / 'benchmarks' / path.with_suffix('.csv').name
+    return path.with_suffix('.csv')
+
+
 def _comparison_csv(path):
     if path.suffix.lower() == '.csv':
         return path
-    candidate = path.with_suffix('.csv')
+    candidate = comparison_path(path)
     if not candidate.is_file():
         return None
-    # A Markdown report copied from an older run may have a stale sibling.
+    # A Markdown report copied from an older run may have a stale companion.
     header, _, details, *_ = path.read_text(encoding='utf-8-sig').splitlines()
     with candidate.open(encoding='utf-8-sig', newline='') as handle:
         record = next(csv.DictReader(handle), None)
@@ -126,7 +133,7 @@ def target(operation, inputs, *, windows_intel=False):
     if normalized == 'array protocol: len' or 'tobytes' in normalized or 'tolist' in normalized:
         return 1., 'parity'
     count = re.fullmatch(r'([0-9,]+) elements', inputs)
-    if normalized in SMALL_CREATORS and count and int(count[1].replace(',', '')) <= 3:
+    if (normalized in SMALL_CREATORS or normalized.startswith('arange: ')) and count and int(count[1].replace(',', '')) <= 3:
         return 1 / 1.05, 'small creation: ≤1.05× slower'
     if windows_intel:
         name = normalized.removeprefix('output reuse: ').removeprefix('2d ')
