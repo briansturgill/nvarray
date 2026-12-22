@@ -22,8 +22,14 @@ parser.add_argument("--manifest", type=Path, help="read only the named path cove
 args = parser.parse_args()
 root = Path(__file__).resolve().parents[1] / "vectorization-audit"
 inventories = {}
+capabilities = {}
+predicate_routes = {}
+packed_routes = {}
+unary_routes = {}
 if args.manifest:
-    from path_coverage import HOSTS, MODES, ROOT, artifact_issues, document, read, sha, source_hashes
+    from path_coverage import (HOSTS, MODES, ROOT, artifact_issues, dispatch_issues, packed_issues,
+                               document, read, sha, source_hashes)
+    from path_site_proofs import build_constants
 
     root = args.manifest.resolve().parent
     run = document(args.manifest)
@@ -49,6 +55,35 @@ if args.manifest:
         if build in inventories:
             raise SystemExit(f"Duplicate compiler profile {build}")
         profiles[build] = key
+        points = document(root / key / "path-sites.json.gz")
+        common = record["common_kernels"]
+        flags = build_constants(ROOT, {p["source"] for p in points}, points, common)
+        issues, routes, subjects = dispatch_issues(
+            document(root / key / "dispatch.json.gz"), record["build"]["sha256"],
+            points, common, None if common else document(root / key / "workers.json.gz"))
+        if issues:
+            raise SystemExit(f"{key} predicate verification failed: {issues[:5]}")
+        capabilities[build] = flags
+        predicate_routes[build] = routes
+        if not common:
+            issues, packed_routes[build], _, _ = packed_issues(
+                document(root / key / "packed.json.gz"), record["build"]["sha256"], points, flags)
+            if issues:
+                raise SystemExit(f"{key} packed verification failed: {issues[:5]}")
+        unary = "nvarray/_unary_kernels.pxi"
+        if current.get(unary) == "ffe2a867265a8a18d0825d913e458b7246f5b12740bbb62f5941ddbb45c6b203":
+            positions = {p["line"]: str(i) for i, p in enumerate(points)
+                         if p["source"] == unary and not p.get("evaluated")}
+            for op, label in ((0, "negative"), (1, "abs"), (3, "positive")):
+                for subject in subjects:
+                    if not subject["node"].endswith(f"::test_dispatch[sequence-{label}]"):
+                        continue
+                    marks = subject["markers"]
+                    counts = {313: 1, 155: 1, (156 + op): 1, 138: 0, 141: 0, 123: 2, 126: 6}
+                    if all(line in positions and marks.get(positions[line], 0) == n
+                           for line, n in counts.items()):
+                        unary_routes[build, op] = subject["node"]
+                        break
         if key.split("-")[0] in ("fred", "bill"):
             compiler = document(root / key / "pgo-audit-results.json.gz")
             if (compiler["source_hashes"] != current or compiler["build"]["sha256"] != info["compiler_binary"]
@@ -175,8 +210,9 @@ for build, rows in inventories.items():
 REVIEWED_ARITHMETIC_SOURCES = {
     "nvarray/_kernels/arithmetic.cpp": "5973ef90f2cf9330e923e6a6ab388695595f5d42549a77afbebabbe12a0aa690",
     "nvarray/_platform.pxi": "021fe440659460ed9b6d1076c1fab95406cff6fc664502d301e0beb5f994a2fd",
-    "nvarray/_parallel_elementwise.pxi": "faf03b7b0cc9c9f1ce2ab7511a0e76b4d9a7aa1b1ab7692b1a2a2403bfe24796",
+    "nvarray/_parallel_elementwise.pxi": "282b01e52a6acfeeb05af817e7ff1c6fac6d11c5239d176828bc9e9ccca373bd",
     "nvarray/_arm64_libm.h": "1a930e7e7a7dc198826254c5aaba8808d4dc82c1ec84a92fdbd49275f96676cd",
+    "nvarray/_kernels/platform.h": "93f10345f6c2f2b229dc5592b292eddde8348f8ef3c5d0377277a599cb43a9b3",
 }
 arithmetic_review_current = bool(args.manifest) and all(
     current.get(source) == digest for source, digest in REVIEWED_ARITHMETIC_SOURCES.items()
@@ -229,8 +265,110 @@ if arithmetic_review_current and current.get("nvarray/_operator_kernels.pxi") ==
                 no_reorder_extrema.add(build)
 
 
+def dispatch_review(build, symbol):
+    """Explain compiler misses using independently checked local dispatch evidence."""
+    flags = capabilities[build]
+    match = re.fullmatch(r"nvarray_parallel::kernel<([0-9]+)>", symbol)
+    if match and (witness := packed_routes.get(build, {}).get(int(match[1]))):
+        return ("observed in diagnostic",
+                f"{profiles[build]}/{witness} verified all chunks, accepted the worker result "
+                "and checked the complete destination. The original suite counter remains zero.")
+    match = re.fullmatch(r"nvarray_unary_output_rows_(?:op<double,([013])>|loop<double,([013]),0,0,0>)", symbol)
+    if match and (witness := unary_routes.get((build, int(match[1] or match[2])))):
+        return ("observed in diagnostic",
+                f"{profiles[build]}/{witness} took the double switch arm and generic stride loop. "
+                "It checked both rows, six writes and the intervening untouched elements.")
+    if (re.fullmatch(r"nvarray_paired_compare_block<\d+,1,[234]>", symbol) and
+            (flags.get("NVARRAY_ARM_NEON") or flags.get("NVARRAY_MSVC_ARM64"))):
+        return ("guard excluded",
+                "The scalar-row caller at arithmetic.cpp:667-677 requires count > 4 "
+                "on this ARM build, while the fixed width sets count to 2, 3 or 4.")
+    if flags.get("NVARRAY_X64_SSE2") and symbol in (
+            "nvarray_parallel::scalar_power_terms", "nvarray_parallel::scalar_power_norm_rows"):
+        return ("guard excluded",
+                "The only job setting scalar_power is excluded by !NVARRAY_X64_SSE2 "
+                "at _parallel_elementwise.pxi:860. Both calls require this field at line 512.")
+    match = re.fullmatch(r"nvarray_parallel::predicate_kernel<([0-5]),([01])>", symbol)
+    if match:
+        op, reverse = int(match[1]), match[2] == "1"
+        route, witness = predicate_routes[build].get((op, reverse), (None, None))
+        if route == "worker":
+            return ("observed in diagnostic",
+                    f"{profiles[build]}/{witness} verified the result and all worker chunks "
+                    "for this operation and direction. The original suite counter remains zero.")
+        if route == "avx2 prefix" and reverse and op in (0, 2):
+            return ("guard excluded",
+                    f"{profiles[build]}/{witness} took AVX2. On this CPU, _platform.pxi:5422-5425 "
+                    "returns a positive multiple of 16 for every eligible reversed length "
+                    ">= 32768. _predicates.pxi:220-224 returns before parallel dispatch.")
+
+    match = re.match(r"nvarray_block_repeated_strided<([0-3]),", symbol)
+    if match and (match[1] != "3" or all(flags.get(name) is False for name in
+            ("NVARRAY_X64_SSE2", "NVARRAY_MSVC_ARM64", "NVARRAY_DARWIN_ARM64"))):
+        return ("guard excluded",
+                "The only call at arithmetic.cpp:661 requires op >= 8 or a platform-enabled "
+                "op 3 division. This specialization fails both tests.")
+    if symbol.startswith("nvarray_bounded_divmod_block<") and (
+            flags.get("NVARRAY_ARM_NEON") or flags.get("NVARRAY_MSVC_ARM64")):
+        return ("guard excluded",
+                "arithmetic.cpp:1718 selects fused=true. All reductions use the fused "
+                "provider before the bounded subtraction branch.")
+    if "windows" in build and re.fullmatch(
+            r"nvarray_(?:bounded_divmod_block<[01],1,1|(?:fused_divmod|below_divisor)_block<[01],1)>",
+            symbol):
+        return ("guard excluded",
+                "The MSVC probe at arithmetic.cpp:1741-1752 returns false if inexact stays "
+                "clear. Only calls with inexact set reach the block dispatch.")
+    if re.fullmatch(r"nvarray_arm64_libm::log_pair<[34579]>", symbol):
+        return ("guard excluded",
+                "_arm64_libm.h:258-264 returns the selected unary provider before log_pair.")
+    if "darwin" not in build and re.fullmatch(r"nvarray_arm64_libm::scalar_unary_block<2,[01]>", symbol):
+        return ("guard excluded",
+                "_arm64_libm.h:238-241 selects exact log2 powers on Apple only. "
+                "All other op 2 masks are zero at the sole call in run_unary.")
+
+    if flags.get("NVARRAY_X64_SSE2") is False:
+        if (symbol == "nvarray_cast_int64_prefix" and visitor_review_current and
+                current.get("nvarray/_array.pxi") ==
+                "89117c02dee7c88c8fe7e3fc209609b5d54437d7589ea7ff99aa1413a40444d6"):
+            return ("platform dispatch",
+                    "Both _array.pxi:1458,1470 and _conversion.pxi:307 require NVARRAY_X64_SSE2.")
+        if symbol == "nvarray_disjoint_int_extreme_x64" and current.get("nvarray/_binary_math.pxi") == EXTREMA_SOURCE:
+            return ("platform dispatch", "_binary_math.pxi:1515 requires NVARRAY_X64_SSE2.")
+    if (symbol == "nvarray_vector_atan2_scalar" and current.get("nvarray/_binary_math.pxi") == EXTREMA_SOURCE
+            and flags.get("NVARRAY_MSVC_ARM64") is False and flags.get("NVARRAY_MSVC_X64") is False):
+        return ("platform dispatch", "_binary_math.pxi:2097 requires MSVC ARM64 or MSVC x64.")
+
+
+if arithmetic_review_current:
+    for build, rows in inventories.items():
+        for row in rows:
+            if not int(row["calls"]):
+                continue
+            name = row["function"]
+            symbol = semantic_symbol(name, build) or plain_native_name(name)
+            result = dispatch_review(build, symbol) if symbol else None
+            if result and result[0] in ("guard excluded", "platform dispatch"):
+                raise SystemExit(f"{build} compiler hit contradicts dispatch proof for {symbol}")
+
+
+inline_witnesses = {}
+if args.manifest:
+    from path_site_proofs import inline_callers
+
+    for local_build, rows in inventories.items():
+        inline_witnesses[local_build] = inline_callers(local_build, current, rows)
+
+
 def review(build, r):
     name, source = r["function"], r["source"]
+    caller = inline_witnesses.get(build, {}).get(plain_native_name(name))
+    if caller:
+        return "source expression via caller", caller
+    if arithmetic_review_current:
+        symbol = semantic_symbol(name, build) or plain_native_name(name)
+        if symbol and (result := dispatch_review(build, symbol)):
+            return result
     if build in no_reorder and REPEATED_FAMILIES.search(name):
         return ("guard excluded",
                 "The locally selected nvarray_can_reorder_float_elements branch returns false. "

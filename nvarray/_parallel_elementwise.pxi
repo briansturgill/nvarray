@@ -253,12 +253,20 @@ cdef extern from *:
                 else if (Op == NVARRAY_PACKED_GREATER) bytes[i] = a[i] > b[i];
                 else bytes[i] = a[i] >= b[i];
             }
-        } else if (Op == NVARRAY_PACKED_FLOOR) {
-            // Reuse the platform's checked directed-rounding path. A C++
-            // floor loop can add an inexact flag on Windows x86-64.
-            return nvarray_directed_round_neon(a, target, size, 1, 6) == size;
-        } else if (Op == NVARRAY_PACKED_SQRT) {
-            return nvarray_sqrt_neon(a, target, size, 1) == size;
+        } else if (Op == NVARRAY_PACKED_FLOOR || Op == NVARRAY_PACKED_SQRT) {
+            // Keep the checked rounding mode and NaN fallback for every lane.
+            // The destination is disjoint. The last full block can overlap
+            // the prefix without rereading any computed values.
+            constexpr Py_ssize_t block = Op == NVARRAY_PACKED_FLOOR ? 4 : 8;
+            const auto process = [](const double *src, double *dst, Py_ssize_t n) {
+                if (Op == NVARRAY_PACKED_FLOOR)
+                    return nvarray_directed_round_neon(src, dst, n, 1, 6);
+                return nvarray_sqrt_neon(src, dst, n, 1);
+            };
+            const Py_ssize_t done = process(a, target, size);
+            if (done == size) return true;
+            if (size < block || size - done >= block) return false;
+            return process(a + (size - block), target + (size - block), block) == block;
         } else {
             for (Py_ssize_t i = 0; i < size; ++i) {
                 if (Op == NVARRAY_PACKED_NEGATIVE) target[i] = -a[i];

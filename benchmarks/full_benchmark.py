@@ -428,7 +428,8 @@ def chart(data, *, common=False, started_at=None, vector_math=None, csv_path=Non
                 inputs = small if size == 3 else large
             elif name in COLUMN_MAJOR_CASES:
                 operation, dtype, _ = COLUMN_MAJOR_CASES[name]
-                dimensions = "16 × 8" if size == 3 else "128 × 256"
+                rows, columns = _column_major_shape(name, size)
+                dimensions = f"{rows} × {columns}"
                 if name.endswith("_out"):
                     name = f"Output reuse: {operation}"
                     inputs = f"{dimensions}, {np.dtype(dtype).name}, column-major input and output"
@@ -829,6 +830,11 @@ COLUMN_MAJOR_CASES = {
     "invert.column_major": ("invert", np.int64, 1),
     "add.column_major_int": ("add", np.int64, 2),
 }
+# A complete worker block can hide a serial replay of the entire array.
+# Mirror the column-major matrix on lengths with a partial final block.
+COLUMN_MAJOR_CASES.update({
+    f"{name}_tail": case for name, case in COLUMN_MAJOR_CASES.items()
+})
 COLUMN_MAJOR_CASES.update({
     f"{name}_out": case for name, case in COLUMN_MAJOR_CASES.items()
 })
@@ -1082,6 +1088,12 @@ def _np_coplanar(points):
         if abs(np.dot(normal, v - v0)) > 1e-12:
             return False
     return True
+
+
+def _column_major_shape(name, size):
+    if name.removesuffix("_out").endswith("_tail"):
+        return (15, 9) if size == 3 else (99, 331)
+    return (16, 8) if size == 3 else (128, 256)
 
 
 def _supplemental_case(name, size, module):
@@ -1551,7 +1563,7 @@ def _supplemental_case(name, size, module):
         return lambda: module.take(values, indices)
     if name in COLUMN_MAJOR_CASES:
         operation_name, dtype, count = COLUMN_MAJOR_CASES[name]
-        shape = (8, 16) if size == 3 else (256, 128)
+        shape = _column_major_shape(name, size)[::-1]
         rng = np.random.default_rng(9021)
         sources = [rng.uniform(0.1, 0.9, shape) for _ in range(count)]
         if dtype is np.int64:

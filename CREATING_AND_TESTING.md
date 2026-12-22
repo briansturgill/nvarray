@@ -170,10 +170,22 @@ connects the separate binaries and their evidence. This catches a surprisingly
 easy mistake in Python development, importing yesterday's installed extension
 while looking at today's source.
 
+One subtlety shows up in the [broadcast iterator counts](AI%20Files/PATH_COVERAGE_RESULTS.md).
+There are 56 places that initialize an iterator. All five native builds
+and both Linux portable builds have passing tests that reach 53 of them.
+The Windows and Mac portable builds reach 52. With specialized kernels
+turned off, Linux can still ask glibc whether floating-point exceptions
+are masked. The [portable fallback](nvarray/_platform.pxi#L8942-L8954)
+on the other three machines conservatively disables reordering. A
+[division routine](nvarray/_arithmetic_kernels.pxi#L1092-L1094) then
+returns before initializing its iterator. We check which preprocessor
+branch the compiler selected and keep the original count of zero.
+Three other calls lie after earlier returns on all ten builds.
+
 ## How many tests?
 
-The fully verified selection snapshot at 07:32 MST on December 22 used CPython 3.15, Cython 3.3.2 and NumPy
-2.5.5. Pytest collected **31,242 parameterized cases in 33 modules** per
+The December 22 verification used CPython 3.15, Cython 3.3.2 and NumPy
+2.5.5. Pytest collected **33,820 parameterized cases in 51 modules** per
 machine. Each combination of parameters has its own test ID. The following
 groups partition that collection by file, so each case appears once.
 
@@ -182,8 +194,8 @@ groups partition that collection by file, so each case appears once.
 | Optimized loops, aliases, layouts, data types and exceptional values | `test_perf_kernels` | 4,744 |
 | Array behavior, arithmetic, indexing, views and floating-point state | `test_array` | 4,536 |
 | Native dispatch boundaries and independent numerical references | `test_vectorization_audit` | 3,835 |
-| Benchmark fixtures executed with timing disabled in the functional run | `test_benchmark`, `test_full_benchmark` | 4,028 |
-| Public calls, signatures, options and argument interactions | `test_public_paths`, `test_public_api`, `test_public_arguments`, `test_todo_api`, `test_argument_paths`, `test_axis_paths` | 3,458 |
+| Benchmark fixtures executed with timing disabled in the functional run | `test_benchmark`, `test_full_benchmark` | 4,216 |
+| Public calls, signatures, options and argument interactions | `test_public_paths`, `test_public_api`, `test_public_arguments`, `test_todo_api`, `test_argument_paths`, `test_axis_paths` | 3,584 |
 | Uncommon implementation routes and casting combinations | `test_remaining_paths` | 1,558 |
 | Supplied output arrays, overlap and rejection rules | `test_output_api` | 958 |
 | Range construction and execution path contracts | `test_arange`, `test_path_contracts` | 811 |
@@ -191,16 +203,20 @@ groups partition that collection by file, so each case appears once.
 | Bulk norms, assembly, shapes, options, stepped scalar paths and metadata | `test_bulk_paths`, `test_shape_paths`, `test_option_paths`, `test_scalar_layout_paths`, `test_stack_paths`, `test_metadata_paths` | 1,821 |
 | Named unary and binary input paths across types, layouts and storage ownership | `test_binary_input_paths`, `test_unary_input_paths` | 2,706 |
 | Named reductions, comparisons, norms, conditional selection, sorting and borrowed/zero-stride storage | `test_arg_column_paths`, `test_borrowed_overlap_paths`, `test_comparison_input_paths`, `test_noncanonical_bool_inputs`, `test_norm_input_paths`, `test_reduction_input_paths`, `test_sort_column_paths`, `test_where_input_paths`, `test_zero_stride_paths` | 2,738 |
-| **Total** | **33 modules** | **31,242** |
+| New arrays, scalar ranges, grids, diagonal operations and metadata | `test_creation_inputs`, `test_linspace_input_paths`, `test_diagonal_grid_inputs`, `test_metadata_input_paths`, `test_array_descriptor_inputs` | 458 |
+| Copies, views, indexing, selection and assembly | `test_copy_shape_inputs`, `test_view_input_paths`, `test_index_input_paths`, `test_take_input_paths`, `test_selection_input_paths`, `test_assembly_input_paths` | 472 |
+| Operators, products, geometry, clipping and other numeric inputs | `test_operator_input_paths`, `test_product_input_paths`, `test_geometry_inputs`, `test_clip_input_paths`, `test_remaining_numeric_inputs`, `test_random_setting_inputs` | 1,142 |
+| Final worker blocks, floating-point flags and output reuse | `test_packed_tails` | 192 |
+| **Total** | **51 modules** | **33,820** |
 
 | Normal release build | Passed | Skipped | Failed |
 |---|---:|---:|---:|
-| Fluffy | 31,169 | 73 | 0 |
-| George2 | 30,267 | 975 | 0 |
-| The Burrow | 30,249 | 993 | 0 |
-| Fred | 30,335 | 907 | 0 |
-| Bill | 30,186 | 1,056 | 0 |
-| **Executions across five hosts** | **152,206** | **4,004** | **0** |
+| Fluffy | 33,747 | 73 | 0 |
+| George2 | 32,845 | 975 | 0 |
+| The Burrow | 32,827 | 993 | 0 |
+| Fred | 32,913 | 907 | 0 |
+| Bill | 32,764 | 1,056 | 0 |
+| **Executions across five hosts** | **165,096** | **4,004** | **0** |
 
 ### Did any tests skip everywhere?
 
@@ -209,7 +225,7 @@ good reason to skip on Windows. To find the less obvious skips, line up
 the parameterized IDs from the [five native diagnostic runs](AI%20Files/vectorization-audit/path-coverage/review/native-test-summary.csv).
 Their pass and skip counts match the release runs on each host.
 
-* **30,186** passed on all five machines.
+* **32,764** passed on all five machines.
 * **1,045** passed on at least one and fewer than five.
 * **11** skipped on all five. Two Windows square-root tests and a Windows
   ARM64 Boolean count test ran in the [common builds](AI%20Files/vectorization-audit/path-coverage/review/common-test-summary.csv).
@@ -236,7 +252,10 @@ a second question. Adding them to the pytest count would double-count work.
 | [Seeded differential tests](benchmarks/vectorization_audit.py) | 512 cases per host | Disagreement with NumPy on generated inputs that can be replayed with the same seed |
 | [Conversion probes](AI%20Files/tools/path_cast.py) | 228 cases per host | Wrong bytes or warnings for representable conversions |
 | [Quiet NaN probes](AI%20Files/tools/path_payload.py) | 2,268 cases per host | Wrong operand bits, output identity or overwritten padding |
-| [Full timing chart](benchmarks/full_benchmark.py) | 4,320 rows, 4,317 paired with NumPy | A regression in one operation, size or layout |
+| [Dispatch probes](AI%20Files/tools/path_dispatch.py) | 268 cases per configuration | Whether input layout, overlap or scalar form changes the selected path |
+| [Worker probes](AI%20Files/tools/path_packed.py) | 44 packed jobs and 36 [predicate trials](AI%20Files/tools/path_workers.py) per native host | Work that starts in parallel and quietly repeats on the caller |
+| [Fallback probes](AI%20Files/tools/path_fallbacks.py) | 833 cases per configuration | A type check that keeps ordinary fixtures out of the generic implementation |
+| [Full timing chart](benchmarks/full_benchmark.py) | 4,504 rows, 4,501 paired with NumPy | A regression in one operation, size or layout |
 | [Additional sweeps](AI%20Files/tools/path_replay.py) | 5,604 fixtures per configuration | Abrupt changes with width, shape, broadcasting or output layout |
 
 The argument check is a small experiment in testing the tests. Run a case
@@ -251,9 +270,11 @@ The first pass left **245 of 773** callable and optional-argument pairs
 without a distinguishing check. We now have at least one for each pair.
 Individual trials can still survive. On Fluffy, 470 did. A discriminating
 test for one option says little about its interaction with every other
-option. The stricter manual review still has 606 public entry and argument rows open in this verified snapshot.
+option. All 1,802 public entries and argument rows now have a reviewed
+link to evidence. A separate ledger tracks guards and loops that those
+calls never reached or exercised in only one direction.
 
-### Three ways to fool a green test suite
+### Four ways to fool a green test suite
 
 **1. Right answer, expensive route.** In the opening example, asking for
 `float` sent a common input through Python arithmetic for every element.
@@ -280,9 +301,9 @@ values and counts 576 Python elements. That last check proves the counter
 can detect a recurrence.
 
 We also instrumented the [generated C++](AI%20Files/tools/path_loop_calls.py)
-on Fluffy. The scanner identified 724 helper expressions at 363 source
-locations in loops. Passing test bodies reached 500 of those expressions.
-The [single-call probes](AI%20Files/tools/path_loop_probe.py) measured 27
+on Fluffy. The scanner identified 715 helper expressions at 362 source
+locations in loops. Passing test bodies reached 588 of those expressions.
+The [single-call probes](AI%20Files/tools/path_loop_probe.py) measured 46
 fixtures at 8, 576 and 4,097 elements. With 576 values, `fromiter`
 asked its Python iterator for the next item 577 times, including the
 final end-of-iteration check. The three ordinary `arange` variants hit
@@ -324,6 +345,28 @@ The reference is the original input bits. The [engineering notes](AI%20Files/DEV
 include a broader proposed fix that made a Windows benchmark slower and
 the measurements that led us to narrow it.
 
+**4. The caller repeated the workers’ calculation.** On both
+x86-64 machines, `floor` and `sqrt` dispatched large transposed arrays to
+worker threads. Every chart fixture ended on a full vector block.
+Changing the shape from 128 × 256 to 99 × 331 adds just one element.
+On Bill, `floor` went from 5.28 to 24.06 µs and `sqrt` from 6.53 to
+32.50 µs. The last worker returned a short count. The caller discarded
+the parallel result and repeated the entire computation serially.
+
+A correct array and a positive hit count in the worker both missed this.
+The [probe](AI%20Files/tools/path_packed.py) now checks completed chunks,
+the dispatcher's return value and the serial fallback. Running in a
+fresh interpreter keeps earlier work on the thread pool from changing
+the decision. The [fix](nvarray/_parallel_elementwise.pxi) covers the
+remainder with one final vector ending at the chunk boundary. This is
+safe here because the input and output are disjoint. On Bill the same
+odd-size cases took 4.36 and 6.80 µs in the isolated trial.
+
+The [regression tests](tests/test_packed_tails.py) vary the last block,
+the output arrangement and the last value. A signaling NaN in that last
+lane can require a fallback. Ordinary finite data should complete in
+the workers. Both the answer and floating-point flags matter.
+
 ## What happens when the measuring tool changes the program?
 
 On Linux, run gcov on a diagnostic copy. On the Mac, collect Clang's
@@ -358,13 +401,13 @@ flags and tried three short experiments on the same machine.
 The release binary and both gcov binaries gave the same pattern.
 Both diagnostic suites passed when we collected garbage before the
 affected tests and paused cyclic collection during them. The
-[experiment](AI%20Files/vectorization-audit/path-coverage/diagnostic-controls/flagprobe.py)
+[experiment](AI%20Files/vectorization-audit/path-coverage/next-controls/george2-flagprobe.py)
 shows that Python activity alone can set the flag. We did not capture
 the exact event during the original failure.
 
 There are separate checks for memory safety and packaging. On Fluffy,
 AddressSanitizer and a separate UndefinedBehaviorSanitizer build each
-passed 31,169 tests with 73 skips. Leak detection was disabled in the
+passed 33,747 tests with 73 skips. Leak detection was disabled in the
 ASan run. The UBSan run excluded floating-to-integer overflow, which
 remains unchecked by project choice. A locally built wheel installed
 outside the source tree passed 8,717 tests with 30 skips in three
@@ -381,31 +424,30 @@ target is 1.2×, rising to 2× for output reuse. The
 and groups results below 2× for investigation. An entire group of slow
 column-major operations can point to one shared iterator.
 
-The verified selection revision published its native benchmark charts at
-06:29 MST. Each contains 4,317 paired comparisons, including 638 new cases
-designed to exercise difficult selection layouts. Its full diagnostic matrix
-was independently validated at 07:32 MST.
+Each native chart has 4,501 paired comparisons and three unpaired
+settings rows. We keep the individual measurements so we can compare
+unchanged cases separately when the set of fixtures grows.
 
 | Native benchmark chart | Met target | Below target |
 |---|---:|---:|
-| [Fluffy](benchmarks/CURRENT_BENCHMARK_aarch64_linux_fluffy.md) | 3,742 | 575 |
-| [George2](benchmarks/CURRENT_BENCHMARK_x86_64_linux_george2.md) | 3,557 | 760 |
-| [The Burrow](benchmarks/CURRENT_BENCHMARK_arm64_darwin_imac.local.md) | 3,788 | 529 |
-| [Fred](benchmarks/CURRENT_BENCHMARK_arm64_windows_fred.md) | 3,451 | 866 |
-| [Bill](benchmarks/CURRENT_BENCHMARK_amd64_windows_bill.md) | 3,653 | 664 |
+| [Fluffy](benchmarks/CURRENT_BENCHMARK_aarch64_linux_fluffy.md) | 3,882 | 619 |
+| [George2](benchmarks/CURRENT_BENCHMARK_x86_64_linux_george2.md) | 3,707 | 794 |
+| [The Burrow](benchmarks/CURRENT_BENCHMARK_arm64_darwin_imac.local.md) | 3,947 | 554 |
+| [Fred](benchmarks/CURRENT_BENCHMARK_arm64_windows_fred.md) | 3,653 | 848 |
+| [Bill](benchmarks/CURRENT_BENCHMARK_amd64_windows_bill.md) | 3,809 | 692 |
 
 A result 10% faster than NumPy still misses a 1.2× target. These columns
 measure engineering goals. The pass and fail columns above measure behavior.
 
 On Fluffy, the Weave signed-distance-field example generated the same
-mesh vertices in **17.666 s with NumPy and 5.131 s with nvarray**, a
-3.44× speedup. In a separate experiment we kept SciPy in control and
+mesh vertices in **17.881 s with NumPy and 5.210 s with nvarray**, a
+3.43× speedup. In a separate experiment we kept SciPy in control and
 changed only the mean callback.
 
 | Complete SciPy call on the same input suite | Cases | NumPy callback | nvarray callback | Ratio |
 |---|---:|---:|---:|---:|
-| `ndimage.generic_filter` | 90 | 269.95 ms | 54.66 ms | 4.94× |
-| `ndimage.vectorized_filter` | 120 | 8.75 ms | 11.12 ms | 0.79× |
+| `ndimage.generic_filter` | 90 | 275.32 ms | 61.14 ms | 4.50× |
+| `ndimage.vectorized_filter` | 120 | 8.88 ms | 11.25 ms | 0.79× |
 
 The generic filter calls Python once per output point. The vectorized
 filter batches windows. The **fastest total time here is the vectorized
@@ -477,7 +519,7 @@ make PYTHON=.venv/bin/python audit_coverage
 
 The first command reproduces the functional collection. `make test`
 runs it again with six additional checks for the argument-omission
-experiment. The 117 cases in `audit_tests` test the audit machinery
+experiment. The 157 cases in `audit_tests` test the audit machinery
 itself, including whether a missing sample or a stale source hash gets
 through the checks.
 The full benchmark commands take longer and write reports. The last

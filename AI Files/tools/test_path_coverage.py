@@ -690,12 +690,49 @@ def test_reorder_rejection_excludes_only_reviewed_body(monkeypatch, tmp_path):
     marker = dict(source=paths[0], line=fallback, directive="else", selected=True)
     excluded = reorder_exclusions(tmp_path, [marker])
     assert excluded and {source for source, _ in excluded} == set(REORDER_GUARDS)
+    arithmetic = "nvarray/_arithmetic_kernels.pxi"
+    assert (arithmetic, 1093) not in excluded
+    assert (arithmetic, 1094) in excluded
+    assert (arithmetic, 1158) not in excluded
+    with (tmp_path / arithmetic).open("a") as stream:
+        stream.write("\n# Changed divmod guard.\n")
+    assert (arithmetic, 1094) not in reorder_exclusions(tmp_path, [marker])
     marker["selected"] = False
     assert not reorder_exclusions(tmp_path, [marker])
     marker["selected"] = True
     changed = tmp_path / paths[0]
     changed.write_text(changed.read_text() + "\n# New source requires another review.\n")
     assert not reorder_exclusions(tmp_path, [marker])
+
+
+def test_divmod_iterator_requires_local_build_exclusion():
+    import hashlib
+    import re
+    from path_coverage import broadcast_review
+
+    records = []
+    sources = ROOT / "nvarray"
+    for source in [*sources.glob("*.pxi"), *sources.glob("*.pyx")]:
+        text = source.read_text()
+        for line, statement in enumerate(text.splitlines(), 1):
+            if (re.search(r"\b_broadcast_rows_init\s*\(", statement)
+                    and not statement.startswith("cdef void _broadcast_rows_init(")):
+                records.append(dict(file=source.name, line=line, function="f", hits=0, tests=[],
+                                    source_sha256=hashlib.sha256(text.encode()).hexdigest()))
+    target = next(r for r in records if r["file"] == "_arithmetic_kernels.pxi" and r["line"] == 1094)
+    marker = dict(source="nvarray/_platform.pxi", line=8951, directive="else", selected=False)
+
+    def review():
+        errors, rows = broadcast_review(ROOT, dict(sites=records), {"a": "passed"}, [], [], [marker])
+        return errors, next(r for r in rows if r["file"] == target["file"] and r["line"] == 1094)
+
+    errors, row = review()
+    assert not errors and row["status"] == "open"
+    marker["selected"] = True
+    errors, row = review()
+    assert not errors and row["status"] == "excluded by build" and "1093" in row["proof"]
+    target.update(hits=1, tests=["a"])
+    assert "observed excluded" in review()[0][0]
 
 
 def test_build_flags_require_observed_definitions_and_consistent_values(tmp_path):
@@ -756,3 +793,316 @@ def test_seed_supplemental_has_one_paired_size():
                for backend in ("numpy", "nvarray")]
     assert not reviewed_link_issues([row], tests, samples)
     assert reviewed_link_issues([row], tests, samples[:-1])
+
+
+@pytest.mark.parametrize("arm_windows,chunks", [(False, 5), (True, 4)])
+def test_predicate_chunk_identity(arm_windows, chunks):
+    from path_coverage import predicate_route
+
+    flags = dict(NVARRAY_PARALLEL_ELEMENTWISE=True, NVARRAY_MSVC_ARM64=arm_windows)
+    for tail in (0, 17):
+        visits = {"0": chunks + tail, "1": tail, "2": 32, "3": 1}
+        assert predicate_route(visits, (0, 2, 4), flags, "isinf", 32768, False, 32) == "worker"
+        for delta in (-1, 1):
+            broken = dict(visits)
+            broken["0"] += delta
+            with pytest.raises(ValueError, match="worker count"):
+                predicate_route(broken, (0, 2, 4), flags, "isinf", 32768, False, 32)
+        with pytest.raises(ValueError, match="worker count"):
+            predicate_route(visits, (0, 2, 4), flags, "isinf", 32767, False, 32)
+        with pytest.raises(ValueError, match="worker count"):
+            predicate_route(visits, (0, 2, 4), flags, "isinf", 32768, False, 31)
+    assert predicate_route({"2": 1}, (0, 2, 4), flags, "isinf", 32767, False, 1) == "serial"
+
+
+def test_predicate_prefix_must_precede_worker():
+    from path_coverage import predicate_route
+
+    flags = dict(NVARRAY_PARALLEL_ELEMENTWISE=True, NVARRAY_X64_VARIABLE_SHIFT=True, NVARRAY_X64_SSE2=True)
+    prefix = {"4": 1, "5": 1}
+    for name in ("isfinite", "isnan"):
+        assert predicate_route(prefix, (0, 2, 4), flags, name, 32769, True, 1) == "avx2 prefix"
+    for visits, op, reverse, caps in [
+        (prefix, "isfinite", False, flags),
+        (prefix, "isinf", True, flags),
+        (prefix, "isnan", True, dict(flags, NVARRAY_X64_VARIABLE_SHIFT=False)),
+        ({"5": 1}, "isnan", True, flags),
+        ({"4": 1, "5": 1, "2": 1}, "isnan", True, flags),
+    ]:
+        with pytest.raises(ValueError, match="route mismatch"):
+            predicate_route(visits, (0, 2, 4), caps, op, 32769, reverse, 1)
+
+
+def test_dispatch_rejects_stale_incomplete_or_unrelated_witnesses(monkeypatch):
+    from pathlib import Path
+    import path_dispatch
+    import path_site_proofs
+    import path_workers
+    from path_coverage import dispatch_issues, sha
+
+    markers = [
+        dict(source="nvarray/" + source + ".pxi", line=line, evaluated=evaluated)
+        for source, line in (("_parallel_elementwise", 290), ("_predicates", 225), ("_predicates", 220))
+        for evaluated in (True, False)
+    ]
+    monkeypatch.setattr(path_site_proofs, "build_constants", lambda *args: dict(NVARRAY_PARALLEL_ELEMENTWISE=True))
+    monkeypatch.setattr(path_workers, "jobs", lambda: [("isinf", False)])
+    case = ("predicate", "isinf", 32767, False)
+    monkeypatch.setattr(path_dispatch, "cases", lambda: [case])
+    key = path_dispatch.case_id(case)
+    row = dict(status="passed", node=f"x::test_dispatch[{key}]", case=key, work=[0] * 34, markers={"2": 1})
+    data = dict(script=sha(Path(path_dispatch.__file__)), binary="local", records=[row])
+    worker = dict(status="passed", name="isinf", reverse=False, binary="local",
+                  markers={"2": 1, "3": 1, "0": 5}, work=[0] * 34)
+    jobs = dict(script=sha(Path(path_workers.__file__)), records=[worker] * 3)
+    errors, routes, subjects = dispatch_issues(data, "local", markers, False, jobs)
+    assert not errors and routes[1, False][0] == "worker" and len(subjects) == 4
+    for bad in (dict(data, records=[]), dict(data, records=[row, row]), dict(data, script="stale"),
+                dict(data, records=[dict(row, work=[0] * 33 + [1])]), dict(data, records=[dict(row, node="wrong")])):
+        assert dispatch_issues(bad, "local", markers, False, jobs)[0]
+    for bad in (None, dict(jobs, records=[worker]), dict(jobs, records=[dict(worker, binary="other")] * 3),
+                dict(jobs, records=[dict(worker, markers={"2": 1})] * 3)):
+        assert dispatch_issues(data, "local", markers, False, bad)[0]
+
+
+def test_packed_job_rejects_partial_execution_and_exposes_serial_replay(monkeypatch):
+    from pathlib import Path
+    from path_coverage import packed_issues, sha
+    import path_packed
+
+    monkeypatch.setattr(path_packed, "OPERATIONS", ("add",))
+    monkeypatch.setattr(path_packed, "cases", lambda: [("add", 32769)])
+    markers = [
+        dict(source=f"nvarray/{source}.pxi", line=line, evaluated=evaluated)
+        for source, lines in (("_parallel_elementwise", [512, 520, 525]), ("_predicates", [568, 728]))
+        for line in lines for evaluated in [True, False]
+    ]
+    flags = {"NVARRAY_PARALLEL_ELEMENTWISE": True}
+    visits = {"0": 5, "2": 5, "4": 5, "8": 1, "9": 1}
+    row = dict(binary="local", status="passed", operation="add", size=32769,
+              work=[0] * 34, markers=visits)
+
+    def validate(other):
+        data = dict(script=sha(Path(path_packed.__file__)), records=[row, other])
+        return packed_issues(data, "local", markers, flags)
+
+    errors, routes, cases, replays = validate(row)
+    assert not errors and not replays and len(cases) == 2 and set(routes) == {0}
+    errors, _, _, replays = validate(dict(row, markers={k: v for k, v in visits.items() if k != "9"}))
+    assert not errors and replays == ["packed.json.gz#1/add/32769"]
+    for mutation in ({"4": 4}, {"1": 1}, {"6": 1}, {"8": 2}, {"9": 2}):
+        assert validate(dict(row, markers=visits | mutation))[0]
+    for mutation in (dict(binary="stale"), dict(operation="multiply"), dict(size=32768)):
+        assert validate(row | mutation)[0]
+
+
+def test_build_expressions_keep_columns_and_require_local_width_evidence(tmp_path):
+    from path_site_proofs import constant_guards
+
+    path = tmp_path / "test.pxi"
+    path.write_text("""a = (x if NVARRAY_X64_SSE2 else y, x if other else y)
+b = (
+    x
+    if not NVARRAY_X64_SSE2
+    else y
+)
+if NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
+    pass
+if not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t):
+    pass
+if NVARRAY_IEEE_BINARY64 and sizeof(float) == sizeof(uint64_t):
+    pass
+""")
+    flags = dict(NVARRAY_X64_SSE2=False, NVARRAY_IEEE_BINARY64=True)
+    false, true = constant_guards(tmp_path, [path.name], flags)
+    assert set(false) == {(path.name, 1, 8)}
+    assert set(true) == {(path.name, 4, 0)}
+    false, true = constant_guards(tmp_path, [path.name], flags, "local case")
+    assert (path.name, 9) in false and "local case" in true[path.name, 7]
+    assert (path.name, 11) not in true
+
+
+def test_unary_proof_expires_on_new_caller(tmp_path):
+    from path_site_proofs import UNARY_CALLERS, return_guards
+
+    for name in UNARY_CALLERS:
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text((ROOT / name).read_text())
+    source = "nvarray/_unary_math.pxi"
+    assert return_guards(tmp_path, set(UNARY_CALLERS))[source, 1247][0]
+    other = "nvarray/_other.pxi"
+    (tmp_path / other).write_text("return _math_unary(a, 8)\n")
+    assert not return_guards(tmp_path, set(UNARY_CALLERS) | {other})
+
+
+
+def test_subject_registration_follows_recorder_import(tmp_path):
+    from path_coverage import subject_prefixes
+
+    folder = tmp_path / "tests"
+    folder.mkdir()
+    (folder / "test_new.py").write_text("from tests.test_public_paths import observe as track\n")
+    (folder / "test_helper.py").write_text("from tests.test_public_paths import ENTRIES\n# observe\n")
+    assert subject_prefixes(tmp_path) == ("tests/test_new.py::",)
+
+
+@pytest.mark.parametrize("node,api", [
+    ("tests/test_array_descriptor_inputs.py::test_method_inputs[owned-int-astype]", "nvarray.nvarray.astype"),
+    ("tests/test_array_descriptor_inputs.py::test_module_reshape_inputs[float-nvarray.reshape]", "nvarray.reshape"),
+    ("tests/test_operator_input_paths.py::test_binary_operator_inputs[owned-int-int-nvarray.nvarray.__add__]",
+     "nvarray.nvarray.__add__"),
+    ("tests/test_take_input_paths.py::test_take_inputs[wrap-owned-int-nvarray.indexing.take]", "nvarray.indexing.take"),
+])
+def test_public_observations_match_a_single_required_api(node, api):
+    subject = dict(api=api, arguments=dict(value=2), result=2, markers={}, work=[])
+    tests = dict(results={node: "passed"}, subjects={node: [subject, subject]})
+    rows = [dict(api=api, argument="value")]
+    errors, witnesses = public_issues(rows, tests, [node])
+    assert not errors and witnesses[api, "value"] == [node]
+    assert public_issues(rows, tests, [])[0]
+    tests["subjects"][node].append(dict(subject, api="nvarray.add"))
+    assert any("misbound" in error for error in public_issues(rows, tests, [node])[0])
+    tests["subjects"][node] = []
+    assert any("missing subject" in error for error in public_issues(rows, tests, [node])[0])
+
+
+def test_fallback_evidence_requires_every_case_and_limits_scalar_work(monkeypatch):
+    import path_fallbacks
+    from path_coverage import fallback_issues, sha
+
+    cases = [("binary", "divide", "int", "scalar", 4097), ("interpolate", 65, "jagged", "finite")]
+    monkeypatch.setattr(path_fallbacks, "cases", lambda: cases)
+    data = dict(binary="here", script=sha(ROOT / "AI Files/tools/path_fallbacks.py"), records=[])
+    for case in cases:
+        key = path_fallbacks.case_id(case)
+        data["records"].append(dict(case=key, node=f"path_fallbacks.py::test_fallback[{key}]",
+                                    status="passed", work=[0] * 33 + [int(case[0] == "binary")],
+                                    markers={"1": 1}))
+    errors, witnesses = fallback_issues(data, "here", [{}, {}])
+    assert not errors and len(witnesses) == 2
+    a, b = data["records"]
+    for bad in (dict(data, records=[a]), dict(data, records=[a, a, b]), dict(data, binary="there"),
+                dict(data, script="stale"), dict(data, records=[a, dict(b, node=a["node"])]),
+                dict(data, records=[a, dict(b, status="skipped")]), dict(data, records=[dict(a, markers={}), b]),
+                dict(data, records=[dict(a, work=[0] * 33 + [4097]), b]),
+                dict(data, records=[a, dict(b, work=a["work"])]),
+                dict(data, records=[dict(a, work=[0] * 32 + [1, 0]), b])):
+        assert fallback_issues(bad, "here", [{}, {}])[0]
+
+
+def test_small_matrix_witnesses_require_both_flag_guards_and_dimension_limits(monkeypatch):
+    import path_fallbacks
+    from path_coverage import fallback_issues, sha
+
+    statements = ["if _strided_output_safe(a, output, size) and _strided_output_safe(",
+                  "if float_errors:", "if float_errors:"]
+    points = [dict(source="nvarray/_binary_dispatch.pxi", statement=s, evaluated=e)
+              for s in statements for e in (True, False)]
+    points.append(dict(source="nvarray/_binary_dispatch.pxi", statement="return output"))
+    cases = [("small_matrix", "add", 16, 4, "fi", True, 1),
+             ("small_matrix", "less", 16, 4, "fi", True, 2),
+             ("small_matrix", "add", 17, 4, "fi", True, 1),
+             ("small_matrix", "add", 16, 5, "fi", True, 1)]
+    monkeypatch.setattr(path_fallbacks, "cases", lambda: cases)
+    data = dict(binary="here", script=sha(ROOT / "AI Files/tools/path_fallbacks.py"), records=[])
+    for case, hits in zip(cases, ("0123456", "01246", "6", "6"), strict=True):
+        key = path_fallbacks.case_id(case)
+        data["records"].append(dict(case=key, node=f"path_fallbacks.py::test_fallback[{key}]",
+                                    status="passed", work=[0] * 34, markers=dict.fromkeys(hits, 1)))
+    assert not fallback_issues(data, "here", points)[0]
+    for index, hits in [(0, "6"), (0, "012346"), (0, "012456"), (1, "0123456"), (2, "06"), (3, "06")]:
+        changed = data["records"].copy()
+        changed[index] = dict(changed[index], markers=dict.fromkeys(hits, 1))
+        assert "guard outcomes" in fallback_issues(dict(data, records=changed), "here", points)[0][0]
+    assert fallback_issues(data, "here", points + points)[0]
+
+
+@pytest.mark.parametrize("changed", ["_division.pxi", "_indexing_kernels.pxi", "_operator_kernels.pxi"])
+def test_division_early_return_proofs_expire_with_dependencies(tmp_path, changed):
+    from path_site_proofs import DIVIDE_SOURCES, return_guards
+
+    (tmp_path / "nvarray").mkdir()
+    for name in DIVIDE_SOURCES:
+        (tmp_path / name).write_bytes((ROOT / name).read_bytes())
+    source = "nvarray/_division.pxi"
+    decisions = return_guards(tmp_path, set(DIVIDE_SOURCES))
+    assert decisions[source, 382][0] is True
+    assert decisions[source, 390][0] is False
+    assert decisions[source, 556][0] is None
+    (tmp_path / "nvarray" / changed).write_text("# changed")
+    assert not return_guards(tmp_path, set(DIVIDE_SOURCES))
+
+
+def test_inline_expression_requires_exact_local_specialization_and_current_headers():
+    from path_site_proofs import INLINE_HEADERS, inline_callers
+
+    build = "amd64-windows"
+    parent = "union __m128i __cdecl nvarray_arm64_libm::outside_unary<3>(struct __m128d)"
+    rows = [dict(function=parent, calls="21")]
+    result = inline_callers(build, INLINE_HEADERS, rows)
+    assert set(result) == {"nvarray_x64_libm_simd::" + name for name in ("vreinterpretq_s64_f64", "vbslq_u64")}
+    assert not inline_callers("amd64-windows-common", INLINE_HEADERS, rows)
+    assert not inline_callers(build, {}, rows)
+    assert not inline_callers(build, INLINE_HEADERS, rows * 2)
+    assert not inline_callers(build, INLINE_HEADERS, [dict(function=parent, calls="0")])
+    wrong = parent.replace("<3>", "<4>")
+    assert not inline_callers(build, INLINE_HEADERS, [dict(function=wrong, calls="21")])
+
+
+def test_broadcast_iterator_requires_a_registered_passing_call(tmp_path):
+    from path_coverage import broadcast_review, sha
+
+    source = tmp_path / "nvarray/_example.pxi"
+    source.parent.mkdir()
+    source.write_text("def f(a):\n    _broadcast_rows_init(a)\n")
+    record = dict(file=source.name, line=2, function="f", source_sha256=sha(source), hits=1, tests=["a"])
+
+    def check(*records, outcome="passed"):
+        return broadcast_review(tmp_path, dict(sites=records), {"a": outcome}, [], [])
+
+    errors, review = check(record)
+    assert not errors and review[0]["status"] == "executed" and review[0]["witness"] == "a"
+    assert check(record, outcome="skipped")[1][0]["status"] == "open"
+    assert check(dict(record, hits=0, tests=[]))[1][0]["status"] == "open"
+    assert check()[0] and check(record, record)[0]
+    for bad in (dict(tests=["b"]), dict(hits=0), dict(hits=-1), dict(tests=[]),
+                dict(tests=["a", "a"], hits=2), dict(line=3), dict(source_sha256="other")):
+        assert check(dict(record, **bad))[0]
+
+
+def test_broadcast_source_proof_needs_local_width_and_exact_callers(tmp_path):
+    from path_site_proofs import return_guards
+
+    binary, platform = "nvarray/_binary_math.pxi", "nvarray/_platform.pxi"
+    (tmp_path / "nvarray").mkdir()
+    for source in (binary, platform):
+        (tmp_path / source).write_bytes((ROOT / source).read_bytes())
+    sources = {binary, platform}
+    assert (binary, 1826) not in return_guards(tmp_path, sources)
+    decisions = return_guards(tmp_path, sources, "test case in this build")
+    assert decisions[binary, 1826][0] and decisions[binary, 6153][0]
+    for line in (1831, 6184, 6185):
+        assert decisions[binary, line][0] is None
+    extra = "nvarray/_new.pxi"
+    (tmp_path / extra).write_text("return _math_binary(a, b, 6)\n")
+    assert (binary, 1826) not in return_guards(tmp_path, sources | {extra}, "local")
+    (tmp_path / platform).write_text("# new storage kind\n")
+    assert (binary, 6153) not in return_guards(tmp_path, sources, "local")
+
+
+def test_iterator_contradiction_fails_even_with_a_passing_test(tmp_path):
+    from path_coverage import broadcast_review, sha
+
+    folder = tmp_path / "nvarray"
+    folder.mkdir()
+    source = folder / "_binary_math.pxi"
+    source.write_text("\n" * 1830 + "    _broadcast_rows_init(a)\n")
+    record = dict(file=source.name, line=1831, function="_math_binary", source_sha256=sha(source),
+                  hits=0, tests=[])
+    sites = [dict(id="guard", kind="guard", line=1826, column=0, source="nvarray/_binary_math.pxi")]
+    details = [dict(id="guard", status="source proven", proof="earlier return")]
+    audit = dict(sites=[record])
+    errors, rows = broadcast_review(tmp_path, audit, {"a": "passed"}, sites, details)
+    assert not errors and rows[0]["status"] == "source proven"
+    record.update(hits=1, tests=["a"])
+    assert broadcast_review(tmp_path, audit, {"a": "passed"}, sites, details)[0]

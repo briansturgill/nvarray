@@ -18,4 +18,5 @@ __pycache__/
 .pytest_cache/
 *.cpp
 !nvarray/_kernels/*.cpp
+!AI Files/vectorization-audit/path-coverage/next-controls/*.cpp
 /docs/nvarray/

@@ -65,6 +65,11 @@ def main():
     errors, _ = manifest_checks(args.manifest, write=True)
     if errors:
         raise SystemExit("\n".join(errors))
+    write_groups(base, run)
+
+
+def write_groups(base, run):
+    """Group the current verified profiles after the compiler ledgers are available."""
     profiles = {
         name: read(base / name / "site-review.csv.gz") for name in run["profiles"]
     }

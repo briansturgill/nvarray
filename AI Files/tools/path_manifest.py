@@ -17,7 +17,7 @@ HOST_INFO = {
     "theburrow": ("arm64_darwin_imac.local", "imac.local", "arm64-darwin"),
     "george2": ("x86_64_linux_george2", "george2", "x86_64-linux"),
 }
-DERIVED = {"summary.json", "bindings.csv.gz", "site-review.csv.gz", "skips.csv.gz"}
+DERIVED = {"summary.json", "bindings.csv.gz", "site-review.csv.gz", "broadcast-review.csv.gz", "skips.csv.gz"}
 
 
 def manifest(base):

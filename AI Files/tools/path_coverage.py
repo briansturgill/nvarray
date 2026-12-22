@@ -38,25 +38,50 @@ RANGE_LABELS = {
     "descending float": (576, 10000), "integer step": (576, 10000), "bool": (1, 2),
 }
 RANGE_API = ("nvarray.arange", "nvarray.creation.arange")
-SUBJECT_PREFIXES = (
-    "tests/test_public_paths.py::",
-    "tests/test_binary_input_paths.py::",
-    "tests/test_unary_input_paths.py::",
-    "tests/test_reduction_input_paths.py::",
-    "tests/test_comparison_input_paths.py::",
-    "tests/test_where_input_paths.py::",
-    "tests/test_norm_input_paths.py::",
-    "tests/test_borrowed_overlap_paths.py::",
-    "tests/test_noncanonical_bool_inputs.py::",
-    "tests/test_zero_stride_paths.py::",
-)
+def subject_prefixes(root):
+    """Find the actual call recorder and its importers, excluding helper-only imports."""
+    prefixes = []
+    for path in sorted((root / "tests").glob("test_*.py")):
+        source = path.read_text()
+        if "observe" not in source:
+            continue
+        if path.name == "test_public_paths.py" or any(
+            isinstance(node, ast.ImportFrom) and node.module == "tests.test_public_paths"
+            and any(alias.name == "observe" for alias in node.names)
+            for node in ast.walk(ast.parse(source))
+        ):
+            prefixes.append(path.relative_to(root).as_posix() + "::")
+    return tuple(prefixes)
+
+
+SUBJECT_PREFIXES = subject_prefixes(ROOT)
+DESCRIPTOR_FAMILIES = {
+    "tests/test_array_descriptor_inputs.py::" + name
+    for name in ("test_index_descriptor_inputs", "test_matmul_descriptor_inputs",
+                 "test_method_inputs", "test_modular_exponentiation_rejected",
+                 "test_unary_descriptor_inputs")
+}
+
+
+def subject_api(node):
+    family, _, labels = node.partition("[")
+    if not labels.endswith("]") or not node.startswith(SUBJECT_PREFIXES):
+        return None
+    parts = labels[:-1].split("-")
+    if family in DESCRIPTOR_FAMILIES:
+        # These five tests parameterize the method name on nvarray itself.
+        return "nvarray.nvarray." + parts[-1] if parts[-1].isidentifier() else None
+    names = [part for part in parts if part.startswith("nvarray.")]
+    return names[0] if len(names) == 1 else None
+
+
 SWEEP_FIELDS = ("operation", "rows", "width", "layout", "mode")
 RUN_TOOLS = ("path_coverage.py", "path_lines.py", "path_inventory.py", "path_trace.py", "path_generated.py", "path_chart.py",
-             "path_loop_calls.py", "path_loop_probe.py", "path_loop_review.py",
+             "path_loop_calls.py", "path_loop_probe.py", "path_loop_review.py", "path_packed.py",
              "path_scipy_filter.py", "path_scipy_outputs.py", "path_scipy_calls.py", "path_skips.py",
              "path_workloads.py", "test_path_workloads.py",
              "path_common.py", "path_msvc_common.py", "path_msvc_inline.py", "path_scipy.py",
-             "path_report.py", "path_gap_review.py", "path_expressions.py", "path_site_proofs.py", "path_measure.py", "path_boundaries.py", "path_manifest.py", "path_forms.py",
+             "path_report.py", "path_gap_review.py", "path_expressions.py", "path_site_proofs.py", "path_measure.py", "path_boundaries.py", "path_dispatch.py", "path_fallbacks.py", "path_workers.py", "path_manifest.py", "path_forms.py",
              "path_cast.py", "path_payload.py", "path_replay.py", "path_effects.py", "path_effect_cases.py", "test_path_effects.py",
              "vectorization_audit.py", "msvc_pgo_audit.py",
              "msvc_pgo_inventory.py", "native_function_review.py", "test_path_coverage.py")
@@ -168,22 +193,29 @@ def public_issues(checklist, tests, required):
     passed = {node for node, status in tests["results"].items() if status == "passed"}
     errors = [f"required test {node} {tests['results'].get(node, 'missing')}"
               for node in sorted(set(required) - passed)]
+    required = set(required)
     witnesses = defaultdict(list)
     for node, calls in tests["subjects"].items():
         if node not in passed:
             errors.append(f"unusable subject {node}")
             continue
+        expected_api = subject_api(node)
+        if not expected_api or node not in required:
+            errors.append(f"unregistered or misbound subject {node}")
+            continue
+        seen = set()
         for call in calls:
             api = call["api"]
-            parameters = node.partition("[")[2].removesuffix("]").split("-")
-            if not node.startswith(SUBJECT_PREFIXES) or api not in parameters:
+            if api != expected_api:
                 errors.append(f"misbound subject {node} {api}")
-                continue
+                break
             if "result" not in call or "markers" not in call or "work" not in call:
                 errors.append(f"incomplete subject {node}")
                 continue
             for field in ["<entry>", *call["arguments"]]:
-                witnesses[api, field].append(node)
+                if field not in seen:
+                    witnesses[api, field].append(node)
+                    seen.add(field)
     for node in required:
         if node.startswith(SUBJECT_PREFIXES) and not tests["subjects"].get(node):
             errors.append(f"missing subject {node}")
@@ -492,6 +524,240 @@ def boundary_issues(observations, binary, marker_count):
     return errors
 
 
+PREDICATE_SOURCES = {
+    "nvarray/_parallel_elementwise.pxi": "282b01e52a6acfeeb05af817e7ff1c6fac6d11c5239d176828bc9e9ccca373bd",
+    "nvarray/_predicates.pxi": "b7e8932073ea3ac76dcc3b06a0413f50681fc92779fa612b2a186af0e71073be",
+    "nvarray/_platform.pxi": "021fe440659460ed9b6d1076c1fab95406cff6fc664502d301e0beb5f994a2fd",
+    "nvarray/_kernels/platform.h": "93f10345f6c2f2b229dc5592b292eddde8348f8ef3c5d0377277a599cb43a9b3",
+}
+
+
+def predicate_route(visits, positions, flags, operation, size, reverse, count):
+    """Reconcile chunk completions, worker dispatch and the x64 reversed prefix."""
+    tail, dispatch, prefix = positions
+    chunks = 4 if flags.get("NVARRAY_MSVC_ARM64") else 5
+    # One final failed loop test per chunk, including chunks with no tail.
+    completed = visits.get(str(tail), 0) - visits.get(str(tail + 1), 0)
+    attempts = visits.get(str(dispatch), 0)
+    jobs = visits.get(str(dispatch + 1), 0)
+    avx = visits.get(str(prefix + 1), 0)
+    if (completed != jobs * chunks or jobs > attempts or attempts + avx != count or
+            avx not in (0, count) or avx > visits.get(str(prefix), 0) or
+            (jobs and (not flags["NVARRAY_PARALLEL_ELEMENTWISE"] or size < 32768)) or
+            (avx and (not reverse or operation not in ("isnan", "isfinite")
+                      or size < 128 or not flags.get("NVARRAY_X64_SSE2")
+                      or not flags.get("NVARRAY_X64_VARIABLE_SHIFT")))):
+        raise ValueError("predicate worker count or route mismatch")
+    if jobs:
+        return "worker"
+    if avx:
+        return "avx2 prefix"
+    return "serial"
+
+
+def valid_dispatch(row, marker_count, *, scalar_sets=0):
+    visits = row.get("markers", {})
+    work = row.get("work", [])
+    return (row.get("status") == "passed" and isinstance(work, list) and len(work) == 34
+            and all(type(n) is int and n >= 0 for n in work)
+            and not work[28] and not work[32] and work[33] <= scalar_sets
+            and isinstance(visits, dict) and bool(visits)
+            and all(i.isdecimal() and int(i) < marker_count and type(n) is int and n > 0
+                    for i, n in visits.items()))
+
+
+def small_matrix_markers(points):
+    """Locate both outcomes of the output safety check and its two flag guards."""
+    statements = ("if _strided_output_safe(a, output, size) and _strided_output_safe(",
+                  "if float_errors:", "if float_errors:")
+    pattern = [(s, evaluated) for s in statements for evaluated in (True, False)]
+    matches = []
+    for i, point in enumerate(points):
+        if point["source"] != "nvarray/_binary_dispatch.pxi" or point["statement"] != statements[0]:
+            continue
+        group = points[i:i + len(pattern)]
+        if (all(p["source"] == point["source"] for p in group)
+                and [(p["statement"], p.get("evaluated", False)) for p in group] == pattern):
+            matches.append(tuple(str(i + n) for n in range(len(group))))
+    return matches[0] if len(matches) == 1 else ()
+
+
+def fallback_issues(data, binary, points):
+    """Bind each fallback to a single passing test on this binary."""
+    from path_fallbacks import case_id, cases
+
+    required = {case_id(c): c for c in cases()}
+    rows = data.get("records")
+    if (data.get("binary") != binary or data.get("script") != sha(Path(__file__).with_name("path_fallbacks.py"))
+            or not isinstance(rows, list) or any(not isinstance(r, dict) or not isinstance(r.get("case"), str)
+                                                 for r in rows)):
+        return ["missing or stale fallback evidence"], []
+    errors = list(differences("fallback", required, [row["case"] for row in rows]))
+    matrix = small_matrix_markers(points) if any(c[0] == "small_matrix" for c in required.values()) else ()
+    subjects = []
+    for row in rows:
+        key = row["case"]
+        if key not in required:
+            continue
+        case = required[key]
+        # A Python scalar can be normalized into a single-element input.
+        # The same budget applies at lengths 1 or 2, 17 and 4097.
+        setup = ((case[:3] == ("binary", "divide", "int") and case[3] in ("right", "scalar", "scalar-step"))
+                 or (case[0] == "coordinate" and case[2] in ("strided", "mode", "mixed-mode", "late-mode",
+                                                               "bool", "zero", "zero-empty")))
+        node = row.get("node")
+        if (not isinstance(node, str) or not node.endswith(f"path_fallbacks.py::test_fallback[{key}]")
+                or not valid_dispatch(row, len(points), scalar_sets=int(setup))):
+            errors.append(f"invalid fallback witness or Python element work {key}")
+            continue
+        if case[0] == "small_matrix":
+            _, name, nr, nc, kinds, subclass, _ = case
+            # Ordinary arrays can take an earlier exact-type shortcut.
+            # A plain subclass isolates the dimensional limits in _binary.
+            if subclass:
+                flags = int(name != "less" and kinds != "ii")
+                expected = (1, 1, 1, flags, 1, flags) if nr <= 16 and nc <= 4 else (0,) * 6
+                if tuple(row["markers"].get(m, 0) for m in matrix) != expected:
+                    errors.append(f"wrong small matrix guard outcomes {key}")
+                    continue
+        subjects.append(dict(node=f"fallbacks.json.gz#{node}", status="passed", markers=row["markers"]))
+    return errors, subjects
+
+
+def packed_issues(data, binary, markers, flags):
+    """Check completed jobs and report work discarded by speculative execution."""
+    from path_packed import OPERATIONS, cases
+
+    expected = [case for case in cases() for _ in range(2)]
+    if (data.get("script") != sha(Path(__file__).with_name("path_packed.py"))
+            or len(data.get("records", [])) != len(expected)):
+        return ["missing or stale packed worker evidence"], {}, [], []
+    indices = {(m["source"], m["line"]): i for i, m in enumerate(markers) if m.get("evaluated")}
+    positions = [indices.get(("nvarray/_parallel_elementwise.pxi", line)) for line in (512, 520, 525)]
+    positions += [indices.get(("nvarray/_predicates.pxi", line)) for line in (568, 728)]
+    if (not flags.get("NVARRAY_PARALLEL_ELEMENTWISE") or None in positions or
+            any(i+1 >= len(markers) or markers[i+1].get("evaluated") or
+                any(markers[i].get(k) != markers[i+1].get(k) for k in ("source", "line", "statement"))
+                for i in positions)):
+        return ["missing packed dispatch markers or capability"], {}, [], []
+    errors, routes, subjects, replays = [], {}, [], []
+    chunks = 4 if flags.get("NVARRAY_MSVC_ARM64") else 5
+    for index, (row, (name, size)) in enumerate(zip(data["records"], expected)):
+        witness = f"packed.json.gz#{index}/{name}/{size}"
+        if (not isinstance(row, dict) or row.get("binary") != binary or row.get("operation") != name
+                or row.get("size") != size or not valid_dispatch(row, len(markers))):
+            errors.append(f"invalid packed witness {witness}")
+            continue
+        visits = row["markers"]
+        op = OPERATIONS.index(name)
+        dispatch, other = positions[3:] if op >= 14 else positions[3:][::-1]
+        success = visits.get(str(dispatch + 1), 0)
+        # All chunks reject each of the three alternate jobs before job.kernel.
+        if (visits.get(str(dispatch)) != 1 or success not in (0, 1)
+                or any(str(i) in visits for i in (other, other + 1))
+                or any(visits.get(str(i)) != chunks or str(i+1) in visits for i in positions[:3])):
+            errors.append(f"packed dispatch or chunk count mismatch {witness}")
+            continue
+        if success:
+            routes.setdefault(op, witness)
+        else:
+            replays.append(witness)
+        subjects.append(dict(node=witness, status="passed", markers=visits))
+    for op, name in enumerate(OPERATIONS):
+        if op not in routes:
+            errors.append(f"no completed packed job for {name}")
+    return errors, routes, subjects, replays
+
+
+def dispatch_issues(observations, binary, markers, common, workers=None):
+    """Validate isolated assertions and require locally observed predicate routes."""
+    from path_dispatch import PREDICATES, case_id, cases
+    from path_site_proofs import build_constants
+    from path_workers import jobs
+
+    if any(hashlib.sha256((ROOT / path).read_text().encode()).hexdigest() != digest
+           for path, digest in PREDICATE_SOURCES.items()):
+        return ["predicate dispatch sources changed, review markers and chunk counts"], {}, []
+    required = {case_id(case): case for case in cases()}
+    flags = build_constants(ROOT, {p["source"] for p in markers}, markers, common)
+    positions = {(p["source"], p["line"]): i for i, p in enumerate(markers)
+                 if p.get("evaluated")}
+    points = (positions.get(("nvarray/_parallel_elementwise.pxi", 290)),
+              positions.get(("nvarray/_predicates.pxi", 225)),
+              positions.get(("nvarray/_predicates.pxi", 220)))
+    if (None in points or "NVARRAY_PARALLEL_ELEMENTWISE" not in flags or
+            any(i + 1 >= len(markers) or markers[i+1].get("evaluated") or
+                any(markers[i].get(k) != markers[i+1].get(k)
+                    for k in ("source", "line", "statement")) for i in points)):
+        return ["missing predicate dispatch markers or capability"], {}, []
+    errors, subjects = [], []
+    routes = {}
+
+    def observe(row, witness, case, count):
+        visits = row.get("markers", {})
+        if not valid_dispatch(row, len(markers)):
+            errors.append(f"invalid dispatch witness or Python element work {witness}")
+            return
+        subjects.append(dict(node=witness, status="passed", markers=visits))
+        if case[0] != "predicate":
+            return
+        _, operation, size, reverse = case
+        try:
+            route = predicate_route(visits, points, flags, operation, size, reverse, count)
+        except ValueError as error:
+            errors.append(f"{error} {witness}")
+            return
+        if size >= 32768 and route != "serial":
+            previous, _ = routes.setdefault((PREDICATES.index(operation), reverse), (route, witness))
+            if previous != route:
+                errors.append(f"conflicting predicate routes {witness}")
+
+    if not common:
+        expected = [job for job in jobs() for _ in range(3)]
+        if (not workers or workers.get("script") != sha(Path(__file__).with_name("path_workers.py"))
+                or len(workers.get("records", [])) != len(expected)):
+            errors.append("missing or stale first-job predicate evidence")
+        else:
+            for index, (row, (name, reverse)) in enumerate(zip(workers["records"], expected)):
+                if row.get("binary") != binary or row.get("name") != name or row.get("reverse") is not reverse:
+                    errors.append(f"wrong first-job predicate binary or case at {index}")
+                    continue
+                observe(row, f"workers.json.gz#{index}/{name}/{reverse}", ("predicate", name, 32769, reverse), 1)
+            if flags["NVARRAY_PARALLEL_ELEMENTWISE"]:
+                for name, reverse in jobs():
+                    if (PREDICATES.index(name), reverse) not in routes:
+                        errors.append(f"unobserved first-job predicate {name} reverse={reverse}")
+
+    runs = observations.get("runs", [observations])
+    if not runs:
+        errors.append("missing dispatch runs")
+    for index, run in enumerate(runs):
+        if run.get("binary") != binary or run.get("script") != sha(Path(__file__).with_name("path_dispatch.py")):
+            errors.append("wrong dispatch binary or script")
+        rows = run.get("records", [])
+        if not isinstance(rows, list) or any(not isinstance(row, dict) or
+                                             not isinstance(row.get("case"), str) for row in rows):
+            errors.append("invalid dispatch cases")
+            continue
+        errors.extend(differences("dispatch", required, [row["case"] for row in rows]))
+        for row in rows:
+            key = row.get("case")
+            if key not in required:
+                continue
+            node = row.get("node")
+            if not isinstance(node, str) or not node.endswith(f"::test_dispatch[{key}]"):
+                errors.append(f"wrong dispatch node {node}")
+                continue
+            case = required[key]
+            count = {32767: 1, 32768: 32, 32769: 32, 65537: 8}[case[2]] if case[0] == "predicate" else 1
+            observe(row, f"dispatch.json.gz#run-{index}/{node}", case, count)
+    if flags["NVARRAY_PARALLEL_ELEMENTWISE"]:
+        for name, reverse in jobs():
+            if (PREDICATES.index(name), reverse) not in routes:
+                errors.append(f"unobserved parallel predicate {name} reverse={reverse}")
+    return errors, routes, subjects
+
+
 def repeat_issues(folder, measured, build, release):
     repeat = read(folder / "repeat.csv.gz")
     required = [k[1:] for k, r in measured.items() if k[1] != "power" and float(r["ratio"]) < 1]
@@ -578,14 +844,6 @@ def source_issues(base):
 
 
 def coverage_rows(site_rows, markers, tests, replays=(), common=None):
-    if common is not None:
-        from path_site_proofs import build_constants, constant_guards, reorder_exclusions
-        sources = {row["source"] for row in site_rows}
-        constants = build_constants(ROOT, sources, markers, common)
-        exclusions, always_true = constant_guards(ROOT, sources, constants)
-        exclusions.update(reorder_exclusions(ROOT, markers))
-    else:
-        exclusions, always_true = {}, {}
     counts, subjects = Counter(), Counter()
     taken, rejected = {}, {}
     decisions = {i: i + 1 for i, mark in enumerate(markers) if mark.get("evaluated")}
@@ -626,6 +884,16 @@ def coverage_rows(site_rows, markers, tests, replays=(), common=None):
     for node, hits in tests["markers"].items():
         if tests["results"].get(node) == "passed":
             record(counts, f"suite:{node}", hits)
+    exclusions, always_true, returns = {}, {}, {}
+    if common is not None:
+        from path_site_proofs import (binary64_width_witness, build_constants, constant_guards,
+                                      reorder_exclusions, return_guards)
+        sources = {row["source"] for row in site_rows}
+        constants = build_constants(ROOT, sources, markers, common)
+        width = binary64_width_witness(ROOT, markers, taken, rejected)
+        exclusions, always_true = constant_guards(ROOT, sources, constants, width)
+        exclusions.update(reorder_exclusions(ROOT, markers))
+        returns = return_guards(ROOT, sources, width)
     positions = defaultdict(dict)
     predicates = {}
     inactive = {}
@@ -675,15 +943,31 @@ def coverage_rows(site_rows, markers, tests, replays=(), common=None):
         elif entered is not None and markers[entered].get("switch") and hit:
             status = "switch evaluated"
         proof = ""
+        expression = (*location, column)
         exclusion = exclusions.get(location)
+        if row["kind"] == "guard" and expression in exclusions:
+            exclusion = exclusions[expression][0], False
         if exclusion and not hit and status not in ("compiled", "inactive predicate", "excluded by build"):
             reason, outer_guard = exclusion
             if not outer_guard or (row["kind"] == "guard" and column == 0):
                 proof = reason
                 status = "excluded by build"
-        if status == "taken only" and row["kind"] == "guard" and column == 0 and location in always_true:
-            proof = always_true[location]
-            status = "source proven"
+        if status == "taken only" and row["kind"] == "guard":
+            proof = always_true.get(expression, always_true.get(location, "") if column == 0 else "")
+            if proof:
+                status = "source proven"
+        if location in returns:
+            value, reason = returns[location]
+            if value is None:
+                if hit or missed:
+                    raise ValueError(f"observed unreachable body {row['id']}")
+                if status == "unentered":
+                    status, proof = "source proven", reason
+            elif row["kind"] == "guard" and column == 0:
+                if (value and missed) or (not value and hit):
+                    raise ValueError(f"contradicted return proof {row['id']}")
+                if status == ("taken only" if value else "rejected only"):
+                    status, proof = "source proven", reason
         if status == "unmapped":
             from path_site_proofs import source_proof
             proof = source_proof(ROOT, row, tests)
@@ -694,6 +978,53 @@ def coverage_rows(site_rows, markers, tests, replays=(), common=None):
                    inactive_from=inactive.get(location, ""),
                    entered_by=taken.get(entered, ""),
                    rejected_by=rejected.get(entered if switch_parent is not None else evaluated, ""))
+
+
+def broadcast_review(root, audit, results, sites, details, markers=()):
+    """Reconcile every broadcast iterator call with local tests or a proven return."""
+    from path_site_proofs import reorder_exclusions
+
+    inactive = reorder_exclusions(root, markers) if markers else {}
+    required = {}
+    sources = root / "nvarray"
+    for path in sorted([*sources.glob("*.pxi"), *sources.glob("*.pyx")]):
+        text = path.read_text()
+        digest = hashlib.sha256(text.encode()).hexdigest()
+        for line, statement in enumerate(text.splitlines(), 1):
+            if (re.search(r"\b_broadcast_rows_init\s*\(", statement)
+                    and not statement.startswith("cdef void _broadcast_rows_init(")):
+                required[path.name, line] = digest
+    # A missing result is a gap. A missing or stale record is an integrity error.
+    records = audit["sites"]
+    errors = list(differences("broadcast iterator", required, [(r["file"], r["line"]) for r in records]))
+    proof_ids = {s["id"]: int(s["line"]) for s in sites
+                 if s["source"] == "nvarray/_binary_math.pxi" and s["kind"] == "guard"
+                 and int(s["column"]) == 0 and int(s["line"]) in (1826, 6153)}
+    proofs = {proof_ids[r["id"]]: r["proof"] for r in details
+              if r["id"] in proof_ids and r["status"] == "source proven" and r["proof"]}
+    guards = {1831: 1826, 6184: 6153, 6185: 6153}
+    review = []
+    for r in records:
+        key = r["file"], r["line"]
+        hits, nodes = r["hits"], r["tests"]
+        if (required.get(key) != r["source_sha256"] or type(hits) is not int or hits < 0
+                or not isinstance(nodes, list) or any(not isinstance(n, str) for n in nodes)
+                or len(nodes) != len(set(nodes)) or len(nodes) > hits or bool(hits) != bool(nodes)
+                or any(n not in results for n in nodes)):
+            errors.append(f"invalid broadcast iterator evidence {key}")
+            continue
+        passed = [n for n in nodes if results[n] == "passed"]
+        reason = proofs.get(guards.get(r["line"]), "") if r["file"] == "_binary_math.pxi" else ""
+        exclusion = inactive.get(("nvarray/" + r["file"], r["line"]))
+        if exclusion:
+            reason = exclusion[0]
+        if hits and reason:
+            errors.append(f"observed excluded broadcast iterator {key}")
+        status = ("excluded by build" if exclusion else "source proven" if reason
+                  else "executed" if passed else "open")
+        review.append(dict(file=r["file"], line=r["line"], function=r["function"], status=status,
+                           hits=hits, passing_tests=len(passed), witness=passed[0] if passed else "", proof=reason))
+    return errors, review
 
 
 def guard_issues(observations, required):
@@ -814,6 +1145,10 @@ def artifact_issues(run, base):
             errors.append(f"missing or changed earlier requirement or baseline {name}")
     for host in HOSTS:
         expected.add(f"{host}-native/skip-controls.json")
+        expected.add(f"{host}-native/workers.json.gz")
+        expected.add(f"{host}-native/packed.json.gz")
+        expected.update(f"{host}-{mode}/dispatch.json.gz" for mode in MODES)
+        expected.update(f"{host}-{mode}/fallbacks.json.gz" for mode in MODES)
         if host in ("fluffy", "george2"):
             expected.update(f"{host}-{mode}/compiler-lines.json.gz" for mode in MODES)
         if host in ("bill", "fred"):
@@ -957,6 +1292,7 @@ def manifest_checks(path, write=False):
             if (bool(compiler["pytest_exit"]) != bool(failed)
                     or profile_tests["results"].keys() != tests["results"].keys()):
                 issue.append("PGO status disagrees with archived test results")
+            del profile_tests
             if failed:
                 open_items.append(f"{name} separate PGO build failed {len(failed)} tests, profile quarantined")
                 if write:
@@ -1106,6 +1442,24 @@ def manifest_checks(path, write=False):
                                  sha(folder / "samples.json.gz"), len(points)))
         boundaries = document(folder / "boundaries.json.gz")
         issue.extend(boundary_issues(boundaries, audit["build"]["sha256"], len(points)))
+        problems, routes, dispatch_subjects = dispatch_issues(
+            document(folder / "dispatch.json.gz"), audit["build"]["sha256"], points, mode == "common",
+            document(folder / "workers.json.gz") if mode == "native" else None)
+        issue.extend(problems)
+        problems, fallback_subjects = fallback_issues(
+            document(folder / "fallbacks.json.gz"), audit["build"]["sha256"], points)
+        issue.extend(problems)
+        dispatch_subjects.extend(fallback_subjects)
+        packed_routes, packed_replays = {}, []
+        if mode == "native":
+            from path_site_proofs import build_constants
+            flags = build_constants(ROOT, {p["source"] for p in points}, points, False)
+            problems, packed_routes, packed_subjects, packed_replays = packed_issues(
+                document(folder / "packed.json.gz"), audit["build"]["sha256"], points, flags)
+            issue.extend(problems)
+            dispatch_subjects.extend(packed_subjects)
+            if packed_replays:
+                open_items.append(f"{name} discarded packed jobs requiring serial replay: {packed_replays}")
         errors.extend(f"{name} {error}" for error in issue)
         subjects = [dict(node=f'{r["node"]}#call-{i}', status=r["status"], markers=s["markers"])
                     for r in forms["records"] for i, s in enumerate(r["subjects"])]
@@ -1115,7 +1469,12 @@ def manifest_checks(path, write=False):
             subjects.extend(dict(node=f"{filename}.json#{i}", status="passed", markers=r[field])
                             for i, r in enumerate(records))
         details = list(coverage_rows(site_rows, points, tests, subjects +
-                       replay["records"] + chart["records"] + boundaries["records"], common=audit["common_kernels"]))
+                       dispatch_subjects + replay["records"] + chart["records"] + boundaries["records"], common=audit["common_kernels"]))
+        problems, iterator_rows = broadcast_review(ROOT, audit, tests["results"], site_rows, details, points)
+        errors.extend(f"{name} {error}" for error in problems)
+        iterator_status = Counter(r["status"] for r in iterator_rows)
+        if iterator_status["open"]:
+            open_items.append(f"{name} {iterator_status['open']} unverified broadcast iterator calls")
         totals = Counter((r["family"], r["kind"], r["status"]) for r in details)
         unresolved = sum(v for (_, _, status), v in totals.items()
                          if status not in ("body entered", "both outcomes", "switch evaluated", "compiled",
@@ -1127,6 +1486,7 @@ def manifest_checks(path, write=False):
             print(name, zero, "emitted functions with zero compiler hits; see native function review")
         if write:
             save_rows(folder / "site-review.csv.gz", details)
+            save_rows(folder / "broadcast-review.csv.gz", iterator_rows)
             save_rows(folder / "bindings.csv.gz", (dict(api=r["api"], argument=r["argument"],
                       **{style: " | ".join(bindings.get((r["api"], r["argument"], style), ()))
                          for style in ("default", "positional", "keyword")},
@@ -1138,13 +1498,18 @@ def manifest_checks(path, write=False):
             result = dict(tests=Counter(tests["results"].values()), functions=len(functions),
                           called=sum(int(x["calls"]) > 0 for x in functions),
                           charts=len(chart["records"]), sweeps=len(replay["records"]),
+                          broadcast_iterators=iterator_status,
                           boundaries=len(boundaries["records"]),
+                          dispatch_calls=len(dispatch_subjects), fallback_calls=len(fallback_subjects),
+                          packed_routes=len(packed_routes), packed_replays=packed_replays,
+                          predicate_routes=Counter(route for route, _ in routes.values()),
                           forms=len(forms["records"]),
                           optional_effects=Counter(r["outcome"] for r in effects.values()),
                           unmarked=[r["node"] for r in chart["records"] if not r["markers"]],
                           source={" ".join(key): count for key, count in sorted(totals.items())})
             (folder / "summary.json").write_text(json.dumps(result, indent=2) + "\n")
         print(name, Counter(tests["results"].values()), len(rows), "chart rows,", len(issue), "errors")
+        del tests, subjects, forms, boundaries, replay, chart, release, details
     for node, counts in sorted(outcomes.items()):
         if counts.total() != len(expected_profiles):
             errors.append(f"missing test collection in one or more profiles {node}")

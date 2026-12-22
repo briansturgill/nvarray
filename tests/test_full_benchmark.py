@@ -26,6 +26,8 @@ from nvarray import _core
     "case", [name for name in COLUMN_MAJOR_CASES if not name.endswith("_out")]
 )
 def test_column_major_compares_allocation_and_output_reuse(size, shape, module, case):
+    if case.endswith("_tail"):
+        shape = (15, 9) if size == 3 else (99, 331)
     allocate = _supplemental_case(case, size, module)
     reuse = _supplemental_case(f"{case}_out", size, module)
     a, b = allocate(), reuse()

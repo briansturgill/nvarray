@@ -3732,6 +3732,7 @@ def test_bounded_vector_power_norm_keeps_scalar_power_and_sum_order(order):
 @pytest.mark.parametrize("domain", ["inexact_terms", "exact_terms"])
 def test_exact_bounded_norm_abs_preserves_compensated_sum_and_flags(domain):
     import ctypes
+    import gc
     import platform
 
     if platform.system() != "Linux" or platform.machine() != "aarch64":
@@ -3747,6 +3748,10 @@ def test_exact_bounded_norm_abs_preserves_compensated_sum_and_flags(domain):
     backing = np.empty(values.size * 2)
     backing[::2] = values
     packed, stepped = nv.asarray(values), nv.asarray(backing)[::2]
+    # A generation-zero collection alone can set FE_INEXACT on glibc.
+    # Keep collections outside both clear/compute/read intervals.
+    enabled = gc.isenabled()
+    gc.disable()
     try:
         results = []
         for source in (stepped, packed):
@@ -3756,6 +3761,8 @@ def test_exact_bounded_norm_abs_preserves_compensated_sum_and_flags(domain):
             results.append((result, flags))
         assert results[0] == results[1]
     finally:
+        if enabled:
+            gc.enable()
         assert env.fesetexceptflag(ctypes.byref(previous_flags), 31) == 0
 
 
