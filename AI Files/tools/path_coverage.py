@@ -20,6 +20,7 @@ import ast
 from pathlib import Path
 import re
 from statistics import median
+import subprocess
 import sys
 import tempfile
 
@@ -37,14 +38,25 @@ RANGE_LABELS = {
     "descending float": (576, 10000), "integer step": (576, 10000), "bool": (1, 2),
 }
 RANGE_API = ("nvarray.arange", "nvarray.creation.arange")
-TEST_PREFIX = "tests/test_public_paths.py::"
+SUBJECT_PREFIXES = (
+    "tests/test_public_paths.py::",
+    "tests/test_binary_input_paths.py::",
+    "tests/test_unary_input_paths.py::",
+    "tests/test_reduction_input_paths.py::",
+    "tests/test_comparison_input_paths.py::",
+    "tests/test_where_input_paths.py::",
+    "tests/test_norm_input_paths.py::",
+    "tests/test_borrowed_overlap_paths.py::",
+    "tests/test_noncanonical_bool_inputs.py::",
+    "tests/test_zero_stride_paths.py::",
+)
 SWEEP_FIELDS = ("operation", "rows", "width", "layout", "mode")
 RUN_TOOLS = ("path_coverage.py", "path_lines.py", "path_inventory.py", "path_trace.py", "path_generated.py", "path_chart.py",
              "path_loop_calls.py", "path_loop_probe.py", "path_loop_review.py",
              "path_scipy_filter.py", "path_scipy_outputs.py", "path_scipy_calls.py", "path_skips.py",
              "path_workloads.py", "test_path_workloads.py",
              "path_common.py", "path_msvc_common.py", "path_msvc_inline.py", "path_scipy.py",
-             "path_report.py", "path_gap_review.py", "path_measure.py", "path_boundaries.py", "path_manifest.py", "path_forms.py",
+             "path_report.py", "path_gap_review.py", "path_expressions.py", "path_site_proofs.py", "path_measure.py", "path_boundaries.py", "path_manifest.py", "path_forms.py",
              "path_cast.py", "path_payload.py", "path_replay.py", "path_effects.py", "path_effect_cases.py", "test_path_effects.py",
              "vectorization_audit.py", "msvc_pgo_audit.py",
              "msvc_pgo_inventory.py", "native_function_review.py", "test_path_coverage.py")
@@ -163,8 +175,8 @@ def public_issues(checklist, tests, required):
             continue
         for call in calls:
             api = call["api"]
-            if not node.startswith(TEST_PREFIX) or not (
-                    node.endswith(f"[{api}]") or f"[{api}-" in node):
+            parameters = node.partition("[")[2].removesuffix("]").split("-")
+            if not node.startswith(SUBJECT_PREFIXES) or api not in parameters:
                 errors.append(f"misbound subject {node} {api}")
                 continue
             if "result" not in call or "markers" not in call or "work" not in call:
@@ -173,7 +185,7 @@ def public_issues(checklist, tests, required):
             for field in ["<entry>", *call["arguments"]]:
                 witnesses[api, field].append(node)
     for node in required:
-        if node.startswith(TEST_PREFIX) and not tests["subjects"].get(node):
+        if node.startswith(SUBJECT_PREFIXES) and not tests["subjects"].get(node):
             errors.append(f"missing subject {node}")
     for row in checklist:
         key = row["api"], row["argument"]
@@ -212,8 +224,9 @@ def reviewed_link_issues(checklist, tests, samples=()):
                     prefix = "benchmarks/full_benchmark.py::benchmark_supplemental["
                     if link.startswith(prefix) and link.endswith("]"):
                         name = link[len(prefix):-1]
+                        sizes = ("3",) if name == "random.seed" else ("3", "1024")
                         expected = {("tests/test_full_benchmark.py::test_full_operation_benchmark", backend, size, name)
-                                    for backend in ("numpy", "nvarray") for size in ("3", "1024")}
+                                    for backend in ("numpy", "nvarray") for size in sizes}
                         if not expected <= measured:
                             errors.append(f'{row["api"]} {row["argument"]}: missing timed fixture {name}')
                         continue
@@ -564,7 +577,15 @@ def source_issues(base):
     return errors
 
 
-def coverage_rows(site_rows, markers, tests, replays=()):
+def coverage_rows(site_rows, markers, tests, replays=(), common=None):
+    if common is not None:
+        from path_site_proofs import build_constants, constant_guards, reorder_exclusions
+        sources = {row["source"] for row in site_rows}
+        constants = build_constants(ROOT, sources, markers, common)
+        exclusions, always_true = constant_guards(ROOT, sources, constants)
+        exclusions.update(reorder_exclusions(ROOT, markers))
+    else:
+        exclusions, always_true = {}, {}
     counts, subjects = Counter(), Counter()
     taken, rejected = {}, {}
     decisions = {i: i + 1 for i, mark in enumerate(markers) if mark.get("evaluated")}
@@ -574,7 +595,8 @@ def coverage_rows(site_rows, markers, tests, replays=()):
             switch_cases[mark["switch_parent"]].append(index)
     for i, body in decisions.items():
         if (body >= len(markers) or markers[body].get("evaluated") or
-                any(markers[i][field] != markers[body][field] for field in ("source", "line"))):
+                any(markers[i].get(field, 0) != markers[body].get(field, 0)
+                    for field in ("source", "line", "column"))):
             raise ValueError(f"unpaired decision marker {i}")
 
     def record(target, node, hits):
@@ -616,12 +638,24 @@ def coverage_rows(site_rows, markers, tests, replays=()):
                     inactive.setdefault((point["source"], line), point["line"])
             continue
         if point["line"]:
-            positions[point["source"], point["line"]]["evaluated" if point.get("evaluated") else "entered"] = i
+            statement = point.get("statement", "").strip().lstrip("} ")
+            if "kind" in point:
+                kind = point["kind"]
+            elif "column" in point:
+                kind = "guard"
+            elif statement:
+                kind = "loop" if re.match(r"^(?:for|while|do)\b", statement) else "guard"
+            else:
+                kind = None
+            location = point["source"], point["line"], point.get("column", 0), kind
+            positions[location]["evaluated" if point.get("evaluated") else "entered"] = i
     for row in site_rows:
         if row["kind"] not in ("guard", "loop"):
             continue
         location = (row["source"], int(row["line"]))
-        indices = positions[location]
+        column = int(row.get("column", 0))
+        indices = positions.get((*location, column, row["kind"]),
+                                positions.get((*location, column, None), {}))
         entered = indices.get("entered")
         hit = counts[entered] + subjects[entered]
         evaluated = indices.get("evaluated")
@@ -631,7 +665,7 @@ def coverage_rows(site_rows, markers, tests, replays=()):
         missed = counts[evaluated] + subjects[evaluated] - hit if evaluated is not None else None
         status = "unmapped" if entered is None else (
             "rejected only" if missed and missed > 0 else "unentered") if not hit else (
-            "body entered" if row["kind"] == "loop" else
+            "body entered" if row["kind"] == "loop" or markers[entered].get("compiletime") else
             "both outcomes" if missed and missed > 0 else "taken only")
         if location in predicates:
             status = "compiled" if predicates[location] else "inactive predicate"
@@ -640,7 +674,22 @@ def coverage_rows(site_rows, markers, tests, replays=()):
             missed = None
         elif entered is not None and markers[entered].get("switch") and hit:
             status = "switch evaluated"
-        yield dict(id=row["id"], family=row["family"], kind=row["kind"], status=status,
+        proof = ""
+        exclusion = exclusions.get(location)
+        if exclusion and not hit and status not in ("compiled", "inactive predicate", "excluded by build"):
+            reason, outer_guard = exclusion
+            if not outer_guard or (row["kind"] == "guard" and column == 0):
+                proof = reason
+                status = "excluded by build"
+        if status == "taken only" and row["kind"] == "guard" and column == 0 and location in always_true:
+            proof = always_true[location]
+            status = "source proven"
+        if status == "unmapped":
+            from path_site_proofs import source_proof
+            proof = source_proof(ROOT, row, tests)
+            if proof:
+                status = "source proven"
+        yield dict(id=row["id"], family=row["family"], kind=row["kind"], status=status, proof=proof,
                    entered=hit, rejected=missed, subject_hits=subjects[entered],
                    inactive_from=inactive.get(location, ""),
                    entered_by=taken.get(entered, ""),
@@ -1066,16 +1115,16 @@ def manifest_checks(path, write=False):
             subjects.extend(dict(node=f"{filename}.json#{i}", status="passed", markers=r[field])
                             for i, r in enumerate(records))
         details = list(coverage_rows(site_rows, points, tests, subjects +
-                       replay["records"] + chart["records"] + boundaries["records"]))
+                       replay["records"] + chart["records"] + boundaries["records"], common=audit["common_kernels"]))
         totals = Counter((r["family"], r["kind"], r["status"]) for r in details)
         unresolved = sum(v for (_, _, status), v in totals.items()
                          if status not in ("body entered", "both outcomes", "switch evaluated", "compiled",
-                                           "inactive predicate", "excluded by build"))
+                                           "inactive predicate", "excluded by build", "source proven"))
         if unresolved:
             open_items.append(f"{name} {unresolved} source candidates need guard or loop evidence")
         zero = sum(not int(x["calls"]) for x in functions)
         if zero:
-            open_items.append(f"{name} {zero} emitted functions with zero compiler hits")
+            print(name, zero, "emitted functions with zero compiler hits; see native function review")
         if write:
             save_rows(folder / "site-review.csv.gz", details)
             save_rows(folder / "bindings.csv.gz", (dict(api=r["api"], argument=r["argument"],
@@ -1131,7 +1180,13 @@ def main():
         print("ERROR", error)
     for item in outstanding:
         print("OPEN", item)
-    return int(bool(errors or (outstanding and not args.allow_open)))
+    compiler_open = False
+    if args.manifest and not args.allow_open and not errors:
+        command = [sys.executable, str(Path(__file__).with_name("native_function_review.py")), "--manifest", str(args.manifest)]
+        if args.write:
+            subprocess.run(command, check=True)
+        compiler_open = subprocess.run([*command, "--check"]).returncode != 0
+    return int(bool(errors or (outstanding and not args.allow_open) or compiler_open))
 
 
 if __name__ == "__main__":

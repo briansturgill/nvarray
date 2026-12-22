@@ -973,6 +973,12 @@ def _new_option_arguments(case, size, backend):
 
     if case.startswith("linspace_"):
         option = case.removeprefix("linspace_")
+        if option.startswith("subnormal"):
+            return (
+                module.linspace,
+                (0.0, 1e-323, size),
+                ({"retstep": True} if option.endswith("retstep") else {}),
+            )
         if option in ("axis", "combined"):
             args = (array(np.array([-3.0, 1.0, 5.0])), array(np.array([2.0, 4.0, 9.0])))
             kwargs = {"num": size, "axis": 1}
@@ -1086,7 +1092,13 @@ def test_new_option_benchmark(benchmark, backend, size, case):
     )
     if kwargs.get("out") is not None:
         assert result is kwargs["out"]
-    _assert_option_result(result, expected)
+    if case == "linspace_subnormal":
+        np.testing.assert_array_equal(result, expected, strict=True)
+    elif case == "linspace_subnormal_retstep":
+        np.testing.assert_array_equal(result[0], expected[0], strict=True)
+        np.testing.assert_array_equal(result[1], expected[1])
+    else:
+        _assert_option_result(result, expected)
 
 
 @pytest.mark.parametrize("backend", ["numpy", "nvarray"])
@@ -1169,6 +1181,14 @@ def test_multidimensional_selection_layout_benchmark(
 @pytest.mark.parametrize(
     "method",
     [
+        "__radd__",
+        "__rsub__",
+        "__rmul__",
+        "__rtruediv__",
+        "__rmod__",
+        "__rpow__",
+        "__rand__",
+        "__ror__",
         "__rfloordiv__",
         "__rdivmod__",
         "__rlshift__",
@@ -1375,3 +1395,11 @@ def test_public_protocol_benchmark(benchmark, backend, size, operation):
         restored = pickle.loads(payload)
         assert restored.shape == source.shape
         np.testing.assert_array_equal(restored, source)
+
+
+@pytest.mark.parametrize("backend", ["numpy", "nvarray"])
+@pytest.mark.parametrize("value", [False, True])
+def test_public_truth_benchmark(benchmark, backend, value):
+    module = qa if backend == "nvarray" else np
+    source = module.array([value])
+    assert benchmark(bool, source) is value

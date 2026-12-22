@@ -683,7 +683,11 @@ cdef Py_ssize_t _reduce_truth(
 def count_nonzero(value, axis=None, keepdims=False):
     """Count nonzero elements.
 
-    Count nonzero elements over one axis or the entire array."""
+    Count nonzero elements over one axis or the entire array.
+
+    `keepdims=True` retains reduced axes as dimensions of length one.
+    `axis=None` reduces the entire array. An integer selects one axis.
+    """
     cdef nvarray a, result
     cdef Py_ssize_t n, step, rows, ax
     cdef int64_t *target

@@ -1783,7 +1783,11 @@ cdef class nvarray:
     def sum(self, axis=None, keepdims=False, *, dtype=None, out=None):
         """Sum elements along specified axes.
 
-        Sum elements over axes with optional dtype and output."""
+        Sum elements over axes with optional dtype and output.
+
+        `keepdims=True` retains reduced axes as dimensions of length one.
+        `axis=None` reduces the entire array. An integer or tuple selects axes.
+        """
         if dtype is None and out is None and not isinstance(axis, tuple):
             return _reduce(self, axis, keepdims, 0)
         return sum(self, axis=axis, keepdims=keepdims, dtype=dtype, out=out)
@@ -1794,6 +1798,9 @@ cdef class nvarray:
         Return the minimum over one axis or the entire array.
 
         `out` reuses a writable destination with the exact result shape.
+
+        `keepdims=True` retains reduced axes as dimensions of length one.
+        `axis=None` reduces the entire array. An integer selects one axis.
         """
         return amin(self, axis=axis, keepdims=keepdims, out=out)
 
@@ -1803,6 +1810,9 @@ cdef class nvarray:
         Return the maximum over one axis or the entire array.
 
         `out` reuses a writable destination with the exact result shape.
+
+        `keepdims=True` retains reduced axes as dimensions of length one.
+        `axis=None` reduces the entire array. An integer selects one axis.
         """
         return amax(self, axis=axis, keepdims=keepdims, out=out)
 
@@ -1812,6 +1822,9 @@ cdef class nvarray:
         Test whether all elements are true over an axis or the entire array.
 
         `out` reuses a writable destination with the exact result shape.
+
+        `keepdims=True` retains reduced axes as dimensions of length one.
+        `axis=None` reduces the entire array. An integer selects one axis.
         """
         if (
             axis is None
@@ -1835,13 +1848,20 @@ cdef class nvarray:
         Test whether any element is true over an axis or the entire array.
 
         `out` reuses a writable destination with the exact result shape.
+
+        `keepdims=True` retains reduced axes as dimensions of length one.
+        `axis=None` reduces the entire array. An integer selects one axis.
         """
         return any(self, axis=axis, keepdims=keepdims, out=out)
 
     def mean(self, axis=None, keepdims=False, *, dtype=None, out=None):
         """Compute arithmetic means.
 
-        Return means over axes with optional dtype and output."""
+        Return means over axes with optional dtype and output.
+
+        `keepdims=True` retains reduced axes as dimensions of length one.
+        `axis=None` reduces the entire array. An integer or tuple selects axes.
+        """
         return mean(self, axis=axis, keepdims=keepdims, dtype=dtype, out=out)
 
     def prod(self, axis=None, keepdims=False, *, dtype=None, out=None):
@@ -1851,6 +1871,9 @@ cdef class nvarray:
 
         Supply dtype to select the accumulation and result type.
         `out` reuses a writable destination with the exact result shape.
+
+        `keepdims=True` retains reduced axes as dimensions of length one.
+        `axis=None` reduces the entire array. An integer selects one axis.
         """
         if dtype is None and out is None:
             return _reduce(self, axis, keepdims, 5)
@@ -2448,6 +2471,29 @@ cdef inline Py_ssize_t _next_strided_row(
         offset -= indices[axis] * value._steps[axis]
         indices[axis] = 0
     return offset
+
+
+@cython.cdivision(True)
+cdef inline bint _regular_prefix_step(
+    const Py_ssize_t *dims,
+    const Py_ssize_t *steps,
+    Py_ssize_t axes,
+    Py_ssize_t *step,
+) noexcept:
+    """Find the fixed step between consecutive logical inner blocks."""
+    cdef Py_ssize_t i, count = 1, dim
+    step[0] = 0
+    for i in range(axes - 1, -1, -1):
+        dim = dims[i]
+        if not dim:
+            return True
+        if dim > 1:
+            if count == 1:
+                step[0] = steps[i]
+            elif steps[i] % count or steps[i] // count != step[0]:
+                return False
+            count *= dim
+    return True
 
 
 @cython.cdivision(True)

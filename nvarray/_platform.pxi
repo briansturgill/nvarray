@@ -6388,7 +6388,7 @@ cdef extern from *:
     #endif
     }
 
-    template<bool Maximum>
+    template<bool Maximum, bool NormalizeZero = false>
     static inline uint64_t nvarray_arg_extreme_key(const double *value, uint64_t &special) noexcept {
         constexpr uint64_t sign = UINT64_C(0x8000000000000000);
         constexpr uint64_t normal = UINT64_C(0x0010000000000000);
@@ -6398,7 +6398,8 @@ cdef extern from *:
         const uint64_t magnitude = bits & ~sign;
         // The scalar comparisons retain the platform's NaN and subnormal behavior.
         special |= (magnitude - normal > infinity - normal) & (magnitude != 0);
-        const uint64_t key = bits ^ (sign | (uint64_t{0} - (bits >> 63)));
+        const uint64_t key = NormalizeZero && magnitude == 0
+            ? sign : bits ^ (sign | (uint64_t{0} - (bits >> 63)));
         return Maximum ? key : ~key;
     }
 
@@ -6439,6 +6440,67 @@ cdef extern from *:
         }
         return false;
     }
+
+    // GCC's existing per-column scan performs better on both measured
+    // ARM64 and x86-64 builds. Clang and MSVC benefit from blocked ranks.
+    #if defined(__GNUC__) && !defined(__clang__)
+    #define NVARRAY_ARG_COLUMNS 0
+    static inline bool nvarray_arg_columns(const double*, int64_t*, Py_ssize_t,
+                                            Py_ssize_t, Py_ssize_t, Py_ssize_t, bool) noexcept {
+        return false;
+    }
+    #else
+    #define NVARRAY_ARG_COLUMNS 1
+    template<bool Maximum, int FixedWidth = 0>
+    static bool nvarray_arg_column_ranks(const double *source, int64_t *target,
+                                         Py_ssize_t rows, Py_ssize_t columns,
+                                         Py_ssize_t row_step, Py_ssize_t column_step) noexcept {
+        constexpr Py_ssize_t lanes = 16;
+        for (Py_ssize_t first = 0; first < columns; first += lanes) {
+            const Py_ssize_t width = FixedWidth ? FixedWidth : std::min(columns - first, lanes);
+            uint64_t best[lanes], special = 0;
+            int64_t indices[lanes] = {};
+            const double *start = source + first * column_step;
+            for (Py_ssize_t col = 0; col < width; ++col)
+                best[col] = nvarray_arg_extreme_key<Maximum, true>(start + col * column_step, special);
+            for (Py_ssize_t row = 1; row < rows; ++row) {
+                const double *values = start + row * row_step;
+                for (Py_ssize_t col = 0; col < width; ++col) {
+                    const uint64_t key = nvarray_arg_extreme_key<Maximum, true>(values + col * column_step, special);
+                    const bool improved = key > best[col];
+                    best[col] = improved ? key : best[col];
+                    indices[col] = improved ? row : indices[col];
+                }
+            }
+            if (special) return false;
+            memcpy(target + first, indices, width * sizeof(int64_t));
+        }
+        return true;
+    }
+
+    template<bool Maximum>
+    static bool nvarray_arg_column_width(const double *source, int64_t *target,
+                                         Py_ssize_t rows, Py_ssize_t columns,
+                                         Py_ssize_t row_step, Py_ssize_t column_step) noexcept {
+        switch (columns) {
+        case 2: return nvarray_arg_column_ranks<Maximum, 2>(source, target, rows, columns, row_step, column_step);
+        case 3: return nvarray_arg_column_ranks<Maximum, 3>(source, target, rows, columns, row_step, column_step);
+        case 4: return nvarray_arg_column_ranks<Maximum, 4>(source, target, rows, columns, row_step, column_step);
+        case 8: return nvarray_arg_column_ranks<Maximum, 8>(source, target, rows, columns, row_step, column_step);
+        case 9: return nvarray_arg_column_ranks<Maximum, 9>(source, target, rows, columns, row_step, column_step);
+        default: return nvarray_arg_column_ranks<Maximum>(source, target, rows, columns, row_step, column_step);
+        }
+    }
+
+    static bool nvarray_arg_columns(const double *source, int64_t *target,
+                                     Py_ssize_t rows, Py_ssize_t columns,
+                                     Py_ssize_t row_step, Py_ssize_t column_step,
+                                     bool maximum) noexcept {
+        return maximum ? nvarray_arg_column_width<true>(source, target, rows, columns, row_step, column_step)
+                       : nvarray_arg_column_width<false>(source, target, rows, columns, row_step, column_step);
+    }
+
+    #endif
 
     static bool nvarray_arg_extreme_common(
         const double *source, Py_ssize_t size, bool maximum, bool reversed, Py_ssize_t *index
@@ -7506,6 +7568,7 @@ cdef extern from *:
     static Py_ssize_t nvarray_normalize_bool_prefix(const unsigned char *source,
                                                   unsigned char *target,
                                                   Py_ssize_t size, Py_ssize_t step) {
+        if (step != 1 && step != -1) return 0;
     #if NVARRAY_ARM_NEON || NVARRAY_MSVC_ARM64
         const uint8x16_t zero = vdupq_n_u8(0);
         const uint8x16_t one = vdupq_n_u8(1);
@@ -12826,6 +12889,9 @@ cdef extern from *:
     int nvarray_arg_extreme_neon(
         const double *source, Py_ssize_t size, int find_max, Py_ssize_t *index
     ) noexcept
+    int NVARRAY_ARG_COLUMNS
+    bint nvarray_arg_columns(const double *, int64_t *, Py_ssize_t, Py_ssize_t,
+                             Py_ssize_t, Py_ssize_t, bint) noexcept
     bint nvarray_arg_extreme_common(
         const double *source,
         Py_ssize_t size,

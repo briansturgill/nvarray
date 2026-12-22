@@ -2162,6 +2162,8 @@ def radians(value, out=None, *, casting="same_kind"):
                 target_data[i] = <double>(bools[i] != 0) * factor
     else:
         _strided_scale_rows(a, target_data, size, factor)
+    if value is not a and out is None and type(value) in (int, float, bool):
+        return _scalar_result(result, True)
     return result
 
 
@@ -2249,6 +2251,8 @@ def degrees(value, out=None, *, casting="same_kind"):
                 warnings.warn(
                     "overflow encountered in degrees", RuntimeWarning, stacklevel=2
                 )
+            if value is not a and out is None and type(value) in (int, float, bool):
+                return _scalar_result(result, True)
             return result
     if fegetexceptflag(&saved_overflow, FE_OVERFLOW) != 0:
         raise RuntimeError("could not save floating-point exception state")
@@ -2280,6 +2284,8 @@ def degrees(value, out=None, *, casting="same_kind"):
         raise RuntimeError("could not restore floating-point exception state")
     if overflow:
         warnings.warn("overflow encountered in degrees", RuntimeWarning, stacklevel=2)
+    if value is not a and out is None and type(value) in (int, float, bool):
+        return _scalar_result(result, True)
     return result
 
 
@@ -2291,13 +2297,13 @@ def round(value, decimals=0, out=None):
     """Round elements to the specified decimal places.
 
     Round to decimal places with ties to even; `around` is an alias.
+    Boolean inputs retain their type at zero decimal places. Nonzero decimal
+    places require numeric input. Integer inputs retain their integer type.
 
     Scaling can differ from Python's scalar `round` and can overflow for
-    extreme magnitudes. `out` must match the shape and dtype of the result.
-
-
-    `out` reuses a writable destination. Its shape must match the result.
-    Reduction outputs permit dtype conversion.
+    extreme magnitudes. `out` reuses a writable destination with the exact
+    result shape and permits conversion to its dtype. A Python scalar result
+    has no array-shaped output.
     """
     cdef object direct_output
     if out is not None:

@@ -247,9 +247,9 @@ cdef double _singular_norm_fallback(
     )
     cdef volatile double power_exponent = 2.0
     if not m or not n:
-        if order == "nuc":
+        if order in (2, "nuc"):
             return 0.0
-        return (builtins.max if order == 2 else builtins.min)(())
+        raise ValueError("minimum singular value of an empty matrix")
     if m < n:
         m, n = n, m
         row_step, col_step = col_step, row_step
@@ -491,8 +491,8 @@ cdef double _vector_norm_fallback(
         if x > largest:
             largest = x
     if order == math.inf or order == -math.inf:
-        if not n:
-            return (builtins.max if order == math.inf else builtins.min)(())
+        if not n and order == -math.inf:
+            raise ValueError("minimum norm of an empty vector")
         return largest if order == math.inf else smallest
     if order is None or order == 2:
         return math.sqrt(builtins.sum(_norm_terms(a, offset, 1, n, 0, step, True)))
@@ -1065,6 +1065,282 @@ cdef bint _ordinary_matrix_singular_norm(
     return True
 
 
+@cython.cdivision(True)
+cdef bint _exact_integral_norm(
+    nvarray a,
+    Py_ssize_t offset,
+    Py_ssize_t size,
+    Py_ssize_t step,
+    bint squared,
+    double *answer,
+) noexcept:
+    cdef const int64_t *ints
+    cdef const unsigned char *bools
+    cdef Py_ssize_t i
+    cdef uint64_t limit, largest = 0, total = 0, magnitude
+    cdef int64_t x
+    if not size:
+        return False
+    if step < 0:
+        offset += (size - 1) * step
+        step = -step
+    # Every term and the accumulated sum must be exactly representable
+    # in binary64. Unsigned accumulation also makes the rejected trial
+    # safe for INT64_MIN and values outside this bounded domain.
+    limit = (<uint64_t>1 << 53) // size
+    if not limit:
+        return False
+    if a._storage.kind == BOOL:
+        bools = <const unsigned char*>a._storage.data + offset
+        if step == 1:
+            for i in range(size):
+                total += bools[i] != 0
+        else:
+            for i in range(size):
+                total += bools[i * step] != 0
+        if total > (<uint64_t>1 << 53):
+            return False
+    else:
+        ints = <const int64_t*>a._storage.data + offset
+        if squared:
+            magnitude = <uint64_t>1 << 26
+            while magnitude > limit // magnitude:
+                magnitude >>= 1
+            limit = magnitude
+            if step == 1:
+                for i in range(size):
+                    x = ints[i]
+                    magnitude = -<uint64_t>x if x < 0 else <uint64_t>x
+                    largest = max(largest, magnitude)
+                    total += magnitude * magnitude
+            else:
+                for i in range(size):
+                    x = ints[i * step]
+                    magnitude = -<uint64_t>x if x < 0 else <uint64_t>x
+                    largest = max(largest, magnitude)
+                    total += magnitude * magnitude
+        else:
+            if step == 1:
+                for i in range(size):
+                    x = ints[i]
+                    magnitude = -<uint64_t>x if x < 0 else <uint64_t>x
+                    largest = max(largest, magnitude)
+                    total += magnitude
+            else:
+                for i in range(size):
+                    x = ints[i * step]
+                    magnitude = -<uint64_t>x if x < 0 else <uint64_t>x
+                    largest = max(largest, magnitude)
+                    total += magnitude
+        if largest > limit:
+            return False
+    answer[0] = c_sqrt(<double>total) if squared else <double>total
+    return True
+
+
+@cython.cdivision(True)
+cdef bint _short_integral_squared_norm_rows(
+    nvarray a, double *target, Py_ssize_t rows, Py_ssize_t width
+) noexcept:
+    cdef const int64_t *ints
+    cdef const unsigned char *bools
+    cdef Py_ssize_t i, j
+    cdef uint64_t total
+    cdef int64_t x
+    cdef int64_t bound = <int64_t>1 << (25 if width <= 4 else 24)
+    if a._storage.kind == BOOL:
+        bools = <const unsigned char*>a._storage.data + a._offset
+        for i in range(rows):
+            total = 0
+            for j in range(width):
+                total += bools[i * width + j] != 0
+            target[i] = c_sqrt(<double>total)
+    else:
+        ints = <const int64_t*>a._storage.data + a._offset
+        # Up to sixteen terms of the selected size sum exactly in binary64.
+        for i in range(rows * width):
+            if ints[i] < -bound or ints[i] > bound:
+                return False
+        for i in range(rows):
+            total = 0
+            for j in range(width):
+                x = ints[i * width + j]
+                total += <uint64_t>(x * x)
+            target[i] = c_sqrt(<double>total)
+    return True
+
+
+@cython.cdivision(True)
+cdef bint _short_squared_norm_rows(
+    const double *source, double *target, Py_ssize_t rows, Py_ssize_t width
+) noexcept:
+    cdef Py_ssize_t i, j, lane, done = 0
+    cdef uint64_t magnitude
+    cdef double term, total, correction, updated
+    cdef double totals[4], corrections[4]
+    for i in range(rows * width):
+        magnitude = _float_magnitude_bits(source[i])
+        if magnitude > _float_magnitude_bits(1e50) or (
+            magnitude != 0 and magnitude < _float_magnitude_bits(1e-50)
+        ):
+            return False
+    if width > 4:
+        done = rows - rows % 4
+        for i in range(0, done, 4):
+            for lane in range(4):
+                totals[lane] = corrections[lane] = 0.0
+            for j in range(width):
+                for lane in range(4):
+                    term = (
+                        source[(i + lane) * width + j] * source[(i + lane) * width + j]
+                    )
+                    _accumulate_power_norm_term(term, &totals[lane], &corrections[lane])
+            for lane in range(4):
+                target[i + lane] = c_sqrt(totals[lane] + corrections[lane])
+    for i in range(done, rows):
+        total = correction = 0.0
+        for j in range(width):
+            term = source[i * width + j] * source[i * width + j]
+            updated = total + term
+            if total >= term:
+                correction += (total - updated) + term
+            else:
+                correction += (term - updated) + total
+            total = updated
+        target[i] = c_sqrt(total + correction)
+    return True
+
+
+ctypedef fused _norm_input_type:
+    double
+    int64_t
+    unsigned char
+
+
+@cython.cdivision(True)
+cdef bint _short_norm_batch(
+    const _norm_input_type *source,
+    double *target,
+    Py_ssize_t batches,
+    Py_ssize_t batch_step,
+    Py_ssize_t rows,
+    Py_ssize_t cols,
+    Py_ssize_t row_step,
+    Py_ssize_t col_step,
+    bint squared,
+    bint minimum,
+) noexcept:
+    cdef Py_ssize_t b, i, j
+    cdef const _norm_input_type *matrix
+    cdef _norm_input_type x
+    cdef uint64_t magnitude
+    cdef int64_t bound = (<int64_t>1 << 24) if squared else (<int64_t>1 << 48)
+    cdef double total, correction, term, best, line
+    cdef uint64_t integer_total
+    if _norm_input_type is double or _norm_input_type is int64_t:
+        for b in range(batches):
+            matrix = source + b * batch_step
+            for i in range(rows):
+                for j in range(cols):
+                    x = matrix[i * row_step + j * col_step]
+                    if _norm_input_type is double:
+                        magnitude = _float_magnitude_bits(x)
+                        if magnitude > _float_magnitude_bits(1e50) or (
+                            magnitude != 0 and magnitude < _float_magnitude_bits(1e-50)
+                        ):
+                            return False
+                    else:
+                        if x < -bound or x > bound:
+                            return False
+    for b in range(batches):
+        matrix = source + b * batch_step
+        total = correction = 0.0
+        integer_total = 0
+        best = INFINITY if minimum else 0.0
+        for i in range(rows):
+            if not squared:
+                total = correction = 0.0
+                integer_total = 0
+            for j in range(cols):
+                x = matrix[i * row_step + j * col_step]
+                if _norm_input_type is double:
+                    term = x * x if squared else c_fabs(x)
+                    _accumulate_power_norm_term(term, &total, &correction)
+                elif _norm_input_type is not int64_t:
+                    integer_total += x != 0
+                else:
+                    integer_total += <uint64_t>(
+                        x * x if squared else (-x if x < 0 else x)
+                    )
+            if not squared:
+                if _norm_input_type is double:
+                    line = total + correction
+                else:
+                    line = <double>integer_total
+                if (minimum and line < best) or (not minimum and line > best):
+                    best = line
+        if squared:
+            if _norm_input_type is double:
+                best = c_sqrt(total + correction)
+            else:
+                best = c_sqrt(<double>integer_total)
+        target[b] = best
+    return True
+
+
+cdef bint _short_norm_batch_typed(
+    nvarray a,
+    nvarray result,
+    Py_ssize_t batch_step,
+    Py_ssize_t rows,
+    Py_ssize_t cols,
+    Py_ssize_t row_step,
+    Py_ssize_t col_step,
+    bint squared,
+    bint minimum,
+) noexcept:
+    cdef double *target = <double*>result._storage.data
+    cdef Py_ssize_t batches = _array_size(result)
+    if a._storage.kind == FLOAT:
+        return _short_norm_batch(
+            <const double*>a._storage.data + a._offset,
+            target,
+            batches,
+            batch_step,
+            rows,
+            cols,
+            row_step,
+            col_step,
+            squared,
+            minimum,
+        )
+    if a._storage.kind == INT:
+        return _short_norm_batch(
+            <const int64_t*>a._storage.data + a._offset,
+            target,
+            batches,
+            batch_step,
+            rows,
+            cols,
+            row_step,
+            col_step,
+            squared,
+            minimum,
+        )
+    return _short_norm_batch(
+        <const unsigned char*>a._storage.data + a._offset,
+        target,
+        batches,
+        batch_step,
+        rows,
+        cols,
+        row_step,
+        col_step,
+        squared,
+        minimum,
+    )
+
+
 cdef object _norm_options(object value, object order, object axis, bint keepdims):
     cdef nvarray a = _as_array(value), result
     cdef tuple axes, shape
@@ -1090,6 +1366,233 @@ cdef object _norm_options(object value, object order, object axis, bint keepdims
         axes = _axes_tuple(axis, a._ndim)
     if len(axes) not in (1, 2):
         raise ValueError("axis must specify one vector axis or two matrix axes")
+    if len(axes) == 1 and order is None:
+        order = 2
+    if not _array_size(a):
+        # Validate even when the output has no elements and no reduction
+        # body will execute.
+        row_axis = axes[0]
+        if len(axes) == 1:
+            if not isinstance(order, numbers.Real):
+                raise ValueError("invalid norm order for vectors")
+            if order == -INFINITY and not a._dims[row_axis]:
+                raise ValueError("minimum norm of an empty vector")
+        else:
+            col_axis = axes[1]
+            if order not in (
+                None,
+                "fro",
+                "f",
+                "nuc",
+                1,
+                -1,
+                2,
+                -2,
+                INFINITY,
+                -INFINITY,
+            ):
+                raise ValueError("invalid norm order for matrices")
+            if (
+                (order == -1 and not a._dims[col_axis])
+                or (order == -INFINITY and not a._dims[row_axis])
+                or (order == -2 and (not a._dims[row_axis] or not a._dims[col_axis]))
+            ):
+                raise ValueError("minimum norm of an empty matrix")
+    if (
+        a._storage.kind != FLOAT
+        and not keepdims
+        and NVARRAY_IEEE_BINARY64
+        and fegetround() == FE_TONEAREST
+        and nvarray_can_reorder_float_elements()
+    ):
+        if (
+            a._ndim == 1
+            and len(axes) == 1
+            and type(order) in (int, float)
+            and order in (1, 2)
+        ):
+            if _exact_integral_norm(
+                a, a._offset, a._dims[0], a._steps[0], order == 2, &answer
+            ):
+                return answer
+        elif (
+            a._ndim == 2
+            and len(axes) == 2
+            and (order is None or type(order) is str and order in ("fro", "f"))
+            and (
+                (a._dims[1] <= 1 or a._steps[1] in (1, -1))
+                and (a._dims[0] <= 1 or a._steps[0] in (a._dims[1], -a._dims[1]))
+                or (a._dims[0] <= 1 or a._steps[0] in (1, -1))
+                and (a._dims[1] <= 1 or a._steps[1] in (a._dims[0], -a._dims[0]))
+            )
+        ):
+            offset = a._offset
+            for j in range(2):
+                if a._steps[j] < 0:
+                    offset += (a._dims[j] - 1) * a._steps[j]
+            if _exact_integral_norm(a, offset, _array_size(a), 1, True, &answer):
+                return answer
+    if (
+        a._storage.kind != FLOAT
+        and a._ndim >= 2
+        and NVARRAY_IEEE_BINARY64
+        and fegetround() == FE_TONEAREST
+        and nvarray_can_reorder_float_elements()
+        and type(order) in (int, float)
+    ):
+        if a._ndim == 2 and len(axes) == 2 and order in (1, -1, INFINITY, -INFINITY):
+            row_axis = axes[0]
+            col_axis = axes[1]
+            if order in (INFINITY, -INFINITY):
+                row_axis, col_axis = col_axis, row_axis
+            lines, width = a._dims[col_axis], a._dims[row_axis]
+            outer_step, inner_step = a._steps[col_axis], a._steps[row_axis]
+            if lines and width:
+                minimum = order == -1 or order == -INFINITY
+                total = INFINITY if minimum else 0.0
+                for i in range(lines):
+                    if not _exact_integral_norm(
+                        a, a._offset + i * outer_step, width, inner_step, False, &answer
+                    ):
+                        break
+                    if (minimum and answer < total) or (not minimum and answer > total):
+                        total = answer
+                else:
+                    if not keepdims:
+                        return total
+                    result = _new_array((1, 1), FLOAT, False)
+                    (<double*>result._storage.data)[0] = total
+                    return result
+        elif (
+            len(axes) == 1
+            and axes[0] == a._ndim - 1
+            and order == 2
+            and _is_contiguous(a)
+            and 1 <= a._dims[a._ndim - 1] <= 4
+        ):
+            shape = a._shape[: a._ndim - 1]
+            if keepdims:
+                shape += (1,)
+            result = _new_array(shape, FLOAT, False)
+            if _short_integral_squared_norm_rows(
+                a, <double*>result._storage.data,
+                _array_size(result),
+                a._dims[a._ndim - 1],
+            ):
+                return result
+    if (
+        a._ndim >= 2
+        and NVARRAY_IEEE_BINARY64
+        and fegetround() == FE_TONEAREST
+        and nvarray_can_reorder_float_elements()
+    ):
+        if (
+            len(axes) == 1
+            and axes[0] == a._ndim - 1
+            and type(order) in (int, float)
+            and order == 2
+            and 1 <= a._dims[a._ndim - 1] <= 4
+            and _regular_prefix_step(a._dims, a._steps, a._ndim - 1, &outer_step)
+        ):
+            shape = a._shape[: a._ndim - 1]
+            if keepdims:
+                shape += (1,)
+            result = _new_array(shape, FLOAT, False)
+            width = a._dims[a._ndim - 1]
+            if a._storage.kind == FLOAT and _is_contiguous(a):
+                if _short_squared_norm_rows(
+                    <const double*
+                    >a._storage.data + a._offset,
+                    <double*
+                    >result._storage.data,
+                    _array_size(result),
+                    width,
+                ):
+                    return result
+            elif _short_norm_batch_typed(
+                a, result, outer_step, 1, width, 0, a._steps[a._ndim - 1], True, False
+            ):
+                return result
+        elif (
+            a._ndim >= 3
+            and len(axes) == 2
+            and axes in ((a._ndim - 2, a._ndim - 1), (a._ndim - 1, a._ndim - 2))
+            and 1 <= a._dims[a._ndim - 2] <= 4
+            and 1 <= a._dims[a._ndim - 1] <= 4
+            and _regular_prefix_step(a._dims, a._steps, a._ndim - 2, &outer_step)
+        ):
+            row_axis, col_axis = axes
+            shape = a._shape[: a._ndim - 2]
+            if keepdims:
+                shape += (1, 1)
+            if order is None or type(order) is str and order in ("fro", "f"):
+                result = _new_array(shape, FLOAT, False)
+                width = a._dims[row_axis] * a._dims[col_axis]
+                if _is_contiguous(a) and (
+                    a._storage.kind != FLOAT or row_axis < col_axis
+                ):
+                    if a._storage.kind == FLOAT:
+                        if _short_squared_norm_rows(
+                            <const double*
+                            >a._storage.data + a._offset,
+                            <double*
+                            >result._storage.data,
+                            _array_size(result),
+                            width,
+                        ):
+                            return result
+                    elif _short_integral_squared_norm_rows(
+                        a, <double*>result._storage.data, _array_size(result), width
+                    ):
+                        return result
+                elif _short_norm_batch_typed(
+                    a,
+                    result,
+                    outer_step,
+                    a._dims[row_axis],
+                    a._dims[col_axis],
+                    a._steps[row_axis],
+                    a._steps[col_axis],
+                    True,
+                    False,
+                ):
+                    return result
+            elif type(order) in (int, float) and order in (1, -1, INFINITY, -INFINITY):
+                if order in (1, -1):
+                    row_axis, col_axis = col_axis, row_axis
+                result = _new_array(shape, FLOAT, False)
+                if _short_norm_batch_typed(
+                    a,
+                    result,
+                    outer_step,
+                    a._dims[row_axis],
+                    a._dims[col_axis],
+                    a._steps[row_axis],
+                    a._steps[col_axis],
+                    False,
+                    order in (-1, -INFINITY),
+                ):
+                    return result
+    if (
+        a._storage.kind != FLOAT
+        and NVARRAY_IEEE_BINARY64
+        and fegetround() == FE_TONEAREST
+        and nvarray_can_reorder_float_elements()
+    ):
+        if len(axes) == 2 and (
+            order is None
+            or type(order) is str
+            and order in ("fro", "f", "nuc")
+            or type(order) in (int, float)
+            and order in (1, -1, 2, -2, INFINITY, -INFINITY)
+        ):
+            a = a.astype(float)
+        elif (
+            len(axes) == 1
+            and type(order) in (int, float)
+            and order in (1, -1, 2, -2, 3)
+        ):
+            a = a.astype(float)
     for j in range(a._ndim):
         if j not in axes:
             remaining_dims[remaining_ndim] = a._dims[j]
@@ -1215,8 +1718,8 @@ cdef object _norm_options(object value, object order, object axis, bint keepdims
                         lines, width = a._dims[row_axis], a._dims[col_axis]
                         outer_step, inner_step = a._steps[row_axis], a._steps[col_axis]
                     minimum = order == -1 or order == -math.inf
-                    if not lines:
-                        answer = (builtins.min if minimum else builtins.max)(())
+                    if not lines and minimum:
+                        raise ValueError("minimum norm of an empty matrix")
                     answer = INFINITY if minimum else 0.0
                     saw_nan = False
                     for j in range(lines):
@@ -1271,7 +1774,16 @@ class _Linalg:
     def norm(self, value, axis=None, keepdims=False, *, ord=None):
         """Compute vector or matrix norms.
 
-        Compute vector or matrix norms over the specified axes."""
+        `axis=None` uses all dimensions for the default norm. An integer or
+        one-axis tuple selects a vector axis. A two-axis tuple selects a matrix.
+        `ord` selects the norm order, with supported matrix orders 1, -1,
+        2, -2, positive or negative infinity, Frobenius and nuclear norms.
+        `keepdims=True` retains reduced axes as dimensions of length one.
+        Maximum-norm and largest-singular-value reductions over empty
+        dimensions return zero. Minimum-magnitude vector reductions and
+        minimum row-sum, column-sum or singular-value matrix reductions
+        over empty dimensions raise ValueError.
+        """
         cdef nvarray vector, result
         cdef Py_ssize_t size, rows, cols
         cdef double values[3]

@@ -927,7 +927,10 @@ cdef inline object _array_indexed_value(object value, tuple shape, Py_ssize_t po
     cdef Py_ssize_t indices[4]
     cdef Py_ssize_t axis, width, rank = len(shape)
     if rank == 0:
-        return value[()]
+        try:
+            return value[()]
+        except (KeyError, IndexError):
+            raise TypeError("zero-dimensional input must support scalar indexing") from None
     if rank == 1:
         return value[position]
     for axis in range(rank - 1, -1, -1):
@@ -968,7 +971,7 @@ cdef object _copy_indexed_array(object value, tuple shape, object dtype):
     if dtype_kind == "c" and kind != BOOL and size:
         raise TypeError("complex values cannot be converted to a real array")
     if not shape:
-        value = value[()]
+        value = _array_indexed_value(value, shape, 0)
         if kind == INT:
             return int(value)
         if kind == BOOL:

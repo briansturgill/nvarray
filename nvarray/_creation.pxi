@@ -416,6 +416,31 @@ def ones(shape, dtype=float):
     return result
 
 
+cdef inline void _linspace_scalar_fill(
+    double *target,
+    Py_ssize_t n,
+    double first,
+    double last,
+    double delta,
+    double step,
+    Py_ssize_t divisor,
+    bint endpoint,
+) noexcept:
+    cdef Py_ssize_t k
+    cdef Py_ssize_t row_count = n - 1 if endpoint and n > 1 else n
+    if divisor <= 0:
+        for k in range(row_count):
+            target[k] = first + k * delta
+    elif step == 0:
+        for k in range(row_count):
+            target[k] = first + (<double>k / divisor) * delta
+    else:
+        for k in range(row_count):
+            target[k] = first + k * step
+    if row_count < n:
+        target[row_count] = last
+
+
 def linspace(start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis=0):
     """Create evenly spaced samples between endpoints.
 
@@ -447,13 +472,11 @@ def linspace(start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis
         first, last = float(start), float(stop)
         result = _new_array((n,), FLOAT, False)
         target = <double*>result._storage.data
-        if n == 1:
-            target[0] = first
-        elif n > 1:
-            step = (last - first) / (n - 1)
-            for i in range(n):
-                target[i] = first + i * step
-            target[n - 1] = last
+        if n:
+            delta = last - first
+            divisor = n - 1
+            step = delta / divisor if divisor > 0 else NAN
+            _linspace_scalar_fill(target, n, first, last, delta, step, divisor, True)
         return result
     if start_scalar and stop_scalar:
         if type(start) is float and type(stop) is float:
@@ -473,18 +496,9 @@ def linspace(start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis
         divisor = n - 1 if endpoint else n
         step = delta / divisor if divisor > 0 else NAN
         if exact_endpoint:
-            row_count = n - 1 if endpoint is True and n > 1 else n
-            if divisor <= 0:
-                for k in range(row_count):
-                    target[k] = first + k * delta
-            elif step == 0:
-                for k in range(row_count):
-                    target[k] = first + (<double>k / divisor) * delta
-            else:
-                for k in range(row_count):
-                    target[k] = first + k * step
-            if row_count < n:
-                target[row_count] = last
+            _linspace_scalar_fill(
+                target, n, first, last, delta, step, divisor, endpoint is True
+            )
         else:
             for k in range(n):
                 if endpoint and n > 1 and k == n - 1:

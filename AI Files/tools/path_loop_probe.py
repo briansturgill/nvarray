@@ -151,6 +151,105 @@ def fixtures(n):
         lambda: nv.hstack((source3d, source3d)),
         np.hstack((cube_view, cube_view)),
     )
+    batch = (np.arange(n * 18, dtype=np.int64).reshape(n, 2, 3, 3) % 11) + 1
+    batch_float = batch.astype(float) / 7
+    batch_bool = batch % 3 == 0
+    batch_native = nv.asarray(batch)
+    float_native = nv.asarray(batch_float)
+    bool_native = nv.asarray(batch_bool)
+    yield (
+        "norm batched float frobenius",
+        lambda: nv.linalg.norm(float_native, axis=(-2, -1), ord="fro"),
+        np.linalg.norm(batch_float, axis=(-2, -1), ord="fro"),
+    )
+    yield (
+        "norm batched integral frobenius",
+        lambda: nv.linalg.norm(batch_native[..., ::-1], axis=(-2, -1), ord="fro"),
+        np.linalg.norm(batch[..., ::-1], axis=(-2, -1), ord="fro"),
+    )
+    yield (
+        "norm batched Boolean columns",
+        lambda: nv.linalg.norm(bool_native, axis=(-2, -1), ord=1),
+        np.linalg.norm(batch_bool, axis=(-2, -1), ord=1),
+    )
+    yield (
+        "norm batched tuple axis",
+        lambda: nv.linalg.norm(float_native[..., ::-1], axis=(-1,)),
+        np.linalg.norm(batch_float[..., ::-1], axis=(-1,)),
+    )
+    reversed_batch = batch_native[::-1, ::-1, ::-1, ::-1]
+    reversed_values = batch[::-1, ::-1, ::-1, ::-1]
+    yield (
+        "concatenate four dimensional strides",
+        lambda: nv.concatenate((reversed_batch, reversed_batch), axis=3),
+        np.concatenate((reversed_values, reversed_values), axis=3),
+    )
+    raw_bool = np.resize(np.array([0, 2, 128, 255, 1], np.uint8), (n, 2, 3, 68))
+    nonunit_bool = nv.asarray(raw_bool.view(bool), copy=False)[..., 16:50:2]
+    nonunit_values = raw_bool[..., 16:50:2] != 0
+    yield (
+        "concatenate nonunit Boolean spans",
+        lambda: nv.concatenate((nonunit_bool, nonunit_bool), axis=2),
+        np.concatenate((nonunit_values, nonunit_values), axis=2),
+    )
+    stack_dense = np.arange(n * 6, dtype=np.int64).reshape(n, 2, 3)
+    dense_stack = nv.asarray(stack_dense, copy=True)
+    yield (
+        "stack rank-three final axis",
+        lambda: nv.stack((dense_stack, dense_stack), axis=-1),
+        np.stack((stack_dense, stack_dense), axis=-1),
+    )
+    stack_column = np.asfortranarray(stack_dense)
+    column_stack = nv.asarray(stack_column, copy=False)
+    yield (
+        "stack rank-three column axis",
+        lambda: nv.stack((column_stack, column_stack), axis=1),
+        np.stack((stack_column, stack_column), axis=1),
+    )
+    stack_bool = raw_bool[:, 0, :, 16:50:2]
+    bool_stack = nv.asarray(stack_bool.view(bool), copy=False)
+    yield (
+        "stack rank-three Boolean steps",
+        lambda: nv.stack((bool_stack, bool_stack), axis=1),
+        np.stack((stack_bool != 0, stack_bool != 0), axis=1),
+    )
+    destination = nv.empty((n, 2, 2, 3), dtype=int)
+    yield (
+        "stack rank-three packed output",
+        lambda: nv.stack((dense_stack, dense_stack), axis=1, out=destination),
+        np.stack((stack_dense, stack_dense), axis=1),
+    )
+    selection = np.asfortranarray(
+        (np.arange(n * 9).reshape(n, 9) % 17 - 8).astype(float)
+    )
+    mask = np.arange(9) % 2 == 0
+    native_selection = nv.asarray(selection, copy=False)
+    native_mask = nv.asarray(mask, copy=False)
+    yield (
+        "where repeated column mask",
+        lambda: nv.where(native_mask, native_selection, 0),
+        np.where(mask, selection, 0),
+    )
+    selection_bool = np.ascontiguousarray(selection != 0)
+    native_bool = nv.asarray(selection_bool, copy=False)
+    yield (
+        "where repeated Boolean mask",
+        lambda: nv.where(native_mask, False, native_bool),
+        np.where(mask, False, selection_bool),
+    )
+    indexed = np.repeat(selection, 2, axis=1)
+    indexed = np.ascontiguousarray(indexed)
+    native_indexed = nv.asarray(indexed, copy=False)
+    yield (
+        "argmax stepped columns",
+        lambda: nv.argmax(native_indexed[:, ::2], axis=0),
+        np.argmax(indexed[:, ::2], axis=0),
+    )
+    yield (
+        "argmin reversed columns",
+        lambda: nv.argmin(native_indexed[::-1, ::-2], axis=0),
+        np.argmin(indexed[::-1, ::-2], axis=0),
+    )
     yield "coplanar bounded", lambda: nv.coplanar(ordinary), True
     yield "coplanar wide integers", lambda: nv.coplanar(wide), True
 

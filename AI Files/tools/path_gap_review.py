@@ -18,6 +18,7 @@ RESOLVED = {
     "compiled",
     "inactive predicate",
     "excluded by build",
+    "source proven",
 }
 
 

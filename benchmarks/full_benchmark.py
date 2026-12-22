@@ -27,7 +27,7 @@ if __name__ == "__main__" and not __package__:
     sys.path.insert(0, str(ROOT))
 
 import numpy as np
-from benchmarks import guard_cases, ranges
+from benchmarks import bulk_paths, guard_cases, ranges
 import warnings
 from benchmarks.temporary_arrays import CASES as TEMPORARY_CASES, SIZES as TEMPORARY_SIZES
 from benchmarks.temporary_arrays import case as temporary_case
@@ -47,7 +47,8 @@ OPTION_CASES = (
         "index", "counts", "index_counts_inverse",
         "axis0_index", "axis0_counts", "axis0_index_counts_inverse")),
     *(f"linspace_{option}" for option in (
-        "endpoint", "retstep", "dtype_int", "dtype_float", "dtype_bool", "axis", "combined")),
+        "endpoint", "retstep", "dtype_int", "dtype_float", "dtype_bool", "axis", "combined",
+        "subnormal", "subnormal_retstep")),
     "zeros_like_int", "zeros_like_float", "zeros_like_bool", "where_nonzero_1d", "where_nonzero_2d",
     *(f"vector_norm_{order}" for order in ("0", "1", "minus1", "2", "minus2", "3", "inf", "minusinf")),
     *(f"matrix_norm_{order}" for order in (
@@ -157,6 +158,8 @@ def _option_benchmark_key(case, size):
         options = {
             "endpoint": "endpoint=False",
             "retstep": "retstep=True",
+            "subnormal": "subnormal scalar endpoints",
+            "subnormal_retstep": "subnormal scalar endpoints, retstep=True",
             "dtype_int": "dtype=int64",
             "dtype_float": "dtype=float64",
             "dtype_bool": "dtype=bool",
@@ -205,6 +208,8 @@ def _layout_benchmark_key(fullname, params):
         elif name in ("matmul", "dot"):
             inputs += " and 3 × 1"
         return f"Output reuse: {name}", inputs, "output"
+    if test == "test_public_truth_benchmark":
+        return "Array protocol: bool", f'single Boolean element, {params["value"]}', "protocol"
     if test == "test_public_protocol_benchmark":
         return f'Array protocol: {params["operation"]}', f'{params["size"]:,} int64 elements', "protocol"
     if test == "test_public_argument_benchmark":
@@ -228,12 +233,22 @@ def _layout_benchmark_key(fullname, params):
             inputs = f"{size:,} × {size:,}, int64"
         elif case == "indices_dtype":
             inputs = f"2 × {size:,} × 3, float64"
+        elif case == "indices_sparse":
+            inputs = f"{size:,} × 3, sparse int64 grids"
         elif case == "frombuffer_dtype":
             inputs = f"{size:,} int64 elements"
         elif case == "randint_dtype":
             inputs = f"{size:,} Boolean elements"
         elif case == "trace_dtype":
             inputs = f"{size:,} × 3 × 3, int64 result"
+        elif case == "diagflat_offset":
+            inputs = f"{size:,} elements, float64, offset=2"
+        elif case in ("rollaxis_start", "squeeze_axis"):
+            inputs = f"{size:,} × 1 × 3, float64"
+        elif case in ("diagonal_axes_offset", "trace_axes_offset"):
+            inputs = f"{size:,} × 3 × 4, offset=1"
+        elif case in ("bincount_minlength", "interp_boundaries", "ravel_multi_index_modes"):
+            inputs = f"{size:,} elements"
         elif case in ("ravel_multi_index_order", "unravel_index_order"):
             inputs = f"{size:,} coordinates, F order"
         return f"Arguments: {case}", inputs, "argument"
@@ -278,6 +293,14 @@ def _layout_benchmark_key(fullname, params):
         inputs = f'8 × 12, {dtype(params["dtype"])}, {layout(params["reversed_view"])}'
     elif test == "test_reflected_integer_layout_benchmark":
         names = {
+            "__radd__": "2D reflected addition",
+            "__rsub__": "2D reflected subtraction",
+            "__rmul__": "2D reflected multiplication",
+            "__rtruediv__": "2D reflected true division",
+            "__rmod__": "2D reflected remainder",
+            "__rpow__": "2D reflected power",
+            "__rand__": "2D reflected AND",
+            "__ror__": "2D reflected OR",
             "__rfloordiv__": "2D reflected floor division",
             "__rdivmod__": "2D reflected divmod",
             "__rlshift__": "2D reflected left shift",
@@ -328,6 +351,8 @@ def chart(data, *, common=False, started_at=None, vector_math=None, csv_path=Non
         backend = params["backend"]
         if benchmark["fullname"] == "benchmarks.guard_cases":
             key = (params["name"], f'{params["size"]:,} elements', "guard")
+        elif benchmark["fullname"] == "benchmarks.bulk_paths":
+            key = (params["name"], params["inputs"], "bulk")
         elif benchmark["fullname"] == "benchmarks.ranges":
             key = (f'arange: {params["name"]}', f'{params["size"]:,} elements', "range")
         elif benchmark["fullname"].startswith("tests/test_benchmark.py::test_linear_math_tuple_comparison"):
@@ -605,6 +630,9 @@ def chart(data, *, common=False, started_at=None, vector_math=None, csv_path=Non
     for label, size, *_ in guard_cases.cases():
         if (label, f"{size:,} elements", "guard") not in groups:
             raise ValueError(f"Missing mixed or guarded comparison for {label} ({size})")
+    for case in bulk_paths.cases():
+        if (case.name, case.inputs, "bulk") not in groups:
+            raise ValueError(f"Missing bulk path comparison for {case}")
     for size, case, _, _ in ranges.cases():
         if (f"arange: {case}", f"{size:,} elements", "range") not in groups:
             raise ValueError(f"Missing arange comparison for {case} ({size})")
@@ -1689,6 +1717,16 @@ def benchmark_supplemental():
             results.extend(_paired_benchmark_rows(
                 *functions, "benchmarks.guard_cases", {"name": label, "size": size},
             ))
+    for case in bulk_paths.cases():
+        functions = bulk_paths.pair(qa, case)
+        results.extend(_paired_benchmark_rows(
+            *functions, "benchmarks.bulk_paths",
+            {"name": case.name, "size": case.size, "inputs": case.inputs},
+            iterations=(max(3, min(100, 100000 // int(np.prod(case.shape))))
+                        if case.operation in ("stack", "where", "argmax", "argmin")
+                        else max(3, min(200, 200000 // case.size))),
+            rounds=7,
+        ))
     for size, case, args, options in ranges.cases():
         functions = ranges.pair(qa, size, case, args, options)
         results.extend(_paired_benchmark_rows(
@@ -1796,7 +1834,7 @@ def run_benchmark(report_path=REPORT, *, common=False):
                 "test_multidimensional_selection_layout_benchmark or "
                 "test_multidimensional_assignment_benchmark or test_reflected_integer_layout_benchmark or "
                 "test_axis_reduction_layout_benchmark or test_broadcast_output_benchmark or "
-                "test_public_protocol_benchmark or "
+                "test_public_protocol_benchmark or test_public_truth_benchmark or "
                 "test_public_argument_benchmark or "
                 "test_new_option_benchmark or "
                 "test_transcendental_domain_layout_benchmark or test_knot_operation_benchmark or "

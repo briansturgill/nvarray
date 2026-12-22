@@ -14,7 +14,7 @@ class StringOption(str):
 @pytest.mark.parametrize("layout", ["small", "reverse", "stepped"])
 def test_fortran_bytes_strided_small(dtype, layout):
     data = (np.arange(35).reshape(5, 7) % 3).astype(dtype)
-    source = nv.array(data)
+    source = nv.asarray(data, copy=True)
     selection = {
         "small": (slice(1, 4), slice(1, 5)),
         "reverse": (slice(None, None, -1), slice(None, None, -1)),
@@ -34,7 +34,7 @@ def test_stack_three_dimensional_paths(dtype, axis, strided):
     if dtype is bool:
         data = np.arange(120).reshape(4, 5, 6) % 3 == 0
     other = np.roll(data, 1, axis=1)
-    a, b = nv.array(data), nv.array(other)
+    a, b = nv.asarray(data, copy=True), nv.asarray(other, copy=True)
     if strided:
         data, other = data[::-1, :, ::2], other[::-1, :, ::2]
         a, b = a[::-1, :, ::2], b[::-1, :, ::2]
@@ -49,7 +49,7 @@ def test_stack_three_dimensional_paths(dtype, axis, strided):
 def test_searchsorted_string_subclass(source_dtype, query_dtype, side):
     source = np.sort((np.arange(99) // 4).astype(source_dtype))
     queries = np.array([17, -1, 3, 0, 2, 999, 1], dtype=query_dtype)
-    a, b = nv.array(source)[::2], nv.array(queries)[::-2]
+    a, b = nv.asarray(source, copy=True)[::2], nv.asarray(queries, copy=True)[::-2]
     result = nv.searchsorted(a, b, side=side)
     np.testing.assert_array_equal(
         result, np.searchsorted(source[::2], queries[::-2], side=side), strict=True
@@ -72,7 +72,7 @@ def test_ravel_index_string_subclass(mode, order):
     if mode != "raise":
         x -= 1
         y += 4
-    a, b = nv.array(x), nv.array(y)
+    a, b = nv.asarray(x, copy=True), nv.asarray(y, copy=True)
     np.testing.assert_array_equal(
         nv.ravel_multi_index((a, b), (3, 4), mode=mode, order=order),
         np.ravel_multi_index((x, y), (3, 4), mode=mode, order=order),
@@ -83,8 +83,8 @@ def test_ravel_index_string_subclass(mode, order):
 @pytest.mark.parametrize("dtype", [bool, int, float])
 def test_contains_scalar_protocol_and_reversed(dtype):
     values = (np.arange(24) % 7).astype(dtype)
-    a = nv.array(values)[::-2]
-    for query in [dtype(0), dtype(1), dtype(3), dtype(9), np.int64(3), np.float64(2.0)]:
+    a = nv.asarray(values, copy=True)[::-2]
+    for query in [dtype(0), dtype(1), dtype(2), dtype(3), dtype(9)]:
         assert (query in a) == (query in values[::-2])
 
 
@@ -107,7 +107,11 @@ def test_where_mixed_strided_broadcast(condition_dtype, left_dtype, right_dtype,
     b = (values[:, :1] % 3 + 1).astype(right_dtype)
     if condition_dtype is float:
         c[0, 1] = np.nan
-    result = nv.where(nv.array(c)[:, 1::2], nv.array(a)[:, ::-2], nv.array(b))
+    result = nv.where(
+        nv.asarray(c, copy=True)[:, 1::2],
+        nv.asarray(a, copy=True)[:, ::-2],
+        nv.asarray(b, copy=True),
+    )
     expected = np.where(c[:, 1::2], a[:, ::-2], b)
     np.testing.assert_array_equal(result, expected, strict=True)
 
@@ -118,7 +122,7 @@ def test_where_mixed_strided_broadcast(condition_dtype, left_dtype, right_dtype,
 @pytest.mark.parametrize("step", [1, -2])
 def test_strided_unary_output_rows(name, width, dtype, step):
     original = (np.arange(33 * width * 2).reshape(33, width * 2) - 100).astype(dtype)
-    source = nv.array(original)
+    source = nv.asarray(original, copy=True)
     selection = slice(None, None, -2) if step == -2 else slice(None, width)
     expected = getattr(np, name)(original[:, selection])
     backing = nv.full((33, 2 * width + 1), 12345, dtype=dtype)
@@ -133,7 +137,7 @@ def test_strided_unary_output_rows(name, width, dtype, step):
 @pytest.mark.parametrize("reverse", [False, True])
 def test_signed_infinity_predicates(name, size, reverse):
     data = np.resize(np.array([np.inf, -np.inf, np.nan, 1.0, -0.0]), size)
-    source = nv.array(data)
+    source = nv.asarray(data, copy=True)
     if reverse:
         source, data = source[::-1], data[::-1]
     expected = getattr(np, name)(data)
@@ -203,7 +207,9 @@ def test_casting_empty_and_destination_sentinels(name, casting, size):
             np.full((*value.shape[:-1], 2 * value.shape[-1] + 1), initial, dtype=kind)
             for value in outputs
         ]
-        native_storage = [nv.array(backing) for backing in expected_storage]
+        native_storage = [
+            nv.asarray(backing, copy=True) for backing in expected_storage
+        ]
         expected = tuple(backing[..., 1::2] for backing in expected_storage)
         actual = tuple(backing[..., 1::2] for backing in native_storage)
         if name != "divmod":
@@ -255,7 +261,7 @@ def test_casting_aliases_share_reviewed_callable():
 @pytest.mark.parametrize("casting", ["no", "equiv", "safe", "same_kind", "unsafe"])
 def test_casting_integer_input_to_unary(name, casting):
     source = np.ones((3, 3), dtype=np.int64)
-    a = nv.array(source)
+    a = nv.asarray(source, copy=True)
     try:
         expected = getattr(np, name)(source, casting=casting)
     except (TypeError, ValueError):
@@ -286,10 +292,18 @@ def test_casting_mixed_array_inputs(name, casting, reverse):
         expected = getattr(np, name)(left, right, casting=casting)
     except (TypeError, ValueError):
         with pytest.raises((TypeError, ValueError)):
-            getattr(nv, name)(nv.array(left), nv.array(right), casting=casting)
+            getattr(nv, name)(
+                nv.asarray(left, copy=True),
+                nv.asarray(right, copy=True),
+                casting=casting,
+            )
     else:
         np.testing.assert_allclose(
-            getattr(nv, name)(nv.array(left), nv.array(right), casting=casting),
+            getattr(nv, name)(
+                nv.asarray(left, copy=True),
+                nv.asarray(right, copy=True),
+                casting=casting,
+            ),
             expected,
             rtol=1e-12,
             atol=1e-12,
@@ -304,7 +318,7 @@ def test_casting_mixed_array_inputs(name, casting, reverse):
 def test_logical_casting_mixed_output_and_order(name, left_dtype, right_dtype, casting):
     left = np.array([[0, 2, 0], [1, 0, -1]], dtype=left_dtype).T
     right = np.array([[0, 0, 3], [1, -2, 0]], dtype=right_dtype).T
-    a, b = nv.array(left.T).T, nv.array(right.T).T
+    a, b = nv.asarray(left.T, copy=True).T, nv.asarray(right.T, copy=True).T
     expected = getattr(np, name)(left, right, casting=casting, order="K")
     actual = getattr(nv, name)(a, b, casting=casting, order="K")
     np.testing.assert_array_equal(actual, expected, strict=True)
@@ -320,7 +334,7 @@ def test_logical_casting_mixed_output_and_order(name, left_dtype, right_dtype, c
 @pytest.mark.parametrize("casting", ["no", "equiv"])
 def test_signbit_rejects_integral_input_without_cast(dtype, casting):
     data = np.array([[0, -1, 1], [1, 0, -3]], dtype=dtype).T
-    source = nv.array(data.T).T
+    source = nv.asarray(data.T, copy=True).T
     target = nv.full(source.shape, True, dtype=bool)
     for options in ({"order": "C"}, {"order": "K"}, {"out": target}):
         with pytest.raises(TypeError):

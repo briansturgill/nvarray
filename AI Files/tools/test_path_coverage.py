@@ -444,3 +444,315 @@ def test_bulk_generated_helpers_are_reported_by_fixture(tmp_path):
         (controls / f"{name}.json.gz").write_bytes(gzip.compress(json.dumps(data).encode()))
     assert len(list(bulk_loop_gaps(tmp_path))) == 1
     assert "8194 calls to PyFloat_FromDouble" in next(bulk_loop_gaps(tmp_path))
+
+def test_expression_conditions_distinguish_statements_and_filters():
+    from path_expressions import expression_conditions
+
+    source = """def f(a, b):
+        if a:
+            x = (1
+                 if b
+                 else 2)
+            y = [i if i > 1 else 0 for i in range(3) if i != 2]
+            z = (a if (b if a else False) else 0)
+            return x, y, z
+    """
+    conditions = list(expression_conditions(source))
+    assert [x.text for x in conditions] == ["b", "i > 1", "i != 2", "(b if a else False)", "a"]
+    assert conditions[0].column == 0
+    assert all(x.column > 0 for x in conditions[1:])
+    assert conditions[1].line == conditions[2].line
+    assert conditions[1].column < conditions[2].column
+
+
+def test_same_line_expression_markers_do_not_certify_comprehension_loop():
+    from path_coverage import coverage_rows
+
+    marks = [
+        dict(source="nvarray/x.pxi", line=8, column=17, statement="x = [v for v in a if v]",
+             evaluated=True),
+        dict(source="nvarray/x.pxi", line=8, column=17, statement="x = [v for v in a if v]"),
+    ]
+    sites = [
+        dict(id="expr", source="nvarray/x.pxi", line=8, column=17, kind="guard", family="x"),
+        dict(id="loop", source="nvarray/x.pxi", line=8, column=0, kind="loop", family="x"),
+    ]
+    suite = dict(results={}, markers={}, subjects={})
+    replays = [dict(status="passed", node="test", markers={"0": 11, "1": 8})]
+    rows = list(coverage_rows(sites, marks, suite, replays))
+    assert rows[0]["status"] == "both outcomes"
+    assert rows[1]["status"] == "unmapped"
+
+
+def test_multiline_statement_conditions_use_tokens():
+    from path_expressions import statement_conditions
+
+    source = '''\
+if value and call(
+    a[1:3], ")", # A comment with ( does not extend the expression.
+):
+    pass
+elif not (
+    other
+):
+    pass
+if array[
+    0
+] > 0:
+    pass
+if value:
+    pass
+x = (
+    true_value
+    if condition
+    else false_value
+)
+'''
+    assert list(statement_conditions(source)) == [(1, 3), (5, 7), (9, 11)]
+
+
+@pytest.mark.parametrize("node", [
+    "tests/test_binary_input_paths.py::test_binary_input_layouts[owned-float-int-nvarray.add]",
+    "tests/test_unary_input_paths.py::test_unary_input_layouts[owned-int-nvarray.add]",
+])
+def test_named_input_matrix_subject_binding(node):
+    from path_coverage import public_issues
+    subject = dict(api="nvarray.add", arguments={"left": "int"}, result="int", markers={}, work=[])
+    rows = [dict(api="nvarray.add", argument="left")]
+    tests = dict(results={node: "passed"}, subjects={node: [subject]})
+    assert not public_issues(rows, tests, [node])[0]
+    subject["api"] = "nvarray.ad"
+    assert any("misbound" in error for error in public_issues(rows, tests, [node])[0])
+
+
+def test_native_multiline_decision_preserves_source_positions():
+    from path_trace import native_multiline_decision
+    lines = ["if (value > lower &&\n", "    check(value, upper)) {\n", "    return true;\n"]
+    changed = native_multiline_decision(lines, 0, 12)
+    assert len(changed) == 2
+    assert changed[0] == "if (nv_audit_decide(12, static_cast<bool>(value > lower &&\n"
+    assert changed[1] == "    check(value, upper)))) {\n"
+    assert native_multiline_decision(["if constexpr (\n", "    fast) {\n"], 0, 12) is None
+    assert native_multiline_decision(["if (value && // comment\n", "    other) {\n"], 0, 12) is None
+    assert native_multiline_decision(["if (value == \"text\" &&\n", "    other) {\n"], 0, 12) is None
+
+
+def test_constexpr_markers_keep_compile_time_conditions():
+    from path_trace import native_constexpr_body
+    assert native_constexpr_body(["if constexpr (op == 0) return x + y;\n"], 0, 3) == ["if constexpr (op == 0) { nv_audit_mark(3); return x + y; }\n"]
+    assert native_constexpr_body(["    else if constexpr (op == 1) {\n"], 0, 4) == ["    else if constexpr (op == 1) { nv_audit_mark(4);\n"]
+    assert native_constexpr_body(["if constexpr (op == 1)\n", "    return x;\n"], 0, 5) == ["if constexpr (op == 1) { nv_audit_mark(5);\n", "    return x; }\n"]
+    assert native_constexpr_body(["if constexpr (op == 1)\n", "    if (x) return x;\n"], 0, 5) is None
+
+
+def test_comprehension_loop_positions():
+    from path_expressions import comprehension_loops
+
+    source = "x = [value for row in rows for value in row if value]\n"
+    clauses = list(comprehension_loops(source))
+    assert [c.text for c in clauses] == ["for row in rows", "for value in row"]
+    assert [c.column for c in clauses] == [12, 28]
+    assert [c.end for c in clauses] == [(1, 27), (1, 44)]
+    assert not list(comprehension_loops("for i in range(n):\n    body()\n"))
+
+
+def test_native_range_loop_body():
+    from path_trace import native_constexpr_body
+    assert native_constexpr_body(["for (auto lane : lanes) result += lane;\n"], 0, 7, range_loop=True) == ["for (auto lane : lanes) { nv_audit_mark(7); result += lane; }\n"]
+    assert native_constexpr_body(["for (int i = 0; i < n; ++i) result += i;\n"], 0, 7, range_loop=True) is None
+
+
+def test_native_multiline_conditional_compilation_and_cpu_literals():
+    from path_trace import native_decision, native_multiline_decision
+    assert native_decision('if (__builtin_cpu_supports("avx2")) return true;\n', 3)
+    lines = ['if (supported\n', '#if ARM\n', '    && __builtin_cpu_supports("avx2")\n', '#endif\n', ') {\n']
+    changed = native_multiline_decision(lines, 0, 5)
+    assert changed[1:4] == lines[1:4]
+    assert changed[0] == 'if (nv_audit_decide(5, static_cast<bool>(supported\n'
+    assert changed[-1] == '))) {\n'
+
+
+def test_source_proof_requires_exact_source_and_pass(tmp_path):
+    from hashlib import sha256
+    from path_site_proofs import PROOFS, source_proof
+    from unittest.mock import patch
+    source = tmp_path / "source.pxi"
+    source.write_text("constexpr loop")
+    site = dict(id="site-id", source="source.pxi")
+    proof = (sha256(source.read_text().encode()).hexdigest(), "test_witness", "Compile-time loop.")
+    with patch.dict(PROOFS, {site["id"]: proof}):
+        assert source_proof(tmp_path, site, {"results": {"test_witness": "passed"}})
+        assert not source_proof(tmp_path, site, {"results": {"test_witness": "skipped"}})
+        source.write_text("changed")
+        assert not source_proof(tmp_path, site, {"results": {"test_witness": "passed"}})
+
+
+def test_strict_validation_requires_native_function_review(monkeypatch, tmp_path):
+    import sys
+    import path_coverage as audit
+    from types import SimpleNamespace
+
+    calls = []
+    monkeypatch.setattr(audit, "manifest_checks", lambda *args, **kwargs: ([], []))
+    monkeypatch.setattr(sys, "argv", ["path_coverage.py", "--manifest", str(tmp_path / "manifest.json")])
+    def rejected(command, **options):
+        calls.append(command)
+        return SimpleNamespace(returncode=1)
+    monkeypatch.setattr(audit.subprocess, "run", rejected)
+    assert audit.main() == 1
+    assert calls[0][-1] == "--check"
+    monkeypatch.setattr(audit.subprocess, "run", lambda *args, **kwargs: SimpleNamespace(returncode=0))
+    assert audit.main() == 0
+
+
+def test_native_inline_guard_has_own_column_and_witness():
+    from path_expressions import native_inline_guard_column
+    from path_coverage import coverage_rows
+
+    line = "for (; i < n; ++i) if (data[i] < value) value = data[i];"
+    column = native_inline_guard_column(line)
+    assert column == line.index("if") + 1
+    sites = [
+        dict(id="loop", family="math", source="file.cpp", line=1, column=0, kind="loop"),
+        dict(id="guard", family="math", source="file.cpp", line=1, column=column, kind="guard"),
+    ]
+    points = [
+        dict(source="file.cpp", line=1, statement=line, native=True),
+        dict(source="file.cpp", line=1, column=column, kind="guard", statement="if (data[i] < value)", evaluated=True),
+        dict(source="file.cpp", line=1, column=column, kind="guard", statement="if (data[i] < value)"),
+    ]
+    tests = dict(results={"fixture": "passed"}, markers={"fixture": {"0": 5, "1": 5, "2": 2}}, subjects={})
+    rows = list(coverage_rows(sites, points, tests))
+    assert rows[0]["status"] == "body entered" and rows[0]["entered"] == 5
+    assert rows[1]["status"] == "both outcomes" and rows[1]["entered"] == 2
+
+
+def test_range_fault_instrumentation_retains_original_guard_locations(tmp_path):
+    import json
+    from path_trace import ROOT, RANGE_SOURCE_LINES, instrument_paths, instrument_range
+
+    package = tmp_path / "nvarray"
+    (package / "_kernels").mkdir(parents=True)
+    (package / "_core.pyx").write_text("")
+    source = (ROOT / "nvarray/_creation.pxi").read_text()
+    (package / "_creation.pxi").write_text(source)
+    instrument_range(tmp_path)
+    instrument_paths(tmp_path)
+    markers = json.loads((tmp_path / "path-sites.json").read_text())
+    for original in RANGE_SOURCE_LINES.values():
+        line = source.splitlines().index(original.rstrip("\n")) + 1
+        visits = [mark for mark in markers if mark["line"] == line]
+        assert len(visits) == 2
+        assert visits[0]["evaluated"] and not visits[1].get("evaluated")
+
+
+def test_common_exclusions_prove_only_constant_false_paths(tmp_path):
+    from path_site_proofs import common_exclusions
+
+    path = tmp_path / "kernel.pxi"
+    path.write_text('''if (not NVARRAY_COMMON_KERNELS and input_matches(a)):
+    for i in range(n):
+        if valid(i):
+            pass
+else:
+    pass
+if NVARRAY_COMMON_KERNELS or input_matches(a):
+    if enabled:
+        pass
+if NVARRAY_COMMON_KERNELS and input_matches(a):
+    if enabled:
+        pass
+if (not NVARRAY_COMMON_KERNELS or input_matches(a)):
+    if enabled:
+        pass
+''')
+    common = common_exclusions(tmp_path, [path.name], True)
+    native = common_exclusions(tmp_path, [path.name], False)
+    assert set(common) == {(path.name, n) for n in (1, 2, 3, 4)}
+    assert set(native) == {(path.name, n) for n in (10, 11, 12)}
+    assert all("NVARRAY_COMMON_KERNELS=1" in reason for reason, _ in common.values())
+    assert common[path.name, 1][1]
+    assert not common[path.name, 2][1]
+
+
+def test_reorder_rejection_excludes_only_reviewed_body(monkeypatch, tmp_path):
+    from path_inventory import ROOT
+    from path_site_proofs import REORDER_GUARDS, reorder_exclusions
+
+    paths = ("nvarray/_platform.pxi", *REORDER_GUARDS)
+    for name in paths:
+        dest = tmp_path / name
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text((ROOT / name).read_text())
+    lines = (tmp_path / paths[0]).read_text().splitlines()
+    start = lines.index("    static bool nvarray_can_reorder_float_elements() noexcept {")
+    fallback = next(i + 1 for i in range(start, start + 20) if lines[i].strip() == "#else")
+    marker = dict(source=paths[0], line=fallback, directive="else", selected=True)
+    excluded = reorder_exclusions(tmp_path, [marker])
+    assert excluded and {source for source, _ in excluded} == set(REORDER_GUARDS)
+    marker["selected"] = False
+    assert not reorder_exclusions(tmp_path, [marker])
+    marker["selected"] = True
+    changed = tmp_path / paths[0]
+    changed.write_text(changed.read_text() + "\n# New source requires another review.\n")
+    assert not reorder_exclusions(tmp_path, [marker])
+
+
+def test_build_flags_require_observed_definitions_and_consistent_values(tmp_path):
+    from path_site_proofs import build_constants, constant_guards
+
+    header = tmp_path / "flags.h"
+    header.write_text('''#if defined(ARCH)
+#define NVARRAY_FEATURE 1
+#else
+#define NVARRAY_FEATURE 0
+#endif
+#if defined(OTHER)
+#define NVARRAY_OTHER 1
+#endif
+#define NVARRAY_UNKNOWN 0
+''')
+    source = tmp_path / "kernel.pxi"
+    source.write_text('''if NVARRAY_FEATURE and matches(a):
+    for i in range(n):
+        pass
+if not NVARRAY_FEATURE:
+    pass
+if NVARRAY_OTHER:
+    pass
+if NVARRAY_UNKNOWN:
+    pass
+''')
+    markers = [
+        dict(source=header.name, line=1, last=2, directive="if", selected=False),
+        dict(source=header.name, line=3, last=4, directive="else", selected=True),
+        dict(source=header.name, line=6, last=7, directive="if", selected=False),
+    ]
+    sources = [header.name, source.name]
+    constants = build_constants(tmp_path, sources, markers, False)
+    assert constants == {"NVARRAY_FEATURE": False, "NVARRAY_COMMON_KERNELS": False}
+    excluded, true = constant_guards(tmp_path, sources, constants)
+    assert set(excluded) == {(source.name, n) for n in (1, 2, 3)}
+    assert set(true) == {(source.name, 4)}
+    markers[0]["selected"] = True
+    assert "NVARRAY_FEATURE" not in build_constants(tmp_path, sources, markers, False)
+    markers[0]["selected"] = False
+    header.write_text(header.read_text() + "#undef NVARRAY_FEATURE\n")
+    assert "NVARRAY_FEATURE" not in build_constants(tmp_path, sources, markers, False)
+
+
+def test_seed_supplemental_has_one_paired_size():
+    from path_coverage import reviewed_link_issues
+
+    witness = "tests/a.py::test_seed[a]"
+    fields = ("functional_tests", "default_tests", "nondefault_tests",
+              "edge_tests", "invalid_tests", "interaction_tests")
+    row = dict(api="nvarray.random.seed", argument="seed", status="reviewed",
+               **dict.fromkeys(fields, witness),
+               benchmark="benchmarks/full_benchmark.py::benchmark_supplemental[random.seed]")
+    tests = dict(results={witness: "passed"})
+    samples = [dict(fullname="tests/test_full_benchmark.py::test_full_operation_benchmark",
+                    params=dict(name="random.seed", size=3, backend=backend))
+               for backend in ("numpy", "nvarray")]
+    assert not reviewed_link_issues([row], tests, samples)
+    assert reviewed_link_issues([row], tests, samples[:-1])

@@ -75,6 +75,8 @@
 
 - Power and remainder on Boolean inputs return `int64`. NumPy returns
   `int8`, which nvarray does not support.
+- `sign` and zero-decimal `round` retain Boolean input values and dtype.
+  `round` rejects nonzero decimal places for Boolean input.
 - Floating-point `power` has specializations for the scalar exponents
   `0`, `1`, `2`, `-1`, and `0.5`. General floating-point powers use C's
   `pow` by default.

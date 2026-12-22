@@ -47,6 +47,21 @@ CASES = (
     "unique_options",
     "vecdot_axes_keepdims",
     "count_nonzero_keepdims",
+    "argmax_keepdims",
+    "argmin_keepdims",
+    "nanmax_keepdims",
+    "nanmin_keepdims",
+    "nansum_keepdims",
+    "ptp_keepdims",
+    "norm_keepdims",
+    "isclose_rtol",
+    "isclose_atol",
+    "isclose_equal_nan",
+    "allclose_rtol",
+    "allclose_atol",
+    "allclose_equal_nan",
+    "array_equal_equal_nan",
+    "round_negative_decimals",
     "frombuffer_count_offset",
     "fromiter_count",
     "clip_bounds",
@@ -88,6 +103,27 @@ CASES = (
     *DTYPE_CASES,
     "ravel_multi_index_order",
     "unravel_index_order",
+    "eye_diagonal",
+    "flip_axis",
+    "split_axis",
+    "rollaxis_start",
+    "squeeze_axis",
+    "full_array_fill",
+    "full_like_array_fill",
+    "diag_offset",
+    "diagflat_offset",
+    "diagonal_axes_offset",
+    "trace_axes_offset",
+    "sort_axis",
+    "argsort_axis",
+    "bincount_minlength",
+    "interp_boundaries",
+    "ravel_multi_index_modes",
+    "repeat_counts",
+    "tile_reps",
+    "roll_axes_shift",
+    "size_axis",
+    "indices_sparse",
 )
 
 
@@ -105,6 +141,66 @@ def argument_case(case, size, backend):
         return module.array(value.tolist(), dtype=dtype)
 
     source = array(values)
+    if case == "eye_diagonal":
+        return module.eye, (size, 3), {"k": -1}
+    if case == "flip_axis":
+        return module.flip, (source,), {"axis": 0}
+    if case == "split_axis":
+        return module.split, (source, 3), {"axis": 1}
+    if case == "rollaxis_start":
+        matrix = array(values.reshape(size, 1, 3))
+        return module.rollaxis, (matrix, 0), {"start": 3}
+    if case == "squeeze_axis":
+        matrix = array(values.reshape(size, 1, 3))
+        return module.squeeze, (matrix,), {"axis": 1}
+    if case in ("full_array_fill", "full_like_array_fill"):
+        fill = array(np.array([1.0, 2.0, 3.0]))
+        if case == "full_array_fill":
+            return module.full, ((size, 3), fill), {}
+        return module.full_like, (source, fill), {}
+    if case == "diag_offset":
+        return module.diag, (source,), {"k": -1}
+    if case == "diagflat_offset":
+        return module.diagflat, (source[:, 0],), {"k": 2}
+    if case in ("diagonal_axes_offset", "trace_axes_offset"):
+        matrix = array(np.arange(size * 12, dtype=float).reshape(size, 3, 4) % 17)
+        name = case.removesuffix("_axes_offset")
+        return getattr(module, name), (matrix,), {"offset": 1, "axis1": 1, "axis2": 2}
+    if case in ("sort_axis", "argsort_axis"):
+        return (
+            getattr(module, case.removesuffix("_axis")),
+            (source,),
+            {"axis": 0, "kind": "stable"},
+        )
+    if case == "bincount_minlength":
+        data = array(np.arange(size, dtype=int) % 17)
+        return module.bincount, (data,), {"minlength": 64}
+    if case == "interp_boundaries":
+        query = array(np.linspace(-2, 3, size))
+        return (
+            module.interp,
+            (query, (0.0, 1.0), (0.0, 2.0)),
+            {"left": -1.0, "right": 5.0},
+        )
+    if case == "ravel_multi_index_modes":
+        first = array(np.arange(size, dtype=int) % 13 - 4)
+        second = array(np.arange(size, dtype=int) % 7 - 2)
+        return (
+            module.ravel_multi_index,
+            ((first, second), (4, 3)),
+            {"mode": ("wrap", "clip")},
+        )
+    if case == "repeat_counts":
+        counts = array(np.array([1, 0, 3], dtype=int))
+        return module.repeat, (source, counts), {"axis": 1}
+    if case == "tile_reps":
+        return module.tile, (source, (2, 3)), {}
+    if case == "roll_axes_shift":
+        return module.roll, (source, (1, -1)), {"axis": (0, 1)}
+    if case == "size_axis":
+        return module.size, (source,), {"axis": 1}
+    if case == "indices_sparse":
+        return module.indices, ((size, 3),), {"sparse": True}
     if case in DTYPE_CASES:
         name = case.removesuffix("_dtype")
         if name in ("empty", "ones", "zeros"):
@@ -324,6 +420,43 @@ def argument_case(case, size, backend):
         )
     if case == "count_nonzero_keepdims":
         return module.count_nonzero, (source,), {"axis": 1, "keepdims": True}
+    if case in (
+        "argmax_keepdims",
+        "argmin_keepdims",
+        "nanmax_keepdims",
+        "nanmin_keepdims",
+        "nansum_keepdims",
+        "ptp_keepdims",
+        "norm_keepdims",
+    ):
+        name = case.removesuffix("_keepdims")
+        operation = module.linalg.norm if name == "norm" else getattr(module, name)
+        return operation, (source,), {"axis": 1, "keepdims": True}
+    if case.startswith(("isclose_", "allclose_")):
+        name, option = case.split("_", 1)
+        if option == "rtol":
+            left = source + 10.0
+            return (
+                getattr(module, name),
+                (left, left + 0.01),
+                {"rtol": 0.002, "atol": 0.0},
+            )
+        if option == "atol":
+            left = source * 0.0
+            return (
+                getattr(module, name),
+                (left, left + 0.01),
+                {"rtol": 0.0, "atol": 0.02},
+            )
+        data = values.copy()
+        data[0, 0] = np.nan
+        return getattr(module, name), (array(data), array(data)), {"equal_nan": True}
+    if case == "array_equal_equal_nan":
+        data = values.copy()
+        data[0, 0] = np.nan
+        return module.array_equal, (array(data), array(data)), {"equal_nan": True}
+    if case == "round_negative_decimals":
+        return module.round, (source * 12.5,), {"decimals": -1}
     if case == "frombuffer_count_offset":
         storage = bytearray(np.arange(size + 1, dtype=np.float64).tobytes())
         return (

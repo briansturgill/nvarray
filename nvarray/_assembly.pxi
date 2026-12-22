@@ -162,6 +162,161 @@ cdef inline void _copy_concatenate_2d_item(
                 )
 
 
+@cython.cdivision(True)
+cdef inline void _join_span(
+    nvarray item, Py_ssize_t axis, Py_ssize_t *last, Py_ssize_t *span, Py_ssize_t step
+) noexcept:
+    cdef Py_ssize_t dim, outer_step
+    while last[0] > axis:
+        dim = item._dims[last[0] - 1]
+        if dim > 1:
+            outer_step = item._steps[last[0] - 1]
+            if step == 0:
+                if outer_step != 0:
+                    break
+            elif outer_step % step or outer_step // step != span[0]:
+                break
+        span[0] *= dim
+        last[0] -= 1
+
+
+@cython.cdivision(True)
+cdef bint _copy_regular_join_pair(
+    nvarray a, nvarray b, nvarray result, Py_ssize_t axis, bint normalize_bool
+) noexcept:
+    cdef Py_ssize_t left_size = _array_size(a), right_size = _array_size(b)
+    cdef Py_ssize_t left_last = a._ndim - 1, right_last = b._ndim - 1
+    cdef Py_ssize_t left_span = a._dims[left_last], right_span = b._dims[right_last]
+    cdef Py_ssize_t left_step = a._steps[left_last], right_step = b._steps[right_last]
+    cdef Py_ssize_t left_row_step, right_row_step, row, rows, width, left_bytes, right_bytes
+    cdef char *left
+    cdef char *right
+    cdef char *target
+    if (
+        normalize_bool
+        or not left_size
+        or not right_size
+        or left_step != 1
+        or right_step != 1
+    ):
+        return False
+    _join_span(a, axis, &left_last, &left_span, left_step)
+    _join_span(b, axis, &right_last, &right_span, right_step)
+    if (
+        left_last != axis
+        or right_last != axis
+        or not _regular_prefix_step(a._dims, a._steps, axis, &left_row_step)
+        or not _regular_prefix_step(b._dims, b._steps, axis, &right_row_step)
+    ):
+        return False
+    width = _itemsize(a._storage.kind)
+    rows = left_size // left_span
+    left_bytes = left_span * width
+    right_bytes = right_span * width
+    left = <char*>a._storage.data + a._offset * width
+    right = <char*>b._storage.data + b._offset * width
+    target = <char*>result._storage.data + result._offset * width
+    left_row_step *= width
+    right_row_step *= width
+    for row in range(rows):
+        memcpy(target, left + row * left_row_step, left_bytes)
+        memcpy(target + left_bytes, right + row * right_row_step, right_bytes)
+        target += left_bytes + right_bytes
+    return True
+
+
+@cython.cdivision(True)
+cdef void _copy_join_axis_item(
+    nvarray item,
+    nvarray result,
+    Py_ssize_t axis,
+    Py_ssize_t offset,
+    bint normalize_bool,
+) noexcept:
+    cdef Py_ssize_t size = _array_size(item)
+    cdef Py_ssize_t width = _itemsize(item._storage.kind)
+    cdef Py_ssize_t last = item._ndim - 1, span = item._dims[last]
+    cdef Py_ssize_t step = item._steps[last]
+    cdef Py_ssize_t source_offset = item._offset
+    cdef Py_ssize_t target_offset = result._offset + offset * result._steps[axis]
+    cdef Py_ssize_t coordinates[4]
+    cdef Py_ssize_t i, row, rows, d, source_step, target_step
+    cdef char *source = <char*>item._storage.data
+    cdef char *target = <char*>result._storage.data
+    cdef unsigned char *source_row
+    cdef unsigned char *target_row
+    if not size:
+        return
+    # The result is contiguous within each item's block. Collapse matching
+    # source strides up to the join axis, where the next item may intervene.
+    _join_span(item, axis, &last, &span, step)
+    rows = size // span
+    if (
+        last > 0
+        and (span < 16 or step == 1 and not normalize_bool)
+        and _regular_prefix_step(item._dims, item._steps, last, &source_step)
+        and _regular_prefix_step(item._dims, result._steps, last, &target_step)
+    ):
+        # Short, regularly spaced blocks need no coordinate iterator or
+        # per-row dispatch into the general strided copy helper.
+        source_step *= width
+        target_step *= width
+        source += source_offset * width
+        target += target_offset * width
+        if normalize_bool:
+            for row in range(rows):
+                for i in range(span):
+                    target[row * target_step + i] = (
+                        source[row * source_step + i * step] != 0
+                    )
+        elif step == 1:
+            for row in range(rows):
+                memcpy(
+                    target + row * target_step, source + row * source_step, span * width
+                )
+        elif width == 1:
+            for row in range(rows):
+                for i in range(span):
+                    target[row * target_step + i] = source[row * source_step + i * step]
+        else:
+            for row in range(rows):
+                for i in range(span):
+                    memcpy(
+                        target + row * target_step + i * 8,
+                        source + row * source_step + i * step * 8,
+                        8,
+                    )
+        return
+    for d in range(last):
+        coordinates[d] = 0
+    for row in range(rows):
+        if normalize_bool:
+            source_row = <unsigned char*>source + source_offset
+            target_row = <unsigned char*>target + target_offset
+            i = nvarray_normalize_bool_prefix(source_row, target_row, span, step)
+            for i in range(i, span):
+                target_row[i] = source_row[i * step] != 0
+        else:
+            _copy_strided_bytes(
+                source + source_offset * width,
+                target + target_offset * width,
+                span,
+                step,
+                width,
+            )
+        if row + 1 == rows:
+            break
+        for d in range(last - 1, -1, -1):
+            if coordinates[d] + 1 < item._dims[d]:
+                coordinates[d] += 1
+                source_offset += item._steps[d]
+                target_offset += result._steps[d]
+                break
+            source_offset -= coordinates[d] * item._steps[d]
+            target_offset -= coordinates[d] * result._steps[d]
+            coordinates[d] = 0
+
+
 cdef nvarray _concatenate_2d(
     object values, tuple shape, int kind, Py_ssize_t ax, nvarray output=None
 ):
@@ -790,6 +945,16 @@ def concatenate(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
     shape = a._shape[:ax] + (total,) + a._shape[ax + 1 :]
     if a._ndim == 2 and same_kind:
         return _concatenate_2d(values, shape, kind, ax)
+    if same_kind:
+        result = _new_array(shape, kind, False)
+        if len(values) == 2 and _copy_regular_join_pair(
+            a, <nvarray>values[1], result, ax, kind == BOOL
+        ):
+            return result
+        for item in values:
+            _copy_join_axis_item(item, result, ax, offset, kind == BOOL)
+            offset += item._dims[ax]
+        return result
     result = _new_array(shape, _dtype_code(result_type(*values)), False)
     for item in values:
         end = offset + item._dims[ax]
@@ -924,10 +1089,116 @@ cdef object _stack_vector_columns(object arrays, object axis, nvarray destinatio
     return result
 
 
+cdef bint _stack_regular_last_axis(object arrays, nvarray result) noexcept:
+    cdef nvarray a = arrays[0], b, c
+    cdef Py_ssize_t count = len(arrays), n, i, astep, bstep, cstep = 0, width
+    cdef char *ap
+    cdef char *bp
+    cdef char *cp = NULL
+    cdef char *out
+    if count not in (2, 3) or a._storage.kind != result._storage.kind:
+        return False
+    b = arrays[1]
+    if (
+        b._storage.kind != a._storage.kind
+        or not _regular_prefix_step(a._dims, a._steps, a._ndim, &astep)
+        or not _regular_prefix_step(b._dims, b._steps, b._ndim, &bstep)
+    ):
+        return False
+    if count == 3:
+        c = arrays[2]
+        if c._storage.kind != a._storage.kind or not _regular_prefix_step(
+            c._dims, c._steps, c._ndim, &cstep
+        ):
+            return False
+    n = _array_size(a)
+    if not n:
+        return True
+    width = _itemsize(a._storage.kind)
+    ap = <char*>a._storage.data + a._offset * width
+    bp = <char*>b._storage.data + b._offset * width
+    astep *= width
+    bstep *= width
+    if count == 3:
+        cp = <char*>c._storage.data + c._offset * width
+        cstep *= width
+    out = <char*>result._storage.data + result._offset * width
+    if width == 8:
+        if (
+            (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64 or NVARRAY_MSVC_X64)
+            and n >= 128
+            and nvarray_stack_vector_words(
+                ap, bp, cp, out, n, count, astep, bstep, cstep
+            )
+        ):
+            return True
+        if count == 2:
+            for i in range(n):
+                memcpy(out + (i * 2) * 8, ap + i * astep, 8)
+                memcpy(out + (i * 2 + 1) * 8, bp + i * bstep, 8)
+        else:
+            for i in range(n):
+                memcpy(out + (i * 3) * 8, ap + i * astep, 8)
+                memcpy(out + (i * 3 + 1) * 8, bp + i * bstep, 8)
+                memcpy(out + (i * 3 + 2) * 8, cp + i * cstep, 8)
+    elif count == 2:
+        for i in range(n):
+            out[i * 2] = ap[i * astep] != 0
+            out[i * 2 + 1] = bp[i * bstep] != 0
+    else:
+        for i in range(n):
+            out[i * 3] = ap[i * astep] != 0
+            out[i * 3 + 1] = bp[i * bstep] != 0
+            out[i * 3 + 2] = cp[i * cstep] != 0
+    return True
+
+
+cdef void _copy_stack_strided_item(
+    nvarray item, nvarray result, Py_ssize_t axis, Py_ssize_t index
+) noexcept:
+    cdef Py_ssize_t dims[3], source_steps[3], target_steps[3]
+    cdef Py_ssize_t row, middle, col, source_offset, target_offset
+    cdef Py_ssize_t width = _itemsize(item._storage.kind)
+    cdef char *source = <char*>item._storage.data + item._offset * width
+    cdef char *target = <char*>result._storage.data + (
+        result._offset + index * result._steps[axis]
+    ) * width
+    cdef Py_ssize_t d, pos
+    for d in range(3):
+        dims[d] = 1
+        source_steps[d] = 0
+        target_steps[d] = 0
+    for d in range(item._ndim):
+        pos = d if item._ndim == 3 or d == 0 else 2
+        dims[pos] = item._dims[d]
+        source_steps[pos] = item._steps[d] * width
+        target_steps[pos] = result._steps[d if d < axis else d + 1] * width
+    if width == 1:
+        for row in range(dims[0]):
+            for middle in range(dims[1]):
+                source_offset = row * source_steps[0] + middle * source_steps[1]
+                target_offset = row * target_steps[0] + middle * target_steps[1]
+                for col in range(dims[2]):
+                    target[target_offset + col * target_steps[2]] = (
+                        source[source_offset + col * source_steps[2]] != 0
+                    )
+    else:
+        for row in range(dims[0]):
+            for middle in range(dims[1]):
+                source_offset = row * source_steps[0] + middle * source_steps[1]
+                target_offset = row * target_steps[0] + middle * target_steps[1]
+                for col in range(dims[2]):
+                    memcpy(
+                        target + target_offset + col * target_steps[2],
+                        source + source_offset + col * source_steps[2],
+                        8,
+                    )
+
+
 cdef object _stack_native_arrays(
     object arrays, object axis, object out, object dtype, object casting
 ):
-    cdef nvarray a, item, result, output = None
+    cdef nvarray a, item, result, output = None, join_item, second_item
     cdef Py_ssize_t ax, i, j, row, inner = 1, outer = 1, count, width, source_offset, dest_offset
     cdef Py_ssize_t first_row, first_column, second_row, second_column, second_offset
     cdef int kind, invalid
@@ -993,6 +1264,8 @@ cdef object _stack_native_arrays(
         vector_stack = _stack_vector_columns(arrays, axis, result)
         if vector_stack is not None:
             return vector_stack
+    elif ax == a._ndim and _stack_regular_last_axis(arrays, result):
+        return result
     for i in range(ax):
         outer *= a._dims[i]
     for i in range(ax, a._ndim):
@@ -1046,6 +1319,27 @@ cdef object _stack_native_arrays(
                             sizeof(uint64_t),
                         )
             return result
+    if count == 2 and kind != BOOL and 0 < ax < a._ndim and a._storage.kind == kind:
+        item = arrays[1]
+        if (
+            item._storage.kind == kind
+            and a._steps[a._ndim - 1] == 1
+            and item._steps[item._ndim - 1] == 1
+        ):
+            join_item = _view(
+                a,
+                a._shape[:ax] + (1,) + a._shape[ax:],
+                a._strides[:ax] + (0,) + a._strides[ax:],
+                a._offset,
+            )
+            second_item = _view(
+                item,
+                item._shape[:ax] + (1,) + item._shape[ax:],
+                item._strides[:ax] + (0,) + item._strides[ax:],
+                item._offset,
+            )
+            if _copy_regular_join_pair(join_item, second_item, result, ax, False):
+                return result
     if converting_float:
         if fegetexceptflag(&saved, FE_INVALID) != 0 or feclearexcept(FE_INVALID) != 0:
             raise RuntimeError("could not save floating-point exception state")
@@ -1063,6 +1357,40 @@ cdef object _stack_native_arrays(
                     inner,
                     1,
                 )
+            i += 1
+            continue
+        if (
+            item._ndim == 3
+            and ax == 3
+            or item._ndim >= 2
+            and item._steps[0] in (-1, 1)
+            and item._dims[0] > 1
+            and (kind == BOOL or (item._ndim == 3 and 0 < ax < 3))
+        ):
+            _copy_stack_strided_item(item, result, ax, i)
+            i += 1
+            continue
+        if (
+            item._ndim >= 2
+            and outer * inner >= 128
+            and ax != item._ndim
+            and not (
+                ax == 0
+                and kind != BOOL
+                and (
+                    contiguous
+                    or _has_fortran_layout(item)
+                    or _is_reversed_contiguous_unary(item)
+                )
+            )
+        ):
+            join_item = _view(
+                item,
+                item._shape[:ax] + (1,) + item._shape[ax:],
+                item._strides[:ax] + (0,) + item._strides[ax:],
+                item._offset,
+            )
+            _copy_join_axis_item(join_item, result, ax, i, kind == BOOL)
             i += 1
             continue
         if ax == 0 and kind != BOOL and not contiguous:
@@ -1340,7 +1668,7 @@ def hstack(arrays):
 
     Stack arrays horizontally along their first or second axis."""
     cdef nvarray a, item, result
-    cdef Py_ssize_t axis, offset = 0, end, size = 0, width, row, inner, j, chunk
+    cdef Py_ssize_t axis, offset = 0, end, size = 0, width, j
     cdef int kind
     cdef object value
     cdef tuple shape, key
@@ -1399,43 +1727,17 @@ def hstack(arrays):
                     break
                 else:
                     shape = (a._dims[0], size) + a._shape[2:]
+                    if a._ndim == 2 and kind != BOOL:
+                        return _concatenate_2d(arrays, shape, kind, 1)
                     result = _new_array(shape, kind, False)
-                    if _array_size(result):
-                        width = _itemsize(kind)
-                        inner = 1
-                        for j in range(2, a._ndim):
-                            inner *= a._dims[j]
-                        for row in range(a._dims[0]):
-                            offset = row * size * inner
-                            for value in arrays:
-                                item = value
-                                chunk = item._dims[1] * inner
-                                if chunk and _is_contiguous(item):
-                                    memcpy(
-                                        <char*
-                                        >result._storage.data + offset * width,
-                                        <char*
-                                        >item._storage.data
-                                        + (item._offset + row * chunk) * width,
-                                        chunk * width,
-                                    )
-                                elif chunk:
-                                    for j in range(
-                                        0, chunk, item._dims[item._ndim - 1]
-                                    ):
-                                        _copy_strided_bytes(
-                                            <char*
-                                            >item._storage.data
-                                            + item._linear_offset(row * chunk + j)
-                                            * width,
-                                            <char*
-                                            >result._storage.data
-                                            + (offset + j) * width,
-                                            item._dims[item._ndim - 1],
-                                            item._steps[item._ndim - 1],
-                                            width,
-                                        )
-                                offset += chunk
+                    if len(arrays) == 2 and _copy_regular_join_pair(
+                        a, <nvarray>arrays[1], result, 1, False
+                    ):
+                        return result
+                    for value in arrays:
+                        item = value
+                        _copy_join_axis_item(item, result, 1, offset, False)
+                        offset += item._dims[1]
                     return result
     cdef list items = list(arrays)
     cdef list values = [_as_array(value) for value in items]

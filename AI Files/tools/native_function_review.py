@@ -127,89 +127,54 @@ for build, rows in (inventories | supplemental).items():
             if int(row["calls"]):
                 plain_hits[key].add(build)
 
-# MSVC emits one validation and one conversion visitor per parent template
-# at /Od. Lambda names are opaque, but source type, FlattenReversed and
-# counts are visible. Reconcile the whole group against live parents:
-# every successful conversion invokes its conversion visitor, whereas
-# only float/uint64 -> int64 invokes the validation visitor. The separate
-# half import adds a visitor for each endian. Require both emitted and
-# executed counts to match before accepting any zero-hit visitor.
-visitor_emitted = Counter()
-visitor_executed = Counter()
-visitor_expected = Counter()
-visitor_expected_emitted = Counter()
-for row in inventories.get("amd64-windows", []):
-    symbol = row["function"]
-    called = int(row["calls"]) > 0
-    visitor = re.fullmatch(
-        r"nvarray_visit_numpy_rows<([^,]+),([01]),<lambda_[^>]+> >", symbol
-    )
-    if visitor:
-        key = visitor.groups()
-        visitor_emitted[key] += 1
-        visitor_executed[key] += called
-    parent = re.fullmatch(
-        r"nvarray_convert_numpy_buffer<([^,]+),([^,]+),([01])>", symbol
-    )
-    if parent:
-        source, target, swapped = parent.groups()
-        key = (source, "0" if target == "unsigned char" else "1")
-        validation = (source, "1")
-        visitor_expected_emitted[key] += 1
-        visitor_expected_emitted[validation] += 1
-        if called:
-            visitor_expected[key] += 1
-            if target == "__int64" and source in (
-                "double",
-                "float",
-                "unsigned __int64",
-            ):
-                visitor_expected[validation] += 1
-    if re.fullmatch(r"nvarray_copy_numpy_half<[01]>", symbol):
-        key = ("unsigned short", "1")
-        visitor_expected_emitted[key] += 1
-        visitor_expected[key] += called
-
-arm_visitor_emitted = Counter()
-arm_visitor_executed = Counter()
-arm_visitor_expected = Counter()
-arm_visitor_expected_emitted = Counter()
-for row in inventories.get("arm64-windows", []):
-    symbol = row["function"]
-    called = int(row["calls"]) > 0
-    visitor = re.search(
-        r"nvarray_visit_numpy_rows<([^,]+),\s*([01]),\s*class <lambda_", symbol
-    )
-    if visitor:
-        key = visitor.groups()
-        arm_visitor_emitted[key] += 1
-        arm_visitor_executed[key] += called
-    parent = re.search(
-        r"nvarray_convert_numpy_buffer<([^,]+),\s*([^,]+),\s*([01])>", symbol
-    )
-    if parent and "lambda" not in symbol:
-        source, target, swapped = parent.groups()
-        key = (source, "0" if target == "unsigned char" else "1")
-        validation = (source, "1")
-        arm_visitor_expected_emitted[key] += 1
-        arm_visitor_expected_emitted[validation] += 1
-        if called:
-            arm_visitor_expected[key] += 1
-            if target == "__int64" and source in (
-                "double", "float", "unsigned __int64"
-            ):
-                arm_visitor_expected[validation] += 1
-    if re.search(r"nvarray_copy_numpy_half<[01]>", symbol) and "lambda" not in symbol:
-        key = ("unsigned short", "1")
-        arm_visitor_expected_emitted[key] += 1
-        arm_visitor_expected[key] += called
+# MSVC emits conversion and validation visitors from the same parent
+# templates. Check both emitted and called counts on each MSVC build.
+# The older profile reports use abbreviated names; pgomgr's detailed
+# output contains full demangled signatures with ABI calling conventions.
+VISITOR_PATTERN = re.compile(
+    r"nvarray_visit_numpy_rows<([^,]+),\s*([01]),\s*(?:class )?<lambda_"
+)
+PARENT_PATTERN = re.compile(
+    r"nvarray_convert_numpy_buffer<([^,]+),\s*([^,]+),\s*([01])>"
+)
+VISITOR_SOURCE = "9afe1421b8479128c55eb2e839554896a58b2226d1b17501faa28911f6df1d41"
+visitor_review_current = not args.manifest or current.get("nvarray/_conversion.pxi") == VISITOR_SOURCE
+visitor_counts = {}
+for build, rows in inventories.items():
+    if "windows" not in build:
+        continue
+    emitted, called, expected_emitted, expected_called = (Counter() for _ in range(4))
+    for row in rows:
+        symbol = row["function"]
+        hit = int(row["calls"]) > 0
+        visitor = VISITOR_PATTERN.search(symbol)
+        if visitor:
+            key = visitor[1].strip(), visitor[2]
+            emitted[key] += 1
+            called[key] += hit
+        parent = PARENT_PATTERN.search(symbol)
+        if parent and "lambda" not in symbol:
+            source, target = parent[1].strip(), parent[2].strip()
+            key = source, "0" if target == "unsigned char" else "1"
+            validation = source, "1"
+            expected_emitted[key] += 1
+            expected_emitted[validation] += 1
+            if hit:
+                expected_called[key] += 1
+                if target == "__int64" and source in ("double", "float", "unsigned __int64"):
+                    expected_called[validation] += 1
+        if re.search(r"nvarray_copy_numpy_half<[01]>", symbol) and "lambda" not in symbol:
+            key = "unsigned short", "1"
+            expected_emitted[key] += 1
+            expected_called[key] += hit
+    visitor_counts[build] = emitted, called, expected_emitted, expected_called
 
 
 # Source-derived rules. Other-platform function hits alone do not prove a
 # missed branch is inaccessible on the reviewed build.
 REVIEWED_ARITHMETIC_SOURCES = {
     "nvarray/_kernels/arithmetic.cpp": "5973ef90f2cf9330e923e6a6ab388695595f5d42549a77afbebabbe12a0aa690",
-    "nvarray/_platform.pxi": "9be362fbeecfd6d37ccd4973c0cf3b37790ed79ceb776429d995a7159bcea113",
+    "nvarray/_platform.pxi": "021fe440659460ed9b6d1076c1fab95406cff6fc664502d301e0beb5f994a2fd",
     "nvarray/_parallel_elementwise.pxi": "faf03b7b0cc9c9f1ce2ab7511a0e76b4d9a7aa1b1ab7692b1a2a2403bfe24796",
     "nvarray/_arm64_libm.h": "1a930e7e7a7dc198826254c5aaba8808d4dc82c1ec84a92fdbd49275f96676cd",
 }
@@ -218,8 +183,63 @@ arithmetic_review_current = bool(args.manifest) and all(
 )
 
 
+# These repeated-operand C++ families are reached through the four calls
+# in _packed_repeated_float_broadcast. That function rejects the call when
+# nvarray_can_reorder_float_elements() is false. The only additional
+# dense-column helper caller is compiled under the GCC ARM NEON guard.
+# Check the actual selected preprocessor branch of each diagnostic binary.
+REPEATED_SOURCE = "5551c9d1cf4b032e5d7b1f8dd586bc2298e6985478d756ece40bd5d305d82b66"
+REPEATED_FAMILIES = re.compile(
+    r"\bnvarray_(?:repeated_row_arithmetic|repeated_row_loop|repeated_row_dispatch|"
+    r"try_dense_column_broadcast|strided_broadcast_compare|strided_repeated_row_arithmetic|"
+    r"strided_row_loop|strided_row_dispatch|strided_compare_dispatch|dense_column_rows|"
+    r"block_repeated|block_repeated_strided|block_arithmetic|column_compare_checked|"
+    r"column_compare_checked_dispatch|column_division_checked|outer_logical|row_arithmetic_value)\b"
+)
+# The extrema entry has the same reorder guard and its own exclusive
+# C++ dispatch family. Check its source hash independently.
+EXTREMA_SOURCE = "a615bee94da5272e7d80e49455d06fc9e3466ccf9e17e841be13e6ce153c3973"
+EXTREMA_FAMILIES = re.compile(
+    r"\bnvarray_(?:strided_broadcast_extreme|strided_extreme_dispatch|"
+    r"strided_extreme_loop|dense_column_extreme|paired_column_extreme|"
+    r"packed_row_extreme|stepped_row_extreme(?:_dispatch|_width|_avx2|_sse2|_neon)?)\b"
+)
+no_reorder = set()
+no_reorder_extrema = set()
+if arithmetic_review_current and current.get("nvarray/_operator_kernels.pxi") == REPEATED_SOURCE:
+    platform_lines = (ROOT / "nvarray/_platform.pxi").read_text().splitlines()
+    start = platform_lines.index("    static bool nvarray_can_reorder_float_elements() noexcept {")
+    end = next(i for i in range(start + 1, len(platform_lines)) if platform_lines[i] == "    }")
+    fallback = next(i + 1 for i in range(start, end) if platform_lines[i].strip() == "#else")
+    assert platform_lines[fallback].strip() == "return false;"
+    for build, profile in profiles.items():
+        if build not in inventories:
+            continue
+        points = document(root / profile / "path-sites.json.gz")
+        if any(point["source"] == "nvarray/_platform.pxi" and point["line"] == fallback
+               and point.get("directive") == "else" and point.get("selected") is True
+               for point in points):
+            if not any(int(row["calls"]) and REPEATED_FAMILIES.search(row["function"])
+                       for row in inventories[build]):
+                no_reorder.add(build)
+            if current.get("nvarray/_binary_math.pxi") == EXTREMA_SOURCE and not any(
+                int(row["calls"]) and EXTREMA_FAMILIES.search(row["function"])
+                for row in inventories[build]
+            ):
+                no_reorder_extrema.add(build)
+
+
 def review(build, r):
     name, source = r["function"], r["source"]
+    if build in no_reorder and REPEATED_FAMILIES.search(name):
+        return ("guard excluded",
+                "The locally selected nvarray_can_reorder_float_elements branch returns false. "
+                "The sole repeated-operand dispatch rejects this input before entering the C++ providers. "
+                "The additional GCC ARM NEON dense-column caller is excluded on this build.")
+    if build in no_reorder_extrema and EXTREMA_FAMILIES.search(name):
+        return ("guard excluded",
+                "The locally selected reorder capability returns false. "
+                "The sole _packed_repeated_float_extreme dispatch rejects before entering the C++ extrema provider.")
     # The manifest has already checked the exact source hashes. The
     # ordinary template branches can emit unused specializations at -O1.
     if arithmetic_review_current and build in ("aarch64-linux", "arm64-darwin"):
@@ -238,6 +258,12 @@ def review(build, r):
         if match and int(match[1]) not in (0, 1):
             return ("guard excluded",
                     "The sole caller in nvarray_float_predicate_neon requires op 0 or 1.")
+        # The 16-byte store lambda belongs to sign, finite and NaN/inf
+        # branches. Signed-infinity predicates use the separate 8-byte store.
+        if re.search(r"nvarray_float_predicate_neon<[45], (?:false|true)>.*(?:__Uint8x16_t|__simd128_uint8_t)", name) and "lambda" in name:
+            return ("guard excluded",
+                    "All store_16 call sites require operation 0, 1, 2 or 3. "
+                    "Operations 4 and 5 use nvarray_store_bool_masks in the 8-element loop.")
         if re.search(r"nvarray_arm64_libm::log_pair<[34579]>", name):
             return ("guard excluded",
                     "unary_pair returns the exp, log1p, expm1, sinh or asinh "
@@ -257,17 +283,22 @@ def review(build, r):
                     "The GCC ARM64 comparison branch returns through "
                     "nvarray_paired_compare_block when count > 4. The following "
                     "true dense-column branch requires count >= 8.")
-    if arithmetic_review_current and build == "x86_64-linux" and re.search(
-            r"nvarray_stepped_row_extreme_avx2<\d+, (?:true|false), -?1, [234]>", name):
+    if arithmetic_review_current and build == "amd64-windows" and re.search(
+            r"nvarray_paired_compare_block<\d+, 1, [234]>", name):
+        return ("guard excluded",
+                "The MSVC scalar-row caller requires count > 4. "
+                "The fixed width is 2, 3 or 4 and determines count.")
+    if arithmetic_review_current and build in ("x86_64-linux", "amd64-windows") and re.search(
+            r"nvarray_stepped_row_extreme_avx2<\d+, (?:true|false|0|1), -?1, [234]>", name):
         return ("guard excluded",
                 "The caller requires columns >= 5 and the fixed-width dispatch "
                 "selects this specialization only at columns 2, 3 or 4.")
-    if build == "arm64-windows" and "static_instructions" in r:
-        if r["mangled"] in msvc_arm64_hits:
-            return (
-                "executed in native build",
-                "The identical MSVC ARM64 mangled symbol has a nonzero compiler-inserted sanitizer edge counter in the separate final-source full suite.",
-            )
+    if build == "arm64-windows" and "mangled" in r and r["mangled"] in msvc_arm64_hits:
+        return (
+            "executed in native build",
+            "The identical MSVC ARM64 mangled symbol has a nonzero compiler-inserted sanitizer edge counter in the separate final-source full suite.",
+        )
+    if "windows" in build and "static_instructions" in r:
         if int(r["static_instructions"]) == 0:
             return (
                 "compiler omitted",
@@ -277,7 +308,7 @@ def review(build, r):
             re.search(r"__cdecl (?:std::|__Pyx_|_Py)", name)
             or (name.startswith("??$") and "@std@@" in name)
             or re.search(
-                r"::(?:PowerLogCache|nvarray_assignment_cast|Job|nvarray_storage_pin|nvarray_vector_math_scope)\(void\)",
+                r"::(?:~?(?:PowerLogCache|nvarray_assignment_cast|Job|nvarray_storage_pin|nvarray_vector_math_scope))\(void\)",
                 name,
             )
             or (re.search(r"<lambda_[^>]+>::<lambda_[^>]+>\(", name) and "nvarray_parallel::Team" in name)
@@ -286,19 +317,39 @@ def review(build, r):
                 "generated runtime",
                 "Compiler-generated Cython or C++ standard-library helper instantiated with an nvarray type. Retained in the inventory outside the vector kernel families.",
             )
-        visitor = re.search(
-            r"nvarray_visit_numpy_rows<([^,]+),\s*([01]),\s*class <lambda_", name
+    if visitor_review_current and build in ("aarch64-linux-common", "arm64-darwin-common"):
+        # GCC identifies the first lambda with #1; Clang's demangler names
+        # it 'lambda' and the second one 'lambda0'. Only the first lambda
+        # belongs to the conditional int64 validation visitor at line 414.
+        parent = re.search(
+            r"nvarray_convert_numpy_buffer<([^,]+),\s*([^,]+),\s*(?:true|false)>", name
         )
-        if visitor:
-            key = visitor.groups()
-            if (
-                arm_visitor_emitted[key] == arm_visitor_expected_emitted[key]
-                and arm_visitor_executed[key] == arm_visitor_expected[key]
-            ):
+        validation = ("#1}" in name if build == "aarch64-linux-common"
+                      else "::'lambda'(" in name)
+        if parent and validation:
+            input_type, output_type = (parent[1].strip(), parent[2].strip())
+            int64_types = {"long", "long long"}
+            validated_sources = {"float", "double", "unsigned long", "unsigned long long"}
+            if output_type not in int64_types or input_type not in validated_sources:
                 return (
                     "guard excluded",
-                    f"_conversion.pxi:410-428,454: group {key} has {arm_visitor_emitted[key]} emitted visitors and {arm_visitor_executed[key]} executed, exactly matching conversion and validation parent dispatch.",
+                    "_conversion.pxi:410-420 invokes the first (validation) visitor only for floating or uint64 inputs converting to int64. The conversion visitor is a separate lambda.",
                 )
+    if build in visitor_counts and visitor_review_current:
+        visitor = VISITOR_PATTERN.search(name)
+        if visitor:
+            key = visitor[1].strip(), visitor[2]
+            emitted, called, expected_emitted, expected_called = visitor_counts[build]
+            if emitted[key] == expected_emitted[key] and called[key] == expected_called[key]:
+                return (
+                    "guard excluded",
+                    f"_conversion.pxi:410-428,454: group {key} has {emitted[key]} emitted visitors and {called[key]} executed, exactly matching conversion and validation parent dispatch.",
+                )
+            return (
+                "open",
+                "MSVC visitor counts do not reconcile with parent template dispatch; inspect PDB call attribution.",
+            )
+    if build == "arm64-windows" and "static_instructions" in r:
         match = re.search(r"nvarray_double_compare_loop_neon<(\d+)>", name)
         if match and not 8 <= int(match[1]) <= 13:
             return (
@@ -557,27 +608,6 @@ def review(build, r):
         }.items():
             if symbol in name:
                 return "platform dispatch", proof
-        if "nvarray_visit_numpy_rows" in name and "<lambda_" in name:
-            visitor = re.fullmatch(
-                r"nvarray_visit_numpy_rows<([^,]+),([01]),<lambda_[^>]+> >", name
-            )
-            if visitor:
-                key = visitor.groups()
-                emitted = visitor_emitted[key]
-                executed = visitor_executed[key]
-                if (
-                    emitted == visitor_expected_emitted[key]
-                    and executed == visitor_expected[key]
-                ):
-                    return "guard excluded", (
-                        f"_conversion.pxi:410-428,454: group {key} has {emitted} emitted visitors, "
-                        f"{executed} executed, exactly matching conversion/validation dispatch from executed parents. "
-                        "Remaining visitors belong to inactive dtype/endian or validation combinations; MSVC lambda hashes obscure individual target attribution."
-                    )
-            return (
-                "open",
-                "MSVC visitor counts do not reconcile with parent template dispatch; inspect PDB call attribution.",
-            )
     if build == "arm64-darwin":
         if re.search(
             r"nvarray_arm64_libm::(?:run_unary|scalar_unary_block)<[012],\s*true>", name
@@ -629,7 +659,7 @@ def review(build, r):
             ", ".join(sorted(alternatives))
             + "; same Cython identifier or explicit template instantiation after ABI/demangler normalization. Local guard still needs review.",
         )
-    if build == "arm64-windows":
+    if "windows" in build:
         key = plain_native_name(name)
         if key and all(len(names) == 1 for names in plain_names[key].values()):
             alternatives = plain_hits[key] - {build}
@@ -701,7 +731,7 @@ if args.check and args.manifest:
         if missing:
             raise SystemExit(f"{build} missing required tests: {sorted(missing)}")
         print(build, sum(results[node] != "passed" for node in required), "required tests without passes")
-    if blocked or any(status == "open" for _, status in counts):
+    if blocked or any(status in ("open", "executed in other build") for _, status in counts):
         raise SystemExit("Native function review has unresolved records")
 elif args.check:
     audit_tool = Path(__file__).with_name("vectorization_audit.py")
@@ -761,5 +791,5 @@ elif args.check:
         raise SystemExit(
             f"Missing required audit tests from group evidence: {sorted(missing)}"
         )
-    if any(status == "open" for _, status in counts):
+    if any(status in ("open", "executed in other build") for _, status in counts):
         raise SystemExit("Native function review has unresolved records")

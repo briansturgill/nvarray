@@ -2149,6 +2149,9 @@ def sum(value, axis=None, keepdims=False, *, dtype=None, out=None):
 
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
+
+    `keepdims=True` retains reduced axes as dimensions of length one.
+    `axis=None` reduces the entire array. An integer or tuple selects axes.
     """
     cdef nvarray matrix
     if (
@@ -2204,6 +2207,9 @@ def amin(value, axis=None, keepdims=False, out=None):
 
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
+
+    `keepdims=True` retains reduced axes as dimensions of length one.
+    `axis=None` reduces the entire array. An integer selects one axis.
     """
     if out is None and _has_nonempty_boolean_columns(value, axis, keepdims):
         return _all_boolean_columns(<nvarray>value, keepdims)
@@ -2225,6 +2231,9 @@ def amax(value, axis=None, keepdims=False, out=None):
 
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
+
+    `keepdims=True` retains reduced axes as dimensions of length one.
+    `axis=None` reduces the entire array. An integer selects one axis.
     """
     if out is None and _has_nonempty_boolean_columns(value, axis, keepdims):
         return _any_boolean_columns(<nvarray>value, keepdims)
@@ -2310,6 +2319,9 @@ def all(value, axis=None, keepdims=False, out=None):
 
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
+
+    `keepdims=True` retains reduced axes as dimensions of length one.
+    `axis=None` reduces the entire array. An integer selects one axis.
     """
     if (
         not NVARRAY_COMMON_KERNELS
@@ -2365,6 +2377,9 @@ def any(value, axis=None, keepdims=False, out=None):
 
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
+
+    `keepdims=True` retains reduced axes as dimensions of length one.
+    `axis=None` reduces the entire array. An integer selects one axis.
     """
     if (
         not NVARRAY_COMMON_KERNELS
@@ -2398,6 +2413,9 @@ def prod(value, axis=None, keepdims=False, out=None, *, dtype=None):
 
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
+
+    `keepdims=True` retains reduced axes as dimensions of length one.
+    `axis=None` reduces the entire array. An integer selects one axis.
     """
     if dtype is None:
         direct_rows = _short_row_reduce(value, axis, keepdims, None, out, _ROW_PROD)
@@ -2560,6 +2578,15 @@ cdef Py_ssize_t _arg_extreme_layout(
     cdef Py_ssize_t last = a._ndim - 1
     cdef _extreme_type current
     if ax >= 0:
+        if (
+            _extreme_type is double and NVARRAY_ARG_COLUMNS
+            and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
+            and a._ndim == 2 and ax == 0 and n >= 64 and 1 < length <= 128
+            and (a._steps[0] > 1 or a._steps[0] < -1)
+            and nvarray_arg_columns(<const double*>data + offset, target, n, length,
+                                    a._steps[0], a._steps[1], find_max)
+        ):
+            return target[length - 1]
         if _extreme_type is double and (
             NVARRAY_COMPILER_NAN_EXTREMA or NVARRAY_ARM_NEON or NVARRAY_X64_SSE2
         ):
@@ -2683,6 +2710,9 @@ def argmin(value, axis=None, keepdims=False, out=None):
 
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
+
+    `keepdims=True` retains reduced axes as dimensions of length one.
+    `axis=None` reduces the entire array. An integer selects one axis.
     """
     direct_rows = _short_row_reduce(value, axis, keepdims, None, out, 2)
     if direct_rows is not _ARG_MISSING:
@@ -2709,6 +2739,9 @@ def argmax(value, axis=None, keepdims=False, out=None):
 
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
+
+    `keepdims=True` retains reduced axes as dimensions of length one.
+    `axis=None` reduces the entire array. An integer selects one axis.
     """
     direct_rows = _short_row_reduce(value, axis, keepdims, None, out, 3)
     if direct_rows is not _ARG_MISSING:
@@ -2735,6 +2768,9 @@ def ptp(value, axis=None, keepdims=False, out=None):
 
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
+
+    `keepdims=True` retains reduced axes as dimensions of length one.
+    `axis=None` reduces the entire array. An integer selects one axis.
     """
     if NVARRAY_IEEE_BINARY64:
         direct_rows = _short_row_reduce(value, axis, keepdims, None, out, _ROW_PTP)
@@ -2768,6 +2804,9 @@ def nansum(value, axis=None, keepdims=False, out=None, *, dtype=None):
 
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
+
+    `keepdims=True` retains reduced axes as dimensions of length one.
+    `axis=None` reduces the entire array. An integer selects one axis.
     """
     direct_rows = _short_row_reduce(value, axis, keepdims, dtype, out, 6)
     if direct_rows is not _ARG_MISSING:
@@ -3042,6 +3081,9 @@ def nanmin(value, axis=None, keepdims=False, out=None):
 
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
+
+    `keepdims=True` retains reduced axes as dimensions of length one.
+    `axis=None` reduces the entire array. An integer selects one axis.
     """
     direct_rows = _short_row_reduce(value, axis, keepdims, None, out, 4)
     if direct_rows is not _ARG_MISSING:
@@ -3062,6 +3104,9 @@ def nanmax(value, axis=None, keepdims=False, out=None):
 
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
+
+    `keepdims=True` retains reduced axes as dimensions of length one.
+    `axis=None` reduces the entire array. An integer selects one axis.
     """
     direct_rows = _short_row_reduce(value, axis, keepdims, None, out, 5)
     if direct_rows is not _ARG_MISSING:
@@ -3082,6 +3127,9 @@ def mean(value, axis=None, keepdims=False, *, dtype=None, out=None):
 
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
+
+    `keepdims=True` retains reduced axes as dimensions of length one.
+    `axis=None` reduces the entire array. An integer or tuple selects axes.
     """
     direct_rows = _short_row_reduce(value, axis, keepdims, dtype, out, 1)
     if direct_rows is not _ARG_MISSING:
@@ -3163,14 +3211,25 @@ def mean(value, axis=None, keepdims=False, *, dtype=None, out=None):
                 a._steps[1],
             ):
                 return accelerated
-    if a._storage.kind != FLOAT:
-        a = a.astype(float)
-    result = _reduce(a, axis, keepdims, 0)
-    if count:
-        return result / count
+    if not count and (axis is None or type(axis) is int) and type(keepdims) is bool:
+        if axis is None:
+            accelerated_shape = (1,) * a._ndim if keepdims else ()
+        else:
+            accelerated_shape = (
+                a._shape[:ax] + ((1,) if keepdims else ()) + a._shape[ax + 1 :]
+            )
+        result = (
+            _new_array(accelerated_shape, FLOAT, False) if accelerated_shape else None
+        )
+    else:
+        if a._storage.kind != FLOAT:
+            a = a.astype(float)
+        result = _reduce(a, axis, keepdims, 0)
+        if count:
+            return result / count
     warnings.warn("Mean of empty slice.", RuntimeWarning, stacklevel=2)
     if isinstance(result, nvarray):
-        # _reduce allocated a contiguous float64 sum for every empty group.
+        # Fill the contiguous float64 result for every empty group.
         accelerated = result
         for i in range(_array_size(accelerated)):
             (<double*>accelerated._storage.data)[i] = NAN
@@ -3249,6 +3308,9 @@ def var(
 
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
+
+    `keepdims=True` retains reduced axes as dimensions of length one.
+    `axis=None` reduces the entire array. An integer selects one axis.
     """
     if out is not None:
         return _store_result(
@@ -3481,6 +3543,9 @@ def std(
 
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
+
+    `keepdims=True` retains reduced axes as dimensions of length one.
+    `axis=None` reduces the entire array. An integer selects one axis.
     """
     if out is not None:
         return _store_result(

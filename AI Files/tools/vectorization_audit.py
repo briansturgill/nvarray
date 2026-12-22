@@ -61,6 +61,7 @@ def source_hashes(root):
         root / "AI Files/tools/benchmark_targets.py",
         root / "AI Files/tools/vectorization_audit.py",
         root / "AI Files/tools/path_trace.py",
+        root / "AI Files/tools/path_expressions.py",
         root / "AI Files/tools/public_api_checklist.py",
         root / "AI Files/tools/msvc_pgo_audit.py",
     ]

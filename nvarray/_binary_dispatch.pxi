@@ -3303,7 +3303,10 @@ cdef object _binary(object left, object right, int op, object out=None):
             and _is_contiguous(a)
             and _is_contiguous(b)
         ):
-            return _contiguous_integer_bitwise(a, b, op)
+            result = _contiguous_integer_bitwise(a, b, op)
+            if type(left) is int and type(right) is int:
+                return _scalar_result(result, True)
+            return result
         if (
             not options
             and op in (6, 7, 15)

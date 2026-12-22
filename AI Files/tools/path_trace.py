@@ -1,6 +1,9 @@
 """Add guard and loop counters to an isolated diagnostic checkout only."""
 
 import json
+from collections import defaultdict
+
+from path_expressions import comprehension_loops, expression_conditions, native_inline_guard_column, statement_conditions
 import re
 from difflib import SequenceMatcher
 from pathlib import Path
@@ -15,6 +18,16 @@ NATIVE = re.compile(r"^\s*(?:}\s*)?(?:if|else if|while|for)\s*\(.*\)\s*\{\s*$")
 
 
 DIRECTIVE = re.compile(r"^\s*#\s*(if|elif|ifdef|ifndef|else|endif)\b")
+# The range fault and work counters deliberately rewrite these two source
+# statements. Match them to their original positions while preserving the
+# actual instrumented conditions and bodies.
+RANGE_SOURCE_LINES = {
+    "    elif type(start) is int and type(step) is int:\n":
+        "    if type(start) is int and type(step) is int:\n",
+    "        for (; i < count; ++i) { target[i] = start + static_cast<double>(i) * step; nv_audit_mark(2); }\n":
+        "        for (; i < count; ++i) target[i] = start + static_cast<double>(i) * step;\n",
+}
+CPU_LITERAL = re.compile(r'(?<=__builtin_cpu_supports\()"[a-zA-Z0-9_.-]+"')
 
 
 def native_decision(line, index):
@@ -27,7 +40,7 @@ def native_decision(line, index):
         depth += (line[i] == "(") - (line[i] == ")")
         if depth == 0:
             condition = line[start.end():i]
-            if ";" in condition or "auto " in condition or '"' in condition:
+            if ";" in condition or "auto " in condition or '"' in CPU_LITERAL.sub("feature", condition):
                 return None
             return (line[:start.end()] + f"nv_audit_decide({index}, static_cast<bool>("
                     + condition + "))" + line[i:])
@@ -67,6 +80,101 @@ def native_loop_decision(line, index):
     return None
 
 
+def native_multiline_decision(lines, start, index):
+    """Wrap a multiline native condition, preserving its physical lines."""
+    opening = re.match(r"^\s*(?:}\s*)?(?:(?:else\s+)?if|for|while)\s*\(", lines[start])
+    if not opening:
+        return None
+    depth = 1
+    directives = []
+    for end in range(start, len(lines)):
+        line = lines[end]
+        if line.rstrip().endswith("\\"):
+            return None
+        if directive := DIRECTIVE.match(line):
+            kind = directive[1]
+            if kind in ("if", "ifdef", "ifndef"):
+                directives.append(depth)
+            elif not directives or depth != directives[-1]:
+                return None
+            elif kind == "endif":
+                directives.pop()
+            continue
+        if line.lstrip().startswith("#"):
+            return None
+        segment = line[opening.end():] if end == start else line
+        segment = CPU_LITERAL.sub(lambda match: " " * len(match[0]), segment)
+        for column, char in enumerate(segment):
+            if char in ('"', "'", "{", "}") or segment[column:column + 2] in ("//", "/*"):
+                return None
+            depth += (char == "(") - (char == ")")
+            if depth == 0:
+                if end == start or directives:
+                    return None
+                original = "".join(lines[start:end + 1])
+                changed = native_decision(original, index) or native_loop_decision(original, index)
+                if changed is None:
+                    return None
+                replacements = changed.splitlines(keepends=True)
+                assert len(replacements) == end - start + 1
+                return replacements
+    return None
+
+
+def native_constexpr_body(lines, start, index, *, range_loop=False):
+    """Mark selected template branches and native range-for bodies."""
+    pattern = r"^\s*for\s*\(" if range_loop else r"^\s*(?:}\s*)?(?:else\s+)?if\s+constexpr\s*\("
+    opening = re.match(pattern, lines[start])
+    if not opening:
+        return None
+    depth = 1
+    for end in range(start, len(lines)):
+        line = lines[end]
+        if line.rstrip().endswith("\\") or line.lstrip().startswith("#"):
+            return None
+        offset = opening.end() if end == start else 0
+        for column in range(offset, len(line)):
+            char = line[column]
+            if char in ('"', "'", "{", "}") or line[column:column + 2] in ("//", "/*"):
+                return None
+            depth += (char == "(") - (char == ")")
+            if depth != 0:
+                continue
+            if range_loop and ";" in "".join(lines[start:end]) + line[:column + 1]:
+                return None
+            remainder = line[column + 1:]
+            if remainder.lstrip().startswith("{"):
+                brace = column + 1 + remainder.index("{")
+                replacement = list(lines[start:end + 1])
+                replacement[-1] = line[:brace + 1] + f" nv_audit_mark({index});" + line[brace + 1:]
+                return replacement
+            # Wrap a simple unbraced body, retaining its original source lines.
+            first = remainder.strip()
+            if not first:
+                first = lines[end + 1].strip() if end + 1 < len(lines) else ""
+            nested_if = first.startswith("if ")
+            if re.match(r"^(?:if|for|while|switch|do|#)\b", first) and not (range_loop and nested_if and first.endswith(";")):
+                return None
+            for last in range(end, len(lines)):
+                content = lines[last][column + 1:] if last == end else lines[last]
+                if any(x in content for x in ("{", "}", "//", "/*", "'", "\\")) or content.lstrip().startswith("#"):
+                    return None
+                if '"' in content and not content.lstrip().startswith("__asm__ volatile ("):
+                    return None
+                if ";" not in content:
+                    continue
+                if content.count(";") != 1 or not content.rstrip().endswith(";"):
+                    return None
+                if nested_if and last + 1 < len(lines) and lines[last + 1].lstrip().startswith("else"):
+                    return None
+                replacement = list(lines[start:last + 1])
+                replacement[end - start] = line[:column + 1] + f" {{ nv_audit_mark({index});" + remainder
+                replacement[-1] = replacement[-1].rstrip() + " }\n"
+                return replacement
+            return None
+    return None
+
+
 def build_choices(indices):
     # Only macros actually defined at their original location reach this
     # registration. Multiple translation units contribute to the same table.
@@ -95,21 +203,64 @@ def instrument_paths(checkout):
         relative = source.relative_to(checkout).as_posix()
         lines = source.read_text().splitlines(keepends=True)
         original = (ROOT / relative).read_text().splitlines(keepends=True)
+        mapped_source = ([RANGE_SOURCE_LINES.get(line, line) for line in lines]
+                         if relative == "nvarray/_creation.pxi" else lines)
         locations = {j + k + 1: i + k + 1
-                     for i, j, count in SequenceMatcher(None, original, lines, autojunk=False).get_matching_blocks()
+                     for i, j, count in SequenceMatcher(None, original, mapped_source, autojunk=False).get_matching_blocks()
                      for k in range(count)}
         output = []
+        conditions = defaultdict(list)
+        edits = defaultdict(list)
+        multiline_statements = {}
+        comprehensions = defaultdict(list)
+        if source.suffix == ".pxi":
+            for loop in comprehension_loops("".join(lines)):
+                comprehensions[loop.line].append(loop)
+            multiline_statements = dict(statement_conditions("".join(lines)))
+            for condition in expression_conditions("".join(lines)):
+                if not any(re.search(r"\b" + re.escape(name) + r"\b", condition.text)
+                           for name in fused if name != "_clip_bound_type"):
+                    conditions[condition.line].append(condition)
         cpp = source.suffix != ".pxi"
         preceding = ""
         active, pending, multi = [], None, {}
         wrapped_ends = set()
         switches = []
         mapped = {}
+        native_replacements = {}
         for number, line in enumerate(lines, 1):
+            statement = line.strip()
             position = locations.get(number, 0)
+            leading_expression = False
+            if not cpp:
+                for loop in comprehensions[number]:
+                    index = len(markers)
+                    markers.append(dict(source=relative, line=position, column=loop.column,
+                                        statement=statement, native=False, kind="loop"))
+                    edits[loop.end[0]].append((loop.end[1], f" if nv_audit_loop({index}) "))
+                for condition in conditions[number]:
+                    index = len(markers)
+                    markers.append(dict(source=relative, line=position, column=condition.column,
+                                        statement=statement, native=False, evaluated=True))
+                    markers.append(dict(source=relative, line=position, column=condition.column,
+                                        statement=statement, native=False))
+                    edits[condition.start[0]].append((condition.start[1], f"nv_audit_decide({index}, "))
+                    edits[condition.end[0]].append((condition.end[1], ") "))
+                    leading_expression |= condition.column == 0
+                for column, insertion in sorted(edits[number], reverse=True):
+                    line = line[:column] + insertion + line[column:]
             if position:
                 mapped[len(output) + 1] = position
             output.append(line)
+            if number in native_replacements:
+                output[-1] = native_replacements[number]
+                if cpp and (decision := native_decision(output[-1], len(markers))) is not None:
+                    output[-1] = decision
+                    markers.append(dict(source=relative, line=position, statement=statement, native=True, evaluated=True))
+                    markers.append(dict(source=relative, line=position, statement=statement, native=True))
+                continue
+            if leading_expression:
+                continue
             if number in wrapped_ends:
                 code, marker, comment = line.partition("#")
                 code = code.rstrip()
@@ -129,7 +280,7 @@ def instrument_paths(checkout):
                     choices.append(pending)
                     active.append(pending)
                     markers.append(dict(source=relative, line=position, native=True,
-                                        statement=line.strip(), directive=op))
+                                        statement=statement, directive=op))
             if pending is not None:
                 if not line.rstrip().endswith("\\"):
                     output.append(f"    #define NV_AUDIT_CHOICE_{pending} 1\n")
@@ -150,7 +301,7 @@ def instrument_paths(checkout):
                         f"{switch[2]}); {state}.value) {{\n"
                     )
                     switches.append((indent, index, state))
-                    markers.append(dict(source=relative, line=position, statement=line.strip(),
+                    markers.append(dict(source=relative, line=position, statement=statement,
                                         native=True, switch=True))
                     continue
                 label = re.match(r"^(\s*)(case\s+(-?\d+|'[^']')|default)\s*:", line)
@@ -160,7 +311,7 @@ def instrument_paths(checkout):
                     call = (f"nv_audit_switch_case({index}, {state}, {label[3]});"
                             if label[3] else f"if (!{state}.matched) nv_audit_mark({index});")
                     output[-1] = line[:label.end()] + " " + call + line[label.end():]
-                    markers.append(dict(source=relative, line=position, statement=line.strip(),
+                    markers.append(dict(source=relative, line=position, statement=statement,
                                         native=True, switch_parent=parent))
                     continue
 
@@ -170,10 +321,39 @@ def instrument_paths(checkout):
             if (relative == "nvarray/_creation.pxi"
                     and line.strip() == "for (int i = 0; i < size; ++i) values[i] = i;"):
                 continue
+            if cpp and relative == "nvarray/_conversion.pxi" and statement.startswith("if (!nvarray_visit_numpy_rows<Source, true>(buffer, []("):
+                # The condition includes a lambda with nested statements.
+                # Keep its contents intact and mark evaluation and rejection
+                # at the original outer if statement.
+                end = next(i for i in range(number, len(lines)) if lines[i].strip() == "})) return false;")
+                index = len(markers)
+                indent = line[:len(line) - len(line.lstrip())]
+                output.insert(-1, indent + f"nv_audit_mark({index});\n")
+                mapped[len(output)] = position
+                native_replacements[end + 1] = lines[end].replace("})) return false;", f"}})) {{ nv_audit_mark({index + 1}); return false; }}")
+                markers.append(dict(source=relative, line=position, statement=statement, native=True, evaluated=True))
+                markers.append(dict(source=relative, line=position, statement=statement, native=True))
+                continue
             if cpp and (changed := native_decision(line, len(markers))
                         or native_loop_decision(line, len(markers))) is not None:
                 output[-1] = changed
-                markers.append(dict(source=relative, line=position, statement=line.strip(),
+                markers.append(dict(source=relative, line=position, statement=statement,
+                                    native=True, evaluated=True))
+            elif cpp and (changed_lines := native_constexpr_body(lines, number - 1, len(markers), range_loop=True)) is not None:
+                output[-1] = changed_lines[0]
+                native_replacements.update({number + i: value for i, value in enumerate(changed_lines[1:], 1)})
+                markers.append(dict(source=relative, line=position, statement=statement, native=True))
+            elif cpp and re.fullmatch(r"\s*do\s*\{\s*", line):
+                output[-1] = line.rstrip() + f" nv_audit_mark({len(markers)});\n"
+            elif cpp and (changed_lines := native_constexpr_body(lines, number - 1, len(markers))) is not None:
+                output[-1] = changed_lines[0]
+                native_replacements.update({number + i: value for i, value in enumerate(changed_lines[1:], 1)})
+                markers.append(dict(source=relative, line=position, statement=statement,
+                                    native=True, compiletime=True))
+            elif cpp and (changed_lines := native_multiline_decision(lines, number - 1, len(markers))) is not None:
+                output[-1] = changed_lines[0]
+                native_replacements.update({number + i: value for i, value in enumerate(changed_lines[1:], 1) if value != lines[number + i - 1]})
+                markers.append(dict(source=relative, line=position, statement=statement,
                                     native=True, evaluated=True))
             elif cpp and NATIVE.fullmatch(line):
                 output[-1] = line.rstrip() + f" nv_audit_mark({len(markers)});\n"
@@ -181,34 +361,29 @@ def instrument_paths(checkout):
                 indent, index = multi[number]
                 output.append(indent + f"    nv_audit_mark({index})\n")
                 continue
-            elif not cpp and (match := re.match(r"^( *)(if|elif)\s+\(", line)) and not CYTHON.fullmatch(line):
-                depth = 0
-                for end in range(number - 1, min(number + 80, len(lines))):
-                    text = lines[end].split("#")[0].strip()
-                    depth += text.count("(") - text.count(")")
-                    if depth <= 0:
-                        if depth == 0 and text.endswith(":") and end >= number:
-                            condition = " ".join(lines[number-1:end+1])
-                            if match[2] == "elif" and not any(
-                                re.search(r"\b" + re.escape(name) + r"\b", condition) for name in fused
-                            ):
-                                index = len(markers)
-                                output[-1] = re.sub(r"^( *)elif\s+", r"\1elif nv_audit_decide(" + str(index) + ", ", line, count=1)
-                                # Add the closing call parenthesis at the original colon.
-                                wrapped_ends.add(end + 1)
-                                markers.append(dict(source=relative, line=position, statement=line.strip(),
-                                                    native=False, evaluated=True))
-                                markers.append(dict(source=relative, line=position, statement=line.strip(), native=False))
-                                break
-                            if match[2] == "if":
-                                output.insert(-1, match[1] + f"nv_audit_mark({len(markers)})\n")
-                                mapped[len(output)] = position
-                                markers.append(dict(source=relative, line=position, statement=line.strip(),
-                                                    native=False, evaluated=True))
-                            multi[end + 1] = match[1], len(markers)
-                            markers.append(dict(source=relative, line=position, statement=line.strip(),
-                                                native=False))
-                        break
+            elif not cpp and number in multiline_statements:
+                match = re.match(r"^( *)(if|elif)\s+", line)
+                assert match is not None
+                end = multiline_statements[number]
+                condition = " ".join(lines[number - 1:end])
+                if match[2] == "elif" and not any(
+                    re.search(r"\b" + re.escape(name) + r"\b", condition) for name in fused
+                ):
+                    index = len(markers)
+                    output[-1] = re.sub(r"^( *)elif\s+", r"\1elif nv_audit_decide(" + str(index) + ", ", line, count=1)
+                    wrapped_ends.add(end)
+                    markers.append(dict(source=relative, line=position, statement=statement,
+                                        native=False, evaluated=True))
+                    markers.append(dict(source=relative, line=position, statement=statement, native=False))
+                else:
+                    if match[2] == "if":
+                        output.insert(-1, match[1] + f"nv_audit_mark({len(markers)})\n")
+                        mapped[len(output)] = position
+                        markers.append(dict(source=relative, line=position, statement=statement,
+                                            native=False, evaluated=True))
+                    multi[end] = match[1], len(markers)
+                    markers.append(dict(source=relative, line=position, statement=statement,
+                                        native=False))
                 continue
             elif not cpp and (match := CYTHON.fullmatch(line)):
                 if line.lstrip().startswith("elif ") and not any(
@@ -219,20 +394,31 @@ def instrument_paths(checkout):
                     if code.endswith(":"):
                         index = len(markers)
                         output[-1] = re.sub(r"^( *)elif\s+", r"\1elif nv_audit_decide(" + str(index) + ", ", code[:-1], count=1) + "):" + (" " + marker + comment.rstrip() if marker else "") + "\n"
-                        markers.append(dict(source=relative, line=position, statement=line.strip(),
+                        markers.append(dict(source=relative, line=position, statement=statement,
                                             native=False, evaluated=True))
-                        markers.append(dict(source=relative, line=position, statement=line.strip(), native=False))
+                        markers.append(dict(source=relative, line=position, statement=statement, native=False))
                         continue
                 if line.lstrip().startswith("if "):
                     output.insert(-1, match[1] + f"nv_audit_mark({len(markers)})\n")
                     mapped[len(output)] = position
-                    markers.append(dict(source=relative, line=position, statement=line.strip(),
+                    markers.append(dict(source=relative, line=position, statement=statement,
                                         native=False, evaluated=True))
                 output.append(match[1] + f"    nv_audit_mark({len(markers)})\n")
             else:
                 continue
             markers.append(dict(source=relative, line=position,
-                                statement=line.strip(), native=cpp))
+                                statement=statement, native=cpp))
+            if cpp and (column := native_inline_guard_column(line)) is not None:
+                match = re.search(r"\bif\s*\(", output[-1])
+                assert match is not None
+                index = len(markers)
+                changed = native_decision(output[-1][match.start():], index)
+                assert changed is not None
+                output[-1] = output[-1][:match.start()] + changed
+                point = dict(source=relative, line=position, column=column, kind="guard",
+                             statement=line[column - 1:].strip(), native=True)
+                markers.append(dict(**point, evaluated=True))
+                markers.append(point)
         if active:
             raise RuntimeError(f"Unbalanced build guards in {source}")
         if source.suffix == ".cpp":
@@ -257,6 +443,10 @@ inline std::atomic<uint64_t> nv_audit_visits[COUNT]{};
 inline void nv_audit_mark(unsigned site, uint64_t amount = 1) noexcept {
     if (nv_audit_enabled.load(std::memory_order_relaxed))
         nv_audit_visits[site].fetch_add(amount, std::memory_order_relaxed);
+}
+inline bool nv_audit_loop(unsigned site) noexcept {
+    nv_audit_mark(site);
+    return true;
 }
 inline bool nv_audit_decide(unsigned site, bool condition) noexcept {
     nv_audit_mark(site);
@@ -291,6 +481,7 @@ inline uint64_t nv_audit_read(unsigned site) noexcept {
     unsigned char nv_audit_selected[]
     void nv_audit_enable(bint) noexcept
     void nv_audit_mark(unsigned int) noexcept
+    bint nv_audit_loop(unsigned int) noexcept
     bint nv_audit_decide(unsigned int, bint) noexcept
     unsigned long long nv_audit_read(unsigned int) noexcept
 

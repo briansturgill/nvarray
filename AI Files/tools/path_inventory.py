@@ -8,6 +8,8 @@ import json
 from pathlib import Path
 import re
 
+from path_expressions import comprehension_loops, expression_conditions, native_inline_guard_column
+
 ROOT = Path(__file__).resolve().parents[2]
 EVIDENCE = ROOT / "AI Files/vectorization-audit/path-coverage"
 FAMILIES = {
@@ -52,9 +54,18 @@ def sites(root=ROOT):
         relative = path.relative_to(root).as_posix()
         seen = Counter()
         owner = "<module>"
-        yield dict(id=relative, family=family, source=relative, line=1, owner=owner,
-                   kind="file", statement=digest(path.read_text(encoding="utf-8")))
-        for number, text in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        text = path.read_text(encoding="utf-8")
+        expressions = defaultdict(list)
+        comprehensions = defaultdict(list)
+        if path.suffix == ".pxi":
+            for loop in comprehension_loops(text):
+                comprehensions[loop.line].append(loop)
+            for condition in expression_conditions(text):
+                if condition.column:
+                    expressions[condition.line].append(condition)
+        yield dict(id=relative, family=family, source=relative, line=1, column=0, owner=owner,
+                   kind="file", statement=digest(text))
+        for number, text in enumerate(text.splitlines(), 1):
             line = text.strip().lstrip("} ").strip()
             if path.suffix in (".h", ".cpp") or line.startswith("//"):
                 line = line.split("//", 1)[0].strip()
@@ -63,13 +74,37 @@ def sites(root=ROOT):
             for kind, pattern in MATCHERS:
                 if not pattern.search(line):
                     continue
+                if kind == "loop" and comprehensions[number] and not re.match(r"^(?:for|while)\b.*:\s*$", line):
+                    continue
                 if kind in ("callable", "native"):
                     owner = line.split("(")[0].split()[-1].lstrip("*&")
                 token = digest(" ".join(line.split()))[:16]
                 base = f"{relative}/{owner}/{kind}/{token}"
                 seen[base] += 1
                 yield dict(id=f"{base}/{seen[base]}", family=family, source=relative,
-                           line=number, owner=owner, kind=kind, statement=line)
+                           line=number, column=0, owner=owner, kind=kind, statement=line)
+            if (column := native_inline_guard_column(text)) is not None:
+                statement = text[column - 1:].strip()
+                token = digest(" ".join(statement.split()))[:16]
+                base = f"{relative}/{owner}/guard/{token}"
+                seen[base] += 1
+                yield dict(id=f"{base}/{seen[base]}", family=family, source=relative,
+                           line=number, column=column, owner=owner, kind="guard", statement=statement)
+            for loop in comprehensions[number]:
+                statement = " ".join(loop.text.split())
+                token = digest(statement)[:16]
+                base = f"{relative}/{owner}/loop/{token}"
+                seen[base] += 1
+                yield dict(id=f"{base}/{seen[base]}", family=family, source=relative,
+                           line=number, column=loop.column, owner=owner, kind="loop", statement=statement)
+            for condition in expressions[number]:
+                statement = "if " + " ".join(condition.text.split())
+                token = digest(statement)[:16]
+                base = f"{relative}/{owner}/guard/{token}"
+                seen[base] += 1
+                yield dict(id=f"{base}/{seen[base]}", family=family, source=relative,
+                           line=number, column=condition.column, owner=owner, kind="guard",
+                           statement=statement)
 
 
 def read(path):

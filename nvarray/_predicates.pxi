@@ -1251,7 +1251,10 @@ cdef void _isclose_rows(
 def isclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=False):
     """Compare elements using numeric tolerances.
 
-    Compare elements within scalar relative and absolute tolerances."""
+    For finite values, the comparison uses the absolute difference and the
+    tolerance `atol + rtol * abs(right)`. The right operand is the reference.
+    `equal_nan=True` treats two NaN values as equal.
+    """
     cdef nvarray a = _as_array(left), b = _as_array(right)
     cdef tuple dimensions = _broadcast_shape(a._shape, b._shape)
     cdef nvarray result = _new_array(dimensions, BOOL, False)
@@ -1346,7 +1349,9 @@ def isclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=False):
 def allclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=False):
     """Test whether all corresponding elements are close.
 
-    Test whether all elements are close using scalar tolerances."""
+    Return true when every corresponding element satisfies `isclose` with
+    the supplied `rtol`, `atol`, and `equal_nan` arguments.
+    """
     cdef nvarray a, b
     cdef Py_ssize_t i, length
     cdef double rel, absolute

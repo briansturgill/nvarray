@@ -154,11 +154,11 @@ def main():
                 totals[row["family"], row["kind"]][row["status"]] += 1
             for (family, kind), counts in sorted(totals.items()):
                 reviewed = sum(counts[s] for s in ("both outcomes", "body entered", "switch evaluated", "compiled",
-                                                  "inactive predicate", "excluded by build"))
+                                                  "inactive predicate", "excluded by build", "source proven"))
                 families.append(dict(build=build, family=family, kind=kind, required=sum(counts.values()),
                                      unverified=sum(counts.values())-reviewed, **{key: counts[key] for key in
                                      ("both outcomes", "body entered", "switch evaluated", "compiled", "inactive predicate",
-                                      "excluded by build", "taken only", "rejected only", "unentered", "unmapped")}))
+                                      "excluded by build", "source proven", "taken only", "rejected only", "unentered", "unmapped")}))
     for mode, profiles in outcomes.items():
         test_summary(derived, mode, profiles)
     for name, rows in (("cohorts", cohorts), ("sweeps", sweeps), ("families", families)):

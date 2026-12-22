@@ -738,6 +738,10 @@ def test_integer_operator_benchmark(benchmark, backend, size, name, operation, u
 @pytest.mark.parametrize(
     ("name", "operation"),
     [
+        ("inplace.add", operator.iadd),
+        ("inplace.subtract", operator.isub),
+        ("inplace.multiply", operator.imul),
+        ("inplace.true_divide", operator.itruediv),
         ("inplace.floor_divide", operator.ifloordiv),
         ("inplace.mod", operator.imod),
         ("inplace.power", operator.ipow),
@@ -749,7 +753,8 @@ def test_integer_operator_benchmark(benchmark, backend, size, name, operation, u
     ],
 )
 def test_inplace_new_operator_benchmark(benchmark, backend, size, name, operation):
-    data = np.arange(size, dtype=np.int64) % 7 + 1
+    dtype = np.float64 if name == "inplace.true_divide" else np.int64
+    data = (np.arange(size, dtype=np.int64) % 7 + 1).astype(dtype)
     original = qa.array(data.tolist()) if backend == "nvarray" else data
 
     def apply(value):

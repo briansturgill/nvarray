@@ -695,6 +695,116 @@ cdef void _where_matching(
             out[i] = left[i * astep] if condition[i * cstep] else right[i * bstep]
 
 
+@cython.cdivision(True)
+cdef void _where_repeated_mask_scalar(
+    nvarray array,
+    const _round_input_type *source,
+    const unsigned char *condition,
+    _round_input_type scalar,
+    _round_input_type *target,
+    Py_ssize_t size,
+    Py_ssize_t condition_step,
+    bint select_array,
+) noexcept:
+    cdef Py_ssize_t last = array._ndim - 1
+    cdef Py_ssize_t width = array._dims[last], rows = size // width
+    cdef Py_ssize_t step = array._steps[last], row_step, row, col, offset = 0
+    cdef Py_ssize_t coordinates[4]
+    cdef bint regular = _regular_prefix_step(array._dims, array._steps, last, &row_step)
+    if regular and row_step in (-1, 1):
+        # Column-major input can load each chosen column contiguously and
+        # decide the scalar alternative once for the entire column.
+        for col in range(width):
+            if (condition[col * condition_step] != 0) == select_array:
+                for row in range(rows):
+                    target[row * width + col] = source[row * row_step + col * step]
+            else:
+                for row in range(rows):
+                    target[row * width + col] = scalar
+        return
+    for col in range(last):
+        coordinates[col] = 0
+    for row in range(rows):
+        for col in range(width):
+            target[row * width + col] = (
+                source[offset + col * step]
+                if (condition[col * condition_step] != 0) == select_array
+                else scalar
+            )
+        if row + 1 < rows:
+            if regular:
+                offset += row_step
+            else:
+                offset = _next_strided_row(array, offset, coordinates, last)
+
+
+cdef bint _where_repeated_mask(
+    nvarray condition, nvarray a, nvarray b, nvarray result
+) noexcept:
+    cdef nvarray array, scalar
+    cdef bint select_array
+    cdef int kind = result._storage.kind
+    cdef Py_ssize_t size = _array_size(result), width, condition_step
+    cdef int64_t scalar_int
+    cdef double scalar_float
+    cdef unsigned char *mask
+    if condition._storage.kind != BOOL or result._ndim < 2 or not size:
+        return False
+    width = result._dims[result._ndim - 1]
+    if (
+        width < 2
+        or condition._dims[condition._ndim - 1] != width
+        or _array_size(condition) != width
+    ):
+        return False
+    if a._storage.kind == kind and a._shape == result._shape and _array_size(b) == 1:
+        array, scalar, select_array = a, b, True
+    elif b._storage.kind == kind and b._shape == result._shape and _array_size(a) == 1:
+        array, scalar, select_array = b, a, False
+    else:
+        return False
+    mask = <unsigned char*>condition._storage.data + condition._offset
+    condition_step = condition._steps[condition._ndim - 1]
+    if kind == FLOAT:
+        if scalar._storage.kind == FLOAT:
+            scalar_float = (<double*>scalar._storage.data)[scalar._offset]
+        else:
+            scalar_int = _read_int(scalar._storage, scalar._offset)
+            if scalar_int < -9007199254740992 or scalar_int > 9007199254740992:
+                return False
+            scalar_float = <double>scalar_int
+        _where_repeated_mask_scalar(
+            array, <double*>array._storage.data + array._offset,
+            mask,
+            scalar_float, <double*>result._storage.data,
+            size,
+            condition_step,
+            select_array,
+        )
+    elif kind == INT:
+        scalar_int = _read_int(scalar._storage, scalar._offset)
+        _where_repeated_mask_scalar(
+            array, <int64_t*>array._storage.data + array._offset,
+            mask,
+            scalar_int, <int64_t*>result._storage.data,
+            size,
+            condition_step,
+            select_array,
+        )
+    else:
+        _where_repeated_mask_scalar(
+            array, <unsigned char*>array._storage.data + array._offset,
+            mask,
+            (<unsigned char*>scalar._storage.data)[scalar._offset],
+            <unsigned char*
+            >result._storage.data,
+            size,
+            condition_step,
+            select_array,
+        )
+    return True
+
+
 cdef void _where_matching_2d(
     _round_input_type *left,
     _round_input_type *right,
@@ -5540,7 +5650,9 @@ _WHERE_MISSING = object()
 def where(condition, x=_WHERE_MISSING, y=_WHERE_MISSING):
     """Select elements according to a condition.
 
-    Select values from `x` and `y` using a broadcastable condition.
+    Select values from `x` wherever the condition is true and from `y`
+    elsewhere. Both alternatives may be arrays or scalars and must broadcast
+    with the condition. Supply both alternatives or omit both.
 
     With only a condition, return its nonzero coordinates.
     """
@@ -5884,6 +5996,8 @@ def where(condition, x=_WHERE_MISSING, y=_WHERE_MISSING):
             result,
             _is_scalar_input(condition) and _is_scalar_input(x) and _is_scalar_input(y),
         )
+    if _where_repeated_mask(c, a, b, result):
+        return result
     if c._storage.kind == BOOL and a._storage.kind == b._storage.kind:
         size = _shape_size(shape)
         _broadcast_rows_init(&values, a, b, result, size)

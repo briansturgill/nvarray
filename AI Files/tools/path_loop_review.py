@@ -36,6 +36,20 @@ CASES = (
     "norm integer vector order two",
     "norm default tuple axis",
     "hstack three dimensional strides",
+    "norm batched float frobenius",
+    "norm batched integral frobenius",
+    "norm batched Boolean columns",
+    "norm batched tuple axis",
+    "concatenate four dimensional strides",
+    "concatenate nonunit Boolean spans",
+    "stack rank-three final axis",
+    "stack rank-three column axis",
+    "stack rank-three Boolean steps",
+    "stack rank-three packed output",
+    "where repeated column mask",
+    "where repeated Boolean mask",
+    "argmax stepped columns",
+    "argmin reversed columns",
     "coplanar bounded",
     "coplanar wide integers",
 )
@@ -53,6 +67,20 @@ def bulk_loop_gaps(base):
         "norm integer vector order two",
         "norm default tuple axis",
         "hstack three dimensional strides",
+        "norm batched float frobenius",
+        "norm batched integral frobenius",
+        "norm batched Boolean columns",
+        "norm batched tuple axis",
+        "concatenate four dimensional strides",
+        "concatenate nonunit Boolean spans",
+        "stack rank-three final axis",
+        "stack rank-three column axis",
+        "stack rank-three Boolean steps",
+        "stack rank-three packed output",
+        "where repeated column mask",
+        "where repeated Boolean mask",
+        "argmax stepped columns",
+        "argmin reversed columns",
     }
     for row in fixtures:
         if row["name"] not in bulk or row["n"] != 4097:
@@ -154,6 +182,9 @@ def check(base, release, tests, write):
             )
             if writes != row["n"]:
                 errors.append("fromiter positive control failed")
+    # These native bulk paths have already been repaired. The former
+    # per-element Python work must surface as a regression in later builds.
+    errors.extend(bulk_loop_gaps(base))
     if write:
         review = base / "review"
         review.mkdir(exist_ok=True)
