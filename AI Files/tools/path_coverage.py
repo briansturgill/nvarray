@@ -82,7 +82,7 @@ RUN_TOOLS = ("path_coverage.py", "path_lines.py", "path_inventory.py", "path_tra
              "path_workloads.py", "test_path_workloads.py",
              "path_common.py", "path_msvc_common.py", "path_msvc_inline.py", "path_scipy.py",
              "path_report.py", "path_gap_review.py", "path_expressions.py", "path_site_proofs.py", "path_measure.py", "path_boundaries.py", "path_dispatch.py", "path_fallbacks.py", "path_workers.py", "path_manifest.py", "path_forms.py",
-             "path_cast.py", "path_payload.py", "path_replay.py", "path_effects.py", "path_effect_cases.py", "test_path_effects.py",
+             "path_storage.py", "path_cast.py", "path_payload.py", "path_replay.py", "path_effects.py", "path_effect_cases.py", "test_path_effects.py",
              "vectorization_audit.py", "msvc_pgo_audit.py",
              "msvc_pgo_inventory.py", "native_function_review.py", "test_path_coverage.py")
 HISTORY = ("required-audit-cases.txt", *(f"continued-pattern/{h}-full-final.csv" for h in HOSTS),
@@ -555,12 +555,12 @@ def predicate_route(visits, positions, flags, operation, size, reverse, count):
     return "serial"
 
 
-def valid_dispatch(row, marker_count, *, scalar_sets=0):
+def valid_dispatch(row, marker_count, *, scalar_sets=0, scalar_gets=0):
     visits = row.get("markers", {})
     work = row.get("work", [])
     return (row.get("status") == "passed" and isinstance(work, list) and len(work) == 34
             and all(type(n) is int and n >= 0 for n in work)
-            and not work[28] and not work[32] and work[33] <= scalar_sets
+            and not work[28] and work[32] <= scalar_gets and work[33] <= scalar_sets
             and isinstance(visits, dict) and bool(visits)
             and all(i.isdecimal() and int(i) < marker_count and type(n) is int and n > 0
                     for i, n in visits.items()))
@@ -582,6 +582,87 @@ def small_matrix_markers(points):
     return matches[0] if len(matches) == 1 else ()
 
 
+TRANSFER_SOURCES = {
+    "nvarray/_binary_dispatch.pxi": "29288de598b7fa052e2dabb7a8fd9be4cd10e466690a394b6d7295b025fead2c",
+    "nvarray/_binary_math.pxi": "86fccf21d4e3643796fc991dd08862806135c368e5492f0343fa900ba96354e9",
+    "nvarray/_assembly.pxi": "0925a2a1c9e09639d280737871f985c437ba3feca6d68090ebb37c4925e3d4a1",
+    "nvarray/_kernels/assembly.cpp": "0d378b778c7b6ba55af5498e02d5808b31d17742cb7508cd3dd223061453bd5d",
+    "nvarray/_division.pxi": "2ca327ce4f59f9ea859d739453be53c98fb7e23c85a0203bf220eafc387d9c30",
+}
+
+
+def transfer_counts(case, selected):
+    """Return required visits per isolated call on this build, including bypasses."""
+    assembly = "nvarray/_kernels/assembly.cpp"
+    division = "nvarray/_division.pxi"
+    if case[0] == "divide_holes":
+        # Disjoint element addresses inside overlapping bounds can write
+        # directly. Partial overlap and a singleton stride mismatch stage.
+        direct = case[1] in ("holes", "right")
+        return {(division, 791): 17 if direct else 0,
+                (division, 771): int(not direct), (division, 809): int(case[1] == "partial")}
+    if case[0] == "integer_ratio":
+        _, size, mode, reverse = case
+        periodic = selected[division, 865] and size >= 512 and mode in ("repeated", "zero")
+        # The verified five-element input period fills the first 65 entries.
+        span = 65 if periodic else size
+        zero = mode == "zero"
+        return {(division, 868): int(periodic), (division, 910): int(periodic),
+                (division, 892): (1 if zero else span) if reverse else 0,
+                (division, 894): span if reverse and zero else 0,
+                (division, 900): span if reverse and not zero else 0,
+                (division, 903): span if not reverse and not zero else 0,
+                (division, 906): span if not reverse and zero else 0}
+    _, name, kind, rows, width, axis = case
+    if name == "where":
+        tiles = (rows + 127) // 128 if rows >= 32 else 0
+        return {("nvarray/_binary_math.pxi", 714): int(rows >= 32),
+                (assembly, 487): tiles, (assembly, 493): tiles * 3 * width}
+    layout = "nvarray/_assembly.pxi"
+    if name in ("ordered", "ordered-reverse"):
+        # Both inputs agree on the order. A reversed second input must
+        # bypass both full-plane copies and physical interleaving.
+        dense = name == "ordered"
+        return {(layout, 1616): 4, (layout, 1640): 2,
+                (layout, 1651): 2 if dense and axis == 0 else 0,
+                (layout, 1662): int(dense and axis != 0),
+                (layout, 1664): 0 if dense else 2,
+                (layout, 1325): 0, (assembly, 462): 0}
+    # Each axis-zero input has its own plane. Other axes share the row.
+    columns = width if name == "matrix" else 3 * width
+    pitch = columns * (1 if axis == 0 else 2)
+    planes = 2 if axis == 0 else 1
+    words = kind != "bool"
+    simd = selected[assembly, 421]
+    arm_copy = selected[assembly, 454] and axis == 0 and words and pitch >= 8
+    planned = rows >= 32 and pitch <= 32 and not arm_copy
+    byte_tile = planned and simd and not words and pitch >= 12
+    word_pair = planned and simd and words and pitch >= 6 and pitch % 2 == 0
+    # Pitch 27 only has a matching implementation in the byte tile.
+    accepted = planned and (pitch in (3, 6, 9, 15, 18, 30) or byte_tile)
+    # An unsupported plane on axis zero returns after the first plan.
+    plans = 0 if not planned else 1 if axis == 0 and not accepted else 2
+    bands = ((pitch + 15) // 16) * planes if byte_tile else 0
+    triples = planes if planned and words and pitch == 3 else 0
+    paired = selected[assembly, 15]
+    return {(assembly, 16): triples * (rows // 2) if paired else 0,
+            (assembly, 39): triples * (rows % 2 if paired else rows),
+            (layout, 1325): int(accepted), (layout, 1616): 0,
+            (assembly, 462): plans * columns,
+            (assembly, 337): bands * ((rows + 15) // 16),
+            (assembly, 366): planes * ((rows + 1) // 2) if word_pair else 0}
+
+
+def transfer_witness(case, markers, indices, selected):
+    """Missing markers also fail when the expected visit count is zero."""
+    try:
+        expected = transfer_counts(case, selected)
+    except KeyError:
+        return False
+    return all(site in indices and markers.get(indices[site], 0) == count
+               for site, count in expected.items())
+
+
 def fallback_issues(data, binary, points):
     """Bind each fallback to a single passing test on this binary."""
     from path_fallbacks import case_id, cases
@@ -594,6 +675,14 @@ def fallback_issues(data, binary, points):
         return ["missing or stale fallback evidence"], []
     errors = list(differences("fallback", required, [row["case"] for row in rows]))
     matrix = small_matrix_markers(points) if any(c[0] == "small_matrix" for c in required.values()) else ()
+    transfer = {"column_transfer", "integer_ratio", "divide_holes"}
+    if any(case[0] in transfer for case in required.values()):
+        if any(hashlib.sha256((ROOT / source).read_text().encode()).hexdigest() != digest
+               for source, digest in TRANSFER_SOURCES.items()):
+            return ["transfer sources changed, review counts and dispatch"], []
+        indices = {(p["source"], p["line"]): str(i) for i, p in enumerate(points)
+                   if not p.get("evaluated") and not p.get("column") and "directive" not in p}
+        selected = {(p["source"], p["line"]): p["selected"] for p in points if "selected" in p}
     subjects = []
     for row in rows:
         key = row["case"]
@@ -603,12 +692,20 @@ def fallback_issues(data, binary, points):
         # A Python scalar can be normalized into a single-element input.
         # The same budget applies at lengths 1 or 2, 17 and 4097.
         setup = ((case[:3] == ("binary", "divide", "int") and case[3] in ("right", "scalar", "scalar-step"))
+                 or (case[:2] == ("column_transfer", "where") and case[2] in ("int", "bool"))
+                 or (case[:3] == ("scalar_edges", "divide", "int") and case[3] in ("step", "in-place"))
+                 or case == ("edge_arrays", "divide", "zero")
+                 or (case[0] == "logical_edges" and (case[3] == "wide"
+                     or case[1:4] == ("logical_and", "float", "odd")))
                  or (case[0] == "coordinate" and case[2] in ("strided", "mode", "mixed-mode", "late-mode",
                                                                "bool", "zero", "zero-empty")))
         node = row.get("node")
         if (not isinstance(node, str) or not node.endswith(f"path_fallbacks.py::test_fallback[{key}]")
                 or not valid_dispatch(row, len(points), scalar_sets=int(setup))):
             errors.append(f"invalid fallback witness or Python element work {key}")
+            continue
+        if case[0] in transfer and not transfer_witness(case, row["markers"], indices, selected):
+            errors.append(f"wrong isolated transfer work {key}")
             continue
         if case[0] == "small_matrix":
             _, name, nr, nc, kinds, subclass, _ = case
@@ -622,6 +719,67 @@ def fallback_issues(data, binary, points):
                     continue
         subjects.append(dict(node=f"fallbacks.json.gz#{node}", status="passed", markers=row["markers"]))
     return errors, subjects
+
+
+def export_decisions(case):
+    """Requested flags determine the required branches, including early returns."""
+    _, _, layout, request, readonly = case
+    denied = readonly and request in ("writable", "full")
+    constrained = request in ("simple", "writable", "nd", "c", "f", "any")
+    reject_layout = constrained and not (
+        layout == "empty" or (layout == "c" and request != "f")
+        or (layout == "f" and request in ("f", "any")))
+    good = not denied and not reject_layout
+    shaped = request not in ("simple", "writable")
+    formatted = request in ("full", "read", "c", "f", "any")
+    strided = shaped and request != "nd"
+    # Each pair is (guard evaluations, entries). Skipped checks must stay idle.
+    return ((1, denied), (not denied, not denied and constrained),
+            (not denied and constrained, not denied and reject_layout),
+            (good, good and shaped), (good, good and formatted),
+            (good, good and shaped), (good, good and strided))
+
+
+def storage_issues(data, binary, points):
+    """Check the complete isolated suite before counting any storage witnesses."""
+    from path_storage import cases, case_id
+
+    required = list(cases())
+    by_id = {case_id(case): case for case in required}
+    rows = data.get("records")
+    if (data.get("binary") != binary or data.get("script") != sha(Path(__file__).with_name("path_storage.py"))
+            or not isinstance(rows, list) or any(not isinstance(row, dict) or not isinstance(row.get("case"), str)
+                                                 for row in rows)):
+        return ["missing or stale storage evidence"], []
+    errors = list(differences("storage", map(case_id, required), (row["case"] for row in rows)))
+    source = "nvarray/_array.pxi"
+    if hashlib.sha256((ROOT / source).read_text().encode()).hexdigest() != "89117c02dee7c88c8fe7e3fc209609b5d54437d7589ea7ff99aa1413a40444d6":
+        return ["buffer export source changed, review the decisions"], []
+    lines = (552, 566, 580, 612, 613, 622, 626)
+    indices = [(p["line"], bool(p.get("evaluated")), str(i)) for i, p in enumerate(points)
+               if p["source"] == source and p["line"] in lines]
+    if [(n, evaluated) for n, evaluated, _ in indices] != [(n, state) for n in lines for state in (True, False)]:
+        return ["missing or ambiguous buffer decisions"], []
+    subjects = []
+    for row in rows:
+        key = row["case"]
+        case = by_id.get(key)
+        if case is None:
+            continue
+        node = row.get("node")
+        get, put = int(case == ("axes", "last", "get")), int(case == ("axes", "last", "set"))
+        if (not isinstance(node, str) or not node.endswith(f"path_storage.py::test_storage[{key}]")
+                or not valid_dispatch(row, len(points), scalar_gets=get, scalar_sets=put)
+                or row["work"][32:] != [get, put]):
+            errors.append(f"invalid storage witness or Python element work {key}")
+            continue
+        if case[0] == "export":
+            expected = [count for pair in export_decisions(case) for count in pair]
+            if [row["markers"].get(i, 0) for _, _, i in indices] != expected:
+                errors.append(f"incorrect buffer decisions {key}")
+                continue
+        subjects.append(dict(node=f"storage.json.gz#{node}", status="passed", markers=row["markers"]))
+    return errors, [] if errors else subjects
 
 
 def packed_issues(data, binary, markers, flags):
@@ -916,7 +1074,10 @@ def coverage_rows(site_rows, markers, tests, replays=(), common=None):
             else:
                 kind = None
             location = point["source"], point["line"], point.get("column", 0), kind
-            positions[location]["evaluated" if point.get("evaluated") else "entered"] = i
+            role = "evaluated" if point.get("evaluated") else "entered"
+            if role in positions[location]:
+                raise ValueError(f"duplicate {role} markers {positions[location][role]} and {i} at {location}")
+            positions[location][role] = i
     for row in site_rows:
         if row["kind"] not in ("guard", "loop"):
             continue
@@ -999,10 +1160,10 @@ def broadcast_review(root, audit, results, sites, details, markers=()):
     errors = list(differences("broadcast iterator", required, [(r["file"], r["line"]) for r in records]))
     proof_ids = {s["id"]: int(s["line"]) for s in sites
                  if s["source"] == "nvarray/_binary_math.pxi" and s["kind"] == "guard"
-                 and int(s["column"]) == 0 and int(s["line"]) in (1826, 6153)}
+                 and int(s["column"]) == 0 and int(s["line"]) in (1838, 6165)}
     proofs = {proof_ids[r["id"]]: r["proof"] for r in details
               if r["id"] in proof_ids and r["status"] == "source proven" and r["proof"]}
-    guards = {1831: 1826, 6184: 6153, 6185: 6153}
+    guards = {1843: 1838, 6196: 6165, 6197: 6165}
     review = []
     for r in records:
         key = r["file"], r["line"]
@@ -1149,6 +1310,7 @@ def artifact_issues(run, base):
         expected.add(f"{host}-native/packed.json.gz")
         expected.update(f"{host}-{mode}/dispatch.json.gz" for mode in MODES)
         expected.update(f"{host}-{mode}/fallbacks.json.gz" for mode in MODES)
+        expected.update(f"{host}-{mode}/storage.json.gz" for mode in MODES)
         if host in ("fluffy", "george2"):
             expected.update(f"{host}-{mode}/compiler-lines.json.gz" for mode in MODES)
         if host in ("bill", "fred"):
@@ -1450,6 +1612,10 @@ def manifest_checks(path, write=False):
             document(folder / "fallbacks.json.gz"), audit["build"]["sha256"], points)
         issue.extend(problems)
         dispatch_subjects.extend(fallback_subjects)
+        problems, storage_subjects = storage_issues(
+            document(folder / "storage.json.gz"), audit["build"]["sha256"], points)
+        issue.extend(problems)
+        dispatch_subjects.extend(storage_subjects)
         packed_routes, packed_replays = {}, []
         if mode == "native":
             from path_site_proofs import build_constants

@@ -31,7 +31,7 @@ and what test would fail if we broke it?**
 
 For a short talk, start with the [live demo](#a-one-minute-demonstration),
 show the [five machines](#why-five-machines) and [test counts](#how-many-tests),
-then return to [the 576-element mystery](#three-ways-to-fool-a-green-test-suite).
+then return to [the 576-element mystery](#four-ways-to-fool-a-green-test-suite).
 The [Linux commands](#try-it-on-linux) are at the end.
 
 ## What we are building
@@ -246,6 +246,9 @@ a second question. Adding them to the pytest count would double-count work.
 | Check | Scale | What it can catch |
 |---|---:|---|
 | [Public API inventory](AI%20Files/PUBLIC_API_COVERAGE.md) | 1,802 entries and argument rows | A missing method, a changed signature or a stale test reference |
+| [NumPy comparison](AI%20Files/NUMPY_CONTRACT_AUDIT.md) | 308,215 paired calls per release | Differences in values, layout, writes, sharing, or which arguments are accepted |
+| [Guarded destinations](AI%20Files/numpy-contract/out.csv) | 3,312 calls per release | A write that missed its slot, changed a neighboring byte or returned a different array |
+| [Ties between signed zeros](AI%20Files/NUMPY_CONTRACT_AUDIT.md#a-tied-zero-can-change-sign-on-the-same-machine) | 1,960 cases per environment | A change in the sign of a minimum or maximum that passes ordinary equality checks |
 | [Call forms](AI%20Files/tools/path_forms.py) | 2,104 cases per diagnostic configuration | Differences between omitted, positional and keyword arguments |
 | [Argument omission](AI%20Files/tools/path_effects.py) | 1,942 trials covering 773 optional argument pairs | A function that accepts a keyword and silently ignores it |
 | [Length and stride boundaries](AI%20Files/tools/path_boundaries.py) | 10,173 probes per configuration | An empty input, a short vector, a scalar remainder or a reversed view that takes the wrong path |
@@ -254,7 +257,9 @@ a second question. Adding them to the pytest count would double-count work.
 | [Quiet NaN probes](AI%20Files/tools/path_payload.py) | 2,268 cases per host | Wrong operand bits, output identity or overwritten padding |
 | [Dispatch probes](AI%20Files/tools/path_dispatch.py) | 268 cases per configuration | Whether input layout, overlap or scalar form changes the selected path |
 | [Worker probes](AI%20Files/tools/path_packed.py) | 44 packed jobs and 36 [predicate trials](AI%20Files/tools/path_workers.py) per native host | Work that starts in parallel and quietly repeats on the caller |
-| [Fallback probes](AI%20Files/tools/path_fallbacks.py) | 833 cases per configuration | A type check that keeps ordinary fixtures out of the generic implementation |
+| [Fallback probes](AI%20Files/tools/path_fallbacks.py) | 2,165 cases per configuration | A type check that bypasses a generic loop, a missing vector block or a copy that should have been avoided |
+| [Storage probes](AI%20Files/tools/path_storage.py) | 536 cases per configuration | A writable export of a read-only array, a missed stride check or a destructive overlapping copy |
+| [Randomized layout checks](AI%20Files/vectorization-audit/path-coverage/next-controls/layout/check_edges.py) | 20,800 cases per native release | Wrong result strides, a write outside a supplied output, changed truth bytes or a false assumption that a divisor repeats |
 | [Full timing chart](benchmarks/full_benchmark.py) | 4,504 rows, 4,501 paired with NumPy | A regression in one operation, size or layout |
 | [Additional sweeps](AI%20Files/tools/path_replay.py) | 5,604 fixtures per configuration | Abrupt changes with width, shape, broadcasting or output layout |
 
@@ -376,6 +381,16 @@ compiler-generated profile counters and inspect the merged results with
 several instances of the same template. Counts from different toolchains
 can therefore have different denominators.
 
+We also found a bug in our own coverage tool. For each of 104 C++
+source positions it assigned two counters to the same branch or loop
+body. The instrumented program incremented the first one. Our report
+looked up the second. Across ten builds, [432 combinations of position
+and build](AI%20Files/vectorization-audit/path-coverage/next-controls/layout/before-counters.csv.gz)
+had passing tests that the report missed. We fixed the generator,
+made the reader reject duplicate counters and collected fresh traces.
+The counter for evaluating a condition still has a separate job from
+the one that counts how often the condition was true.
+
 Windows supplied a useful control in the earlier profiling run. Fred's ordinary
 common-kernel build passed 20,527 tests. With MSVC profile instrumentation
 enabled, 22 tests failed on paired quiet NaNs with a singleton operand.
@@ -438,6 +453,45 @@ unchanged cases separately when the set of fixtures grows.
 
 A result 10% faster than NumPy still misses a 1.2× target. These columns
 measure engineering goals. The pass and fail columns above measure behavior.
+
+### When two correct answers take different amounts of work
+
+Suppose you have two column-major arrays, each shaped `(4097, 3, 5)`.
+Stacking them on axis zero makes an array shaped `(2, 4097, 3, 5)`.
+NumPy can put the two blocks next to each other. An earlier version
+of nvarray rearranged both blocks into row-major order. A test that
+compared every value passed. A test that also compared the byte strides
+exposed the difference.
+
+On Fluffy, that earlier version took 37.98 µs against NumPy's 24.61 µs
+for float64. When both libraries allocated a new row-major destination
+inside the timer, the times were 36.63 µs and 95.92 µs respectively.
+We kept the default benchmark and changed how nvarray chooses the order
+of a new result. The [separate control](AI%20Files/vectorization-audit/path-coverage/next-controls/layout/stack_order.py)
+also measures writing to a destination the caller already owns.
+Once both default calls returned the same strides, Fluffy took 25.26 µs
+with NumPy and 23.35 µs with nvarray. Reusing an existing row-major
+destination took 95.64 µs and 37.54 µs, respectively. The destination
+changes what has to move through memory.
+
+We kept the old binary long enough to test the test itself. All 7,901
+selected tests passed on it. Running those same tests with a second
+[comparison](AI%20Files/NUMPY_CONTRACT_AUDIT.md) caught 1,998 stride
+differences across two public spellings of `stack` and eight more in
+`cross`, which calls `stack`. All 2,006 disappeared on the next build.
+Replaying both libraries' benchmark calls still found 120 rows per host
+with different strides on axes that contain multiple elements. Consult
+the [flagged comparisons](AI%20Files/numpy-contract/flagged-timings.csv)
+before attributing a speed ratio to a faster inner loop.
+
+An independent scalar check also earns its keep. On all five machines
+we filled 32 Boolean elements with true and asked NumPy 2.5.5 to report
+which of 16 zeros were NaNs, writing to every other element. Fourteen
+of those 16 slots still read true. nvarray cleared all 16. The
+[small reproducer](AI%20Files/NUMPY_CONTRACT_AUDIT.md#reproducing-the-numpy-predicate-problem)
+runs with NumPy alone.
+
+### Real applications
 
 On Fluffy, the Weave signed-distance-field example generated the same
 mesh vertices in **17.881 s with NumPy and 5.210 s with nvarray**, a
@@ -510,6 +564,7 @@ For a longer session, run the checks in layers.
 .venv/bin/python -m pytest -q
 make PYTHON=.venv/bin/python test
 make PYTHON=.venv/bin/python audit_tests
+make PYTHON=.venv/bin/python audit_numpy
 .venv/bin/python -m benchmarks.vectorization_audit --differential-only
 .venv/bin/python -m benchmarks.full_benchmark --common --verify-common
 .venv/bin/python -m benchmarks.full_benchmark
@@ -521,7 +576,9 @@ The first command reproduces the functional collection. `make test`
 runs it again with six additional checks for the argument-omission
 experiment. The 157 cases in `audit_tests` test the audit machinery
 itself, including whether a missing sample or a stale source hash gets
-through the checks.
+through the checks. `audit_numpy` replays the public operations against
+the local NumPy installation and compares the results with earlier
+observations. It writes its output under `build/numpy-contract`.
 The full benchmark commands take longer and write reports. The last
 command checks the saved five-host evidence. It
 doesn't launch the other machines. It deliberately exits nonzero for

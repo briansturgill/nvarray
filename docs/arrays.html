@@ -154,14 +154,20 @@ views.</p></div>
 </code></dt>
 <dd>
 <div class="desc"><p>Test whether all elements are true.</p>
-<p>Test whether all elements are true over an axis or the entire array.</p></div>
+<p>Test whether all elements are true over an axis or the entire array.</p>
+<p><code>out</code> reuses a writable destination with the exact result shape.</p>
+<p><code>keepdims=True</code> retains reduced axes as dimensions of length one.
+<code>axis=None</code> reduces the entire array. An integer selects one axis.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.any"><code class="name flex">
 <span>def <span class="ident">any</span></span>(<span>self, axis=None, keepdims=False, *, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Test whether any element is true.</p>
-<p>Test whether any element is true over an axis or the entire array.</p></div>
+<p>Test whether any element is true over an axis or the entire array.</p>
+<p><code>out</code> reuses a writable destination with the exact result shape.</p>
+<p><code>keepdims=True</code> retains reduced axes as dimensions of length one.
+<code>axis=None</code> reduces the entire array. An integer selects one axis.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.astype"><code class="name flex">
 <span>def <span class="ident">astype</span></span>(<span>self, /, dtype, *, copy=True)</span>
@@ -193,28 +199,40 @@ hardware-reported invalid conversion emits a <code>RuntimeWarning</code>.</p></d
 </code></dt>
 <dd>
 <div class="desc"><p>Find maximum values along an axis.</p>
-<p>Return the maximum over one axis or the entire array.</p></div>
+<p>Return the maximum over one axis or the entire array.</p>
+<p><code>out</code> reuses a writable destination with the exact result shape.</p>
+<p><code>keepdims=True</code> retains reduced axes as dimensions of length one.
+<code>axis=None</code> reduces the entire array. An integer selects one axis.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.mean"><code class="name flex">
 <span>def <span class="ident">mean</span></span>(<span>self, axis=None, keepdims=False, *, dtype=None, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute arithmetic means.</p>
-<p>Return means over axes with optional dtype and output.</p></div>
+<p>Return means over axes with optional dtype and output.</p>
+<p><code>keepdims=True</code> retains reduced axes as dimensions of length one.
+<code>axis=None</code> reduces the entire array. An integer or tuple selects axes.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.min"><code class="name flex">
 <span>def <span class="ident">min</span></span>(<span>self, axis=None, keepdims=False, *, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Find minimum values along an axis.</p>
-<p>Return the minimum over one axis or the entire array.</p></div>
+<p>Return the minimum over one axis or the entire array.</p>
+<p><code>out</code> reuses a writable destination with the exact result shape.</p>
+<p><code>keepdims=True</code> retains reduced axes as dimensions of length one.
+<code>axis=None</code> reduces the entire array. An integer selects one axis.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.prod"><code class="name flex">
 <span>def <span class="ident">prod</span></span>(<span>self, axis=None, keepdims=False, *, dtype=None, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute products along an axis.</p>
-<p>Multiply elements over one axis or the entire array.</p></div>
+<p>Multiply elements over one axis or the entire array.</p>
+<p>Supply dtype to select the accumulation and result type.
+<code>out</code> reuses a writable destination with the exact result shape.</p>
+<p><code>keepdims=True</code> retains reduced axes as dimensions of length one.
+<code>axis=None</code> reduces the entire array. An integer selects one axis.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.ravel"><code class="name flex">
 <span>def <span class="ident">ravel</span></span>(<span>self, /)</span>
@@ -239,7 +257,9 @@ Python scalar if the array contains exactly one element.</p></div>
 </code></dt>
 <dd>
 <div class="desc"><p>Sum elements along specified axes.</p>
-<p>Sum elements over axes with optional dtype and output.</p></div>
+<p>Sum elements over axes with optional dtype and output.</p>
+<p><code>keepdims=True</code> retains reduced axes as dimensions of length one.
+<code>axis=None</code> reduces the entire array. An integer or tuple selects axes.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.tobytes"><code class="name flex">
 <span>def <span class="ident">tobytes</span></span>(<span>self, /, order='C')</span>

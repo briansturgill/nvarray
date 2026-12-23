@@ -319,7 +319,7 @@ cdef void _float_scalar_loop(
     if (
         NVARRAY_IEEE_BINARY64
         and op in (0, 2)
-        and _float_magnitude_bits(scalar) > <uint64_t>0x7ff0000000000000
+        and _float_magnitude_bits(scalar) > <uint64_t>0x7FF0000000000000
     ):
         if reverse:
             nvarray_common_commutative_arithmetic(&scalar, source, out, size, 0, 1, op)
@@ -2029,28 +2029,50 @@ cdef extern from "_kernels/arithmetic.h":
         bint column,
     ) noexcept
     void nvarray_strided_repeated_row_arithmetic(
-        const double *source, double *target, const double *values,
-        Py_ssize_t rows, Py_ssize_t width, Py_ssize_t source_row,
-        Py_ssize_t source_column, Py_ssize_t value_row, Py_ssize_t value_column,
-        Py_ssize_t target_row, Py_ssize_t target_column,
-        int op, bint reverse,
+        const double *source,
+        double *target,
+        const double *values,
+        Py_ssize_t rows,
+        Py_ssize_t width,
+        Py_ssize_t source_row,
+        Py_ssize_t source_column,
+        Py_ssize_t value_row,
+        Py_ssize_t value_column,
+        Py_ssize_t target_row,
+        Py_ssize_t target_column,
+        int op,
+        bint reverse,
     ) noexcept
     bint nvarray_try_dense_column_broadcast(
-        const double *source, void *target, const double *values,
-        Py_ssize_t rows, Py_ssize_t width, Py_ssize_t value_row, int op
+        const double *source,
+        void *target,
+        const double *values,
+        Py_ssize_t rows,
+        Py_ssize_t width,
+        Py_ssize_t value_row,
+        int op,
     ) noexcept
     void nvarray_strided_broadcast_compare(
-        const double *source, unsigned char *target, const double *values,
-        Py_ssize_t rows, Py_ssize_t width, Py_ssize_t source_row,
-        Py_ssize_t source_column, Py_ssize_t value_row, Py_ssize_t value_column,
-        Py_ssize_t target_row, Py_ssize_t target_column, int op,
+        const double *source,
+        unsigned char *target,
+        const double *values,
+        Py_ssize_t rows,
+        Py_ssize_t width,
+        Py_ssize_t source_row,
+        Py_ssize_t source_column,
+        Py_ssize_t value_row,
+        Py_ssize_t value_column,
+        Py_ssize_t target_row,
+        Py_ssize_t target_column,
+        int op,
     ) noexcept
 
 
 cdef inline bint _matches_singleton_column(nvarray candidate, nvarray result) noexcept:
     cdef Py_ssize_t axis
     if (
-        result._ndim < 2 or candidate._ndim != result._ndim
+        result._ndim < 2
+        or candidate._ndim != result._ndim
         or candidate._dims[candidate._ndim - 1] != 1
     ):
         return False
@@ -2085,7 +2107,10 @@ cdef bint _packed_repeated_float_broadcast(
         or (size < 96 and (result._ndim != 2 or _is_contiguous(result)))
         or result._ndim < 2
         or result._dims[result._ndim - 1] < 2
-        or (logical and (not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)))
+        or (
+            logical
+            and (not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t))
+        )
         or not nvarray_can_reorder_float_elements()
     ):
         return False
@@ -2105,7 +2130,9 @@ cdef bint _packed_repeated_float_broadcast(
         return False
     vector_column = not column and _matches_singleton_column(vector, result)
     vector_size = rows if vector_column else width
-    if not vector_column and (_array_size(vector) != width or vector._dims[vector._ndim - 1] != width):
+    if not vector_column and (
+        _array_size(vector) != width or vector._dims[vector._ndim - 1] != width
+    ):
         return False
     if vector._storage.kind == INT and (vector_column or width > 64):
         return False
@@ -2126,7 +2153,11 @@ cdef bint _packed_repeated_float_broadcast(
     source = <double*>matrix._storage.data + matrix._offset
     if not comparison:
         target = <double*>result._storage.data + result._offset
-    vector_step = (1 if dense else vector._steps[0]) if vector_column else vector._steps[vector._ndim - 1]
+    vector_step = (
+        (1 if dense else vector._steps[0])
+        if vector_column
+        else vector._steps[vector._ndim - 1]
+    )
     source_row = (1 if column else width) if dense else matrix._steps[0]
     source_column = 0 if column else matrix._steps[matrix._ndim - 1]
     target_row = width if dense else result._steps[0]
@@ -2135,9 +2166,7 @@ cdef bint _packed_repeated_float_broadcast(
     value_column = 0 if vector_column else vector_step
     if vector._storage.kind == FLOAT:
         repeated = <double*>vector._storage.data + vector._offset
-        if op in (0, 2) and _contains_nan_strided(
-            repeated, vector_size, vector_step
-        ):
+        if op in (0, 2) and _contains_nan_strided(repeated, vector_size, vector_step):
             # Retain the ordinary operand-order handling for NaN payloads.
             return False
         if not vector_column and width <= 64:
@@ -2147,7 +2176,11 @@ cdef bint _packed_repeated_float_broadcast(
             value_column = 1
     else:
         for i in range(width):
-            values[i] = <double>(<int64_t*>vector._storage.data)[vector._offset + i * vector_step]
+            values[i] = (
+                <double>(<int64_t*>vector._storage.data)[
+                    vector._offset + i * vector_step
+                ]
+            )
         repeated = values
         value_column = 1
     if (
@@ -2156,12 +2189,19 @@ cdef bint _packed_repeated_float_broadcast(
         and source_row == target_row == width
         and (
             (8 <= op <= 13 and (5 <= width <= 7 or (NVARRAY_X64_SSE2 and width >= 16)))
-            or (op == 3 and reverse and (
-                5 <= width <= 7
-                or (8 <= width <= 9 and (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64)
-                    and not NVARRAY_DARWIN_ARM64)
-                or (NVARRAY_X64_SSE2 and width >= 16)
-            ))
+            or (
+                op == 3
+                and reverse
+                and (
+                    5 <= width <= 7
+                    or (
+                        8 <= width <= 9
+                        and (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64)
+                        and not NVARRAY_DARWIN_ARM64
+                    )
+                    or (NVARRAY_X64_SSE2 and width >= 16)
+                )
+            )
         )
     ):
         if comparison:
@@ -2172,7 +2212,11 @@ cdef bint _packed_repeated_float_broadcast(
                     op -= 4
             if nvarray_try_dense_column_broadcast(
                 source, <unsigned char*>result._storage.data + result._offset,
-                repeated, rows, width, value_row, op
+                repeated,
+                rows,
+                width,
+                value_row,
+                op,
             ):
                 return True
             if reverse:
@@ -2207,8 +2251,16 @@ cdef bint _packed_repeated_float_broadcast(
                 op -= 4
         nvarray_strided_broadcast_compare(
             source, <unsigned char*>result._storage.data + result._offset,
-            repeated, rows, width, source_row, source_column, value_row, value_column,
-            target_row, target_column, op,
+            repeated,
+            rows,
+            width,
+            source_row,
+            source_column,
+            value_row,
+            value_column,
+            target_row,
+            target_column,
+            op,
         )
         return True
     if op == 3:
@@ -2222,17 +2274,34 @@ cdef bint _packed_repeated_float_broadcast(
             else:
                 for row in range(matrix._dims[0]):
                     if not _nonzero_strided_divisors(
-                        source + row * matrix._steps[0], 1 if column else width, source_column
+                        source + row * matrix._steps[0],
+                        1 if column else width,
+                        source_column,
                     ):
                         return False
-        elif not _nonzero_strided_divisors(repeated, vector_size, value_row if vector_column else value_column):
+        elif not _nonzero_strided_divisors(
+            repeated, vector_size, value_row if vector_column else value_column
+        ):
             return False
     if packed:
-        nvarray_repeated_row_arithmetic(source, target, values, size, width, op, reverse, column)
+        nvarray_repeated_row_arithmetic(
+            source, target, values, size, width, op, reverse, column
+        )
     else:
         nvarray_strided_repeated_row_arithmetic(
-            source, target, repeated, rows, width,
-            source_row, source_column, value_row, value_column, target_row, target_column, op, reverse,
+            source,
+            target,
+            repeated,
+            rows,
+            width,
+            source_row,
+            source_column,
+            value_row,
+            value_column,
+            target_row,
+            target_column,
+            op,
+            reverse,
         )
     return True
 
@@ -2291,17 +2360,28 @@ cdef void _broadcast_mixed_float_arrays(
     cached_operation = NULL
     _broadcast_rows_init(&it, a, b, result, size)
     bounded_mixed = (
-        output_supplied and op in (4, 14)
-        and a._storage.kind != BOOL and b._storage.kind != BOOL
+        output_supplied
+        and op in (4, 14)
+        and a._storage.kind != BOOL
+        and b._storage.kind != BOOL
         and result._ndim == 2
         and (
             not NVARRAY_AARCH64_GLIBC_239
-            or (it.rows >= 32 and a._storage.kind == FLOAT and it.step_a == 1 and out_step == 1)
+            or (
+                it.rows >= 32
+                and a._storage.kind == FLOAT
+                and it.step_a == 1
+                and out_step == 1
+            )
         )
         and nvarray_can_reorder_float_elements()
     )
     small_mixed = it.rows < 32 or (NVARRAY_MSVC_SCALAR_LIBM and it.rows == 32)
-    if bounded_mixed and small_mixed and _broadcast_bounded_mixed_divmod(a, b, result, &it, op):
+    if (
+        bounded_mixed
+        and small_mixed
+        and _broadcast_bounded_mixed_divmod(a, b, result, &it, op)
+    ):
         return
     if op == 4:
         if (
@@ -2367,7 +2447,8 @@ cdef void _broadcast_mixed_float_arrays(
     ):
         return
     if (
-        bounded_mixed and not small_mixed
+        bounded_mixed
+        and not small_mixed
         and _broadcast_bounded_mixed_divmod(a, b, result, &it, op)
     ):
         return
@@ -2577,9 +2658,9 @@ cdef bint _broadcast_binary_native(
     cdef Py_ssize_t first_step, second_step, first_size, second_size, operand_size
     cdef bint nan_checked = False
     cdef bint packed = False
-    if (op <= 3 or 8 <= op <= 13 or 20 <= op <= 22) and _packed_repeated_float_broadcast(
-        a, b, result, size, op
-    ):
+    if (
+        op <= 3 or 8 <= op <= 13 or 20 <= op <= 22
+    ) and _packed_repeated_float_broadcast(a, b, result, size, op):
         return True
     if op == 3 and kind == INT and b._storage.kind == INT:
         _broadcast_int_true_divide(a, b, result, size)
@@ -2589,7 +2670,8 @@ cdef bint _broadcast_binary_native(
             op <= 3 or 8 <= op <= 13 or (output_supplied and op in (4, 5, 14))
         ):
             if (
-                result._ndim == 2 and result._dims[0] >= 32
+                result._ndim == 2
+                and result._dims[0] >= 32
                 and (op == 14 or (NVARRAY_GLIBC_SCALE_COLUMNS and op == 4))
             ) and (
                 (kind == FLOAT and b._storage.kind == INT)
@@ -3192,8 +3274,10 @@ cdef inline nvarray _copy_output(nvarray result, nvarray output):
     if _is_contiguous(result) and _is_contiguous(output):
         memcpy(target, source, size * width)
     elif (
-        not NVARRAY_COMMON_KERNELS and size >= 32
-        and _is_contiguous(result) and _is_reversed_contiguous_unary(output)
+        not NVARRAY_COMMON_KERNELS
+        and size >= 32
+        and _is_contiguous(result)
+        and _is_reversed_contiguous_unary(output)
     ):
         nvarray_copy_reverse_flat(target - (size - 1) * width, source, size, <int>width)
     elif _is_contiguous(result) and output._ndim == 2:
@@ -3266,8 +3350,16 @@ cdef bint _disjoint_interleaved_outputs(
     period = _output_stride_gcd(right, period, right_width)
     if period < width + right_width:
         return False
-    a = <uintptr_t>(<char*>left._storage.data + left._offset * <Py_ssize_t>width) % period
-    b = <uintptr_t>(<char*>right._storage.data + right._offset * <Py_ssize_t>right_width) % period
+    a = (
+        <uintptr_t>(
+            <char*>left._storage.data + left._offset * <Py_ssize_t>width
+        ) % period
+    )
+    b = (
+        <uintptr_t>(
+            <char*>right._storage.data + right._offset * <Py_ssize_t>right_width
+        ) % period
+    )
     gap = b - a if b >= a else period - (a - b)
     return gap >= width and period - gap >= right_width
 
@@ -3363,8 +3455,12 @@ cdef nvarray _direct_unary_destination(
 
 
 cdef nvarray _direct_unary_span_destination(
-    object value, object out, int kind, bint allow_fortran,
-    Py_ssize_t *source_offset, Py_ssize_t *target_offset,
+    object value,
+    object out,
+    int kind,
+    bint allow_fortran,
+    Py_ssize_t *source_offset,
+    Py_ssize_t *target_offset,
 ):
     """Validate a disjoint output with the same dense physical traversal."""
     cdef nvarray a, output

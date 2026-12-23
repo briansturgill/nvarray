@@ -842,7 +842,9 @@ def test_broadcast_output_benchmark(benchmark, backend, rows, dtypes, strided, n
     output_dtype = (
         bool
         if name in comparisons | logical
-        else {"f": float, "i": int, "b": bool}[np.result_type(left_dtype, right_dtype).kind]
+        else {"f": float, "i": int, "b": bool}[
+            np.result_type(left_dtype, right_dtype).kind
+        ]
     )
     if name in ("divide", "true_divide"):
         output_dtype = float

@@ -2579,12 +2579,24 @@ cdef Py_ssize_t _arg_extreme_layout(
     cdef _extreme_type current
     if ax >= 0:
         if (
-            _extreme_type is double and NVARRAY_ARG_COLUMNS
-            and NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t)
-            and a._ndim == 2 and ax == 0 and n >= 64 and 1 < length <= 128
+            _extreme_type is double
+            and NVARRAY_ARG_COLUMNS
+            and NVARRAY_IEEE_BINARY64
+            and sizeof(double) == sizeof(uint64_t)
+            and a._ndim == 2
+            and ax == 0
+            and n >= 64
+            and 1 < length <= 128
             and (a._steps[0] > 1 or a._steps[0] < -1)
-            and nvarray_arg_columns(<const double*>data + offset, target, n, length,
-                                    a._steps[0], a._steps[1], find_max)
+            and nvarray_arg_columns(
+                <const double*>data + offset,
+                target,
+                n,
+                length,
+                a._steps[0],
+                a._steps[1],
+                find_max,
+            )
         ):
             return target[length - 1]
         if _extreme_type is double and (

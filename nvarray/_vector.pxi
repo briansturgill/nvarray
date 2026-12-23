@@ -1506,8 +1506,14 @@ cdef int _coplanar_bounded_integer(
         x = _read_int(points._storage, offset)
         y = _read_int(points._storage, offset + col_step)
         z = _read_int(points._storage, offset + 2 * col_step)
-        if (x < -262144 or x > 262144 or y < -262144 or y > 262144 or
-                z < -262144 or z > 262144):
+        if (
+            x < -262144
+            or x > 262144
+            or y < -262144
+            or y > 262144
+            or z < -262144
+            or z > 262144
+        ):
             return -1
         if nx * (x - xyz[0][0]) + ny * (y - xyz[0][1]) + nz * (z - xyz[0][2]):
             return 0

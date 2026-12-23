@@ -919,10 +919,14 @@ cdef object _binary(object left, object right, int op, object out=None):
                 and NVARRAY_MSVC_X64
                 and size >= 32768
                 and nvarray_parallel_elementwise(
-                    <double*>a._storage.data + a._offset,
-                    <double*>b._storage.data + b._offset,
-                    <double*>result._storage.data,
-                    size, NVARRAY_PACKED_ADD + op,
+                    <double*
+                    >a._storage.data + a._offset,
+                    <double*
+                    >b._storage.data + b._offset,
+                    <double*
+                    >result._storage.data,
+                    size,
+                    NVARRAY_PACKED_ADD + op,
                 )
             ):
                 return result
@@ -2496,6 +2500,28 @@ cdef object _binary(object left, object right, int op, object out=None):
             return result
         if (
             not options
+            and op == 3
+            and scalar_contiguous
+            and scalar_array._storage.kind == INT
+        ):
+            result = _new_array(shape, FLOAT, False)
+            if size:
+                _begin_float_errors(&saved_errors)
+                _integer_scalar_true_division(
+                    <int64_t*
+                    >scalar_array._storage.data + scalar_array._offset,
+                    <double*
+                    >result._storage.data,
+                    size,
+                    scalar,
+                    reverse,
+                    &divide_by_zero,
+                    &invalid,
+                )
+                _finish_float_errors(&saved_errors, op, divide_by_zero, invalid)
+            return result
+        if (
+            not options
             and not scalar_contiguous
             and scalar_array._ndim >= 1
             and scalar_array._storage.kind == INT
@@ -3420,8 +3446,11 @@ cdef object _binary(object left, object right, int op, object out=None):
     if float_errors:
         _begin_float_errors(&saved_errors)
     if (
-        options and scalar_array is None and op in (4, 14)
-        and akind == bkind == FLOAT and output._ndim == 2
+        options
+        and scalar_array is None
+        and op in (4, 14)
+        and akind == bkind == FLOAT
+        and output._ndim == 2
         and _strided_output_safe(a, output, size)
         and _strided_output_safe(b, output, size)
         and _broadcast_repeated_float_divmod_output(a, b, output, size, op)
@@ -3593,8 +3622,8 @@ cdef object _binary(object left, object right, int op, object out=None):
             if op == 0:
                 if (
                     NVARRAY_IEEE_BINARY64
-                    and _float_magnitude_bits(x) > <uint64_t>0x7ff0000000000000
-                    and _float_magnitude_bits(y) > <uint64_t>0x7ff0000000000000
+                    and _float_magnitude_bits(x) > <uint64_t>0x7FF0000000000000
+                    and _float_magnitude_bits(y) > <uint64_t>0x7FF0000000000000
                 ):
                     nvarray_common_commutative_arithmetic(&x, &y, &z, 1, 0, 0, op)
                 else:
@@ -3604,8 +3633,8 @@ cdef object _binary(object left, object right, int op, object out=None):
             elif op == 2:
                 if (
                     NVARRAY_IEEE_BINARY64
-                    and _float_magnitude_bits(x) > <uint64_t>0x7ff0000000000000
-                    and _float_magnitude_bits(y) > <uint64_t>0x7ff0000000000000
+                    and _float_magnitude_bits(x) > <uint64_t>0x7FF0000000000000
+                    and _float_magnitude_bits(y) > <uint64_t>0x7FF0000000000000
                 ):
                     nvarray_common_commutative_arithmetic(&x, &y, &z, 1, 0, 0, op)
                 else:

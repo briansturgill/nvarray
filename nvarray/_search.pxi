@@ -826,7 +826,10 @@ def unravel_index(indices, shape, order="C"):
     cdef int64_t *destinations[4]
     cdef int64_t *source
     cdef int64_t index
-    if type(indices) in (int, bool) and -9223372036854775808 <= indices <= 9223372036854775807:
+    if (
+        type(indices) in (int, bool)
+        and -9223372036854775808 <= indices <= 9223372036854775807
+    ):
         index = indices
         total = _shape_size(dimensions)
         if order not in ("C", "F"):

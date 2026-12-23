@@ -684,9 +684,19 @@ cdef extern from *:
     }
     """
     bint nvarray_copy_unit_range(int64_t *target, Py_ssize_t count) noexcept
-    bint nvarray_cast_real_range(int64_t *integer, unsigned char *boolean, Py_ssize_t count, double start, double step) noexcept
-    void nvarray_fill_int_range(int64_t *target, Py_ssize_t count, int64_t start, int64_t step) noexcept
-    void nvarray_fill_float_range(double *target, Py_ssize_t count, double start, double step) noexcept
+    bint nvarray_cast_real_range(
+        int64_t *integer,
+        unsigned char *boolean,
+        Py_ssize_t count,
+        double start,
+        double step,
+    ) noexcept
+    void nvarray_fill_int_range(
+        int64_t *target, Py_ssize_t count, int64_t start, int64_t step
+    ) noexcept
+    void nvarray_fill_float_range(
+        double *target, Py_ssize_t count, double start, double step
+    ) noexcept
 
 
 def arange(start, stop=None, step=1, dtype=None):
@@ -758,8 +768,12 @@ def arange(start, stop=None, step=1, dtype=None):
         first = PyLong_AsLongLongAndOverflow(start, &overflow)
         small = not overflow and -2147483647 <= first <= 2147483647
         stride = PyLong_AsLongLongAndOverflow(step, &overflow)
-        small = (small and not overflow and -2147483647 <= stride <= 2147483647
-                 and n <= 4194304)
+        small = (
+            small
+            and not overflow
+            and -2147483647 <= stride <= 2147483647
+            and n <= 4194304
+        )
         if not small:
             delta = (n - 1) * step
             last = start + delta
@@ -779,19 +793,22 @@ def arange(start, stop=None, step=1, dtype=None):
             else:
                 real = <double*>result._storage.data
                 # Integer arguments perform exact integer arithmetic before conversion.
-                if ((small or (-(1 << 53) <= start <= (1 << 53) and
-                        -(1 << 53) <= last <= (1 << 53) and
-                        -(1 << 53) <= delta <= (1 << 53))) and
-                        fegetround() == FE_TONEAREST):
+                if (
+                    small
+                    or (
+                        -(1 << 53) <= start <= (1 << 53)
+                        and -(1 << 53) <= last <= (1 << 53)
+                        and -(1 << 53) <= delta <= (1 << 53)
+                    )
+                ) and fegetround() == FE_TONEAREST:
                     nvarray_fill_float_range(real, n, first, stride)
                 else:
                     for i in range(n):
                         real[i] = nvarray_int64_to_double(first + i * stride)
             return result
-    elif (
-        (type(start) is int or type(start) is float)
-        and (type(step) is float or (type(step) is int and
-             -(1 << 53) <= (n - 1) * step <= (1 << 53) and n > 1))
+    elif (type(start) is int or type(start) is float) and (
+        type(step) is float
+        or (type(step) is int and -(1 << 53) <= (n - 1) * step <= (1 << 53) and n > 1)
     ):
         origin = start
         increment = step
@@ -808,7 +825,9 @@ def arange(start, stop=None, step=1, dtype=None):
         if nvarray_cast_real_range(
             <int64_t*>result._storage.data if kind == INT else NULL,
             <unsigned char*>result._storage.data if kind == BOOL else NULL,
-            n, origin, increment,
+            n,
+            origin,
+            increment,
         ):
             return result
     for i in range(n):

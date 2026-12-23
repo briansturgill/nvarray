@@ -29,7 +29,7 @@ unary_routes = {}
 if args.manifest:
     from path_coverage import (HOSTS, MODES, ROOT, artifact_issues, dispatch_issues, packed_issues,
                                document, read, sha, source_hashes)
-    from path_site_proofs import build_constants
+    from path_site_proofs import binary_guards, build_constants
 
     root = args.manifest.resolve().parent
     run = document(args.manifest)
@@ -217,6 +217,9 @@ REVIEWED_ARITHMETIC_SOURCES = {
 arithmetic_review_current = bool(args.manifest) and all(
     current.get(source) == digest for source, digest in REVIEWED_ARITHMETIC_SOURCES.items()
 )
+binary_review_current = not args.manifest or (
+    arithmetic_review_current and bool(binary_guards(ROOT, current, ""))
+)
 
 
 # These repeated-operand C++ families are reached through the four calls
@@ -234,7 +237,7 @@ REPEATED_FAMILIES = re.compile(
 )
 # The extrema entry has the same reorder guard and its own exclusive
 # C++ dispatch family. Check its source hash independently.
-EXTREMA_SOURCE = "a615bee94da5272e7d80e49455d06fc9e3466ccf9e17e841be13e6ce153c3973"
+EXTREMA_SOURCE = "86fccf21d4e3643796fc991dd08862806135c368e5492f0343fa900ba96354e9"
 EXTREMA_FAMILIES = re.compile(
     r"\bnvarray_(?:strided_broadcast_extreme|strided_extreme_dispatch|"
     r"strided_extreme_loop|dense_column_extreme|paired_column_extreme|"
@@ -334,10 +337,10 @@ def dispatch_review(build, symbol):
             return ("platform dispatch",
                     "Both _array.pxi:1458,1470 and _conversion.pxi:307 require NVARRAY_X64_SSE2.")
         if symbol == "nvarray_disjoint_int_extreme_x64" and current.get("nvarray/_binary_math.pxi") == EXTREMA_SOURCE:
-            return ("platform dispatch", "_binary_math.pxi:1515 requires NVARRAY_X64_SSE2.")
+            return ("platform dispatch", "_binary_math.pxi:1527 requires NVARRAY_X64_SSE2.")
     if (symbol == "nvarray_vector_atan2_scalar" and current.get("nvarray/_binary_math.pxi") == EXTREMA_SOURCE
             and flags.get("NVARRAY_MSVC_ARM64") is False and flags.get("NVARRAY_MSVC_X64") is False):
-        return ("platform dispatch", "_binary_math.pxi:2097 requires MSVC ARM64 or MSVC x64.")
+        return ("platform dispatch", "_binary_math.pxi:2109 requires MSVC ARM64 or MSVC x64.")
 
 
 if arithmetic_review_current:
@@ -515,10 +518,10 @@ def review(build, r):
                 "guard excluded",
                 "_platform.pxi:10685 uses a preloaded scalar pair for RightStep == 0, so nvarray_load_where_pair<0> is not called.",
             )
-        if "nvarray_add_contiguous_edges" in name:
+        if binary_review_current and "nvarray_add_contiguous_edges" in name:
             return (
                 "platform dispatch",
-                "_binary_math.pxi:3705 only uses the edge guard inside the x64 SSE2 packed-output path.",
+                "_binary_math.pxi:3990-3991 and 4349 via 4456-4460 require x64 SSE2.",
             )
     if (
         re.search(r"__pyx_(?:tp_|sq_|specialmethod_|gb_|unpickle_)", name)
@@ -653,10 +656,13 @@ def review(build, r):
             "platform dispatch",
             "_predicates.pxi:211 selects native ARM reversed predicate before the non-ARM fallback.",
         )
-    if "nvarray_quiet_scalar_common_prefix" in name and "common" not in build:
+    if ("nvarray_quiet_scalar_common_prefix" in name and arithmetic_review_current
+            and any(capabilities[build].get(flag) for flag in
+                    ("NVARRAY_ARM_NEON", "NVARRAY_MSVC_ARM64", "NVARRAY_X64_SSE2"))):
         return (
             "platform dispatch",
-            "_binary_math.pxi:119 common scalar prefix is guarded by NVARRAY_COMMON_KERNELS.",
+            "_platform.pxi:13757-13761 compiles only a return of -1 on this build. "
+            "The calls at _binary_math.pxi:116 and 120 cannot enter the common prefix.",
         )
     if re.search(
         r"nvarray_numpy_fits_int64<(?:signed char|unsigned char|short|unsigned short|int|unsigned int|__int64|long(?: long)?),",
@@ -704,6 +710,19 @@ def review(build, r):
             "platform dispatch",
             "_predicates.pxi:1687 and _platform.pxi:14441 MSVC x64-only reversed product tree.",
         )
+    if binary_review_current and build == "amd64-windows":
+        for symbol, proof in {
+            "_direct_float_vector_extreme": "_binary_math.pxi:1921 and 1951 require ARM64 kernels.",
+            "_direct_packed_add_output": "_binary_math.pxi:4435 requires ARM NEON.",
+            "_direct_float_vector_arithmetic": "_binary_math.pxi:4466, 4525 and 4580 require ARM64 kernels.",
+            "_direct_short_float_power": "_binary_math.pxi:4861 requires ARM64 or x64 libmvec (glibc in _platform.pxi:1640-1648).",
+            "nvarray_owned_integer_binary_loop<15>": "_binary_dispatch.pxi:660-663 routes bitwise operations to SSE2.",
+            "nvarray_owned_integer_binary_loop<6>": "_binary_dispatch.pxi:660-663 routes bitwise operations to SSE2.",
+            "nvarray_owned_integer_binary_loop<7>": "_binary_dispatch.pxi:660-663 routes bitwise operations to SSE2.",
+            "nvarray_packed_arithmetic_flags": "_binary_dispatch.pxi:16 and _binary_math.pxi:3914, 3971 and 4435 require ARM NEON.",
+        }.items():
+            if symbol in name:
+                return "platform dispatch", proof
     if "amd64-windows" == build:
         for symbol, proof in {
             "nvarray_common_packed_divide": "_platform.pxi common GCC AArch64-only packed division guard",
@@ -728,10 +747,6 @@ def review(build, r):
             "nvarray_bounded_array_remainder": "_platform.pxi Darwin or glibc vector library guard",
             "nvarray_mixed_ge_three_rows": "_platform.pxi ARM64 mixed row guard",
             "nvarray_darwin_remainder_columns": "_arithmetic_kernels.pxi:326 Darwin ARM64 guard",
-            "_direct_float_vector_extreme": "_binary_math.pxi:1645 ARM64 kernel guard",
-            "_direct_packed_add_output": "_binary_math.pxi:4105 ARM NEON guard",
-            "_direct_float_vector_arithmetic": "_binary_math.pxi:4137 ARM64 guard",
-            "_direct_short_float_power": "_binary_math.pxi ARM64 native short power guard",
             "_gather_bool_mask_neon": "_indexing_kernels.pxi:922 ARM native gather guard",
             "_scatter_short_exact_mask": "_array.pxi:998 ARM64 mask scatter guard",
             "_fresh_directed_rounding": "_unary_math.pxi:1967 ARM64 directed rounding guard",
@@ -739,10 +754,6 @@ def review(build, r):
             "nvarray_glibc_libm_small": "_platform.pxi:3932 glibc AArch64 2.39 guard",
             "nvarray_common_fextreme": "_platform.pxi:11928 common AArch64 guard",
             "nvarray_norm_abs_sum_neon": "_platform.pxi:2386 native ARM64 guard",
-            "nvarray_owned_integer_binary_loop<15>": "_binary_dispatch.pxi:659 native bitwise dispatch bypasses portable loop",
-            "nvarray_owned_integer_binary_loop<6>": "_binary_dispatch.pxi:659 native bitwise dispatch bypasses portable loop",
-            "nvarray_owned_integer_binary_loop<7>": "_binary_dispatch.pxi:659 native bitwise dispatch bypasses portable loop",
-            "nvarray_packed_arithmetic_flags": "_binary_math.pxi:3711 ordered native flags helper requires ARM NEON",
         }.items():
             if symbol in name:
                 return "platform dispatch", proof
@@ -764,10 +775,10 @@ def review(build, r):
                 "platform dispatch",
                 "_platform.pxi:5579 requires x64 AVX2 variable-shift kernel support.",
             )
-        if "nvarray_vector_atan2_scalar" in name:
+        if binary_review_current and "nvarray_vector_atan2_scalar" in name:
             return (
                 "platform dispatch",
-                "_binary_math.pxi:1827 calls scalar atan2 vector helper only on MSVC ARM64/x64.",
+                "_binary_math.pxi:2109 calls the scalar atan2 vector helper only on MSVC ARM64/x64.",
             )
     if build == "arm64-darwin" and "nvarray_disjoint_int_extreme_x64" in name:
         return (

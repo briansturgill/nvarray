@@ -27,9 +27,15 @@ documents:
 test:
 	$(PYTHON) -m pytest tests "AI Files/tools/test_path_effects.py"
 
-.PHONY: audit_tests audit_coverage
+.PHONY: audit_tests audit_coverage audit_numpy
 audit_tests:
 	$(PYTHON) -m pytest -q "AI Files/tools"
+
+audit_numpy:
+	$(PYTHON) -B "AI Files/tools/numpy_contract.py" build/numpy-contract --check "AI Files/numpy-contract"
+	$(PYTHON) -B "AI Files/tools/numpy_values.py" build/numpy-contract
+	$(PYTHON) -B "AI Files/tools/numpy_controls.py" build/numpy-contract
+	$(PYTHON) -B -m pytest -q "AI Files/tools/test_numpy_contract.py"
 
 audit_coverage:
 	$(PYTHON) "AI Files/tools/path_coverage.py" --manifest "AI Files/vectorization-audit/path-coverage/manifest.json"

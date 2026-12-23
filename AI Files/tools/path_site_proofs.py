@@ -243,7 +243,7 @@ REORDER_GUARDS = {
         "_packed_repeated_float_broadcast",
     ),
     "nvarray/_binary_math.pxi": (
-        "a615bee94da5272e7d80e49455d06fc9e3466ccf9e17e841be13e6ce153c3973",
+        "86fccf21d4e3643796fc991dd08862806135c368e5492f0343fa900ba96354e9",
         "_packed_repeated_float_extreme",
     ),
 }
@@ -301,7 +301,8 @@ def reorder_exclusions(root, markers):
     return excluded
 
 
-BINARY_SOURCE = "a615bee94da5272e7d80e49455d06fc9e3466ccf9e17e841be13e6ce153c3973"
+BINARY_SOURCE = "86fccf21d4e3643796fc991dd08862806135c368e5492f0343fa900ba96354e9"
+ARITHMETIC_SOURCE = "c5e165514e2a5cbfd8b487e52451908ea0d95d080d2b2e31ccea118dcc6ea405"
 UNARY_CALLERS = {
     "nvarray/_array.pxi": "89117c02dee7c88c8fe7e3fc209609b5d54437d7589ea7ff99aa1413a40444d6",
     "nvarray/_unary_math.pxi": "d9e45e12347ed5a3d7a469564239615facae61b17e8473bbcf54042dd1638828",
@@ -323,10 +324,101 @@ def binary64_width_witness(root, markers, taken, rejected):
 
 
 DIVIDE_SOURCES = {
-    "nvarray/_division.pxi": "04ca9dcdc43c717a7ad1f1f808bd0e1000ba070732f30f5064c05e4bba3224e8",
+    "nvarray/_division.pxi": "2ca327ce4f59f9ea859d739453be53c98fb7e23c85a0203bf220eafc387d9c30",
     "nvarray/_indexing_kernels.pxi": "e91129a58dc494c6112d29657f8d1642621d1bbbb8c7d1d0b01f95c8b145f395",
     "nvarray/_operator_kernels.pxi": "5551c9d1cf4b032e5d7b1f8dd586bc2298e6985478d756ece40bd5d305d82b66",
 }
+
+
+# A reverse scalar fallback depends on every wrapper that can supply out.
+# Pin the callers as well as the implementation and check for new references.
+BINARY_CALLERS = {
+    **DIVIDE_SOURCES,
+    "nvarray/_binary_math.pxi": BINARY_SOURCE,
+    "nvarray/_array.pxi": "89117c02dee7c88c8fe7e3fc209609b5d54437d7589ea7ff99aa1413a40444d6",
+    "nvarray/_assembly.pxi": "0925a2a1c9e09639d280737871f985c437ba3feca6d68090ebb37c4925e3d4a1",
+    "nvarray/_binary_dispatch.pxi": "29288de598b7fa052e2dabb7a8fd9be4cd10e466690a394b6d7295b025fead2c",
+    "nvarray/_predicates.pxi": "b7e8932073ea3ac76dcc3b06a0413f50681fc92779fa612b2a186af0e71073be",
+    "nvarray/_shape.pxi": "5f44fb32ea20ae469adcbb2f210f3a1d043671dade388ba080b0465da20c93a7",
+    "nvarray/_vector.pxi": "99c169285df625b631ce3fdc5d021b2e4eb12d39f4e4ca43cb151c8bfbda2cfe",
+    "nvarray/_conversion.pxi": "9afe1421b8479128c55eb2e839554896a58b2226d1b17501faa28911f6df1d41",
+}
+
+
+def binary_guards(root, sources, width_witness):
+    """Return only decisions implied by all reviewed callers or earlier returns."""
+    import re
+
+    if not all(name in sources and sha256((root / name).read_text().encode()).hexdigest() == digest
+               for name, digest in BINARY_CALLERS.items()):
+        return {}
+    references = re.compile(
+        r"\b(?:_binary|_binary_special|_strided_float_scalar_output|_strided_float_arrays_output|"
+        r"_strided_float_division_rows|_strided_float_scalar_rows|_output_needs_temporary)\b")
+    for path in (root / "nvarray").rglob("*"):
+        if (path.suffix in (".pxi", ".pyx", ".pxd", ".h", ".cpp") and path.name != "_core.cpp"
+                and path.relative_to(root).as_posix() not in BINARY_CALLERS
+                and references.search(path.read_text())):
+            return {}
+
+    decisions = {}
+    dispatch = "nvarray/_binary_dispatch.pxi"
+    operator = "nvarray/_operator_kernels.pxi"
+    special = "nvarray/_binary_math.pxi"
+    reason = ("The only top-level _binary_special calls, at _binary_math.pxi:2622-2725, "
+              "pass 0 (fmax), 1 (fmin) or 2 (copysign). The recursive output fallback "
+              "at 2340 forwards that same op. The branch at 2455 returns for all three.")
+    decisions[special, 2455] = True, reason
+    for line in (2519, 2522, 2525, 2533):
+        decisions[special, line] = None, reason
+    scalar_left = (
+        "Only the public wrappers in _binary_math.pxi:4490-5544 pass an output to _binary. "
+        "They return through _store_result for a scalar left operand. The other callers "
+        "omit out. The only reverse assignment after shift dispatch is at "
+        "_binary_dispatch.pxi:2186 and requires a Python scalar on the left.")
+    for line in (966, 1478, 2675, 2683, 2691, 2775):
+        decisions[dispatch, line] = False, scalar_left
+    for line in (2776, 2778, 2780, 2782):
+        decisions[dispatch, line] = None, scalar_left
+    scalar_rows = (scalar_left + " The only other _strided_float_scalar_output caller is "
+                   "_division.pxi:406. Its scalar-left case already returned at 363.")
+    for line in (1449, 1456, 1463, 1469):
+        decisions[operator, line] = False, scalar_rows
+    for line in (1450, 1457, 1464, 1470, 1471, 1474):
+        decisions[operator, line] = None, scalar_rows
+
+    nonempty = ("All callers check size first in _binary_dispatch.pxi at 1270, 2006, 2589, "
+                "2621, 3103 and 3218, and in _division.pxi at 403, 431, 614 and 722.")
+    for line in (1387, 1437, 1502, 1547):
+        decisions[operator, line] = False, nonempty
+    decisions[dispatch, 1775] = False, (
+        "The only wrappers passing out use _output_fallback at _operator_kernels.pxi:3087-3096. "
+        "A different shape either raises or is handled by _store_result before _binary.")
+    decisions[dispatch, 1814] = True, (
+        "Comparison opcodes 8-13 are supported for every kind pair. Mixed types return "
+        "at _operator_kernels.pxi:2631 or 2677. Equal types reach 2918 and skip the "
+        "arithmetic-only rejections at 2694, 2718, 2787 and 2792-2804.")
+    decisions[dispatch, 1977] = True, (
+        "The caller requires unequal non-float kinds and op 0-2, 6, 7 or 15. "
+        "_operator_kernels.pxi:2632-2677 handles exactly this combination and returns true.")
+    comparison = ("The earlier comparison branch at _binary_dispatch.pxi:1797-1815 has "
+                  "the same output and ownership requirements and accepts every comparison. "
+                  "The remaining mixed branch only handles op 0-2.")
+    for line in (1951, 1954):
+        decisions[dispatch, line] = True, comparison
+    decisions[dispatch, 3405] = False, (
+        "The preceding elif at _binary_dispatch.pxi:3403 accepts either floating kind for every op.")
+    decisions[dispatch, 3484] = True, (
+        "_contiguous_float_binary rejects op > 3 and non-float results at "
+        "_operator_kernels.pxi:1214. Such a successful result requires op 3 or a "
+        "floating operand, which sets float_errors at _binary_dispatch.pxi:3441.")
+    if width_witness:
+        decisions["nvarray/_division.pxi", 192] = False, (
+            "Only _division.pxi:768 passes a possibly noncontiguous output. The earlier "
+            "strided branch at 602-631 would return if both input spans were disjoint. "
+            "For contiguous float inputs and aligned float output addresses (_conversion.pxi:165-175) the bounds "
+            "test at 192 implies disjoint spans. Width confirmed by " + width_witness)
+    return decisions
 
 
 def return_guards(root, sources, width_witness=""):
@@ -336,7 +428,7 @@ def return_guards(root, sources, width_witness=""):
     def current(source, digest):
         return source in sources and sha256((root / source).read_text().encode()).hexdigest() == digest
 
-    decisions = {}
+    decisions = binary_guards(root, sources, width_witness)
     source = "nvarray/_division.pxi"
     if all(current(name, digest) for name, digest in DIVIDE_SOURCES.items()):
         decisions[source, 382] = True, "The None case returned at _division.pxi:381."
@@ -349,32 +441,74 @@ def return_guards(root, sources, width_witness=""):
         for number in (390, 479, 519, 555, 569):
             decisions[source, number] = False, reason
         decisions[source, 556] = None, reason
+        decisions[source, 854] = True, (
+            "The empty output returned at _division.pxi:823-824. No later statement changes size.")
+        if width_witness:
+            decisions[source, 758] = False, (
+                "For a noncontiguous output and distinct owned inputs the two storage checks "
+                "return true at _division.pxi:126-131. With nonzero size and matching float "
+                "shapes the earlier strided-output branch at 602-631 has already returned. "
+                "Width confirmed by " + width_witness)
 
     source = "nvarray/_binary_math.pxi"
     if current(source, BINARY_SOURCE):
-        reason = ("The float input branch at _binary_math.pxi:6730 returns at or before "
-                  "line 6824, leaving only integer and Boolean inputs in the final clip loop.")
-        decisions[source, 6826] = False, reason
-        decisions[source, 6832] = True, reason
+        reason = ("The float input branch at _binary_math.pxi:6742 returns at or before "
+                  "line 6836, leaving only integer and Boolean inputs in the final clip loop.")
+        decisions[source, 6838] = False, reason
+        decisions[source, 6844] = True, reason
 
     if width_witness and current(source, BINARY_SOURCE) and current("nvarray/_platform.pxi", REORDER_SOURCE):
+        # The same condition must have succeeded in this particular binary.
+        # The alternate implementations still need review on other builds.
+        binary64 = ("The binary64 test at _binary_math.pxi:2183 returns for both signs "
+                    "of zero before the portable copysign fallback. Confirmed by " + width_witness)
+        for line in (2189, 2190, 2191):
+            decisions[source, line] = None, binary64
+        predicates = "nvarray/_predicates.pxi"
+        if current(predicates, BINARY_CALLERS[predicates]):
+            reason = ("For float storage the test at _predicates.pxi:406-408 selects the "
+                      "bitwise predicate implementation for both layouts. Other storage "
+                      "kinds take the earlier branch. Confirmed by " + width_witness)
+            for line in (423, 424, 428, 430, 432, 434, 436):
+                decisions[predicates, line] = None, reason
+        arithmetic = "nvarray/_arithmetic_kernels.pxi"
+        if current(arithmetic, ARITHMETIC_SOURCE):
+            reason = ("The exponent classification at _arithmetic_kernels.pxi:747 selects "
+                      "the bitwise branch. The numeric comparisons are confined to its "
+                      "else clause. Confirmed by " + width_witness)
+            for line in (760, 762, 764, 766, 768):
+                decisions[arithmetic, line] = None, reason
+        clip = ("The non-NaN bound tests at _binary_math.pxi:6492-6499 and 6597-6602 "
+                "are identical once binary64 is established. The earlier arm handles every "
+                "such pair and the later elif cannot run. Width confirmed by " + width_witness)
+        decisions[source, 6597] = False, clip
+        for line in (6603, 6606, 6607, 6608, 6609):
+            decisions[source, line] = None, clip
+        common = ("Only op 0 or 2 reaches _binary_dispatch.pxi:2145. In binary64 builds "
+                  "_platform.pxi:8737-8750 accepts both and always returns true. "
+                  "Width confirmed by " + width_witness)
+        dispatch = "nvarray/_binary_dispatch.pxi"
+        if current(dispatch, BINARY_CALLERS[dispatch]):
+            decisions[dispatch, 2145] = False, common
+            for line in (2148, 2149, 2152):
+                decisions[dispatch, line] = None, common
         # The enum at _platform.pxi:13494-13497 defines the three storage
         # kinds. int64_t and uint64_t have the same width on these builds.
-        where = ("where returns for Boolean masks with matching kinds at 6001, "
-                 "mixed kinds at 6057 and numeric masks with numeric values at 6105. "
+        where = ("where returns for Boolean masks with matching kinds at 6013, "
+                 "mixed kinds at 6069 and numeric masks with numeric values at 6117. "
                  "Only a numeric mask over Boolean values remains. Width confirmed by "
                  + width_witness)
-        decisions[source, 6153] = True, where
-        for number in range(6183, 6209):
+        decisions[source, 6165] = True, where
+        for number in range(6195, 6221):
             decisions[source, number] = None, where
 
         if not any(re.search(r"\b_math_binary\b", (root / name).read_text())
                    for name in sources if name != source and name.endswith((".pxi", ".pyx", ".pxd", ".h", ".cpp"))):
             binary = ("The only _math_binary callers supply 0-4. Operations 2 and 3 return "
-                      "at 1799-1803. For 0, 1 and 4, _broadcast_math_native at 1292-1368 "
+                      "at 1811-1815. For 0, 1 and 4, _broadcast_math_native at 1304-1380 "
                       "always succeeds on this build. Width confirmed by " + width_witness)
-            decisions[source, 1826] = True, binary
-            for number in range(1830, 1865):
+            decisions[source, 1838] = True, binary
+            for number in range(1842, 1877):
                 decisions[source, number] = None, binary
 
     source = "nvarray/_unary_math.pxi"

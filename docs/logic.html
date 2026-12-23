@@ -62,7 +62,8 @@ Boolean results can therefore be stored in integer or floating-point outputs.</p
 </code></dt>
 <dd>
 <div class="desc"><p>Test whether all corresponding elements are close.</p>
-<p>Test whether all elements are close using scalar tolerances.</p></div>
+<p>Return true when every corresponding element satisfies <code><a title="nvarray.logic.isclose" href="#nvarray.logic.isclose">isclose()</a></code> with
+the supplied <code>rtol</code>, <code>atol</code>, and <code>equal_nan</code> arguments.</p></div>
 </dd>
 <dt id="nvarray.logic.array_equal"><code class="name flex">
 <span>def <span class="ident">array_equal</span></span>(<span>left, right, equal_nan=False)</span>
@@ -199,7 +200,9 @@ A supplied <code>out</code> sets the result layout.</p></div>
 </code></dt>
 <dd>
 <div class="desc"><p>Compare elements using numeric tolerances.</p>
-<p>Compare elements within scalar relative and absolute tolerances.</p></div>
+<p>For finite values, the comparison uses the absolute difference and the
+tolerance <code>atol + rtol * abs(right)</code>. The right operand is the reference.
+<code>equal_nan=True</code> treats two NaN values as equal.</p></div>
 </dd>
 <dt id="nvarray.logic.isfinite"><code class="name flex">
 <span>def <span class="ident">isfinite</span></span>(<span>value, out=None, *, casting='same_kind', order='C')</span>
@@ -309,6 +312,7 @@ A supplied <code>out</code> sets the result layout.</p></div>
 <div class="desc"><p>Compute elementwise logical AND.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Inputs of different numeric types are tested for truth without casting.
 Outputs may expand the broadcast shape.</p>
 <p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
 same-shaped column-major contiguous operands or a column-major array
@@ -334,6 +338,7 @@ A supplied <code>out</code> sets the result layout.</p></div>
 <div class="desc"><p>Compute elementwise logical OR.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Inputs of different numeric types are tested for truth without casting.
 Outputs may expand the broadcast shape.</p>
 <p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
 same-shaped column-major contiguous operands or a column-major array
@@ -347,6 +352,7 @@ A supplied <code>out</code> sets the result layout.</p></div>
 <div class="desc"><p>Compute elementwise logical XOR.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Inputs of different numeric types are tested for truth without casting.
 Outputs may expand the broadcast shape.</p>
 <p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves layout for
 same-shaped column-major contiguous operands or a column-major array
@@ -383,6 +389,7 @@ Outputs may expand the broadcast shape.</p></div>
 <div class="desc"><p>Test the sign bit of each element.</p>
 <p><code>out</code> reuses a writable destination. <code>casting</code> controls result-to-output
 conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
+Integer and Boolean inputs require a conversion-permitting casting rule.
 Outputs may expand the broadcast shape.</p>
 <p><code>order="C"</code> allocates a row-major result. <code>order="K"</code> preserves
 column-major layout for column-major contiguous inputs and allocates

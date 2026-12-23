@@ -342,7 +342,7 @@ def instrument_paths(checkout):
             elif cpp and (changed_lines := native_constexpr_body(lines, number - 1, len(markers), range_loop=True)) is not None:
                 output[-1] = changed_lines[0]
                 native_replacements.update({number + i: value for i, value in enumerate(changed_lines[1:], 1)})
-                markers.append(dict(source=relative, line=position, statement=statement, native=True))
+                # The common tail below registers the loop body and any inline guard.
             elif cpp and re.fullmatch(r"\s*do\s*\{\s*", line):
                 output[-1] = line.rstrip() + f" nv_audit_mark({len(markers)});\n"
             elif cpp and (changed_lines := native_constexpr_body(lines, number - 1, len(markers))) is not None:
@@ -350,6 +350,7 @@ def instrument_paths(checkout):
                 native_replacements.update({number + i: value for i, value in enumerate(changed_lines[1:], 1)})
                 markers.append(dict(source=relative, line=position, statement=statement,
                                     native=True, compiletime=True))
+                continue
             elif cpp and (changed_lines := native_multiline_decision(lines, number - 1, len(markers))) is not None:
                 output[-1] = changed_lines[0]
                 native_replacements.update({number + i: value for i, value in enumerate(changed_lines[1:], 1) if value != lines[number + i - 1]})

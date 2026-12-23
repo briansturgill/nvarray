@@ -745,10 +745,7 @@ cdef nvarray _try_column_major_binary(
                     return _contiguous_integer_arithmetic(a, b, op, True, result)
                 if 0 <= op < 3 and (
                     size <= 256
-                    or (
-                        NVARRAY_IEEE_BINARY64
-                        and sizeof(double) == sizeof(uint64_t)
-                    )
+                    or (NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t))
                 ):
                     if out is None:
                         _fill_packed_float_arithmetic(a, b, result, size, op)
@@ -809,7 +806,8 @@ cdef inline object _apply_predicate(
         if direct_output is not None:
             return _predicate_output(<nvarray>value, direct_output, op)
         direct_output = _direct_unary_span_destination(
-            value, out, BOOL, True, &source_offset, &target_offset)
+            value, out, BOOL, True, &source_offset, &target_offset
+        )
         if direct_output is not None:
             a = value
             if a._storage.kind == FLOAT and not (
@@ -817,22 +815,28 @@ cdef inline object _apply_predicate(
                 and sizeof(double) == sizeof(uint64_t)
             ):
                 return _store_result(
-                    _numeric_predicate(value, op, None, keep_order), out, casting)
+                    _numeric_predicate(value, op, None, keep_order), out, casting
+                )
             size = _array_size(a)
             if size:
                 target = <unsigned char*>direct_output._storage.data + target_offset
                 if a._storage.kind == FLOAT:
-                    _float_predicate_bits(<double*>a._storage.data + source_offset,
-                                          target, size, 1, op)
+                    _float_predicate_bits(
+                        <double*>a._storage.data + source_offset, target, size, 1, op
+                    )
                 elif op == 3 and a._storage.kind == INT:
-                    nvarray_signbit_int_span(<int64_t*>a._storage.data + source_offset,
-                                             target, size, 1)
+                    nvarray_signbit_int_span(
+                        <int64_t*>a._storage.data + source_offset, target, size, 1
+                    )
                 else:
                     memset(target, op == 2, size)
             return direct_output
-        if type(value) is nvarray and (<nvarray>value)._storage.kind == FLOAT and (
-            NVARRAY_IEEE_BINARY64 or NVARRAY_DARWIN_ARM64
-        ) and sizeof(double) == sizeof(uint64_t):
+        if (
+            type(value) is nvarray
+            and (<nvarray>value)._storage.kind == FLOAT
+            and (NVARRAY_IEEE_BINARY64 or NVARRAY_DARWIN_ARM64)
+            and sizeof(double) == sizeof(uint64_t)
+        ):
             direct_output = _direct_strided_unary_destination(value, out, BOOL)
             if direct_output is not None:
                 a = value
@@ -844,10 +848,13 @@ cdef inline object _apply_predicate(
                         source = <double*>a._storage.data + it.ai
                         target = <unsigned char*>direct_output._storage.data + it.bi
                         if it.step_b == 1:
-                            _float_predicate_bits(source, target, it.inner, it.step_a, op)
+                            _float_predicate_bits(
+                                source, target, it.inner, it.step_a, op
+                            )
                         else:
                             nvarray_float_predicate_strided_output(
-                                source, target, it.inner, it.step_a, it.step_b, op)
+                                source, target, it.inner, it.step_a, it.step_b, op
+                            )
                         _broadcast_rows_next(&it)
                 return direct_output
         return _store_result(
@@ -997,7 +1004,9 @@ cdef object _direct_real_output(object value, object out, int op):
     a = value
     if a._storage.kind != FLOAT:
         return None
-    output = _direct_unary_span_destination(a, out, FLOAT, True, &source_offset, &target_offset)
+    output = _direct_unary_span_destination(
+        a, out, FLOAT, True, &source_offset, &target_offset
+    )
     if output is None:
         if op in (0, 1, 3):
             return _direct_strided_real_math_output(value, out, op)

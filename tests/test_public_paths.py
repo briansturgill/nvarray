@@ -12,14 +12,24 @@ from tests import test_output_api as output
 
 checklist = import_module("AI Files.tools.public_api_checklist")
 ENTRIES = {api: (kind, value, sig) for api, kind, value, sig in checklist.entries()}
-ALIASES = dict(absolute="abs", bitwise_invert="invert", bitwise_not="invert",
-               true_divide="divide", mod="remainder", pow="power", deg2rad="radians",
-               rad2deg="degrees", around="round")
+ALIASES = dict(
+    absolute="abs",
+    bitwise_invert="invert",
+    bitwise_not="invert",
+    true_divide="divide",
+    mod="remainder",
+    pow="power",
+    deg2rad="radians",
+    rad2deg="degrees",
+    around="round",
+)
 
 
 def describe(value):
     if isinstance(value, (np.ndarray, nv.nvarray)):
-        return dict(dtype=str(np.dtype(value.dtype)), shape=value.shape, strides=value.strides)
+        return dict(
+            dtype=str(np.dtype(value.dtype)), shape=value.shape, strides=value.strides
+        )
     if isinstance(value, (list, tuple)):
         return [describe(v) for v in value]
     if isinstance(value, (bytes, memoryview)):
@@ -36,8 +46,13 @@ def observe(request, api, args, kwargs, *, error=None):
     if bound:
         bound.apply_defaults()
         defaults = [key for key in bound.arguments if key not in arguments]
-    details = dict(api=api, arguments={k: describe(v) for k, v in arguments.items()},
-                   defaults=defaults, keywords=sorted(kwargs), error=error and error.__name__)
+    details = dict(
+        api=api,
+        arguments={k: describe(v) for k, v in arguments.items()},
+        defaults=defaults,
+        keywords=sorted(kwargs),
+        error=error and error.__name__,
+    )
     if hasattr(_core, "_trace_start"):
         _core._trace_end()
         _core._audit_reset()
@@ -89,8 +104,11 @@ def operator_case(request, api, name):
         x = x.astype(float)
     a = nv.array(x.copy())
     extra = {
-        "__contains__": (2,), "__setitem__": (1, 8), "__getitem__": (slice(None, None, -1),),
-        "__matmul__": (x.copy(),), "__rmatmul__": (x.copy(),),
+        "__contains__": (2,),
+        "__setitem__": (1, 8),
+        "__getitem__": (slice(None, None, -1),),
+        "__matmul__": (x.copy(),),
+        "__rmatmul__": (x.copy(),),
     }
     if name == "__delitem__":
         observe(request, api, (a, 0), {}, error=NotImplementedError)
@@ -100,11 +118,27 @@ def operator_case(request, api, name):
         observe(request, api, (a,), {}, error=TypeError)
         compare(a, x)
         return
-    unary = ("__abs__", "__bool__", "__float__", "__int__", "__invert__", "__iter__",
-             "__len__", "__neg__", "__pos__", "__reduce__", "__repr__", "__reversed__")
+    unary = (
+        "__abs__",
+        "__bool__",
+        "__float__",
+        "__int__",
+        "__invert__",
+        "__iter__",
+        "__len__",
+        "__neg__",
+        "__pos__",
+        "__reduce__",
+        "__repr__",
+        "__reversed__",
+    )
     args = extra.get(name, () if name in unary else (2,))
-    result = observe(request, api, (a, *(nv.array(v) if isinstance(v, np.ndarray) else v
-                                         for v in args)), {})
+    result = observe(
+        request,
+        api,
+        (a, *(nv.array(v) if isinstance(v, np.ndarray) else v for v in args)),
+        {},
+    )
     if name == "__repr__":
         assert result == "nvarray([1, 2, 3], dtype=int)"
     elif name == "__reduce__":
@@ -148,9 +182,19 @@ def operands(name, module):
     x = module.array([0.2, 0.6, 0.8])
     y = module.array([0.1, 0.6, 0.4])
     idx = module.array([2, 0, 1])
-    mat = module.array([[1., 2.], [3., 4.]])
-    pairs = ("allclose", "array_equal", "array_equiv", "broadcast_arrays", "cross",
-             "distance", "inner", "isclose", "meshgrid", "squared_distance")
+    mat = module.array([[1.0, 2.0], [3.0, 4.0]])
+    pairs = (
+        "allclose",
+        "array_equal",
+        "array_equiv",
+        "broadcast_arrays",
+        "cross",
+        "distance",
+        "inner",
+        "isclose",
+        "meshgrid",
+        "squared_distance",
+    )
     if name in pairs:
         return (x, y), {}
     if name in ("hstack", "vstack", "column_stack"):
@@ -160,16 +204,37 @@ def operands(name, module):
     if name in ("zeros", "empty", "ones", "nvarray", "eye", "identity"):
         return (3,), {}
     return {
-        "arange": (17,), "array_split": (x, 2), "bincount": (idx,),
-        "broadcast_shapes": ((3, 1), (1, 2)), "broadcast_to": (x, (2, 3)),
-        "coplanar": (module.array([[0., 0., 0.], [1., 0., 0.], [0., 1., 0.], [2., 2., 0.]]),),
-        "expand_dims": (x, 0), "frombuffer": (np.arange(3.).tobytes(),),
-        "fromiter": ((2, 3, 4), int), "full": ((2, 3), 5.), "full_like": (x, 5.),
-        "indices": ((2, 3),), "interp": (x, (0., 1.), (1., 3.)), "ix_": (idx, idx),
-        "linspace": (0., 1.), "moveaxis": (mat, 0, 1), "ravel_multi_index": ((idx, idx), (3, 3)),
-        "repeat": (x, 2), "reshape": (x, (1, 3)), "result_type": (x, int),
-        "roll": (x, 1), "rollaxis": (mat, 1), "searchsorted": (x, y), "split": (x, 3),
-        "tile": (x, (2, 1)), "unravel_index": (idx, (2, 3)), "where": (x > .3, x, y),
+        "arange": (17,),
+        "array_split": (x, 2),
+        "bincount": (idx,),
+        "broadcast_shapes": ((3, 1), (1, 2)),
+        "broadcast_to": (x, (2, 3)),
+        "coplanar": (
+            module.array(
+                [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [2.0, 2.0, 0.0]]
+            ),
+        ),
+        "expand_dims": (x, 0),
+        "frombuffer": (np.arange(3.0).tobytes(),),
+        "fromiter": ((2, 3, 4), int),
+        "full": ((2, 3), 5.0),
+        "full_like": (x, 5.0),
+        "indices": ((2, 3),),
+        "interp": (x, (0.0, 1.0), (1.0, 3.0)),
+        "ix_": (idx, idx),
+        "linspace": (0.0, 1.0),
+        "moveaxis": (mat, 0, 1),
+        "ravel_multi_index": ((idx, idx), (3, 3)),
+        "repeat": (x, 2),
+        "reshape": (x, (1, 3)),
+        "result_type": (x, int),
+        "roll": (x, 1),
+        "rollaxis": (mat, 1),
+        "searchsorted": (x, y),
+        "split": (x, 3),
+        "tile": (x, (2, 1)),
+        "unravel_index": (idx, (2, 3)),
+        "where": (x > 0.3, x, y),
     }.get(name, (x,)), {}
 
 
@@ -180,7 +245,9 @@ def reference(name):
         "squared_length": lambda a: np.dot(a, a),
         "normalize": lambda a: a / np.linalg.norm(a),
         "coplanar": lambda p: np.linalg.matrix_rank(p - p[0]) < 3,
-        "norm": np.linalg.norm, "det": np.linalg.det, "determinant": np.linalg.det,
+        "norm": np.linalg.norm,
+        "det": np.linalg.det,
+        "determinant": np.linalg.det,
         "nvarray": np.zeros,
     }
     return custom[name] if name in custom else getattr(np, name)
@@ -222,8 +289,12 @@ def test_public_path(request, api):
         finally:
             nv.set_vector_math(previous)
     elif name in ("seed", "rand", "randint", "uniform"):
-        args = {"seed": (11,), "rand": (2, 3), "randint": (1, 5, (2, 3)),
-                "uniform": (1., 5., (2, 3))}[name]
+        args = {
+            "seed": (11,),
+            "rand": (2, 3),
+            "randint": (1, 5, (2, 3)),
+            "uniform": (1.0, 5.0, (2, 3)),
+        }[name]
         nv.random.seed(11)
         first = nv.random.rand(2, 3) if name == "seed" else None
         result = observe(request, api, args, {})
@@ -234,14 +305,19 @@ def test_public_path(request, api):
             assert result.shape == (2, 3)
             assert result.dtype is (int if name == "randint" else float)
             lower, upper = (0, 1) if name == "rand" else (1, 5)
-            assert np.all(np.asarray(result) >= lower) and np.all(np.asarray(result) < upper)
+            assert np.all(np.asarray(result) >= lower) and np.all(
+                np.asarray(result) < upper
+            )
     else:
         args, options = operands(name, np)
         expected = reference(name)(*args, **options)
         args, options = operands(name, nv)
         actual = observe(request, api, args, options)
         if name in ("empty", "empty_like"):
-            assert actual.shape == expected.shape and np.dtype(actual.dtype) == expected.dtype
+            assert (
+                actual.shape == expected.shape
+                and np.dtype(actual.dtype) == expected.dtype
+            )
             actual[...] = 4
             assert np.all(np.asarray(actual) == 4)
         else:
@@ -285,8 +361,14 @@ def test_public_output_rejection(request, api):
     name = api.split(".")[-1]
     source = ALIASES.get(name, {"max": "amax", "min": "amin"}.get(name, name))
     _, args, kwargs, _ = output.output_case(source, 5, nv)
-    destination = nv.full((2, 7), -101, dtype=kwargs["out"].dtype if name in ("argmin", "argmax") else float)
-    kwargs["out"] = (destination, destination.copy()) if name == "divmod" else destination
+    destination = nv.full(
+        (2, 7),
+        -101,
+        dtype=kwargs["out"].dtype if name in ("argmin", "argmax") else float,
+    )
+    kwargs["out"] = (
+        (destination, destination.copy()) if name == "divmod" else destination
+    )
     observe(request, api, args, kwargs, error=ValueError)
     compare(destination, np.full((2, 7), -101, dtype=destination.dtype))
 
@@ -295,13 +377,19 @@ def options(module):
     a = module.array([[3, 1, 2], [4, 2, 1]])
     x = module.array([2.5, 1.25, -1.25])
     i = module.array([1, 0, 1])
-    y = module.array([1.4, 0., float("nan")])
-    z = module.array([1.5, .02, float("nan")])
+    y = module.array([1.4, 0.0, float("nan")])
+    z = module.array([1.5, 0.02, float("nan")])
     return {
-        **{name: ((y, z), dict(rtol=.1, atol=.03, equal_nan=True)) for name in ("allclose", "isclose")},
+        **{
+            name: ((y, z), dict(rtol=0.1, atol=0.03, equal_nan=True))
+            for name in ("allclose", "isclose")
+        },
         "array_equal": ((y, y), dict(equal_nan=True)),
         "arange": ((), dict(start=-5, stop=13, step=3, dtype=float)),
-        **{name: ((a,), dict(axis=0, kind="stable", descending=True)) for name in ("sort", "argsort")},
+        **{
+            name: ((a,), dict(axis=0, kind="stable", descending=True))
+            for name in ("sort", "argsort")
+        },
         **{name: ((x,), dict(decimals=1)) for name in ("round", "around")},
         **{name: ((a,), dict(copy=False, dtype=int)) for name in ("array", "asarray")},
         "ascontiguousarray": ((a.T,), dict(dtype=float)),
@@ -310,41 +398,69 @@ def options(module):
         "clip": ((a,), dict(min=2, max=3)),
         **{name: (((a, a),), dict(dtype=float)) for name in ("stack", "concatenate")},
         "count_nonzero": ((a,), dict(axis=1, keepdims=True)),
-        **{name: ((a,), dict(axis=1, dtype=float)) for name in
-           ("prod", "cumsum", "cumprod", "nansum", "mean", "sum")},
+        **{
+            name: ((a,), dict(axis=1, dtype=float))
+            for name in ("prod", "cumsum", "cumprod", "nansum", "mean", "sum")
+        },
         **{name: ((x,), dict(k=-1)) for name in ("diag", "diagflat")},
         "diagonal": ((a,), dict(offset=1, axis1=1, axis2=0)),
         "diff": ((a,), dict(n=2, axis=0, prepend=0, append=9)),
-        **{name: ((3,), dict(dtype=int)) for name in ("empty", "nvarray", "zeros", "ones", "identity")},
+        **{
+            name: ((3,), dict(dtype=int))
+            for name in ("empty", "nvarray", "zeros", "ones", "identity")
+        },
         "full": ((3, 1.5), dict(dtype=int)),
-        **{name: ((a,), dict(shape=(3, 4), dtype=float)) for name in ("zeros_like", "ones_like", "empty_like")},
-        "full_like": ((a, .25), dict(shape=(3, 4), dtype=float)),
+        **{
+            name: ((a,), dict(shape=(3, 4), dtype=float))
+            for name in ("zeros_like", "ones_like", "empty_like")
+        },
+        "full_like": ((a, 0.25), dict(shape=(3, 4), dtype=float)),
         "eye": ((3,), dict(M=4, k=1, dtype=int)),
         "flip": ((a,), dict(axis=1)),
-        "frombuffer": ((np.arange(5, dtype=np.int64).tobytes(),), dict(dtype=int, offset=8, count=2)),
+        "frombuffer": (
+            (np.arange(5, dtype=np.int64).tobytes(),),
+            dict(dtype=int, offset=8, count=2),
+        ),
         "fromiter": (((1, 2, 3), int), dict(count=2)),
         "indices": (((2, 3),), dict(dtype=float, sparse=True)),
-        "interp": ((x, (0., 1.), (0., 3.)), dict(left=-2., right=4.)),
-        "interp-period": ((x, (0., 1.), (0., 3.)), dict(period=2.)),
-        "linspace": ((x, x + 2), dict(num=5, endpoint=False, retstep=True, axis=1, dtype=float)),
+        "interp": ((x, (0.0, 1.0), (0.0, 3.0)), dict(left=-2.0, right=4.0)),
+        "interp-period": ((x, (0.0, 1.0), (0.0, 3.0)), dict(period=2.0)),
+        "linspace": (
+            (x, x + 2),
+            dict(num=5, endpoint=False, retstep=True, axis=1, dtype=float),
+        ),
         "meshgrid": ((x, i), dict(copy=False, indexing="ij", sparse=True)),
         "norm": ((a,), dict(axis=1, keepdims=True, ord=1)),
         "ravel_multi_index": (((i, i + 2), (3, 3)), dict(mode="wrap", order="F")),
         "repeat": ((a, 2), dict(axis=1)),
         "reshape": ((a, (3, 2)), dict(copy=True)),
-        "roll": ((a, 1), dict(axis=1)), "rollaxis": ((a, 0), dict(start=2)),
+        "roll": ((a, 1), dict(axis=1)),
+        "rollaxis": ((a, 0), dict(start=2)),
         "searchsorted": ((module.array([0, 1, 1]), i), dict(side="right")),
-        "size": ((a,), dict(axis=1)), "squeeze": ((a[:, None, :],), dict(axis=1)),
+        "size": ((a,), dict(axis=1)),
+        "squeeze": ((a[:, None, :],), dict(axis=1)),
         **{name: ((a,), dict(ddof=1, dtype=float)) for name in ("var", "std")},
-        **{name+"-correction": ((a,), dict(correction=2)) for name in ("var", "std")},
+        **{name + "-correction": ((a,), dict(correction=2)) for name in ("var", "std")},
         "take": ((a, [-1, 10]), dict(mode="clip")),
-        "trace": ((a,), dict(offset=1, dtype=float)), "transpose": ((a,), dict(axes=(0, 1))),
-        "unique": ((a,), dict(axis=0, return_counts=True, return_inverse=True, return_index=True, equal_nan=False)),
+        "trace": ((a,), dict(offset=1, dtype=float)),
+        "transpose": ((a,), dict(axes=(0, 1))),
+        "unique": (
+            (a,),
+            dict(
+                axis=0,
+                return_counts=True,
+                return_inverse=True,
+                return_index=True,
+                equal_nan=False,
+            ),
+        ),
         "unravel_index": ((i, (2, 3)), dict(order="F")),
         "vecdot": ((a, a.T), dict(axes=[(1,), (0,), (0,)], keepdims=True)),
-        "astype": ((a, int), dict(copy=False)), "tobytes": ((a,), dict(order="F")),
+        "astype": ((a, int), dict(copy=False)),
+        "tobytes": ((a,), dict(order="F")),
         "randint": ((0, 2, 32), dict(dtype=bool)),
-        "__pow__": ((a, 2, 3), {}), "__rpow__": ((a, 2, 3), {}),
+        "__pow__": ((a, 2, 3), {}),
+        "__rpow__": ((a, 2, 3), {}),
     }
 
 
@@ -377,7 +493,9 @@ def test_public_options(request, api, tag):
     else:
         expected = reference(name)(*inputs, **opts)
     if name in ("empty", "empty_like"):
-        assert actual.shape == expected.shape and np.dtype(actual.dtype) == expected.dtype
+        assert (
+            actual.shape == expected.shape and np.dtype(actual.dtype) == expected.dtype
+        )
     else:
         compare(actual, expected)
     if "copy" in kwargs and name != "meshgrid":

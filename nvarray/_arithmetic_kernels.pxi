@@ -775,10 +775,19 @@ cdef extern from "_kernels/arithmetic.h":
         const double *source, double *out, Py_ssize_t size, Py_ssize_t step, int mode
     ) noexcept
     bint nvarray_bounded_mixed_divmod(
-        const double *floating, const int64_t *integer, double *target,
-        Py_ssize_t rows, Py_ssize_t width, Py_ssize_t float_row, Py_ssize_t float_col,
-        Py_ssize_t int_row, Py_ssize_t int_col, Py_ssize_t target_row,
-        Py_ssize_t target_col, bint quotient, bint integer_left
+        const double *floating,
+        const int64_t *integer,
+        double *target,
+        Py_ssize_t rows,
+        Py_ssize_t width,
+        Py_ssize_t float_row,
+        Py_ssize_t float_col,
+        Py_ssize_t int_row,
+        Py_ssize_t int_col,
+        Py_ssize_t target_row,
+        Py_ssize_t target_col,
+        bint quotient,
+        bint integer_left,
     ) noexcept
 
 
@@ -975,10 +984,18 @@ cdef bint _broadcast_repeated_integer_output(
 
 cdef extern from "_kernels/arithmetic.h":
     bint nvarray_bounded_broadcast_divmod(
-        const double *left, const double *right, double *target,
-        Py_ssize_t rows, Py_ssize_t width, Py_ssize_t left_row, Py_ssize_t left_col,
-        Py_ssize_t right_row, Py_ssize_t right_col, Py_ssize_t target_row,
-        Py_ssize_t target_col, bint quotient
+        const double *left,
+        const double *right,
+        double *target,
+        Py_ssize_t rows,
+        Py_ssize_t width,
+        Py_ssize_t left_row,
+        Py_ssize_t left_col,
+        Py_ssize_t right_row,
+        Py_ssize_t right_col,
+        Py_ssize_t target_row,
+        Py_ssize_t target_col,
+        bint quotient,
     ) noexcept
 
 
@@ -990,11 +1007,18 @@ cdef bint _broadcast_bounded_float_divmod(
     cdef double *right
     cdef double *target
     if (
-        not NVARRAY_IEEE_BINARY64 or rows.ndim != 2 or rows.rows < 32
-        or rows.inner <= 1 or rows.inner > 512
+        not NVARRAY_IEEE_BINARY64
+        or rows.ndim != 2
+        or rows.rows < 32
+        or rows.inner <= 1
+        or rows.inner > 512
         or rows.rows * rows.inner < 128
-        or (rows.step_a != 0 and rows.step_b != 0
-            and rows.a_steps[0] != 0 and rows.b_steps[0] != 0)
+        or (
+            rows.step_a != 0
+            and rows.step_b != 0
+            and rows.a_steps[0] != 0
+            and rows.b_steps[0] != 0
+        )
         or fegetround() != FE_TONEAREST
     ):
         return False
@@ -1005,23 +1029,37 @@ cdef bint _broadcast_bounded_float_divmod(
     for row in range(0, rows.rows, block_rows):
         count = min(block_rows, rows.rows - row)
         if not nvarray_bounded_broadcast_divmod(
-            left + row * rows.a_steps[0], right + row * rows.b_steps[0],
-            target + row * output._steps[0], count, rows.inner,
-            rows.a_steps[0], rows.step_a, rows.b_steps[0], rows.step_b,
-            output._steps[0], output._steps[1], op == 14
+            left + row * rows.a_steps[0],
+            right + row * rows.b_steps[0],
+            target + row * output._steps[0],
+            count,
+            rows.inner,
+            rows.a_steps[0],
+            rows.step_a,
+            rows.b_steps[0],
+            rows.step_b,
+            output._steps[0],
+            output._steps[1],
+            op == 14,
         ):
             if row == 0:
                 return False
             for j in range(row, row + count):
                 for k in range(rows.inner):
                     if op == 4:
-                        target[j * output._steps[0] + k * output._steps[1]] = _remainder_float(
-                            left[j * rows.a_steps[0] + k * rows.step_a],
-                            right[j * rows.b_steps[0] + k * rows.step_b])
+                        target[j * output._steps[0] + k * output._steps[1]] = (
+                            _remainder_float(
+                                left[j * rows.a_steps[0] + k * rows.step_a],
+                                right[j * rows.b_steps[0] + k * rows.step_b],
+                            )
+                        )
                     else:
-                        target[j * output._steps[0] + k * output._steps[1]] = _floor_divide_float(
-                            left[j * rows.a_steps[0] + k * rows.step_a],
-                            right[j * rows.b_steps[0] + k * rows.step_b])
+                        target[j * output._steps[0] + k * output._steps[1]] = (
+                            _floor_divide_float(
+                                left[j * rows.a_steps[0] + k * rows.step_a],
+                                right[j * rows.b_steps[0] + k * rows.step_b],
+                            )
+                        )
     return True
 
 
@@ -1036,11 +1074,17 @@ cdef bint _broadcast_bounded_mixed_divmod(
     cdef Py_ssize_t row, count, block_rows, j, k
     cdef double x, y
     if (
-        not NVARRAY_IEEE_BINARY64 or it.ndim != 2
-        or it.inner <= 1 or it.inner > 512
+        not NVARRAY_IEEE_BINARY64
+        or it.ndim != 2
+        or it.inner <= 1
+        or it.inner > 512
         or it.rows * it.inner < 24
-        or (it.step_a != 0 and it.step_b != 0
-            and it.a_steps[0] != 0 and it.b_steps[0] != 0)
+        or (
+            it.step_a != 0
+            and it.step_b != 0
+            and it.a_steps[0] != 0
+            and it.b_steps[0] != 0
+        )
         or fegetround() != FE_TONEAREST
     ):
         return False
@@ -1058,28 +1102,49 @@ cdef bint _broadcast_bounded_mixed_divmod(
     for row in range(0, it.rows, block_rows):
         count = min(block_rows, it.rows - row)
         if not nvarray_bounded_mixed_divmod(
-            floating + row * float_row, integer + row * int_row,
-            target + row * output._steps[0], count, it.inner,
-            float_row, float_column, int_row, int_column,
-            output._steps[0], output._steps[1], op == 14, integer_left
+            floating + row * float_row,
+            integer + row * int_row,
+            target + row * output._steps[0],
+            count,
+            it.inner,
+            float_row,
+            float_column,
+            int_row,
+            int_column,
+            output._steps[0],
+            output._steps[1],
+            op == 14,
+            integer_left,
         ):
             if row == 0:
                 return False
             # Earlier blocks have committed, so replay only this block.
             for j in range(row, row + count):
                 for k in range(it.inner):
-                    x = _read_double(a._storage, it.ai + j * it.a_steps[0] + k * it.step_a)
-                    y = _read_double(b._storage, it.bi + j * it.b_steps[0] + k * it.step_b)
+                    x = _read_double(
+                        a._storage, it.ai + j * it.a_steps[0] + k * it.step_a
+                    )
+                    y = _read_double(
+                        b._storage, it.bi + j * it.b_steps[0] + k * it.step_b
+                    )
                     if op == 4:
-                        target[j * output._steps[0] + k * output._steps[1]] = _remainder_float(x, y)
+                        target[j * output._steps[0] + k * output._steps[1]] = (
+                            _remainder_float(x, y)
+                        )
                     else:
-                        target[j * output._steps[0] + k * output._steps[1]] = _floor_divide_float(x, y)
+                        target[j * output._steps[0] + k * output._steps[1]] = (
+                            _floor_divide_float(x, y)
+                        )
     return True
 
 
 cdef bint _broadcast_repeated_float_divmod_output(
-    nvarray a, nvarray b, nvarray output, Py_ssize_t size, int op,
-    bint allow_short=False
+    nvarray a,
+    nvarray b,
+    nvarray output,
+    Py_ssize_t size,
+    int op,
+    bint allow_short=False,
 ) noexcept:
     cdef _BroadcastRows rows
     cdef Py_ssize_t row, i, out_step, row_step, left_step, right_step
@@ -1096,10 +1161,15 @@ cdef bint _broadcast_repeated_float_divmod_output(
         return True
     columns = _broadcast_columns(&rows)
     if not columns and (
-        rows.ndim != 2 or rows.inner <= 1 or rows.inner >= 32
+        rows.ndim != 2
+        or rows.inner <= 1
+        or rows.inner >= 32
         or (rows.rows < 32 and not allow_short)
-        or (rows.step_a != 0 and rows.step_b != 0
-            and (rows.rows >= 32 or (rows.a_steps[0] != 0 and rows.b_steps[0] != 0)))
+        or (
+            rows.step_a != 0
+            and rows.step_b != 0
+            and (rows.rows >= 32 or (rows.a_steps[0] != 0 and rows.b_steps[0] != 0))
+        )
     ):
         return False
     out_step = output._steps[0] if columns else output._steps[1]
@@ -1111,10 +1181,14 @@ cdef bint _broadcast_repeated_float_divmod_output(
         target = <double*>output._storage.data + output._offset + row * row_step
         if op == 4:
             for i in range(rows.inner):
-                target[i * out_step] = _remainder_float(left[i * left_step], right[i * right_step])
+                target[i * out_step] = _remainder_float(
+                    left[i * left_step], right[i * right_step]
+                )
         else:
             for i in range(rows.inner):
-                target[i * out_step] = _floor_divide_float(left[i * left_step], right[i * right_step])
+                target[i * out_step] = _floor_divide_float(
+                    left[i * left_step], right[i * right_step]
+                )
         _broadcast_rows_next(&rows)
     return True
 

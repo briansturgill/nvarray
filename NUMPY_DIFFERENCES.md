@@ -40,6 +40,16 @@
   that NumPy can reshape as views require a copy in nvarray.
 - Serialization can traverse values in C, F, or A order. Array constructors
   and reshaping use C order. `flatten` always makes an independent C-order copy.
+- `stack` chooses the byte strides of a new result using the input layouts,
+  including the order of axes within each plane. An explicit `out` keeps its
+  strides. Other assembly operations can still differ from NumPy. For two
+  column-major matrices, `concatenate`, `hstack`, `vstack` and `column_stack`
+  can produce row-major results. This affects whether a later C-order
+  reshape can avoid a copy.
+- `broadcast_arrays` and dense `meshgrid(copy=False)` return read-only
+  broadcast views. A stepped or reversed input to `meshgrid(copy=False)`
+  or `ix_` can be copied before the result views are formed. Do not rely
+  on later changes to that input appearing in the result.
 - `isnan`, `isinf`, `isfinite`, `signbit`, `isneginf`, and `isposinf` default to
   row-major results. Pass `order="K"` to preserve the layout of a
   column-major contiguous input. Other input layouts produce row-major
@@ -97,6 +107,15 @@
   numerical edge cases, and optional arguments can also behave differently.
 - Like NumPy, standard deviation rejects an explicitly requested integer
   dtype because its square root cannot be stored in the integer accumulator.
+- `argsort` preserves the input order of equal values by default. NumPy's
+  default sort can choose a different permutation. In periodic `interp`,
+  sample positions that become equal after taking the remainder are
+  ordered stably in nvarray. When their values differ the interpolated
+  results can differ too.
+- When positive and negative zero tie in `amin`, `amax`, `nanmin` or
+  `nanmax`, nvarray kept the first tied sign in the
+  [tested cases](AI%20Files/NUMPY_CONTRACT_AUDIT.md#a-tied-zero-can-change-sign-on-the-same-machine).
+  NumPy's result can vary with the machine, strides and length.
 
 ## Linear algebra
 
@@ -113,6 +132,12 @@
   keyword.
 - `unique` accepts `return_inverse` and `axis` positionally. Pass
   `return_index` and `return_counts` by keyword.
+- Prefer named options when sharing code between the two libraries.
+  Several reductions put `keepdims` where NumPy expects `out` or `dtype`.
+  The third argument of `std` and `var` is `ddof`. The fourth argument of
+  `take` is `mode`, and the third argument of `vecdot` is `axis`.
+  Elementwise inputs named `value`, `left` and `right` in nvarray are
+  frequently positional-only in NumPy.
 
 ## NumPy references
 

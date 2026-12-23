@@ -25,18 +25,6 @@ import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
 
-# Reviewed against the current binary64/int64 representation and dispatch.
-# Source hashes are checked before accepting this evidence.
-REVIEWED_UNREACHED_SITES = {
-    ("_binary_math.pxi", 1721): "Native dispatch handles the supported math operands",
-    ("_binary_math.pxi", 6070): "Earlier where branches handle supported storage types",
-    ("_binary_math.pxi", 6071): "Earlier where branches handle supported storage types",
-}
-REVIEWED_BINARY_MATH_HASH = (
-    "3e7c8d6b366ee4934320d3e605d68bc3f30b022d394e26cadf1857e37d504d43"
-)
-
-
 def api_contract_hash(path):
     """Hash the required API and signatures independently of review notes."""
     with path.open(newline="", encoding="utf-8-sig") as stream:
@@ -814,35 +802,24 @@ def main():
         if changed:
             print("Broadcast coverage requires review for", ", ".join(sorted(changed)))
             return 1
-        required_sites = {
-            (path.name, number)
-            for path in sorted((ROOT / "nvarray").glob("*.pxi"))
-            for number, line in enumerate(path.read_text().splitlines(), 1)
-            if re.match(r"\s*_broadcast_rows_init\(", line)
-        }
-        observed_sites = {(site["file"], site["line"]) for site in saved["sites"]}
-        uncovered = {
-            (site["file"], site["line"])
-            for site in saved["sites"]
-            if not site["hits"] or not site["tests"]
-        }
-        missing = required_sites - observed_sites
-        reviewed = (
-            REVIEWED_UNREACHED_SITES.keys()
-            if actual.get("nvarray/_binary_math.pxi") == REVIEWED_BINARY_MATH_HASH
-            else set()
-        )
-        unreviewed = uncovered - reviewed
-        if missing or unreviewed or observed_sites - required_sites:
-            print("Broadcast coverage requires review for sites:", sorted(
-                missing | unreviewed | (observed_sites - required_sites)
-            ))
+        # Use the same current source and build proofs as the full review.
+        # Hard-coded line lists drift when a new dispatch path is inserted.
+        from path_coverage import broadcast_review, coverage_rows
+        from path_inventory import sites
+
+        points = json.loads((checkout / "path-sites.json").read_text())
+        with gzip.open(checkout / "path-tests.json.gz", "rt", encoding="utf-8") as stream:
+            tests = json.load(stream)
+        required = list(sites(ROOT))
+        details = coverage_rows(required, points, tests, common=saved["common_kernels"])
+        errors, rows = broadcast_review(ROOT, saved, tests["results"], required, details, points)
+        unresolved = [(row["file"], row["line"]) for row in rows if row["status"] == "open"]
+        if errors or unresolved:
+            print("Broadcast coverage requires review", errors, unresolved)
             return 1
         print(f"Saved broadcast coverage matches {len(actual)} source and test files")
-        print(
-            f"Required iterator sites exercised: "
-            f"{len(required_sites) - len(uncovered)}/{len(required_sites)}"
-        )
+        executed = sum(row["status"] == "executed" for row in rows)
+        print(f"Required iterator sites exercised: {executed}/{len(rows)}")
         return int(saved["pytest_exit"] != 0)
     if args.run:
         return run(checkout)

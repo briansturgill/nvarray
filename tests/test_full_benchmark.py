@@ -15,7 +15,10 @@ from benchmarks.full_benchmark import (
     _workload_benchmark_key,
     run_benchmark,
 )
-from benchmarks.temporary_arrays import CASES as TEMPORARY_CASES, SIZES as TEMPORARY_SIZES
+from benchmarks.temporary_arrays import (
+    CASES as TEMPORARY_CASES,
+    SIZES as TEMPORARY_SIZES,
+)
 from lin_math import Geom, Mat3, Vec3
 from nvarray import _core
 
@@ -84,9 +87,16 @@ def test_column_row_workload_fixtures(name, size):
 
 
 def test_required_workload_benchmarks_detect_missing_comparisons():
-    cases = ((TEMPORARY_CASES, TEMPORARY_SIZES), (BROADCAST_WORKLOAD_CASES, (512, 35937)))
-    keys = [_workload_benchmark_key(name, size)
-            for family, sizes in cases for name in family for size in sizes]
+    cases = (
+        (TEMPORARY_CASES, TEMPORARY_SIZES),
+        (BROADCAST_WORKLOAD_CASES, (512, 35937)),
+    )
+    keys = [
+        _workload_benchmark_key(name, size)
+        for family, sizes in cases
+        for name in family
+        for size in sizes
+    ]
     assert len(keys) == len(set(keys))
     assert all(name in SUPPLEMENTAL_CASES for family, _ in cases for name in family)
     groups = {key: {"numpy": 100.0, "nvarray": 50.0} for key in keys}
@@ -101,10 +111,16 @@ def test_regression_report_flags_slowdown_even_above_numpy_target(tmp_path):
     header = "# nvarray full benchmark (aarch64, linux)\n\n**Run started** today on **fluffy**\n"
     before = tmp_path / "before.md"
     after = tmp_path / "after.md"
-    before.write_text(header + "| add | vector | 300 | 100 | 3× faster |\n"
-                      "| multiply | vector | 300 | 100 | 3× faster |\n", encoding="utf-8")
-    after.write_text(header + "| add | vector | 300 | 150 | 2× faster |\n"
-                     "| divide | vector | 300 | 100 | 3× faster |\n", encoding="utf-8")
+    before.write_text(
+        header + "| add | vector | 300 | 100 | 3× faster |\n"
+        "| multiply | vector | 300 | 100 | 3× faster |\n",
+        encoding="utf-8"
+    )
+    after.write_text(
+        header + "| add | vector | 300 | 150 | 2× faster |\n"
+        "| divide | vector | 300 | 100 | 3× faster |\n",
+        encoding="utf-8"
+    )
     result = target_reports.regression_report((before,), (after,))
     assert "1/1 shared cases" in result
     assert "| add | vector | 100.0 | 150.0 | +50.0% | +0.0% | 2.000× |" in result
@@ -113,14 +129,18 @@ def test_regression_report_flags_slowdown_even_above_numpy_target(tmp_path):
 
 
 @pytest.mark.parametrize("project_chart", [False, True])
-def test_target_report_prefers_matching_comparison_csv(tmp_path, monkeypatch, project_chart):
+def test_target_report_prefers_matching_comparison_csv(
+    tmp_path, monkeypatch, project_chart
+):
     import csv
 
     target_reports = import_module("AI Files.tools.benchmark_targets")
     monkeypatch.setattr(target_reports, "ROOT", tmp_path)
     if project_chart:
         report = tmp_path / "benchmarks" / "CURRENT_BENCHMARK_example.md"
-        csv_path = tmp_path / "AI Files" / "benchmarks" / "CURRENT_BENCHMARK_example.csv"
+        csv_path = (
+            tmp_path / "AI Files" / "benchmarks" / "CURRENT_BENCHMARK_example.csv"
+        )
         report.parent.mkdir()
         csv_path.parent.mkdir(parents=True)
     else:
@@ -129,19 +149,31 @@ def test_target_report_prefers_matching_comparison_csv(tmp_path, monkeypatch, pr
     assert target_reports.comparison_path(report) == csv_path
     header = "# nvarray full benchmark (aarch64, linux)"
     details = "**Run started** today on **fluffy**"
-    report.write_text(f"{header}\n\n{details}\n\n| add | 3 elements | 120.0 | 100.0 | 1.2× faster |\n",
-                      encoding="utf-8")
-    record = dict(operation="add", inputs="3 elements", numpy_ns=119.951,
-                  nvarray_ns=100.049, report_header=header, run_details=details,
-                  math_mode="scalar default")
+    report.write_text(
+        f"{header}\n\n{details}\n\n| add | 3 elements | 120.0 | 100.0 | 1.2× faster |\n",
+        encoding="utf-8",
+    )
+    record = dict(
+        operation="add",
+        inputs="3 elements",
+        numpy_ns=119.951,
+        nvarray_ns=100.049,
+        report_header=header,
+        run_details=details,
+        math_mode="scalar default",
+    )
     with csv_path.open("w", newline="", encoding="utf-8") as handle:
         writer = csv.DictWriter(handle, fieldnames=list(record))
         writer.writeheader()
         writer.writerow(record)
-    assert list(target_reports.rows(report)) == [("add", "3 elements", 119.951, 100.049)]
+    assert list(target_reports.rows(report)) == [
+        ("add", "3 elements", 119.951, 100.049)
+    ]
     assert "0/1 comparisons" in target_reports.report(report)
     assert target_reports.report(report) == target_reports.report(csv_path)
-    report.write_text(report.read_text().replace("today", "yesterday"), encoding="utf-8")
+    report.write_text(
+        report.read_text().replace("today", "yesterday"), encoding="utf-8"
+    )
     assert list(target_reports.rows(report)) == [("add", "3 elements", 120.0, 100.0)]
 
 
@@ -852,8 +884,13 @@ def test_width_transition_review_includes_fast_cases(tmp_path):
 def test_irregular_logical_sweep_preserves_truth_and_output():
     from benchmarks.vectorization_audit import irregular_logical_cases, fixture
 
-    assert ("logical_xor", 35937, 17, "irregular-logical-column-row", "reuse") in set(irregular_logical_cases())
-    for layout in ("irregular-logical-column-row", "irregular-logical-reversed-matrix-row"):
+    assert ("logical_xor", 35937, 17, "irregular-logical-column-row", "reuse") in set(
+        irregular_logical_cases()
+    )
+    for layout in (
+        "irregular-logical-column-row",
+        "irregular-logical-reversed-matrix-row",
+    ):
         expected = fixture(np, "logical_and", 512, 9, layout, "allocate")()
         native = fixture(qa, "logical_and", 512, 9, layout, "reuse")
         actual = native()
@@ -863,7 +900,9 @@ def test_irregular_logical_sweep_preserves_truth_and_output():
 
 
 @pytest.mark.parametrize("name", ("minimum", "maximum"))
-@pytest.mark.parametrize("layout", ("irregular-reversed-matrix-row", "irregular-row-reversed-matrix"))
+@pytest.mark.parametrize(
+    "layout", ("irregular-reversed-matrix-row", "irregular-row-reversed-matrix")
+)
 def test_irregular_extrema_sweep_includes_stepped_output(name, layout):
     from benchmarks.vectorization_audit import broadcast_cases, fixture
 

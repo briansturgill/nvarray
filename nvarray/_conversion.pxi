@@ -930,7 +930,9 @@ cdef inline object _array_indexed_value(object value, tuple shape, Py_ssize_t po
         try:
             return value[()]
         except (KeyError, IndexError):
-            raise TypeError("zero-dimensional input must support scalar indexing") from None
+            raise TypeError(
+                "zero-dimensional input must support scalar indexing"
+            ) from None
     if rank == 1:
         return value[position]
     for axis in range(rank - 1, -1, -1):

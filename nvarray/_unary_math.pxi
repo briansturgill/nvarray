@@ -136,9 +136,14 @@ cdef void _finish_libm_errors(fexcept_t *saved, int op) except *:
         )
 
 
-cdef object _libm_unary(object value, int op, object out=None,
-                        bint physical_span=False, Py_ssize_t source_offset=0,
-                        Py_ssize_t target_offset=0):
+cdef object _libm_unary(
+    object value,
+    int op,
+    object out=None,
+    bint physical_span=False,
+    Py_ssize_t source_offset=0,
+    Py_ssize_t target_offset=0,
+):
     # A supplied output has already validated the exact input type and both layouts.
     cdef nvarray a = _as_array(value) if out is None else <nvarray>value
     cdef nvarray result
@@ -251,8 +256,12 @@ cdef object _libm_unary(object value, int op, object out=None,
                 raise RuntimeError("could not clear floating-point exception state")
             start = 0
     if op == 10 and contiguous:
-        source = <double*>a._storage.data + (source_offset if physical_span else a._offset)
-        target = <double*>result._storage.data + (target_offset if physical_span else result._offset)
+        source = <double*>a._storage.data + (
+            source_offset if physical_span else a._offset
+        )
+        target = <double*>result._storage.data + (
+            target_offset if physical_span else result._offset
+        )
         start = nvarray_trunc_neon(source, target, length)
         for i in range(start, length):
             target[i] = nvarray_libm_trunc(source[i])
@@ -684,7 +693,8 @@ def trunc(value, out=None, *, casting="same_kind"):
                 return destination
             return _libm_unary(value, 10, destination)
         destination = _direct_unary_span_destination(
-            value, out, FLOAT, False, &source_offset, &target_offset)
+            value, out, FLOAT, False, &source_offset, &target_offset
+        )
         if destination is not None:
             source = value
             if source._storage.kind == FLOAT:
@@ -693,7 +703,9 @@ def trunc(value, out=None, *, casting="same_kind"):
                 if not nvarray_trunc_quiet_prefix(
                     data, <double*>destination._storage.data + target_offset, length
                 ):
-                    return _libm_unary(value, 10, destination, True, source_offset, target_offset)
+                    return _libm_unary(
+                        value, 10, destination, True, source_offset, target_offset
+                    )
                 return destination
         direct_output = _direct_strided_real_math_output(value, out, 10)
         if direct_output is not None:
@@ -1583,7 +1595,9 @@ cdef object _direct_strided_real_math_output(object value, object out, int op):
         start = 0
         # MSVC ARM64 generates faster scalar floor and ceil for this layout.
         if (
-            it.step_b != 1 and op in (6, 7, 9, 10) and it.inner >= 8
+            it.step_b != 1
+            and op in (6, 7, 9, 10)
+            and it.inner >= 8
             and (not NVARRAY_MSVC_ARM64 or op in (9, 10))
         ):
             start = nvarray_round_strided_output(
@@ -1631,7 +1645,8 @@ cdef object _direct_math_unary(object value, object out, int op):
     cdef Py_ssize_t source_offset, target_offset
     if op in (5, 6, 7, 9):
         output = _direct_unary_span_destination(
-            value, out, FLOAT, op in (5, 6, 7), &source_offset, &target_offset)
+            value, out, FLOAT, op in (5, 6, 7), &source_offset, &target_offset
+        )
     else:
         output = _direct_unary_destination(value, out, FLOAT)
         if output is not None:

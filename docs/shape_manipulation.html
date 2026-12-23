@@ -167,7 +167,7 @@ it cannot be combined with out. <code>casting</code> controls input conversions.
 <dd>
 <div class="desc"><p>Return coordinate grids for the given dimensions.</p>
 <p>Sparse output is a tuple; dense output is stacked and must fit within
-the four-dimensional array limit.</p></div>
+the four-dimensional array limit. The dtype defaults to int.</p></div>
 </dd>
 <dt id="nvarray.shape_manipulation.meshgrid"><code class="name flex">
 <span>def <span class="ident">meshgrid</span></span>(<span>*values, indexing='xy', sparse=False, copy=True)</span>
@@ -232,8 +232,10 @@ Reshape in C order; see <code><a title="nvarray.arrays.nvarray.reshape" href="ar
 </code></dt>
 <dd>
 <div class="desc"><p>Join matching-shape arrays along a new axis.</p>
-<p><code>out</code> must have the exact result shape. <code>dtype</code> selects the result type;
-it cannot be combined with out. <code>casting</code> controls input conversions.</p></div>
+<p>Newly allocated results follow the input stride order where all
+inputs agree. A supplied <code>out</code> determines the layout and must have
+the exact result shape. <code>dtype</code> selects the result type and cannot
+be combined with <code>out</code>. <code>casting</code> controls input conversions.</p></div>
 </dd>
 <dt id="nvarray.shape_manipulation.tile"><code class="name flex">
 <span>def <span class="ident">tile</span></span>(<span>value, reps)</span>

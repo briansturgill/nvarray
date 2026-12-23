@@ -12890,8 +12890,9 @@ cdef extern from *:
         const double *source, Py_ssize_t size, int find_max, Py_ssize_t *index
     ) noexcept
     int NVARRAY_ARG_COLUMNS
-    bint nvarray_arg_columns(const double *, int64_t *, Py_ssize_t, Py_ssize_t,
-                             Py_ssize_t, Py_ssize_t, bint) noexcept
+    bint nvarray_arg_columns(
+        const double *, int64_t *, Py_ssize_t, Py_ssize_t, Py_ssize_t, Py_ssize_t, bint
+    ) noexcept
     bint nvarray_arg_extreme_common(
         const double *source,
         Py_ssize_t size,

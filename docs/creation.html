@@ -66,7 +66,9 @@ buffer as a one-dimensional sequence of bytes in the requested dtype.</p>
 </code></dt>
 <dd>
 <div class="desc"><p>Create evenly spaced values in a half-open range.</p>
-<p>Return evenly spaced values from <code>start</code> up to but excluding <code>stop</code>.</p></div>
+<p>A single argument supplies the exclusive stop. Each value is computed
+as <code>start + i * step</code> before conversion to the requested dtype.
+Boolean output converts each value to its truth value.</p></div>
 </dd>
 <dt id="nvarray.creation.array"><code class="name flex">
 <span>def <span class="ident">array</span></span>(<span>value, dtype=None, *, copy=True)</span>
@@ -101,7 +103,8 @@ To request a read-only view of a writable buffer, pass
 </code></dt>
 <dd>
 <div class="desc"><p>Return a contiguous array.</p>
-<p>Return a contiguous array, copying only when necessary.</p></div>
+<p>Return a contiguous array, copying only when necessary.</p>
+<p>Supply dtype to convert to the requested element type.</p></div>
 </dd>
 <dt id="nvarray.creation.empty"><code class="name flex">
 <span>def <span class="ident">empty</span></span>(<span>shape, dtype=builtins.float)</span>
@@ -109,7 +112,7 @@ To request a read-only view of a writable buffer, pass
 <dd>
 <div class="desc"><p>Allocate an uninitialized array.</p>
 <p>Create uninitialized array storage; write every element before reading.</p>
-<p>An empty shape returns a zero scalar.</p></div>
+<p>An empty shape returns a zero scalar. The dtype defaults to float.</p></div>
 </dd>
 <dt id="nvarray.creation.empty_like"><code class="name flex">
 <span>def <span class="ident">empty_like</span></span>(<span>value, dtype=None, *, shape=None)</span>
@@ -124,7 +127,8 @@ To request a read-only view of a writable buffer, pass
 </code></dt>
 <dd>
 <div class="desc"><p>Create a matrix with a diagonal of ones.</p>
-<p>Create a matrix with ones on diagonal <code>k</code> and zeros elsewhere.</p></div>
+<p>Create a matrix with ones on diagonal <code>k</code> and zeros elsewhere.</p>
+<p>The dtype determines the element type and defaults to float.</p></div>
 </dd>
 <dt id="nvarray.creation.frombuffer"><code class="name flex">
 <span>def <span class="ident">frombuffer</span></span>(<span>buffer, dtype=builtins.float, count=-1, offset=0)</span>
@@ -161,7 +165,8 @@ produce an empty array.</p></div>
 </code></dt>
 <dd>
 <div class="desc"><p>Create an array filled with specified values.</p>
-<p>Create an array of the given shape filled with broadcastable values.</p></div>
+<p>Create an array of the given shape filled with broadcastable values.</p>
+<p>The dtype is inferred from the fill value unless supplied.</p></div>
 </dd>
 <dt id="nvarray.creation.full_like"><code class="name flex">
 <span>def <span class="ident">full_like</span></span>(<span>value, fill_value, dtype=None, *, shape=None)</span>
@@ -175,14 +180,16 @@ produce an empty array.</p></div>
 <span>def <span class="ident">identity</span></span>(<span>n, dtype=builtins.float)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Create an n-by-n identity matrix.</p></div>
+<div class="desc"><p>Create an n-by-n identity matrix.</p>
+<p>The dtype determines the element type and defaults to float.</p></div>
 </dd>
 <dt id="nvarray.creation.linspace"><code class="name flex">
 <span>def <span class="ident">linspace</span></span>(<span>start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis=0)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Create evenly spaced samples between endpoints.</p>
-<p>Return evenly spaced samples between broadcastable endpoints.</p></div>
+<p>Return evenly spaced samples between broadcastable endpoints.</p>
+<p>The dtype defaults to float. Integer outputs round down.</p></div>
 </dd>
 <dt id="nvarray.creation.ones"><code class="name flex">
 <span>def <span class="ident">ones</span></span>(<span>shape, dtype=builtins.float)</span>

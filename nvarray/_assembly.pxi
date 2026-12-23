@@ -1007,10 +1007,31 @@ def column_stack(arrays):
 
 
 cdef extern from "_kernels/assembly.h":
+    bint nvarray_stack_columns(
+        const char *, const char *, char *, Py_ssize_t, Py_ssize_t, Py_ssize_t, int, int
+    ) noexcept
+    void nvarray_select_columns(
+        const char *,
+        const char *,
+        const unsigned char *,
+        char *,
+        Py_ssize_t,
+        Py_ssize_t,
+        Py_ssize_t,
+        Py_ssize_t,
+        bint,
+        int,
+    ) noexcept
     bint nvarray_stack_vector_words(
-        const char *first, const char *second, const char *third, char *target,
-        Py_ssize_t rows, Py_ssize_t count,
-        Py_ssize_t first_step, Py_ssize_t second_step, Py_ssize_t third_step
+        const char *first,
+        const char *second,
+        const char *third,
+        char *target,
+        Py_ssize_t rows,
+        Py_ssize_t count,
+        Py_ssize_t first_step,
+        Py_ssize_t second_step,
+        Py_ssize_t third_step,
     ) noexcept
 
 
@@ -1051,6 +1072,8 @@ cdef object _stack_vector_columns(object arrays, object axis, nvarray destinatio
     else:
         result = _new_array((n, count), a._storage.kind, False)
     if not n:
+        if destination is None:
+            _set_stack_order(result, arrays, 1)
         return result
     width = _itemsize(a._storage.kind)
     ap = <char*>a._storage.data + a._offset * width
@@ -1063,7 +1086,8 @@ cdef object _stack_vector_columns(object arrays, object axis, nvarray destinatio
     if width == 8:
         if (
             (NVARRAY_ARM_NEON or NVARRAY_MSVC_ARM64 or NVARRAY_MSVC_X64)
-            and n >= 128 and nvarray_stack_vector_words(
+            and n >= 128
+            and nvarray_stack_vector_words(
                 ap, bp, cp, out, n, count, astep, bstep, cstep
             )
         ):
@@ -1089,9 +1113,12 @@ cdef object _stack_vector_columns(object arrays, object axis, nvarray destinatio
     return result
 
 
-cdef bint _stack_regular_last_axis(object arrays, nvarray result) noexcept:
+cdef bint _stack_regular_last_axis(
+    object arrays, nvarray result, bint physical=False
+) noexcept:
     cdef nvarray a = arrays[0], b, c
-    cdef Py_ssize_t count = len(arrays), n, i, astep, bstep, cstep = 0, width
+    cdef Py_ssize_t count = len(arrays), n, i, width
+    cdef Py_ssize_t astep = 1, bstep = 1, cstep = 1
     cdef char *ap
     cdef char *bp
     cdef char *cp = NULL
@@ -1099,17 +1126,18 @@ cdef bint _stack_regular_last_axis(object arrays, nvarray result) noexcept:
     if count not in (2, 3) or a._storage.kind != result._storage.kind:
         return False
     b = arrays[1]
-    if (
-        b._storage.kind != a._storage.kind
-        or not _regular_prefix_step(a._dims, a._steps, a._ndim, &astep)
-        or not _regular_prefix_step(b._dims, b._steps, b._ndim, &bstep)
-    ):
+    if b._storage.kind != a._storage.kind:
         return False
     if count == 3:
         c = arrays[2]
-        if c._storage.kind != a._storage.kind or not _regular_prefix_step(
-            c._dims, c._steps, c._ndim, &cstep
-        ):
+        if c._storage.kind != a._storage.kind:
+            return False
+    if not physical:
+        if not _regular_prefix_step(a._dims, a._steps, a._ndim, &astep):
+            return False
+        if not _regular_prefix_step(b._dims, b._steps, b._ndim, &bstep):
+            return False
+        if count == 3 and not _regular_prefix_step(c._dims, c._steps, c._ndim, &cstep):
             return False
     n = _array_size(a)
     if not n:
@@ -1196,7 +1224,12 @@ cdef void _copy_stack_strided_item(
 
 
 cdef object _stack_native_arrays(
-    object arrays, object axis, object out, object dtype, object casting
+    object arrays,
+    object axis,
+    object out,
+    object dtype,
+    object casting,
+    object order_sources=None,
 ):
     cdef nvarray a, item, result, output = None, join_item, second_item
     cdef Py_ssize_t ax, i, j, row, inner = 1, outer = 1, count, width, source_offset, dest_offset
@@ -1260,6 +1293,11 @@ cdef object _stack_native_arrays(
         result = output
     else:
         result = _new_array(shape, kind, False)
+        if _set_stack_order(
+            result, arrays if order_sources is None else order_sources, ax
+        ):
+            _copy_stack_ordered(arrays, result, ax)
+            return result
     if a._ndim == 1 and ax == 1:
         vector_stack = _stack_vector_columns(arrays, axis, result)
         if vector_stack is not None:
@@ -1274,6 +1312,29 @@ cdef object _stack_native_arrays(
         return result
     width = _itemsize(kind)
     target = <char*>result._storage.data + result._offset * width
+    # All inputs and any supplied output have passed the alias and shape checks.
+    if (
+        count == 2
+        and a._ndim in (2, 3)
+        and a._dims[0] >= 32
+        and a._storage.kind == kind
+        and _has_fortran_layout(a)
+    ):
+        item = arrays[1]
+        if item._storage.kind == kind and _has_fortran_layout(item):
+            if nvarray_stack_columns(
+                <char*
+                >a._storage.data + a._offset * width,
+                <char*
+                >item._storage.data + item._offset * width,
+                target,
+                a._dims[0],
+                a._dims[1] if a._ndim == 3 else 1,
+                a._dims[a._ndim - 1],
+                ax if a._ndim == 3 or ax < 2 else 3,
+                width,
+            ):
+                return result
     if (
         a._ndim == 2
         and ax == 1
@@ -1502,11 +1563,115 @@ cdef object _stack_last_three_direct(object arrays, object axis):
     return result
 
 
+cdef inline size_t _stack_stride_magnitude(Py_ssize_t step) noexcept:
+    # Unsigned subtraction also handles the most negative signed stride.
+    return <size_t>0 - <size_t>step if step < 0 else <size_t>step
+
+
+cdef bint _set_stack_order(nvarray result, object arrays, Py_ssize_t axis) except -1:
+    # Start in C order. Move a dimension ahead of an earlier one only
+    # when every input agrees it has a strictly larger absolute stride.
+    # Ignore singleton dimensions, including the inserted axis in each
+    # input. They still receive a stride in the allocated result.
+    cdef Py_ssize_t order[4]
+    cdef Py_ssize_t d, i, j, k, earlier, current, place, step
+    cdef nvarray item
+    cdef bint changed = False
+    if not _array_size(result):
+        for i in range(result._ndim):
+            result._steps[i] = 0
+        result._strides = _layout_tuple(result._steps, result._ndim)
+        return True
+    if result._ndim <= 2 or _is_contiguous(<nvarray>arrays[0]):
+        return False
+    order[0] = 0
+    for i in range(1, result._ndim):
+        order[i] = i
+        if i == axis or result._dims[i] == 1:
+            continue
+        current = i if i < axis else i - 1
+        place = i
+        for j in range(i - 1, -1, -1):
+            d = order[j]
+            if d == axis or result._dims[d] == 1:
+                continue
+            earlier = d if d < axis else d - 1
+            for k in range(len(arrays)):
+                item = arrays[k]
+                if _stack_stride_magnitude(
+                    item._steps[earlier]
+                ) >= _stack_stride_magnitude(item._steps[current]):
+                    break
+            else:
+                place = j
+                continue
+            break
+        if place != i:
+            changed = True
+            for j in range(i, place, -1):
+                order[j] = order[j - 1]
+            order[place] = i
+    if changed:
+        step = 1
+        for i in range(result._ndim - 1, -1, -1):
+            d = order[i]
+            result._steps[d] = step
+            step *= result._dims[d]
+        result._strides = _layout_tuple(result._steps, result._ndim)
+    return changed
+
+
+@cython.cdivision(True)
+cdef void _copy_stack_ordered(object arrays, nvarray result, Py_ssize_t axis) noexcept:
+    cdef nvarray first = arrays[0], item
+    cdef Py_ssize_t size = _array_size(first), count = len(arrays), i, j, d, pos
+    cdef Py_ssize_t width = _itemsize(result._storage.kind)
+    cdef Py_ssize_t spacing = result._steps[axis]
+    cdef Py_ssize_t scale = count if spacing == 1 else 1
+    cdef unsigned char *source
+    cdef unsigned char *target
+    cdef bint dense = spacing == size or (spacing == 1 and count in (2, 3))
+    if not size:
+        return
+    # Compare the physical order of each input with its slice of the
+    # new destination. Reversed, broadcast and gapped inputs still use
+    # their own signed strides.
+    if dense:
+        for i in range(count):
+            item = arrays[i]
+            for d in range(item._ndim):
+                pos = d if d < axis else d + 1
+                if item._dims[d] > 1 and item._steps[d] != result._steps[pos] // scale:
+                    dense = False
+                    break
+            if not dense:
+                break
+    if dense and spacing == size:
+        target = <unsigned char*>result._storage.data
+        for i in range(count):
+            item = arrays[i]
+            source = <unsigned char*>item._storage.data + item._offset * width
+            if width == 1:
+                j = nvarray_normalize_bool_prefix(source, target, size, 1)
+                for j in range(j, size):
+                    target[j] = source[j] != 0
+            else:
+                memcpy(target, source, size * width)
+            target += size * width
+        return
+    if dense and _stack_regular_last_axis(arrays, result, True):
+        return
+    for i in range(count):
+        _copy_stack_strided_item(<nvarray>arrays[i], result, axis, i)
+
+
 def stack(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
     """Join matching-shape arrays along a new axis.
 
-    `out` must have the exact result shape. `dtype` selects the result type;
-    it cannot be combined with out. `casting` controls input conversions.
+    Newly allocated results follow the input stride order where all
+    inputs agree. A supplied `out` determines the layout and must have
+    the exact result shape. `dtype` selects the result type and cannot
+    be combined with `out`. `casting` controls input conversions.
     """
     if casting != "same_kind":
         _validate_casting(casting)
@@ -1537,8 +1702,10 @@ def stack(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
             )
         )
         converted_values = []
+        order_sources = []
         for option_value in option_values:
             converted = _as_array(option_value)
+            order_sources.append(converted)
             if not _can_cast_output(
                 (<nvarray>converted)._storage.kind, result_kind, casting
             ):
@@ -1546,6 +1713,17 @@ def stack(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
             converted_values.append(
                 converted.astype(_dtype_object(result_kind), copy=False)
             )
+        if out is None and converted_values:
+            direct_stack = _stack_native_arrays(
+                converted_values,
+                operator.index(axis),
+                None,
+                None,
+                casting,
+                order_sources,
+            )
+            if direct_stack is not None:
+                return direct_stack
         result_value = stack(converted_values, axis=axis)
         return (
             result_value
@@ -1584,6 +1762,8 @@ def stack(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
                     shape = a._shape[:ax] + (len(arrays),) + a._shape[ax:]
                     result = _new_array(shape, kind, False)
                     size = _array_size(result)
+                    if not size:
+                        _set_stack_order(result, arrays, ax)
                     if size:
                         outer = 1
                         inner = 1
@@ -1624,6 +1804,9 @@ def stack(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
             else:
                 shape = (len(arrays),) + a._shape
                 result = _new_array(shape, kind, False)
+                if _set_stack_order(result, arrays, 0):
+                    _copy_stack_ordered(arrays, result, 0)
+                    return result
                 size = _array_size(a)
                 if size:
                     width = _itemsize(kind)
@@ -1657,6 +1840,7 @@ def stack(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
         raise ValueError("axis out of bounds")
     shape = shape[:ax] + (len(values),) + shape[ax:]
     result = _new_array(_shape_tuple(shape), _dtype_code(result_type(*values)))
+    _set_stack_order(result, values, ax)
     for i in range(len(values)):
         key = (slice(None),) * ax + (i,)
         result[key] = items[i] if scalar_items else values[i]

@@ -142,7 +142,15 @@ Outputs may expand the broadcast shape.</p></div>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute vector or matrix norms.</p>
-<p>Compute vector or matrix norms over the specified axes.</p></div>
+<p><code>axis=None</code> uses all dimensions for the default norm. An integer or
+one-axis tuple selects a vector axis. A two-axis tuple selects a matrix.
+<code>ord</code> selects the norm order, with supported matrix orders 1, -1,
+2, -2, positive or negative infinity, Frobenius and nuclear norms.
+<code>keepdims=True</code> retains reduced axes as dimensions of length one.
+Maximum-norm and largest-singular-value reductions over empty
+dimensions return zero. Minimum-magnitude vector reductions and
+minimum row-sum, column-sum or singular-value matrix reductions
+over empty dimensions raise ValueError.</p></div>
 </dd>
 <dt id="nvarray.linear_algebra.normalize"><code class="name flex">
 <span>def <span class="ident">normalize</span></span>(<span>value)</span>

@@ -163,11 +163,13 @@ Outputs may expand the broadcast shape.</p></div>
 </code></dt>
 <dd>
 <div class="desc"><p>Round elements to the specified decimal places.</p>
-<p>Round to decimal places with ties to even; <code><a title="nvarray.arithmetic.around" href="#nvarray.arithmetic.around">round()</a></code> is an alias.</p>
+<p>Round to decimal places with ties to even; <code><a title="nvarray.arithmetic.around" href="#nvarray.arithmetic.around">round()</a></code> is an alias.
+Boolean inputs retain their type at zero decimal places. Nonzero decimal
+places require numeric input. Integer inputs retain their integer type.</p>
 <p>Scaling can differ from Python's scalar <code><a title="nvarray.arithmetic.round" href="#nvarray.arithmetic.round">round()</a></code> and can overflow for
-extreme magnitudes. <code>out</code> must match the shape and dtype of the result.</p>
-<p><code>out</code> reuses a writable destination. Its shape must match the result.
-Reduction outputs permit dtype conversion.</p></div>
+extreme magnitudes. <code>out</code> reuses a writable destination with the exact
+result shape and permits conversion to its dtype. A Python scalar result
+has no array-shaped output.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.ceil"><code class="name flex">
 <span>def <span class="ident">ceil</span></span>(<span>value, out=None, *, casting='same_kind')</span>
@@ -532,11 +534,13 @@ Outputs may expand the broadcast shape.</p></div>
 </code></dt>
 <dd>
 <div class="desc"><p>Round elements to the specified decimal places.</p>
-<p>Round to decimal places with ties to even; <code><a title="nvarray.arithmetic.around" href="#nvarray.arithmetic.around">round()</a></code> is an alias.</p>
+<p>Round to decimal places with ties to even; <code><a title="nvarray.arithmetic.around" href="#nvarray.arithmetic.around">round()</a></code> is an alias.
+Boolean inputs retain their type at zero decimal places. Nonzero decimal
+places require numeric input. Integer inputs retain their integer type.</p>
 <p>Scaling can differ from Python's scalar <code><a title="nvarray.arithmetic.round" href="#nvarray.arithmetic.round">round()</a></code> and can overflow for
-extreme magnitudes. <code>out</code> must match the shape and dtype of the result.</p>
-<p><code>out</code> reuses a writable destination. Its shape must match the result.
-Reduction outputs permit dtype conversion.</p></div>
+extreme magnitudes. <code>out</code> reuses a writable destination with the exact
+result shape and permits conversion to its dtype. A Python scalar result
+has no array-shaped output.</p></div>
 </dd>
 <dt id="nvarray.arithmetic.set_vector_math"><code class="name flex">
 <span>def <span class="ident">set_vector_math</span></span>(<span>enabled)</span>

@@ -114,6 +114,23 @@ def summarize(records, fixtures):
             )
 
 
+def stack_order_issues(rows):
+    """Distinguish reading the input sequence from boxing strides inside the loop."""
+    allowed = {
+        "_set_stack_order": {"PyObject_Length", "__Pyx_GetItemInt"},
+        "_copy_stack_ordered": {"__Pyx_GetItemInt"},
+    }
+    for row in rows:
+        if row["source"] != "nvarray/_assembly.pxi" or row["owner"] not in allowed:
+            continue
+        unexpected = set(row["calls"].split()) - allowed[row["owner"]]
+        if unexpected:
+            yield (
+                f'generated Python work in {row["owner"]} at {row["source"]}:{row["line"]} '
+                f'({", ".join(sorted(unexpected))})'
+            )
+
+
 def check(base, release, tests, write):
     from path_coverage import document, save_rows, sha
 
@@ -134,9 +151,11 @@ def check(base, release, tests, write):
         )
     ):
         errors.append("wrong generated expression build or driver")
+    generated = read(base / "current-generated-python.csv.gz")
+    errors.extend(stack_order_issues(generated))
     source = {
         (r["source"], int(r["line"]), name)
-        for r in read(base / "current-generated-python.csv.gz")
+        for r in generated
         for name in r["calls"].split()
     }
     if {(r["source"], r["line"], r["helper"]) for r in records} != source:

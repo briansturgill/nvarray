@@ -12,7 +12,9 @@ import nvarray as nv
 @pytest.mark.parametrize("size,name,args,kwargs", list(ranges.cases(sweep=True)))
 def test_range_fixture_type_and_values(size, name, args, kwargs):
     numpy_run, native_run = ranges.pair(nv, size, name, args, kwargs)
-    assert numpy_run.args == native_run.args and numpy_run.keywords == native_run.keywords
+    assert (
+        numpy_run.args == native_run.args and numpy_run.keywords == native_run.keywords
+    )
     actual, expected = native_run(), numpy_run()
     assert np.dtype(actual.dtype) == expected.dtype
     assert actual.tobytes() == expected.tobytes()
@@ -24,15 +26,18 @@ def test_range_contract_differences():
     with pytest.raises(TypeError):
         np.arange(3, dtype=bool)
     assert nv.arange(3, dtype=bool).tobytes() == bytes((0, 1, 1))
-    assert nv.arange(0, 2, .6, dtype=int).tobytes() == np.array([0, 0, 1, 1], dtype=np.int64).tobytes()
+    assert (
+        nv.arange(0, 2, 0.6, dtype=int).tobytes()
+        == np.array([0, 0, 1, 1], dtype=np.int64).tobytes()
+    )
     with pytest.raises(OverflowError):
-        nv.arange(float(2**63), float(2**63) + 4096, 2048., dtype=int)
+        nv.arange(float(2**63), float(2**63) + 4096, 2048.0, dtype=int)
 
 
 @pytest.mark.parametrize("size", [*range(1, 34), *range(1017, 1041), 8191, 8192, 8193])
 def test_range_rounding_and_remainders(size):
-    for start, step in [(-0., -1), (.1, .1), (-1., .031), (-.5, -.1)]:
-        stop = start + (size - .5) * step
+    for start, step in [(-0.0, -1), (0.1, 0.1), (-1.0, 0.031), (-0.5, -0.1)]:
+        stop = start + (size - 0.5) * step
         values = [start + i * step for i in range(size)]
         if type(step) is int:
             values[0] = start
@@ -52,7 +57,7 @@ def test_range_subclass_protocol_fallback():
 
     result = nv.arange(0, 6, Step(2), dtype=float)
     assert calls == [0, 1, 2]
-    assert result.tobytes() == np.array([7., 9., 11.]).tobytes()
+    assert result.tobytes() == np.array([7.0, 9.0, 11.0]).tobytes()
 
 
 def test_required_range_comparisons_and_targets():
@@ -70,7 +75,9 @@ def test_required_range_comparisons_and_targets():
 
 
 @pytest.mark.parametrize("size", [7, 8, 9, 16, 17, 31, 32, 33, 63, 64, 65, 513])
-@pytest.mark.parametrize("op", ["add", "subtract", "multiply", "divide", "less", "maximum"])
+@pytest.mark.parametrize(
+    "op", ["add", "subtract", "multiply", "divide", "less", "maximum"]
+)
 @pytest.mark.parametrize("dtype", [int, float])
 def test_map_sentinels_and_overlapping_views(op, dtype, size):
     src = np.arange(1, size + 1, dtype=dtype)
@@ -82,7 +89,7 @@ def test_map_sentinels_and_overlapping_views(op, dtype, size):
         left = base[1:-1]
         right = nv.array(values)
         if dtype is kind:
-            out = base[1 + shift:1 + shift + size]
+            out = base[1 + shift : 1 + shift + size]
             assert getattr(nv, op)(left, right, out=out) is out
             np.testing.assert_array_equal(out, expected)
         sentinel = False if kind is bool else -101
@@ -94,12 +101,14 @@ def test_map_sentinels_and_overlapping_views(op, dtype, size):
         np.testing.assert_array_equal(right, values)
 
 
-@pytest.mark.parametrize("start", [0, 0., -0.])
-@pytest.mark.parametrize("step", [-1, 1, -1., 1.])
+@pytest.mark.parametrize("start", [0, 0.0, -0.0])
+@pytest.mark.parametrize("step", [-1, 1, -1.0, 1.0])
 def test_range_zero_sign_before_and_after_typed_fill(start, step):
     # The old object addition has an integer-zero identity shortcut.
-    expected = float(start) if type(step) is int else (
-        0.0 * step if type(start) is int else start + 0.0 * step
+    expected = (
+        float(start)
+        if type(step) is int
+        else (0.0 * step if type(start) is int else start + 0.0 * step)
     )
     for size in (1, 3, 32, 1025):
         actual = nv.arange(start, step * size, step, dtype=float)
@@ -109,8 +118,16 @@ def test_range_zero_sign_before_and_after_typed_fill(start, step):
 @pytest.mark.parametrize("limit", [2**18 - 1, 2**18, 2**18 + 1, 2**62, 2**63 - 1])
 @pytest.mark.parametrize("reverse", [False, True])
 def test_integer_coplanar_bounded_and_exact(limit, reverse):
-    points = np.array([[-limit, -limit, 0], [limit, -limit, 0], [limit, limit, 0],
-                       *([[1, 2, 0]] * 20), [0, -limit, 0]], dtype=np.int64)
+    points = np.array(
+        [
+            [-limit, -limit, 0],
+            [limit, -limit, 0],
+            [limit, limit, 0],
+            *([[1, 2, 0]] * 20),
+            [0, -limit, 0],
+        ],
+        dtype=np.int64,
+    )
     for z in (0, 1):
         points[-1, 2] = z
         values = nv.array(points)
@@ -131,16 +148,20 @@ def test_empty_mean_fills_every_group(dtype, axis):
     assert np.isnan(result).all()
 
 
-@pytest.mark.parametrize("boundary", [0, 2**53 - 1, 2**53, 2**53 + 1, 2**63 - 1, -(2**63)])
+@pytest.mark.parametrize(
+    "boundary", [0, 2**53 - 1, 2**53, 2**53 + 1, 2**63 - 1, -(2**63)]
+)
 @pytest.mark.parametrize("reverse", [True, False])
-@pytest.mark.parametrize("scalar", [1, 1., 0., -0., float("nan")])
+@pytest.mark.parametrize("scalar", [1, 1.0, 0.0, -0.0, float("nan")])
 def test_logical_integer_float_guard(boundary, reverse, scalar):
     data = np.arange(-512, 513, dtype=np.int64)
     data[-1] = boundary
     a = nv.array(data)
     expected = np.logical_and(data, scalar)
     args = (scalar, a) if reverse else (a, scalar)
-    np.testing.assert_array_equal(np.asarray(nv.logical_and(*args)), expected, strict=True)
+    np.testing.assert_array_equal(
+        np.asarray(nv.logical_and(*args)), expected, strict=True
+    )
     out = nv.zeros(data.shape, dtype=bool)
     assert nv.logical_and(*args, out=out) is out
     np.testing.assert_array_equal(np.asarray(out), expected, strict=True)
@@ -153,10 +174,14 @@ def test_guard_benchmark_dtypes_and_reuse():
     assert len(list(guard_cases.cases())) == 40
     for label, size, *case in guard_cases.cases():
         expected, actual = guard_cases.pair(nv, size, *case)
-        assert ("out" in actual.keywords) == ("out" in expected.keywords) == label.startswith("Output reuse:")
+        assert (
+            ("out" in actual.keywords)
+            == ("out" in expected.keywords)
+            == label.startswith("Output reuse:")
+        )
 
 
-@pytest.mark.parametrize("value", [True, False, 0, -3, 2**53 + 1, 0., -0., 1.5, -2.5])
+@pytest.mark.parametrize("value", [True, False, 0, -3, 2**53 + 1, 0.0, -0.0, 1.5, -2.5])
 @pytest.mark.parametrize("kind", [float, bool, int])
 @pytest.mark.parametrize("step", [1, 2, -3])
 def test_scalar_assignment_cross_kind(kind, value, step):
@@ -170,7 +195,11 @@ def test_scalar_assignment_cross_kind(kind, value, step):
 
 def test_scalar_assignment_conversion_errors_and_hooks():
     target = nv.ones(7, dtype=int)
-    for bad, error in [(float("inf"), OverflowError), (float("nan"), ValueError), (2**63, OverflowError)]:
+    for bad, error in [
+        (float("inf"), OverflowError),
+        (float("nan"), ValueError),
+        (2**63, OverflowError),
+    ]:
         with pytest.raises(error):
             target[:] = bad
         target[:0] = bad

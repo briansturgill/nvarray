@@ -537,6 +537,35 @@ def test_native_multiline_decision_preserves_source_positions():
     assert native_multiline_decision(["if (value == \"text\" &&\n", "    other) {\n"], 0, 12) is None
 
 
+def test_generated_template_and_range_loop_counters_survive_the_report(tmp_path, monkeypatch):
+    import re
+    import path_trace
+    from path_coverage import coverage_rows
+
+    monkeypatch.setattr(path_trace, "ROOT", tmp_path)
+    source = "nvarray/_kernels/example.cpp"
+    path = tmp_path / source
+    path.parent.mkdir(parents=True)
+    (tmp_path / "nvarray/_core.pyx").write_text("")
+    path.write_text("if constexpr (op == 0) return a;\nfor (auto item : values) use(item);\n")
+    path_trace.instrument_paths(tmp_path)
+    points = json.loads((tmp_path / "path-sites.json").read_text())
+    counters = re.findall(r"nv_audit_mark\((\d+)\)", path.read_text())
+    assert len(counters) == 2
+    assert [int(i) for i in counters] == [i for i, p in enumerate(points) if p["source"] == source]
+    sites = [dict(id=kind, family="binary", source=source, line=i, column=0, kind=kind)
+             for i, kind in enumerate(("guard", "loop"), 1)]
+    tests = dict(subjects={}, results={"example": "passed"},
+                 markers={"example": dict(zip(counters, [1, 17], strict=True))})
+    rows = list(coverage_rows(sites, points, tests))
+    assert [(r["status"], r["entered"]) for r in rows] == [("body entered", 1), ("body entered", 17)]
+    for counter in counters:
+        duplicate = points[int(counter)].copy()
+        duplicate.pop("compiletime", None)
+        with pytest.raises(ValueError, match="duplicate entered markers"):
+            list(coverage_rows(sites, [*points, duplicate], tests))
+
+
 def test_constexpr_markers_keep_compile_time_conditions():
     from path_trace import native_constexpr_body
     assert native_constexpr_body(["if constexpr (op == 0) return x + y;\n"], 0, 3) == ["if constexpr (op == 0) { nv_audit_mark(3); return x + y; }\n"]
@@ -1078,16 +1107,16 @@ def test_broadcast_source_proof_needs_local_width_and_exact_callers(tmp_path):
     for source in (binary, platform):
         (tmp_path / source).write_bytes((ROOT / source).read_bytes())
     sources = {binary, platform}
-    assert (binary, 1826) not in return_guards(tmp_path, sources)
+    assert (binary, 1838) not in return_guards(tmp_path, sources)
     decisions = return_guards(tmp_path, sources, "test case in this build")
-    assert decisions[binary, 1826][0] and decisions[binary, 6153][0]
-    for line in (1831, 6184, 6185):
+    assert decisions[binary, 1838][0] and decisions[binary, 6165][0]
+    for line in (1843, 6196, 6197):
         assert decisions[binary, line][0] is None
     extra = "nvarray/_new.pxi"
     (tmp_path / extra).write_text("return _math_binary(a, b, 6)\n")
-    assert (binary, 1826) not in return_guards(tmp_path, sources | {extra}, "local")
+    assert (binary, 1838) not in return_guards(tmp_path, sources | {extra}, "local")
     (tmp_path / platform).write_text("# new storage kind\n")
-    assert (binary, 6153) not in return_guards(tmp_path, sources, "local")
+    assert (binary, 6165) not in return_guards(tmp_path, sources, "local")
 
 
 def test_iterator_contradiction_fails_even_with_a_passing_test(tmp_path):
@@ -1096,13 +1125,168 @@ def test_iterator_contradiction_fails_even_with_a_passing_test(tmp_path):
     folder = tmp_path / "nvarray"
     folder.mkdir()
     source = folder / "_binary_math.pxi"
-    source.write_text("\n" * 1830 + "    _broadcast_rows_init(a)\n")
-    record = dict(file=source.name, line=1831, function="_math_binary", source_sha256=sha(source),
+    source.write_text("\n" * 1842 + "    _broadcast_rows_init(a)\n")
+    record = dict(file=source.name, line=1843, function="_math_binary", source_sha256=sha(source),
                   hits=0, tests=[])
-    sites = [dict(id="guard", kind="guard", line=1826, column=0, source="nvarray/_binary_math.pxi")]
+    sites = [dict(id="guard", kind="guard", line=1838, column=0, source="nvarray/_binary_math.pxi")]
     details = [dict(id="guard", status="source proven", proof="earlier return")]
     audit = dict(sites=[record])
     errors, rows = broadcast_review(tmp_path, audit, {"a": "passed"}, sites, details)
     assert not errors and rows[0]["status"] == "source proven"
     record.update(hits=1, tests=["a"])
     assert broadcast_review(tmp_path, audit, {"a": "passed"}, sites, details)[0]
+
+
+@pytest.mark.parametrize("source,line", [
+    ("nvarray/_predicates.pxi", 423),
+    ("nvarray/_arithmetic_kernels.pxi", 760),
+    ("nvarray/_binary_math.pxi", 2189),
+])
+def test_binary64_alternate_paths_require_matching_build_and_source(tmp_path, source, line):
+    from path_site_proofs import return_guards
+
+    sources = {source, "nvarray/_binary_math.pxi", "nvarray/_platform.pxi"}
+    (tmp_path / "nvarray").mkdir()
+    for name in sources:
+        (tmp_path / name).write_bytes((ROOT / name).read_bytes())
+    assert (source, line) not in return_guards(tmp_path, sources)
+    value, reason = return_guards(tmp_path, sources, "local size check")[source, line]
+    assert value is None and "local size check" in reason
+    (tmp_path / source).write_text("# changed alternative\n")
+    assert (source, line) not in return_guards(tmp_path, sources, "local size check")
+
+
+@pytest.mark.parametrize("change", ["wrapper", "helper", "new-caller", "new-special"])
+def test_binary_output_proofs_require_all_callers(tmp_path, change):
+    from path_site_proofs import BINARY_CALLERS, binary_guards
+
+    folder = tmp_path / "nvarray"
+    folder.mkdir()
+    for source in BINARY_CALLERS:
+        (tmp_path / source).write_bytes((ROOT / source).read_bytes())
+    callers = set(BINARY_CALLERS)
+    decisions = binary_guards(tmp_path, callers, "local width")
+    assert decisions["nvarray/_binary_dispatch.pxi", 2675][0] is False
+    assert decisions["nvarray/_binary_dispatch.pxi", 2776][0] is None
+    assert decisions["nvarray/_operator_kernels.pxi", 1450][0] is None
+    assert decisions["nvarray/_division.pxi", 192][0] is False
+    assert decisions["nvarray/_binary_math.pxi", 2455][0] is True
+    assert decisions["nvarray/_binary_math.pxi", 2525][0] is None
+    assert ("nvarray/_division.pxi", 192) not in binary_guards(tmp_path, callers, "")
+    if change == "new-special":
+        (folder / "_extra.pxi").write_text("return _binary_special(x, y, 3)\n")
+    elif change == "new-caller":
+        # A new file can call the function without having a single guard.
+        (folder / "_extra.pxi").write_text("return _binary(2, y, 0, out)\n")
+    else:
+        name = "_binary_math.pxi" if change == "wrapper" else "_division.pxi"
+        (folder / name).write_text("# edited\n")
+    assert not binary_guards(tmp_path, callers, "local width")
+
+
+@pytest.mark.parametrize("native,arm", [(False, False), (True, True), (True, False)])
+@pytest.mark.parametrize("case", [
+    ("integer_ratio", 512, "repeated", True),
+    ("integer_ratio", 4097, "interior", True),
+    ("integer_ratio", 511, "zero", False),
+    ("divide_holes", "holes"),
+    ("divide_holes", "partial"),
+    ("column_transfer", "where", "float", 129, 9, 1),
+    ("column_transfer", "where", "bool", 31, 5, 0),
+    ("column_transfer", "stack", "int", 32, 5, 0),
+    ("column_transfer", "stack", "float", 33, 3, 2),
+    ("column_transfer", "matrix", "float", 33, 3, 1),
+    ("column_transfer", "matrix", "int", 33, 3, 0),
+    ("column_transfer", "stack", "bool", 129, 9, 0),
+    ("column_transfer", "ordered", "float", 33, 3, 0),
+    ("column_transfer", "ordered", "bool", 129, 9, 3),
+    ("column_transfer", "ordered-reverse", "int", 31, 5, 1),
+])
+def test_transfer_work_rejects_unobserved_and_surplus_work(case, native, arm):
+    from path_coverage import transfer_counts, transfer_witness
+
+    assembly = "nvarray/_kernels/assembly.cpp"
+    division = "nvarray/_division.pxi"
+    selected = {(division, 865): native, (assembly, 421): native, (assembly, 454): arm,
+                (assembly, 15): arm}
+    expected = transfer_counts(case, selected)
+    if case[0] == "integer_ratio":
+        assert expected[division, 910] == (native and case[2] == "repeated")
+        assert sum(expected[division, i] for i in (894, 900, 903, 906)) == (
+            65 if native and case[2] == "repeated" else case[1])
+    elif case[0] == "divide_holes":
+        assert expected[division, 791] == (17 if case[1] == "holes" else 0)
+    elif case[1] == "where":
+        assert expected[assembly, 493] == (54 if case[3] == 129 else 0)
+    elif case[1] in ("ordered", "ordered-reverse"):
+        layout = "nvarray/_assembly.pxi"
+        assert expected[layout, 1616] == 4
+        assert expected[layout, 1651] == (2 if case[-1] == 0 else 0)
+        assert expected[layout, 1662] == int(case[-1] == 3)
+        assert expected[layout, 1664] == (2 if case[1] == "ordered-reverse" else 0)
+    elif case[1] == "matrix" and case[-1] == 0:
+        assert expected[assembly, 16] == (32 if arm else 0)
+        assert expected[assembly, 39] == (2 if arm else 66)
+    elif case[2] == "bool":
+        assert expected[assembly, 337] == (36 if native else 0)
+        assert expected[assembly, 462] == (54 if native else 27)
+    elif case[2] == "float":
+        assert expected[assembly, 366] == (17 if native else 0)
+    else:
+        assert expected[assembly, 462] == (0 if arm else 30)
+    indices = {k: str(i) for i, k in enumerate(expected)}
+    visits = {indices[k]: n for k, n in expected.items() if n}
+    assert transfer_witness(case, visits, indices, selected)
+    for site, index in indices.items():
+        fewer = indices.copy()
+        del fewer[site]
+        assert not transfer_witness(case, visits, fewer, selected)
+        assert not transfer_witness(case, {**visits, index: expected[site] + 1}, indices, selected)
+
+
+@pytest.mark.parametrize("owner", ["_set_stack_order", "_copy_stack_ordered"])
+@pytest.mark.parametrize("helper", ["PyLong_FromSsize_t", "__Pyx_PyNumber_Absolute", "__Pyx_CallUnboundCMethod1"])
+def test_stack_stride_boxing_is_detected_even_for_short_loops(owner, helper):
+    from path_loop_review import stack_order_issues
+
+    row = dict(source="nvarray/_assembly.pxi", owner=owner, line=1600, calls="__Pyx_GetItemInt")
+    assert not list(stack_order_issues([row]))
+    if owner == "_set_stack_order":
+        assert not list(stack_order_issues([dict(row, calls="PyObject_Length")]))
+    broken = dict(row, calls=row["calls"] + " " + helper)
+    assert any(helper in issue for issue in stack_order_issues([broken]))
+    assert not list(stack_order_issues([dict(broken, owner="unrelated")]))
+
+
+def test_storage_rejects_missing_wrong_or_misattributed_branch_evidence(monkeypatch):
+    import path_storage
+    from path_coverage import sha, storage_issues
+
+    cases = [("export", "integer", "c", "simple", False),
+             ("export", "real", "negative", "f", False),
+             ("export", "truth", "f", "writable", True),
+             ("export", "truth", "f", "read", True),
+             ("axes", "last", "get")]
+    monkeypatch.setattr(path_storage, "cases", lambda: cases)
+    points = [dict(source="nvarray/_array.pxi", line=n, evaluated=flag)
+              for n in (552, 566, 580, 612, 613, 622, 626) for flag in (True, False)]
+    hits = [(0, 2, 3, 4, 6, 8, 10, 12), (0, 2, 3, 4, 5), (0, 1),
+            (0, 2, 6, 7, 8, 9, 10, 11, 12, 13), (0,)]
+    data = dict(binary="here", script=sha(ROOT / "AI Files/tools/path_storage.py"), records=[])
+    rows = data["records"]
+    for case, observation in zip(cases, hits, strict=True):
+        key = path_storage.case_id(case)
+        rows.append(dict(case=key, node=f"path_storage.py::test_storage[{key}]",
+                         status="passed", work=[0] * 32 + [int(case[0] == "axes"), 0],
+                         markers={str(i): 1 for i in observation}))
+    issues, good = storage_issues(data, "here", points)
+    assert not issues and len(good) == len(cases)
+    for bad in (dict(data, binary="old"), dict(data, script="old"), dict(data, records=rows[1:]),
+                dict(data, records=rows + rows[:1])):
+        assert storage_issues(bad, "here", points)[0]
+    for change in (dict(status="skipped"), dict(node=rows[1]["node"]), dict(markers=rows[1]["markers"]),
+                   dict(markers={**rows[0]["markers"], "7": 1}), dict(work=rows[-1]["work"])):
+        bad = dict(data, records=[dict(rows[0], **change), *rows[1:]])
+        errors, observed = storage_issues(bad, "here", points)
+        assert errors and not observed
+    assert storage_issues(data, "here", points[1:])[0]

@@ -19,15 +19,31 @@ def test_public_exports_exist_and_are_unique():
 def test_intentionally_removed_arguments_stay_out_of_public_signatures():
     """Check the removals in TODO.md independently of the generated checklist."""
     checklist = import_module("AI Files.tools.public_api_checklist")
-    excluded = {"where", "sig", "signature", "initial", "subok", "device", "like",
-                "mean", "stable", "ndmin", "ndmax"}
-    specific = {"cross": {"axisa", "axisb", "axisc"}, "unique": {"sorted"},
-                "searchsorted": {"sorter"}}
+    excluded = {
+        "where",
+        "sig",
+        "signature",
+        "initial",
+        "subok",
+        "device",
+        "like",
+        "mean",
+        "stable",
+        "ndmin",
+        "ndmax",
+    }
+    specific = {
+        "cross": {"axisa", "axisb", "axisc"},
+        "unique": {"sorted"},
+        "searchsorted": {"sorter"},
+    }
     for api, _, _, signature in checklist.entries():
         if signature is None:
             continue
         name = api.rsplit(".", 1)[-1]
-        restored = (excluded | specific.get(name, set())).intersection(signature.parameters)
+        restored = (excluded | specific.get(name, set())).intersection(
+            signature.parameters
+        )
         assert not restored, (api, restored)
 
 

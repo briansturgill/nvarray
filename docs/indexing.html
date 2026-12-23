@@ -156,7 +156,9 @@ distinct when axis=0, matching NumPy.</p></div>
 </code></dt>
 <dd>
 <div class="desc"><p>Select elements according to a condition.</p>
-<p>Select values from <code>x</code> and <code>y</code> using a broadcastable condition.</p>
+<p>Select values from <code>x</code> wherever the condition is true and from <code>y</code>
+elsewhere. Both alternatives may be arrays or scalars and must broadcast
+with the condition. Supply both alternatives or omit both.</p>
 <p>With only a condition, return its nonzero coordinates.</p></div>
 </dd>
 </dl>

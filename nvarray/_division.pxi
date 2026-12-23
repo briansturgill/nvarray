@@ -857,3 +857,55 @@ def divide(left, right, out=None, *, casting="same_kind", order="C"):
 
 
 true_divide = divide
+
+
+cdef extern from *:
+    """
+    static Py_ssize_t nvarray_divide_span(const int64_t *source, Py_ssize_t size) noexcept {
+    #if !NVARRAY_COMMON_KERNELS
+        if (size >= 512 && nvarray_can_reorder_float_elements()) {
+            const Py_ssize_t period = nvarray_candidate_period(source, size, 64);
+            if (period && !memcmp(source, source + period, (size - period) * sizeof(int64_t))) {
+                // Use a whole number of periods per copy, even for a constant divisor.
+                return ((64 + period - 1) / period) * period;
+            }
+        }
+    #endif
+        return size;
+    }
+    """
+    Py_ssize_t nvarray_divide_span(const int64_t *source, Py_ssize_t size) noexcept
+
+
+@cython.cdivision(True)
+cdef void _integer_scalar_true_division(
+    const int64_t *source,
+    double *out,
+    Py_ssize_t size,
+    double scalar,
+    bint reverse,
+    bint *divide_by_zero,
+    bint *invalid,
+) noexcept:
+    cdef Py_ssize_t i, j, span = nvarray_divide_span(source, size)
+    if reverse:
+        for i in range(span):
+            if source[i] == 0:
+                for j in range(span):
+                    out[j] = _divide_with_zero(
+                        scalar, <double>source[j], divide_by_zero, invalid
+                    )
+                break
+        else:
+            for i in range(span):
+                out[i] = scalar / <double>source[i]
+    elif scalar != 0.0:
+        for i in range(span):
+            out[i] = <double>source[i] / scalar
+    else:
+        for i in range(span):
+            out[i] = _divide_with_zero(
+                <double>source[i], scalar, divide_by_zero, invalid
+            )
+    if span < size:
+        nvarray_repeat_double_period(out, size, span)
