@@ -76,7 +76,17 @@ def test_bound_preserves_nan_bits(step, count, signaling):
 )
 @pytest.mark.parametrize("steps", [(1, -1), (-1, 1), (-1, -1), (1, 1)])
 @pytest.mark.parametrize(
-    "mode", ["scalar", "row", "mixed", "quiet-row", "quiet-input", "zeros", "clean-zeros", "inverted"]
+    "mode",
+    [
+        "scalar",
+        "row",
+        "mixed",
+        "quiet-row",
+        "quiet-input",
+        "zeros",
+        "clean-zeros",
+        "inverted",
+    ],
 )
 def test_dense_clip_direction_and_alias(rows, width, steps, mode):
     values = np.resize(
@@ -119,11 +129,13 @@ def test_dense_clip_direction_and_alias(rows, width, steps, mode):
     assert dst.tobytes() == actual.tobytes()
 
 
-@pytest.mark.parametrize("lo,hi", [(-1., None), (None, 1.), (-np.inf, np.inf), (-1., 1.)])
+@pytest.mark.parametrize(
+    "lo,hi", [(-1.0, None), (None, 1.0), (-np.inf, np.inf), (-1.0, 1.0)]
+)
 @pytest.mark.parametrize("step", [-3, 2, 1, -1])
 @pytest.mark.parametrize("signaling", [True, False])
 def test_clip_one_sided_nan_payload(lo, hi, step, signaling):
-    values = np.resize(np.array([-np.inf, -2., 0., 2., np.inf]), (13, 103))
+    values = np.resize(np.array([-np.inf, -2.0, 0.0, 2.0, np.inf]), (13, 103))
     view = values[::2, ::step]
     expected = np.clip(view, lo, hi)
     bits = 0xFFF0000000001FED if signaling else 0xFFF8000000001FED
@@ -157,9 +169,9 @@ def test_clip_large_integer_row_bounds(step):
 @pytest.mark.parametrize("signaling", [False, True])
 def test_repeated_clip_nan_columns(width, which, signaling):
     rows = (1024 + width - 1) // width
-    x = np.resize(np.array([-np.inf, -4., -0., 0., 4., np.inf]), (rows, width))
-    low = np.full(width, -1.)
-    high = np.full(width, 2.)
+    x = np.resize(np.array([-np.inf, -4.0, -0.0, 0.0, 4.0, np.inf]), (rows, width))
+    low = np.full(width, -1.0)
+    high = np.full(width, 2.0)
     expected = np.clip(x, low, high)
     columns = slice(None) if which == "all" else slice(1, None, 3)
     first = 0x7FF0000000001234 if signaling else 0x7FF8000000001234

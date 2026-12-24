@@ -13,12 +13,19 @@ cdef bint _inplace_float_binary(nvarray a, object value, int op) except -1:
         # An augmented update must leave the source intact if an arithmetic
         # warning raises. Bound both operands before writing any element.
         if (
-            a._ndim != 1 or not a._steps[0] or op > 2
-            or not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
+            a._ndim != 1
+            or not a._steps[0]
+            or op > 2
+            or not NVARRAY_IEEE_BINARY64
+            or sizeof(double) != sizeof(uint64_t)
             or (type(value) is not int and type(value) is not float)
         ):
             return False
-        scalar = PyFloat_AS_DOUBLE(value) if type(value) is float else <double>PyLong_AsLongLong(value)
+        scalar = (
+            PyFloat_AS_DOUBLE(value)
+            if type(value) is float
+            else <double>PyLong_AsLongLong(value)
+        )
         if not _small_float_safe(scalar):
             return False
         step = a._steps[0]
@@ -2222,7 +2229,9 @@ cdef bint _packed_repeated_float_broadcast(
             size < 96
             and (result._ndim != 2 or _is_contiguous(result))
             and not (
-                op <= 2 and result._ndim == 2 and size >= 16
+                op <= 2
+                and result._ndim == 2
+                and size >= 16
                 and result._dims[1] <= 4
                 and (a._ndim == 1 or b._ndim == 1)
             )

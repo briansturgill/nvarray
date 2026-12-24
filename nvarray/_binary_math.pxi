@@ -6533,7 +6533,7 @@ cdef uint64_t _clip_nan_row(
         else:
             payload[i] = 0
             continue
-        lows[i] = highs[i] = 0.
+        lows[i] = highs[i] = 0.0
         signaling |= (payload[i] & <uint64_t>0x0008000000000000) == 0
     nvarray_clip_repeated_row(source, lows, highs, target, size, width)
     for i in range(width):
@@ -7011,8 +7011,15 @@ def clip(
                 target[i] = x if input_nan else y
         else:
             _strided_clip_scalar(
-                source, target, size, 1, low, high,
-                minimum_value is not None, maximum_value is not None, &signaling
+                source,
+                target,
+                size,
+                1,
+                low,
+                high,
+                minimum_value is not None,
+                maximum_value is not None,
+                &signaling,
             )
         if signaling and feraiseexcept(FE_INVALID) != 0:
             raise RuntimeError("could not raise floating-point invalid exception")
@@ -7169,7 +7176,11 @@ def clip(
             upper_data = <double*>upper._storage.data + upper._offset
             if not _is_contiguous(a):
                 if _clip_dense_view(
-                    a, <double*>result._storage.data, lower_data, upper_data, inner, size
+                    a, <double*>result._storage.data,
+                    lower_data,
+                    upper_data,
+                    inner,
+                    size,
                 ):
                     return _scalar_result(result, scalar_output)
             elif (
@@ -7179,15 +7190,23 @@ def clip(
             ):
                 if _contains_nan(lower_data, inner) or _contains_nan(upper_data, inner):
                     signaling = _clip_nan_row(
-                        source, lower_data, upper_data, <double*>result._storage.data,
-                        size, inner,
+                        source,
+                        lower_data,
+                        upper_data, <double*>result._storage.data,
+                        size,
+                        inner,
                     )
                     if signaling and feraiseexcept(FE_INVALID) != 0:
-                        raise RuntimeError("could not raise floating-point invalid exception")
+                        raise RuntimeError(
+                            "could not raise floating-point invalid exception"
+                        )
                 else:
                     nvarray_clip_repeated_row(
-                        source, lower_data, upper_data, <double*>result._storage.data,
-                        size, inner,
+                        source,
+                        lower_data,
+                        upper_data, <double*>result._storage.data,
+                        size,
+                        inner,
                     )
                 return _scalar_result(result, scalar_output)
         lower_source = lower if lower is not None else a

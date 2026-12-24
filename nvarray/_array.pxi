@@ -1071,7 +1071,8 @@ cdef class nvarray:
             if basic.ndim == 0:
                 self._set_scalar(basic.offset, value)
             elif (
-                basic.ndim == 1 and type(value) is nvarray
+                basic.ndim == 1
+                and type(value) is nvarray
                 and _same_vector_assignment(
                     self, basic.offset, basic.dims[0], basic.steps[0], <nvarray>value
                 )
@@ -3183,10 +3184,15 @@ cdef inline bint _assign_short_float_row(nvarray target, tuple values) noexcept:
     cdef double row[4]
     cdef double *out
     if (
-        width < 2 or width > 4 or target._storage.kind != FLOAT
-        or not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
-        or target._ndim < 1 or target._ndim > 2
-        or target._dims[target._ndim - 1] != width or not _is_contiguous(target)
+        width < 2
+        or width > 4
+        or target._storage.kind != FLOAT
+        or not NVARRAY_IEEE_BINARY64
+        or sizeof(double) != sizeof(uint64_t)
+        or target._ndim < 1
+        or target._ndim > 2
+        or target._dims[target._ndim - 1] != width
+        or not _is_contiguous(target)
     ):
         return False
     # Validate every item before the first write. Mixed types, subclasses
@@ -3214,20 +3220,29 @@ cdef inline bint _assign_short_float_row(nvarray target, tuple values) noexcept:
 
 
 cdef inline bint _same_vector_assignment(
-    nvarray target, Py_ssize_t offset, Py_ssize_t length, Py_ssize_t step, nvarray source
+    nvarray target,
+    Py_ssize_t offset,
+    Py_ssize_t length,
+    Py_ssize_t step,
+    nvarray source,
 ) noexcept:
     # Python writes the result of a sliced augmented update back through
     # __setitem__. The key and write permission have already been checked.
     if (
-        target._storage != source._storage or source._ndim != 1
-        or source._offset != offset or source._dims[0] != length
-        or source._steps[0] != step or source._storage.kind == BOOL
+        target._storage != source._storage
+        or source._ndim != 1
+        or source._offset != offset
+        or source._dims[0] != length
+        or source._steps[0] != step
+        or source._storage.kind == BOOL
     ):
         return False
     # Contiguous self-copies use memmove. Strided float assignments must
     # retain the signaling-NaN side effect of the original conversion.
     return (
-        length <= 1 or step == 1 or source._storage.kind == INT
+        length <= 1
+        or step == 1
+        or source._storage.kind == INT
         or not _assignment_has_signaling_nan(source)
     )
 
