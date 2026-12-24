@@ -165,6 +165,70 @@ def test_scalar_math_matches_across_layouts(name):
     np.testing.assert_array_equal(np.asarray(packed[0]).view(np.uint64), reference)
 
 
+@pytest.mark.parametrize("size", [63, 64, 65, 127, 128, 129, 1025])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_arccos_mixed_domain_layouts(size, reverse):
+    values = np.linspace(-1.0, 1.0, size)
+    values[1:5] = [-0.0, 0.0, np.nextafter(1.0, 0.0), -(2.0**-30)]
+    source = nv.array(values)[:: -1 if reverse else 1]
+    with nv.vector_math(False):
+        scalar = np.asarray(nv.arccos(source)).copy()
+    expected = np.arccos(values[::-1] if reverse else values)
+    np.testing.assert_array_max_ulp(scalar, expected, maxulp=4)
+    with nv.vector_math(True):
+        result = np.asarray(nv.arccos(source)).copy()
+        np.testing.assert_array_max_ulp(result, scalar, maxulp=4)
+        np.testing.assert_array_equal(np.signbit(result), np.signbit(scalar))
+        out = nv.empty(size)
+        assert nv.arccos(source, out=out) is out
+        assert out.tobytes() == result.tobytes()
+        assert nv.arccos(source, out=source) is source
+        assert source.tobytes() == result.tobytes()
+
+
+@pytest.mark.parametrize("edge", [-1.0, 1.0, 2.0**-20])
+def test_arccos_other_blocks_can_still_vectorize(edge):
+    # Use the provider itself as the control. Scalar-only builds and providers
+    # without a distinct 32-element vector result still check the ULP limit.
+    data = np.linspace(0.1, 0.9, 1025)
+    data[0] = edge
+    source = nv.array(data)
+    with nv.vector_math(False):
+        scalar = np.asarray(nv.arccos(source)).copy()
+    with nv.vector_math(True):
+        result = np.asarray(nv.arccos(source)).copy()
+        control = nv.arccos(source[32:64])
+    np.testing.assert_array_max_ulp(result, scalar, maxulp=4)
+    if control.tobytes() != scalar[32:64].tobytes():
+        assert result[32:64].tobytes() != scalar[32:64].tobytes()
+
+
+@pytest.mark.parametrize("count", [127, 128, 129, 1025])
+def test_arccos_near_endpoint_density(count):
+    data = np.linspace(0.1, 0.9, 1025)
+    data[:count] = np.linspace(0.991, 1.0, count)
+    source = nv.array(data)
+    with nv.vector_math(False):
+        scalar = np.asarray(nv.arccos(source)).copy()
+    with nv.vector_math(True):
+        result = np.asarray(nv.arccos(source)).copy()
+        assert nv.arccos(source, out=source) is source
+    assert source.tobytes() == result.tobytes()
+    np.testing.assert_array_max_ulp(result, scalar, maxulp=4)
+
+
+@pytest.mark.parametrize("bad", [1.01, -1.01, np.inf, np.nan])
+def test_arccos_outside_domain_at_end(bad):
+    source = nv.linspace(-1.0, 1.0, 1025)
+    source[-1] = bad
+    with nv.vector_math(False):
+        scalar = np.asarray(nv.arccos(source)).copy()
+    with nv.vector_math(True):
+        assert nv.arccos(source, out=source) is source
+    assert np.isnan(source[-1])
+    np.testing.assert_array_max_ulp(np.asarray(source)[:-1], scalar[:-1], maxulp=4)
+
+
 @nv.vector_math(False)
 def test_repeated_log10_keeps_scalar_bits_and_domain_warning():
     values = np.abs((np.arange(3072) % 161 - 80) / 100) + 0.125

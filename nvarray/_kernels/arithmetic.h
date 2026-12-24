@@ -29,6 +29,9 @@ void nvarray_repeated_row_arithmetic(const double *source, double *target,
                                       const double *values, Py_ssize_t size,
                                       Py_ssize_t width, int op, bool reverse, bool column) noexcept;
 
+void nvarray_divide_inplace_column(double *data, const double *divisors,
+                                   Py_ssize_t rows, Py_ssize_t width) noexcept;
+
 void nvarray_strided_repeated_row_arithmetic(
         const double *source, double *target, const double *values,
         Py_ssize_t rows, Py_ssize_t width, Py_ssize_t source_row,
@@ -52,6 +55,11 @@ void nvarray_xor_three_truth_int64(const int64_t *source, unsigned char *target,
 void nvarray_clip_repeated_row(const double *source, const double *lower,
                                const double *upper, double *target,
                                Py_ssize_t size, Py_ssize_t width) noexcept;
+
+uint64_t nvarray_strided_pair_extreme(const double *left, const double *right,
+                                     double *target, Py_ssize_t size,
+                                     Py_ssize_t left_step, Py_ssize_t right_step,
+                                     int op) noexcept;
 
 uint64_t nvarray_strided_broadcast_extreme(
         const double *left, const double *right, double *target,

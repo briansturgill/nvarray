@@ -149,12 +149,17 @@ def _audit_counts():
         "    if _audit_fault[0] == 1 and op == 3:\n        return False\n"
         "    source = <double*>matrix._storage.data + matrix._offset\n"
     )
+    repeated_call = (
+        "        nvarray_repeated_row_arithmetic(\n"
+        "            source, target, values, size, width, op, reverse, column\n"
+        "        )\n"
+    )
     replace(
         "_operator_kernels.pxi",
-        "        nvarray_repeated_row_arithmetic(source, target, values, size, width, op, reverse, column)\n",
+        repeated_call,
         "        _audit_work[5] += 1\n        _audit_work[6] += size\n"
-        "        nvarray_repeated_row_arithmetic(source, target, values, size, width, op, reverse, column)\n"
-        "        if _audit_fault[0] == 2 and op == 3 and reverse:\n"
+        + repeated_call
+        + "        if _audit_fault[0] == 2 and op == 3 and reverse:\n"
         "            target[size - 1] = 42.0\n"
     )
     replace(

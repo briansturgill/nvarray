@@ -166,7 +166,10 @@ def array_case(request, api, name, kind):
     extra = {"astype": (float,), "reshape": (3, 2), "transpose": (1, 0)}
     args = extra.get(name, ())
     actual = observe(request, api, (a, *args), {})
-    if name == "tolistoftuples":
+    if name == "readonly_view":
+        compare(actual, x)
+        assert actual.readonly and np.shares_memory(np.asarray(a), np.asarray(actual))
+    elif name == "tolistoftuples":
         assert actual == [tuple(v) for v in x]
     else:
         compare(actual, getattr(x, name)(*args))

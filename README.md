@@ -47,6 +47,22 @@ types, causing havoc in mixed code and lots of type conversion.
   - Engineers and Scientist (that don't heavily use complex.)
 * In short anyone who needs to do both styles of computation.
 
+## Sharing a read-only view
+
+Use `readonly_view()` to share an array without copying its elements.
+It preserves the shape, dtype and strides, including on sliced arrays.
+Writes through the original or another writable alias remain visible.
+Use `copy()` when you need independent storage.
+
+```python
+import nvarray as nv
+
+points = nv.array([[1., 2.], [3., 4.]])
+contour = points.readonly_view()
+points[0, 0] = 5.
+assert contour.readonly and contour[0, 0] == 5.
+```
+
 # REMEMBER
 
 You are not locked into one package:

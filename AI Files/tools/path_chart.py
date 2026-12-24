@@ -33,6 +33,9 @@ def identity(row):
     if "param" in row:
         return row["fullname"]
     p = row["params"]
+    if row["fullname"] == "benchmarks.bulk_paths":
+        # Equal element counts can refer to different dtypes or parent strides.
+        return f'{row["fullname"]}[{p["name"]}-{p["size"]}-{p["inputs"]}]'
     return f'{row["fullname"]}[{p["name"]}-{p["size"]}]'
 
 
@@ -134,7 +137,8 @@ def main():
     if trace.passed != expected:
         print("missing", sorted(expected - trace.passed)[:8])
         print("extra", sorted(trace.passed - expected)[:8])
-    return int(status or len(trace.records) != len(rows) or trace.passed != expected)
+    return int(status or len(expected) != len(rows) or len(trace.records) != len(rows)
+               or trace.passed != expected)
 
 
 if __name__ == "__main__":

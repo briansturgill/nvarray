@@ -1,6 +1,7 @@
 """Mutation tests for the audit validator. Run with pytest from this directory."""
 
 from copy import deepcopy
+from hashlib import sha256
 import json
 
 import pytest
@@ -8,6 +9,9 @@ import pytest
 from path_coverage import (EVIDENCE, ROOT, RANGE_LABELS, build_issues, differences,
                            fault_issues, public_issues, range_issues, read, source_issues,
                            suite_issues, sweep_issues)
+
+
+CURRENT = EVIDENCE.parent / "combined-1223"
 
 
 def controls():
@@ -61,7 +65,7 @@ def test_reject_false_range_evidence(mutation, error):
 
 
 def test_inventory_and_edit_detection():
-    assert not source_issues(EVIDENCE)
+    assert not source_issues(CURRENT)
     record = {"source_hashes": {"tests/test_arange.py": "a"}, "pytest_exit": 0,
               "common_kernels": False}
     old = record["source_hashes"]
@@ -156,6 +160,28 @@ def test_replay_rejects_mixed_runs_and_mislabelled_arguments():
                    dict(result=dict(dtype="int64", strides=[24, 8])), dict(markers={"2": 1})):
         altered = dict(replay, records=[dict(record, **change)])
         assert replay_issues([required], altered, "a", timed, 2)
+
+
+@pytest.mark.parametrize("inputs", [
+    ("2,048 × 3, bool", "2,048 × 3, int64"),
+    ("6,144 rows, parent width 2, float64", "6,144 rows, parent width 3, float64"),
+])
+def test_bulk_chart_separates_equal_size_calls_and_rejects_duplicate_inputs(inputs):
+    from path_chart import identity
+    from path_coverage import chart_issues, sha
+
+    samples = [dict(fullname="benchmarks.bulk_paths", params=dict(
+        name="same", backend="nvarray", size=6144, inputs=label)) for label in inputs]
+    records = [dict(node=identity(sample), work=[0]*34, markers={"0": 2}, result=1, status="passed")
+               for sample in samples]
+    assert len({row["node"] for row in records}) == 2
+    script = sha(ROOT / "AI Files/tools/path_chart.py")
+    trace = dict(binary="b", script=script, samples="xyz", records=records)
+    assert not chart_issues(samples, trace, "b", "xyz", 2)
+    assert chart_issues(samples, dict(trace, records=records[:1]*2), "b", "xyz", 2)
+    assert chart_issues(samples[:1]*2, dict(trace, records=records[:1]*2), "b", "xyz", 2)
+    del samples[1]["params"]["inputs"]
+    assert chart_issues(samples, trace, "b", "xyz", 2)
 
 
 def test_chart_rejects_wrong_backend_and_unfinished_call():
@@ -275,6 +301,15 @@ def test_cross_platform_results_count_ids_once_and_keep_skips_separate():
     assert rows[2]["windows"] == "missing"
 
 
+@pytest.mark.parametrize("host,expected", [("fluffy", "passed"), ("george2", "skipped")])
+def test_fextrema_flag_evidence_is_platform_specific(host, expected):
+    node = "tests/test_layout_transfer.py::test_paired_fextrema_replay_preserves_exception_flags[example]"
+    for status in ("passed", "skipped", "failed", None):
+        tests = dict(results={} if status is None else {node: status}, subjects={})
+        errors, _ = public_issues([], tests, [node], host=host)
+        assert bool(errors) == (status != expected)
+
+
 def test_skip_reasons_expire_with_their_source_and_evidence():
     import path_skips
     from path_coverage import sha, skip_issues
@@ -282,6 +317,9 @@ def test_skip_reasons_expire_with_their_source_and_evidence():
     cases = path_skips.controls()
     assert len(cases) == 8
     current = dict(path_skips.REVIEWED)
+    import hashlib
+    for path, digest in current.items():
+        assert hashlib.sha256((ROOT / path).read_text().encode()).hexdigest() == digest
     data = dict(build="release", script=sha(ROOT / "AI Files/tools/path_skips.py"),
                 sources=current.copy(), reasons=cases.copy())
     assert not skip_issues(data, "release", current, cases)
@@ -720,12 +758,12 @@ def test_reorder_rejection_excludes_only_reviewed_body(monkeypatch, tmp_path):
     excluded = reorder_exclusions(tmp_path, [marker])
     assert excluded and {source for source, _ in excluded} == set(REORDER_GUARDS)
     arithmetic = "nvarray/_arithmetic_kernels.pxi"
-    assert (arithmetic, 1093) not in excluded
-    assert (arithmetic, 1094) in excluded
     assert (arithmetic, 1158) not in excluded
+    assert (arithmetic, 1159) in excluded
+    assert (arithmetic, 1232) not in excluded
     with (tmp_path / arithmetic).open("a") as stream:
         stream.write("\n# Changed divmod guard.\n")
-    assert (arithmetic, 1094) not in reorder_exclusions(tmp_path, [marker])
+    assert (arithmetic, 1159) not in reorder_exclusions(tmp_path, [marker])
     marker["selected"] = False
     assert not reorder_exclusions(tmp_path, [marker])
     marker["selected"] = True
@@ -748,18 +786,18 @@ def test_divmod_iterator_requires_local_build_exclusion():
                     and not statement.startswith("cdef void _broadcast_rows_init(")):
                 records.append(dict(file=source.name, line=line, function="f", hits=0, tests=[],
                                     source_sha256=hashlib.sha256(text.encode()).hexdigest()))
-    target = next(r for r in records if r["file"] == "_arithmetic_kernels.pxi" and r["line"] == 1094)
-    marker = dict(source="nvarray/_platform.pxi", line=8951, directive="else", selected=False)
+    target = next(r for r in records if r["file"] == "_arithmetic_kernels.pxi" and r["line"] == 1159)
+    marker = dict(source="nvarray/_platform.pxi", line=8953, directive="else", selected=False)
 
     def review():
         errors, rows = broadcast_review(ROOT, dict(sites=records), {"a": "passed"}, [], [], [marker])
-        return errors, next(r for r in rows if r["file"] == target["file"] and r["line"] == 1094)
+        return errors, next(r for r in rows if r["file"] == target["file"] and r["line"] == 1159)
 
     errors, row = review()
     assert not errors and row["status"] == "open"
     marker["selected"] = True
     errors, row = review()
-    assert not errors and row["status"] == "excluded by build" and "1093" in row["proof"]
+    assert not errors and row["status"] == "excluded by build" and "1158" in row["proof"]
     target.update(hits=1, tests=["a"])
     assert "observed excluded" in review()[0][0]
 
@@ -958,10 +996,10 @@ def test_unary_proof_expires_on_new_caller(tmp_path):
         (tmp_path / name).parent.mkdir(exist_ok=True)
         (tmp_path / name).write_text((ROOT / name).read_text())
     source = "nvarray/_unary_math.pxi"
-    assert return_guards(tmp_path, set(UNARY_CALLERS))[source, 1247][0]
+    assert return_guards(tmp_path, set(UNARY_CALLERS))[source, 1304][0]
     other = "nvarray/_other.pxi"
     (tmp_path / other).write_text("return _math_unary(a, 8)\n")
-    assert not return_guards(tmp_path, set(UNARY_CALLERS) | {other})
+    assert (source, 1304) not in return_guards(tmp_path, set(UNARY_CALLERS) | {other})
 
 
 
@@ -1059,7 +1097,10 @@ def test_division_early_return_proofs_expire_with_dependencies(tmp_path, changed
     assert decisions[source, 390][0] is False
     assert decisions[source, 556][0] is None
     (tmp_path / "nvarray" / changed).write_text("# changed")
-    assert not return_guards(tmp_path, set(DIVIDE_SOURCES))
+    # The strided size check depends only on the operator and indexing files.
+    remaining = return_guards(tmp_path, set(DIVIDE_SOURCES))
+    key = ("nvarray/_operator_kernels.pxi", 26)
+    assert remaining == ({key: decisions[key]} if changed == "_division.pxi" else {})
 
 
 def test_inline_expression_requires_exact_local_specialization_and_current_headers():
@@ -1076,6 +1117,86 @@ def test_inline_expression_requires_exact_local_specialization_and_current_heade
     assert not inline_callers(build, INLINE_HEADERS, [dict(function=parent, calls="0")])
     wrong = parent.replace("<3>", "<4>")
     assert not inline_callers(build, INLINE_HEADERS, [dict(function=wrong, calls="21")])
+
+
+def test_flag_replay_requires_the_same_test_ids_and_individual_outcomes(tmp_path):
+    from path_coverage import flag_replay_issues, sha
+
+    inventory = tmp_path / "flags_inventory.csv"
+    inventory.write_text("test,source\ntests/flags.py::test_bits,digest\n")
+    script = tmp_path / "flags_replay.py"
+    script.write_text("# replay")
+    results = {"tests/flags.py::test_bits[0]": "passed", "tests/flags.py::test_bits[1]": "skipped"}
+    replay = dict(binary="release", inventory=sha(inventory), script=sha(script), results=results)
+
+    def check(data, source="digest"):
+        return flag_replay_issues(data, "release", {"tests/flags.py": source},
+                                  dict(results, unrelated="passed"), tmp_path)
+
+    assert not check(replay)
+    assert check(replay, source="other")
+    assert check(dict(replay, binary="diagnostic"))
+    assert check(dict(replay, results={}))
+    assert check(dict(replay, results=dict(zip(results, reversed(results.values())))))
+    script.write_text("# changed")
+    assert check(replay)
+
+
+def test_common_extrema_rejects_extra_work_and_duplicate_cases():
+    from itertools import product
+    from path_coverage import extrema_issues, sha
+
+    script = sha(ROOT / "AI Files/tools/path_strided_extrema.py")
+    records = []
+    for case in product(("minimum", "maximum", "fmin", "fmax"),
+                        (63, 64, 127, 128, 129, 511, 512, 513, 1025, 35937),
+                        (2, 3, 4, 5, 9), ("adjacent", "swapped", "mixed", "reversed", "separate"),
+                        ("allocate", "separate", "left")):
+        op, n, width, layout, mode = case
+        counts = [0] * 9
+        if n >= 64 and not op.startswith("f"):
+            counts[0], counts[2] = 1, n
+            counts[3:7] = [int(layout in {"adjacent", "reversed"}), int(layout == "swapped"),
+                           int(mode == "left"), int(mode == "separate")]
+        records.append(dict(case=case, counts=counts))
+    data = dict(common=True, sources={}, script=script, binary="a"*64, records=records)
+    assert not extrema_issues(data, True, {})
+    assert extrema_issues(data, False, {}) and extrema_issues(data, True, {"changed": "source"})
+    records[0]["counts"][1] = 8
+    assert extrema_issues(data, True, {})
+    records[0] = records[1]
+    assert extrema_issues(data, True, {})
+
+
+def test_packed_process_requires_exact_local_guard_and_completed_operation():
+    from path_site_proofs import PACKED_HASH, PACKED_SOURCE, packed_process_proofs
+
+    hashes = {PACKED_SOURCE: PACKED_HASH}
+    assert PACKED_HASH == sha256((ROOT / PACKED_SOURCE).read_text().encode()).hexdigest()
+    flags = dict(NVARRAY_X64_SSE2=True, NVARRAY_PARALLEL_ELEMENTWISE=True)
+    routes = {18: "packed.json.gz#36/sqrt/32769", 19: "packed.json.gz#40/floor/32769"}
+    records = [
+        dict(source=PACKED_SOURCE, line="261", calls="0", function=(
+            f"nvarray_parallel::kernel<{op}>(char const*, char const*, char*, long)::"
+            "{lambda(double const*, double*, long)#1}::operator()(double const*, double*, long) const"
+        )) for op in range(21)
+    ]
+
+    def check(build="x86_64-linux", sources=hashes, caps=flags, rows=records, jobs=routes):
+        return packed_process_proofs(build, sources, caps, rows, jobs)
+
+    proof = check()
+    assert len(proof) == 20
+    assert all(proof[r["function"]][0] == "guard excluded" for r in records[:18])
+    for op in (18, 19):
+        status, reason = proof[records[op]["function"]]
+        assert status == "source expression via caller" and routes[op] in reason
+    assert len(check(jobs={})) == len(check(jobs={18: routes[19]})) == 18
+    assert not check("x86_64-linux-common") and not check(sources={}) and not check(caps={})
+    assert not check(rows=[dict(records[18], line="266"), dict(records[0], source="other")])
+    assert not check(rows=[dict(r, function=r["function"].replace("#1", "#2")) for r in records])
+    with pytest.raises(ValueError, match="contradicts packed"):
+        check(rows=[dict(records[17], calls="1")])
 
 
 def test_broadcast_iterator_requires_a_registered_passing_call(tmp_path):
@@ -1107,16 +1228,16 @@ def test_broadcast_source_proof_needs_local_width_and_exact_callers(tmp_path):
     for source in (binary, platform):
         (tmp_path / source).write_bytes((ROOT / source).read_bytes())
     sources = {binary, platform}
-    assert (binary, 1838) not in return_guards(tmp_path, sources)
+    assert (binary, 1947) not in return_guards(tmp_path, sources)
     decisions = return_guards(tmp_path, sources, "test case in this build")
-    assert decisions[binary, 1838][0] and decisions[binary, 6165][0]
-    for line in (1843, 6196, 6197):
+    assert decisions[binary, 1947][0] and decisions[binary, 6425][0]
+    for line in (1952, 6456, 6457):
         assert decisions[binary, line][0] is None
     extra = "nvarray/_new.pxi"
     (tmp_path / extra).write_text("return _math_binary(a, b, 6)\n")
-    assert (binary, 1838) not in return_guards(tmp_path, sources | {extra}, "local")
+    assert (binary, 1947) not in return_guards(tmp_path, sources | {extra}, "local")
     (tmp_path / platform).write_text("# new storage kind\n")
-    assert (binary, 6165) not in return_guards(tmp_path, sources, "local")
+    assert (binary, 6425) not in return_guards(tmp_path, sources, "local")
 
 
 def test_iterator_contradiction_fails_even_with_a_passing_test(tmp_path):
@@ -1125,10 +1246,10 @@ def test_iterator_contradiction_fails_even_with_a_passing_test(tmp_path):
     folder = tmp_path / "nvarray"
     folder.mkdir()
     source = folder / "_binary_math.pxi"
-    source.write_text("\n" * 1842 + "    _broadcast_rows_init(a)\n")
-    record = dict(file=source.name, line=1843, function="_math_binary", source_sha256=sha(source),
+    source.write_text("\n" * 1951 + "    _broadcast_rows_init(a)\n")
+    record = dict(file=source.name, line=1952, function="_math_binary", source_sha256=sha(source),
                   hits=0, tests=[])
-    sites = [dict(id="guard", kind="guard", line=1838, column=0, source="nvarray/_binary_math.pxi")]
+    sites = [dict(id="guard", kind="guard", line=1947, column=0, source="nvarray/_binary_math.pxi")]
     details = [dict(id="guard", status="source proven", proof="earlier return")]
     audit = dict(sites=[record])
     errors, rows = broadcast_review(tmp_path, audit, {"a": "passed"}, sites, details)
@@ -1140,7 +1261,7 @@ def test_iterator_contradiction_fails_even_with_a_passing_test(tmp_path):
 @pytest.mark.parametrize("source,line", [
     ("nvarray/_predicates.pxi", 423),
     ("nvarray/_arithmetic_kernels.pxi", 760),
-    ("nvarray/_binary_math.pxi", 2189),
+    ("nvarray/_binary_math.pxi", 2304),
 ])
 def test_binary64_alternate_paths_require_matching_build_and_source(tmp_path, source, line):
     from path_site_proofs import return_guards
@@ -1166,12 +1287,12 @@ def test_binary_output_proofs_require_all_callers(tmp_path, change):
         (tmp_path / source).write_bytes((ROOT / source).read_bytes())
     callers = set(BINARY_CALLERS)
     decisions = binary_guards(tmp_path, callers, "local width")
-    assert decisions["nvarray/_binary_dispatch.pxi", 2675][0] is False
-    assert decisions["nvarray/_binary_dispatch.pxi", 2776][0] is None
-    assert decisions["nvarray/_operator_kernels.pxi", 1450][0] is None
+    assert decisions["nvarray/_binary_dispatch.pxi", 2679][0] is False
+    assert decisions["nvarray/_binary_dispatch.pxi", 2780][0] is None
+    assert decisions["nvarray/_operator_kernels.pxi", 1561][0] is None
     assert decisions["nvarray/_division.pxi", 192][0] is False
-    assert decisions["nvarray/_binary_math.pxi", 2455][0] is True
-    assert decisions["nvarray/_binary_math.pxi", 2525][0] is None
+    assert decisions["nvarray/_binary_math.pxi", 2679][0] is True
+    assert decisions["nvarray/_binary_math.pxi", 2749][0] is None
     assert ("nvarray/_division.pxi", 192) not in binary_guards(tmp_path, callers, "")
     if change == "new-special":
         (folder / "_extra.pxi").write_text("return _binary_special(x, y, 3)\n")
@@ -1258,6 +1379,43 @@ def test_stack_stride_boxing_is_detected_even_for_short_loops(owner, helper):
     assert not list(stack_order_issues([dict(broken, owner="unrelated")]))
 
 
+@pytest.mark.parametrize("typed", [False, True])
+def test_generated_extrema_mask_boxing_is_detected(tmp_path, typed):
+    import subprocess
+    import sys
+
+    from path_generated import loop_python
+    from path_loop_review import strided_extrema_issues
+
+    # Compile a real Cython mutation, rather than fabricating the scanner's
+    # output. A uint64_t operand alone does not type a large integer literal.
+    package = tmp_path / "nvarray"
+    package.mkdir()
+    (package / "_core.pyx").write_text('include "_binary_math.pxi"\n')
+    cast = "<uint64_t>" if typed else ""
+    (package / "_binary_math.pxi").write_text(
+        "from libc.stdint cimport uint64_t\n"
+        "cdef int _try_strided_pair_extreme(uint64_t *values, Py_ssize_t size):\n"
+        "    cdef Py_ssize_t i\n"
+        "    cdef int count = 0\n"
+        "    for i in range(size):\n"
+        f"        if (values[i] & {cast}0x7FFFFFFFFFFFFFFF) > {cast}0x7FF0000000000000:\n"
+        "            count += 1\n"
+        "    return count\n"
+    )
+    subprocess.run(
+        [sys.executable, "-m", "cython", "--cplus", "-3", "nvarray/_core.pyx"],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+    )
+    issues = list(strided_extrema_issues(loop_python(tmp_path)))
+    if typed:
+        assert not issues
+    else:
+        assert any("PyLong" in issue and "PyNumber" in issue for issue in issues)
+
+
 def test_storage_rejects_missing_wrong_or_misattributed_branch_evidence(monkeypatch):
     import path_storage
     from path_coverage import sha, storage_issues
@@ -1290,3 +1448,858 @@ def test_storage_rejects_missing_wrong_or_misattributed_branch_evidence(monkeypa
         errors, observed = storage_issues(bad, "here", points)
         assert errors and not observed
     assert storage_issues(data, "here", points[1:])[0]
+
+
+def test_assembly_requires_exact_decisions_and_scalar_work():
+    from path_coverage import assembly_issues, document
+
+    folder = CURRENT / "fluffy-native"
+    points = document(folder / "path-sites.json.gz")
+    data = document(folder / "assembly.json.gz")
+    binary = document(CURRENT / "manifest.json")["profiles"][folder.name]["diagnostic"]
+    rows = data["records"]
+    errors, subjects = assembly_issues(data, binary, points)
+    assert not errors and len(subjects) == 68
+    for bad in (dict(data, binary="old"), dict(data, script="old"), dict(data, records=rows[1:]),
+                dict(data, records=rows + rows[:1])):
+        errors, subjects = assembly_issues(bad, binary, points)
+        assert errors and not subjects
+    for change in (dict(status="skipped"), dict(node=rows[1]["node"]), dict(markers=rows[1]["markers"]),
+                   dict(work=[0]*32 + [1, 0])):
+        bad = dict(data, records=[dict(rows[0], **change), *rows[1:]])
+        errors, subjects = assembly_issues(bad, binary, points)
+        assert errors and not subjects
+    bad = deepcopy(data)
+    next(row for row in bad["records"] if row["case"] == "cross-large")["work"][32] -= 1
+    assert assembly_issues(bad, binary, points)[0]
+    i = next(i for i, p in enumerate(points) if p["source"] == "nvarray/_assembly.pxi" and p["line"] == 324)
+    assert assembly_issues(data, binary, points[:i] + points[i+1:])[0]
+    assert assembly_issues(data, binary, points + points[i:i+2])[0]
+
+
+@pytest.mark.parametrize("changed", ["_assembly.pxi", "_operator_kernels.pxi"])
+def test_assembly_proofs_require_both_sources(tmp_path, changed):
+    from path_site_proofs import return_guards
+
+    source = "nvarray/_assembly.pxi"
+    sources = {source, "nvarray/_operator_kernels.pxi"}
+    (tmp_path / "nvarray").mkdir()
+    for name in sources:
+        (tmp_path / name).write_bytes((ROOT / name).read_bytes())
+    proofs = return_guards(tmp_path, sources)
+    assert all(proofs[source, n][0] is False for n in (732, 1280, 1692, 1739))
+    assert all(proofs[source, n][0] is None for n in (1807, 1811, 1814))
+    assert not return_guards(tmp_path, {source})
+    (tmp_path / "nvarray" / changed).write_text("# changed")
+    assert not return_guards(tmp_path, sources)
+
+
+@pytest.mark.parametrize("line, kind, message", [(1692, "guard", "contradicted return proof"),
+                                                (1814, "loop", "observed unreachable body")])
+def test_assembly_rejects_hits_against_return_proofs(line, kind, message):
+    from path_coverage import coverage_rows
+
+    source = "nvarray/_assembly.pxi"
+    sites = [dict(source=source, line=line, kind=kind, id="new", family="assembly"),
+             dict(source="nvarray/_operator_kernels.pxi", line=1, kind="file")]
+    markers = [dict(source=source, line=line, kind=kind, evaluated=flag) for flag in (True, False)]
+    tests = dict(results={"probe": "passed"}, subjects={}, markers={"probe": {"0": 1, "1": 1}})
+    with pytest.raises(ValueError, match=message):
+        list(coverage_rows(sites, markers, tests, common=True))
+
+
+def test_cython_slots_require_matching_binary_generated_source_and_local_witness(tmp_path):
+    import gzip
+    from collections import Counter
+    from path_coverage import document
+    from path_cython_slots import LENGTH_TEST, slot_proofs
+
+    folder = EVIDENCE / "bill-common"
+    audit = document(folder / "pgo-audit-results.json.gz")
+    profile = "amd64-windows-common"
+    generated = folder / "pgo-generated.cpp.gz"
+    rows = read(folder / "native-functions.csv.gz")
+    results = {f"{LENGTH_TEST}[{t}]": "passed" for t in ("float", "int", "bool")}
+
+    def proofs(build=profile, binary=audit["build"]["sha256"], path=generated, records=rows,
+               sources=audit["source_hashes"], outcomes=results):
+        return slot_proofs(build, binary, path, records, sources, outcomes)
+
+    assert Counter(status for status, reason in proofs().values()) == {
+        "source expression via caller": 10, "source expression via callee": 2,
+        "tested protocol slot": 2, "generated runtime": 1}
+    assert not proofs(build="amd64-windows")
+    assert not proofs(binary="other")
+    changed = tmp_path / "other.cpp.gz"
+    changed.write_bytes(gzip.compress(b"changed"))
+    assert not proofs(path=changed)
+    assert len(proofs(sources={})) == 13
+    assert len(proofs(outcomes={**results, f"{LENGTH_TEST}[int]": "skipped"})) == 13
+    for line in ("701421", "700650", "45667", "701114", "17372"):
+        i = next(i for i, row in enumerate(rows) if row["generated_line"] == line)
+        assert len(proofs(records=rows + [rows[i]])) == 14
+        for change in (dict(calls="0"), dict(generated_line="1"), dict(generated_source="other.cpp")):
+            altered = [*rows[:i], dict(rows[i], **change), *rows[i+1:]]
+            assert len(proofs(records=altered)) == 14
+
+
+@pytest.mark.parametrize("common", [True, False])
+def test_reduction_loop_counts_and_build_selection(common):
+    from path_coverage import document, reduction_issues
+
+    folder = CURRENT / ("fluffy-common" if common else "fluffy-native")
+    points = document(folder / "path-sites.json.gz")
+    data = document(folder / "reduction.json.gz")
+    binary = document(CURRENT / "manifest.json")["profiles"][folder.name]["diagnostic"]
+    errors, subjects = reduction_issues(data, binary, points, common)
+    assert not errors and len(subjects) == 60
+    assert reduction_issues(data, binary, points, not common)[0]
+    rows = data["records"]
+    for bad in (dict(data, binary="old"), dict(data, script="old"), dict(data, records=rows[1:]),
+                dict(data, records=rows + rows[:1])):
+        errors, subjects = reduction_issues(bad, binary, points, common)
+        assert errors and not subjects
+    for case, line in (("prod-bool-axis", 1032), ("amin-bool-trailing", 1308), ("sum-int-keep", 1367)):
+        bad = deepcopy(data)
+        row = next(r for r in bad["records"] if r["case"] == case)
+        index = next(str(i) for i, p in enumerate(points)
+                     if p["source"] == "nvarray/_reductions.pxi" and p["line"] == line)
+        row["markers"][index] = row["markers"].get(index, 0) + 1
+        errors, subjects = reduction_issues(bad, binary, points, common)
+        assert errors and not subjects
+
+
+def test_reduction_proofs_expire_on_new_caller_or_changed_source(tmp_path):
+    from path_site_proofs import REDUCE_SOURCES, return_guards
+
+    (tmp_path / "nvarray").mkdir()
+    for name in REDUCE_SOURCES:
+        (tmp_path / name).write_bytes((ROOT / name).read_bytes())
+    sources = set(REDUCE_SOURCES)
+    source = "nvarray/_reductions.pxi"
+    guards = return_guards(tmp_path, sources)
+    assert guards[source, 1396][0] is True
+    assert all(guards[source, line][0] is None for line in (1411, 1412, 1413, 1415, 1417, 1419, 1430, 1432, 1434))
+    extra = tmp_path / "nvarray/new.pxi"
+    extra.write_text("_reduce(value, axis, keepdims, 6)")
+    assert (source, 1396) not in return_guards(tmp_path, sources)
+    extra.write_text("# no calls")
+    for name in REDUCE_SOURCES:
+        assert (source, 1396) not in return_guards(tmp_path, sources - {name})
+        (tmp_path / name).write_text("# changed")
+        assert (source, 1396) not in return_guards(tmp_path, sources)
+        (tmp_path / name).write_bytes((ROOT / name).read_bytes())
+
+
+@pytest.mark.parametrize("category,size", [("allocation", 12), ("bincount", 37), ("indexing", 24)])
+def test_probe_rejects_partial_stale_or_mislabelled_calls(category, size):
+    from path_coverage import allocation_issues, bincount_issues, document, indexing_issues
+
+    folder = CURRENT / "fluffy-native"
+    points = document(folder / "path-sites.json.gz")
+    binary = document(CURRENT / "manifest.json")["profiles"][folder.name]["diagnostic"]
+    data = document(folder / (category + ".json.gz"))
+    check, args = {"allocation": (allocation_issues, ()), "bincount": (bincount_issues, (False,)),
+                   "indexing": (indexing_issues, ())}[category]
+    errors, subjects = check(data, binary, points, *args)
+    assert not errors and len(subjects) == size
+    rows = data["records"]
+    for bad in (dict(data, binary="old"), dict(data, script="old"), dict(data, records=rows[1:]),
+                dict(data, records=rows + rows[:1])):
+        errors, subjects = check(bad, binary, points, *args)
+        assert errors and not subjects
+    for change in (dict(case="unknown"), dict(node=rows[-1]["node"]), dict(status="skipped"),
+                   dict(markers=rows[-1]["markers"])):
+        bad = dict(data, records=[dict(rows[0], **change), *rows[1:]])
+        errors, subjects = check(bad, binary, points, *args)
+        assert errors and not subjects
+    for index in range(30, 34):
+        bad = deepcopy(data)
+        bad["records"][-1]["work"][index] += 1
+        errors, subjects = check(bad, binary, points, *args)
+        assert errors and not subjects
+
+
+def test_allocation_rejects_wrong_overflow_or_early_return():
+    from path_coverage import allocation_issues, document
+    from path_probe_checks import ARRAY, PLATFORM
+
+    folder = CURRENT / "fluffy-native"
+    points = document(folder / "path-sites.json.gz")
+    binary = document(CURRENT / "manifest.json")["profiles"][folder.name]["diagnostic"]
+    data = document(folder / "allocation.json.gz")
+    for name, source, line in (("3655", ARRAY, 3739), ("3679", ARRAY, 3770),
+                               ("-2", PLATFORM, 13700), ("-3", ARRAY, 3692), ("rank-five", ARRAY, 733)):
+        bad = deepcopy(data)
+        row = next(r for r in bad["records"] if r["case"] == name)
+        i = next(i for i, p in enumerate(points) if p["source"] == source and p["line"] == line
+                 and not p.get("evaluated"))
+        row["markers"][str(i)] = row["markers"].get(str(i), 0) + 1
+        errors, subjects = allocation_issues(bad, binary, points)
+        assert errors and not subjects
+        assert allocation_issues(data, binary, points[:i] + points[i+1:])[0]
+
+
+@pytest.mark.parametrize("profile,vector", [("fluffy-native", True), ("bill-native", False),
+                                             ("fluffy-common", False)])
+def test_histogram_scan_requires_the_local_blocks_tail_and_first_invalid_index(profile, vector):
+    from path_coverage import bincount_issues, document
+    from path_probe_checks import SEARCH, PLATFORM
+
+    common = profile.endswith("-common")
+    folder = CURRENT / profile
+    points = document(folder / "path-sites.json.gz")
+    binary = document(CURRENT / "manifest.json")["profiles"][folder.name]["diagnostic"]
+    data = document(folder / "bincount.json.gz")
+    errors, subjects = bincount_issues(data, binary, points, common)
+    assert not errors and len(subjects) == 37
+    assert bincount_issues(data, binary, points, not common)[0]
+    for source, line, case in ((PLATFORM, 253, "packed-33-valid"), (PLATFORM, 270, "packed-33-valid"),
+                               (SEARCH, 1545 if vector else 1556, "packed-65-negative"),
+                               (SEARCH, 1551 if vector else 1560, "packed-64-overflow"),
+                               (SEARCH, 1588, "general-negative"), (SEARCH, 1590, "general-overflow")):
+        bad = deepcopy(data)
+        row = next(r for r in bad["records"] if r["case"] == case)
+        key = next(str(i) for i, p in enumerate(points) if p["source"] == source and p["line"] == line
+                   and not p.get("evaluated"))
+        row["markers"][key] = row["markers"].get(key, 0) + 1
+        errors, subjects = bincount_issues(bad, binary, points, common)
+        assert errors and not subjects
+    i = next(i for i, p in enumerate(points) if p["source"] == PLATFORM and p["line"] == 277)
+    for replacement in ([], [dict(points[i], selected=vector)], [points[i], points[i]]):
+        errors, subjects = bincount_issues(data, binary, points[:i] + replacement + points[i+1:], common)
+        assert errors and not subjects
+
+
+def test_constant_true_branch_excludes_only_later_arms_of_its_own_chain(tmp_path):
+    from path_site_proofs import constant_guards
+
+    path = tmp_path / "kernel.pxi"
+    path.write_text("""if unknown:
+    first()
+elif (not
+      NVARRAY_COMMON_KERNELS):
+    if maybe:
+        nested()
+    else:
+        nested_other()
+# between arms
+elif maybe: later()
+else:
+    last()
+for i in range(n):
+    visit(i)
+else:
+    done()
+if not NVARRAY_COMMON_KERNELS and maybe:
+    run()
+else:
+    possible()
+""")
+    excluded, fixed = constant_guards(tmp_path, [path.name], {"NVARRAY_COMMON_KERNELS": False})
+    assert set(fixed) == {(path.name, 3)}
+    assert set(excluded) == {(path.name, n) for n in (10, 11, 12)}
+    assert not any(outer for reason, outer in excluded.values())
+
+
+@pytest.mark.parametrize("line", [899, 1032])
+def test_common_product_loops_reject_native_hits(line):
+    from path_coverage import coverage_rows
+
+    source = "nvarray/_reductions.pxi"
+    sites = [dict(source=source, line=line, kind="loop", id="product", family="reduction")]
+    points = [dict(source=source, line=line, kind="loop")]
+    tests = dict(results={"probe": "passed"}, subjects={}, markers={"probe": {}})
+    assert next(coverage_rows(sites, points, tests, common=False))["status"] == "excluded by build"
+    assert next(coverage_rows(sites, points, tests, common=True))["status"] == "unentered"
+    tests["markers"]["probe"]["0"] = 1
+    assert next(coverage_rows(sites, points, tests, common=True))["status"] == "body entered"
+    with pytest.raises(ValueError, match="contradicted build exclusion"):
+        list(coverage_rows(sites, points, tests, common=False))
+
+
+def test_unit_stride_guard_proofs_require_unchanged_source_and_reject_hits(tmp_path):
+    from path_coverage import coverage_rows
+    from path_site_proofs import return_guards
+
+    source = "nvarray/_array.pxi"
+    (tmp_path / "nvarray").mkdir()
+    (tmp_path / source).write_bytes((ROOT / source).read_bytes())
+    proofs = return_guards(tmp_path, {source})
+    assert set(proofs) == {(source, 3729), (source, 3757)}
+    for (_, line), (value, reason) in proofs.items():
+        assert value is False and "PY_SSIZE_T_MAX" in reason
+        sites = [dict(source=source, line=line, kind="guard", id="stride", family="allocation")]
+        points = [dict(source=source, line=line, kind="guard", evaluated=flag) for flag in (True, False)]
+        tests = dict(results={"probe": "passed"}, subjects={}, markers={"probe": {"0": 1, "1": 1}})
+        with pytest.raises(ValueError, match="contradicted return proof"):
+            list(coverage_rows(sites, points, tests, common=False))
+    (tmp_path / source).write_text("# changed")
+    assert not return_guards(tmp_path, {source})
+
+
+@pytest.mark.parametrize("changed", ["nvarray/_search.pxi", "nvarray/_platform.pxi"])
+def test_histogram_exclusions_require_exact_sources_and_selected_helpers(tmp_path, changed):
+    from path_coverage import document
+    from path_probe_checks import SEARCH, PLATFORM
+    from path_site_proofs import histogram_exclusions
+
+    sources = {SEARCH, PLATFORM}
+    (tmp_path / "nvarray").mkdir()
+    for source in sources:
+        (tmp_path / source).write_bytes((ROOT / source).read_bytes())
+    points = document(CURRENT / "bill-common/path-sites.json.gz")
+    excluded = histogram_exclusions(tmp_path, sources, points, True)
+    assert {n for (s, n), (_, outer) in excluded.items() if outer} == {1467, 1507, 1520, 1534, 1569}
+    assert not histogram_exclusions(tmp_path, sources, points, False)
+    assert not histogram_exclusions(tmp_path, sources - {changed}, points, True)
+    missing = [p for p in points if (p["source"], p["line"]) != (PLATFORM, 8953)]
+    assert (SEARCH, 1467) not in histogram_exclusions(tmp_path, sources, missing, True)
+    (tmp_path / changed).write_text("# changed")
+    assert not histogram_exclusions(tmp_path, sources, points, True)
+
+
+def test_indexing_rejects_premature_writes_missing_overlap_copy_and_offset_errors():
+    from path_coverage import document, indexing_issues
+
+    folder = CURRENT / "fluffy-common"
+    points = document(folder / "path-sites.json.gz")
+    binary = document(CURRENT / "manifest.json")["profiles"][folder.name]["diagnostic"]
+    data = document(folder / "indexing.json.gz")
+    errors, subjects = indexing_issues(data, binary, points)
+    assert not errors and len(subjects) == 24
+    for name, line in (("slice-stop", 105), ("slice-reinit", 125),
+                       ("axis", 174), ("excess", 173), ("negative", 159), ("separated", 1206),
+                       ("scatter-row-low", 1256), ("scatter-col-high", 1245), ("scatter-rank", 1569),
+                       ("scatter-alias", 1550), ("scatter-broadcast", 1268), ("scatter-cast", 1584)):
+        bad = deepcopy(data)
+        row = next(r for r in bad["records"] if r["case"] == name)
+        key = next(str(i) for i, p in enumerate(points) if p["source"] == "nvarray/_indexing_kernels.pxi"
+                   and p["line"] == line and not p.get("evaluated"))
+        if name == "scatter-alias":
+            del row["markers"][key]
+        else:
+            row["markers"][key] = row["markers"].get(key, 0) + 1
+        errors, subjects = indexing_issues(bad, binary, points)
+        assert errors and not subjects
+    bad = deepcopy(data)
+    alias = next(r for r in bad["records"] if r["case"] == "scatter-alias")
+    alias["work"][30:32] = [1, 32]
+    errors, subjects = indexing_issues(bad, binary, points)
+    assert errors and not subjects
+
+
+@pytest.mark.parametrize("profile,paired", [
+    ("fred-native", True), ("theburrow-native", True), ("bill-native", True),
+    ("fluffy-native", False), ("george2-native", False), ("fred-common", False),
+])
+def test_asinh_requires_local_pairs_tail_and_both_vector_directions(profile, paired):
+    from path_build_routes import LIBM, PLATFORM, math_routes
+    from path_coverage import asinh_issues, document
+
+    folder = CURRENT / profile
+    points = document(folder / "path-sites.json.gz")
+    data = document(folder / "asinh.json.gz")
+    binary = document(CURRENT / "manifest.json")["profiles"][folder.name]["diagnostic"]
+    assert math_routes(points)[2] is paired
+    errors, subjects = asinh_issues(data, binary, points)
+    assert not errors and len(subjects) == 18
+    for name, line in (("forward-small", 183), ("reverse-large", 187), ("forward-zero", 273),
+                       ("reverse-outside", 322), ("forward-mixed", 300), ("reverse-tiny", 285),
+                       ("forward-disabled", 311), ("reverse-late", 213)):
+        bad = deepcopy(data)
+        row = next(r for r in bad["records"] if r["case"] == name)
+        key = next(str(i) for i, p in enumerate(points) if p["source"] == LIBM
+                   and p["line"] == line and not p.get("evaluated"))
+        row["markers"][key] = row["markers"].get(key, 0) + 1
+        errors, subjects = asinh_issues(bad, binary, points)
+        assert errors and not subjects
+    i = next(i for i, p in enumerate(points) if p["source"] == PLATFORM and p["line"] == 4813)
+    for replacement in ([], [points[i]] * 2, [dict(points[i], selected=not points[i]["selected"])],
+                        [dict(points[i], last=4819)], [dict(points[i], selected=1)]):
+        errors, subjects = asinh_issues(data, binary, points[:i] + replacement + points[i+1:])
+        assert errors and not subjects
+
+
+@pytest.mark.parametrize("profile", ["fluffy-native", "fluffy-common", "bill-common"])
+def test_public_edges_require_checked_work_and_correct_route(profile):
+    from path_batch_checks import SHAPE
+    from path_build_routes import PLATFORM, SEARCH
+    from path_coverage import public_edge_issues, document
+    from path_probe_checks import CREATION
+
+    common = profile.endswith("-common")
+    folder = CURRENT / profile
+    points = document(folder / "path-sites.json.gz")
+    data = document(folder / "public_edges.json.gz")
+    binary = document(CURRENT / "manifest.json")["profiles"][folder.name]["diagnostic"]
+    errors, subjects = public_edge_issues(data, binary, points, common)
+    assert not errors and len(subjects) == 113
+    assert public_edge_issues(data, binary, points, not common)[0]
+    rows = data["records"]
+    for bad in (dict(data, binary="old"), dict(data, script="old"), dict(data, records=rows[1:]),
+                dict(data, records=rows + rows[-1:])):
+        errors, subjects = public_edge_issues(bad, binary, points, common)
+        assert errors and not subjects
+    for name, source, line in (("empty_like-typed", CREATION, 238), ("repeat-vector-overflow", SHAPE, 1929),
+                               ("take-bad-bool", SHAPE, 2297), ("unravel-bad-column-F", SEARCH, 926),
+                               ("unique-float-unsorted", SEARCH, 2669), ("unique-period", SEARCH, 3273),
+                               ("interp-inf", SEARCH, 1919), ("ravel-raise", SEARCH, 1172)):
+        bad = deepcopy(data)
+        row = next(r for r in bad["records"] if r["case"] == name)
+        key = next(str(i) for i, p in enumerate(points) if p["source"] == source
+                   and p["line"] == line and not p.get("evaluated"))
+        row["markers"][key] = row["markers"].get(key, 0) + 1
+        errors, subjects = public_edge_issues(bad, binary, points, common)
+        assert errors and not subjects
+    for index in range(30, 34):
+        bad = deepcopy(data)
+        next(r for r in bad["records"] if r["case"] == "unique-period-zero")["work"][index] += 1
+        errors, subjects = public_edge_issues(bad, binary, points, common)
+        assert errors and not subjects
+    for source, line in ((PLATFORM, 8953), (SEARCH, 3217)):
+        missing = [p for p in points if (p["source"], p["line"]) != (source, line)]
+        assert public_edge_issues(data, binary, missing, common)[0]
+
+
+def test_build_routes_expire_on_new_caller_or_changed_source(tmp_path):
+    from path_build_routes import ARITHMETIC, OPERATORS, build_routes
+    from path_coverage import document
+    from path_inventory import sources
+
+    names = {p.relative_to(ROOT).as_posix() for p in sources(ROOT)}
+    for source in names:
+        path = tmp_path / source
+        path.parent.mkdir(exist_ok=True, parents=True)
+        path.write_bytes((ROOT / source).read_bytes())
+    points = document(CURRENT / "bill-common/path-sites.json.gz")
+    assert (ARITHMETIC, 1773) in build_routes(tmp_path, names, points)[0]
+    extra = tmp_path / "nvarray/_new_caller.pxi"
+    extra.write_text("nvarray_bounded_broadcast_divmod(a, b)\n")
+    assert build_routes(tmp_path, names, points) == ({}, {})
+    assert build_routes(tmp_path, names | {"nvarray/_new_caller.pxi"}, points) == ({}, {})
+    extra.unlink()
+    (tmp_path / OPERATORS).write_text("# changed caller\n")
+    assert build_routes(tmp_path, names, points) == ({}, {})
+
+
+def test_reorder_proofs_stop_at_independent_functions_and_require_full_directives():
+    from path_build_routes import ARITHMETIC, DETERMINANT, PLATFORM, SEARCH, build_routes
+    from path_coverage import document
+    from path_inventory import sources
+
+    names = {p.relative_to(ROOT).as_posix() for p in sources(ROOT)}
+    points = document(CURRENT / "fred-common/path-sites.json.gz")
+    disabled, fixed = build_routes(ROOT, names, points)
+    assert (DETERMINANT, 939) in fixed and (DETERMINANT, 995) in disabled
+    assert (ARITHMETIC, 1773) in disabled and (SEARCH, 1256) in disabled
+    assert all((ARITHMETIC, n) not in disabled for n in (26, 814, 825, 1339, 1370))
+    assert all((SEARCH, n) not in disabled for n in (1268, 1271, 1272))
+    i = next(i for i, p in enumerate(points) if p["source"] == PLATFORM and p["line"] == 8953)
+    for replacement in ([], [points[i]] * 2, [dict(points[i], selected=1)], [dict(points[i], last=8955)]):
+        disabled, fixed = build_routes(ROOT, names, points[:i] + replacement + points[i+1:])
+        assert (ARITHMETIC, 1773) not in disabled and (DETERMINANT, 939) not in fixed
+    linux = document(CURRENT / "fluffy-common/path-sites.json.gz")
+    assert (ARITHMETIC, 1773) not in build_routes(ROOT, names, linux)[0]
+
+
+def test_arithmetic_build_exclusion_rejects_recorded_hits():
+    from path_build_routes import ARITHMETIC
+    from path_coverage import coverage_rows, document
+    from path_inventory import sources
+
+    sites = [dict(source=p.relative_to(ROOT).as_posix(), line=1, kind="file") for p in sources(ROOT)]
+    sites.append(dict(id="blocked", family="binary", kind="guard", source=ARITHMETIC, line=1773))
+    points = document(CURRENT / "bill-common/path-sites.json.gz")
+    i = next(i for i, p in enumerate(points) if p["source"] == ARITHMETIC and p["line"] == 1773
+             and p.get("evaluated"))
+    tests = dict(results={"probe": "passed"}, subjects={}, markers={"probe": {}})
+    assert next(coverage_rows(sites, points, tests, common=True))["status"] == "excluded by build"
+    for hits in ({str(i): 1}, {str(i): 1, str(i+1): 1}):
+        tests["markers"]["probe"] = hits
+        with pytest.raises(ValueError, match="contradicted build exclusion"):
+            list(coverage_rows(sites, points, tests, common=True))
+
+
+def test_other_build_hits_never_manufacture_a_match():
+    from collections import defaultdict
+    from path_native_evidence import other_hits
+
+    hits = defaultdict(set)
+    for build in ("first", "second", "third"):
+        assert not other_hits(hits, "absent", build)
+        assert "absent" not in hits
+    hits["local"].add("first")
+    assert not other_hits(hits, "local", "first")
+    assert other_hits(hits, "local", "second") == {"first"}
+    assert hits["local"] == {"first"}
+
+
+@pytest.mark.parametrize("name", ["bill-native", "fred-common", "fred-native"])
+def test_additional_slots_require_their_own_pgo_build_and_locations(name):
+    from path_coverage import document
+    from path_cython_slots import BINARY, slot_proofs
+
+    folder = EVIDENCE / name
+    audit = document(folder / "pgo-audit-results.json.gz")
+    build = "amd64-windows" if name.startswith("bill") else "arm64-windows"
+    if name.endswith("common"):
+        build += "-common"
+    binary = audit["build"]["sha256"]
+    generated = folder / "pgo-generated.cpp.gz"
+    rows = read(folder / "native-functions.csv.gz")
+    args = audit["source_hashes"], document(folder / "pgo-path-tests.json.gz")["results"]
+    assert not slot_proofs(build, BINARY, generated, rows, *args)
+    assert len(slot_proofs(build, binary, generated, rows, *args)) == 15
+    record = next(r for r in rows if "__pyx_pf_7nvarray_5_core_7nvarray_78__pow__(" in r["function"])
+    record["generated_line"] = "62259" if name == "fred-common" else "62281"
+    assert len(slot_proofs(build, binary, generated, rows, *args)) == 14
+
+
+@pytest.mark.parametrize("name", ["george2-native", "theburrow-native"])
+def test_only_first_numpy_visitor_skips_validation(name):
+    from path_native_evidence import validation_skipped
+
+    build = "x86_64-linux" if name.startswith("george") else "arm64-darwin"
+    rows = read(EVIDENCE / name / "native-functions.csv.gz")
+    selected = [r for r in rows if validation_skipped(build, r["function"])]
+    assert len(selected) == 108 and all(int(r["calls"]) == 0 for r in selected)
+    for r in selected:
+        label = r["function"]
+        assert not validation_skipped(build, label.replace("#1}", "#2}").replace("'lambda'", "'lambda0'"))
+        assert not validation_skipped("arm64-windows", label)
+    assert any("nvarray_convert_numpy_buffer<double, long" in r["function"]
+               and int(r["calls"]) and not validation_skipped(build, r["function"]) for r in rows)
+
+
+def test_column_proof_needs_actual_branch_and_rejects_compiler_hits():
+    from path_coverage import document
+    from path_native_evidence import checked_exclusions, column_selection
+
+    folder = EVIDENCE / "george2-native"
+    points = document(folder / "path-sites.json.gz")
+    assert column_selection(points) == "gcc-x64"
+    symbol = next(r for r in read(folder / "native-functions.csv.gz")
+                  if "nvarray_paired_compare_block<20, true, 2>" in r["function"])
+    assert checked_exclusions(points, [symbol])
+    assert not checked_exclusions(points, [dict(symbol, function=symbol["function"].replace("true, 2", "true, 0"))])
+    with pytest.raises(ValueError, match="compiler hit"):
+        checked_exclusions(points, [dict(symbol, calls="1")])
+    arm = next(p for p in points if p["source"].endswith("arithmetic.cpp") and p["line"] == 708)
+    arm["selected"] = False
+    assert column_selection(points) is None and not checked_exclusions(points, [symbol])
+
+
+@pytest.mark.parametrize("name", ["fluffy-common", "george2-common", "george2-native"])
+def test_quotient_requires_matched_compiler_layout_flags_and_work(name, monkeypatch):
+    import path_quotient_check as check
+    from path_coverage import document
+
+    folder = EVIDENCE / name
+    info = document(EVIDENCE / "manifest.json")["profiles"][name]
+    sources = document(folder / "audit-results.json.gz")["source_hashes"]
+    points = document(folder / "path-sites.json.gz")
+    payload = document(folder / "quotient.json.gz")
+    raw = check.read_bytes
+    monkeypatch.setattr(check, "read_bytes", lambda p: json.dumps(payload).encode()
+                        if p.name == "quotient.json.gz" else raw(p))
+
+    def validate(profile=info):
+        return check.quotient_issues(folder, profile, sources, points)
+
+    errors, subjects = validate()
+    assert not errors and len(subjects) == 16
+    assert validate(dict(info, compiler_binary="other"))[0]
+    unit = next(f for f in payload["coverage"]["files"] if f["file"] == check.SOURCE)
+    fn = next(f for f in unit["functions"] if f["execution_count"]
+              and "divmod_block<" in f["demangled_name"])
+    row = payload["records"][0]
+    for obj, key, value in (
+        (fn, "execution_count", 0), (fn, "start_line", 1),
+        (payload, "notes", "wrong"), (payload, "counts", "wrong"),
+        (payload, "script", "wrong"), (row, "flags", [0, 16]),
+        (row, "work", [0] * 34), (row, "reverse", True),
+        (payload, "records", payload["records"][1:]),
+    ):
+        with monkeypatch.context() as local:
+            local.setitem(obj, key, value)
+            errors, subjects = validate()
+            assert errors and not subjects
+    loop = next(str(i) for i, p in enumerate(points)
+                if p["source"] == check.SOURCE and p["line"] == 1806 and not p.get("evaluated"))
+    row["markers"][loop] -= 1
+    assert validate()[0]
+
+
+def test_conversion_requires_correct_dispatch_and_python_work(monkeypatch):
+    from path_coverage import conversion_issues, document
+
+    folder = CURRENT / "fluffy-native"
+    payload = document(folder / "conversion.json.gz")
+    points = document(folder / "path-sites.json.gz")
+    binary = document(CURRENT / "manifest.json")["profiles"][folder.name]["diagnostic"]
+    rows = {r["case"]: r for r in payload["records"]}
+
+    def check():
+        return conversion_issues(payload, binary, points)
+
+    errors, subjects = check()
+    assert not errors and len(subjects) == 24
+    for case, line in (("typed-int", 131), ("wrong-int", 148), ("infer-float", 971),
+                       ("rank-five-buffer", 1210), ("small-integer", 333)):
+        key, = (str(i) for i, p in enumerate(points) if p["source"] == "nvarray/_conversion.pxi"
+                and p["line"] == line and not p.get("evaluated"))
+        with monkeypatch.context() as change:
+            change.delitem(rows[case]["markers"], key)
+            errors, subjects = check()
+            assert errors and not subjects
+    rows["named-cast"]["work"][33] = 0
+    assert check()[0]
+
+
+@pytest.mark.parametrize("name", ["bill-common", "fluffy-native"])
+def test_reversed_unary_requires_route_switch_width_counts_and_work(name, monkeypatch):
+    from path_coverage import document
+    from path_unary_check import unary_issues, unary_proofs
+
+    folder = CURRENT / name
+    data = document(folder / "unary_rows.json.gz")
+    points = document(folder / "path-sites.json.gz")
+    binary = document(CURRENT / "manifest.json")["profiles"][folder.name]["diagnostic"]
+    inventory = read(EVIDENCE / name / "native-functions.csv.gz")
+    rows = {r["case"]: r for r in data["records"]}
+
+    def check():
+        return unary_issues(data, binary, points)
+
+    errors, subjects = check()
+    assert not errors and len(subjects) == 33
+    assert len(unary_proofs(name, inventory, subjects)) == 4
+    stable = [s for s in subjects if "-deferred]" not in s["node"]]
+    assert len(stable) == 27 and not unary_proofs(name, inventory, stable)
+    for case, line, evaluated in (
+        ("negative-8-deferred", 138, False), ("abs-9-deferred", 141, False),
+        ("abs-7-deferred", 126, True), ("negative-7-deferred", 126, False),
+        ("negative-8-deferred", 156, False), ("abs-8-deferred", 157, False),
+        ("positive-8-disjoint", 159, False), ("negative-8-overlap", 269, False),
+    ):
+        key, = (str(i) for i, p in enumerate(points)
+                if p["source"] == "nvarray/_unary_kernels.pxi" and p["line"] == line
+                and bool(p.get("evaluated")) == evaluated)
+        with monkeypatch.context() as change:
+            change.delitem(rows[case]["markers"], key)
+            errors, subjects = check()
+            assert errors and not subjects
+    for case, key, value in (
+        ("abs-8-deferred", "reads", 3), ("abs-8-disjoint", "work", [0] * 34),
+        ("abs-8-overlap", "work", [0] * 34),
+        ("abs-8-deferred", "markers", rows["abs-8-disjoint"]["markers"]),
+    ):
+        with monkeypatch.context() as change:
+            change.setitem(rows[case], key, value)
+            errors, subjects = check()
+            assert errors and not subjects
+
+
+def test_clang_lambda_requires_single_excluded_provider(monkeypatch):
+    from path_coverage import document
+    from path_native_evidence import clang_column_exclusions
+
+    folder = EVIDENCE / "theburrow-native"
+    rows = read(folder / "native-functions.csv.gz")
+    points = document(folder / "path-sites.json.gz")
+    proofs = clang_column_exclusions(points, rows)
+    assert len(proofs) == 9 and all("::'lambda'(" in name for name in proofs)
+    operator = next(r for r in rows if r["function"] in proofs)
+    assert not clang_column_exclusions(points, [operator])
+    with monkeypatch.context() as change:
+        change.setitem(operator, "calls", "1")
+        with pytest.raises(ValueError, match="compiler hit"):
+            clang_column_exclusions(points, rows)
+    next(p for p in points if p["source"].endswith("arithmetic.cpp") and
+         p["line"] == 733)["selected"] = True
+    assert not clang_column_exclusions(points, rows)
+
+
+@pytest.mark.parametrize("name,build,total", [
+    ("bill-native", "amd64-windows", 2), ("fred-native", "arm64-windows", 3),
+])
+def test_profile_kernel_proofs_require_exact_specialization_and_mode(name, build, total):
+    from path_cython_slots import BINARIES, kernel_proofs
+
+    folder = EVIDENCE / name
+    rows = read(folder / "native-functions.csv.gz")
+    test = "tests/test_perf_kernels.py::test_windows_arm64_contiguous_remainder_matches_scalar_status[normal]"
+    sample = {"markers": {test: {"12745": 16}}, "results": {test: "passed"}}
+
+    def proofs(binary=BINARIES[build]):
+        return kernel_proofs(build, binary, folder / "pgo-generated.cpp.gz", rows, sample)
+
+    assert not proofs(BINARIES[build + "-common"])
+    assert len(proofs()) == total
+    wanted = "product_tree_x64<-1>" if name == "bill-native" else "int_divmod_loop<1, 0, 0>"
+    next(row for row in rows if wanted in row["function"])["calls"] = "0"
+    assert len(proofs()) == total - 1
+    if name == "fred-native":
+        sample["markers"][test].clear()
+        assert len(proofs()) == 1
+        sample["markers"][test] = {"12745": 16}
+        sample["results"][test] = "skipped"
+        assert len(proofs()) == 1
+
+
+@pytest.mark.parametrize("name", ["fluffy-common", "george2-common", "george2-native"])
+def test_quotient_compiler_counts_match_complete_translation_unit(name):
+    from path_coverage import document
+    from path_quotient_check import SOURCE, gcov_matches
+
+    folder = EVIDENCE / name
+    old = document(folder / "arithmetic.gcov.json.gz")
+    fresh = document(folder / "quotient.json.gz")["coverage"]
+    fused = name == "george2-native"
+    assert gcov_matches(old, fresh, fused)
+    unit = next(item for item in fresh["files"] if item["file"] == SOURCE)
+    row = next(fn for fn in unit["functions"] if fn["execution_count"]
+               and "divmod_block<" in fn["demangled_name"])
+    row["execution_count"] += 1
+    assert not gcov_matches(old, fresh, fused)
+    row["execution_count"] -= 1
+    row["start_line"] += 1
+    assert not gcov_matches(old, fresh, fused)
+
+
+@pytest.mark.parametrize("host", ["bill", "fred", "fluffy", "theburrow", "george2"])
+def test_worker_rounding_requires_actual_workers_prefix_tail_and_correct_bits(host, tmp_path):
+    import gzip
+    import shutil
+    from path_coverage import document
+    from path_rounding_check import APPLE, LLVM_FILES, PARALLEL, PLATFORM, SOURCES, rounding_issues
+
+    name = host + "-native"
+    folder = tmp_path / name
+    folder.mkdir()
+    source = EVIDENCE / name
+    info = document(EVIDENCE / "manifest.json")["profiles"][name]
+    points = document(source / "path-sites.json.gz")
+    data = document(source / "rounding.json.gz")
+    if name == APPLE:
+        for file in LLVM_FILES:
+            shutil.copyfile(source / file, folder / file)
+
+    def check(records, build=info):
+        (folder / "rounding.json.gz").write_bytes(gzip.compress(json.dumps(records).encode()))
+        return rounding_issues(folder, build, SOURCES, points)
+
+    errors, subjects = check(data)
+    assert not errors and len(subjects) == (8 if host in ("bill", "fred") else 14)
+    assert check(data, dict(info, diagnostic="stale"))[0]
+    for field, value in (("mode", 0), ("bytes", data["records"][0]["bytes"]), ("work", [1] * 34)):
+        changed = deepcopy(data)
+        changed["records"][1][field] = value
+        assert check(changed)[0]
+    x64 = host in ("bill", "george2")
+    prefix = (PLATFORM, 8836) if x64 else (PARALLEL, 96)
+    tail = (PARALLEL, 226 if x64 else 113 if host == "fred" else 125)
+    for file, line in ((PARALLEL, 559), prefix, tail):
+        changed = deepcopy(data)
+        marker = next(str(i) for i, p in enumerate(points)
+                      if p["source"] == file and p["line"] == line and not p.get("evaluated"))
+        changed["records"][1]["markers"][marker] -= 1
+        assert check(changed)[0]
+    if name == APPLE:
+        for file in LLVM_FILES:
+            (folder / file).write_bytes(gzip.compress(b"stale"))
+            assert check(data)[0] == ["wrong LLVM worker replay"]
+            shutil.copyfile(source / file, folder / file)
+
+
+@pytest.mark.parametrize("profile", ["fred-common", "george2-native", "fluffy-native", "fluffy-common"])
+def test_workload_edges_requires_copies_cutoffs_and_loop_counts(profile):
+    from path_coverage import document
+    from path_workload_check import workload_issues
+
+    folder = CURRENT / profile
+    binary = document(CURRENT / "manifest.json")["profiles"][folder.name]["diagnostic"]
+    points = document(folder / "path-sites.json.gz")
+    data = document(folder / "workload_edges.json.gz")
+
+    def check(record):
+        return workload_issues(record, binary, points, profile)
+
+    errors, cases = check(data)
+    assert not errors and len(cases) == 63
+    for name, line in (("same-10000-2", None), ("matrix-10000-2", None),
+                       ("tuple-48-2", 2216), ("sparse-16384-2", 273),
+                       ("finite-16384-2", 674), ("det-pivot", 3394)):
+        changed = deepcopy(data)
+        row = next(r for r in changed["records"] if r["case"] == name)
+        if line:
+            key = next(k for k in row["markers"] if points[int(k)]["line"] == line)
+            row["markers"][key] += 1
+        else:
+            row["work"][31] ^= 40000
+        assert check(changed)[0]
+    data["records"][0]["work"][5] += 1
+    assert check(data)[0]
+
+
+@pytest.mark.parametrize("name", ["bill-native", "fred-native"])
+def test_column_caller_needs_local_pgo_and_instrumented_source(name, tmp_path):
+    import gzip
+    import re
+    import shutil
+    from path_coverage import document
+    from path_compiler_calls import PGO_SOURCE, arithmetic_proofs, scalar_column_proofs
+
+    source = EVIDENCE / name
+    info = document(EVIDENCE / "manifest.json")["profiles"][name]
+    points = document(source / "path-sites.json.gz")
+    rows = read(source / "native-functions.csv.gz")
+    for file in (PGO_SOURCE, "pgomgr-detail.txt.gz"):
+        shutil.copyfile(source / file, tmp_path / file)
+    test = ("tests/test_full_benchmark.py::test_column_row_workload_fixtures"
+            "[column_row.add.2.forward.allocate-512]")
+    counts = {"8710": 2048, "8768": 1024, "8770": 2048}
+    sample = dict(markers={test: counts}, results={test: "passed"})
+
+    def proofs():
+        return arithmetic_proofs(info["platform"], info, tmp_path, rows, sample, points)
+
+    expected = 4 if name == "fred-native" else 1
+    assert len(proofs()) == expected
+    counts["8712"] = 1
+    assert len(proofs()) == expected - 1
+    del counts["8712"]
+    sample["results"][test] = "skipped"
+    assert len(proofs()) == expected - 1
+    (tmp_path / PGO_SOURCE).write_bytes(gzip.compress(b"wrong translation unit"))
+    with pytest.raises(ValueError):
+        proofs()
+    if name == "fred-native":
+        text = gzip.decompress((source / "pgomgr-detail.txt.gz").read_bytes()).decode("utf8", "replace")
+        assert len(scalar_column_proofs(rows, text)) == 3
+        assert not scalar_column_proofs(rows, re.sub(r"757-\s*757", "804-804", text))
+
+
+def test_object_local_caller_proofs_keep_duplicate_zeros_separate():
+    from path_coverage import document
+    from path_compiler_calls import AVX, avx_callers, selector_proofs
+
+    folder = EVIDENCE / "george2-native"
+    rows = read(folder / "native-functions.csv.gz")
+    points = document(folder / "path-sites.json.gz")
+    calls = document(folder / "quotient.json.gz")["records"]
+    proofs = avx_callers(folder, points, rows, calls)
+    zeros = [r for r in rows if r["function"] == AVX and not int(r["calls"])]
+    assert len(proofs) == len(zeros) == 2
+    assert "arithmetic.gcov" in proofs[id(zeros[0])][1]
+    assert "sorting.gcov" in proofs[id(zeros[1])][1]
+    assert not avx_callers(folder, points, rows, calls[:-1])
+    zeros[1]["calls"] = "1"
+    assert not avx_callers(folder, points, rows, calls)
+    # Use current source positions for directive ranges. The symbol table
+    # remains a fixture from the earlier compiler run.
+    points = document(CURRENT / "george2-native/path-sites.json.gz")
+    assert len(selector_proofs(ROOT, points, rows)) == 1
+    points = [p for p in points if p["line"] != 1605]
+    assert not selector_proofs(ROOT, points, rows)

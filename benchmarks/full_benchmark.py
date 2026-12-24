@@ -1070,7 +1070,7 @@ SUPPLEMENTAL_CASES = (
     "sort", "argsort", "interp", "interp.unordered", "interp.periodic",
     "frombuffer", "frombuffer.writable", "frombuffer.offset",
     "around", "round.decimals", "around.decimals",
-    "method.transpose", "method.any", "method.mean", "method.prod",
+    "method.transpose", "method.any", "method.mean", "method.prod", "method.readonly_view",
     "method.tolist.rows", "method.tolist.rows.int",
     "method.tolistoftuples", "method.tolistoftuples.int", "fromiter",
     "random.rand", "random.uniform", "random.randint", "random.seed",
@@ -1250,6 +1250,15 @@ def _supplemental_case(name, size, module):
     if name == "ravel_multi_index":
         indexes = module.asarray(np.arange(size), dtype=int)
         return lambda: module.ravel_multi_index((indexes, 0), (size, 1))
+    if name == "method.readonly_view":
+        if module is np:
+            def readonly_view():
+                view = value.view()
+                view.setflags(write=False)
+                return view
+
+            return readonly_view
+        return value.readonly_view
     if name.startswith("method."):
         return lambda: getattr(value, name[7:])()
     if name == "fromiter":
@@ -1731,12 +1740,16 @@ def benchmark_supplemental():
             ))
     for case in bulk_paths.cases():
         functions = bulk_paths.pair(qa, case)
+        if isinstance(case, bulk_paths.BufferCase):
+            iterations = 50
+        elif case.operation in ("stack", "where", "argmax", "argmin"):
+            iterations = max(3, min(100, 100000 // int(np.prod(case.shape))))
+        else:
+            iterations = max(3, min(200, 200000 // case.size))
         results.extend(_paired_benchmark_rows(
             *functions, "benchmarks.bulk_paths",
             {"name": case.name, "size": case.size, "inputs": case.inputs},
-            iterations=(max(3, min(100, 100000 // int(np.prod(case.shape))))
-                        if case.operation in ("stack", "where", "argmax", "argmin")
-                        else max(3, min(200, 200000 // case.size))),
+            iterations=iterations,
             rounds=7,
         ))
     for size, case, args, options in ranges.cases():

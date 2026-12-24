@@ -46,6 +46,9 @@
   column-major matrices, `concatenate`, `hstack`, `vstack` and `column_stack`
   can produce row-major results. This affects whether a later C-order
   reshape can avoid a copy.
+- `a.readonly_view()` shares the data, shape, dtype and strides of `a`.
+  It has the effect of NumPy's `v = a.view()` followed by
+  `v.setflags(write=False)`. Existing writable aliases retain their access.
 - `broadcast_arrays` and dense `meshgrid(copy=False)` return read-only
   broadcast views. A stepped or reversed input to `meshgrid(copy=False)`
   or `ix_` can be copied before the result views are formed. Do not rely

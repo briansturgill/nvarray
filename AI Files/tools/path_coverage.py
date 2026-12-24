@@ -77,12 +77,18 @@ def subject_api(node):
 
 SWEEP_FIELDS = ("operation", "rows", "width", "layout", "mode")
 RUN_TOOLS = ("path_coverage.py", "path_lines.py", "path_inventory.py", "path_trace.py", "path_generated.py", "path_chart.py",
-             "path_loop_calls.py", "path_loop_probe.py", "path_loop_review.py", "path_packed.py",
+             "path_loop_calls.py", "path_loop_probe.py", "path_loop_review.py", "path_strided_extrema.py", "path_packed.py",
              "path_scipy_filter.py", "path_scipy_outputs.py", "path_scipy_calls.py", "path_skips.py",
              "path_workloads.py", "test_path_workloads.py",
              "path_common.py", "path_msvc_common.py", "path_msvc_inline.py", "path_scipy.py",
              "path_report.py", "path_gap_review.py", "path_expressions.py", "path_site_proofs.py", "path_measure.py", "path_boundaries.py", "path_dispatch.py", "path_fallbacks.py", "path_workers.py", "path_manifest.py", "path_forms.py",
-             "path_storage.py", "path_cast.py", "path_payload.py", "path_replay.py", "path_effects.py", "path_effect_cases.py", "test_path_effects.py",
+             "path_storage.py", "path_allocation.py", "path_bincount.py", "path_indexing.py",
+             "path_build_routes.py", "path_batch_checks.py", "path_asinh.py", "path_public_edges.py",
+             "path_probe_checks.py", "path_quotient.py", "path_quotient_check.py",
+             "path_native_evidence.py", "path_unary_rows.py", "path_unary_check.py", "path_conversion.py",
+             "path_rounding.py", "path_rounding_check.py", "path_compiler_calls.py",
+             "path_workload_edges.py", "path_workload_check.py",
+             "path_assembly.py", "path_reduction.py", "path_cython_slots.py", "path_cast.py", "path_payload.py", "path_replay.py", "path_effects.py", "path_effect_cases.py", "test_path_effects.py",
              "vectorization_audit.py", "msvc_pgo_audit.py",
              "msvc_pgo_inventory.py", "native_function_review.py", "test_path_coverage.py")
 HISTORY = ("required-audit-cases.txt", *(f"continued-pattern/{h}-full-final.csv" for h in HOSTS),
@@ -189,13 +195,32 @@ def range_issues(checklist, comparisons, observations):
     return errors
 
 
-def public_issues(checklist, tests, required):
+def public_issues(checklist, tests, required, *, host=None):
     passed = {node for node, status in tests["results"].items() if status == "passed"}
-    errors = [f"required test {node} {tests['results'].get(node, 'missing')}"
-              for node in sorted(set(required) - passed)]
+    errors = []
+    for node in required:
+        # Only the Linux ARM64 fixtures use these fenv bit masks. Require the
+        # same collected IDs on every build, including the explicit skips.
+        arm_flags = node.startswith(
+            "tests/test_layout_transfer.py::test_paired_fextrema_replay_preserves_exception_flags["
+        )
+        # The contour suite uses libc fenv functions on Linux and macOS.
+        # Windows uses the CRT in a separate release and diagnostic probe.
+        libc_flags = node.startswith(
+            "tests/test_contour_paths.py::test_same_column_and_extrema_preserve_nan_flags_and_bits["
+        )
+        unavailable = ((arm_flags and host in HOSTS and host != "fluffy") or
+                       (libc_flags and host in ("bill", "fred")))
+        expected = "skipped" if unavailable else "passed"
+        status = tests["results"].get(node, "missing")
+        if status != expected:
+            errors.append(f"required test {node} {status}, expected {expected}")
     required = set(required)
     witnesses = defaultdict(list)
+    observed = set()
     for node, calls in tests["subjects"].items():
+        if calls:
+            observed.add(node)
         if node not in passed:
             errors.append(f"unusable subject {node}")
             continue
@@ -217,7 +242,7 @@ def public_issues(checklist, tests, required):
                     witnesses[api, field].append(node)
                     seen.add(field)
     for node in required:
-        if node.startswith(SUBJECT_PREFIXES) and not tests["subjects"].get(node):
+        if node.startswith(SUBJECT_PREFIXES) and node not in observed:
             errors.append(f"missing subject {node}")
     for row in checklist:
         key = row["api"], row["argument"]
@@ -468,7 +493,11 @@ def chart_issues(samples, observations, binary, digest, marker_count):
         params = timing["params"]
         if params["backend"] == "nvarray":
             name = timing["fullname"]
-            if "param" not in timing:
+            if name == "benchmarks.bulk_paths":
+                if not params.get("inputs"):
+                    return ["missing bulk chart inputs"]
+                name += f'[{params["name"]}-{params["size"]}-{params["inputs"]}]'
+            elif "param" not in timing:
                 name += f'[{params["name"]}-{params["size"]}]'
             required.append(name)
     records = observations["records"]
@@ -526,8 +555,8 @@ def boundary_issues(observations, binary, marker_count):
 
 PREDICATE_SOURCES = {
     "nvarray/_parallel_elementwise.pxi": "282b01e52a6acfeeb05af817e7ff1c6fac6d11c5239d176828bc9e9ccca373bd",
-    "nvarray/_predicates.pxi": "b7e8932073ea3ac76dcc3b06a0413f50681fc92779fa612b2a186af0e71073be",
-    "nvarray/_platform.pxi": "021fe440659460ed9b6d1076c1fab95406cff6fc664502d301e0beb5f994a2fd",
+    "nvarray/_predicates.pxi": "152438c12fe3336166cccd4d1fdd00269f6d67e5556555ee7402b221a6a02bcb",
+    "nvarray/_platform.pxi": "f45beccb13b05e456f1c130165f4c85b5f6ff86231edfde8e81cbd031e13f5c3",
     "nvarray/_kernels/platform.h": "93f10345f6c2f2b229dc5592b292eddde8348f8ef3c5d0377277a599cb43a9b3",
 }
 
@@ -583,8 +612,8 @@ def small_matrix_markers(points):
 
 
 TRANSFER_SOURCES = {
-    "nvarray/_binary_dispatch.pxi": "29288de598b7fa052e2dabb7a8fd9be4cd10e466690a394b6d7295b025fead2c",
-    "nvarray/_binary_math.pxi": "86fccf21d4e3643796fc991dd08862806135c368e5492f0343fa900ba96354e9",
+    "nvarray/_binary_dispatch.pxi": "c4635c8a4081ed6095230288dc3ec205b767492215714e4269016c5827e1ffb9",
+    "nvarray/_binary_math.pxi": "aed132c0761122c28e5e9ba4a50b7ba0ce1e939038fc62ce787fde0c6637873d",
     "nvarray/_assembly.pxi": "0925a2a1c9e09639d280737871f985c437ba3feca6d68090ebb37c4925e3d4a1",
     "nvarray/_kernels/assembly.cpp": "0d378b778c7b6ba55af5498e02d5808b31d17742cb7508cd3dd223061453bd5d",
     "nvarray/_division.pxi": "2ca327ce4f59f9ea859d739453be53c98fb7e23c85a0203bf220eafc387d9c30",
@@ -616,7 +645,7 @@ def transfer_counts(case, selected):
     _, name, kind, rows, width, axis = case
     if name == "where":
         tiles = (rows + 127) // 128 if rows >= 32 else 0
-        return {("nvarray/_binary_math.pxi", 714): int(rows >= 32),
+        return {("nvarray/_binary_math.pxi", 743): int(rows >= 32),
                 (assembly, 487): tiles, (assembly, 493): tiles * 3 * width}
     layout = "nvarray/_assembly.pxi"
     if name in ("ordered", "ordered-reverse"):
@@ -753,7 +782,7 @@ def storage_issues(data, binary, points):
         return ["missing or stale storage evidence"], []
     errors = list(differences("storage", map(case_id, required), (row["case"] for row in rows)))
     source = "nvarray/_array.pxi"
-    if hashlib.sha256((ROOT / source).read_text().encode()).hexdigest() != "89117c02dee7c88c8fe7e3fc209609b5d54437d7589ea7ff99aa1413a40444d6":
+    if hashlib.sha256((ROOT / source).read_text().encode()).hexdigest() != "be2167d1f3b9b9e7450d6a0499a7e0d0d8698ae29fe0e6a4f0c773d9eb3c8d32":
         return ["buffer export source changed, review the decisions"], []
     lines = (552, 566, 580, 612, 613, 622, 626)
     indices = [(p["line"], bool(p.get("evaluated")), str(i)) for i, p in enumerate(points)
@@ -782,7 +811,268 @@ def storage_issues(data, binary, points):
     return errors, [] if errors else subjects
 
 
-def packed_issues(data, binary, markers, flags):
+def assembly_decisions():
+    """Expected (body entries, rejections) on the two sides of each critical guard."""
+    yes, no = (1, 0), (0, 1)
+    required = {
+        "stack-both-options": {1678: yes},
+        "stack-cast-denied": {1709: yes},
+        "stack-invalid-out": {1255: yes},
+        "stack-list-item": {1264: (1, 1), 1747: (1, 1), 1799: (1, 1)},
+        "stack-mixed-scalar": {1829: yes},
+        "stack-axis-index": {1758: yes, 1767: yes},
+        "stack-out-subclass": {1255: yes, 1700: yes, 1730: no},
+        "stack-no-dtype": {1700: no},
+        "stack-subclass": {1725: no, 1730: yes},
+        "stack-unequal": {1725: no, 1831: yes},
+        "stack-mixed-width": {1347: no},
+        "stack-subclass-axis": {1839: yes},
+        "stack-vector-list": {1062: (2, 0)},
+        "stack-vector-mixed": {1065: (2, 0)},
+        "stack-vector-cast": {1069: yes},
+        "stack-second-cast": {1129: yes},
+        "stack-third-cast": {1133: yes},
+        "stack-third-irregular": {1140: yes},
+        "concatenate-both-options": {725: yes},
+        "concatenate-cast-denied": {747: yes},
+        "concatenate-invalid-out": {572: yes},
+        "concatenate-list-item": {878: (1, 1)},
+        "concatenate-mixed-scalar": {918: yes},
+        "concatenate-axis-index": {768: no, 927: yes},
+        "concatenate-out-subclass": {572: yes, 740: yes},
+        "concatenate-mixed-list": {606: (1, 1)},
+        "concatenate-third-list": {582: (1, 2), 885: no},
+        "concatenate-repeated-denied": {596: yes},
+        "concatenate-wrong-columns": {609: (1, 1)},
+        "concatenate-repeated-out": {625: yes},
+        "concatenate-three-out": {324: no, 635: no},
+        "concatenate-empty-cast": {671: no},
+        "concatenate-overflow-repeat": {598: yes},
+        "concatenate-overflow-distinct": {613: (1, 1)},
+        "concatenate-overflow-general": {940: (1, 1)},
+        "concatenate-cast-reuse": {521: (1, 2)},
+        "hstack-vector-list": {1865: (1, 2)},
+        "hstack-list-item": {1895: (1, 1)},
+        "hstack-mixed-scalar": {1931: yes},
+        "hstack-wrong-depth": {1906: (1, 1)},
+        "hstack-overflow-axis": {1941: (1, 1)},
+        "hstack-broadcast": {175: (0, 2)},
+        "column_stack-scalar": {1002: (2, 0)},
+        "cross-large": {1976: yes},
+        "cross-empty": {1996: no, 2006: no},
+    }
+    for size in (0, 2):
+        for axis in (-4, -3, -1, 0, 1, 2, 3):
+            valid = -3 <= axis <= 2
+            checks = {1758: yes if axis < 0 else no, 1760: no if valid else yes}
+            if valid:
+                checks.update({1765: no if size else yes, 1767: yes if size else no})
+            required[f"stack-index-{size}-{axis}"] = checks
+    for side in ("left", "right", "both"):
+        for layout in ("dense", "stepped", "reversed"):
+            left, right = (793, 798) if layout == "dense" else (806, 814)
+            required[f"concatenate-empty-{side}-{layout}"] = {
+                left: yes if side == "right" else no, right: yes if side == "left" else no}
+    return required
+
+
+def assembly_issues(data, binary, points):
+    """Check stack, joins and the scalar fallback for a length-three cross product."""
+    from path_assembly import cases
+    from path_site_proofs import BINARY_CALLERS
+
+    source = "nvarray/_assembly.pxi"
+    return isolated_issues(data, binary, points, "assembly", cases(), assembly_decisions(),
+                           source, {source: BINARY_CALLERS[source]}, {324: 40, 1002: 30}, {"cross-large": 15})
+
+
+def reduction_decisions(common):
+    """Check reductions on four reversed elements, including the common-only product loops."""
+    from itertools import product
+
+    guards = (815, 825, 829, 840, 844, 877, 935, 1367, 1394, 1396, 1439)
+    loops = (886, 892, 899, 1021, 1025, 1032, 1035, 1274, 1308, 1334)
+    required = {}
+    for op, dtype, layout in product(("amin", "amax", "sum", "all", "prod"),
+                                     ("float", "int", "bool"), ("flat", "keep", "axis", "trailing")):
+        # Guards count (accepted, rejected). Loops have one body counter.
+        checks = dict.fromkeys(guards, (0, 0))
+        checks.update(dict.fromkeys(loops, (0,)))
+        yes, no = (1, 0), (0, 1)
+        extreme = op in ("amin", "amax")
+        axis = layout == "axis"
+        for line, matches in ((815, extreme), (840, op == "all"), (844, op == "sum"), (877, op == "prod")):
+            if matches and layout == "flat":
+                checks[line] = yes
+                break
+            checks[line] = no
+        if op == "prod":
+            if layout != "flat":
+                checks[935] = yes
+            if layout in ("keep", "trailing"):
+                checks[1035] = (4,)
+            elif dtype != "bool" or common:
+                loops_by_type = {"float": (886, 1021), "int": (892, 1025), "bool": (899, 1032)}
+                checks[loops_by_type[dtype][int(axis)]] = (4,)
+        elif layout == "flat":
+            if extreme:
+                checks[825] = yes if dtype == "float" else no
+                if dtype != "float":
+                    checks[829] = yes if dtype == "int" else no
+        else:
+            checks[935] = no
+            if layout == "trailing":
+                # The two final dimensions are singletons.
+                line = (1334 if dtype == "float" else 1308) if extreme else 1274
+                checks[line] = (2,)
+            else:
+                if extreme:
+                    checks[1396] = yes
+                else:
+                    checks[1367 if op == "sum" else 1394] = yes if axis else no
+                if axis and (dtype != "float" or op == "all"):
+                    checks[1439] = yes if op == "all" or (extreme and dtype == "bool") else no
+        required[f"{op}-{dtype}-{layout}"] = checks
+    return required
+
+
+def reduction_issues(data, binary, points, common):
+    from path_reduction import cases
+    from path_site_proofs import REDUCE_SOURCES
+
+    source = "nvarray/_reductions.pxi"
+    return isolated_issues(data, binary, points, "reduction", cases(), reduction_decisions(common),
+                           source, {source: REDUCE_SOURCES[source]}, {1367: 33, 1394: 33, 1439: 31}, {})
+
+
+def allocation_issues(data, binary, points):
+    from path_allocation import cases
+    from path_probe_checks import allocation_decisions, ARRAY, CREATION, PLATFORM
+    from path_site_proofs import BINARY_CALLERS, REORDER_SOURCE
+
+    required, work = allocation_decisions()
+    sources = {ARRAY: BINARY_CALLERS[ARRAY], PLATFORM: REORDER_SOURCE,
+               CREATION: "0133358ad6dc142698b6ff74735ea1dc76b58f87da06e06732feadcd8f91d969"}
+    return isolated_issues(data, binary, points, "allocation", (str(n) for n, shape in cases()),
+                           required, ARRAY, sources, {}, {}, work)
+
+
+def bincount_issues(data, binary, points, common):
+    from path_bincount import cases
+    from path_probe_checks import bincount_decisions, SEARCH, PLATFORM
+    from path_site_proofs import histogram_modes, SEARCH_SOURCE, REORDER_SOURCE
+
+    modes = histogram_modes(points)
+    if modes is None or modes[0] != common:
+        return ["missing or inconsistent histogram build selection"], []
+    required, work = bincount_decisions(*modes)
+    sources = {SEARCH: SEARCH_SOURCE, PLATFORM: REORDER_SOURCE}
+    return isolated_issues(data, binary, points, "bincount", cases(), required, SEARCH,
+                           sources, {1454: 29}, {}, work)
+
+
+def indexing_issues(data, binary, points):
+    from path_indexing import cases
+    from path_probe_checks import indexing_decisions
+    from path_site_proofs import DIVIDE_SOURCES
+
+    required, work = indexing_decisions()
+    source = "nvarray/_indexing_kernels.pxi"
+    return isolated_issues(data, binary, points, "indexing", cases(), required, source,
+                           {source: DIVIDE_SOURCES[source]}, {174: 45, 1268: 38}, {}, work)
+
+
+def conversion_issues(data, binary, points):
+    from path_conversion import CASES
+    from path_probe_checks import conversion_decisions
+    from path_site_proofs import BINARY_CALLERS
+
+    source = "nvarray/_conversion.pxi"
+    required, work = conversion_decisions()
+    return isolated_issues(data, binary, points, "conversion", CASES, required, source,
+                           {source: BINARY_CALLERS[source]}, {566: 19, 1252: 14}, {}, work)
+
+
+def asinh_issues(data, binary, points):
+    from path_asinh import cases
+    from path_batch_checks import asinh_decisions
+    from path_build_routes import LIBM, PLATFORM, math_routes
+    from path_site_proofs import REORDER_SOURCE, UNARY_CALLERS
+
+    modes = math_routes(points)
+    if modes is None:
+        return ["missing or inconsistent unary build selection"], []
+    required, work = asinh_decisions(modes[2])
+    digests = {LIBM: "1a930e7e7a7dc198826254c5aaba8808d4dc82c1ec84a92fdbd49275f96676cd",
+               PLATFORM: REORDER_SOURCE, **UNARY_CALLERS}
+    return isolated_issues(data, binary, points, "asinh", cases(), required, LIBM,
+                           digests, {}, {}, work)
+
+
+def public_edge_issues(data, binary, points, common):
+    from path_public_edges import CASES
+    from path_batch_checks import public_decisions, SHAPE
+    from path_build_routes import PLATFORM, SEARCH, period_selected, reorder_disabled
+    from path_probe_checks import CREATION
+    from path_site_proofs import REORDER_SOURCE, SEARCH_SOURCE
+
+    disabled = reorder_disabled(points)
+    if disabled is None or period_selected(points) is not (not common):
+        return ["missing or inconsistent period or reorder selection"], []
+    required, work, columns = public_decisions(common, not disabled)
+    digests = {CREATION: "0133358ad6dc142698b6ff74735ea1dc76b58f87da06e06732feadcd8f91d969",
+               SHAPE: "5f44fb32ea20ae469adcbb2f210f3a1d043671dade388ba080b0465da20c93a7", SEARCH: SEARCH_SOURCE, PLATFORM: REORDER_SOURCE}
+    return isolated_issues(data, binary, points, "public_edges", CASES, required, None,
+                           digests, columns, {}, work)
+
+
+def isolated_issues(data, binary, points, category, cases, required, source, digests, columns,
+                    scalar_gets, work=None):
+    """Accept only a complete run with the expected decisions and loop counts."""
+    if any(hashlib.sha256((ROOT / name).read_text().encode()).hexdigest() != digest
+           for name, digest in digests.items()):
+        return [f"{category} source changed, review the decisions"], []
+    script = f"path_{category}.py"
+    rows = data.get("records")
+    if (data.get("binary") != binary or data.get("script") != sha(Path(__file__).with_name(script))
+            or not isinstance(rows, list) or any(not isinstance(r, dict) or not isinstance(r.get("case"), str)
+                                                 for r in rows)):
+        return [f"missing or stale {category} evidence"], []
+    errors = list(differences(f"{category} fixtures", required, cases))
+    errors.extend(differences(category, required, (r["case"] for r in rows)))
+    widths = {line: len(expected) for checks in required.values() for line, expected in checks.items()}
+    indices = defaultdict(list)
+    for i, point in enumerate(points):
+        key = point["line"] if point["source"] == source else (point["source"], point["line"])
+        if key in widths and point.get("column", 0) == columns.get(key, 0):
+            indices[key].append(i)
+    for line, width in widths.items():
+        ids = indices[line]
+        if (len(ids) != width or points[ids[-1]].get("evaluated")
+                or (width == 2 and (ids[1] != ids[0] + 1 or not points[ids[0]].get("evaluated")))):
+            return [f"missing or ambiguous {category} decision {line}"], []
+    subjects = []
+    for row in rows:
+        name, node = row["case"], row.get("node")
+        if name not in required:
+            continue
+        gets, sets = work[name][2:] if work is not None else (scalar_gets.get(name, 0), 0)
+        if (not isinstance(node, str) or not node.endswith(f"{script}::test_{category}[{name}]")
+                or not valid_dispatch(row, len(points), scalar_gets=gets, scalar_sets=sets)
+                or row["work"][32:] != [gets, sets]
+                or (work is not None and tuple(row["work"][30:]) != work[name])):
+            errors.append(f"invalid {category} witness or Python element work {name}")
+            continue
+        for line, expected in required[name].items():
+            counts = tuple(row["markers"].get(str(i), 0) for i in indices[line])
+            observed = counts if len(counts) == 1 else (counts[1], counts[0] - counts[1])
+            if observed != expected:
+                errors.append(f"incorrect {category} decision {name} at {line}")
+        subjects.append(dict(node=f"{category}.json.gz#{node}", status="passed", markers=row["markers"]))
+    return errors, [] if errors else subjects
+
+
+def packed_issues(data, binary, markers, flags, *, sleeping=None, completed=None):
     """Check completed jobs and report work discarded by speculative execution."""
     from path_packed import OPERATIONS, cases
 
@@ -810,6 +1100,19 @@ def packed_issues(data, binary, markers, flags):
         op = OPERATIONS.index(name)
         dispatch, other = positions[3:] if op >= 14 else positions[3:][::-1]
         success = visits.get(str(dispatch + 1), 0)
+        # The additional Linux trials also record calls while the team sleeps.
+        # No chunk runs in this branch. It cannot serve as a packed witness.
+        if sleeping is not None:
+            wake = indices["nvarray/_parallel_elementwise.pxi", 621]
+            if str(wake + 1) in visits:
+                if (success or visits.get(str(dispatch)) != 1
+                        or visits.get(str(wake)) != 1 or visits[str(wake + 1)] != 1
+                        or any(str(i) in visits for i in (other, other + 1))
+                        or any(str(i) in visits or str(i+1) in visits for i in positions[:3])):
+                    errors.append(f"inconsistent sleeping worker fallback {witness}")
+                else:
+                    sleeping.append(index)
+                continue
         # All chunks reject each of the three alternate jobs before job.kernel.
         if (visits.get(str(dispatch)) != 1 or success not in (0, 1)
                 or any(str(i) in visits for i in (other, other + 1))
@@ -821,6 +1124,9 @@ def packed_issues(data, binary, markers, flags):
         else:
             replays.append(witness)
         subjects.append(dict(node=witness, status="passed", markers=visits))
+    if completed is not None:
+        completed.update(routes.keys())
+        return errors, routes, subjects, replays
     for op, name in enumerate(OPERATIONS):
         if op not in routes:
             errors.append(f"no completed packed job for {name}")
@@ -1045,12 +1351,17 @@ def coverage_rows(site_rows, markers, tests, replays=(), common=None):
     exclusions, always_true, returns = {}, {}, {}
     if common is not None:
         from path_site_proofs import (binary64_width_witness, build_constants, constant_guards,
-                                      reorder_exclusions, return_guards)
+                                      histogram_exclusions, reorder_exclusions, return_guards)
         sources = {row["source"] for row in site_rows}
         constants = build_constants(ROOT, sources, markers, common)
         width = binary64_width_witness(ROOT, markers, taken, rejected)
         exclusions, always_true = constant_guards(ROOT, sources, constants, width)
         exclusions.update(reorder_exclusions(ROOT, markers))
+        exclusions.update(histogram_exclusions(ROOT, sources, markers, common))
+        from path_build_routes import build_routes
+        disabled, fixed = build_routes(ROOT, sources, markers)
+        exclusions.update(disabled)
+        always_true.update(fixed)
         returns = return_guards(ROOT, sources, width)
     positions = defaultdict(dict)
     predicates = {}
@@ -1108,14 +1419,19 @@ def coverage_rows(site_rows, markers, tests, replays=(), common=None):
         exclusion = exclusions.get(location)
         if row["kind"] == "guard" and expression in exclusions:
             exclusion = exclusions[expression][0], False
-        if exclusion and not hit and status not in ("compiled", "inactive predicate", "excluded by build"):
+        if exclusion and status not in ("compiled", "inactive predicate", "excluded by build"):
             reason, outer_guard = exclusion
             if not outer_guard or (row["kind"] == "guard" and column == 0):
+                if hit or (not outer_guard and missed and expression not in exclusions):
+                    raise ValueError(f"contradicted build exclusion {row['id']}")
                 proof = reason
                 status = "excluded by build"
-        if status == "taken only" and row["kind"] == "guard":
-            proof = always_true.get(expression, always_true.get(location, "") if column == 0 else "")
-            if proof:
+        if row["kind"] == "guard":
+            reason = always_true.get(expression, always_true.get(location, "") if column == 0 else "")
+            if reason and missed:
+                raise ValueError(f"contradicted constant guard {row['id']}")
+            if reason and status == "taken only":
+                proof = reason
                 status = "source proven"
         if location in returns:
             value, reason = returns[location]
@@ -1160,10 +1476,10 @@ def broadcast_review(root, audit, results, sites, details, markers=()):
     errors = list(differences("broadcast iterator", required, [(r["file"], r["line"]) for r in records]))
     proof_ids = {s["id"]: int(s["line"]) for s in sites
                  if s["source"] == "nvarray/_binary_math.pxi" and s["kind"] == "guard"
-                 and int(s["column"]) == 0 and int(s["line"]) in (1838, 6165)}
+                 and int(s["column"]) == 0 and int(s["line"]) in (1947, 6425)}
     proofs = {proof_ids[r["id"]]: r["proof"] for r in details
               if r["id"] in proof_ids and r["status"] == "source proven" and r["proof"]}
-    guards = {1843: 1838, 6196: 6165, 6197: 6165}
+    guards = {1952: 1947, 6456: 6425, 6457: 6425}
     review = []
     for r in records:
         key = r["file"], r["line"]
@@ -1299,18 +1615,41 @@ def artifact_issues(run, base):
     expected.update("workloads/" + name for name in WORKLOADS)
     expected.update("diagnostic-controls/" + name for name in CONTROLS)
     expected.update(f"diagnostic-controls/loop-{kind}.json.gz" for kind in ("build", "fixtures", "suite"))
+    expected.update(f"diagnostic-controls/extrema-{mode}.json.gz" for mode in MODES)
+    expected.update(f"diagnostic-controls/{name}" for name in ("flags_inventory.csv", "flags_inventory.py", "flags_replay.py"))
     expected.add("current-generated-python.csv.gz")
+    from path_quotient_check import FILES, PROFILES
+    for profile in PROFILES:
+        expected.update(f"{profile}/{filename}" for filename in FILES)
+    expected.update(f"{host}-{mode}/pgo-generated.cpp.gz"
+                    for host in ("bill", "fred") for mode in MODES)
     for name in HISTORY:
         path = base.parent/name
         if not path.is_file() or run.get("history", {}).get(name) != sha(path):
             errors.append(f"missing or changed earlier requirement or baseline {name}")
+    from path_rounding_check import APPLE, LLVM_FILES
+    from path_compiler_calls import PGO_SOURCE
+    expected.update(f"{APPLE}/{file}" for file in LLVM_FILES)
+    expected.update(f"{host}-native/{PGO_SOURCE}" for host in ("bill", "fred"))
     for host in HOSTS:
+        expected.add(f"{host}-native/rounding.json.gz")
+        expected.update(f"{host}-{mode}/workload_edges.json.gz" for mode in MODES)
+        expected.add(f"{host}-native/flags-replay.json.gz")
         expected.add(f"{host}-native/skip-controls.json")
         expected.add(f"{host}-native/workers.json.gz")
         expected.add(f"{host}-native/packed.json.gz")
         expected.update(f"{host}-{mode}/dispatch.json.gz" for mode in MODES)
         expected.update(f"{host}-{mode}/fallbacks.json.gz" for mode in MODES)
         expected.update(f"{host}-{mode}/storage.json.gz" for mode in MODES)
+        expected.update(f"{host}-{mode}/assembly.json.gz" for mode in MODES)
+        expected.update(f"{host}-{mode}/reduction.json.gz" for mode in MODES)
+        expected.update(f"{host}-{mode}/allocation.json.gz" for mode in MODES)
+        expected.update(f"{host}-{mode}/bincount.json.gz" for mode in MODES)
+        expected.update(f"{host}-{mode}/indexing.json.gz" for mode in MODES)
+        expected.update(f"{host}-{mode}/asinh.json.gz" for mode in MODES)
+        expected.update(f"{host}-{mode}/public_edges.json.gz" for mode in MODES)
+        expected.update(f"{host}-{mode}/conversion.json.gz" for mode in MODES)
+        expected.update(f"{host}-{mode}/unary_rows.json.gz" for mode in MODES)
         if host in ("fluffy", "george2"):
             expected.update(f"{host}-{mode}/compiler-lines.json.gz" for mode in MODES)
         if host in ("bill", "fred"):
@@ -1338,6 +1677,60 @@ def artifact_issues(run, base):
         if not item.is_file() or sha(item) != digest:
             errors.append(f"missing or altered run evidence {name}")
     return errors
+
+
+def flag_replay_issues(replay, binary, current, results, controls):
+    """Require the same individual outcomes after disabling collection during each call."""
+    inventory = controls / "flags_inventory.csv"
+    if (replay.get("binary") != binary or replay.get("inventory") != sha(inventory)
+            or replay.get("script") != sha(controls / "flags_replay.py")):
+        return ["wrong binary, inventory or script for floating-point flag replay"]
+    rows = read(inventory)
+    names = {row["test"] for row in rows}
+    if (not rows or len(names) != len(rows)
+            or any(current.get(r["test"].partition("::")[0]) != r["source"] for r in rows)):
+        return ["stale or invalid floating-point flag inventory"]
+    expected = {k: v for k, v in results.items() if k.partition("[")[0] in names}
+    if {k.partition("[")[0] for k in expected} != names or replay.get("results") != expected:
+        return ["different floating-point flag replay tests or results"]
+    return []
+
+
+def extrema_issues(data, common, current):
+    """Reconstruct Fluffy's strided prefix, tail and rejected-block counts."""
+    from itertools import product
+
+    if (data.get("common") is not common or data.get("sources") != current
+            or data.get("script") != sha(Path(__file__).with_name("path_strided_extrema.py"))
+            or not re.fullmatch("[0-9a-f]{64}", data.get("binary", ""))):
+        return ["stale or mismatched strided extrema diagnostic"]
+    expected = {}
+    for op in ("minimum", "maximum", "fmin", "fmax"):
+        for n, width, layout, mode in product(
+                (63, 64, 127, 128, 129, 511, 512, 513, 1025, 35937), (2, 3, 4, 5, 9),
+                ("adjacent", "swapped", "mixed", "reversed", "separate"), ("allocate", "separate", "left")):
+            key = op, n, width, layout, mode
+            if n < 64 or (common and op in ("fmin", "fmax")):
+                expected[key] = [0] * 9
+                continue
+            prefix = 0 if common or n < 128 else (n // 8) * 8
+            expected[key] = [1, prefix, n-prefix, int(layout in ("adjacent", "reversed")),
+                             int(layout == "swapped"), int(mode == "left"), int(mode == "separate"), prefix, 0]
+        if not common:
+            for index in (0, 7, 511, 512, 513, 1023, 1024):
+                accepted = (index // 512) * 512
+                attempted = min(1024, accepted + 512)
+                expected[op, "NaN", index] = [
+                    1, accepted, 1025-accepted, 1, 0, 0, 0, attempted, attempted-accepted]
+            expected[op, "prior invalid"] = [1, 0, 1025, 1, 0, 0, 0, 0, 0]
+    records = data.get("records", [])
+    if len(records) != len(expected):
+        return ["incomplete strided extrema diagnostic"]
+    for record in records:
+        case = tuple(record.get("case", ()))
+        if case not in expected or record.get("counts") != expected.pop(case):
+            return [f"unexpected strided extrema case or counts {case}"]
+    return []
 
 
 def suite_issues(functional_log, benchmark_log, observations, samples):
@@ -1433,6 +1826,10 @@ def manifest_checks(path, write=False):
         fields = ["operation", "inputs", "output_reuse", "paired"]
         issue = list(differences("full chart", keys(required, fields), keys(rows, fields)))
         audit = document(folder / "audit-results.json.gz")
+        # Each Windows suite expands to over 500 MB before decoding. Retain
+        # only the PGO outcomes while processing the full diagnostic trace.
+        if host in ("fred", "bill"):
+            profile_results = document(folder / "pgo-path-tests.json.gz")["results"]
         tests = document(folder / "path-tests.json.gz")
         for node, result in tests["results"].items():
             outcomes[node][result] += 1
@@ -1445,16 +1842,21 @@ def manifest_checks(path, write=False):
         compiler = audit
         if host in ("fred", "bill"):
             compiler = document(folder / "pgo-audit-results.json.gz")
-            profile_tests = document(folder / "pgo-path-tests.json.gz")
+            from path_cython_slots import BINARIES, generated_matches
+            local = info["platform"] + ("-common" if mode == "common" else "")
+            digest = compiler["build"]["sha256"]
+            if (digest != BINARIES.get(local)
+                    or not generated_matches(digest, folder / "pgo-generated.cpp.gz")):
+                issue.append(f"stale generated code for {name} PGO")
             if (compiler["source_hashes"] != current or compiler["common_kernels"] != (mode == "common") or
                     compiler["build"]["host"].lower() != info["node"].lower() or
                     compiler["build"]["sha256"] == audit["build"]["sha256"]):
                 issue.append("stale or mixed PGO data")
-            failed = [node for node, status in profile_tests["results"].items() if status == "failed"]
+            failed = [node for node, status in profile_results.items() if status == "failed"]
             if (bool(compiler["pytest_exit"]) != bool(failed)
-                    or profile_tests["results"].keys() != tests["results"].keys()):
+                    or profile_results.keys() != tests["results"].keys()):
                 issue.append("PGO status disagrees with archived test results")
-            del profile_tests
+            del profile_results
             if failed:
                 open_items.append(f"{name} separate PGO build failed {len(failed)} tests, profile quarantined")
                 if write:
@@ -1480,6 +1882,8 @@ def manifest_checks(path, write=False):
             issue.append("primary test failures")
         observations = Counter(tests["results"].values())
         if mode == "native":
+            issue.extend(flag_replay_issues(document(folder / "flags-replay.json.gz"), build["sha256"],
+                                            current, tests["results"], base / "diagnostic-controls"))
             issue.extend(skip_issues(document(folder / "skip-controls.json"), build, current, reviewed_skips))
             differential = gzip.decompress((folder/"differential.log.gz").read_bytes())
             if b"512 seeded differential cases matched NumPy (seed 20261221)" not in differential:
@@ -1495,6 +1899,11 @@ def manifest_checks(path, write=False):
             functional_log = benchmark_log = log_text("common")
         issue.extend(suite_issues(functional_log, benchmark_log, observations, release["rows"]))
         if host == "fluffy" and mode == "native":
+            extrema = [document(base / "diagnostic-controls" / f"extrema-{m}.json.gz") for m in MODES]
+            for m, data in zip(MODES, extrema):
+                issue.extend(extrema_issues(data, m == "common", current))
+            if len({d.get("binary") for d in extrema} | {build["sha256"], audit["build"]["sha256"]}) != 4:
+                issue.append("extrema diagnostics must use separate builds")
             from path_loop_review import check as check_loops, bulk_loop_gaps
             issue.extend(check_loops(base, build, tests, write))
             open_items.extend(bulk_loop_gaps(base))
@@ -1553,7 +1962,7 @@ def manifest_checks(path, write=False):
                 x["direct"] and (x["prefix"] + x["tail"] != x["size"] or
                 mode == "native" and x["prefix"] != x["size"] // 8 * 8) for x in divisions):
             issue.append("division prefix/tail accounting")
-        problems, witnesses = public_issues(checklist, tests, required_tests)
+        problems, witnesses = public_issues(checklist, tests, required_tests, host=host)
         issue.extend(problems)
         issue.extend(reviewed_link_issues(checklist, tests, release["rows"]))
         forms = document(folder/"forms.json.gz")
@@ -1616,6 +2025,57 @@ def manifest_checks(path, write=False):
             document(folder / "storage.json.gz"), audit["build"]["sha256"], points)
         issue.extend(problems)
         dispatch_subjects.extend(storage_subjects)
+        problems, assembly_subjects = assembly_issues(
+            document(folder / "assembly.json.gz"), audit["build"]["sha256"], points)
+        issue.extend(problems)
+        dispatch_subjects.extend(assembly_subjects)
+        problems, reduction_subjects = reduction_issues(
+            document(folder / "reduction.json.gz"), audit["build"]["sha256"], points, mode == "common")
+        issue.extend(problems)
+        dispatch_subjects.extend(reduction_subjects)
+        problems, allocation_subjects = allocation_issues(
+            document(folder / "allocation.json.gz"), audit["build"]["sha256"], points)
+        issue.extend(problems)
+        dispatch_subjects.extend(allocation_subjects)
+        problems, bincount_subjects = bincount_issues(
+            document(folder / "bincount.json.gz"), audit["build"]["sha256"], points, mode == "common")
+        issue.extend(problems)
+        dispatch_subjects.extend(bincount_subjects)
+        problems, indexing_subjects = indexing_issues(
+            document(folder / "indexing.json.gz"), audit["build"]["sha256"], points)
+        issue.extend(problems)
+        dispatch_subjects.extend(indexing_subjects)
+        problems, asinh_subjects = asinh_issues(
+            document(folder / "asinh.json.gz"), audit["build"]["sha256"], points)
+        issue.extend(problems)
+        dispatch_subjects.extend(asinh_subjects)
+        problems, edge_subjects = public_edge_issues(
+            document(folder / "public_edges.json.gz"), audit["build"]["sha256"], points, mode == "common")
+        issue.extend(problems)
+        dispatch_subjects.extend(edge_subjects)
+        from path_quotient_check import quotient_issues
+        problems, quotient_subjects = quotient_issues(folder, info, current, points)
+        issue.extend(problems)
+        dispatch_subjects.extend(quotient_subjects)
+        from path_rounding_check import rounding_issues
+        from path_workload_check import workload_issues
+        problems, round_subjects = rounding_issues(folder, info, current, points)
+        issue.extend(problems)
+        dispatch_subjects.extend(round_subjects)
+        problems, workload_subjects = workload_issues(
+            document(folder / "workload_edges.json.gz"), audit["build"]["sha256"], points, name)
+        issue.extend(problems)
+        dispatch_subjects.extend(workload_subjects)
+        problems, conversion_subjects = conversion_issues(
+            document(folder / "conversion.json.gz"), audit["build"]["sha256"], points)
+        issue.extend(problems)
+        dispatch_subjects.extend(conversion_subjects)
+        from path_unary_check import unary_issues
+        problems, unary_subjects = unary_issues(
+            document(folder / "unary_rows.json.gz"), audit["build"]["sha256"], points)
+        issue.extend(problems)
+        # Only stable destinations witness ordinary public guard coverage.
+        dispatch_subjects.extend(s for s in unary_subjects if not s["node"].endswith("-deferred]"))
         packed_routes, packed_replays = {}, []
         if mode == "native":
             from path_site_proofs import build_constants
@@ -1667,6 +2127,13 @@ def manifest_checks(path, write=False):
                           broadcast_iterators=iterator_status,
                           boundaries=len(boundaries["records"]),
                           dispatch_calls=len(dispatch_subjects), fallback_calls=len(fallback_subjects),
+                          assembly_calls=len(assembly_subjects), reduction_calls=len(reduction_subjects),
+                          allocation_calls=len(allocation_subjects), bincount_calls=len(bincount_subjects),
+                          indexing_calls=len(indexing_subjects), asinh_calls=len(asinh_subjects),
+                          rounding_calls=len(round_subjects), workload_edge_calls=len(workload_subjects),
+                          public_edge_calls=len(edge_subjects), quotient_calls=len(quotient_subjects),
+                          conversion_calls=len(conversion_subjects), unary_row_calls=len(unary_subjects),
+                          deferred_unary_calls=sum(s["node"].endswith("-deferred]") for s in unary_subjects),
                           packed_routes=len(packed_routes), packed_replays=packed_replays,
                           predicate_routes=Counter(route for route, _ in routes.values()),
                           forms=len(forms["records"]),

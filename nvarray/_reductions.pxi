@@ -671,6 +671,9 @@ cdef bint _all_float(double *data, Py_ssize_t n, Py_ssize_t step) noexcept:
 
 cdef bint _all_integer(_bitwise_type *data, Py_ssize_t n, Py_ssize_t step) noexcept:
     cdef Py_ssize_t i
+    if _bitwise_type is not int64_t:
+        if n >= 32 and (step == 1 or step == -1):
+            return nvarray_arg_first_false(data, n, step) < 0
     for i in range(n):
         if data[i * step] == 0:
             return False
@@ -2580,7 +2583,6 @@ cdef Py_ssize_t _arg_extreme_layout(
     if ax >= 0:
         if (
             _extreme_type is double
-            and NVARRAY_ARG_COLUMNS
             and NVARRAY_IEEE_BINARY64
             and sizeof(double) == sizeof(uint64_t)
             and a._ndim == 2

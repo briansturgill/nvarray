@@ -241,6 +241,14 @@ hardware-reported invalid conversion emits a <code>RuntimeWarning</code>.</p></d
 <div class="desc"><p>Flatten an array in C order.</p>
 <p>Flatten in C order, sharing contiguous storage or copying otherwise.</p></div>
 </dd>
+<dt id="nvarray.arrays.nvarray.readonly_view"><code class="name flex">
+<span>def <span class="ident">readonly_view</span></span>(<span>self, /)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Return a read-only view sharing this array's data.</p>
+<p>The view preserves shape, dtype and strides. Writes through other
+writable aliases remain visible. Use <code><a title="nvarray.arrays.copy" href="#nvarray.arrays.copy">copy()</a></code> for independent storage.</p></div>
+</dd>
 <dt id="nvarray.arrays.nvarray.reshape"><code class="name flex">
 <span>def <span class="ident">reshape</span></span>(<span>self, /, *shape, copy=None)</span>
 </code></dt>
@@ -338,6 +346,7 @@ vertices with shape <code>(n, 3)</code> becomes a list of three-item tuples.</p>
 <li><code><a title="nvarray.arrays.nvarray.prod" href="#nvarray.arrays.nvarray.prod">prod</a></code></li>
 <li><code><a title="nvarray.arrays.nvarray.ravel" href="#nvarray.arrays.nvarray.ravel">ravel</a></code></li>
 <li><code><a title="nvarray.arrays.nvarray.readonly" href="#nvarray.arrays.nvarray.readonly">readonly</a></code></li>
+<li><code><a title="nvarray.arrays.nvarray.readonly_view" href="#nvarray.arrays.nvarray.readonly_view">readonly_view</a></code></li>
 <li><code><a title="nvarray.arrays.nvarray.reshape" href="#nvarray.arrays.nvarray.reshape">reshape</a></code></li>
 <li><code><a title="nvarray.arrays.nvarray.shape" href="#nvarray.arrays.nvarray.shape">shape</a></code></li>
 <li><code><a title="nvarray.arrays.nvarray.size" href="#nvarray.arrays.nvarray.size">size</a></code></li>

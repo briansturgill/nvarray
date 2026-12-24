@@ -131,6 +131,20 @@ def stack_order_issues(rows):
             )
 
 
+def strided_extrema_issues(rows):
+    """All element work in the paired-column extrema tail must be native."""
+    for row in rows:
+        if (
+            row["source"] == "nvarray/_binary_math.pxi"
+            and row["owner"] == "_try_strided_pair_extreme"
+            and row["calls"]
+        ):
+            yield (
+                f'generated Python work in {row["owner"]} at {row["source"]}:{row["line"]}'
+                f' ({row["calls"]})'
+            )
+
+
 def check(base, release, tests, write):
     from path_coverage import document, save_rows, sha
 
@@ -153,6 +167,7 @@ def check(base, release, tests, write):
         errors.append("wrong generated expression build or driver")
     generated = read(base / "current-generated-python.csv.gz")
     errors.extend(stack_order_issues(generated))
+    errors.extend(strided_extrema_issues(generated))
     source = {
         (r["source"], int(r["line"]), name)
         for r in generated

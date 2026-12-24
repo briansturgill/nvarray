@@ -984,6 +984,47 @@ cdef inline void _contiguous_rint(
         target[i] = nvarray_libm_nearbyint(source[i])
 
 
+cdef bint _blocked_arccos(
+    const double *source, double *target, Py_ssize_t size, Py_ssize_t step
+) noexcept:
+    # A provider can reject an entire span for one cosine close to ±1 or
+    # zero. Keep invalid inputs on the original fallback. For valid cosines
+    # retry independent blocks with the same provider and domain checks.
+    cdef Py_ssize_t i, j, count
+    cdef uint64_t bits, bad = 0, outside = 0, one, low, span
+    cdef bint done
+    if (
+        size < 64
+        or not NVARRAY_IEEE_BINARY64
+        or not nvarray_vector_math_enabled()
+        or not nvarray_can_reorder_float_elements()
+    ):
+        return False
+    one = _float_magnitude_bits(1.0)
+    low = _float_magnitude_bits(2.0**-10)
+    span = _float_magnitude_bits(0.99) - low
+    # Check periodically so dense endpoint inputs stop the scan early
+    # while the compiler can still vectorize the inner reduction.
+    for i in range(0, size, 512):
+        count = min(512, size - i)
+        for j in range(i, i + count):
+            bits = _float_magnitude_bits(source[j * step])
+            bad |= bits > one
+            outside += bits - low > span
+        if bad or outside > <uint64_t>size // 8:
+            return False
+    for i in range(0, size, 32):
+        count = min(32, size - i)
+        if step == 1:
+            done = nvarray_vector_trig(source + i, NULL, target + i, count, 4)
+        else:
+            done = nvarray_reversed_vector_trig(source - i, target + i, count, 4)
+        if not done:
+            for j in range(i, i + count):
+                target[j] = acos(source[j * step])
+    return True
+
+
 cdef object _math_unary(object value, int op):
     cdef nvarray a
     cdef int kind
@@ -1048,7 +1089,9 @@ cdef object _math_unary(object value, int op):
                     for i in range(size):
                         target[i] = c_tan(source[i])
             else:
-                if not nvarray_vector_trig(source, NULL, target, size, op):
+                if not nvarray_vector_trig(
+                    source, NULL, target, size, op
+                ) and not _blocked_arccos(source, target, size, 1):
                     for i in range(size):
                         target[i] = acos(source[i])
         return _scalar_result(result, _is_scalar_input(value))
@@ -1059,7 +1102,9 @@ cdef object _math_unary(object value, int op):
             target = <double*>result._storage.data
             if a._storage.kind == FLOAT:
                 source = <double*>a._storage.data + a._offset
-                if not nvarray_reversed_vector_trig(source, target, size, op):
+                if not nvarray_reversed_vector_trig(source, target, size, op) and not (
+                    op == 4 and _blocked_arccos(source, target, size, -1)
+                ):
                     _strided_math_unary(source, target, size, -1, op)
             elif a._storage.kind == INT:
                 _strided_math_unary(
@@ -1686,7 +1731,9 @@ cdef object _direct_math_unary(object value, object out, int op):
         if not nvarray_vector_tan(source, target, size):
             _strided_math_unary(source, target, size, 1, op)
     elif op == 4:
-        if not nvarray_vector_trig(source, NULL, target, size, op):
+        if not nvarray_vector_trig(
+            source, NULL, target, size, op
+        ) and not _blocked_arccos(source, target, size, 1):
             _strided_math_unary(source, target, size, 1, op)
     else:
         _strided_math_unary(source, target, size, 1, op)

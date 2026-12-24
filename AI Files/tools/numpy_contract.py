@@ -38,6 +38,7 @@ LOCAL = {
     "normalize",
     "coplanar",
     "readonly",
+    "readonly_view",
     "__repr__",
     "__reduce__",
 }

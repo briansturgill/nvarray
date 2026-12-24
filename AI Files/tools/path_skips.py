@@ -10,7 +10,7 @@ from benchmarks.audit_build import build_record
 
 # A change to the source of either parameter grid requires a fresh review.
 REVIEWED = {
-    "tests/test_array.py": "ccdaea83fc987a8e012f1fb3ba4099b5d8dd90347a4460735819323ea2f72e91",
+    "tests/test_array.py": "be92dc73171e1f05c17ed73566f83be208650f788412e48bd2e3ea0a2de19d64",
     "tests/test_vectorization_audit.py": "6a15c65bb90cf873fa623ed016aba977f95e677dd3bd84f96b404c8c7e3d1425",
 }
 

@@ -28,6 +28,9 @@ OPERATIONS = (
     "sinh", "arcsinh", "exp", "expm1", "log", "log1p", "log2", "log10", "power",
 )
 SIZES = (3, 1024, 32768)
+PERIODIC_POWER = "power (period 32)"
+FULL_ARCCOS = "arccos (−1 to 1)"
+CASES = (*OPERATIONS, PERIODIC_POWER, FULL_ARCCOS)
 ROUNDS = 9
 RTOL = 1e-12
 ATOL = 2e-15
@@ -141,15 +144,19 @@ def measure():
     previous = nv.get_vector_math()
     started = datetime.now().astimezone().isoformat(timespec="seconds")
     rows = []
-    cases = [(name, False) for name in OPERATIONS] + [("power", True)]
     try:
         layouts_checked, changed_layouts = validate_layouts()
         for size in SIZES:
-            for name, periodic in cases:
-                if periodic and size < 32:
+            for label in CASES:
+                periodic = label == PERIODIC_POWER
+                if size < 32 and (periodic or label == FULL_ARCCOS):
                     continue
-                function = getattr(nv, name)
-                args = tuple(nv.array(values) for values in inputs_for(name, size, periodic=periodic))
+                if label == FULL_ARCCOS:
+                    function, args = nv.arccos, (nv.linspace(-1.0, 1.0, size),)
+                else:
+                    name = "power" if periodic else label
+                    function = getattr(nv, name)
+                    args = tuple(nv.array(values) for values in inputs_for(name, size, periodic=periodic))
                 for reuse in (False, True):
                     out = nv.empty(size) if reuse else None
                     call = partial(function, *args, out=out)
@@ -163,7 +170,7 @@ def measure():
                     a, b = bits(scalar), bits(vector)
                     scalar_ns, vector_ns = time_modes(call)
                     rows.append({
-                        "operation": "power (period 32)" if periodic else name,
+                        "operation": label,
                         "size": size,
                         "reuse": reuse,
                         "scalar_ns": scalar_ns,
@@ -231,8 +238,9 @@ def render(reports):
         "and the scalar/vector speed ratio. Above 1× means vector mode is faster.",
         "",
         f"Timings are medians of {ROUNDS} alternating paired batches; the mode is switched "
-        "before each batch. All inputs are float64, with distinct values in the interior "
-        "of each operation's supported domain. The periodic power fixture repeats 32 argument "
+        "before each batch. Most inputs are distinct float64 values inside the supported "
+        "domain. A second arccos fixture spans the closed interval [−1, 1] to test "
+        "fallback near zero and both endpoints. The periodic power fixture repeats 32 argument "
         "pairs to also measure the periodic paths, which can reuse scalar power results. "
         "Reused outputs are preallocated and disjoint.",
         "",
@@ -293,12 +301,11 @@ def render(reports):
 
     header = "| Operation | " + " | ".join(labels) + " |"
     separator = "| --- | " + " | ".join("---:" for _ in labels) + " |"
-    operations = (*OPERATIONS, "power (period 32)")
     for size in SIZES:
         for reuse in (False, True):
             label = "output reuse" if reuse else "allocation"
             lines.extend(("", f"## {size:,} elements — {label}", "", header, separator))
-            for operation in operations:
+            for operation in CASES:
                 key = (operation, size, reuse)
                 if key not in keyed[0]:
                     continue
@@ -313,7 +320,9 @@ def render(reports):
                   "Counts compare vector-on and scalar-off allocating results. "
                   "The same bits can also result from an eligible vector implementation.", "",
                   header, separator))
-    for operation in operations:
+    for operation in CASES:
+        if (operation, 1024, False) not in keyed[0]:
+            continue
         cells = [str(rows[(operation, 1024, False)]["changed_bits"]) for rows in keyed]
         lines.append(f"| {operation} | " + " | ".join(cells) + " |")
     lines.extend(("", "## Reproduce", "",

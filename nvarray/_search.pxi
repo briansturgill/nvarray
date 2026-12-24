@@ -265,6 +265,27 @@ cdef extern from *:
         return 0;
     }
 
+    // Skip complete empty runs without assuming true bytes are canonical.
+    // Read only complete blocks, even for a buffer ending on a page boundary.
+    static void nvarray_write_sparse_bool_offsets(const unsigned char *data,
+            Py_ssize_t size, int64_t *target, Py_ssize_t count) noexcept {
+        Py_ssize_t i = 0, position = 0;
+        for (; i <= size - 32 && position < count; i += 32) {
+            uint64_t words[4];
+            memcpy(words, data + i, sizeof(words));
+            if (!(words[0] | words[1] | words[2] | words[3])) continue;
+            for (int lane = 0; lane < 32; ++lane) {
+                if (data[i + lane]) {
+                    target[position++] = i + lane;
+                    if (position == count) return;
+                }
+            }
+        }
+        for (; i < size && position < count; ++i) {
+            if (data[i]) target[position++] = i;
+        }
+    }
+
     static void nvarray_write_dense_nonzero_offsets(
             const double *data, Py_ssize_t size, int64_t *target,
             Py_ssize_t count) noexcept {
@@ -321,6 +342,9 @@ cdef extern from *:
     Py_ssize_t nvarray_float_zero_prefix(
         const double *source, Py_ssize_t size, Py_ssize_t step
     ) noexcept
+    void nvarray_write_sparse_bool_offsets(
+        const unsigned char *data, Py_ssize_t size, int64_t *target, Py_ssize_t count
+    ) noexcept
     void nvarray_write_dense_nonzero_offsets(
         const double *data, Py_ssize_t size, int64_t *target, Py_ssize_t count
     ) noexcept
@@ -334,6 +358,10 @@ cdef void _write_nonzero_indices(
     Py_ssize_t count,
 ) noexcept:
     cdef Py_ssize_t i, position = 0
+    if _nonzero_type is not double and _nonzero_type is not int64_t:
+        if step == 1 and n >= 128 and count <= n // 32:
+            nvarray_write_sparse_bool_offsets(data, n, target, count)
+            return
     if _nonzero_type is double:
         if NVARRAY_IEEE_BINARY64 and step == 1 and n >= 128 and count >= n - n // 8:
             nvarray_write_dense_nonzero_offsets(data, n, target, count)
@@ -527,7 +555,10 @@ def nonzero(value):
 
 def flatnonzero(value):
     """Return flattened indices of nonzero elements."""
-    return nonzero(_as_array(value).ravel())[0]
+    cdef nvarray a = _as_array(value)
+    if a._ndim == 1 and a._steps[0] == 1:
+        return nonzero(a)[0]
+    return nonzero(a.ravel())[0]
 
 
 cdef inline bint _any_nonzero_vector(

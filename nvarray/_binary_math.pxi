@@ -10,6 +10,15 @@ cdef extern from "_kernels/arithmetic.h":
     uint64_t _quiet_extreme_bits "nvarray_quiet_extreme_bits"(
         uint64_t abits, uint64_t bbits, int op, uint64_t *signaling
     ) noexcept
+    uint64_t nvarray_strided_pair_extreme(
+        const double *left,
+        const double *right,
+        double *target,
+        Py_ssize_t size,
+        Py_ssize_t left_step,
+        Py_ssize_t right_step,
+        int op,
+    ) noexcept
     uint64_t nvarray_strided_broadcast_extreme(
         const double *left,
         const double *right,
@@ -1742,16 +1751,12 @@ cdef object _math_binary(object left, object right, int op):
         and sizeof(double) == sizeof(uint64_t)
     ):
         a = left
-        if (
-            a._ndim == 1
-            and a._dims[0] >= 4
-            and a._steps[0] == 1
-            and a._storage.kind == FLOAT
-        ):
+        size = _array_size(a)
+        if a._storage.kind == FLOAT and size >= 4 and _is_contiguous(a):
             result = _new_array(a._shape, FLOAT, False)
             if nvarray_copy_self_extreme(
                 <double*>a._storage.data + a._offset, <double*>result._storage.data,
-                a._dims[0],
+                size,
             ):
                 if feraiseexcept(FE_INVALID) != 0:
                     raise RuntimeError(
@@ -2035,6 +2040,9 @@ def maximum(left, right, out=None, *, casting="same_kind"):
 
     if casting != "same_kind":
         _validate_casting(casting)
+    strided = _try_strided_pair_extreme(left, right, out, 0)
+    if strided is not None:
+        return strided
     if out is not None:
         direct_output = _direct_binary_math_output(left, right, out, 0)
         if direct_output is not None:
@@ -2065,6 +2073,9 @@ def minimum(left, right, out=None, *, casting="same_kind"):
 
     if casting != "same_kind":
         _validate_casting(casting)
+    strided = _try_strided_pair_extreme(left, right, out, 1)
+    if strided is not None:
+        return strided
     if out is not None:
         direct_output = _direct_binary_math_output(left, right, out, 1)
         if direct_output is not None:
@@ -2296,6 +2307,115 @@ cdef inline double _binary_special_float(double x, double y, int op) noexcept:
     if x > y if op == 0 else x < y:
         return x
     return y
+
+
+cdef nvarray _try_strided_pair_extreme(object left, object right, object out, int op):
+    cdef nvarray a, b, output = None, result
+    cdef Py_ssize_t size, astep, bstep, start, i
+    cdef int adjacent = 0
+    cdef double *ap
+    cdef double *bp
+    cdef double *target
+    cdef uint64_t signaling, abits, bbits
+    cdef double x, y
+    if (
+        type(left) is not nvarray
+        or type(right) is not nvarray
+        or not NVARRAY_IEEE_BINARY64
+        or sizeof(double) != sizeof(uint64_t)
+    ):
+        return None
+    a, b = left, right
+    if (
+        a._ndim != 1
+        or b._ndim != 1
+        or a._shape != b._shape
+        or a._storage.kind != FLOAT
+        or b._storage.kind != FLOAT
+        or a._dims[0] < 64
+    ):
+        return None
+    astep, bstep = a._steps[0], b._steps[0]
+    if astep == bstep == 1:
+        return None
+    if op >= 2 and not NVARRAY_ARM64_KERNELS and not NVARRAY_MSVC_ARM64:
+        return None
+    size = a._dims[0]
+    if out is not None:
+        out = _normalize_out(out)
+        if out is not None:
+            if (
+                type(out) is not nvarray
+                or (<nvarray>out)._shape != a._shape
+                or (<nvarray>out)._storage.kind != FLOAT
+            ):
+                return None
+            output = _require_output(out, False)
+    # Replay and the portable restrict-qualified writer require disjoint
+    # storage. A shifted or exact alias uses the same independent result.
+    if (
+        output is not None
+        and _is_contiguous(output)
+        and not _strided_storage_overlaps_output(a, output, size)
+        and not _strided_storage_overlaps_output(b, output, size)
+    ):
+        result = output
+    else:
+        result = _new_vector(a._shape, size, FLOAT, False)
+    ap = <double*>a._storage.data + a._offset
+    bp = <double*>b._storage.data + b._offset
+    target = <double*>result._storage.data + result._offset
+    if a._storage == b._storage and astep == bstep:
+        if b._offset == a._offset + 1:
+            adjacent = 1
+        elif a._offset == b._offset + 1:
+            adjacent = -1
+    start = nvarray_strided_extreme_prefix(
+        ap, bp, target, size, astep, bstep, adjacent, op
+    )
+    if start < size:
+        if op < 2:
+            signaling = nvarray_strided_pair_extreme(
+                ap + start * astep,
+                bp + start * bstep,
+                target + start,
+                size - start,
+                astep,
+                bstep,
+                op,
+            )
+            if signaling and feraiseexcept(FE_INVALID) != 0:
+                raise RuntimeError("could not raise floating-point invalid exception")
+        else:
+            for i in range(start, size):
+                # Classify NaNs before a floating comparison. With constant
+                # operation codes GCC can otherwise select a signaling
+                # comparison for the quiet-NaN test in the scalar tail.
+                memcpy(&abits, ap + i * astep, sizeof(abits))
+                memcpy(&bbits, bp + i * bstep, sizeof(bbits))
+                if (
+                    (abits & <uint64_t>0x7FFFFFFFFFFFFFFF)
+                    >
+                    <uint64_t
+                    >0x7FF0000000000000
+                ):
+                    if not abits & <uint64_t>0x0008000000000000:
+                        feraiseexcept(FE_INVALID)
+                    memcpy(target + i, &bbits, sizeof(bbits))
+                elif (
+                    (bbits & <uint64_t>0x7FFFFFFFFFFFFFFF)
+                    >
+                    <uint64_t
+                    >0x7FF0000000000000
+                ):
+                    if not bbits & <uint64_t>0x0008000000000000:
+                        feraiseexcept(FE_INVALID)
+                    memcpy(target + i, &abits, sizeof(abits))
+                else:
+                    memcpy(&x, &abits, sizeof(x))
+                    memcpy(&y, &bbits, sizeof(y))
+                    target[i] = _binary_special_float(x, y, op - 2)
+    return _copy_output(result, output) if output is not None else result
 
 
 cdef object _float_scalar_special_output(object left, object right, object out, int op):
@@ -2719,6 +2839,9 @@ def fmax(left, right, out=None, *, casting="same_kind"):
 
     if casting != "same_kind":
         _validate_casting(casting)
+    strided = _try_strided_pair_extreme(left, right, out, 2)
+    if strided is not None:
+        return strided
     if out is not None:
         fast_output = _float_scalar_special_output(left, right, out, 0)
         if fast_output is not _ARG_MISSING:
@@ -2755,6 +2878,9 @@ def fmin(left, right, out=None, *, casting="same_kind"):
 
     if casting != "same_kind":
         _validate_casting(casting)
+    strided = _try_strided_pair_extreme(left, right, out, 3)
+    if strided is not None:
+        return strided
     if out is not None:
         fast_output = _float_scalar_special_output(left, right, out, 1)
         if fast_output is not _ARG_MISSING:
@@ -3629,6 +3755,15 @@ cdef object _direct_logical_array_output(object left, object right, object out, 
         output._require_writable()
     if not _direct_output_layout(output):
         _require_distinct_output_elements(output)
+    if (
+        a._storage.kind == b._storage.kind != FLOAT
+        and a._shape == b._shape == output._shape
+        and _is_contiguous(output)
+        and _is_contiguous(a)
+        and _is_contiguous(b)
+    ):
+        _packed_logical_binary(a, b, output, size, op)
+        return output
     if (
         not _is_contiguous(output)
         and a._storage.kind == b._storage.kind
@@ -5083,8 +5218,26 @@ def bitwise_xor(left, right, out=None, *, casting="same_kind", order="C"):
     return _bitwise(left, right, out, casting, 15)
 
 
+cdef inline nvarray _try_packed_bitwise(nvarray a, nvarray b, nvarray output, int op):
+    # The packed writer also handles shifted overlaps via a temporary.
+    if (
+        a._storage.kind == b._storage.kind == output._storage.kind
+        and a._storage.kind != FLOAT
+        and (
+            _matching_fortran_binary_output(a, b, output)
+            or (
+                a._shape == b._shape == output._shape
+                and _is_contiguous(a)
+                and _is_contiguous(b)
+                and _is_contiguous(output)
+            )
+        )
+    ):
+        return _write_packed_bitwise(a, b, output, _array_size(output), op)
+    return None
+
+
 cdef object _bitwise(object left, object right, object out, object casting, int op):
-    cdef nvarray a, b, output
     if out is None and type(casting) is str and casting == "same_kind":
         direct = _direct_integer_vector_binary(left, right, op)
         if direct is not None:
@@ -5103,21 +5256,9 @@ cdef object _bitwise(object left, object right, object out, object casting, int 
                 and type(right) is nvarray
                 and type(out) is nvarray
             ):
-                a, b, output = left, right, out
-                if (
-                    a._storage.kind == b._storage.kind == output._storage.kind
-                    and a._storage.kind != FLOAT
-                    and (
-                        _matching_fortran_binary_output(a, b, output)
-                        or (
-                            a._shape == b._shape == output._shape
-                            and _is_contiguous(a)
-                            and _is_contiguous(b)
-                            and _is_contiguous(output)
-                        )
-                    )
-                ):
-                    return _write_packed_bitwise(a, b, output, _array_size(output), op)
+                direct = _try_packed_bitwise(left, right, out, op)
+                if direct is not None:
+                    return direct
             elif not NVARRAY_COMMON_KERNELS and out is not None:
                 direct = _direct_integer_scalar_output(left, right, out, op)
                 if direct is not None:
@@ -6342,6 +6483,119 @@ def where(condition, x=_WHERE_MISSING, y=_WHERE_MISSING):
     )
 
 
+ctypedef fused _clip_bound_type:
+    double
+    int64_t
+
+
+cdef inline _clip_bound_type _clip_select(
+    _clip_bound_type x, _clip_bound_type y, int op, uint64_t *signaling
+) noexcept:
+    cdef uint64_t left, right, selected
+    if _clip_bound_type is double:
+        if NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
+            # Mask unordered operands before comparing. Preserve the original
+            # input NaN and select the bound on a tie or a NaN bound.
+            memcpy(&left, &x, sizeof(left))
+            memcpy(&right, &y, sizeof(right))
+            selected = _quiet_extreme_bits(left, right, op, signaling)
+            memcpy(&x, &selected, sizeof(x))
+            return x
+        if c_isnan(x):
+            return x
+    if op == 0:
+        return x if x > y else y
+    return x if x < y else y
+
+
+cdef uint64_t _clip_nan_row(
+    double *source,
+    double *lower,
+    double *upper,
+    double *target,
+    Py_ssize_t size,
+    Py_ssize_t width,
+) noexcept:
+    # With no NaN in the input, an unordered column always selects
+    # the first NaN bound. Keep that payload out of packed comparisons.
+    cdef double lows[512]
+    cdef double highs[512]
+    cdef uint64_t payload[512]
+    cdef Py_ssize_t i, pos
+    cdef uint64_t signaling = 0
+    memcpy(lows, lower, width * sizeof(double))
+    memcpy(highs, upper, width * sizeof(double))
+    for i in range(width):
+        if _float_magnitude_bits(lower[i]) > <uint64_t>0x7FF0000000000000:
+            memcpy(payload + i, lower + i, sizeof(uint64_t))
+        elif _float_magnitude_bits(upper[i]) > <uint64_t>0x7FF0000000000000:
+            memcpy(payload + i, upper + i, sizeof(uint64_t))
+        else:
+            payload[i] = 0
+            continue
+        lows[i] = highs[i] = 0.
+        signaling |= (payload[i] & <uint64_t>0x0008000000000000) == 0
+    nvarray_clip_repeated_row(source, lows, highs, target, size, width)
+    for i in range(width):
+        if payload[i] != 0:
+            pos = i
+            while pos < size:
+                memcpy(target + pos, payload + i, sizeof(uint64_t))
+                pos += width
+    return signaling
+
+
+cdef bint _clip_dense_view(
+    nvarray a,
+    double *target,
+    double *low,
+    double *high,
+    Py_ssize_t width,
+    Py_ssize_t size,
+) noexcept:
+    # For a dense flipped matrix the physical span is a single interval.
+    # Inspect it once, then apply the bounds in logical column order.
+    cdef Py_ssize_t rows, cols, row, i, row_step, step, offset
+    cdef double *source
+    cdef double x, y
+    if a._ndim != 2 or size < 64:
+        return False
+    rows = a._dims[0]
+    cols = a._dims[1]
+    row_step = a._steps[0]
+    step = a._steps[1]
+    if step not in (-1, 1) or row_step not in (-cols, cols):
+        return False
+    if (
+        not _nonzero_divisors(low, width)
+        or not _nonzero_divisors(high, width)
+        or nvarray_extreme_has_special(low, width)
+        or nvarray_extreme_has_special(high, width)
+    ):
+        return False
+    source = <double*>a._storage.data + a._offset
+    offset = 0
+    if step < 0:
+        offset -= cols - 1
+    if row_step < 0:
+        offset -= size - cols
+    if nvarray_extreme_has_special(source + offset, size):
+        return False
+    if width == 1:
+        for row in range(rows):
+            for i in range(cols):
+                x = source[row * row_step + i * step]
+                y = low[0] if x < low[0] else x
+                target[row * cols + i] = high[0] if y > high[0] else y
+    else:
+        for row in range(rows):
+            for i in range(cols):
+                x = source[row * row_step + i * step]
+                y = low[i] if x < low[i] else x
+                target[row * cols + i] = high[i] if y > high[i] else y
+    return True
+
+
 cdef void _strided_clip_scalar(
     double *source,
     double *target,
@@ -6351,22 +6605,62 @@ cdef void _strided_clip_scalar(
     double high,
     bint has_low,
     bint has_high,
+    uint64_t *signaling,
 ) noexcept:
     cdef Py_ssize_t i
     cdef double x
+    cdef uint64_t bits, mag, nan, mask, bound, converted
+    cdef uint64_t raised = 0
+    if NVARRAY_IEEE_BINARY64 and sizeof(double) == sizeof(uint64_t):
+        if has_low and _float_magnitude_bits(low) > <uint64_t>0x7FF0000000000000:
+            memcpy(&bound, &low, sizeof(bound))
+        elif has_high and _float_magnitude_bits(high) > <uint64_t>0x7FF0000000000000:
+            memcpy(&bound, &high, sizeof(bound))
+        else:
+            # Mask the input once for both comparisons. Absent bounds
+            # can only select the identical infinity.
+            if not has_low:
+                low = -INFINITY
+            if not has_high:
+                high = INFINITY
+            for i in range(size):
+                memcpy(&bits, source + i * step, sizeof(bits))
+                mag = bits & <uint64_t>0x7FFFFFFFFFFFFFFF
+                nan = mag > <uint64_t>0x7FF0000000000000
+                mask = <uint64_t>0 - nan
+                raised |= nan & ((mag & <uint64_t>0x0008000000000000) == 0)
+                converted = bits & ~mask
+                memcpy(&x, &converted, sizeof(x))
+                x = low if x <= low else x
+                x = high if x >= high else x
+                memcpy(&converted, &x, sizeof(x))
+                converted = (converted & ~mask) | (bits & mask)
+                memcpy(target + i, &converted, sizeof(converted))
+            signaling[0] |= raised
+            return
+        # For a NaN bound the input wins only if it is already NaN.
+        for i in range(size):
+            memcpy(&bits, source + i * step, sizeof(bits))
+            mag = bits & <uint64_t>0x7FFFFFFFFFFFFFFF
+            mask = <uint64_t>0 - <uint64_t>(mag > <uint64_t>0x7FF0000000000000)
+            converted = (bits & mask) | (bound & ~mask)
+            raised |= (converted & <uint64_t>0x0008000000000000) == 0
+            memcpy(target + i, &converted, sizeof(converted))
+        signaling[0] |= raised
+        return
     if has_low and has_high:
         for i in range(size):
             x = source[i * step]
-            x = x if c_isnan(x) or x > low else low
-            target[i] = x if c_isnan(x) or x < high else high
+            x = _clip_select(x, low, 0, signaling)
+            target[i] = _clip_select(x, high, 1, signaling)
     elif has_low:
         for i in range(size):
             x = source[i * step]
-            target[i] = x if c_isnan(x) or x > low else low
+            target[i] = _clip_select(x, low, 0, signaling)
     else:
         for i in range(size):
             x = source[i * step]
-            target[i] = x if c_isnan(x) or x < high else high
+            target[i] = _clip_select(x, high, 1, signaling)
 
 
 cdef void _strided_clip_integer(
@@ -6396,11 +6690,6 @@ cdef void _strided_clip_integer(
             target[i] = x if x < high else high
 
 
-ctypedef fused _clip_bound_type:
-    double
-    int64_t
-
-
 cdef void _strided_clip_bounds(
     _clip_bound_type *source,
     _clip_bound_type *lower,
@@ -6410,6 +6699,7 @@ cdef void _strided_clip_bounds(
     Py_ssize_t astep,
     Py_ssize_t lstep,
     Py_ssize_t ustep,
+    uint64_t *signaling,
 ) noexcept:
     cdef Py_ssize_t i
     cdef _clip_bound_type x, y
@@ -6417,19 +6707,19 @@ cdef void _strided_clip_bounds(
         for i in range(size):
             x = source[i * astep]
             y = lower[i * lstep]
-            x = x if (_clip_bound_type is double and c_isnan(x)) or x > y else y
+            x = _clip_select(x, y, 0, signaling)
             y = upper[i * ustep]
-            target[i] = x if (_clip_bound_type is double and c_isnan(x)) or x < y else y
+            target[i] = _clip_select(x, y, 1, signaling)
     elif lower != NULL:
         for i in range(size):
             x = source[i * astep]
             y = lower[i * lstep]
-            target[i] = x if (_clip_bound_type is double and c_isnan(x)) or x > y else y
+            target[i] = _clip_select(x, y, 0, signaling)
     else:
         for i in range(size):
             x = source[i * astep]
             y = upper[i * ustep]
-            target[i] = x if (_clip_bound_type is double and c_isnan(x)) or x < y else y
+            target[i] = _clip_select(x, y, 1, signaling)
 
 
 cdef nvarray _direct_float_clip_output(nvarray a, double low, double high, object out):
@@ -6664,9 +6954,6 @@ def clip(
                 memcpy(&result_bits, &y, sizeof(result_bits))
                 result_bits = (result_bits & ~nan_mask) | (bits & nan_mask)
                 memcpy(target + i, &result_bits, sizeof(result_bits))
-            # Signaling NaNs raise invalid after the loop, rather than at the element.
-            if signaling and feraiseexcept(FE_INVALID) != 0:
-                raise RuntimeError("could not raise floating-point invalid exception")
         elif (
             NVARRAY_IEEE_BINARY64
             and sizeof(double) == sizeof(uint64_t)
@@ -6688,8 +6975,6 @@ def clip(
                 memcpy(&result_bits, &y, sizeof(result_bits))
                 result_bits = (result_bits & ~nan_mask) | (bits & nan_mask)
                 memcpy(target + i, &result_bits, sizeof(result_bits))
-            if signaling and feraiseexcept(FE_INVALID) != 0:
-                raise RuntimeError("could not raise floating-point invalid exception")
         elif (
             NVARRAY_IEEE_BINARY64
             and sizeof(double) == sizeof(uint64_t)
@@ -6711,8 +6996,6 @@ def clip(
                 memcpy(&result_bits, &y, sizeof(result_bits))
                 result_bits = (result_bits & ~nan_mask) | (bits & nan_mask)
                 memcpy(target + i, &result_bits, sizeof(result_bits))
-            if signaling and feraiseexcept(FE_INVALID) != 0:
-                raise RuntimeError("could not raise floating-point invalid exception")
         elif (
             minimum_value is not None
             and maximum_value is not None
@@ -6726,23 +7009,13 @@ def clip(
                 y = low if y <= low else y
                 y = high if y >= high else y
                 target[i] = x if input_nan else y
-        elif minimum_value is not None and maximum_value is not None:
-            for i in range(size):
-                x = source[i]
-                input_nan = c_isnan(x)
-                x = x if input_nan or x > low else low
-                input_nan = c_isnan(x)
-                target[i] = x if input_nan or x < high else high
-        elif minimum_value is not None:
-            for i in range(size):
-                x = source[i]
-                input_nan = c_isnan(x)
-                target[i] = x if input_nan or x > low else low
         else:
-            for i in range(size):
-                x = source[i]
-                input_nan = c_isnan(x)
-                target[i] = x if input_nan or x < high else high
+            _strided_clip_scalar(
+                source, target, size, 1, low, high,
+                minimum_value is not None, maximum_value is not None, &signaling
+            )
+        if signaling and feraiseexcept(FE_INVALID) != 0:
+            raise RuntimeError("could not raise floating-point invalid exception")
         return _scalar_result(result, scalar_output)
     if (
         a._storage.kind == FLOAT
@@ -6756,6 +7029,13 @@ def clip(
         inner = a._dims[a._ndim - 1]
         step = a._steps[a._ndim - 1]
         target = <double*>result._storage.data
+        if (
+            NVARRAY_IEEE_BINARY64
+            and minimum_value is not None
+            and maximum_value is not None
+            and _clip_dense_view(a, target, &low, &high, 1, size)
+        ):
+            return _scalar_result(result, scalar_output)
         for row in range(size // inner):
             offset = a._offset if a._ndim == 1 else a._linear_offset(row * inner)
             _strided_clip_scalar(
@@ -6767,7 +7047,10 @@ def clip(
                 high,
                 minimum_value is not None,
                 maximum_value is not None,
+                &signaling,
             )
+        if signaling and feraiseexcept(FE_INVALID) != 0:
+            raise RuntimeError("could not raise floating-point invalid exception")
         return _scalar_result(result, scalar_output)
     if (
         a._storage.kind != FLOAT
@@ -6853,6 +7136,7 @@ def clip(
                 lower_rows.step_a,
                 lower_step,
                 upper_step,
+                &signaling,
             )
             int_target += lower_rows.inner
             if row + 1 < lower_rows.rows:
@@ -6876,7 +7160,6 @@ def clip(
             == result._dims[result._ndim - 1]
             and lower._dims[lower._ndim - 1] == result._dims[result._ndim - 1]
             and upper._dims[upper._ndim - 1] == result._dims[result._ndim - 1]
-            and _is_contiguous(a)
             and _is_contiguous(lower)
             and _is_contiguous(upper)
         ):
@@ -6884,20 +7167,28 @@ def clip(
             source = <double*>a._storage.data + a._offset
             lower_data = <double*>lower._storage.data + lower._offset
             upper_data = <double*>upper._storage.data + upper._offset
-            if (
+            if not _is_contiguous(a):
+                if _clip_dense_view(
+                    a, <double*>result._storage.data, lower_data, upper_data, inner, size
+                ):
+                    return _scalar_result(result, scalar_output)
+            elif (
                 not _contains_nan(source, size)
-                and not _contains_nan(lower_data, inner)
-                and not _contains_nan(upper_data, inner)
                 and _nonzero_divisors(lower_data, inner)
                 and _nonzero_divisors(upper_data, inner)
             ):
-                nvarray_clip_repeated_row(
-                    source,
-                    lower_data,
-                    upper_data, <double*>result._storage.data,
-                    size,
-                    inner,
-                )
+                if _contains_nan(lower_data, inner) or _contains_nan(upper_data, inner):
+                    signaling = _clip_nan_row(
+                        source, lower_data, upper_data, <double*>result._storage.data,
+                        size, inner,
+                    )
+                    if signaling and feraiseexcept(FE_INVALID) != 0:
+                        raise RuntimeError("could not raise floating-point invalid exception")
+                else:
+                    nvarray_clip_repeated_row(
+                        source, lower_data, upper_data, <double*>result._storage.data,
+                        size, inner,
+                    )
                 return _scalar_result(result, scalar_output)
         lower_source = lower if lower is not None else a
         upper_source = upper if upper is not None else a
@@ -6937,9 +7228,12 @@ def clip(
                     lower_rows.step_a,
                     lower_step,
                     upper_step,
+                    &signaling,
                 )
                 _broadcast_rows_next(&lower_rows)
                 _broadcast_rows_next(&upper_rows)
+            if signaling and feraiseexcept(FE_INVALID) != 0:
+                raise RuntimeError("could not raise floating-point invalid exception")
             return _scalar_result(result, scalar_output)
         for row in range(lower_rows.rows):
             source = <double*>a._storage.data + lower_rows.ai
@@ -6952,7 +7246,7 @@ def clip(
                         y = _read_double(
                             lower._storage, lower_rows.bi + i * lower_rows.step_b
                         )
-                    x = x if c_isnan(x) or x > y else y
+                    x = _clip_select(x, y, 0, &signaling)
                 if maximum_value is not None:
                     if upper_scalar:
                         y = high if upper_kind == FLOAT else <double>high_int
@@ -6960,10 +7254,12 @@ def clip(
                         y = _read_double(
                             upper._storage, upper_rows.bi + i * upper_rows.step_b
                         )
-                    x = x if c_isnan(x) or x < y else y
+                    x = _clip_select(x, y, 1, &signaling)
                 target[row * lower_rows.inner + i] = x
             _broadcast_rows_next(&lower_rows)
             _broadcast_rows_next(&upper_rows)
+        if signaling and feraiseexcept(FE_INVALID) != 0:
+            raise RuntimeError("could not raise floating-point invalid exception")
         return _scalar_result(result, scalar_output)
     for i in range(size):
         if a._storage.kind == FLOAT:
@@ -6980,7 +7276,7 @@ def clip(
                     y = _read_double(
                         lower._storage, _fast_broadcast_offset(lower, result, i)
                     )
-                x = x if c_isnan(x) or x > y else y
+                x = _clip_select(x, y, 0, &signaling)
             else:
                 if lower_scalar:
                     iy = low_int
@@ -6999,7 +7295,7 @@ def clip(
                     y = _read_double(
                         upper._storage, _fast_broadcast_offset(upper, result, i)
                     )
-                x = x if c_isnan(x) or x < y else y
+                x = _clip_select(x, y, 1, &signaling)
             else:
                 if upper_scalar:
                     iy = high_int
@@ -7012,4 +7308,6 @@ def clip(
             _write_double(result._storage, i, x)
         else:
             _write_int(result._storage, i, ix)
+    if signaling and feraiseexcept(FE_INVALID) != 0:
+        raise RuntimeError("could not raise floating-point invalid exception")
     return result

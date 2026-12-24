@@ -5,17 +5,56 @@ cdef bint _inplace_float_binary(nvarray a, object value, int op) except -1:
     cdef double scalar = 0.0
     cdef double *out
     cdef double *rhs
-    if a._storage.kind != FLOAT or not _is_contiguous(a):
+    cdef Py_ssize_t step
+    cdef uint64_t unsafe = 0, limit
+    if a._storage.kind != FLOAT:
         return False
+    if not _is_contiguous(a):
+        # An augmented update must leave the source intact if an arithmetic
+        # warning raises. Bound both operands before writing any element.
+        if (
+            a._ndim != 1 or not a._steps[0] or op > 2
+            or not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
+            or (type(value) is not int and type(value) is not float)
+        ):
+            return False
+        scalar = PyFloat_AS_DOUBLE(value) if type(value) is float else <double>PyLong_AsLongLong(value)
+        if not _small_float_safe(scalar):
+            return False
+        step = a._steps[0]
+        size = a._dims[0]
+        if not size:
+            return True
+        out = <double*>a._storage.data + a._offset
+        limit = _float_magnitude_bits(1e150)
+        if step == 2:
+            for i in range(size):
+                unsafe |= _float_magnitude_bits(out[2 * i]) > limit
+        else:
+            for i in range(size):
+                unsafe |= _float_magnitude_bits(out[i * step]) > limit
+        if unsafe:
+            return False
+        if op == 0:
+            for i in range(size):
+                out[i * step] += scalar
+        elif op == 1:
+            for i in range(size):
+                out[i * step] -= scalar
+        else:
+            for i in range(size):
+                out[i * step] *= scalar
+        return True
     if type(value) is int:
         scalar = <double>PyLong_AsLongLong(value)
     elif type(value) is float:
         scalar = PyFloat_AsDouble(value)
     elif isinstance(value, nvarray):
         b = <nvarray>value
+        if a._shape != b._shape:
+            return op == 3 and _inplace_column_divide(a, b, False)
         if (
             b._storage.kind != FLOAT
-            or a._shape != b._shape
             or not _is_contiguous(b)
             or (a._storage == b._storage and a._offset != b._offset)
         ):
@@ -51,6 +90,12 @@ cdef bint _inplace_float_binary(nvarray a, object value, int op) except -1:
     else:
         rhs = <double*>b._storage.data + b._offset
         if op == 3:
+            if NVARRAY_IEEE_BINARY64 and nvarray_can_divide_without_warning():
+                # A zero must take the warning path before the first write.
+                if not _nonzero_divisors(rhs, size):
+                    return False
+                _float_array_divide(out, rhs, out, size)
+                return True
             for i in range(size):
                 if rhs[i] == 0:
                     return False
@@ -66,6 +111,72 @@ cdef bint _inplace_float_binary(nvarray a, object value, int op) except -1:
         else:
             for i in range(size):
                 out[i] /= rhs[i]
+    return True
+
+
+cdef inline uint32_t _division_exponent_flags(double value, bint divisor) noexcept:
+    # Align the two highest bits of the biased exponent at bit 29.
+    # Numerators reject 11 (|x| >= 2**513). Divisors also reject 00
+    # (|y| < 2**-511). Even the largest allowed quotient fits in binary64.
+    cdef uint64_t bits
+    cdef uint32_t high
+    memcpy(&bits, &value, sizeof(bits))
+    high = <uint32_t>(bits >> 32)
+    if divisor:
+        return ~(high ^ (high >> 1))
+    return high & (high >> 1)
+
+
+cdef bint _bounded_division_span(
+    double *values, Py_ssize_t count, bint divisor
+) noexcept:
+    # Check only bit 29 after combining lanes, avoiding a mask per value.
+    cdef uint32_t bad[8]
+    cdef uint32_t flags = 0
+    cdef Py_ssize_t i = 0, lane
+    for lane in range(8):
+        bad[lane] = 0
+    while i <= count - 8:
+        for lane in range(8):
+            bad[lane] |= _division_exponent_flags(values[i + lane], divisor)
+        i += 8
+    for lane in range(8):
+        flags |= bad[lane]
+    for i in range(i, count):
+        flags |= _division_exponent_flags(values[i], divisor)
+    return (flags & 0x20000000) == 0
+
+
+cdef bint _inplace_column_divide(nvarray a, nvarray b, bint explicit_out) noexcept:
+    # Both callers have verified that a is a writable contiguous float array.
+    cdef Py_ssize_t size, width, rows
+    cdef double *data
+    cdef double *rhs
+    if (
+        b._storage.kind != FLOAT
+        or not NVARRAY_IEEE_BINARY64
+        or not _matches_singleton_column(b, a)
+        or not _is_contiguous(b)
+        or not nvarray_can_reorder_float_elements()
+    ):
+        return False
+    size = _array_size(a)
+    rows = _array_size(b)
+    if not size or _contiguous_storage_overlaps(a, size, b, rows):
+        return False
+    width = a._dims[a._ndim - 1]
+    data = <double*>a._storage.data + a._offset
+    rhs = <double*>b._storage.data + b._offset
+    # Explicit out already has a floating-point error scope. For /= prove
+    # that no warning can interrupt the operation after a partial write.
+    if explicit_out:
+        if not _nonzero_divisors(rhs, rows):
+            return False
+    elif not _bounded_division_span(rhs, rows, True) or not _bounded_division_span(
+        data, size, False
+    ):
+        return False
+    nvarray_divide_inplace_column(data, rhs, rows, width)
     return True
 
 
@@ -2018,6 +2129,9 @@ cdef bint _contains_nan_strided(
 
 
 cdef extern from "_kernels/arithmetic.h":
+    void nvarray_divide_inplace_column(
+        double *data, const double *divisors, Py_ssize_t rows, Py_ssize_t width
+    ) noexcept
     void nvarray_repeated_row_arithmetic(
         const double *source,
         double *target,
@@ -2087,7 +2201,7 @@ cdef bint _packed_repeated_float_broadcast(
     nvarray a, nvarray b, nvarray result, Py_ssize_t size, int op
 ) noexcept:
     # Load a repeated short row once and traverse the matrix or column.
-    # Reused destinations must be disjoint from both operands.
+    # The disjoint kernels below use restricted output pointers.
     cdef nvarray matrix, vector
     cdef bint reverse, column = False, vector_column, packed, dense
     cdef bint logical = 20 <= op <= 22
@@ -2104,7 +2218,15 @@ cdef bint _packed_repeated_float_broadcast(
         or result._storage.kind != (BOOL if comparison else FLOAT)
         or (comparison and (a._storage.kind != FLOAT or b._storage.kind != FLOAT))
         or not size
-        or (size < 96 and (result._ndim != 2 or _is_contiguous(result)))
+        or (
+            size < 96
+            and (result._ndim != 2 or _is_contiguous(result))
+            and not (
+                op <= 2 and result._ndim == 2 and size >= 16
+                and result._dims[1] <= 4
+                and (a._ndim == 1 or b._ndim == 1)
+            )
+        )
         or result._ndim < 2
         or result._dims[result._ndim - 1] < 2
         or (
@@ -2140,6 +2262,8 @@ cdef bint _packed_repeated_float_broadcast(
     dense = _is_contiguous(matrix) and _is_contiguous(vector) and _is_contiguous(result)
     packed = dense and not vector_column and width <= 4 and not comparison
     if dense:
+        if op == 3 and vector_column and not reverse and result is matrix:
+            return _inplace_column_divide(matrix, vector, True)
         if _contiguous_storage_overlaps(
             matrix, source_size, result, size
         ) or _contiguous_storage_overlaps(vector, vector_size, result, size):
@@ -2766,6 +2890,17 @@ cdef bint _broadcast_binary_native(
         or (op in (16, 17) and kind == INT)
     ):
         return False
+    # Exact output aliases cannot use speculative division with replay.
+    # Keep the divisor precheck below, but process the whole dense span.
+    if (
+        op == 3
+        and contiguous
+        and a._shape == b._shape == result._shape
+        and _is_contiguous(a)
+        and _is_contiguous(b)
+        and nvarray_can_reorder_float_elements()
+    ):
+        packed = True
     if not contiguous and (
         _matching_fortran_binary_output(a, b, result)
         and (kind != FLOAT or nvarray_can_reorder_float_elements())

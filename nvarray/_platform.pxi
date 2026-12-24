@@ -6441,32 +6441,25 @@ cdef extern from *:
         return false;
     }
 
-    // GCC's existing per-column scan performs better on both measured
-    // ARM64 and x86-64 builds. Clang and MSVC benefit from blocked ranks.
-    #if defined(__GNUC__) && !defined(__clang__)
-    #define NVARRAY_ARG_COLUMNS 0
-    static inline bool nvarray_arg_columns(const double*, int64_t*, Py_ssize_t,
-                                            Py_ssize_t, Py_ssize_t, Py_ssize_t, bool) noexcept {
-        return false;
-    }
-    #else
-    #define NVARRAY_ARG_COLUMNS 1
-    template<bool Maximum, int FixedWidth = 0>
+    // Keep all winners in one pass for wide, long rows. A fixed source
+    // step lets the compiler vectorize across independent columns.
+    template<bool Maximum, int FixedWidth = 0, int FixedStep = 0>
     static bool nvarray_arg_column_ranks(const double *source, int64_t *target,
                                          Py_ssize_t rows, Py_ssize_t columns,
                                          Py_ssize_t row_step, Py_ssize_t column_step) noexcept {
-        constexpr Py_ssize_t lanes = 16;
+        constexpr Py_ssize_t lanes = FixedStep ? 128 : 16;
+        const Py_ssize_t step = FixedStep ? FixedStep : column_step;
         for (Py_ssize_t first = 0; first < columns; first += lanes) {
             const Py_ssize_t width = FixedWidth ? FixedWidth : std::min(columns - first, lanes);
             uint64_t best[lanes], special = 0;
             int64_t indices[lanes] = {};
-            const double *start = source + first * column_step;
+            const double *start = source + first * step;
             for (Py_ssize_t col = 0; col < width; ++col)
-                best[col] = nvarray_arg_extreme_key<Maximum, true>(start + col * column_step, special);
+                best[col] = nvarray_arg_extreme_key<Maximum, true>(start + col * step, special);
             for (Py_ssize_t row = 1; row < rows; ++row) {
                 const double *values = start + row * row_step;
                 for (Py_ssize_t col = 0; col < width; ++col) {
-                    const uint64_t key = nvarray_arg_extreme_key<Maximum, true>(values + col * column_step, special);
+                    const uint64_t key = nvarray_arg_extreme_key<Maximum, true>(values + col * step, special);
                     const bool improved = key > best[col];
                     best[col] = improved ? key : best[col];
                     indices[col] = improved ? row : indices[col];
@@ -6482,6 +6475,16 @@ cdef extern from *:
     static bool nvarray_arg_column_width(const double *source, int64_t *target,
                                          Py_ssize_t rows, Py_ssize_t columns,
                                          Py_ssize_t row_step, Py_ssize_t column_step) noexcept {
+        // Large row strides lose locality when scanning each column
+        // separately. Keep the ordinary narrow and packed paths.
+        if (rows >= 1024 && columns >= 64 && columns <= 128 && column_step == 2
+                && (row_step >= 256 || row_step <= -256))
+            return nvarray_arg_column_ranks<Maximum, 0, 2>(
+                source, target, rows, columns, row_step, column_step);
+        // GCC's per-column fallback beat the short blocks on ARM64 and x86-64.
+        #if defined(__GNUC__) && !defined(__clang__)
+        return false;
+        #else
         switch (columns) {
         case 2: return nvarray_arg_column_ranks<Maximum, 2>(source, target, rows, columns, row_step, column_step);
         case 3: return nvarray_arg_column_ranks<Maximum, 3>(source, target, rows, columns, row_step, column_step);
@@ -6490,6 +6493,7 @@ cdef extern from *:
         case 9: return nvarray_arg_column_ranks<Maximum, 9>(source, target, rows, columns, row_step, column_step);
         default: return nvarray_arg_column_ranks<Maximum>(source, target, rows, columns, row_step, column_step);
         }
+        #endif
     }
 
     static bool nvarray_arg_columns(const double *source, int64_t *target,
@@ -6499,8 +6503,6 @@ cdef extern from *:
         return maximum ? nvarray_arg_column_width<true>(source, target, rows, columns, row_step, column_step)
                        : nvarray_arg_column_width<false>(source, target, rows, columns, row_step, column_step);
     }
-
-    #endif
 
     static bool nvarray_arg_extreme_common(
         const double *source, Py_ssize_t size, bool maximum, bool reversed, Py_ssize_t *index
@@ -9506,33 +9508,17 @@ cdef extern from *:
     }
 
     static int nvarray_copy_self_extreme(const double *source, double *target, Py_ssize_t size) {
-        Py_ssize_t i = 0;
-        uint64_t signaling = 0;
-    #if NVARRAY_ARM_NEON && NVARRAY_IEEE_BINARY64
-        const uint64x2_t magnitude = vdupq_n_u64(UINT64_C(0x7fffffffffffffff));
-        const uint64x2_t infinity = vdupq_n_u64(UINT64_C(0x7ff0000000000000));
-        const uint64x2_t quiet = vdupq_n_u64(UINT64_C(0x0008000000000000));
-        const uint64x2_t zero = vdupq_n_u64(0);
-        uint64x2_t invalid = zero;
-        for (; i <= size - 8; i += 8) {
-            for (int j = 0; j < 8; j += 2) {
-                uint64x2_t bits = vreinterpretq_u64_f64(vld1q_f64(source + i + j));
-                uint64x2_t nan = vcgtq_u64(vandq_u64(bits, magnitude), infinity);
-                invalid = vorrq_u64(invalid, vandq_u64(nan, vceqq_u64(vandq_u64(bits, quiet), zero)));
-                vst1q_f64(target + i + j, vreinterpretq_f64_u64(bits));
-            }
+        // The copy screens for any NaN. Only exceptional inputs need
+        // a second pass to distinguish a signaling payload from a quiet one.
+        if (!nvarray_copy_check_nan(source, target, size)) return 0;
+        for (Py_ssize_t i = 0; i < size; ++i) {
+            uint64_t bits;
+            memcpy(&bits, target + i, sizeof(bits));
+            const uint64_t mag = bits & UINT64_C(0x7fffffffffffffff);
+            if (mag > UINT64_C(0x7ff0000000000000)
+                    && !(bits & UINT64_C(0x0008000000000000))) return 1;
         }
-        signaling = vgetq_lane_u64(invalid, 0) | vgetq_lane_u64(invalid, 1);
-    #endif
-        for (; i < size; i++) {
-            uint64_t bits, mag;
-            memcpy(&bits, source + i, sizeof(bits));
-            memcpy(target + i, &bits, sizeof(bits));
-            mag = bits & UINT64_C(0x7fffffffffffffff);
-            signaling |= mag > UINT64_C(0x7ff0000000000000)
-                && !(bits & UINT64_C(0x0008000000000000));
-        }
-        return signaling != 0;
+        return 0;
     }
 
     #if NVARRAY_X64_VARIABLE_SHIFT
@@ -11549,6 +11535,92 @@ cdef extern from *:
     #endif
     }
 
+    // Load two values from each column. An adjacent pair can share its
+    // loads without reading any unused column, including at the last row.
+    template<int adjacent>
+    static inline void nvarray_load_extreme_columns(
+            const double *left, const double *right, Py_ssize_t left_step,
+            Py_ssize_t right_step, float64x2_t &a, float64x2_t &b) {
+        if constexpr (adjacent != 0) {
+            const double *p = adjacent > 0 ? left : right;
+            float64x2_t first, second;
+            if (left_step == 2) {
+                const auto pair = vld2q_f64(p);
+                first = pair.val[0];
+                second = pair.val[1];
+            } else {
+                const auto row0 = vld1q_f64(p);
+                const auto row1 = vld1q_f64(p + left_step);
+                first = vuzp1q_f64(row0, row1);
+                second = vuzp2q_f64(row0, row1);
+            }
+            a = adjacent > 0 ? first : second;
+            b = adjacent > 0 ? second : first;
+        } else {
+            a = left_step == 1 ? vld1q_f64(left) :
+                vld1q_lane_f64(left + left_step, vld1q_dup_f64(left), 1);
+            b = right_step == 1 ? vld1q_f64(right) :
+                vld1q_lane_f64(right + right_step, vld1q_dup_f64(right), 1);
+        }
+    }
+
+    template<int op, int adjacent>
+    static Py_ssize_t nvarray_strided_extreme_arm64(
+            const double *left, const double *right, double *out,
+            Py_ssize_t size, Py_ssize_t left_step, Py_ssize_t right_step) {
+        constexpr Py_ssize_t block = 512;
+        constexpr uint64_t invalid = 1;
+        constexpr bool ignore_nan = op >= 2;
+        constexpr bool maximum = op % 2 == 0;
+        uint64_t before = nvarray_extreme_read_status();
+        if (before & invalid) return 0;
+        const Py_ssize_t end = size - size % 8;
+        Py_ssize_t start = 0;
+        while (start < end) {
+            const Py_ssize_t stop = std::min(start + block, end);
+            auto ordered = vdupq_n_u64(UINT64_MAX);
+            for (Py_ssize_t i = start; i < stop; i += 8) {
+                for (int j = 0; j < 8; j += 2) {
+                    float64x2_t a, b;
+                    nvarray_load_extreme_columns<adjacent>(
+                        left + (i+j)*left_step, right + (i+j)*right_step,
+                        left_step, right_step, a, b);
+                    if constexpr (ignore_nan) {
+                        // IEEE maximum/minimum gives the required zero sign.
+                        // A NaN result requires replay through the existing
+                        // fmax/fmin rules, including both-NaN operand order.
+                        const auto value = maximum ? vmaxq_f64(a, b) : vminq_f64(a, b);
+                        ordered = vandq_u64(ordered, vceqq_f64(value, value));
+                        vst1q_f64(out + i + j, value);
+                    } else {
+                        nvarray_extreme_ordered_left<op>(a, b, out + i + j);
+                    }
+                }
+            }
+            const uint64_t after = nvarray_extreme_read_status();
+            if ((after & invalid) || (ignore_nan &&
+                    !(vgetq_lane_u64(ordered, 0) & vgetq_lane_u64(ordered, 1)))) {
+                nvarray_extreme_restore_status(before);
+                break;
+            }
+            start = stop;
+            before = after;
+        }
+        return start;
+    }
+
+    template<int op>
+    static Py_ssize_t nvarray_strided_extreme_arm64_dispatch(
+            const double *left, const double *right, double *out,
+            Py_ssize_t size, Py_ssize_t left_step, Py_ssize_t right_step,
+            int adjacent) {
+        if (adjacent == 1)
+            return nvarray_strided_extreme_arm64<op, 1>(left, right, out, size, left_step, right_step);
+        if (adjacent == -1)
+            return nvarray_strided_extreme_arm64<op, -1>(left, right, out, size, left_step, right_step);
+        return nvarray_strided_extreme_arm64<op, 0>(left, right, out, size, left_step, right_step);
+    }
+
     template <int op>
     static Py_ssize_t nvarray_extreme_compare_prefix(
             const double *left, const double *right, double *out, Py_ssize_t size) {
@@ -11796,6 +11868,25 @@ cdef extern from *:
         return i;
     }
     #endif
+
+    static Py_ssize_t nvarray_strided_extreme_prefix(
+            const double *left, const double *right, double *out,
+            Py_ssize_t size, Py_ssize_t left_step, Py_ssize_t right_step,
+            int adjacent, int op) noexcept {
+    #if NVARRAY_IEEE_BINARY64 && (NVARRAY_MSVC_ARM64 || (NVARRAY_ARM_NEON && (defined(__GNUC__) || defined(__clang__))))
+        // The caller has allocated an independent output or verified that
+        // both input spans are disjoint from it. Replay may overwrite a block.
+        if (size < 128 || !nvarray_can_reorder_float_elements()) return 0;
+        switch (op) {
+        case 0: return nvarray_strided_extreme_arm64_dispatch<0>(left, right, out, size, left_step, right_step, adjacent);
+        case 1: return nvarray_strided_extreme_arm64_dispatch<1>(left, right, out, size, left_step, right_step, adjacent);
+        case 2: return nvarray_strided_extreme_arm64_dispatch<2>(left, right, out, size, left_step, right_step, adjacent);
+        default: return nvarray_strided_extreme_arm64_dispatch<3>(left, right, out, size, left_step, right_step, adjacent);
+        }
+    #else
+        return 0;
+    #endif
+    }
 
     #if NVARRAY_X64_SSE2
     /* Mirrors nvarray_extreme_vector_bits: left NaN wins with its payload,
@@ -12889,7 +12980,6 @@ cdef extern from *:
     int nvarray_arg_extreme_neon(
         const double *source, Py_ssize_t size, int find_max, Py_ssize_t *index
     ) noexcept
-    int NVARRAY_ARG_COLUMNS
     bint nvarray_arg_columns(
         const double *, int64_t *, Py_ssize_t, Py_ssize_t, Py_ssize_t, Py_ssize_t, bint
     ) noexcept
@@ -13413,6 +13503,16 @@ cdef extern from *:
         Py_ssize_t size,
         int op,
         int *signaling,
+    ) noexcept
+    Py_ssize_t nvarray_strided_extreme_prefix(
+        const double *left,
+        const double *right,
+        double *out,
+        Py_ssize_t size,
+        Py_ssize_t left_step,
+        Py_ssize_t right_step,
+        int adjacent,
+        int op,
     ) noexcept
     Py_ssize_t nvarray_copysign_prefix(
         const double *left,

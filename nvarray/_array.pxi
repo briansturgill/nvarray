@@ -1070,6 +1070,13 @@ cdef class nvarray:
         if _basic_index(self, key, &basic):
             if basic.ndim == 0:
                 self._set_scalar(basic.offset, value)
+            elif (
+                basic.ndim == 1 and type(value) is nvarray
+                and _same_vector_assignment(
+                    self, basic.offset, basic.dims[0], basic.steps[0], <nvarray>value
+                )
+            ):
+                return
             else:
                 _basic_index_view(self, &basic)._assign(value)
             return
@@ -1332,6 +1339,8 @@ cdef class nvarray:
                     if y + 1 < rows.rows:
                         _broadcast_rows_next(&rows)
         elif isinstance(value, (tuple, list)):
+            if type(value) is tuple and _assign_short_float_row(self, <tuple>value):
+                return
             other = array(value, dtype=self.dtype)
             self._assign(other)
         else:
@@ -1373,6 +1382,22 @@ cdef class nvarray:
         if self._ndim == 1 and self._steps[0] == 1:
             return _copy_packed_vector(self)
         return _copy_array(self)
+
+    @cython.binding(False)
+    @cython.always_allow_keywords(False)
+    @cython.embedsignature(True)
+    @cython.embedsignature.format("clinic")
+    def readonly_view(self):
+        """Return a read-only view sharing this array's data.
+
+        The view preserves shape, dtype and strides. Writes through other
+        writable aliases remain visible. Use `copy()` for independent storage.
+        """
+        if self._storage.readonly:
+            return _view(self, self._shape, self._strides, self._offset)
+        return _external_view(
+            _readonly_array_storage(self), self._shape, self._strides, 0
+        )
 
     @cython.binding(False)
     @cython.embedsignature(True)
@@ -2154,25 +2179,25 @@ cdef class nvarray:
         self._inplace(_binary(self, value, 5))
         return self
 
-    def __iand__(self, value):
+    cdef void _inplace_bitwise(self, object value, int op) except *:
         self._require_writable()
-        if _inplace_integer_scalar(self, value, 6):
-            return self
-        self._inplace(_binary(self, value, 6))
+        if type(value) is nvarray and type(self) is nvarray:
+            if _try_packed_bitwise(self, value, self, op) is not None:
+                return
+        elif _inplace_integer_scalar(self, value, op):
+            return
+        self._inplace(_binary(self, value, op))
+
+    def __iand__(self, value):
+        self._inplace_bitwise(value, 6)
         return self
 
     def __ior__(self, value):
-        self._require_writable()
-        if _inplace_integer_scalar(self, value, 7):
-            return self
-        self._inplace(_binary(self, value, 7))
+        self._inplace_bitwise(value, 7)
         return self
 
     def __ixor__(self, value):
-        self._require_writable()
-        if _inplace_integer_scalar(self, value, 15):
-            return self
-        self._inplace(_binary(self, value, 15))
+        self._inplace_bitwise(value, 15)
         return self
 
     def __ilshift__(self, value):
@@ -3153,6 +3178,60 @@ cdef void _copy_disjoint_2d(
                 ]
 
 
+cdef inline bint _assign_short_float_row(nvarray target, tuple values) noexcept:
+    cdef Py_ssize_t i, width = len(values), size
+    cdef double row[4]
+    cdef double *out
+    if (
+        width < 2 or width > 4 or target._storage.kind != FLOAT
+        or not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t)
+        or target._ndim < 1 or target._ndim > 2
+        or target._dims[target._ndim - 1] != width or not _is_contiguous(target)
+    ):
+        return False
+    # Validate every item before the first write. Mixed types, subclasses
+    # and special values retain the ordinary conversion and warning path.
+    for i in range(width):
+        if not PyFloat_CheckExact(values[i]):
+            return False
+        row[i] = PyFloat_AS_DOUBLE(values[i])
+        if not _small_float_safe(row[i]):
+            return False
+    size = _array_size(target)
+    if not size:
+        return True
+    out = <double*>target._storage.data + target._offset
+    if width == 2:
+        for i in range(0, size, 2):
+            memcpy(out + i, row, 2 * sizeof(double))
+    elif width == 3:
+        for i in range(0, size, 3):
+            memcpy(out + i, row, 3 * sizeof(double))
+    else:
+        for i in range(0, size, 4):
+            memcpy(out + i, row, 4 * sizeof(double))
+    return True
+
+
+cdef inline bint _same_vector_assignment(
+    nvarray target, Py_ssize_t offset, Py_ssize_t length, Py_ssize_t step, nvarray source
+) noexcept:
+    # Python writes the result of a sliced augmented update back through
+    # __setitem__. The key and write permission have already been checked.
+    if (
+        target._storage != source._storage or source._ndim != 1
+        or source._offset != offset or source._dims[0] != length
+        or source._steps[0] != step or source._storage.kind == BOOL
+    ):
+        return False
+    # Contiguous self-copies use memmove. Strided float assignments must
+    # retain the signaling-NaN side effect of the original conversion.
+    return (
+        length <= 1 or step == 1 or source._storage.kind == INT
+        or not _assignment_has_signaling_nan(source)
+    )
+
+
 @cython.cdivision(True)
 cdef bint _assignment_has_signaling_nan(nvarray source) noexcept:
     cdef Py_ssize_t last = source._ndim - 1, inner = source._dims[last]
@@ -3165,6 +3244,11 @@ cdef bint _assignment_has_signaling_nan(nvarray source) noexcept:
     cdef uint64_t span = <uint64_t>0x0007FFFFFFFFFFFE
     if not NVARRAY_IEEE_BINARY64 or sizeof(double) != sizeof(uint64_t):
         return True
+    if last == 0 and step == 2:
+        for i in range(inner):
+            magnitude = _float_magnitude_bits(data[offset + 2 * i])
+            found |= magnitude - first <= span
+        return found != 0
     for axis in range(last):
         coordinates[axis] = 0
     for row in range(rows):

@@ -514,6 +514,45 @@ Py_NO_INLINE static void nvarray_block_arithmetic(
     nvarray_block_repeated<op, reverse>(source, target, values, size, width);
 }
 
+// Unlike the disjoint broadcast loop, read and write the matrix through
+// one pointer. Group short rows so the compiler can divide consecutive
+// elements without deinterleaving and reinterleaving the matrix.
+template<int width, int group = 1>
+static void divide_column_rows(double *__restrict data, const double *divisors,
+                               Py_ssize_t rows, Py_ssize_t columns) noexcept {
+    const Py_ssize_t count = width ? width : columns;
+    Py_ssize_t row = 0;
+    if constexpr (group > 1) {
+        for (; row <= rows - group; row += group) {
+            for (int r = 0; r < group; ++r) {
+                const double divisor = divisors[row + r];
+                for (int i = 0; i < width; ++i)
+                    data[(row + r) * width + i] /= divisor;
+            }
+        }
+    }
+    for (; row < rows; ++row) {
+        const double divisor = divisors[row];
+        for (Py_ssize_t i = 0; i < count; ++i)
+            data[row * count + i] /= divisor;
+    }
+}
+
+void nvarray_divide_inplace_column(double *data, const double *divisors,
+                                   Py_ssize_t rows, Py_ssize_t width) noexcept {
+    switch (width) {
+    case 2: return divide_column_rows<2>(data, divisors, rows, width);
+    case 3: return divide_column_rows<3, 2>(data, divisors, rows, width);
+    case 4: return divide_column_rows<4, 2>(data, divisors, rows, width);
+    case 5: return divide_column_rows<5, 2>(data, divisors, rows, width);
+    case 6: return divide_column_rows<6>(data, divisors, rows, width);
+    case 7: return divide_column_rows<7, 2>(data, divisors, rows, width);
+    case 8: return divide_column_rows<8>(data, divisors, rows, width);
+    case 9: return divide_column_rows<9, 2>(data, divisors, rows, width);
+    default: return divide_column_rows<0>(data, divisors, rows, width);
+    }
+}
+
 template<int width, bool blocked, typename Output, typename Binary>
 static inline void nvarray_dense_column_rows(
         const double *source, Output *__restrict target, const double *values,
@@ -1294,6 +1333,46 @@ static uint64_t nvarray_strided_extreme_loop(
         }
     }
     return signaling;
+}
+
+template<int op, int step>
+static uint64_t nvarray_strided_pair_extreme_loop(
+        const double *left, const double *right, double *__restrict target,
+        Py_ssize_t size, Py_ssize_t left_step, Py_ssize_t right_step) noexcept {
+    const Py_ssize_t astep = step ? step : left_step;
+    const Py_ssize_t bstep = step ? step : right_step;
+    uint64_t signaling = 0;
+    for (Py_ssize_t i = 0; i < size; ++i) {
+        uint64_t a, b;
+        std::memcpy(&a, left + i * astep, sizeof(a));
+        std::memcpy(&b, right + i * bstep, sizeof(b));
+        const uint64_t value = nvarray_quiet_extreme_bits(a, b, op, &signaling);
+        std::memcpy(target + i, &value, sizeof(value));
+    }
+    return signaling;
+}
+
+template<int op>
+static uint64_t nvarray_strided_pair_extreme_dispatch(
+        const double *left, const double *right, double *target,
+        Py_ssize_t size, Py_ssize_t left_step, Py_ssize_t right_step) noexcept {
+    if (left_step == right_step) {
+        switch (left_step) {
+        case 2: return nvarray_strided_pair_extreme_loop<op, 2>(left, right, target, size, left_step, right_step);
+        case 3: return nvarray_strided_pair_extreme_loop<op, 3>(left, right, target, size, left_step, right_step);
+        case 4: return nvarray_strided_pair_extreme_loop<op, 4>(left, right, target, size, left_step, right_step);
+        default: break;
+        }
+    }
+    return nvarray_strided_pair_extreme_loop<op, 0>(left, right, target, size, left_step, right_step);
+}
+
+uint64_t nvarray_strided_pair_extreme(const double *left, const double *right,
+                                     double *target, Py_ssize_t size,
+                                     Py_ssize_t left_step, Py_ssize_t right_step,
+                                     int op) noexcept {
+    return op == 0 ? nvarray_strided_pair_extreme_dispatch<0>(left, right, target, size, left_step, right_step)
+                   : nvarray_strided_pair_extreme_dispatch<1>(left, right, target, size, left_step, right_step);
 }
 
 template<int op, bool nan_free>
