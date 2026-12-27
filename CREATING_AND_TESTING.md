@@ -92,7 +92,7 @@ Storage                      write the destination and return it to Python
 
 The [Cython entry file](nvarray/_core.pyx) includes the implementation
 pieces, including [array storage](nvarray/_array.pxi) and
-[binary dispatch](nvarray/_binary_dispatch.pxi). Cython generates
+[two-operand calculation](nvarray/_calculate.pxi). Cython generates
 `_core.cpp`. [The build](setup.py) compiles that file and the separate
 [C++17 kernels](nvarray/_kernels/) and links one extension. Linux loads a
 `.so`. Windows loads a `.pyd`, a DLL with a Python module entry point.
@@ -177,7 +177,7 @@ The Windows and Mac portable builds reach 52. With specialized kernels
 turned off, Linux can still ask glibc whether floating-point exceptions
 are masked. The [portable fallback](nvarray/_platform.pxi#L8942-L8954)
 on the other three machines conservatively disables reordering. A
-[division routine](nvarray/_arithmetic_kernels.pxi#L1092-L1094) then
+division routine then
 returns before initializing its iterator. We check which preprocessor
 branch the compiler selected and keep the original count of zero.
 Three other calls lie after earlier returns on all ten builds.
@@ -260,7 +260,7 @@ a second question. Adding them to the pytest count would double-count work.
 | [Fallback probes](AI%20Files/tools/path_fallbacks.py) | 2,165 cases per configuration | A type check that bypasses a generic loop, a missing vector block or a copy that should have been avoided |
 | [Storage probes](AI%20Files/tools/path_storage.py) | 536 cases per configuration | A writable export of a read-only array, a missed stride check or a destructive overlapping copy |
 | [Randomized layout checks](AI%20Files/vectorization-audit/path-coverage/next-controls/layout/check_edges.py) | 20,800 cases per native release | Wrong result strides, a write outside a supplied output, changed truth bytes or a false assumption that a divisor repeats |
-| [Full timing chart](benchmarks/full_benchmark.py) | 4,504 rows, 4,501 paired with NumPy | A regression in one operation, size or layout |
+| [Full timing chart](benchmarks/full_benchmark.py) | 5,045 rows, 5,042 paired with NumPy | A regression in one operation, size or layout |
 | [Additional sweeps](AI%20Files/tools/path_replay.py) | 5,604 fixtures per configuration | Abrupt changes with width, shape, broadcasting or output layout |
 
 The argument check is a small experiment in testing the tests. Run a case
@@ -362,7 +362,7 @@ A correct array and a positive hit count in the worker both missed this.
 The [probe](AI%20Files/tools/path_packed.py) now checks completed chunks,
 the dispatcher's return value and the serial fallback. Running in a
 fresh interpreter keeps earlier work on the thread pool from changing
-the decision. The [fix](nvarray/_parallel_elementwise.pxi) covers the
+the decision. The fix covers the
 remainder with one final vector ending at the chunk boundary. This is
 safe here because the input and output are disjoint. On Bill the same
 odd-size cases took 4.36 and 6.80 µs in the isolated trial.
@@ -439,17 +439,17 @@ target is 1.2×, rising to 2× for output reuse. The
 and groups results below 2× for investigation. An entire group of slow
 column-major operations can point to one shared iterator.
 
-Each native chart has 4,501 paired comparisons and three unpaired
+Each native chart has 5,042 paired comparisons and three unpaired
 settings rows. We keep the individual measurements so we can compare
 unchanged cases separately when the set of fixtures grows.
 
 | Native benchmark chart | Met target | Below target |
 |---|---:|---:|
-| [Fluffy](benchmarks/CURRENT_BENCHMARK_aarch64_linux_fluffy.md) | 3,882 | 619 |
-| [George2](benchmarks/CURRENT_BENCHMARK_x86_64_linux_george2.md) | 3,707 | 794 |
-| [The Burrow](benchmarks/CURRENT_BENCHMARK_arm64_darwin_imac.local.md) | 3,947 | 554 |
-| [Fred](benchmarks/CURRENT_BENCHMARK_arm64_windows_fred.md) | 3,653 | 848 |
-| [Bill](benchmarks/CURRENT_BENCHMARK_amd64_windows_bill.md) | 3,809 | 692 |
+| [Fluffy](benchmarks/CURRENT_BENCHMARK_aarch64_linux_fluffy.md) | 3,945 | 1,097 |
+| [George2](benchmarks/CURRENT_BENCHMARK_x86_64_linux_george2.md) | 4,032 | 1,010 |
+| [The Burrow](benchmarks/CURRENT_BENCHMARK_arm64_darwin_imac.local.md) | 3,973 | 1,069 |
+| [Fluffy, Windows](benchmarks/CURRENT_BENCHMARK_arm64_windows_fluffy.md) | 3,985 | 1,057 |
+| [Bill](benchmarks/CURRENT_BENCHMARK_amd64_windows_bill.md) | 3,966 | 1,076 |
 
 A result 10% faster than NumPy still misses a 1.2× target. These columns
 measure engineering goals. The pass and fail columns above measure behavior.
@@ -590,5 +590,33 @@ and [cibuildwheel configuration](pyproject.toml) target CPython 3.12 through
 3.15 on five OS and CPU combinations. The installed-wheel checks are a
 separate, smaller collection.
 
+### Are the loops still vectors?
+
 **If the compiler silently replaced your fastest loop with a correct
-scalar fallback tomorrow, which test would tell you?**
+scalar fallback tomorrow, which test would tell you?** These two would.
+Both compile the C++ kernels by themselves, with whatever compiler built
+your Python, and take about a minute.
+
+```sh
+.venv/bin/python -m pytest -q tests/test_vectorized_loops.py tests/test_vector_speed.py
+```
+
+`test_vectorized_loops` asks the compiler which loops it made vectors of
+and compares the list with the one in `tests/vectorized_loops/`.
+`test_vector_speed` builds the kernels with vectors and without, times both,
+and compares the gain with the one in `tests/vector_speed/`. A miss counts
+only if a second timing agrees. Run it on a quiet machine.
+
+There is a record for each compiler and CPU. A compiler without one is
+skipped. After changing a loop on purpose, read the report and write
+new records with `--update`.
+
+```sh
+.venv/bin/python tests/test_vectorized_loops.py --update
+.venv/bin/python tests/test_vector_speed.py --update
+```
+
+The worker threads mentioned above are in `nvarray/_kernels/threads.cpp`.
+They take parts of packed runs of 32,768 elements or more, on processors
+with at least five cores, and run the same shared loop as the caller. Build
+with `-DNVARRAY_LEAST_PROCESSORS=1` in CXXFLAGS to test them on fewer.

@@ -82,8 +82,8 @@ sorter. NumPy arrays must be converted explicitly before use as indices.
   combinations and remaining generic reduction outputs where useful.
 - [ ] Resolve remaining per-case target misses in the host-specific
   `AI Files/BENCHMARK_TARGETS_*.md` reports and `AI Files/BENCHMARK_TARGET_REPEATS.md`.
-- [ ] Revisit floating power when a suitable vector backend exists. The
-  installed ARM libmvec has vector atan2 but no vector pow entry point.
+- [ ] Revisit floating power. It has a vector kernel only with
+  `NVARRAY_VECTOR_MATH=1`.
 
 The current benchmark report includes these cases. This pass improves the
 common paths; not every argument/layout combination meets the normal

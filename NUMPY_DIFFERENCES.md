@@ -100,12 +100,23 @@
 - Set `NVARRAY_VECTOR_MATH=1` before importing nvarray to enable its vector
   kernels for eligible inputs, or call `nvarray.set_vector_math(True)`
   after import. `with nvarray.vector_math(True):` overrides the setting
-  within the current Python context. Coverage and domain limits vary by
-  platform and function. The last few bits can vary with array size or
-  layout when vector batches and scalar tails use different routines.
+  within the current Python context. The same kernels run on every platform.
+  The last few bits can differ from the default ones, but not with the
+  array's size or layout.
 - `astype(int)` skips per-value checks for NaN, infinity, and values outside
   the integer range. The result is undefined for these inputs. nvarray emits
   a `RuntimeWarning` if the hardware reports an invalid conversion.
+- `sum`, `prod`, `cumsum`, `cumprod`, `dot`, `matmul` and `inner` give no
+  warning when they overflow. The result is infinite or NaN.
+- `sum`, `mean` and the products add in an order of their own, so the last
+  few bits can differ from NumPy's.
+- A descending `sort` puts NaNs first. `clip` needs at least one bound.
+- `power` of a signaling NaN and 0, or of 1 and a signaling NaN, is NaN. NumPy
+  can give 1. Ordinary NaNs give 1 in both.
+- A NaN result can have other bits than NumPy's. A Boolean array always
+  holds zeros and ones. Other nonzero bytes in a Boolean buffer become one.
+- `random` with a seed gives the same numbers on every platform. They are
+  not NumPy's.
 - nvarray does not implement NumPy's `seterr` settings. Other domain warnings,
   numerical edge cases, and optional arguments can also behave differently.
 - Like NumPy, standard deviation rejects an explicitly requested integer
