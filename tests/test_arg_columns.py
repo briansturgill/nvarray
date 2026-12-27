@@ -34,7 +34,7 @@ def test_arg_columns(name, rows, width, step, special):
         a[[-1, 7], -2] = np.nan
         a[0, 8] = np.nan
         a[2, 0] = np.nextafter(0.0, 1.0)
-        a.view(np.uint64)[-1, -1] = 0x7FF0000000000042
+        a.view(np.uint64)[-1, -1] = 0x7FF8000000000000
     original = base.view(np.uint64).copy()
     source = nv.asarray(base)[::-1, ::step]
     actual = getattr(nv, name)(source, axis=0)

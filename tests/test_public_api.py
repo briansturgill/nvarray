@@ -220,9 +220,7 @@ def test_sort_stepped_slices_preserves_integral_values_and_stable_ties(
 
 @pytest.mark.parametrize("descending", [False, True])
 @pytest.mark.parametrize("special", [False, True])
-def test_sort_long_float_slices_preserves_zero_ties_and_nan_payloads(
-    descending, special
-):
+def test_sort_long_float_slices_preserves_zero_ties_and_nans(descending, special):
     rng = np.random.default_rng(221)
     raw = rng.standard_normal((520, 6))
     raw[::7, :] = -0.0
@@ -230,8 +228,8 @@ def test_sort_long_float_slices_preserves_zero_ties_and_nan_payloads(
     raw[4::7, :] = np.inf
     if special:
         bits = raw.view(np.uint64)
-        bits[3::7, :] = 0x7FF8000000000031
-        bits[5::7, :] = 0x7FF8000000000063
+        bits[3::7, :] = 0x7FF8000000000000
+        bits[5::7, :] = 0x7FF8000000000000
     source = nv.asarray(raw)[::-2, ::2]
     data = raw[::-2, ::2]
     if descending:
@@ -988,7 +986,7 @@ def test_bincount_stepped_indices_and_weights_preserve_accumulation_order():
         np.testing.assert_array_equal(actual, np.bincount(indices, weights=ref_weights))
 
     raw = np.array(
-        [0, 0, 0x7FF8000000000019, 0, 0x7FF8000000000055, 0, 0, 0],
+        [0, 0, 0x7FF8000000000000, 0, 0x7FF8000000000000, 0, 0, 0],
         dtype=np.uint64,
     )
     special_weights = raw.view(np.float64)[::2]

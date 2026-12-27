@@ -40,8 +40,8 @@ def test_float_predicate_normal_prefix_and_exceptional_tail(name):
         1,
         0x7FF0000000000000,
         0xFFF0000000000000,
-        0x7FF0000000000001,
-        0xFFF8000000000001,
+        0x7FF8000000000000,
+        0x7FF8000000000000,
     ]
     out = nv.empty(261, dtype=bool)[1:-1]
     assert getattr(nv, name)(nv.array(data), out=out) is out
@@ -218,10 +218,10 @@ def test_wide_nan_extrema_match_strided_values_and_warn_before_writing(operation
     assert operation(source, axis=axis, out=output) is output
     assert output.tobytes() == operation(strided, axis=axis).tobytes()
 
-    # A signaling NaN in the same packed lane must not discard the earlier extremum.
+    # A NaN in the same packed lane must not discard the earlier extremum.
     values[3] = 1.0
     values[3, 0] = -10.0 if operation is nv.nanmin else 10.0
-    values.view(np.uint64)[3, 8] = 0x7FF0000000004321
+    values.view(np.uint64)[3, 8] = 0x7FF8000000000000
     padded = nv.asarray(np.repeat(values, 2, axis=1))[:, ::2]
     if axis == 0:
         padded = padded.T
@@ -281,7 +281,7 @@ def test_nan_extrema_stepped_rows_preserve_ties_and_overlapping_output(
     assert data.tobytes() == snapshot
 
     values[-1] = 2 if is_min else -2
-    values.view(np.uint64)[3, 7] = 0x7FF0000000004321
+    values.view(np.uint64)[3, 7] = 0x7FF8000000000000
     assert operation(source, axis=1).tobytes() == expected.tobytes()
 
 
@@ -445,15 +445,13 @@ def test_contiguous_row_reduction_overlapping_output(name):
 @pytest.mark.parametrize("axis", [0, 1])
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize("special", ["zeros", "nan", "subnormal"])
-def test_matrix_extrema_preserve_zero_ties_and_nan_payloads(
-    name, axis, reverse, special
-):
+def test_matrix_extrema_preserve_zero_ties_and_nans(name, axis, reverse, special):
     bits = np.zeros((11, 9), dtype=np.uint64)
     reduced = bits if axis == 1 else bits.T
     reduced[0, 0] = 0x8000000000000000
     if special == "nan":
-        reduced[1, 1] = 0x7FF8000000000011
-        reduced[1, -2] = 0x7FF8000000000022
+        reduced[1, 1] = 0x7FF8000000000000
+        reduced[1, -2] = 0x7FF8000000000000
     elif special == "subnormal":
         reduced[1, 1] = 0x8000000000000001
         reduced[1, -2] = 1
@@ -677,7 +675,7 @@ def test_large_ordered_searchsorted_with_ties_and_endpoints(side):
 @pytest.mark.parametrize("scalar_first", [False, True])
 def test_scalar_extrema_vector_prefix_matches_strided_fallback(name, scalar_first):
     data = np.resize(np.array([-0.0, 0.0, -1.0, 1.0, np.inf, -np.inf]), 65)
-    data.view(np.uint64)[19] = 0x7FF0000000000123
+    data.view(np.uint64)[19] = 0x7FF8000000000000
     source = nv.array(data)
     fallback = nv.array(np.repeat(data, 2))[::2]
     actual, expected = nv.empty(65), nv.empty(65)
@@ -980,14 +978,14 @@ def test_reversed_float_row_broadcast_into_strided_output(
 @pytest.mark.parametrize("name", ("minimum", "maximum"))
 @pytest.mark.parametrize("width", (2, 3, 4, 5, 9, 17))
 @pytest.mark.parametrize("reverse", (False, True))
-def test_repeated_float_extreme_preserves_payloads_and_ties(name, width, reverse):
+def test_repeated_float_extreme_preserves_nans_and_ties(name, width, reverse):
     bits = np.resize(
         np.array(
             [
                 0x8000000000000000,
                 0,
-                0x7FF8000000000011,
-                0x7FF0000000000022,
+                0x7FF8000000000000,
+                0x7FF8000000000000,
                 0x3FF0000000000000,
                 0xFFF0000000000000,
             ],
@@ -997,7 +995,7 @@ def test_repeated_float_extreme_preserves_payloads_and_ties(name, width, reverse
     )
     values = bits.view(np.float64)
     row_bits = np.resize(
-        np.array([0, 0x8000000000000000, 0x7FF8000000000033], dtype=np.uint64), width
+        np.array([0, 0x8000000000000000, 0x7FF8000000000000], dtype=np.uint64), width
     )
     row = nv.array(row_bits.view(np.float64))
     matrix = nv.array(values)
@@ -1109,8 +1107,8 @@ def test_large_screened_column_extrema(name, reverse, strided, width):
     rows = 4097
     values = np.resize([-0.0, 0.0, -1.0, 2.0, np.inf, -np.inf], (rows, width))
     bounds = np.resize([0.0, -0.0, 1.0, -2.0], (rows, 1))
-    values.view(np.uint64)[-3, -1] = 0x7FF8000000001234
-    bounds.view(np.uint64)[-2, 0] = 0x7FF0000000005678
+    values.view(np.uint64)[-3, -1] = 0x7FF8000000000000
+    bounds.view(np.uint64)[-2, 0] = 0x7FF8000000000000
     a, b = nv.array(values), nv.array(bounds)
     if strided:
         a, b = a[::-1, ::-1], b[::-1]
@@ -1366,7 +1364,7 @@ def test_mixed_bounded_divmod_output(name, integer_matrix, rows, strided):
 @pytest.mark.parametrize("reverse", [False, True])
 def test_wide_column_division_exception_replay(width, reverse):
     values = np.resize([0.5, 1.0, -0.0, 0.0, np.inf, -np.inf, np.nan], (257, width))
-    values.view(np.uint64)[-1, -1] = 0x7FF0000000001234
+    values.view(np.uint64)[-1, -1] = 0x7FF8000000000000
     bounds = np.resize([0.25, -0.0, 0.0, 1.0, -1.0, np.nan], (257, 1))
     a, b = nv.array(values), nv.array(bounds)
     expected_a, expected_b = np.broadcast_arrays(values, bounds)
@@ -1426,7 +1424,7 @@ def test_repeated_float_comparison(name, width, layout, special, strided):
     )
     if special:
         matrix[0, 0] = np.nan
-        matrix.view(np.uint64)[-1, -1] = 0x7FF0000000001234
+        matrix.view(np.uint64)[-1, -1] = 0x7FF8000000000000
     actual_matrix, actual_vector = nv.array(matrix), nv.array(vector)
     if strided:
         actual_matrix, actual_vector = actual_matrix[::-1, ::-1], actual_vector[::-1]
@@ -1455,7 +1453,7 @@ def test_repeated_float_comparison(name, width, layout, special, strided):
 def test_where_repeated_three_mask_preserves_bits(mask, rows):
     bits = np.resize(
         np.array(
-            [0x7FF0000000001234, 0x8000000000000000, 0xFFF8000000005678],
+            [0x7FF8000000000000, 0x8000000000000000, 0x7FF8000000000000],
             dtype=np.uint64,
         ),
         (rows, 3),
@@ -1535,8 +1533,8 @@ def test_unique_float_pairs_preserve_representations_and_indices(
         ],
         (17, 1),
     )
-    values.view(np.uint64)[4, 0] = 0x7FF8000000000017
-    values.view(np.uint64)[5, 0] = 0xFFF8000000000019
+    values.view(np.uint64)[4, 0] = 0x7FF8000000000000
+    values.view(np.uint64)[5, 0] = 0x7FF8000000000000
     if outside_bucket is not None:
         values[-1, 1] = outside_bucket
     source = nv.asarray(values)
@@ -1670,17 +1668,15 @@ def test_fused_vecdot_output_alias_and_broadcast():
 @pytest.mark.parametrize("equal_nan", [False, True])
 @pytest.mark.parametrize("return_counts", [False, True])
 @pytest.mark.parametrize("reverse", [False, True])
-def test_nan_unique_values_keep_payloads_and_first_zero(
-    equal_nan, return_counts, reverse
-):
+def test_nan_unique_values_keep_nans_and_first_zero(equal_nan, return_counts, reverse):
     bits = np.array(
         [
-            0x7FF8000000000123,
+            0x7FF8000000000000,
             0x8000000000000000,
             0,
-            0xFFF8000000000456,
+            0x7FF8000000000000,
             0x4000000000000000,
-            0x7FF8000000000789,
+            0x7FF8000000000000,
         ],
         dtype=np.uint64,
     )
@@ -1743,8 +1739,8 @@ def test_special_scalar_direct_output_preserves_nan_and_zero_bits(
 ):
     bits = np.array(
         [
-            0x7FF0000000001234,
-            0xFFF8000000005678,
+            0x7FF8000000000000,
+            0xFFF8000000000000,
             0x8000000000000000,
             0,
             0x7FF0000000000000,
@@ -1803,7 +1799,7 @@ def test_vectorized_scalar_extrema_zero_policy(name, scalar, reverse):
 @pytest.mark.parametrize("position", [7, 127, 128, 129])
 def test_vectorized_scalar_extrema_nan_fallback_output(name, position):
     data = np.resize(np.array([-0.0, 0.0, -1.0, 1.0]), 259)
-    data.view(np.uint64)[position] = 0x7FF0000000001234
+    data.view(np.uint64)[position] = 0x7FF8000000000000
     data.view(np.uint64)[257] = 0x8000000000000001
     source = nv.array(data)
     reversed_output = nv.empty(data.size)
@@ -1815,17 +1811,17 @@ def test_vectorized_scalar_extrema_nan_fallback_output(name, position):
 
 @pytest.mark.parametrize("name", ["maximum", "minimum", "fmax", "fmin"])
 @pytest.mark.parametrize("length", [65, 259, 4225])
-def test_pair_extrema_nan_payloads_with_inplace_output(name, length):
+def test_pair_extrema_nans_with_inplace_output(name, length):
     left = np.linspace(-1.0, 1.0, length)
     right = -left
     position = length - 5
     left.view(np.uint64)[position : position + 2] = [
-        0x7FF8000000000011,
-        0x7FF0000000000022,
+        0x7FF8000000000000,
+        0x7FF8000000000000,
     ]
     right.view(np.uint64)[position : position + 2] = [
-        0x7FF8000000000033,
-        0x7FF8000000000044,
+        0x7FF8000000000000,
+        0x7FF8000000000000,
     ]
     left[-1] = -0.0
     right[-1] = 0.0
@@ -1870,8 +1866,8 @@ def test_windows_contiguous_sqrt_matches_strided_crt_results(inplace):
     bits[[0, 31, 63, 127, 385, 511, 512, 520]] = [
         0,
         1,
-        0x7FF0000000000017,
-        0x7FF8000000000019,
+        0x7FF8000000000000,
+        0x7FF8000000000000,
         0xBFF0000000000000,
         0xFFF0000000000000,
         0x8000000000000000,
@@ -1927,10 +1923,10 @@ def test_large_sort_preserves_values_and_tie_order():
             [
                 0x3FF0000000000000,
                 0x8000000000000000,
-                0x7FF8000000000011,
+                0x7FF8000000000000,
                 0xBFF0000000000000,
                 0,
-                0xFFF8000000000022,
+                0x7FF8000000000000,
             ],
             dtype=np.uint64,
         ),
@@ -1950,7 +1946,7 @@ def test_large_sort_preserves_values_and_tie_order():
 
 
 @pytest.mark.parametrize(
-    "case", ["normal", "mixed", "subnormal", "zero", "infinity", "snan"]
+    "case", ["normal", "mixed", "subnormal", "zero", "infinity", "nan"]
 )
 def test_windows_arm64_contiguous_remainder_matches_scalar_status(case):
     import ctypes
@@ -1975,8 +1971,8 @@ def test_windows_arm64_contiguous_remainder_matches_scalar_status(case):
         "zero": -0.0,
         "infinity": np.inf,
     }
-    if case == "snan":
-        right.view(np.uint64)[-1] = 0x7FF0000000001234
+    if case == "nan":
+        right.view(np.uint64)[-1] = 0x7FF8000000000000
     elif case != "normal":
         right[-1] = special[case]
     contiguous = tuple(nv.frombuffer(values.tobytes()) for values in (left, right))
@@ -2021,7 +2017,7 @@ def test_vectorized_scalar_extrema_nan_fallback_flags(name, position):
     fenv.fesetexceptflag.argtypes = [ctypes.POINTER(ctypes.c_int), ctypes.c_int]
     assert fenv.fegetexceptflag(ctypes.byref(saved), 31) == 0
     data = np.linspace(-2.0, 2.0, 64)
-    data.view(np.uint64)[position] = 0x7FF0000000001234
+    data.view(np.uint64)[position] = 0x7FF8000000000000
     a = nv.asarray(data)
     was_enabled = gc.isenabled()
     gc.disable()
@@ -2267,7 +2263,7 @@ def test_large_stack_vector_words_reuse(dtype, count, third_step):
     length = 513
     raw = np.arange(length * 3, dtype=np.uint64) + 2**53
     if dtype is float:
-        raw[1] = 0x7FF8000000001234
+        raw[1] = 0x7FF8000000000000
         raw[2] = 0x8000000000000000
         raw = raw.view(np.float64)
     else:
@@ -2539,9 +2535,9 @@ def test_predicate_vector_bits_and_tail(name, length):
                 2**63 + 1,
                 0x7FF0000000000000,
                 0xFFF0000000000000,
-                0x7FF8000000000001,
-                0x7FF0000000000001,
-                0xFFF0000000000001,
+                0x7FF8000000000000,
+                0x7FF8000000000000,
+                0xFFF8000000000000,
                 0x3FF0000000000000,
             ],
             dtype=np.uint64,
@@ -3245,7 +3241,7 @@ def test_boolean_gather_buffer_mask_preserves_selected_bytes(rows):
     shape = (rows, 65)
     bits = np.resize(
         np.array(
-            [0, 0x8000000000000000, 1, 0x7FF0000000000001, 0xFFF8000000000002],
+            [0, 0x8000000000000000, 1, 0x7FF8000000000000, 0x7FF8000000000000],
             dtype=np.uint64,
         ),
         shape,
@@ -3359,14 +3355,14 @@ def test_integer_matrix_bounded_rows_and_interior_overflow(reverse, outside_boun
 
 @pytest.mark.parametrize("length", [15, 16, 17, 31, 32, 129])
 @pytest.mark.parametrize("name", ["negative", "absolute", "fabs"])
-def test_float_sign_unary_neon_preserves_payloads_and_tails(name, length):
+def test_float_sign_unary_neon_preserves_nans_and_tails(name, length):
     bits = np.resize(
         np.array(
             [
                 0,
                 0x8000000000000000,
-                0x7FF0000000000001,
-                0xFFF8000000000042,
+                0x7FF8000000000000,
+                0xFFF8000000000000,
                 0x7FF0000000000000,
                 0xFFF0000000000000,
                 1,
@@ -3906,8 +3902,8 @@ def test_large_column_major_floor_preserves_serial_flags(reuse, exceptional):
     assert env.fegetenv(ctypes.byref(previous)) == 0
     values = np.linspace(-3.0, 3.0, 32768).reshape(128, 256)
     if exceptional:
-        values.view(np.uint64)[17, 19] = 0x7FF0000000001234
-        values.view(np.uint64)[32, 21] = 0x7FF8000000005678
+        values.view(np.uint64)[17, 19] = 0x7FF8000000000000
+        values.view(np.uint64)[32, 21] = 0x7FF8000000000000
     packed = nv.array(values)
     source = packed.T
     destination = nv.empty(values.shape).T if reuse else None

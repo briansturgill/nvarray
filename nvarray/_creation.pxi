@@ -1,3 +1,58 @@
+# New arrays. The loops are in _kernels/range.cpp and _kernels/random.cpp.
+
+
+cdef extern from "_kernels/range.h":
+    void nvarray_int_range(
+        int64_t *out, Py_ssize_t size, int64_t start, int64_t step
+    ) noexcept
+    void nvarray_float_range(
+        double *out, Py_ssize_t size, double start, double step
+    ) noexcept
+    bint nvarray_float_range_as_int(
+        int64_t *out, Py_ssize_t size, double start, double step
+    ) noexcept
+    void nvarray_float_range_as_bool(
+        unsigned char *out, Py_ssize_t size, double start, double step
+    ) noexcept
+    void nvarray_spread(
+        double *out,
+        Py_ssize_t outer,
+        Py_ssize_t count,
+        Py_ssize_t inner,
+        const double *first,
+        const double *last,
+        double *steps,
+        Py_ssize_t parts,
+        bint endpoint,
+    ) noexcept
+
+
+cdef extern from "_kernels/random.h":
+    cppclass nvarray_random_engine:
+        void seed(uint32_t value) noexcept
+    void nvarray_random_real(
+        nvarray_random_engine &engine,
+        double *out,
+        Py_ssize_t count,
+        double low,
+        double high,
+    ) noexcept
+    void nvarray_random_int(
+        nvarray_random_engine &engine,
+        int64_t *out,
+        Py_ssize_t count,
+        int64_t low,
+        int64_t high,
+    ) noexcept
+    void nvarray_random_bool(
+        nvarray_random_engine &engine,
+        unsigned char *out,
+        Py_ssize_t count,
+        int64_t low,
+        int64_t high,
+    ) noexcept
+
+
 cdef inline nvarray _new_shape_array(object shape, object dtype, bint zero_fill):
     cdef Py_ssize_t dim
     cdef tuple dimensions
@@ -84,7 +139,7 @@ class _Random:
 
         Integer seeds are reduced modulo 2**32. Other supported seed types
         are converted with Python's standard-library seeding. Sequences do not
-        reproduce Python or NumPy, and distributions can vary between C++ libraries.
+        reproduce Python or NumPy. They are the same on every platform.
         This does not change Python's global random generator.
         """
         cdef _NativeRandom generator = self._generator
@@ -267,7 +322,7 @@ def ones_like(value, dtype=None, *, shape=None):
     cdef nvarray result = _new_array(
         a._shape, a._storage.kind if dtype is None else _dtype_code(dtype), False
     )
-    _fill_ones(result)
+    _fill(result, 1)
     return result
 
 
@@ -280,10 +335,7 @@ def full(shape, fill_value, dtype=None):
     """
     cdef int kind
     cdef nvarray result
-    cdef Py_ssize_t i, size, dim
-    cdef double float_value
-    cdef int64_t int_value
-    cdef unsigned char bool_value
+    cdef Py_ssize_t dim
     if dtype is None and type(fill_value) is float:
         kind = FLOAT
     elif dtype is None and type(fill_value) is bool:
@@ -300,25 +352,7 @@ def full(shape, fill_value, dtype=None):
     else:
         result = _new_shape_array(shape, _dtype_object(kind), False)
     if _is_scalar_input(fill_value):
-        size = _array_size(result)
-        if size:
-            if kind == FLOAT and type(fill_value) is float:
-                float_value = fill_value
-                for i in range(size):
-                    (<double*>result._storage.data)[i] = float_value
-                return result
-            result._set(0, fill_value)
-            if kind == FLOAT:
-                float_value = (<double*>result._storage.data)[0]
-                for i in range(1, size):
-                    (<double*>result._storage.data)[i] = float_value
-            elif kind == INT:
-                int_value = (<int64_t*>result._storage.data)[0]
-                for i in range(1, size):
-                    (<int64_t*>result._storage.data)[i] = int_value
-            else:
-                bool_value = (<unsigned char*>result._storage.data)[0]
-                memset(result._storage.data, bool_value, size)
+        _fill(result, fill_value)
     else:
         result._assign(fill_value)
     return result
@@ -387,22 +421,24 @@ def identity(n, dtype=float):
     return eye(n, dtype=dtype)
 
 
-cdef void _fill_ones(nvarray result) except *:
-    cdef Py_ssize_t i, size = (
-        result._dims[0] if result._ndim == 1 else _array_size(result)
-    )
-    cdef double *float_data
-    cdef int64_t *int_data
+cdef void _fill(nvarray result, object value) except *:
+    # One value for a new array. It is converted once and then repeated.
+    cdef Py_ssize_t i, size = _array_size(result)
+    cdef double number
+    cdef int64_t whole
+    if not size:
+        return
+    result._set(0, value)
     if result._storage.kind == FLOAT:
-        float_data = <double*>result._storage.data
+        number = (<double*>result._storage.data)[0]
         for i in range(size):
-            float_data[i] = 1.0
+            (<double*>result._storage.data)[i] = number
     elif result._storage.kind == INT:
-        int_data = <int64_t*>result._storage.data
+        whole = (<int64_t*>result._storage.data)[0]
         for i in range(size):
-            int_data[i] = 1
+            (<int64_t*>result._storage.data)[i] = whole
     else:
-        memset(result._storage.data, 1, size)
+        memset(result._storage.data, (<unsigned char*>result._storage.data)[0], size)
 
 
 def ones(shape, dtype=float):
@@ -412,33 +448,8 @@ def ones(shape, dtype=float):
     if isinstance(shape, (tuple, list)) and not shape:
         return _dtype_object(_dtype_code(dtype))(1)
     cdef nvarray result = _new_shape_array(shape, dtype, False)
-    _fill_ones(result)
+    _fill(result, 1)
     return result
-
-
-cdef inline void _linspace_scalar_fill(
-    double *target,
-    Py_ssize_t n,
-    double first,
-    double last,
-    double delta,
-    double step,
-    Py_ssize_t divisor,
-    bint endpoint,
-) noexcept:
-    cdef Py_ssize_t k
-    cdef Py_ssize_t row_count = n - 1 if endpoint and n > 1 else n
-    if divisor <= 0:
-        for k in range(row_count):
-            target[k] = first + k * delta
-    elif step == 0:
-        for k in range(row_count):
-            target[k] = first + (<double>k / divisor) * delta
-    else:
-        for k in range(row_count):
-            target[k] = first + k * step
-    if row_count < n:
-        target[row_count] = last
 
 
 def linspace(start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis=0):
@@ -449,254 +460,72 @@ def linspace(start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis
     The dtype defaults to float. Integer outputs round down.
     """
     cdef Py_ssize_t n = operator.index(num)
-    cdef Py_ssize_t i, k, ax, inner, base_size, position, divisor, row_count
-    cdef int output_kind
-    cdef double first, last, step, delta
-    cdef double *target
+    cdef Py_ssize_t ax, inner, parts
+    cdef int kind = FLOAT if dtype is None else _dtype_code(dtype)
+    cdef double first, last, step
     cdef nvarray result, starts, stops, steps
-    cdef tuple base_shape, output_shape
-    cdef bint start_scalar = _is_scalar_input(start)
-    cdef bint stop_scalar = _is_scalar_input(stop)
-    cdef bint exact_endpoint = endpoint is True or endpoint is False
-    cdef object step_result
+    cdef tuple shape
+    cdef bint to_end = bool(endpoint)
     if n < 0:
         raise ValueError("number of samples must be non-negative")
-    if (
-        start_scalar
-        and stop_scalar
-        and endpoint is True
-        and retstep is False
-        and dtype is None
-        and axis == 0
-    ):
+    parts = n - 1 if to_end else n
+    if _is_scalar_input(start) and _is_scalar_input(stop):
         first, last = float(start), float(stop)
-        result = _new_array((n,), FLOAT, False)
-        target = <double*>result._storage.data
-        if n:
-            delta = last - first
-            divisor = n - 1
-            step = delta / divisor if divisor > 0 else NAN
-            _linspace_scalar_fill(target, n, first, last, delta, step, divisor, True)
-        return result
-    if start_scalar and stop_scalar:
-        if type(start) is float and type(stop) is float:
-            first = PyFloat_AS_DOUBLE(start)
-            last = PyFloat_AS_DOUBLE(stop)
-        else:
-            starts = _as_array(start)
-            stops = _as_array(stop)
-            first = _read_double(starts._storage, starts._offset)
-            last = _read_double(stops._storage, stops._offset)
         ax = operator.index(axis)
         if ax != 0 and ax != -1:
             raise ValueError("axis out of bounds")
-        result = _new_array((n,), FLOAT, False)
-        target = <double*>result._storage.data
-        delta = last - first
-        divisor = n - 1 if endpoint else n
-        step = delta / divisor if divisor > 0 else NAN
-        if exact_endpoint:
-            _linspace_scalar_fill(
-                target, n, first, last, delta, step, divisor, endpoint is True
-            )
-        else:
-            for k in range(n):
-                if endpoint and n > 1 and k == n - 1:
-                    target[k] = last
-                elif divisor <= 0:
-                    target[k] = first + k * delta
-                elif step == 0:
-                    target[k] = first + (<double>k / divisor) * delta
-                else:
-                    target[k] = first + k * step
-        if dtype is not None:
-            output_kind = _dtype_code(dtype)
-            if output_kind == INT:
-                result = floor(result)
-            if output_kind != FLOAT:
-                result = result.astype(dtype)
-        if retstep:
-            return result, step
-        return result
+        result = _new_vector((n,), n, FLOAT, False)
+        nvarray_spread(
+            <double*>result._storage.data, 1, n, 1, &first, &last, &step, parts, to_end
+        )
+        return _linspace_result(result, step, kind, retstep)
     starts = _as_array(start)
     stops = _as_array(stop)
-    base_shape = _broadcast_shape(
-        () if start_scalar else starts._shape, () if stop_scalar else stops._shape
+    shape = _broadcast_shape(
+        () if _is_scalar_input(start) else starts._shape,
+        () if _is_scalar_input(stop) else stops._shape,
     )
     ax = operator.index(axis)
     if ax < 0:
-        ax += len(base_shape) + 1
-    if ax < 0 or ax > len(base_shape):
+        ax += len(shape) + 1
+    if ax < 0 or ax > len(shape):
         raise ValueError("axis out of bounds")
-    output_shape = base_shape[:ax] + (n,) + base_shape[ax:]
-    result = _new_array(output_shape, FLOAT, False)
-    steps = _new_array(base_shape if base_shape else (1,), FLOAT, False)
-    base_size = _shape_size(base_shape) if base_shape else 1
-    inner = _shape_size(base_shape[ax:]) if ax < len(base_shape) else 1
-    divisor = n - 1 if endpoint else n
-    row_count = n - 1 if endpoint is True and n > 1 else n
-    target = <double*>result._storage.data
-    for i in range(base_size):
-        first = _read_double(
-            starts._storage,
-            (
-                starts._offset
-                if start_scalar
-                else _broadcast_offset(starts, base_shape, i)
-            ),
-        )
-        last = _read_double(
-            stops._storage,
-            stops._offset if stop_scalar else _broadcast_offset(stops, base_shape, i),
-        )
-        delta = last - first
-        step = delta / divisor if divisor > 0 else NAN
-        _write_double(steps._storage, i, step)
-        if exact_endpoint:
-            position = (i // inner * n) * inner + i % inner
-            if divisor <= 0:
-                for k in range(row_count):
-                    target[position + k * inner] = first + k * delta
-            elif step == 0:
-                for k in range(row_count):
-                    target[position + k * inner] = first + (<double>k / divisor) * delta
-            else:
-                for k in range(row_count):
-                    target[position + k * inner] = first + k * step
-            if row_count < n:
-                target[position + row_count * inner] = last
-            continue
-        for k in range(n):
-            position = (i // inner * n + k) * inner + i % inner
-            if endpoint and n > 1 and k == n - 1:
-                _write_double(result._storage, position, last)
-            elif divisor <= 0:
-                _write_double(result._storage, position, first + k * delta)
-            elif step == 0:
-                _write_double(
-                    result._storage, position, first + (<double>k / divisor) * delta
-                )
-            else:
-                _write_double(result._storage, position, first + k * step)
-    if dtype is not None:
-        output_kind = _dtype_code(dtype)
-        if output_kind == INT:
-            result = floor(result)
-        if output_kind != FLOAT:
-            result = result.astype(dtype)
-    if retstep:
-        step_result = NAN if divisor <= 0 else steps if base_shape else steps._get(0)
-        return result, step_result
-    return result
+    result = _new_array(shape[:ax] + (n,) + shape[ax:], FLOAT, False)
+    steps = _new_array(shape, FLOAT, False)
+    starts = _linspace_ends(starts, shape)
+    stops = _linspace_ends(stops, shape)
+    inner = _shape_size(shape[ax:]) if ax < len(shape) else 1
+    nvarray_spread(
+        <double*>result._storage.data,
+        _shape_size(shape[:ax]) if ax else 1,
+        n,
+        inner,
+        <double*
+        >starts._storage.data,
+        <double*
+        >stops._storage.data,
+        <double*
+        >steps._storage.data,
+        parts,
+        to_end,
+    )
+    return _linspace_result(result, NAN if parts <= 0 else steps, kind, retstep)
 
 
-cdef extern from *:
-    """
-    #include <cmath>
-    template<class T>
-    struct nvarray_unit_range_prefix {
-        static constexpr int size = 1024;
-        T values[size];
-        constexpr nvarray_unit_range_prefix() : values{} {
-            for (int i = 0; i < size; ++i) values[i] = i;
-        }
-    };
+cdef inline nvarray _linspace_ends(nvarray value, tuple shape):
+    if value._storage.kind == FLOAT and value._shape == shape:
+        if not value._offset and _is_contiguous(value):
+            return value
+    return broadcast_to(value, shape).astype(float)
 
-    template<class T>
-    static bool nvarray_copy_unit_range(T *target, Py_ssize_t count) noexcept {
-        if (count < 32 || count > nvarray_unit_range_prefix<T>::size) return false;
-        static constexpr nvarray_unit_range_prefix<T> prefix;
-        memcpy(target, prefix.values, count * sizeof(T));
-        return true;
-    }
 
-    // Independent lanes expose vector stores even on targets where converting
-    // a vector of 64-bit indexes to doubles requires several instructions.
-    static constexpr int nvarray_range_lanes = 16;
-
-    static void nvarray_fill_int_range(int64_t *target, Py_ssize_t count,
-                                         int64_t start, int64_t step) noexcept {
-        if (start == 0 && step == 1 && nvarray_copy_unit_range(target, count)) return;
-        constexpr int lanes = 8;
-        uint64_t offsets[lanes];
-        const uint64_t stride = static_cast<uint64_t>(step);
-        uint64_t base = static_cast<uint64_t>(start);
-        for (int j = 0; j < lanes; ++j)
-            offsets[j] = j * stride;
-        Py_ssize_t i = 0;
-        for (; i <= count - lanes; i += lanes) {
-            for (int j = 0; j < lanes; ++j)
-                reinterpret_cast<uint64_t *>(target)[i + j] = base + offsets[j];
-            base += lanes * stride;
-        }
-        for (; i < count; ++i)
-            reinterpret_cast<uint64_t *>(target)[i] = static_cast<uint64_t>(start) + i * stride;
-    }
-
-    // Python rounds the product before adding the start, even on FMA targets.
-    #if defined(__GNUC__) && !defined(__clang__)
-    __attribute__((noinline, optimize("fp-contract=off")))
-    #endif
-    static void nvarray_fill_float_range(double *target, Py_ssize_t count,
-                                         double start, double step) noexcept {
-    #if defined(__clang__)
-        #pragma clang fp contract(off)
-    #endif
-        const bool unit = start == 0.0 && step == 1.0 && !std::signbit(start);
-        if (unit && nvarray_copy_unit_range(target, count)) return;
-        constexpr int lanes = nvarray_range_lanes;
-        Py_ssize_t i = 0;
-        if (count <= (INT64_C(1) << 53) - lanes) {
-            // Increment only the exactly representable indices. Accumulating
-            // the floating-point step itself changes rounding over the range.
-            double indices[lanes];
-            for (int j = 0; j < lanes; ++j) indices[j] = j;
-            for (; i <= count - lanes; i += lanes) {
-                for (int j = 0; j < lanes; ++j) {
-                    target[i + j] = unit ? indices[j] : start + indices[j] * step;
-                    indices[j] += lanes;
-                }
-            }
-        }
-        for (; i < count; ++i) target[i] = start + static_cast<double>(i) * step;
-    }
-
-    // Conversion is per value. In particular a fractional step need not
-    // become zero when producing integers. Replay exceptional casts in Python.
-    #if defined(__GNUC__) && !defined(__clang__)
-    __attribute__((noinline, optimize("fp-contract=off")))
-    #endif
-    static bool nvarray_cast_real_range(int64_t *integer, unsigned char *boolean,
-                                         Py_ssize_t count, double start, double step) noexcept {
-    #if defined(__clang__)
-        #pragma clang fp contract(off)
-    #endif
-        for (Py_ssize_t i = 0; i < count; ++i) {
-            const double value = start + static_cast<double>(i) * step;
-            if (integer) {
-                if (!(value >= -0x1p63 && value < 0x1p63)) return false;
-                integer[i] = static_cast<int64_t>(value);
-            } else {
-                boolean[i] = value != 0.0;
-            }
-        }
-        return true;
-    }
-    """
-    bint nvarray_copy_unit_range(int64_t *target, Py_ssize_t count) noexcept
-    bint nvarray_cast_real_range(
-        int64_t *integer,
-        unsigned char *boolean,
-        Py_ssize_t count,
-        double start,
-        double step,
-    ) noexcept
-    void nvarray_fill_int_range(
-        int64_t *target, Py_ssize_t count, int64_t start, int64_t step
-    ) noexcept
-    void nvarray_fill_float_range(
-        double *target, Py_ssize_t count, double start, double step
-    ) noexcept
+cdef object _linspace_result(nvarray result, object step, int kind, object retstep):
+    # A whole number is rounded down, as in NumPy, where a conversion cuts off.
+    if kind == INT:
+        result = floor(result)
+    if kind != FLOAT:
+        result = result.astype(_dtype_object(kind))
+    return (result, step) if retstep else result
 
 
 def arange(start, stop=None, step=1, dtype=None):
@@ -732,7 +561,7 @@ def arange(start, stop=None, step=1, dtype=None):
             n = <Py_ssize_t>first if first > 0 else 0
             if dtype is float:
                 result = _new_vector((n,), n, FLOAT, False)
-                nvarray_fill_float_range(<double*>result._storage.data, n, 0.0, 1.0)
+                nvarray_float_range(<double*>result._storage.data, n, 0.0, 1.0)
             elif dtype is bool:
                 result = _new_vector((n,), n, BOOL, False)
                 if n:
@@ -742,7 +571,7 @@ def arange(start, stop=None, step=1, dtype=None):
             else:
                 result = _new_vector((n,), n, INT, False)
                 target = <int64_t*>result._storage.data
-                nvarray_fill_int_range(target, n, 0, 1)
+                nvarray_int_range(target, n, 0, 1)
             return result
     if stop is None:
         start, stop = 0, start
@@ -785,7 +614,7 @@ def arange(start, stop=None, step=1, dtype=None):
         ):
             if kind == INT:
                 target = <int64_t*>result._storage.data
-                nvarray_fill_int_range(target, n, first, stride)
+                nvarray_int_range(target, n, first, stride)
             elif kind == BOOL:
                 truth = <unsigned char*>result._storage.data
                 for i in range(n):
@@ -801,7 +630,7 @@ def arange(start, stop=None, step=1, dtype=None):
                         and -(1 << 53) <= delta <= (1 << 53)
                     )
                 ) and fegetround() == FE_TONEAREST:
-                    nvarray_fill_float_range(real, n, first, stride)
+                    nvarray_float_range(real, n, first, stride)
                 else:
                     for i in range(n):
                         real[i] = nvarray_int64_to_double(first + i * stride)
@@ -814,7 +643,7 @@ def arange(start, stop=None, step=1, dtype=None):
         increment = step
         if kind == FLOAT:
             real = <double*>result._storage.data
-            nvarray_fill_float_range(real, n, origin, increment)
+            nvarray_float_range(real, n, origin, increment)
             # The object arithmetic returns the other operand unchanged when
             # adding an integer zero. Preserve the sign of the first element.
             if type(step) is int and origin == 0.0:
@@ -822,14 +651,16 @@ def arange(start, stop=None, step=1, dtype=None):
             elif type(start) is int and origin == 0.0 and increment < 0.0:
                 real[0] = -0.0
             return result
-        if nvarray_cast_real_range(
-            <int64_t*>result._storage.data if kind == INT else NULL,
-            <unsigned char*>result._storage.data if kind == BOOL else NULL,
-            n,
-            origin,
-            increment,
+        if kind == BOOL:
+            nvarray_float_range_as_bool(
+                <unsigned char*>result._storage.data, n, origin, increment
+            )
+            return result
+        if nvarray_float_range_as_int(
+            <int64_t*>result._storage.data, n, origin, increment
         ):
             return result
+        # Some value has no int64. The loop below finds it and says which way.
     for i in range(n):
         result._set(i, start + i * step)
     return result

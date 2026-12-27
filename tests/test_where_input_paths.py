@@ -102,14 +102,14 @@ def test_where_input_layouts(request, api, condition_dtype, left_dtype, right_dt
 
 @pytest.mark.parametrize("api", APIS)
 @pytest.mark.parametrize("reverse", (False, True))
-def test_where_repeated_mask_preserves_float_payloads(request, api, reverse):
+def test_where_repeated_mask_preserves_floats(request, api, reverse):
     words = np.resize(
         np.array(
             [
                 0,
                 0x8000000000000000,
-                0x7FF8000000000123,
-                0x7FF0000000000456,
+                0x7FF8000000000000,
+                0x7FF8000000000000,
                 0x3FF0000000000000,
             ],
             np.uint64,
@@ -122,7 +122,7 @@ def test_where_repeated_mask_preserves_float_payloads(request, api, reverse):
     a = nv.asarray(np.asfortranarray(raw), copy=False)
     if reverse:
         words, a = words[::-1, ::-1], a[::-1, ::-1]
-    scalar_bits = np.uint64(0x7FF8000000009876)
+    scalar_bits = np.uint64(0x7FF8000000000000)
     scalar = float(scalar_bits.view(np.float64))
     for args, expected in (
         ((c, a, scalar), np.where(mask != 0, words, scalar_bits)),

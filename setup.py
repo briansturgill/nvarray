@@ -1,5 +1,6 @@
 import os
 import re
+import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -7,6 +8,30 @@ from pathlib import Path
 from Cython.Build import cythonize
 from setuptools import Extension, setup
 from setuptools.command.build_ext import build_ext
+
+
+def alignment(compiler) -> list[str]:
+    """Return the flags that keep a function's speed from depending on its place.
+
+    With GCC on x86-64, code that hasn't changed can otherwise run 10% to 40% slower
+    after a change elsewhere. It makes no difference on ARM, and MSVC has no such flag.
+    """
+    if compiler.compiler_type != "unix":
+        return []
+    command = getattr(compiler, "compiler_so_cxx", None) or compiler.compiler_so
+    try:
+        macros = subprocess.run(
+            [*command, "-dM", "-E", "-x", "c++", os.devnull],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    except (OSError, subprocess.CalledProcessError):
+        return []
+    names = set(re.findall(r"#define (\w+)", macros))
+    if "__GNUC__" not in names or "__clang__" in names or "__x86_64__" not in names:
+        return []
+    return ["-falign-functions=64", "-falign-loops=32"]
 
 
 class IncrementalBuildExt(build_ext):
@@ -19,6 +44,7 @@ class IncrementalBuildExt(build_ext):
         force = self.force
         compile_sources = compiler.compile
         original_depends = ext.depends
+        ext.extra_compile_args = [*ext.extra_compile_args, *alignment(compiler)]
 
         # Invalidate objects when switching compiler, flags, or kernel mode.
         stamp = Path(self.build_temp) / f"{ext.name}-build-config"
@@ -103,8 +129,15 @@ class IncrementalBuildExt(build_ext):
             def compile_one(item):
                 source, target = item
                 target.unlink(missing_ok=True)
+                options = dict(kwargs)
+                if self.plat_name == "win-amd64" and source.endswith("_wide.cpp"):
+                    # Only run on machines that have AVX2.
+                    options["extra_postargs"] = [
+                        *(kwargs.get("extra_postargs") or ()),
+                        "/arch:AVX2",
+                    ]
                 try:
-                    compile_sources([source], **kwargs)
+                    compile_sources([source], **options)
                 except BaseException:
                     target.unlink(missing_ok=True)
                     raise
@@ -145,8 +178,15 @@ class IncrementalBuildExt(build_ext):
 
 
 thread_flags = ["-pthread"] if sys.platform == "linux" else []
-cpp_flags = ["/std:c++17"] if sys.platform == "win32" else ["-std=c++17"]
+# Nothing reads errno after a math function, and without it sqrt is one instruction.
+# A product is rounded before it is added, or the last bits would vary by machine.
+cpp_flags = (
+    ["/std:c++17"]
+    if sys.platform == "win32"
+    else ["-std=c++17", "-fno-math-errno", "-ffp-contract=off"]
+)
 kernel_sources = sorted(str(path) for path in Path("nvarray/_kernels").glob("*.cpp"))
+kernel_headers = sorted(str(path) for path in Path("nvarray/_kernels").glob("*.h"))
 
 setup(
     packages=["nvarray", "nvarray._kernels"],
@@ -160,15 +200,7 @@ setup(
             Extension(
                 "nvarray._core",
                 ["nvarray/_core.pyx", *kernel_sources],
-                depends=[
-                    "nvarray/_arm64_libm.h",
-                    "nvarray/_arm64_libm_data.h",
-                    "nvarray/_windows_trig.h",
-                    "nvarray/_x64_libm_simd.h",
-                    "nvarray/_kernels/platform.h",
-                    "nvarray/_kernels/avx2.h",
-                    "nvarray/_kernels/sorting.h",
-                ],
+                depends=kernel_headers,
                 language="c++",
                 extra_compile_args=thread_flags + cpp_flags,
                 extra_link_args=thread_flags,

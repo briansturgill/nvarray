@@ -1884,13 +1884,6 @@ def run_benchmark(report_path=REPORT, *, common=False):
               csv_path=csv_path),
         encoding="utf-8",
     )
-    if destination := os.environ.get("NVARRAY_AUDIT_SAMPLES"):
-        import gzip
-        from benchmarks.audit_build import build_record
-
-        suffix = "common" if common else "native"
-        with gzip.open(f"{destination}-{suffix}.json.gz", "wt", encoding="utf-8") as output:
-            json.dump(dict(build=build_record(), rows=data["benchmarks"]), output)
     print(f"Chart saved to {report_path}")
     print(f"Comparison CSV saved to {csv_path}")
     target_summary = target_reports.report(report_path)

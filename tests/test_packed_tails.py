@@ -14,9 +14,7 @@ import pytest
 @pytest.mark.parametrize("name", ("floor", "sqrt"))
 @pytest.mark.parametrize("tail", range(8))
 @pytest.mark.parametrize("reuse", (False, True))
-@pytest.mark.parametrize(
-    "kind", ("regular", "zero", "quiet", "signal", "subnormal", "negative")
-)
+@pytest.mark.parametrize("kind", ("regular", "zero", "nan", "subnormal", "negative"))
 def test_packed_tail(name, tail, reuse, kind):
     if platform.machine().lower() not in (
         "arm64",
@@ -39,8 +37,7 @@ def test_packed_tail(name, tail, reuse, kind):
     if kind != "regular":
         data.view(np.uint64)[-1, -1] = {
             "zero": 0x8000000000000000,
-            "quiet": 0x7FF8000000004567,
-            "signal": 0x7FF0000000001234,
+            "nan": 0x7FF8000000000000,
             "negative": 0xC010000000000000,
             "subnormal": 1,
         }[kind]

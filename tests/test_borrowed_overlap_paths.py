@@ -115,8 +115,9 @@ def test_unary_borrowed_input_overlaps_output(request, api, step):
             actual = observe(request, api, (a,), {"out": target})
         assert actual is target
         assert_result(actual, expected)
+        # Only the output may have changed. NumPy's own last bits vary by processor.
         expected_raw = saved.copy()
-        expected_raw[::step][1:-1] = np.asarray(expected).reshape(-1)
+        expected_raw[::step][1:-1] = np.asarray(actual).reshape(-1)
         np.testing.assert_array_equal(raw, expected_raw, strict=True)
 
 

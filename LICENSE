@@ -4,8 +4,8 @@ The MIT License (MIT)
 
 Copyright (c) 2026 Brian Sturgill
 
-The ARM64 math kernels in nvarray/_windows_trig.h,
-nvarray/_arm64_libm.h, and nvarray/_arm64_libm_data.h include code
+The vector math kernels in nvarray/_kernels/vector_trig.h,
+nvarray/_kernels/vector_exp.h, and nvarray/_kernels/vector_exp_data.h include code
 adapted from Arm Optimized Routines under the MIT License below.
 Copyright (c) 2018-2026, Arm Limited.
 

@@ -1,0 +1,648 @@
+cdef extern from "_kernels/side.h":
+    struct nvarray_side:
+        const void *data
+        int kind
+        Py_ssize_t steps[4]
+
+    ctypedef void (*nvarray_loop)(
+        const void *, Py_ssize_t, const void *, Py_ssize_t, void *, Py_ssize_t
+    ) noexcept
+
+
+cdef extern from "_kernels/calculate.h":
+    enum:
+        nvarray_invalid
+        nvarray_divide_by_zero
+        nvarray_overflow
+
+    enum nvarray_operation:
+        nvarray_add
+        nvarray_subtract
+        nvarray_multiply
+        nvarray_divide
+        nvarray_and
+        nvarray_or
+        nvarray_xor
+        nvarray_shift_left
+        nvarray_shift_right
+        nvarray_logical_and
+        nvarray_logical_or
+        nvarray_logical_xor
+        nvarray_floor_divide
+        nvarray_remainder
+        nvarray_power
+        nvarray_maximum
+        nvarray_minimum
+        nvarray_fmax
+        nvarray_fmin
+        nvarray_copysign
+        nvarray_hypot
+        nvarray_arctan2
+
+    int nvarray_calculate(
+        const nvarray_side *left,
+        const nvarray_side *right,
+        void *out,
+        int out_kind,
+        const Py_ssize_t *out_steps,
+        const Py_ssize_t *dims,
+        int ndim,
+        int op,
+        nvarray_loop loop,
+    ) noexcept
+
+    int nvarray_calculate_run(
+        const void *left,
+        int left_kind,
+        Py_ssize_t left_step,
+        const void *right,
+        int right_kind,
+        Py_ssize_t right_step,
+        void *out,
+        int out_kind,
+        Py_ssize_t size,
+        int op,
+        nvarray_loop loop,
+    ) noexcept
+
+    bint nvarray_any_negative(
+        const nvarray_side *side, const Py_ssize_t *dims, int ndim
+    ) noexcept
+
+
+cdef union _HeldNumber:
+    double floating
+    int64_t integer
+    unsigned char boolean
+
+
+cdef inline void _array_side(
+    nvarray value, Py_ssize_t ndim, nvarray_side *side
+) noexcept:
+    # Line up trailing axes. A missing axis or one of length one repeats.
+    cdef Py_ssize_t axis, shift = ndim - value._ndim
+    side.kind = value._storage.kind
+    side.data = <char*>value._storage.data + value._offset * _itemsize(side.kind)
+    for axis in range(ndim):
+        side.steps[axis] = (
+            value._steps[axis - shift]
+            if axis >= shift and value._dims[axis - shift] != 1
+            else 0
+        )
+
+
+cdef inline int _number_side(
+    object value, int kind, _HeldNumber *held, nvarray_side *side
+) except -2:
+    # Look at the array's kind first, then convert the number once.
+    # Return -1 or 1 for an int below or above every int64, otherwise 0.
+    cdef int beyond = 0
+    memset(side.steps, 0, sizeof(side.steps))
+    side.data = held
+    if type(value) is float:
+        side.kind = FLOAT
+        held.floating = PyFloat_AS_DOUBLE(value)
+    elif type(value) is bool:
+        side.kind = BOOL
+        held.boolean = value is True
+    elif kind == FLOAT:
+        side.kind = FLOAT
+        held.floating = PyLong_AsDouble(value)
+    elif kind == INT:
+        side.kind = INT
+        held.integer = PyLong_AsLongLongAndOverflow(value, &beyond)
+    else:
+        side.kind = INT
+        held.integer = PyLong_AsLongLong(value)
+    return beyond
+
+
+cdef inline bint _same_dims(nvarray a, nvarray b) noexcept:
+    cdef Py_ssize_t axis
+    if a._ndim != b._ndim:
+        return False
+    for axis in range(a._ndim):
+        if a._dims[axis] != b._dims[axis]:
+            return False
+    return True
+
+
+cdef inline nvarray _new_result(tuple shape, nvarray same, int kind):
+    # `same` has this shape, or is None for a broadcast result.
+    if same is not None and same._ndim == 1:
+        return _new_vector(shape, same._dims[0], kind, False)
+    return _new_array(shape, kind, False)
+
+
+cdef inline Py_ssize_t _run_size(nvarray value, nvarray like) noexcept:
+    # Element count when `value` has the shape of `like` and is one contiguous
+    # run or a forward vector, otherwise -1.
+    cdef Py_ssize_t axis, size = 1
+    if value._ndim != like._ndim:
+        return -1
+    if value._ndim == 1:
+        if value._dims[0] != like._dims[0] or value._steps[0] < 0:
+            return -1
+        return value._dims[0]
+    for axis in range(value._ndim - 1, -1, -1):
+        if value._dims[axis] != like._dims[axis] or (
+            value._steps[axis] != size and value._dims[axis] != 1
+        ):
+            return -1
+        size *= value._dims[axis]
+    return size
+
+
+cdef inline Py_ssize_t _run_step(nvarray value) noexcept:
+    return value._steps[0] if value._ndim == 1 else 1
+
+
+cdef inline const void *_first_element(nvarray value) noexcept:
+    return <char*>value._storage.data + value._offset * _itemsize(value._storage.kind)
+
+
+cdef inline bint _run_apart(nvarray value, nvarray output, Py_ssize_t size) noexcept:
+    # True when two runs share no byte, whoever owns the memory.
+    cdef uintptr_t start, stop, first, last
+    if size == 0:
+        return True
+    start = <uintptr_t>_first_element(value)
+    stop = start + ((size - 1) * _run_step(value) + 1) * _itemsize(value._storage.kind)
+    first = <uintptr_t>_first_element(output)
+    last = first + size * _itemsize(output._storage.kind)
+    return stop <= first or last <= start
+
+
+cdef inline int _calculation_kind(int left, int right, int op) except -1:
+    # The one look at the types: what the result is, or why there is none.
+    if nvarray_logical_and <= op <= nvarray_logical_xor:
+        return BOOL
+    if op == nvarray_divide or op >= nvarray_copysign:
+        return FLOAT
+    if left == FLOAT or right == FLOAT:
+        if nvarray_and <= op <= nvarray_shift_right:
+            raise TypeError("bitwise operators require integer or Boolean arrays")
+        return FLOAT
+    if left == BOOL and right == BOOL:
+        if op == nvarray_subtract:
+            raise TypeError("Boolean subtraction is not supported")
+        if op < nvarray_shift_left or op >= nvarray_maximum:
+            return BOOL
+    return INT
+
+
+cdef inline bint _is_number(object value) noexcept:
+    return type(value) is float or type(value) is int or type(value) is bool
+
+
+cdef inline int _number_kind(object value) noexcept:
+    return FLOAT if type(value) is float else INT if type(value) is int else BOOL
+
+
+cdef inline void _calculation_number(
+    object value, int kind, _HeldNumber *held, nvarray_side *side
+) except *:
+    # Convert a Python number once, straight to the type it is used in. `kind` is
+    # the result's. An int with a Boolean result is only asked for its truth.
+    memset(side.steps, 0, sizeof(side.steps))
+    side.data = held
+    if type(value) is float:
+        side.kind = FLOAT
+        held.floating = PyFloat_AS_DOUBLE(value)
+    elif type(value) is bool:
+        side.kind = BOOL
+        held.boolean = value is True
+    elif kind == BOOL:
+        side.kind = BOOL
+        held.boolean = value != 0
+    elif kind == FLOAT:
+        side.kind = FLOAT
+        held.floating = PyLong_AsDouble(value)
+    else:
+        side.kind = INT
+        held.integer = PyLong_AsLongLong(value)
+
+
+# In the order of nvarray_operation. The rest have nothing to warn about.
+cdef tuple _CALCULATION_NAMES = (
+    "add",
+    "subtract",
+    "multiply",
+    "divide",
+    *("bitwise",) * 5,
+    *("logical",) * 3,
+    "floor_divide",
+    "remainder",
+    "power",
+    *("extreme",) * 4,
+    "copysign",
+    "hypot",
+    "arctan2",
+)
+
+
+cdef void _warn_calculation(int status, object name) except *:
+    if status & nvarray_divide_by_zero:
+        warnings.warn(
+            f"divide by zero encountered in {name}", RuntimeWarning, stacklevel=2
+        )
+    if status & nvarray_overflow:
+        warnings.warn(f"overflow encountered in {name}", RuntimeWarning, stacklevel=2)
+    if status & nvarray_invalid:
+        warnings.warn(
+            f"invalid value encountered in {name}", RuntimeWarning, stacklevel=2
+        )
+
+
+cdef inline bint _run_output(nvarray value, nvarray output, Py_ssize_t size) noexcept:
+    # The loops allow an output that is exactly one input, or shares nothing.
+    return _run_apart(value, output, size) or (
+        value._storage.kind == output._storage.kind
+        and _run_step(value) == 1
+        and _first_element(value) == _first_element(output)
+    )
+
+
+cdef inline object _power_operand(object value):
+    # The float power loop reads only float64.
+    if type(value) is float:
+        return value
+    if _is_number(value):
+        return _float_number(value)
+    return value if (<nvarray>value)._storage.kind == FLOAT else value.astype(float)
+
+
+cdef void _check_exponent(
+    const nvarray_side *side, const Py_ssize_t *dims, int ndim
+) except *:
+    if nvarray_any_negative(side, dims, ndim):
+        raise ValueError("integers to negative powers are not supported")
+
+
+cdef enum:
+    _MOST_LISTED = 16
+
+
+cdef inline int _listed_side(
+    object value, nvarray like, _HeldNumber *held, nvarray_side *side
+) except -2:
+    # A short tuple or list of floats, or of ints, beside a vector as long. They are
+    # held like a single number is, with no array made. Return the kind, or -1.
+    cdef Py_ssize_t i, size = like._dims[0]
+    cdef object item
+    cdef int beyond = 0
+    if type(value) is not tuple and type(value) is not list:
+        return -1
+    if like._ndim != 1 or not 2 <= size <= _MOST_LISTED or len(value) != size:
+        return -1
+    item = value[0]
+    side.kind = FLOAT if type(item) is float else INT
+    for i in range(size):
+        item = value[i]
+        if side.kind == FLOAT and type(item) is float:
+            held[i].floating = PyFloat_AS_DOUBLE(item)
+        elif side.kind == INT and type(item) is int:
+            held[i].integer = PyLong_AsLongLongAndOverflow(item, &beyond)
+            if beyond:
+                return -1
+        else:
+            return -1
+    side.data = held
+    side.steps[0] = 1
+    return side.kind
+
+
+cdef inline nvarray _calculate_run(
+    object left, object right, int op, object out, int *found
+):
+    # The short lane. Equal-shaped arrays, or an array and a number, with
+    # nothing to line up, go straight to the loop. None means it did not fit.
+    cdef nvarray a = None, b = None, like, result
+    cdef nvarray_side first, second
+    cdef _HeldNumber held[_MOST_LISTED]
+    cdef Py_ssize_t size
+    cdef int kind, status, listed = -1
+    cdef nvarray_loop loop = NULL
+    if type(left) is nvarray:
+        a = like = <nvarray>left
+        if type(right) is nvarray:
+            b = <nvarray>right
+        elif not _is_number(right):
+            listed = _listed_side(right, like, held, &second)
+            if listed < 0:
+                return None
+    elif type(right) is nvarray:
+        b = like = <nvarray>right
+        if not _is_number(left):
+            listed = _listed_side(left, like, held, &first)
+            if listed < 0:
+                return None
+    else:
+        return None
+    size = _run_size(like, like)
+    if size < 0 or (a is not None and b is not None and _run_size(b, a) < 0):
+        return None
+    kind = _calculation_kind(
+        (
+            a._storage.kind
+            if a is not None
+            else listed if listed >= 0 else _number_kind(left)
+        ),
+        (
+            b._storage.kind
+            if b is not None
+            else listed if listed >= 0 else _number_kind(right)
+        ),
+        op,
+    )
+    if out is not None:
+        if type(out) is not nvarray:
+            return None
+        result = <nvarray>out
+        if (
+            result._storage.kind != kind
+            or result._storage.readonly
+            or _run_size(result, like) < 0
+            or _run_step(result) != 1
+            or not (a is None or _run_output(a, result, size))
+            or not (b is None or _run_output(b, result, size))
+        ):
+            return None
+    if a is None:
+        if listed < 0:
+            _calculation_number(left, kind, held, &first)
+    else:
+        first.data, first.kind = _first_element(a), a._storage.kind
+        first.steps[0] = _run_step(a)
+    if b is None:
+        if listed < 0:
+            _calculation_number(right, kind, held, &second)
+    else:
+        second.data, second.kind = _first_element(b), b._storage.kind
+        second.steps[0] = _run_step(b)
+    if op == nvarray_power:
+        if kind == FLOAT:
+            loop = nvarray_power_loop
+        else:
+            _check_exponent(&second, &size, 1)
+    elif op >= nvarray_hypot:
+        loop = nvarray_hypot_loop if op == nvarray_hypot else nvarray_arctan2_loop
+    if out is None:
+        result = _new_result(like._shape, like, kind)
+    status = nvarray_calculate_run(
+        first.data,
+        first.kind,
+        first.steps[0],
+        second.data,
+        second.kind,
+        second.steps[0], <void*>_first_element(result),
+        kind,
+        size,
+        op,
+        loop,
+    )
+    if found is not NULL:
+        found[0] |= status
+    elif status:
+        _warn_calculation(status, _CALCULATION_NAMES[op])
+    return result
+
+
+cdef object _calculate(
+    object left,
+    object right,
+    int op,
+    object out=None,
+    object casting="same_kind",
+    int *found=NULL,
+):
+    """Calculate with two operands as one instruction, by nvarray_operation."""
+    cdef nvarray a = None, b = None, same = None, result, output = None
+    cdef nvarray_side first, second
+    cdef _HeldNumber held_left, held_right
+    cdef tuple shape
+    cdef Py_ssize_t size
+    cdef int kind, status
+    cdef nvarray_loop loop = NULL
+    cdef bint scalar = False, apart, one
+
+    result = _calculate_run(left, right, op, out, found)
+    if result is not None:
+        return result
+
+    # Entry: an operand is an array or one held Python number.
+    if not _is_number(left):
+        a = _as_array(left)
+    if not _is_number(right):
+        b = _as_array(right)
+    if not isinstance(left, nvarray) and not isinstance(right, nvarray):
+        scalar = _is_scalar_input(left) and _is_scalar_input(right)
+    if a is None:
+        same = b
+    elif b is None or _same_dims(a, b):
+        same = a
+    if same is not None:
+        shape = same._shape
+    elif a is None:
+        shape = (1,)
+    else:
+        shape = _broadcast_shape(a._shape, b._shape)
+    kind = _calculation_kind(
+        a._storage.kind if a is not None else _number_kind(left),
+        b._storage.kind if b is not None else _number_kind(right),
+        op,
+    )
+
+    # Destination: a new array, the supplied one, or a new one to convert or copy.
+    if out is not None:
+        out = _normalize_out(out)
+    if out is not None:
+        if type(out) is nvarray and not scalar:
+            output = <nvarray>out
+            if (
+                output._storage.kind != kind
+                or output._storage.readonly
+                or not (
+                    _same_dims(output, same)
+                    if same is not None
+                    else output._shape == shape
+                )
+                or not _direct_output_layout(output)
+            ):
+                output = None
+        if output is None:
+            if _output_fallback(out, () if scalar else shape, kind, casting):
+                return _store_result(
+                    _calculate(left, right, op, None, casting, found), out, casting
+                )
+            output = out
+        size = _array_size(output)
+        apart = (a is None or _strided_output_safe(a, output, size)) and (
+            b is None or _strided_output_safe(b, output, size)
+        )
+        if apart:
+            result = output
+        else:
+            result = _new_result(shape, same, kind)
+    else:
+        result = _new_result(shape, same, kind)
+
+    if a is None:
+        _calculation_number(left, kind, &held_left, &first)
+    else:
+        _array_side(a, result._ndim, &first)
+    if b is None:
+        _calculation_number(right, kind, &held_right, &second)
+    else:
+        _array_side(b, result._ndim, &second)
+
+    if op == nvarray_power:
+        if kind == FLOAT:
+            one = b is None or _array_size(b) == 1
+            loop = nvarray_power_loop if one else nvarray_power_rows_loop
+        else:
+            _check_exponent(&second, result._dims, result._ndim)
+    elif op >= nvarray_hypot:
+        loop = nvarray_hypot_loop if op == nvarray_hypot else nvarray_arctan2_loop
+    status = nvarray_calculate(
+        &first,
+        &second, <void*>_first_element(result),
+        kind,
+        result._steps,
+        result._dims,
+        result._ndim,
+        op,
+        loop,
+    )
+    if output is not None and result is not output:
+        _copy_output(result, output)
+        result = output
+    if found is not NULL:
+        found[0] |= status
+    elif status:
+        _warn_calculation(status, _CALCULATION_NAMES[op])
+    return _scalar_result(result, True) if scalar else result
+
+
+cdef inline object _plain_operand(object value):
+    # An array, or a Python number for anything that acts like one.
+    cdef nvarray held
+    if _is_number(value) or isinstance(value, nvarray):
+        return value
+    held = _as_array(value)
+    return _scalar_result(held, _is_scalar_input(value))
+
+
+cdef object _power(
+    object left, object right, object out=None, object casting="same_kind"
+):
+    # Vector math is the caller's choice, and is settled before this is called.
+    left, right = _plain_operand(left), _plain_operand(right)
+    if _promoted_kind(left, right) == FLOAT:
+        left, right = _power_operand(left), _power_operand(right)
+    return _calculate(left, right, nvarray_power, out, casting)
+
+
+cdef object _divmod(
+    object left,
+    object right,
+    object first=None,
+    object second=None,
+    object casting="same_kind",
+):
+    # The remainder needs the inputs too, so `first` must share nothing with them.
+    cdef object quotient, rest
+    cdef int found = 0
+    left, right = _plain_operand(left), _plain_operand(right)
+    quotient = _calculate(left, right, nvarray_floor_divide, first, casting, &found)
+    rest = _calculate(left, right, nvarray_remainder, second, casting, &found)
+    if found:
+        _warn_calculation(found, "divmod")
+    return quotient, rest
+
+
+cdef bint _warnings_are_errors() except -1:
+    # Looks at the same filters that warnings.warn() is about to.
+    cdef object current = getattr(warnings, "_get_filters", None)
+    cdef object entry
+    for entry in warnings.filters if current is None else current():
+        if entry[0] == "error":
+            return True
+    return False
+
+
+cdef object _calculate_inplace(nvarray a, object value, int op):
+    # The array keeps its own type, so a result of another type has no home.
+    cdef nvarray result
+    cdef int kind
+    if not _is_number(value):
+        value = _as_array(value)
+        if (
+            not _same_dims(a, <nvarray>value)
+            and _broadcast_shape(a._shape, (<nvarray>value)._shape) != a._shape
+        ):
+            raise ValueError("in-place result does not fit the array's shape")
+    kind = _calculation_kind(a._storage.kind, _operand_kind(value), op)
+    if kind != a._storage.kind:
+        if kind == FLOAT:
+            raise TypeError(
+                "cannot cast float result to integer or Boolean array in-place"
+            )
+        raise TypeError("cannot cast numeric result to Boolean array in-place")
+    if (kind == FLOAT or op == nvarray_floor_divide or op == nvarray_remainder) and (
+        _array_size(a) <= 64 or _warnings_are_errors()
+    ):
+        # A warning that raises must leave the array as it was. For a small array,
+        # calculating beside it is quicker than finding out if one would.
+        result = _power(a, value) if op == nvarray_power else _calculate(a, value, op)
+        return _copy_output(result, a)
+    if op == nvarray_power:
+        return _power(a, value, a)
+    return _calculate(a, value, op, a)
+
+
+cdef object _keep_order(object left, object right, int op, bint compare):
+    # order="K": column-major operands are calculated as their transposes, which
+    # are row-major. None means the result is row-major anyway.
+    cdef nvarray a, b
+    cdef object result
+    a, b = _column_major_operand(left), _column_major_operand(right)
+    if a is not None and b is not None:
+        if (
+            not _same_dims(a, b)
+            or not _prefers_column_major(a)
+            or not _has_fortran_layout(b)
+        ):
+            return None
+        left, right = a.T, b.T
+    elif a is not None and _is_number(right) and _prefers_column_major(a):
+        left = a.T
+    elif b is not None and _is_number(left) and _prefers_column_major(b):
+        right = b.T
+    else:
+        return None
+    result = _compare(left, right, op) if compare else _calculate(left, right, op)
+    return result.T
+
+
+cdef object _calculate_named(
+    object left, object right, object out, object casting, object order, int op
+):
+    # The named functions: check the options, then calculate.
+    cdef object ordered
+    if type(casting) is not str or casting != "same_kind":
+        if not nvarray_logical_and <= op <= nvarray_logical_xor:
+            _check_input_casting(
+                casting,
+                left,
+                right,
+                floating=op == nvarray_divide or op == nvarray_copysign,
+            )
+        _validate_casting(casting)
+    out = _normalize_out(out)
+    if type(order) is not str or order != "C":
+        if _keep_elementwise_order(order) and out is None:
+            ordered = _keep_order(left, right, op, False)
+            if ordered is not None:
+                return ordered
+    return _calculate(left, right, op, out, casting)

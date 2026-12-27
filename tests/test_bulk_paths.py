@@ -114,7 +114,7 @@ def test_assembly_noncanonical_boolean_bytes(rank, reverse):
         indices = (slice(None, None, -1),) * rank
         source, raw = source[indices], raw[indices]
     joined = nv.hstack((source, source))
-    assert joined.tobytes() == np.hstack((raw, raw)).tobytes()
+    assert joined.tobytes() == np.hstack((raw != 0, raw != 0)).tobytes()
     joined = nv.concatenate((source, source), axis=1)
     assert joined.tobytes() == np.concatenate((raw != 0, raw != 0), axis=1).tobytes()
 
@@ -188,17 +188,15 @@ def test_high_rank_boolean_join_nonunit_vector_width(rank, length, step):
         stop = start + length * step
         view = source[..., start:stop:step]
         expected = raw[..., start:stop:step] != 0
-        raw_view = raw[..., start:stop:step]
     else:
         start = 2 * length + 1
         target_shape = (*shape[:-1], length)
         view = nv.broadcast_to(source[..., start : start + 1], target_shape)
-        raw_view = np.broadcast_to(raw[..., start : start + 1], target_shape)
-        expected = raw_view != 0
+        expected = np.broadcast_to(raw[..., start : start + 1], target_shape) != 0
     for axis in range(rank):
         actual = nv.concatenate((view, view), axis=axis)
         result = np.concatenate((expected, expected), axis=axis)
         assert actual.tobytes() == result.tobytes()
     assert (
-        nv.hstack((view, view)).tobytes() == np.hstack((raw_view, raw_view)).tobytes()
+        nv.hstack((view, view)).tobytes() == np.hstack((expected, expected)).tobytes()
     )

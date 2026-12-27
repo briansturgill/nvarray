@@ -380,10 +380,8 @@ def main():
                 and (not args.layout or case[3] in args.layout)]
     if not selected:
         parser.error("no matching sweep cases")
-    from benchmarks.audit_build import build_record
     records = []
     args.output.parent.mkdir(parents=True, exist_ok=True)
-    args.output.with_suffix(".build.json").write_text(json.dumps(build_record(), indent=2))
     with args.output.open("w", newline="", encoding="utf-8") as handle:
         for case in selected:
             record = measure_case(*case, sweep_target=sweep_target)

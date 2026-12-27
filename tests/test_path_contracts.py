@@ -213,7 +213,8 @@ def test_scalar_assignment_conversion_errors_and_hooks():
             return self.count
 
     target[:] = Incrementing(3)
-    np.testing.assert_array_equal(target, np.arange(1, 8))
+    # The value is converted once, and not again for each element.
+    np.testing.assert_array_equal(target, 1)
 
 
 @pytest.mark.parametrize("spacing", [2, 3, 5, 8])
