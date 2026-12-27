@@ -3551,6 +3551,7 @@ def test_arg_extrema_wide_rows_preserve_first_tie_during_replay(operation, fill)
     np.testing.assert_array_equal(arg_extreme(source, axis=-1), expected)
 
 
+@pytest.mark.filterwarnings("ignore:invalid value encountered:RuntimeWarning")
 def test_stepped_integer_sqrt_writes_only_the_output_lanes():
     values = np.arange(1, 2 * 4 * 16 + 1, dtype=np.int64).reshape(2, 4, 16)
     values[0, 1, 10] = -1

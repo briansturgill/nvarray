@@ -61,23 +61,21 @@ Boolean results can therefore be stored in integer or floating-point outputs.</p
 <span>def <span class="ident">allclose</span></span>(<span>left, right, rtol=1e-05, atol=1e-08, equal_nan=False)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Test whether all corresponding elements are close.</p>
-<p>Return true when every corresponding element satisfies <code><a title="nvarray.logic.isclose" href="#nvarray.logic.isclose">isclose()</a></code> with
-the supplied <code>rtol</code>, <code>atol</code>, and <code>equal_nan</code> arguments.</p></div>
+<div class="desc"><p>Test whether all elements are close.</p>
+<p>The arguments are those of <code><a title="nvarray.logic.isclose" href="#nvarray.logic.isclose">isclose()</a></code>.</p></div>
 </dd>
 <dt id="nvarray.logic.array_equal"><code class="name flex">
 <span>def <span class="ident">array_equal</span></span>(<span>left, right, equal_nan=False)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Test whether shapes and all elements match.</p>
-<p>Test whether shapes and elements match, optionally considering NaNs equal.</p></div>
+<p><code>equal_nan=True</code> treats two NaN values as equal.</p></div>
 </dd>
 <dt id="nvarray.logic.array_equiv"><code class="name flex">
 <span>def <span class="ident">array_equiv</span></span>(<span>left, right)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Test equality after broadcasting inputs.</p>
-<p>Test whether broadcastable arrays have equal elements.</p></div>
+<div class="desc"><p>Test whether arrays broadcast and are equal.</p></div>
 </dd>
 <dt id="nvarray.logic.bitwise_and"><code class="name flex">
 <span>def <span class="ident">bitwise_and</span></span>(<span>left, right, out=None, *, casting='same_kind', order='C')</span>

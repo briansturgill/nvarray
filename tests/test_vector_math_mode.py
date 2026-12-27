@@ -217,6 +217,7 @@ def test_arccos_near_endpoint_density(count):
     np.testing.assert_array_max_ulp(result, scalar, maxulp=4)
 
 
+@pytest.mark.filterwarnings("ignore:invalid value encountered:RuntimeWarning")
 @pytest.mark.parametrize("bad", [1.01, -1.01, np.inf, np.nan])
 def test_arccos_outside_domain_at_end(bad):
     source = nv.linspace(-1.0, 1.0, 1025)

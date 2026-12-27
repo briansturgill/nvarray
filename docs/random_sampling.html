@@ -85,7 +85,7 @@ empty shape returns a scalar. The dtype is int or bool.</p></div>
 <div class="desc"><p>Seed the independent C++ generator.</p>
 <p>Integer seeds are reduced modulo 2**32. Other supported seed types
 are converted with Python's standard-library seeding. Sequences do not
-reproduce Python or NumPy, and distributions can vary between C++ libraries.
+reproduce Python or NumPy. They are the same on every platform.
 This does not change Python's global random generator.</p></div>
 </dd>
 <dt id="nvarray.random_sampling.uniform"><code class="name flex">

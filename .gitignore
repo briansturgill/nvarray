@@ -20,3 +20,6 @@ __pycache__/
 !nvarray/_kernels/*.cpp
 !tests/kernel_speed.cpp
 /docs/nvarray/
+/AI Files/*
+!/AI Files/tools/
+!/AI Files/PUBLIC_API_COVERAGE.csv

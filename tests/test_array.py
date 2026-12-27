@@ -2034,6 +2034,7 @@ def test_reversed_float_rows_match_strided_flags_and_bits(operation, both_nan):
             gc.enable()
 
 
+@pytest.mark.filterwarnings("ignore:invalid value encountered:RuntimeWarning")
 @pytest.mark.parametrize("operation", [qa.sin, qa.cos, qa.tan, qa.arccos])
 def test_contiguous_float_math_matches_strided(operation):
     data = np.array([-np.inf, -1.0, -0.0, 0.5, 1.0, np.inf, np.nan])
@@ -4230,6 +4231,7 @@ def test_tuple_operand_row_augmented_assignment_and_chain():
         readonly[0] += (1, 2, 3)
 
 
+@pytest.mark.filterwarnings("ignore:invalid value encountered:RuntimeWarning")
 @pytest.mark.parametrize(
     "operation", [operator.iadd, operator.isub, operator.imul, operator.itruediv]
 )
@@ -5974,6 +5976,7 @@ def test_sqrt_reversed_simd_boundaries_and_dimensions(shape):
     np.testing.assert_array_equal(output.tolist(), expected)
 
 
+@pytest.mark.filterwarnings("ignore:invalid value encountered:RuntimeWarning")
 def test_large_stepped_integer_sqrt_preserves_output_gaps():
     shape = (4, 512, 16)
     raw = (np.arange(math.prod(shape), dtype=np.int64) % 127 + 1).reshape(shape)
@@ -9997,6 +10000,7 @@ def test_sine_reuses_stepped_integer_output_with_repeated_and_wide_values():
     np.testing.assert_array_equal(data[..., 1::2], -42.0)
 
 
+@pytest.mark.filterwarnings("ignore:invalid value encountered:RuntimeWarning")
 @pytest.mark.parametrize("special", [0.0, -0.0, 3.0, float("inf"), float("nan")])
 def test_sin_out_chunk_boundaries_and_exceptional_values(special):
     values = np.linspace(-0.9, 0.9, 257)

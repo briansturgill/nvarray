@@ -876,7 +876,8 @@ cdef void _repeat_corner(
 ) noexcept:
     # The first copy is in the corner. Fill each axis from what is there already.
     cdef Py_ssize_t span = result._steps[axis] * width, i
-    if axis + 1 < result._ndim:
+    # The test against 3 shows the compiler that dims is never read past its end.
+    if axis < 3 and axis + 1 < result._ndim:
         for i in range(dims[axis]):
             _repeat_corner(target + i * span, result, dims, axis + 1, width)
     _repeat_written_prefix(target, dims[axis] * span, result._dims[axis] * span)

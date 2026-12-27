@@ -15,6 +15,7 @@ from tests.test_public_paths import ENTRIES
         "nvarray.logic.allclose",
     ],
 )
+@pytest.mark.filterwarnings("ignore:One of rtol or atol is not valid:RuntimeWarning")
 @pytest.mark.parametrize("reversed_view", [False, True])
 def test_independent_tolerances(api, reversed_view):
     _, operation, _ = ENTRIES[api]
