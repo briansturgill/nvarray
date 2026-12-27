@@ -10,7 +10,9 @@ readme = "README.md"
 requires-python = ">=3.12"
 
 [project.optional-dependencies]
-test = ["pytest", "pytest-benchmark", "numpy", "manifold3d==3.5.5"]
+# manifold3d asks for numpy>=1.26.0b1, and that beta lets pip pick NumPy prereleases.
+# The <2.6 limit keeps 2.6.0rc1 out. Raise it once the tests pass with NumPy 2.6.
+test = ["pytest", "pytest-benchmark", "numpy<2.6", "manifold3d==3.5.5"]
 docs = ["pdoc3"]
 packaging = ["build", "twine", "cibuildwheel"]
 
