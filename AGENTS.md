@@ -13,6 +13,12 @@ Start with the shared portable loop. If a call is slow, find out why first. If i
 
 Add native code only when the loop itself is the problem and the speed justifies it, above all where a call is more than 1.2x slower than NumPy. Keep it all in `nvarray/_kernels/native.h`. The portable loop stays as its fallback and its tail. One native loop should serve as many operations as it can. If it isn't clearly faster in the built nvarray, take it out again.
 
+## Speed priorities
+
+Small arrays matter most, around 40 points and up to about 200 elements. Next come arrays of 1,500 to 150,000 numbers, the usual size of a 3D model.
+
+Don't accept a speedup for large arrays if it slows small ones.
+
 ## Measurement and verification
 
 - Before changing a kernel, read the latest relevant benchmark reports for the current machine. Measure a baseline if the reports do not represent the current checkout.
