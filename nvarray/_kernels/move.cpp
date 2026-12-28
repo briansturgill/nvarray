@@ -365,6 +365,17 @@ void mask_scatter(T *target, const Py_ssize_t *steps, const byte *mask, const Py
 
 void nvarray_copy(const void *source, const Py_ssize_t *steps, void *out, const Py_ssize_t *out_steps,
                   const Py_ssize_t *dims, int ndim, int width) noexcept {
+    if (ndim == 1 && *steps == 1 && *out_steps == 1) {
+        std::memcpy(out, source, *dims * width);
+        return;
+    }
+    // A few elements take less time than getting ready for more.
+    if (ndim == 1 && width == 8 && *dims <= 16) {
+        const auto *from = static_cast<const word *>(source);
+        auto *to = static_cast<word *>(out);
+        for (Py_ssize_t i = 0; i < *dims; ++i) to[i * *out_steps] = from[i * *steps];
+        return;
+    }
     static const byte idle = 0;
     nvarray_side from = {source, width == 1 ? 2 : 1, {}};
     const nvarray_side nothing = {&idle, 2, {}};

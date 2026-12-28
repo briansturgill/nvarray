@@ -311,6 +311,11 @@ cdef extern from *:
     void nvarray_release_storage_ref(_StorageData *storage) noexcept
 
 
+cdef inline int _width_shift(Py_ssize_t width) noexcept:
+    # For shifting by, as elements are 1 or 8 bytes. Dividing takes far longer.
+    return 3 if width == 8 else 0
+
+
 cdef struct _ExportedBuffer:
     PyObject *storage
     _StorageData *backing
@@ -402,14 +407,15 @@ cdef class nvarray:
     def __getbuffer__(self, Py_buffer *view, int flags):
         cdef _ExportedBuffer *export
         cdef Py_buffer layout
-        cdef Py_ssize_t i, width, size
+        cdef Py_ssize_t i, width, size, most
         cdef bint readonly, c_contiguous, f_contiguous
         cdef object owner
         if self._storage == NULL:
             raise BufferError("array has no storage")
         width = _itemsize(self._storage.kind)
         size = _array_size(self)
-        if size > PY_SSIZE_T_MAX // width:
+        most = PY_SSIZE_T_MAX >> _width_shift(width)
+        if size > most:
             raise BufferError("array is too large to export")
         readonly = self._storage.readonly
         if readonly and (flags & PyBUF_WRITABLE):
@@ -418,10 +424,7 @@ cdef class nvarray:
         if export == NULL:
             raise MemoryError()
         for i in range(self._ndim):
-            if (
-                self._steps[i] > PY_SSIZE_T_MAX // width
-                or self._steps[i] < (-PY_SSIZE_T_MAX - 1) // width
-            ):
+            if self._steps[i] > most or self._steps[i] < -most - 1:
                 PyMem_Free(export)
                 raise BufferError("array stride is too large to export")
             export.shape[i] = self._dims[i]
@@ -608,12 +611,12 @@ cdef class nvarray:
             linear //= dim
         return offset
 
-    cdef object _get(self, Py_ssize_t offset):
+    cdef inline object _get(self, Py_ssize_t offset):
         if self._storage.kind == FLOAT:
             return (<double*>self._storage.data)[offset]
         if self._storage.kind == INT:
             return (<int64_t*>self._storage.data)[offset]
-        return bool((<unsigned char*>self._storage.data)[offset])
+        return (<unsigned char*>self._storage.data)[offset] != 0
 
     cdef void _set(self, Py_ssize_t offset, object value) except *:
         cdef long long integer
@@ -628,11 +631,6 @@ cdef class nvarray:
     cdef inline Py_ssize_t _scalar_offset(self, object key) except? -1:
         cdef Py_ssize_t index = _checked_scalar_index(key, self._dims[0])
         return self._offset + index * self._steps[0]
-
-    cdef inline Py_ssize_t _scalar_offset_2d(self, tuple key) except? -1:
-        cdef Py_ssize_t row = _checked_scalar_index(key[0], self._dims[0])
-        cdef Py_ssize_t column = _checked_scalar_index(key[1], self._dims[1])
-        return self._offset + row * self._steps[0] + column * self._steps[1]
 
     cdef inline void _set_scalar(self, Py_ssize_t offset, object value) except *:
         if self._storage.kind == FLOAT and PyFloat_CheckExact(value):
@@ -755,78 +753,36 @@ cdef class nvarray:
 
     def __getitem__(self, key):
         cdef Py_ssize_t offset
+        if type(key) is int:
+            if self._ndim == 1:
+                return self._get(self._scalar_offset(key))
+            if self._ndim == 2:
+                return _row_view(self, self._scalar_offset(key))
+        elif self._ndim == 2:
+            offset = self._offset
+            if nvarray_quick_pair(key, self._dims, self._steps, &offset):
+                return self._get(offset)
+        return self._select_any(key)
+
+    cdef object _select_any(self, object key):
+        # Everything but single numbers and rows. Apart, for what this needs would make
+        # those slower.
+        cdef Py_ssize_t offset
         cdef _BasicIndex basic
-        cdef int kind
         cdef tuple child_layout
         cdef object selected
-        if self._ndim == 1 and type(key) is int:
-            offset = self._scalar_offset(key)
-            kind = self._storage.kind
-            if kind == FLOAT:
-                return (<double*>self._storage.data)[offset]
-            if kind == INT:
-                return (<int64_t*>self._storage.data)[offset]
-            return (<unsigned char*>self._storage.data)[offset] != 0
-        if self._ndim == 2:
-            if type(key) is int:
-                return _row_view(self, self._scalar_offset(key))
-            if _is_2d_scalar_key(key):
-                return self._get(self._scalar_offset_2d(<tuple>key))
         if type(key) is nvarray:
             return _gather(self, key)
-        cdef slice simple_slice
-        if self._ndim == 1 and type(key) is slice:
-            simple_slice = key
-            if (
-                simple_slice.start is None
-                and simple_slice.stop is None
-                and (
-                    simple_slice.step is None
-                    or (type(simple_slice.step) is int and simple_slice.step == 1)
-                )
-            ):
-                return _view_1d_same(self)
-            if (
-                simple_slice.start is None
-                and simple_slice.stop is None
-                and type(simple_slice.step) is int
-                and simple_slice.step == -1
-            ):
-                return _view(
-                    self,
-                    self._shape,
-                    (-self._steps[0],),
-                    self._offset + (self._dims[0] - 1) * self._steps[0],
-                )
-        if self._ndim == 2 and type(key) is slice:
-            simple_slice = key
-            if (
-                simple_slice.start is None
-                and simple_slice.stop is None
-                and (
-                    simple_slice.step is None
-                    or (type(simple_slice.step) is int and simple_slice.step == 1)
-                )
-            ):
-                return _view(self, self._shape, self._strides, self._offset)
-            if (
-                simple_slice.start is None
-                and simple_slice.stop is None
-                and type(simple_slice.step) is int
-                and simple_slice.step == -1
-            ):
-                return _view(
-                    self,
-                    self._shape,
-                    (-self._steps[0], self._steps[1]),
-                    self._offset + (self._dims[0] - 1) * self._steps[0],
-                )
+        if nvarray_quick_index(
+            key, self._dims, self._steps, self._ndim, self._offset, &basic
+        ):
+            if basic.ndim == 0:
+                return self._get(basic.offset)
+            return _basic_index_view(self, &basic)
         if self._ndim > 1 and type(key) is int:
             offset = self._scalar_offset(key)
             child_layout = _indexed_child_layout(self)
             return _view(self, child_layout[0], child_layout[1], offset)
-        if self._ndim == 2 and nvarray_simple_2d_slices(key):
-            return _slice_view_2d(self, key[0], key[1])
         if _basic_index(self, key, &basic):
             if basic.ndim == 0:
                 return self._get(basic.offset)
@@ -840,7 +796,6 @@ cdef class nvarray:
 
     def __setitem__(self, key, value):
         cdef Py_ssize_t offset
-        cdef _BasicIndex basic
         cdef int kind
         if self._storage.readonly:
             self._require_writable()
@@ -856,30 +811,42 @@ cdef class nvarray:
             else:
                 self._set_scalar(offset, value)
             return
-        if self._ndim == 2 and _is_2d_scalar_key(key):
-            self._set_scalar(self._scalar_offset_2d(<tuple>key), value)
-            return
+        if self._ndim == 2:
+            offset = self._offset
+            if nvarray_quick_pair(key, self._dims, self._steps, &offset):
+                self._set_scalar(offset, value)
+                return
+        self._store_any(key, value)
+
+    cdef int _store_any(self, object key, object value) except -1:
+        cdef _BasicIndex basic
         if type(key) is int:
             basic.offset = self._scalar_offset(key)
             basic.ndim = self._ndim - 1
             memcpy(basic.dims, self._dims + 1, basic.ndim * sizeof(Py_ssize_t))
             memcpy(basic.steps, self._steps + 1, basic.ndim * sizeof(Py_ssize_t))
             _assign_layout(self, &basic, value)
-            return
-        if type(key) is not nvarray and _basic_index(self, key, &basic):
+            return 0
+        if type(key) is not nvarray and (
+            nvarray_quick_index(
+                key, self._dims, self._steps, self._ndim, self._offset, &basic
+            )
+            or _basic_index(self, key, &basic)
+        ):
             if basic.ndim == 0:
                 self._set_scalar(basic.offset, value)
             else:
                 _assign_layout(self, &basic, value)
-            return
+            return 0
         if isinstance(key, (list, nvarray)) or _has_advanced_index(key):
             _scatter(self, key, value)
-            return
+            return 0
         cdef object selected = self._select(key)
         if isinstance(selected, nvarray):
             (<nvarray>selected)._assign(value)
         else:
             self._set_scalar(selected, value)
+        return 0
 
     cdef object _select(self, object key):
         cdef tuple keys
@@ -1838,15 +1805,6 @@ cdef inline Py_ssize_t _checked_scalar_index(object key, Py_ssize_t dim) except 
     return index
 
 
-cdef inline bint _is_2d_scalar_key(object key) noexcept:
-    return (
-        type(key) is tuple
-        and len(<tuple>key) == 2
-        and type((<tuple>key)[0]) is int
-        and type((<tuple>key)[1]) is int
-    )
-
-
 cdef inline bint _full_scalar_index(
     nvarray source, tuple key, Py_ssize_t *offset
 ) except -1:
@@ -1865,11 +1823,108 @@ cdef inline bint _full_scalar_index(
     return True
 
 
-cdef struct _BasicIndex:
-    Py_ssize_t ndim
-    Py_ssize_t offset
-    Py_ssize_t dims[4]
-    Py_ssize_t steps[4]
+cdef extern from *:
+    """
+    struct nvarray_basic_index { Py_ssize_t ndim, offset, dims[4], steps[4]; };
+
+    // A plain int within an axis. False if it is anything else.
+    static inline bool nvarray_quick_place(PyObject *part, Py_ssize_t size, Py_ssize_t *place) noexcept {
+        if (!PyLong_CheckExact(part)) return false;
+    #if PY_VERSION_HEX >= 0x030C0000
+        if (!PyUnstable_Long_IsCompact(reinterpret_cast<PyLongObject *>(part))) return false;
+        Py_ssize_t index = PyUnstable_Long_CompactValue(reinterpret_cast<PyLongObject *>(part));
+    #else
+        int overflow = 0;
+        Py_ssize_t index = Py_ssize_t(PyLong_AsLongLongAndOverflow(part, &overflow));
+        if (overflow) return false;
+    #endif
+        if (index < 0) index += size;
+        *place = index;
+        return index >= 0 && index < size;
+    }
+
+    // Two of them, for one element. `offset` changes only if that is so.
+    static inline bool nvarray_quick_pair(PyObject *key, const Py_ssize_t *dims, const Py_ssize_t *steps,
+                                          Py_ssize_t *offset) noexcept {
+        Py_ssize_t row, column;
+        if (!PyTuple_CheckExact(key) || PyTuple_GET_SIZE(key) != 2) return false;
+        if (!nvarray_quick_place(PyTuple_GET_ITEM(key, 0), dims[0], &row)) return false;
+        if (!nvarray_quick_place(PyTuple_GET_ITEM(key, 1), dims[1], &column)) return false;
+        *offset += row * steps[0] + column * steps[1];
+        return true;
+    }
+
+    // The usual slices: limits that are plain ints or left out, and a small step.
+    static inline bool nvarray_quick_slice(PyObject *key, Py_ssize_t size, Py_ssize_t *start,
+                                           Py_ssize_t *step, Py_ssize_t *length) noexcept {
+        auto *parts = reinterpret_cast<PySliceObject *>(key);
+        const auto read = [](PyObject *part, Py_ssize_t none, Py_ssize_t *value) {
+            int overflow = 0;
+            *value = none;
+            if (part == Py_None) return true;
+            if (!PyLong_CheckExact(part)) return false;
+            *value = Py_ssize_t(PyLong_AsLongLongAndOverflow(part, &overflow));
+            return !overflow;
+        };
+        Py_ssize_t stop;
+        if (!read(parts->step, 1, step) || !*step || *step < -4 || *step > 4) return false;
+        const bool back = *step < 0;
+        if (!read(parts->start, back ? PY_SSIZE_T_MAX : 0, start)) return false;
+        if (!read(parts->stop, back ? PY_SSIZE_T_MIN : PY_SSIZE_T_MAX, &stop)) return false;
+        if (*step == 1) {
+            if (*start < 0) *start = *start + size < 0 ? 0 : *start + size;
+            if (stop < 0) stop += size;
+            if (*start > size) *start = size;
+            if (stop > size) stop = size;
+            *length = stop > *start ? stop - *start : 0;
+        } else *length = PySlice_AdjustIndices(size, start, &stop, *step);
+        return true;
+    }
+
+    // Slices and ints, one for each of the first axes. False for anything else, mistakes
+    // too, which `_basic_index` and those after it see to.
+    static inline bool nvarray_quick_index(PyObject *key, const Py_ssize_t *dims, const Py_ssize_t *steps,
+                                           Py_ssize_t ndim, Py_ssize_t offset, nvarray_basic_index *out) noexcept {
+        Py_ssize_t count = 1, axis = 0;
+        const bool several = PyTuple_CheckExact(key);
+        if (several) count = PyTuple_GET_SIZE(key);
+        else if (!PySlice_Check(key)) return false;
+        if (count > ndim) return false;
+        out->ndim = 0;
+        for (; axis < count; ++axis) {
+            PyObject *part = several ? PyTuple_GET_ITEM(key, axis) : key;
+            if (PySlice_Check(part)) {
+                Py_ssize_t start, step, length;
+                if (!nvarray_quick_slice(part, dims[axis], &start, &step, &length)) return false;
+                offset += start * steps[axis];
+                out->dims[out->ndim] = length;
+                out->steps[out->ndim++] = steps[axis] * step;
+            } else {
+                Py_ssize_t place;
+                if (!nvarray_quick_place(part, dims[axis], &place)) return false;
+                offset += place * steps[axis];
+            }
+        }
+        for (; axis < ndim; ++axis) {
+            out->dims[out->ndim] = dims[axis];
+            out->steps[out->ndim++] = steps[axis];
+        }
+        out->offset = offset;
+        return true;
+    }
+    """
+    ctypedef struct _BasicIndex "nvarray_basic_index":
+        Py_ssize_t ndim
+        Py_ssize_t offset
+        Py_ssize_t dims[4]
+        Py_ssize_t steps[4]
+    bint nvarray_quick_pair(
+        object key, const Py_ssize_t *dims, const Py_ssize_t *steps, Py_ssize_t *offset
+    ) noexcept
+    bint nvarray_quick_index(
+        object key, const Py_ssize_t *dims, const Py_ssize_t *steps, Py_ssize_t ndim,
+        Py_ssize_t offset, _BasicIndex *out
+    ) noexcept
 
 
 @cython.overflowcheck(True)
@@ -1992,53 +2047,21 @@ cdef inline int _set_index_layout(nvarray result, _BasicIndex *layout) except -1
 
 cdef nvarray _basic_index_view(nvarray source, _BasicIndex *layout):
     cdef nvarray result = nvarray.__new__(nvarray)
+    cdef Py_ssize_t i
+    cdef bint same_shape = layout.ndim == source._ndim, same_strides = same_shape
+    for i in range(layout.ndim):
+        result._dims[i] = layout.dims[i]
+        result._steps[i] = layout.steps[i]
+        same_shape &= layout.dims[i] == source._dims[i]
+        same_strides &= layout.steps[i] == source._steps[i]
     result._share_storage(source)
-    _set_index_layout(result, layout)
-    return result
-
-
-cdef extern from *:
-    """
-    static inline bool nvarray_simple_2d_slice_steps(PyObject *key, Py_ssize_t *steps) noexcept {
-        if (!PyTuple_CheckExact(key) || PyTuple_GET_SIZE(key) != 2) return false;
-        for (Py_ssize_t i = 0; i < 2; ++i) {
-            auto *item = PyTuple_GET_ITEM(key, i);
-            if (!PySlice_Check(item)) return false;
-            auto *step = reinterpret_cast<PySliceObject *>(item)->step;
-            if (step == Py_None) {
-                steps[i] = 1;
-                continue;
-            }
-            if (!PyLong_CheckExact(step)) return false;
-            int overflow;
-            const auto stride = PyLong_AsLongLongAndOverflow(step, &overflow);
-            if (overflow || stride < -4 || stride > 4) return false;
-            steps[i] = static_cast<Py_ssize_t>(stride);
-        }
-        return true;
-    }
-
-    static inline bool nvarray_simple_2d_slices(PyObject *key) noexcept {
-        Py_ssize_t steps[2];
-        return nvarray_simple_2d_slice_steps(key, steps);
-    }
-
-
-    """
-    bint nvarray_simple_2d_slices(object key) noexcept
-    bint nvarray_simple_2d_slice_steps(object key, Py_ssize_t *steps) noexcept
-
-
-cdef nvarray _slice_view_2d(nvarray source, object first, object second):
-    cdef Py_ssize_t start0, stop0, step0, length0, start1, stop1, step1, length1
-    PySlice_GetIndicesEx(first, source._dims[0], &start0, &stop0, &step0, &length0)
-    PySlice_GetIndicesEx(second, source._dims[1], &start1, &stop1, &step1, &length1)
-    return _view(
-        source,
-        (length0, length1),
-        (source._steps[0] * step0, source._steps[1] * step1),
-        source._offset + start0 * source._steps[0] + start1 * source._steps[1],
+    result._ndim = layout.ndim
+    result._offset = layout.offset
+    result._shape = source._shape if same_shape else _layout_tuple(layout.dims, layout.ndim)
+    result._strides = (
+        source._strides if same_strides else _layout_tuple(layout.steps, layout.ndim)
     )
+    return result
 
 
 cdef nvarray _view(nvarray source, tuple shape, tuple strides, Py_ssize_t offset):
@@ -2139,18 +2162,30 @@ cdef nvarray _row_view(nvarray source, Py_ssize_t offset):
     return result
 
 
+cdef extern from *:
+    """
+    // True if only an iterator and the variable it was read into still hold a row.
+    static inline bool nvarray_let_go(PyObject *value) noexcept {
+    #if defined(Py_GIL_DISABLED) || defined(PYPY_VERSION)
+        return false;
+    #else
+        return Py_REFCNT(value) == 2;
+    #endif
+    }
+    """
+    bint nvarray_let_go(object value) noexcept
+
+
 @cython.freelist(8)
 cdef class _QArrayIterator:
     cdef nvarray source
-    cdef tuple parent_shape, parent_strides, shape, strides
+    # The last two rows. A loop lets go of a row once it has the next one, so that
+    # the older can serve again. zip() does the same with its tuples.
+    cdef nvarray older, newer
     cdef Py_ssize_t index, step
 
     def __init__(self, nvarray source, bint reverse):
         self.source = source
-        self.parent_shape = source._shape
-        self.parent_strides = source._strides
-        self.shape = source._shape[1:]
-        self.strides = source._strides[1:]
         self.step = -1 if reverse else 1
         self.index = source._dims[0] - 1 if reverse else 0
 
@@ -2159,38 +2194,43 @@ cdef class _QArrayIterator:
 
     def __next__(self):
         cdef nvarray source = self.source
-        cdef object result
-        if source is None or self.index < 0 or self.index >= source._dims[0]:
-            self.source = None
+        cdef Py_ssize_t index = self.index, offset
+        if source is None or index < 0 or index >= source._dims[0]:
+            self.source = self.older = self.newer = None
             raise StopIteration
-        if source._ndim == 1:
-            if source._storage.kind == INT:
-                result = (<int64_t*>source._storage.data)[
-                    source._offset + self.index * source._steps[0]
-                ]
-            else:
-                result = source._get(source._offset + self.index * source._steps[0])
-            self.index += self.step
-            return result
+        self.index = index + self.step
+        offset = source._offset + index * source._steps[0]
+        if source._ndim > 1:
+            return self._row(source, offset)
+        if source._storage.kind == FLOAT:
+            return (<double*>source._storage.data)[offset]
+        return source._get(offset)
+
+    cdef nvarray _row(self, nvarray source, Py_ssize_t offset):
+        cdef nvarray row = self.older, last = self.newer
+        cdef Py_ssize_t axis
+        # With the same storage, only calling __init__ could have changed anything else.
         if (
-            source._shape is not self.parent_shape
-            or source._strides is not self.parent_strides
+            row is None
+            or not nvarray_let_go(<object>row)
+            or row._storage != source._storage
         ):
-            self.parent_shape = source._shape
-            self.parent_strides = source._strides
-            self.shape = source._shape[1:]
-            self.strides = source._strides[1:]
-        if len(self.shape) == 0:
-            result = source._get(source._offset + self.index * source._steps[0])
-        else:
-            result = _view(
-                source,
-                self.shape,
-                self.strides,
-                source._offset + self.index * source._steps[0],
-            )
-        self.index += self.step
-        return result
+            row = nvarray.__new__(nvarray)
+            row._share_storage(source)
+            if last is not None and last._storage == source._storage:
+                row._shape = last._shape
+                row._strides = last._strides
+            else:
+                row._shape = source._shape[1:]
+                row._strides = source._strides[1:]
+            row._ndim = source._ndim - 1
+            for axis in range(row._ndim):
+                row._dims[axis] = source._dims[axis + 1]
+                row._steps[axis] = source._steps[axis + 1]
+        row._offset = offset
+        self.older = last
+        self.newer = row
+        return row
 
     @cython.binding(False)
     def __length_hint__(self):
@@ -2203,11 +2243,6 @@ cdef class _QArrayIterator:
 cdef _QArrayIterator _new_array_iterator(nvarray source, bint reverse):
     cdef _QArrayIterator result = _QArrayIterator.__new__(_QArrayIterator)
     result.source = source
-    if source._ndim != 1:
-        result.parent_shape = source._shape
-        result.parent_strides = source._strides
-        result.shape = source._shape[1:]
-        result.strides = source._strides[1:]
     result.step = -1 if reverse else 1
     result.index = source._dims[0] - 1 if reverse else 0
     return result

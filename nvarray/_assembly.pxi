@@ -131,6 +131,14 @@ cdef list _join_items(object arrays, bint *numbers):
     return items
 
 
+cdef bint _all_vectors(list items) noexcept:
+    cdef Py_ssize_t i
+    for i in range(len(items)):
+        if type(items[i]) is not nvarray or (<nvarray>items[i])._ndim != 1:
+            return False
+    return len(items) > 0
+
+
 cdef int _join_kind(list items, object out, object dtype, object casting) except -1:
     cdef nvarray item
     cdef int kind = BOOL
@@ -244,15 +252,63 @@ cdef nvarray _concatenate(
     )
 
 
+cdef nvarray _join_rows(object arrays):
+    # Arrays of floats or ints, one after the other. None if they need more than that.
+    cdef nvarray first, item, result
+    cdef _BasicIndex part
+    cdef Py_ssize_t i, total = 0
+    if not arrays or type(arrays[0]) is not nvarray:
+        return None
+    first = arrays[0]
+    if first._ndim > 2 or first._storage.kind == BOOL:
+        return None
+    for i in range(len(arrays)):
+        if type(arrays[i]) is not nvarray:
+            return None
+        item = arrays[i]
+        if (
+            item._ndim != first._ndim
+            or item._storage.kind != first._storage.kind
+            or (item._ndim == 2 and item._dims[1] != first._dims[1])
+            or item._dims[0] > PY_SSIZE_T_MAX - total
+        ):
+            return None
+        total += item._dims[0]
+    result = _new_array(_shape_with(first, 0, total), first._storage.kind, False)
+    part.ndim = result._ndim
+    part.offset = 0
+    part.dims[1] = result._dims[1]
+    part.steps[0], part.steps[1] = result._steps[0], result._steps[1]
+    for i in range(len(arrays)):
+        item = arrays[i]
+        part.dims[0] = item._dims[0]
+        _move_layout(result, &part, item)
+        part.offset += item._dims[0] * result._steps[0]
+    return result
+
+
 def concatenate(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
     """Join arrays along an existing axis.
 
     `out` must have the exact result shape. `dtype` selects the result type;
     it cannot be combined with out. `casting` controls input conversions.
     """
-    cdef nvarray output = _join_output(out, dtype, casting)
+    cdef nvarray output
     cdef bint numbers
-    cdef list items = _join_items(arrays, &numbers)
+    cdef list items
+    if (
+        type(arrays) in (tuple, list)
+        and out is None
+        and dtype is None
+        and type(axis) is int
+        and axis == 0
+        and casting == "same_kind"
+    ):
+        output = _join_rows(arrays)
+        if output is not None:
+            return output
+    output = _join_output(out, dtype, casting)
+    items = _join_items(arrays, &numbers)
     return _concatenate(items, numbers, axis, output, dtype, casting)
 
 
@@ -267,14 +323,14 @@ def stack(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
     cdef nvarray first, item, output = _join_output(out, dtype, casting)
     cdef bint numbers
     cdef list items = _join_items(arrays, &numbers)
-    cdef Py_ssize_t ax = operator.index(axis), ndim
-    cdef tuple shape
+    cdef Py_ssize_t ax = axis if type(axis) is int else operator.index(axis), ndim, i
+    cdef Py_ssize_t dims[5]
     cdef int kind
     if not items:
         raise ValueError("need at least one array to stack")
     first = items[0]
     for item in items:
-        if item is not first and item._shape != first._shape:
+        if item is not first and not _same_dims(item, first):
             raise ValueError("all arrays must have the same shape")
     ndim = 0 if numbers else first._ndim
     if ax < 0:
@@ -285,8 +341,11 @@ def stack(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
     if numbers:
         # Each number is an array of one element, so these only need to be joined.
         return _join(items, (len(items),), kind, 0, False, output)
-    shape = _shape_tuple(first._shape[:ax] + (len(items),) + first._shape[ax:])
-    return _join(items, shape, kind, ax, True, output)
+    if ndim == 4:
+        raise ValueError("arrays must have one to four dimensions")
+    for i in range(ndim + 1):
+        dims[i] = first._dims[i - (i > ax)] if i != ax else len(items)
+    return _join(items, _layout_tuple(dims, ndim + 1), kind, ax, True, output)
 
 
 def hstack(arrays):
@@ -305,10 +364,13 @@ def vstack(arrays):
 
     Stack arrays vertically after promoting one-dimensional inputs."""
     cdef list items = list(arrays)
-    if items and builtins.all(
-        isinstance(value, nvarray) and value.ndim == 1 for value in items
-    ):
+    cdef nvarray result
+    if _all_vectors(items):
         return stack(items)
+    if items and type(items[0]) is nvarray and (<nvarray>items[0])._ndim == 2:
+        result = _join_rows(items)
+        if result is not None:
+            return result
     return concatenate([atleast_2d(value) for value in items])
 
 
@@ -318,9 +380,7 @@ def column_stack(arrays):
     Stack one-dimensional inputs as columns alongside two-dimensional inputs."""
     cdef list items = list(arrays), values = []
     cdef nvarray a
-    if items and builtins.all(
-        isinstance(value, nvarray) and value.ndim == 1 for value in items
-    ):
+    if _all_vectors(items):
         return stack(items, axis=1)
     for value in items:
         a = _as_array(value) if _is_scalar_input(value) else asarray(value)
@@ -342,6 +402,33 @@ def cross(left, right):
     cdef Py_ssize_t x = a._ndim - 1, y = b._ndim - 1, count
     cdef int kind = _product_kind(a, b), status
     cdef _HeldNumber held
+    cdef const double *u
+    cdef const double *v
+    cdef double answer[3]
+    if (
+        a._ndim == 1
+        and b._ndim == 1
+        and a._dims[0] == 3
+        and b._dims[0] == 3
+        and a._storage.kind == FLOAT
+        and b._storage.kind == FLOAT
+    ):
+        # Two vectors. Infinities and NaNs may need a warning, so they go on below.
+        u = <const double*>a._storage.data + a._offset
+        v = <const double*>b._storage.data + b._offset
+        x, y = a._steps[0], b._steps[0]
+        answer[0] = u[x] * v[2 * y] - u[2 * x] * v[y]
+        answer[1] = u[2 * x] * v[0] - u[0] * v[2 * y]
+        answer[2] = u[0] * v[y] - u[x] * v[0]
+        if (
+            c_isfinite(answer[0])
+            and c_isfinite(answer[1])
+            and c_isfinite(answer[2])
+        ):
+            target = _new_vector((3,), 3, FLOAT, False)
+            memcpy(target._storage.data, answer, sizeof(answer))
+            return target
+        x = y = 0
     if a._dims[x] not in (2, 3) or b._dims[y] not in (2, 3):
         raise ValueError("cross product requires vectors of length 2 or 3")
     if kind == BOOL:

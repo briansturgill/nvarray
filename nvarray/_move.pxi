@@ -233,11 +233,43 @@ cdef inline bint _fits(const _BasicIndex *to, nvarray source) noexcept:
     return True
 
 
+cdef inline bint _store_few(
+    nvarray target, const _BasicIndex *to, nvarray source
+) noexcept:
+    # A row or two of the same shape and type. Reading them all first allows overlap.
+    cdef int64_t held[16]
+    cdef const int64_t *start
+    cdef int64_t *out
+    cdef Py_ssize_t i, j, rows = 1, row_step = 0, row_out = 0
+    cdef Py_ssize_t last = to.ndim - 1, columns = to.dims[last]
+    if source._ndim != to.ndim or last > 1 or source._dims[last] != columns:
+        return False
+    if source._storage.kind != target._storage.kind or source._storage.kind == BOOL:
+        return False
+    if last:
+        rows, row_step, row_out = to.dims[0], source._steps[0], to.steps[0]
+        if source._dims[0] != rows:
+            return False
+    if rows > 16 or columns > 16 or rows * columns > 16:
+        return False
+    start = <const int64_t*>source._storage.data + source._offset
+    out = <int64_t*>target._storage.data + to.offset
+    for i in range(rows):
+        for j in range(columns):
+            held[i * columns + j] = start[i * row_step + j * source._steps[last]]
+    for i in range(rows):
+        for j in range(columns):
+            out[i * row_out + j * to.steps[last]] = held[i * columns + j]
+    return True
+
+
 cdef void _assign_layout(nvarray target, const _BasicIndex *to, object value) except *:
     cdef nvarray source
     cdef Py_ssize_t axis, size = 1
     cdef Py_ssize_t still[4]
     cdef int64_t bits
+    if type(value) is nvarray and _store_few(target, to, <nvarray>value):
+        return
     for axis in range(to.ndim):
         size *= to.dims[axis]
         still[axis] = 0
