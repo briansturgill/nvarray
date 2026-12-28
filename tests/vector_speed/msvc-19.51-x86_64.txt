@@ -1779,7 +1779,7 @@ avx2	product bool, along the rows	0.86
 avx2	product bool, everything	1.01
 avx2	min float, down the columns	2.27
 avx2	min float, along the rows	1.74
-avx2	min float, everything	1.97
+avx2	min float, everything	1.04
 avx2	min int, down the columns	1.01
 avx2	min int, along the rows	0.84
 avx2	min int, everything	0.99
@@ -1788,7 +1788,7 @@ avx2	min bool, along the rows	0.91
 avx2	min bool, everything	1.01
 avx2	max float, down the columns	2.26
 avx2	max float, along the rows	1.66
-avx2	max float, everything	1.98
+avx2	max float, everything	1.02
 avx2	max int, down the columns	0.98
 avx2	max int, along the rows	0.89
 avx2	max int, everything	0.99

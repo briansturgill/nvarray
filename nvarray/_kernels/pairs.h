@@ -510,6 +510,11 @@ inline Py_ssize_t pair_tiles(kernel run, const plane &p, int width_a, int width_
 // Bytes go so many at a time that they need a longer row than others, so a few rows are
 // packed together. It shares nothing with pair_plane, or compilers would no longer make
 // the functions there one with it, and short rows would be slower.
+#if defined(_MSC_VER) && !defined(__clang__)
+constexpr Py_ssize_t long_bytes = 5 * short_row;
+#else
+constexpr Py_ssize_t long_bytes = 2 * short_row;
+#endif
 inline void byte_rows(kernel run, const plane &p) {
     using byte = unsigned char;
     alignas(32) char left[pair_block + spare], right[pair_block + spare], done[pair_block];
@@ -541,7 +546,7 @@ inline void pair_plane(kernel run, plane p, int width_a, int width_b, int width_
         p.rows -= row;
     }
     if (p.rows == 1 || p.size >= short_row) {
-        if (p.rows > 1 && p.size < 5 * short_row && width_a + width_b + width_out == 3) return byte_rows(run, p);
+        if (p.rows > 1 && p.size < long_bytes && width_a + width_b + width_out == 3) return byte_rows(run, p);
         for (Py_ssize_t row = 0; row < p.rows; ++row) {
             const char *a = p.a + row * p.row_a * width_a, *b = p.b + row * p.row_b * width_b;
             char *out = p.out + row * p.row_out * width_out;
@@ -637,7 +642,7 @@ inline void pair_walk(Run run, const nvarray_side *left, const nvarray_side *rig
     constexpr Py_ssize_t some = 128;
     Py_ssize_t columns = 1, length = inner.size;
     for (int i = 0; i < count - 1; ++i) columns *= axes[i].size;
-    if (inner.out > 1 && columns > 1 && columns <= tile_size && length > 4 * some) length = some;
+    if (inner.out > 1 && inner.out == columns && columns <= tile_size && length > 4 * some) length = some;
     const auto walk = [&](Py_ssize_t at_a, Py_ssize_t at_b, Py_ssize_t at_out, Py_ssize_t rows, const axis &row) {
         pair_plane(run, {a + at_a * width_a, b + at_b * width_b, out + at_out * width_out,
                          rows, length, row.a, row.b, row.out, inner.a, inner.b, inner.out},

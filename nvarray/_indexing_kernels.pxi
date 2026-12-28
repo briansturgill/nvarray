@@ -293,13 +293,13 @@ cdef nvarray _gather(nvarray source, object key):
     cdef PyObject *index_shape = NULL
     if source._storage.has_buffer and kind == BOOL:
         source = _copy_array(source)
+    if type(key) is not nvarray and not isinstance(key, tuple):
+        key = _index_array(key)
     place = _plain_places(source, key, &pick, few, &many, &index_shape)
     if place != NULL:
         result = _new_array(_picked_shape(&pick, <tuple>index_shape), kind, False)
         nvarray_gather(source._storage.data, &pick, place, result._storage.data, width)
         return result
-    if not isinstance(key, tuple):
-        key = _index_array(key)
     mask = _whole_mask(source, key)
     if mask is not None:
         if mask._storage.has_buffer:
@@ -344,13 +344,13 @@ cdef void _scatter(nvarray target, object key, object value) except *:
     cdef vector[int64_t] many
     cdef const int64_t *place
     cdef PyObject *index_shape = NULL
+    if type(key) is not nvarray and not isinstance(key, tuple):
+        key = _index_array(key)
     place = _plain_places(target, key, &pick, few, &many, &index_shape)
     if place != NULL and _is_number(value):
         _value_bits(kind, value, &bits)
         nvarray_scatter(target._storage.data, &pick, place, values, True, width)
         return
-    if place == NULL and not isinstance(key, tuple):
-        key = _index_array(key)
     mask = _whole_mask(target, key) if place == NULL else None
     if mask is not None:
         if mask._storage.has_buffer or _strided_storage_overlaps_output(

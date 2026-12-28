@@ -187,7 +187,12 @@ PAIRS_INLINE int64_t count_words(const word *a, Py_ssize_t size) {
 PAIRS_INLINE int64_t count_trues(const byte *a, Py_ssize_t step, Py_ssize_t size) {
     constexpr Py_ssize_t width = 32;
     int64_t total = 0;
-    if (step != 1 && size >= 8 && size < 4 * width) {
+#if defined(__clang__)
+    constexpr Py_ssize_t brief = width;  // it does well with the loops below
+#else
+    constexpr Py_ssize_t brief = 4 * width;
+#endif
+    if (step != 1 && size >= 8 && size < brief) {
         // Four counts at a time don't have to wait for each other.
         int64_t part[4] = {};
         for (; size >= 4; size -= 4, a += 4 * step)
@@ -420,6 +425,12 @@ PAIRS_INLINE void rows(const A *a, typename Op::state *out, const double *center
     if constexpr (is_extreme<Op>::value)
         // Apart, for calling a function makes rows of a few elements slower.
         if (p.size >= 16) return long_extremes<Op>(a, out, p);
+        else if (p.size == 3) {  // points and triangles
+            for (Py_ssize_t i = 0; i < p.count; ++i, a += p.row, out += p.out_row)
+                *out = Op::join(Op::join(Op::join(*out, Op::load(a[0], 0.0)), Op::load(a[p.step], 0.0)),
+                                Op::load(a[2 * p.step], 0.0));
+            return;
+        }
     for (Py_ssize_t i = 0; i < p.count; ++i, a += p.row, out += p.out_row) {
         if (is_truth<Op>::value && !p.out_row && *out != Op::start()) return;
         const double center = centered ? centers[i * p.out_row] : 0.0;
@@ -669,7 +680,9 @@ int nvarray_fold(const nvarray_side *source, const Py_ssize_t *dims, int ndim, u
             double *answer = static_cast<double *>(out);
             if (*answer == 0) *answer = first_zero(source, dims, ndim);
         }
-        if (quiet && read_state() != before) write_state(before);
+        // Looking first is quicker, but not where a NaN is to be expected.
+        const bool expected = op == nvarray_fold_nanmin || op == nvarray_fold_nanmax;
+        if (quiet && (expected || read_state() != before)) write_state(before);
         if (squared) {
             const float_state after = read_state();
             if (after != before) write_state(before);

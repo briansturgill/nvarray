@@ -174,7 +174,12 @@ PAIRS_INLINE bool by_doubles(const int64_t *x, const int64_t *y, int64_t *out, P
 // afterwards.
 template<class Op>
 PAIRS_INLINE void work(const int64_t *x, const int64_t *y, int64_t *out, Py_ssize_t size) {
-    if (size >= 16 && by_doubles<Op>(x, y, out, size)) return;
+#if defined(__clang__)
+    constexpr bool worth_it = true;
+#else
+    constexpr bool worth_it = !std::is_same<Op, modulo>::value;
+#endif
+    if (worth_it && size >= 16 && by_doubles<Op>(x, y, out, size)) return;
     bool zero = false, too_large = false;
     for (Py_ssize_t i = 0; i < size; ++i) {
         const int64_t a = x[i], b = y[i], divisor = uint(b) + 1 <= 1 ? 1 : b;
