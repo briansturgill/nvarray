@@ -416,16 +416,17 @@ bool nvarray_add_places(const int64_t *indices, const Py_ssize_t *index_steps, c
     uint64_t bad = 0;
     each_row(dims, index_steps, none, ndim - 1, [&](Py_ssize_t start, Py_ssize_t) {
         const int64_t *from = indices + start;
+        uint64_t wrong = 0;  // MSVC would keep `bad` in memory
         if (mode == nvarray_index_strict) {
             for (Py_ssize_t i = 0; i < size; ++i) {
                 const int64_t index = from[i * index_step];
-                bad |= uint64_t(index) >= uint64_t(length);
+                wrong |= uint64_t(index) >= uint64_t(length);
                 places[i] = int64_t(uint64_t(places[i]) + uint64_t(index) * uint64_t(step));
             }
         } else if (mode == nvarray_index_raise) {
             for (Py_ssize_t i = 0; i < size; ++i) {
                 const int64_t raw = from[i * index_step], index = raw + (raw < 0 ? length : 0);
-                bad |= uint64_t(index) >= uint64_t(length);
+                wrong |= uint64_t(index) >= uint64_t(length);
                 places[i] = int64_t(uint64_t(places[i]) + uint64_t(index) * uint64_t(step));
             }
         } else {
@@ -438,6 +439,7 @@ bool nvarray_add_places(const int64_t *indices, const Py_ssize_t *index_steps, c
                 places[i] += index * step;
             }
         }
+        bad |= wrong;
         places += size;
     });
     return !bad;
