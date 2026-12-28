@@ -433,7 +433,8 @@ cdef bint _scatter_widened(
     for i in range(pick.count):
         nvarray_convert(
             &side,
-            <char*>target._storage.data
+            <char*
+            >target._storage.data
             + (pick.origin + place[i]) * _itemsize(target._storage.kind),
             target._storage.kind,
             pick.steps,

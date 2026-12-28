@@ -3,6 +3,7 @@
 from libc.stdint cimport int32_t
 from libcpp cimport bool as cpp_bool
 
+
 cdef extern from *:
     """
     // DLPack, from its dlpack.h: how PyTorch, JAX, CuPy and others hand over arrays.
@@ -110,6 +111,7 @@ cdef extern from *:
         return nvarray_dl_take<nvarray_dl_old, nvarray_dl_old_name>(capsule, "used_dltensor", tensor);
     }
     """
+
     ctypedef struct _DLTensor "nvarray_dl_tensor":
         void *data
         int32_t device
@@ -122,8 +124,14 @@ cdef extern from *:
         uint64_t byte_offset
 
     object nvarray_dl_export(
-        object owner, void *data, int kind, int ndim, const Py_ssize_t *dims,
-        const Py_ssize_t *steps, bint versioned, uint64_t flags
+        object owner,
+        void *data,
+        int kind,
+        int ndim,
+        const Py_ssize_t *dims,
+        const Py_ssize_t *steps,
+        bint versioned,
+        uint64_t flags,
     )
     object nvarray_dl_import(
         object capsule, const _DLTensor **tensor, cpp_bool *readonly
@@ -131,15 +139,27 @@ cdef extern from *:
 
 
 cdef dict _interface_formats = {
-    "f2": b"e", "f4": b"f", "f8": b"d", "b1": b"?",
-    "i1": b"b", "i2": b"h", "i4": b"i", "i8": b"q",
-    "u1": b"B", "u2": b"H", "u4": b"I", "u8": b"Q",
+    "f2": b"e",
+    "f4": b"f",
+    "f8": b"d",
+    "b1": b"?",
+    "i1": b"b",
+    "i2": b"h",
+    "i4": b"i",
+    "i8": b"q",
+    "u1": b"B",
+    "u2": b"H",
+    "u4": b"I",
+    "u8": b"Q",
 }
 
 cdef dict _dlpack_formats = {
     (code, 8 * width): _interface_formats[f"{letter}{width}"]
     for code, letter, widths in (
-        (0, "i", (1, 2, 4, 8)), (1, "u", (1, 2, 4, 8)), (2, "f", (2, 4, 8)), (6, "b", (1,))
+        (0, "i", (1, 2, 4, 8)),
+        (1, "u", (1, 2, 4, 8)),
+        (2, "f", (2, 4, 8)),
+        (6, "b", (1,)),
     )
     for width in widths
 }
@@ -160,7 +180,11 @@ cdef object _dlpack_capsule(
     elif a._storage.readonly and not versioned:
         raise BufferError("a read-only array needs DLPack 1.0 or later")
     return nvarray_dl_export(
-        a, <void*>_first_element(a), a._storage.kind, <int>a._ndim, a._dims, a._steps, versioned,
+        a, <void*>_first_element(a),
+        a._storage.kind, <int>a._ndim,
+        a._dims,
+        a._steps,
+        versioned,
         (1 if a._storage.readonly else 0) + (2 if copy is True else 0),
     )
 

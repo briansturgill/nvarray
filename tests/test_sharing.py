@@ -58,7 +58,16 @@ class Named(nv.nvarray):
 def arrays() -> list[nv.nvarray]:
     table = nv.array([[float(3 * i + j) for j in range(3)] for i in range(4)])
     block = nv.arange(24).reshape(2, 3, 4)
-    return [table, table[:, 1], table[::-1, ::2], table.T, block, block.T, nv.arange(5) > 2, nv.zeros((0, 3))]
+    return [
+        table,
+        table[:, 1],
+        table[::-1, ::2],
+        table.T,
+        block,
+        block.T,
+        nv.arange(5) > 2,
+        nv.zeros((0, 3)),
+    ]
 
 
 def shares(one: object, other: object) -> bool:
@@ -114,9 +123,17 @@ def test_interface_with_the_bytes_themselves() -> None:
     data = bytes(range(12))
     image = Interface(np.zeros((2, 2, 3), np.uint8), data=data)
     assert nv.asarray(image).tolist() == np.arange(12).reshape(2, 2, 3).tolist()
-    image = Interface(np.zeros((2, 2), np.uint8), data=data, offset=11, strides=(-4, -1))
+    image = Interface(
+        np.zeros((2, 2), np.uint8), data=data, offset=11, strides=(-4, -1)
+    )
     assert nv.asarray(image).tolist() == [[11, 10], [7, 6]]
-    for changes in ({"offset": 1}, {"strides": (6, 3, 2)}, {"strides": (6, 3, -1)}, {"shape": (-1, 2, 3)}, {"strides": (6,)}):
+    for changes in (
+        {"offset": 1},
+        {"strides": (6, 3, 2)},
+        {"strides": (6, 3, -1)},
+        {"shape": (-1, 2, 3)},
+        {"strides": (6,)},
+    ):
         with pytest.raises(ValueError):
             nv.asarray(Interface(np.zeros((2, 2, 3), np.uint8), data=data, **changes))
 
@@ -125,7 +142,11 @@ def test_our_arrays_by_each_way() -> None:
     for array in arrays():
         expected = np.array(array.tolist(), array.dtype).reshape(array.shape)
         array = array.copy() if array.readonly else array
-        for given in (array.__array__(), np.asarray(Interface(array)), np.from_dlpack(array)):
+        for given in (
+            array.__array__(),
+            np.asarray(Interface(array)),
+            np.from_dlpack(array),
+        ):
             np.testing.assert_array_equal(given, expected, strict=True)
             assert given.flags.writeable
             assert shares(given, array) or not array.size
@@ -163,7 +184,9 @@ def test_dlpack_options() -> None:
         nv.asarray(Used(array))
 
 
-@pytest.mark.skipif(not hasattr(sys, "getrefcount"), reason="objects live on without counts")
+@pytest.mark.skipif(
+    not hasattr(sys, "getrefcount"), reason="objects live on without counts"
+)
 @pytest.mark.parametrize(
     "borrow",
     [
@@ -197,7 +220,10 @@ def test_pickle_keeps_storage_apart() -> None:
         data = pickle.dumps(array, 5, buffer_callback=buffers.append)
         restored = pickle.loads(data, buffers=buffers)
         assert restored.tolist() == array.tolist()
-        assert (restored.shape, restored.dtype, restored.readonly) == (array.shape, array.dtype, False)
+        assert (
+            (restored.shape, restored.dtype, restored.readonly)
+            == (array.shape, array.dtype, False)
+        )
         assert len(buffers) == 1 and len(data) < 200
         steps = np.asarray(array).flags.c_contiguous and array.size
         assert shares(restored, array) is bool(steps)

@@ -51,7 +51,8 @@ dimensions. <code>float64</code>, <code>int64</code>, <code>intp</code>, and <co
 not NumPy dtype objects. <code>inf</code>, <code>nan</code>, <code>pi</code>, and <code>newaxis</code> are convenience
 constants.</p>
 <p>Pickle round trips preserve shape and dtype and restore independent, writable
-C-order storage. Native byte payloads include their byte order for cross-endian
+C-order storage. With protocol 5 and <code>buffer_callback</code>, storage stays out of the
+pickle, and the restored array shares the buffers given to <code>loads</code>. Native byte payloads include their byte order for cross-endian
 restoration. Earlier value-based pickles remain readable. A subclass keeps its
 class and added attributes.</p>
 </section>
@@ -116,7 +117,15 @@ class and added attributes.</p>
 <p>Dimensions may also be supplied as a tuple or list. The dtype is <code><a title="nvarray.arrays.float" href="#nvarray.arrays.float">float</a></code>,
 <code><a title="nvarray.arrays.int" href="#nvarray.arrays.int">int</a></code>, or <code>bool</code>. Basic indexing returns scalars or shared views, while
 advanced indexing copies. Assignment broadcasts and handles overlapping
-views.</p></div>
+views.</p>
+<p>Other libraries can use an array without a copy. It has Python's buffer
+protocol (NumPy, SciPy, Manifold, memoryview), <code>__array_interface__</code>
+(Pillow), <code>__array__</code> (pandas, shapely), and <code>__dlpack__</code> (PyTorch, JAX).
+They all keep its strides and tell whether it is read-only. Only
+<code>__array__</code> needs NumPy. <code>asarray</code> reads what other libraries offer.</p>
+<p>From protocol 5 on, pickle can keep a writable array's storage apart
+from the pickle, with <code>buffer_callback</code> and <code>buffers</code>, and then nothing is
+copied unless the array has gaps.</p></div>
 <h3>Instance variables</h3>
 <dl>
 <dt id="nvarray.arrays.nvarray.T"><code class="name">var <span class="ident">T</span></code></dt>

@@ -620,8 +620,9 @@ cdef class nvarray:
             "shape": self._shape,
             "typestr": _interface_types[self._storage.kind],
             "data": (
-                <uintptr_t>self._storage.data
-                + self._offset * _itemsize(self._storage.kind),
+                <uintptr_t>self._storage.data + self._offset * _itemsize(
+                    self._storage.kind
+                ),
                 self._storage.readonly,
             ),
             "strides": None if _is_contiguous(self) else self.strides,
@@ -1816,8 +1817,10 @@ def _restore_pickled_buffer(shape, dtype, data, byteorder):
             else:
                 if kind == BOOL and not _only_zeros_and_ones(result):
                     result = result != False
-                return result if vector else _view(
-                    result, dimensions, _contiguous_strides(dimensions), 0
+                return (
+                    result
+                    if vector
+                    else _view(result, dimensions, _contiguous_strides(dimensions), 0)
                 )
         data = bytes(data)
     result = (
@@ -2061,18 +2064,24 @@ cdef extern from *:
         return true;
     }
     """
+
     ctypedef struct _BasicIndex "nvarray_basic_index":
         Py_ssize_t ndim
         Py_ssize_t offset
         Py_ssize_t dims[4]
         Py_ssize_t steps[4]
+
     bint nvarray_quick_int(object part, Py_ssize_t *value) noexcept
     bint nvarray_quick_pair(
         object key, const Py_ssize_t *dims, const Py_ssize_t *steps, Py_ssize_t *offset
     ) noexcept
     bint nvarray_quick_index(
-        object key, const Py_ssize_t *dims, const Py_ssize_t *steps, Py_ssize_t ndim,
-        Py_ssize_t offset, _BasicIndex *out
+        object key,
+        const Py_ssize_t *dims,
+        const Py_ssize_t *steps,
+        Py_ssize_t ndim,
+        Py_ssize_t offset,
+        _BasicIndex *out,
     ) noexcept
 
 
@@ -2176,6 +2185,7 @@ cdef enum:
     _USUAL_ROWS = 64
     _USUAL_COLUMNS = 4
 
+
 # The shapes and strides of small vectors and tables, made once: (row,) comes first,
 # then (row, 1) and so on.
 cdef PyObject *_usual_layouts[_USUAL_ROWS + 1][_USUAL_COLUMNS + 1]
@@ -2237,7 +2247,9 @@ cdef nvarray _basic_index_view(nvarray source, _BasicIndex *layout):
     result._share_storage(source)
     result._ndim = layout.ndim
     result._offset = layout.offset
-    result._shape = source._shape if same_shape else _layout_tuple(layout.dims, layout.ndim)
+    result._shape = (
+        source._shape if same_shape else _layout_tuple(layout.dims, layout.ndim)
+    )
     result._strides = (
         source._strides if same_strides else _layout_tuple(layout.steps, layout.ndim)
     )

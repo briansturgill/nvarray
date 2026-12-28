@@ -52,7 +52,9 @@ C ordered; subclass and allocation-order options are not implemented.
 existing native storage or a compatible buffer; list conversion must allocate.</p>
 <p><code><a title="nvarray.creation.asarray" href="#nvarray.creation.asarray">asarray()</a></code> can share compatible typed buffers, preserving their shape,
 strides, and read-only status. <code><a title="nvarray.creation.frombuffer" href="#nvarray.creation.frombuffer">frombuffer()</a></code> instead interprets a contiguous
-buffer as a one-dimensional sequence of bytes in the requested dtype.</p>
+buffer as a one-dimensional sequence of bytes in the requested dtype.
+Both <code><a title="nvarray.creation.array" href="#nvarray.creation.array">array()</a></code> and <code><a title="nvarray.creation.asarray" href="#nvarray.creation.asarray">asarray()</a></code> also read objects that offer their numbers with
+<code>__array_interface__</code>, <code>__dlpack__</code> or <code>__array__</code> instead of a buffer.</p>
 </section>
 <section>
 </section>
@@ -80,7 +82,9 @@ Boolean output converts each value to its truth value.</p></div>
 None shares when possible. Dtype conversion requires a copy.</p>
 <p>A scalar input returns a Python scalar. Arrays support one to four
 dimensions and <code>float</code>, <code>int</code>, or <code>bool</code> dtypes.
-Shaped input is read through its buffer or indexed elements.</p></div>
+Shaped input is read through its buffer, <code>__array_interface__</code>,
+<code>__dlpack__</code> or <code>__array__</code>, whichever it has first, or else through
+indexed elements. See <code><a title="nvarray.creation.asarray" href="#nvarray.creation.asarray">asarray()</a></code> for the numbers that are accepted.</p></div>
 </dd>
 <dt id="nvarray.creation.asarray"><code class="name flex">
 <span>def <span class="ident">asarray</span></span>(<span>value, dtype=None, *, copy=None)</span>
@@ -96,7 +100,12 @@ Compatible float64, int64, and Boolean buffers are shared, preserving
 their read-only status. Dtype conversion and other buffer formats copy.
 Shared buffers require aligned data and direct, aligned strides.
 To request a read-only view of a writable buffer, pass
-<code>memoryview(value).toreadonly()</code>.</p></div>
+<code>memoryview(value).toreadonly()</code>.</p>
+<p>Objects without a buffer may offer <code>__array_interface__</code> (Pillow images),
+<code>__dlpack__</code> in main memory (PyTorch, JAX) or <code>__array__</code> (pandas), and
+share by the same rules. Without a dtype, other integers become int64 and
+float16 and float32 become float64, in either byte order. Complex numbers
+raise TypeError, and integers too large for int64 OverflowError.</p></div>
 </dd>
 <dt id="nvarray.creation.ascontiguousarray"><code class="name flex">
 <span>def <span class="ident">ascontiguousarray</span></span>(<span>value, dtype=None)</span>

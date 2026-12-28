@@ -253,7 +253,11 @@ def test_loops_are_still_vectorized(build: str) -> None:
 
 def test_a_loop_may_move_between_functions() -> None:
     file, loop = "move.cpp", "move.cpp: for (; i < size; ++i) to[i] = from[-i];"
-    apart, inside = (file, loop, "scatter_places<bool>"), (file, loop, "nvarray_scatter")
+    apart, inside = (file, loop, "scatter_places<bool>"), (
+        file,
+        loop,
+        "nvarray_scatter",
+    )
     assert not _lost({inside: 1}, {apart: 1})
     assert not _lost({apart: 1}, {inside: 1})
     assert _lost({inside: 1}, {})

@@ -115,7 +115,11 @@ def test_rows_of_numbers() -> None:
 
 
 def test_cross_of_two_vectors_still_warns() -> None:
-    assert nv.cross(nv.array([1.0, 2, 3]), nv.array([4.0, 5, 6])).tolist() == [-3, 6, -3]
+    assert nv.cross(nv.array([1.0, 2, 3]), nv.array([4.0, 5, 6])).tolist() == [
+        -3,
+        6,
+        -3,
+    ]
     with pytest.warns(RuntimeWarning):
         nv.cross(nv.array([float("inf"), 0.0, 0.0]), nv.array([0.0, 0.0, 1.0]))
 
@@ -142,7 +146,9 @@ def test_labelled_objects_keep_their_order(dtype: object) -> None:
     source = Labelled(values, [2, 1, 0])
     for convert in (nv.array, nv.asarray):
         assert convert(source).tolist() == values.tolist()
-    assert np.shares_memory(np.asarray(nv.asarray(source)), values) == (dtype != "float32")
+    assert np.shares_memory(np.asarray(nv.asarray(source)), values) == (
+        dtype != "float32"
+    )
     assert not np.shares_memory(np.asarray(nv.array(source)), values)
 
 
@@ -159,6 +165,7 @@ def test_change_in_place_warns_and_answers(name: str, size: int) -> None:
             warnings.simplefilter("always")
             change(theirs, other)
         assert np.array_equal(np.asarray(ours), theirs, equal_nan=True)
-        assert {str(w.message).split()[0] for w in said} == {
-            str(w.message).split()[0] for w in expected
-        }
+        assert (
+            {str(w.message).split()[0] for w in said}
+            == {str(w.message).split()[0] for w in expected}
+        )

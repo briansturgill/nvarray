@@ -389,7 +389,9 @@ cdef inline nvarray _calculate_run(
     elif right_array:
         size = _run_size(<nvarray>right, <nvarray>right)
         if size < 0:
-            size = -1 if out is None else _column_run_size(<nvarray>right, <nvarray>right)
+            size = (
+                -1 if out is None else _column_run_size(<nvarray>right, <nvarray>right)
+            )
             if size < 0:
                 return None
             column = True
@@ -400,12 +402,18 @@ cdef inline nvarray _calculate_run(
     else:
         return None
     if left_array:
-        first.data, first.kind = _first_element(<nvarray>left), (<nvarray>left)._storage.kind
+        first.data, first.kind = (
+            _first_element(<nvarray>left),
+            (<nvarray>left)._storage.kind,
+        )
         first.steps[0] = _run_step(<nvarray>left)
     elif listed < 0:
         first.kind = _number_kind(left)
     if right_array:
-        second.data, second.kind = _first_element(<nvarray>right), (<nvarray>right)._storage.kind
+        second.data, second.kind = (
+            _first_element(<nvarray>right),
+            (<nvarray>right)._storage.kind,
+        )
         second.steps[0] = _run_step(<nvarray>right)
     elif listed < 0:
         second.kind = _number_kind(right)
@@ -414,7 +422,8 @@ cdef inline nvarray _calculate_run(
         type(out) is not nvarray
         or (<nvarray>out)._storage.kind != kind
         or (<nvarray>out)._storage.readonly
-        or _lane_size(<nvarray>out, <nvarray>(left if left_array else right), column) < 0
+        or _lane_size(<nvarray>out, <nvarray>(left if left_array else right), column)
+        < 0
         or _run_step(<nvarray>out) != 1
         or not (not left_array or _run_output(<nvarray>left, <nvarray>out, size))
         or not (not right_array or _run_output(<nvarray>right, <nvarray>out, size))
@@ -809,7 +818,17 @@ cdef object _calculate_inplace(nvarray a, object value, int op):
         if warns:
             memcpy(before, data, size * 8)
         status = nvarray_calculate_run(
-            data, kind, 1, second.data, second.kind, second.steps[0], data, kind, size, op, NULL
+            data,
+            kind,
+            1,
+            second.data,
+            second.kind,
+            second.steps[0],
+            data,
+            kind,
+            size,
+            op,
+            NULL,
         )
         if status:
             try:
@@ -867,6 +886,8 @@ cdef object _calculate_named(
     if type(order) is not str or order != "C":
         if _keep_elementwise_order(order) and out is None:
             out = _keep_order(
-                left, right, _calculation_kind(_operand_kind(left), _operand_kind(right), op)
+                left,
+                right,
+                _calculation_kind(_operand_kind(left), _operand_kind(right), op),
             )
     return _calculate(left, right, op, out, casting)

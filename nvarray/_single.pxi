@@ -655,7 +655,9 @@ def square(value, out=None, *, casting="same_kind", order="C"):
         if _keep_elementwise_order(order) and _normalize_out(out) is None:
             a = _column_major_operand(value)
             if a is not None and _prefers_column_major(a):
-                out = _new_column_major(a, INT if a._storage.kind == BOOL else a._storage.kind)
+                out = _new_column_major(
+                    a, INT if a._storage.kind == BOOL else a._storage.kind
+                )
     value = _plain_operand(value)
     if PyBool_Check(value):
         value = int(value)

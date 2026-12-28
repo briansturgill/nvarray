@@ -420,11 +420,7 @@ def cross(left, right):
         answer[0] = u[x] * v[2 * y] - u[2 * x] * v[y]
         answer[1] = u[2 * x] * v[0] - u[0] * v[2 * y]
         answer[2] = u[0] * v[y] - u[x] * v[0]
-        if (
-            c_isfinite(answer[0])
-            and c_isfinite(answer[1])
-            and c_isfinite(answer[2])
-        ):
+        if c_isfinite(answer[0]) and c_isfinite(answer[1]) and c_isfinite(answer[2]):
             target = _new_vector((3,), 3, FLOAT, False)
             memcpy(target._storage.data, answer, sizeof(answer))
             return target
