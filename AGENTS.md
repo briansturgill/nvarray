@@ -15,6 +15,11 @@ Add native code only when the loop itself is the problem and the speed justifies
 
 ## Speed priorities
 
+Two things come before everything else. They make or break nvarray.
+
+1. Vector calls mixed with ordinary Python loops, on arrays of mostly under 1,000 elements and often under 100. Looping, lookup, indexing and returning a result must be as fast as possible. Aim for at least 4× NumPy.
+2. The ndarray interface: the way to and from Manifold, SciPy, NumPy and other compiled code must be as fast as possible, in both directions. nvarray is where people change their arrays element by element.
+
 Small arrays matter most, around 40 points and up to about 200 elements. Next come arrays of 1,500 to 150,000 numbers, the usual size of a 3D model.
 
 Don't accept a speedup for large arrays if it slows small ones.
@@ -32,6 +37,12 @@ Don't accept a speedup for large arrays if it slows small ones.
 - Skip pickle and astype comparisons when choosing optimization work. Keep their benchmark rows and target counts.
 - During development, rebuild after native edits and run focused pytest selections for the changed operation and its callers. Run the full functional suite before committing or after changing shared headers.
 - When a loop changes, run `tests/test_vectorized_loops.py` and `tests/test_vector_speed.py`. They catch a loop that stopped vectorizing or a call that got slow.
+- After every optimization, run the speed check on bill, in `aiagent_files/speed-check`, with the Python of `aiagent_files/pickle-check/venv-new`. It takes about 15 minutes. It builds the checkout it is given on all five systems and compares it with v0.9.6, with the last measured commit and with NumPy. `limits.py` holds the versions and the limits. Nothing else may be using the machines meanwhile. Explain or fix every call that `failures.tsv` lists as slower than the last measured commit.
+
+  ```text
+  python check.py <checkout>
+  ```
+
 - At the end of each optimization session, run the full functional suite and the native full benchmark from the final checkout with the project's Python environment.
 
   ```text
