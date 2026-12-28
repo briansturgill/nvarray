@@ -803,10 +803,8 @@
 [portable] conversion.cpp | conversion.cpp: for (Py_ssize_t i = 0; i < size; ++i) all |= some[i];
     nvarray_import
 
-[portable] conversion.cpp | conversion.cpp: for (Py_ssize_t i = 0; i < size; ++i) wide[i] = Wide(some[i]);
-    widen<float, double>
+[portable] conversion.cpp | conversion.cpp: for (Py_ssize_t i = 0; i < size; ++i) wide[i] = Wide(read_as<Source>(from + i * width));
     widen<int, int>
-    widen<short, int>
     widen<unsigned int, double>
     widen<unsigned int, int>
     widen<unsigned short, int>
@@ -838,6 +836,18 @@
     work<floor_divide>
     work<modulo>
 
+[portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) a[i] = double(x[i]);
+    batches<0, floor_divide, bool, bool>
+    batches<0, floor_divide, bool, int>
+    batches<0, floor_divide, int, bool>
+    batches<0, floor_divide, int, int>
+    by_doubles<floor_divide>
+    portable_batches<floor_divide, bool, bool>
+    portable_batches<floor_divide, bool, int>
+    portable_batches<floor_divide, int, bool>
+    portable_batches<floor_divide, int, int>
+    work<floor_divide>
+
 [portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) b[i] = (b[i] & ~skip[i]) | (one & skip[i]);
     batches<0, floor_divide, bool, double>
     batches<0, floor_divide, double, bool>
@@ -861,6 +871,18 @@
     portable_batches<modulo, int, double>
     work<floor_divide>
     work<modulo>
+
+[portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) b[i] = double(y[i]);
+    batches<0, floor_divide, bool, bool>
+    batches<0, floor_divide, bool, int>
+    batches<0, floor_divide, int, bool>
+    batches<0, floor_divide, int, int>
+    by_doubles<floor_divide>
+    portable_batches<floor_divide, bool, bool>
+    portable_batches<floor_divide, bool, int>
+    portable_batches<floor_divide, int, bool>
+    portable_batches<floor_divide, int, int>
+    work<floor_divide>
 
 [portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) bad |= misfit(a[i], b);
     batches<0, floor_divide, bool, double>
@@ -910,6 +932,18 @@
     work<floor_divide>
     work<modulo>
 
+[portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) bad |= too_big(uint(x[i])) | too_big(uint(y[i])) | ~(uint(y[i]) | (0 - uint(y[i])));
+    batches<0, floor_divide, bool, bool>
+    batches<0, floor_divide, bool, int>
+    batches<0, floor_divide, int, bool>
+    batches<0, floor_divide, int, int>
+    by_doubles<floor_divide>
+    portable_batches<floor_divide, bool, bool>
+    portable_batches<floor_divide, bool, int>
+    portable_batches<floor_divide, int, bool>
+    portable_batches<floor_divide, int, int>
+    work<floor_divide>
+
 [portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) every |= uint(y[i]);
     batches<0, power, bool, bool>
     batches<0, power, bool, int>
@@ -920,6 +954,18 @@
     portable_batches<power, bool, int>
     portable_batches<power, int, bool>
     portable_batches<power, int, int>
+
+[portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) out[i] = int64_t(q[i]);
+    batches<0, floor_divide, bool, bool>
+    batches<0, floor_divide, bool, int>
+    batches<0, floor_divide, int, bool>
+    batches<0, floor_divide, int, int>
+    by_doubles<floor_divide>
+    portable_batches<floor_divide, bool, bool>
+    portable_batches<floor_divide, bool, int>
+    portable_batches<floor_divide, int, bool>
+    portable_batches<floor_divide, int, int>
+    work<floor_divide>
 
 [portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) out[i] = x[i] & (y - 1);
     batches<0, modulo, bool, bool>
@@ -942,6 +988,18 @@
     portable_batches<floor_divide, bool, int>
     portable_batches<floor_divide, int, bool>
     portable_batches<floor_divide, int, int>
+
+[portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) q[i] = a[i] / b[i];
+    batches<0, floor_divide, bool, bool>
+    batches<0, floor_divide, bool, int>
+    batches<0, floor_divide, int, bool>
+    batches<0, floor_divide, int, int>
+    by_doubles<floor_divide>
+    portable_batches<floor_divide, bool, bool>
+    portable_batches<floor_divide, bool, int>
+    portable_batches<floor_divide, int, bool>
+    portable_batches<floor_divide, int, int>
+    work<floor_divide>
 
 [portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) skip[i] = spread_top(misfit(a[i], b[i]));
     batches<0, floor_divide, bool, double>
@@ -1016,6 +1074,29 @@
     quick<modulo>
     work<floor_divide>
     work<modulo>
+
+[portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = native::round<native::down>(q, q, size); i < size; ++i) q[i] = std::floor(q[i]);
+    batches<0, floor_divide, bool, bool>
+    batches<0, floor_divide, bool, int>
+    batches<0, floor_divide, int, bool>
+    batches<0, floor_divide, int, int>
+    by_doubles<floor_divide>
+    portable_batches<floor_divide, bool, bool>
+    portable_batches<floor_divide, bool, int>
+    portable_batches<floor_divide, int, bool>
+    portable_batches<floor_divide, int, int>
+    work<floor_divide>
+
+[portable] divmod.cpp | divmod.cpp: if (!same) for (Py_ssize_t i = 0; i < size; ++i) every |= uint(y[i]);
+    batches<0, power, bool, bool>
+    batches<0, power, bool, int>
+    batches<0, power, int, bool>
+    batches<0, power, int, int>
+    portable_batches<power, bool, bool>
+    portable_batches<power, bool, int>
+    portable_batches<power, int, bool>
+    portable_batches<power, int, int>
+    raise_each
 
 [portable] divmod.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) one[i] = from[i] < 1 ? from[i] : 1;
     batches<0, floor_divide, bool, bool>
@@ -1944,6 +2025,8 @@
     extreme<minimum_float>
     fold<maximum_float, double>
     fold<minimum_float, double>
+    long_extremes<maximum_float>
+    long_extremes<minimum_float>
     portable_fold<maximum_float, double>
     portable_fold<minimum_float, double>
     rows<maximum_float, double>
@@ -2108,6 +2191,9 @@
 [portable] random.cpp | random.cpp: for (int i = 0; i < wrap; ++i) state[i] = twist(state[i], state[i + 1], state[i + middle]);
     nvarray_random_engine::refill
 
+[portable] random.cpp | random.cpp: for (int j = 0; j < block; ++j) drawn[j] = double(int32_t(draws[j] ^ 0x80000000u)) + 0x1p31;
+    nvarray_random_real
+
 [portable] range.cpp | range.cpp: for (Py_ssize_t j = 0; j < inner; ++j) row[j] = from[j] + double(i) * step[j];
     nvarray_spread
 
@@ -2137,6 +2223,9 @@
     search<double, int>
     search<int, bool>
     search<int, int>
+
+[portable] search.cpp | search.cpp: for (Py_ssize_t k = 0; k < some; ++k) apart |= place[k] ^ place[0];
+    nvarray_interp
 
 [portable] single.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[-i]), PAIRS_OPERAND(B, b[i]));
     pair_run<absolute, double, bool>
@@ -2411,3 +2500,7 @@
 [portable] sort.cpp | sort.cpp: for (Py_ssize_t j = 0; j < i; ++j) { const int64_t later = here < keys[j] ? 1 : 0;
     sort_tiny<placed>
     sort_tiny<unsigned int>
+
+[portable] sort.cpp | sort.cpp: if (places) for (Py_ssize_t i = 0; i < size; ++i) static_cast<int64_t *>(out)[i] = i;
+    copy_ordered<double>
+    copy_ordered<int>

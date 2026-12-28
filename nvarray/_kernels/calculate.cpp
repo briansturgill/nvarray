@@ -105,6 +105,11 @@ inline kernel shared(int op, int left, int right) {
     return portable_table[op][left][right];
 }
 
+inline kernel brief_loop(int op, int left, int right) {
+    static const kernel table[12][3][3] = TABLE(brief);
+    return table[op][left][right];
+}
+
 #if NATIVE_SHIFTS
 // Compilers make poor vectors of shifts by an array, or none.
 template<int Op>
@@ -224,11 +229,18 @@ void pair_plane(beside how, const plane &p, int width_a, int width_b, int width_
 
 }  // namespace
 
+bool nvarray_change_few(double *numbers, const double *other, Py_ssize_t step, Py_ssize_t size, int op) noexcept {
+    double answers[nvarray_few];
+    const kernel loop = size <= short_run ? brief_loop(op, 0, 0) : track(op, 0, 0);
+    if (watched(op, [&] { loop(numbers, 1, other, step, answers, size); })) return false;
+    std::memcpy(numbers, answers, size * 8);
+    return true;
+}
+
 int nvarray_calculate_run(const void *left, int left_kind, Py_ssize_t left_step,
                           const void *right, int right_kind, Py_ssize_t right_step,
                           void *out, int out_kind, Py_ssize_t size, int op,
                           nvarray_loop loop) noexcept {
-    static const kernel brief_table[12][3][3] = TABLE(brief);
     if (op == nvarray_logical_or || op == nvarray_logical_and) {
         // One number can settle every answer.
         const bool settles = op == nvarray_logical_or;
@@ -242,7 +254,7 @@ int nvarray_calculate_run(const void *left, int left_kind, Py_ssize_t left_step,
         if (loop)
             loop(left, left_step, right, right_step, out, size);
         else if (size <= short_run && op < nvarray_floor_divide)
-            brief_table[op][left_kind][right_kind](left, left_step, right, right_step, out, size);
+            brief_loop(op, left_kind, right_kind)(left, left_step, right, right_step, out, size);
         else if (size <= short_run && op >= nvarray_maximum)
             nvarray_extreme_loop(op, left_kind, right_kind, true)(
                 left, left_step, right, right_step, out, size);

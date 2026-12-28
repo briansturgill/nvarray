@@ -848,19 +848,30 @@
 [portable] compare.cpp | pairs.h: } while (i < size);
     pair_plane
 
-[portable] conversion.cpp | conversion.cpp: else for (Py_ssize_t i = 0; i < size; ++i) std::memcpy(to + i * Width, from + i * stride, Width);
-    gather_bytes<2>
+[portable] conversion.cpp | conversion.cpp: for (Py_ssize_t i = 0; i < size; ++i) all |= some[i];
+    nvarray_import
+
+[portable] conversion.cpp | conversion.cpp: for (Py_ssize_t i = 0; i < size; ++i) wide[i * every] = Wide(read_as<Source>(from + i * stride));
+    widen<bool, bool>
+    widen<bool, int>
+    widen<float, double>
+    widen<int, int>
+    widen<short, int>
+    widen<signed char, int>
+    widen<unsigned int, int>
+    widen<unsigned short, int>
+
+[portable] conversion.cpp | conversion.cpp: for (Py_ssize_t i = 0; i < size; ++i) wide[i * every] = Wide(read_swapped<Source>(from + i * stride));
     widen<bool, bool>
     widen<bool, int>
     widen<signed char, int>
 
-[portable] conversion.cpp | conversion.cpp: for (Py_ssize_t i = 0; i < size; ++i) all |= some[i];
-    nvarray_import
-
-[portable] conversion.cpp | conversion.cpp: for (Py_ssize_t i = 0; i < size; ++i) wide[i] = Wide(some[i]);
+[portable] conversion.cpp | conversion.cpp: for (Py_ssize_t i = 0; i < size; ++i) wide[i] = Wide(read_as<Source>(from + i * width));
+    widen<bool, bool>
     widen<bool, int>
+    widen<double, double>
     widen<float, double>
-    widen<int, int>
+    widen<int, int> x2
     widen<short, int>
     widen<signed char, int>
     widen<unsigned int, double>
@@ -2117,3 +2128,6 @@
 
 [portable] sort.cpp | sort.cpp: for (int32_t n = place[i + 1]; n; --n) make(run++, group.low + bits64(i), 0);
     deal<int, unsigned int, grouping<int>>
+
+[portable] sort.cpp | sort.cpp: if (step == 1) for (Py_ssize_t j = 0; j < stop; ++j) wrong |= int64_t(!(from[j] <= from[j + 1]));
+    nvarray_sort

@@ -51,6 +51,12 @@ cdef extern from "_kernels/calculate.h":
         nvarray_loop loop,
     ) noexcept
 
+    int nvarray_few
+
+    bint nvarray_change_few(
+        double *data, const double *other, Py_ssize_t step, Py_ssize_t size, int op
+    ) noexcept
+
     int nvarray_calculate_run(
         const void *left,
         int left_kind,
@@ -625,24 +631,151 @@ cdef bint _warnings_are_errors() except -1:
     return False
 
 
+cdef inline bint _broadcasts_to(nvarray value, nvarray like) noexcept:
+    cdef Py_ssize_t axis, missing = like._ndim - value._ndim
+    if missing < 0:
+        return False
+    for axis in range(value._ndim):
+        if value._dims[axis] != 1 and value._dims[axis] != like._dims[axis + missing]:
+            return False
+    return True
+
+
+cdef void _pack_like(nvarray value, nvarray like, void *out) noexcept:
+    # Copy a value that broadcasts to the shape of `like`, in row-major order.
+    cdef Py_ssize_t steps[4]
+    cdef Py_ssize_t packed[4]
+    cdef Py_ssize_t axis, missing = like._ndim - value._ndim, size = 1, done, more
+    cdef int width = <int>_itemsize(value._storage.kind)
+    if missing == 1 and value._ndim == 1 and value._dims[0] == like._dims[1]:
+        # One row for a table: copy it, then what there is, twice as much each time.
+        size = like._dims[0] * like._dims[1]
+        done = value._dims[0]
+        packed[0] = 1
+        nvarray_copy(
+            _first_element(value), value._steps, out, packed, value._dims, 1, width
+        )
+        while done < size:
+            more = done if done < size - done else size - done
+            memcpy(<char*>out + done * width, out, more * width)
+            done += more
+        return
+    for axis in range(like._ndim - 1, -1, -1):
+        packed[axis] = size
+        size *= like._dims[axis]
+        steps[axis] = (
+            value._steps[axis - missing]
+            if axis >= missing and value._dims[axis - missing] != 1
+            else 0
+        )
+    nvarray_copy(
+        _first_element(value),
+        steps,
+        out,
+        packed,
+        like._dims, <int>like._ndim,
+        width,
+    )
+
+
+cdef object _calculate_held(nvarray a, object value, int op, Py_ssize_t size):
+    # A small array with gaps, or a value to broadcast: a[:, 0] += 1 or a += row.
+    # Working on packed copies takes any layout and overlap, and leaves the array as
+    # it was if a warning raises.
+    cdef int64_t numbers[_MOST_HELD]
+    cdef int64_t others[_MOST_HELD]
+    cdef Py_ssize_t packed[4]
+    cdef Py_ssize_t axis, step = 1
+    cdef nvarray_side second
+    cdef _HeldNumber held
+    cdef int kind = a._storage.kind, status
+    _pack_like(a, a, numbers)
+    if _is_number(value):
+        _calculation_number(value, kind, &held, &second)
+    else:
+        second.kind = (<nvarray>value)._storage.kind
+        second.data = others
+        second.steps[0] = 1
+        _pack_like(<nvarray>value, a, others)
+    status = nvarray_calculate_run(
+        numbers,
+        kind,
+        1,
+        second.data,
+        second.kind,
+        second.steps[0],
+        numbers,
+        kind,
+        size,
+        op,
+        NULL,
+    )
+    if status:
+        _warn_calculation(status, _CALCULATION_NAMES[op])
+    for axis in range(a._ndim - 1, -1, -1):
+        packed[axis] = step
+        step *= a._dims[axis]
+    nvarray_copy(
+        numbers,
+        packed, <void*>_first_element(a),
+        a._steps,
+        a._dims, <int>a._ndim,
+        8,
+    )
+    return a
+
+
+cdef inline bint _change_few(nvarray a, object value, int op) noexcept:
+    # The usual a += b, for a few floats in one run. It comes before everything else, for
+    # the checks take longer than the loop. False if it did nothing.
+    cdef double number
+    cdef const double *other = &number
+    cdef Py_ssize_t axis, size = 1, step = 0
+    if a._storage.kind != FLOAT:
+        return False
+    for axis in range(a._ndim - 1, -1, -1):
+        if a._steps[axis] != size and a._dims[axis] != 1:
+            return False
+        size *= a._dims[axis]
+        if size > nvarray_few:
+            return False
+    if type(value) is float:
+        number = PyFloat_AS_DOUBLE(value)
+    elif type(value) is nvarray and (<nvarray>value)._storage.kind == FLOAT:
+        if _run_size(<nvarray>value, a) != size or not _run_output(
+            <nvarray>value, a, size
+        ):
+            return False
+        other = <const double*>_first_element(<nvarray>value)
+        step = _run_step(<nvarray>value)
+    else:
+        return False
+    return nvarray_change_few(
+        <double*>a._storage.data + a._offset, other, step, size, op
+    )
+
+
 cdef object _calculate_inplace(nvarray a, object value, int op):
     # The array keeps its own type, so a result of another type has no home.
     cdef nvarray result
     cdef nvarray_side second
     cdef _HeldNumber held
+    cdef _HeldNumber few[_MOST_LISTED]
     cdef Py_ssize_t size
     cdef void *data
     cdef int kind, status
     cdef bint number = _is_number(value), warns
+    cdef int listed = -1
     cdef int64_t before[_MOST_HELD]
-    if not number:
+    if not number and op != nvarray_power and a._ndim == 1 and a._steps[0] == 1:
+        listed = _listed_side(value, a, few, &second)
+    if not number and listed < 0:
         value = _as_array(value)
-        if (
-            not _same_dims(a, <nvarray>value)
-            and _broadcast_shape(a._shape, (<nvarray>value)._shape) != a._shape
-        ):
+        if not _broadcasts_to(<nvarray>value, a):
             raise ValueError("in-place result does not fit the array's shape")
-    kind = _calculation_kind(a._storage.kind, _operand_kind(value), op)
+    kind = _calculation_kind(
+        a._storage.kind, listed if listed >= 0 else _operand_kind(value), op
+    )
     if kind != a._storage.kind:
         if kind == FLOAT:
             raise TypeError(
@@ -659,6 +792,7 @@ cdef object _calculate_inplace(nvarray a, object value, int op):
         and (size <= _MOST_HELD or not warns)
         and (
             number
+            or listed >= 0
             or _run_size(<nvarray>value, a) >= 0
             and _run_output(<nvarray>value, a, size)
         )
@@ -668,7 +802,7 @@ cdef object _calculate_inplace(nvarray a, object value, int op):
         data = <void*>_first_element(a)
         if number:
             _calculation_number(value, kind, &held, &second)
-        else:
+        elif listed < 0:
             second.data = _first_element(<nvarray>value)
             second.kind = (<nvarray>value)._storage.kind
             second.steps[0] = _run_step(<nvarray>value)
@@ -684,7 +818,10 @@ cdef object _calculate_inplace(nvarray a, object value, int op):
                 memcpy(data, before, size * 8)
                 raise
         return a
-    if warns and (_array_size(a) <= 64 or _warnings_are_errors()):
+    size = _array_size(a)
+    if 0 < size <= _MOST_HELD and op != nvarray_power and kind != BOOL:
+        return _calculate_held(a, value, op, size)
+    if warns and _warnings_are_errors():
         result = _power(a, value) if op == nvarray_power else _calculate(a, value, op)
         return _copy_output(result, a)
     if op == nvarray_power:

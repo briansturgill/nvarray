@@ -8,6 +8,8 @@ existing native storage or a compatible buffer; list conversion must allocate.
 `asarray` can share compatible typed buffers, preserving their shape,
 strides, and read-only status. `frombuffer` instead interprets a contiguous
 buffer as a one-dimensional sequence of bytes in the requested dtype.
+Both `array` and `asarray` also read objects that offer their numbers with
+`__array_interface__`, `__dlpack__` or `__array__` instead of a buffer.
 """
 
 from ._core import (

@@ -370,7 +370,7 @@ void nvarray_copy(const void *source, const Py_ssize_t *steps, void *out, const 
         return;
     }
     // A few elements take less time than getting ready for more.
-    if (ndim == 1 && width == 8 && *dims <= 16) {
+    if (ndim == 1 && width == 8 && *dims <= 64) {
         const auto *from = static_cast<const word *>(source);
         auto *to = static_cast<word *>(out);
         for (Py_ssize_t i = 0; i < *dims; ++i) to[i * *out_steps] = from[i * *steps];

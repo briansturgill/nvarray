@@ -195,11 +195,8 @@ cdef nvarray _typed_buffer_layout(
         stride >>= shift
         result = nvarray.__new__(nvarray)
         result._use_external_storage(storage)
-        result._shape = (dim,)
-        if stride == 1:
-            result._strides = (1,)
-        else:
-            result._strides = (stride,)
+        result._shape = _layout_tuple(&dim, 1)
+        result._strides = (1,) if stride == 1 else _layout_tuple(&stride, 1)
         result._ndim = 1
         result._dims[0] = dim
         result._steps[0] = stride
@@ -263,6 +260,89 @@ cdef inline bint _is_exact_numpy_ndarray(object value):
         _numpy_ndarray_type = candidate
         return True
     return False
+
+
+cdef extern from *:
+    """
+    // The start of NumPy's array and dtype objects, which its headers publish and every
+    // extension built with them relies on. Reading them takes a fraction of the time of
+    // asking for a buffer.
+    struct nvarray_numpy_dtype {
+        PyObject head;
+        PyTypeObject *type;
+        char kind, letter, order, flags;
+        int number;
+    };
+    struct nvarray_numpy_array {
+        PyObject head;
+        char *data;
+        int ndim;
+        Py_ssize_t *dims, *strides;
+        PyObject *base;
+        nvarray_numpy_dtype *dtype;
+        int flags;
+    };
+
+    // Describe an array of float64, int64 or bool. Gives its kind, or -1.
+    static inline int nvarray_read_numpy(PyObject *value, Py_buffer *view) noexcept {
+        static const char *formats[] = {"d", "q", "?"};
+        if (Py_TYPE(value)->tp_basicsize < Py_ssize_t(sizeof(nvarray_numpy_array))) return -1;
+        const auto *array = reinterpret_cast<const nvarray_numpy_array *>(value);
+        const auto *dtype = array->dtype;
+        const int number = dtype->number;
+        const int kind = number == 12 ? 0 : number == 9 || (number == 7 && sizeof(long) == 8) ? 1 : number ? -1 : 2;
+        if (kind < 0 || (dtype->order != '=' && dtype->order != '|')) return -1;
+        if (array->ndim < 1 || array->ndim > 4) return -1;
+        view->buf = array->data;
+        view->ndim = array->ndim;
+        view->itemsize = view->len = kind == 2 ? 1 : 8;
+        for (int axis = 0; axis < array->ndim; ++axis) view->len *= array->dims[axis];
+        view->readonly = !(array->flags & 0x400);
+        view->format = const_cast<char *>(formats[kind]);
+        view->shape = array->dims;
+        view->strides = array->strides;
+        view->suboffsets = nullptr;
+        return kind;
+    }
+
+    // Whether a real buffer of the same array says the same.
+    static inline bool nvarray_same_view(const Py_buffer *one, const Py_buffer *other) noexcept {
+        if (one->buf != other->buf || one->ndim != other->ndim || one->len != other->len) return false;
+        if (one->itemsize != other->itemsize || one->readonly != other->readonly) return false;
+        for (int axis = 0; axis < one->ndim; ++axis)
+            if (one->shape[axis] != other->shape[axis] || one->strides[axis] != other->strides[axis]) return false;
+        return true;
+    }
+    """
+    int nvarray_read_numpy(object value, Py_buffer *view) noexcept
+    bint nvarray_same_view(const Py_buffer *one, const Py_buffer *other) noexcept
+
+
+# What the first array of each kind has shown: 1 if NumPy's objects are as expected.
+cdef int _numpy_known[3]
+
+
+cdef int _read_numpy(object value, Py_buffer *view) noexcept:
+    # Describe a NumPy array without a buffer. Gives its kind, or -1 to ask for one.
+    cdef Py_buffer real
+    cdef int kind
+    if not _is_exact_numpy_ndarray(value):
+        return -1
+    kind = nvarray_read_numpy(value, view)
+    if kind < 0 or _numpy_known[kind] > 0:
+        return kind
+    if not _numpy_known[kind]:
+        try:
+            PyObject_GetBuffer(value, &real, PyBUF_FULL_RO)
+        except Exception:
+            return -1
+        _numpy_known[kind] = (
+            1
+            if _native_buffer_kind(&real) == kind and nvarray_same_view(&real, view)
+            else -1
+        )
+        PyBuffer_Release(&real)
+    return kind if _numpy_known[kind] > 0 else -1
 
 
 cdef inline int _native_buffer_kind(Py_buffer *buffer) noexcept:
@@ -381,6 +461,8 @@ cdef nvarray _copy_numpy_data(Py_buffer *buffer, object dtype):
 
 cdef object _copy_numpy_buffer(object value, object dtype):
     cdef Py_buffer buffer
+    if _read_numpy(value, &buffer) >= 0:
+        return _copy_numpy_data(&buffer, dtype)
     try:
         PyObject_GetBuffer(value, &buffer, PyBUF_FULL_RO)
     except (TypeError, BufferError, ValueError):
@@ -681,7 +763,9 @@ def array(value, dtype=None, *, copy=True):
 
     A scalar input returns a Python scalar. Arrays support one to four
     dimensions and `float`, `int`, or `bool` dtypes.
-    Shaped input is read through its buffer or indexed elements.
+    Shaped input is read through its buffer, `__array_interface__`,
+    `__dlpack__` or `__array__`, whichever it has first, or else through
+    indexed elements. See `asarray` for the numbers that are accepted.
     """
     cdef nvarray result
     cdef tuple shape
@@ -768,6 +852,10 @@ def array(value, dtype=None, *, copy=True):
             converted = _copy_numpy_buffer(value, dtype)
             if converted is not None:
                 return converted
+        else:
+            converted = _own_array(value, dtype, True)
+            if converted is not None:
+                return converted
         original_shape = getattr(value, "shape", None)
         if original_shape is not None:
             return _copy_indexed_array(
@@ -815,6 +903,12 @@ def asarray(value, dtype=None, *, copy=None):
     Shared buffers require aligned data and direct, aligned strides.
     To request a read-only view of a writable buffer, pass
     ``memoryview(value).toreadonly()``.
+
+    Objects without a buffer may offer `__array_interface__` (Pillow images),
+    `__dlpack__` in main memory (PyTorch, JAX) or `__array__` (pandas), and
+    share by the same rules. Without a dtype, other integers become int64 and
+    float16 and float32 become float64, in either byte order. Complex numbers
+    raise TypeError, and integers too large for int64 OverflowError.
     """
     cdef nvarray a
     cdef object view, converted
@@ -851,9 +945,13 @@ def asarray(value, dtype=None, *, copy=None):
     if _is_exact_numpy_ndarray(value):
         try:
             storage = _Storage.__new__(_Storage)
-            PyObject_GetBuffer(value, &storage.buffer, PyBUF_FULL_RO)
+            kind = _read_numpy(value, &storage.buffer)
+            if kind >= 0:
+                nvarray_hold_owner(&storage.buffer, value)
+            else:
+                PyObject_GetBuffer(value, &storage.buffer, PyBUF_FULL_RO)
+                kind = _native_buffer_kind(&storage.buffer)
             storage.backing.has_buffer = True
-            kind = _native_buffer_kind(&storage.buffer)
             if (
                 kind >= 0
                 and storage.buffer.ndim <= 4
@@ -869,19 +967,26 @@ def asarray(value, dtype=None, *, copy=None):
                 return array(value, dtype=dtype)
         else:
             if copy is not False:
-                converted = _copy_numpy_data(&storage.buffer, dtype)
+                converted = _copy_numpy_buffer(value, dtype)
                 if converted is not None:
                     return converted
     if _is_scalar_input(value):
         if copy is False and not _is_scalar_input(value):
             raise ValueError("a copy is required for this input")
         return array(value, dtype=dtype)
+    if not PyObject_CheckBuffer(value):
+        converted = _own_array(value, dtype, copy)
+        if converted is not None:
+            return converted
+        if copy is False:
+            raise ValueError("a copy is required for this input")
+        return array(value, dtype=dtype)
     storage = _Storage.__new__(_Storage)
     try:
         PyObject_GetBuffer(value, &storage.buffer, PyBUF_FULL_RO)
     except TypeError:
-        if copy is False and not _is_scalar_input(value):
-            raise ValueError("a copy is required for this input")
+        if copy is False:
+            raise ValueError("a copy is required for this input") from None
         return array(value, dtype=dtype)
     storage.backing.has_buffer = True
     buffer = &storage.buffer

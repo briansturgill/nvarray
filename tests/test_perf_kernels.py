@@ -2120,7 +2120,9 @@ def test_native_byte_pickle_opposite_endian_and_validation(dtype):
     with pytest.raises(ValueError):
         _restore_pickled_buffer(source.shape, dtype, data, "invalid")
     with pytest.raises(TypeError):
-        _restore_pickled_buffer(source.shape, dtype, bytearray(data), sys.byteorder)
+        _restore_pickled_buffer(source.shape, dtype, data.hex(), sys.byteorder)
+    kept = _restore_pickled_buffer(source.shape, dtype, bytearray(data), sys.byteorder)
+    np.testing.assert_array_equal(kept, source)
     legacy = _restore_pickled_array(source.shape, dtype, source.tolist())
     np.testing.assert_array_equal(legacy, source)
 

@@ -268,7 +268,10 @@ cdef void _assign_layout(nvarray target, const _BasicIndex *to, object value) ex
     cdef Py_ssize_t axis, size = 1
     cdef Py_ssize_t still[4]
     cdef int64_t bits
-    if type(value) is nvarray and _store_few(target, to, <nvarray>value):
+    if type(value) is nvarray and (
+        _same_place(target, to, <nvarray>value)
+        or _store_few(target, to, <nvarray>value)
+    ):
         return
     for axis in range(to.ndim):
         size *= to.dims[axis]

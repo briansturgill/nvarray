@@ -3,6 +3,9 @@ from libc.stdint cimport uint8_t
 
 cdef extern from *:
     """
+    #ifdef __linux__
+    #include <sys/mman.h>
+    #endif
     #include <cstddef>
     #include <cstdlib>
     #include <cstdint>
@@ -130,6 +133,13 @@ cdef extern from *:
         if (block == nullptr) {
             block = zero_fill ? std::calloc(1, total) : std::malloc(total);
             if (block == nullptr) return nullptr;
+#ifdef __linux__
+            // Pages of 2 MB, as NumPy asks for. Millions of numbers are written far sooner.
+            if (total >= size_t(1) << 22) {
+                const uintptr_t start = (reinterpret_cast<uintptr_t>(block) + 4095) & ~uintptr_t(4095);
+                madvise(reinterpret_cast<void *>(start), reinterpret_cast<uintptr_t>(block) + total - start, MADV_HUGEPAGE);
+            }
+#endif
         }
         char *data = static_cast<char *>(block) + nvarray_storage_header;
         if (padding) {
@@ -323,6 +333,20 @@ cdef struct _ExportedBuffer:
     Py_ssize_t strides[4]
 
 
+cdef extern from *:
+    """
+    // A NumPy array that is read without a buffer is held by the buffer it would have.
+    static inline void nvarray_hold_owner(Py_buffer *view, PyObject *owner) noexcept {
+        view->obj = Py_NewRef(owner);
+        view->len = -1;
+    }
+
+    static inline void nvarray_drop_owner(Py_buffer *view) noexcept { Py_CLEAR(view->obj); }
+    """
+    void nvarray_hold_owner(Py_buffer *view, object owner) noexcept
+    void nvarray_drop_owner(Py_buffer *view)
+
+
 @cython.freelist(8)
 @cython.final
 cdef class _Storage:
@@ -330,7 +354,9 @@ cdef class _Storage:
     cdef Py_buffer buffer
 
     def __dealloc__(self):
-        if self.backing.has_buffer:
+        if self.buffer.len < 0:
+            nvarray_drop_owner(&self.buffer)
+        elif self.backing.has_buffer:
             PyBuffer_Release(&self.buffer)
 
 
@@ -363,6 +389,16 @@ cdef class nvarray:
     `int`, or `bool`. Basic indexing returns scalars or shared views, while
     advanced indexing copies. Assignment broadcasts and handles overlapping
     views.
+
+    Other libraries can use an array without a copy. It has Python's buffer
+    protocol (NumPy, SciPy, Manifold, memoryview), `__array_interface__`
+    (Pillow), `__array__` (pandas, shapely), and `__dlpack__` (PyTorch, JAX).
+    They all keep its strides and tell whether it is read-only. Only
+    `__array__` needs NumPy. `asarray` reads what other libraries offer.
+
+    From protocol 5 on, pickle can keep a writable array's storage apart
+    from the pickle, with `buffer_callback` and `buffers`, and then nothing is
+    copied unless the array has gaps.
     """
     cdef _StorageData *_storage
     # An external owner, None, or cached child metadata. Native unit-stride
@@ -573,6 +609,39 @@ cdef class nvarray:
     def readonly(self):
         """Whether the array rejects writes."""
         return bool(self._storage.readonly)
+
+    @property
+    def __array_interface__(self):
+        """The address, shape and dtype for libraries that read arrays by these."""
+        if self._storage == NULL:
+            raise AttributeError("array has no storage")
+        return {
+            "version": 3,
+            "shape": self._shape,
+            "typestr": _interface_types[self._storage.kind],
+            "data": (
+                <uintptr_t>self._storage.data
+                + self._offset * _itemsize(self._storage.kind),
+                self._storage.readonly,
+            ),
+            "strides": None if _is_contiguous(self) else self.strides,
+        }
+
+    def __array__(self, dtype=None, copy=None):
+        """Return a NumPy array, sharing storage unless a copy is needed or asked for."""
+        import numpy
+
+        return numpy.array(memoryview(self), dtype=dtype, copy=copy)
+
+    def __dlpack__(self, *, stream=None, max_version=None, dl_device=None, copy=None):
+        """Return a DLPack capsule, for libraries such as PyTorch and JAX."""
+        if self._storage == NULL:
+            raise BufferError("array has no storage")
+        return _dlpack_capsule(self, stream, max_version, dl_device, copy)
+
+    def __dlpack_device__(self):
+        """Return DLPack's type and number of the CPU."""
+        return 1, 0
 
     @property
     def T(self):
@@ -1448,18 +1517,26 @@ cdef class nvarray:
         return _single(self, nvarray_invert)
 
     def __iadd__(self, value):
+        if not self._storage.readonly and _change_few(self, value, nvarray_add):
+            return self
         self._require_writable()
         return _calculate_inplace(self, value, nvarray_add)
 
     def __isub__(self, value):
+        if not self._storage.readonly and _change_few(self, value, nvarray_subtract):
+            return self
         self._require_writable()
         return _calculate_inplace(self, value, nvarray_subtract)
 
     def __imul__(self, value):
+        if not self._storage.readonly and _change_few(self, value, nvarray_multiply):
+            return self
         self._require_writable()
         return _calculate_inplace(self, value, nvarray_multiply)
 
     def __itruediv__(self, value):
+        if not self._storage.readonly and _change_few(self, value, nvarray_divide):
+            return self
         self._require_writable()
         if self._storage.kind != FLOAT:
             raise TypeError("in-place division requires a float array")
@@ -1572,6 +1649,30 @@ cdef class nvarray:
         _pack(source, PyBytes_AS_STRING(result))
         return result
 
+    def __reduce_ex__(self, protocol):
+        """Serialize an array, offering its storage to pickle from protocol 5 on."""
+        cdef tuple parts
+        if (
+            type(self).__reduce__ is not nvarray.__reduce__
+            or protocol < 5
+            or self._storage.readonly
+            or (self._storage.kind == FLOAT and not NVARRAY_IEEE_BINARY64)
+        ):
+            return self.__reduce__()
+        parts = (
+            self._shape,
+            _dtype_names[self._storage.kind],
+            _pickle_buffer()(self if _is_contiguous(self) else _copy_array(self)),
+            sys.byteorder,
+        )
+        if type(self) is nvarray:
+            return _restore_pickled_buffer, parts
+        return (
+            _restore_pickled_subclass,
+            (type(self), _restore_pickled_buffer, parts),
+            self.__getstate__(),
+        )
+
     def __reduce__(self):
         """Serialize an array for pickle reconstruction."""
         cdef Py_ssize_t size, i
@@ -1588,11 +1689,7 @@ cdef class nvarray:
             args = (self._shape, float, values)
         else:
             # The reader accepts both these names and the older builtin type objects.
-            dtype = (
-                "float"
-                if self._storage.kind == FLOAT
-                else "int" if self._storage.kind == INT else "bool"
-            )
+            dtype = _dtype_names[self._storage.kind]
             restore = _restore_pickled_buffer
             args = (self._shape, dtype, self.tobytes(), sys.byteorder)
         if type(self) is nvarray:
@@ -1629,6 +1726,24 @@ cdef str _repr_array_values(nvarray value, Py_ssize_t axis, Py_ssize_t offset):
     return "[" + ", ".join(pieces) + "]"
 
 
+cdef tuple _dtype_names = ("float", "int", "bool")
+cdef tuple _interface_types = (
+    ("<" if sys.byteorder == "little" else ">") + "f8",
+    ("<" if sys.byteorder == "little" else ">") + "i8",
+    "|b1",
+)
+cdef object _pickle_buffer_type = None
+
+
+cdef object _pickle_buffer():
+    global _pickle_buffer_type
+    if _pickle_buffer_type is None:
+        from pickle import PickleBuffer
+
+        _pickle_buffer_type = PickleBuffer
+    return _pickle_buffer_type
+
+
 def _restore_pickled_array(shape, dtype, values):
     return array(values, dtype=dtype).reshape(shape)
 
@@ -1643,6 +1758,15 @@ def _restore_pickled_subclass(subclass, restore, args):
     result._share_storage(plain)
     _set_view_layout(result, plain._shape, plain._strides, plain._offset)
     return result
+
+
+cdef bint _only_zeros_and_ones(nvarray vector) noexcept:
+    cdef const unsigned char *data = <const unsigned char*>_first_element(vector)
+    cdef unsigned char seen = 0
+    cdef Py_ssize_t i
+    for i in range(vector._dims[0]):
+        seen |= data[i]
+    return seen <= 1
 
 
 @cython.binding(False)
@@ -1670,7 +1794,11 @@ def _restore_pickled_buffer(shape, dtype, data, byteorder):
         size = dimensions[0] if vector else _shape_size(dimensions)
     kind = INT if type(dtype) is str and dtype == "int" else _dtype_code(dtype)
     if type(data) is not bytes:
-        raise TypeError("pickle data must be bytes")
+        if not PyObject_CheckBuffer(data):
+            raise TypeError("pickle data must be bytes")
+        data = memoryview(data)
+        if data.nbytes:
+            data = data.cast("B")
     if byteorder not in ("little", "big"):
         raise ValueError("invalid pickle byte order")
     width = _itemsize(kind)
@@ -1678,6 +1806,20 @@ def _restore_pickled_buffer(shape, dtype, data, byteorder):
         raise OverflowError("pickle array is too large")
     if len(data) != size * width:
         raise ValueError("pickle byte count does not match shape")
+    if type(data) is not bytes:
+        # Kept apart from the pickle, or read by it into storage that is ours alone.
+        if size and byteorder == sys.byteorder:
+            try:
+                result = frombuffer(data, dtype=_dtype_object(kind))
+            except ValueError:
+                pass  # not aligned
+            else:
+                if kind == BOOL and not _only_zeros_and_ones(result):
+                    result = result != False
+                return result if vector else _view(
+                    result, dimensions, _contiguous_strides(dimensions), 0
+                )
+        data = bytes(data)
     result = (
         _new_vector(dimensions, size, kind, False)
         if vector
@@ -1797,7 +1939,10 @@ cdef inline bint _has_fortran_layout(nvarray value) noexcept:
 
 
 cdef inline Py_ssize_t _checked_scalar_index(object key, Py_ssize_t dim) except -1:
-    cdef Py_ssize_t index = key
+    cdef Py_ssize_t index
+    # Plain ints are read in place, and the rest through Python's __index__.
+    if not nvarray_quick_int(key, &index):
+        index = key
     if index < 0:
         index += dim
     if index < 0 or index >= dim:
@@ -1827,17 +1972,24 @@ cdef extern from *:
     """
     struct nvarray_basic_index { Py_ssize_t ndim, offset, dims[4], steps[4]; };
 
-    // A plain int within an axis. False if it is anything else.
-    static inline bool nvarray_quick_place(PyObject *part, Py_ssize_t size, Py_ssize_t *place) noexcept {
+    // A plain int that isn't very large. False if it is anything else.
+    static inline bool nvarray_quick_int(PyObject *part, Py_ssize_t *value) noexcept {
         if (!PyLong_CheckExact(part)) return false;
     #if PY_VERSION_HEX >= 0x030C0000
         if (!PyUnstable_Long_IsCompact(reinterpret_cast<PyLongObject *>(part))) return false;
-        Py_ssize_t index = PyUnstable_Long_CompactValue(reinterpret_cast<PyLongObject *>(part));
+        *value = PyUnstable_Long_CompactValue(reinterpret_cast<PyLongObject *>(part));
+        return true;
     #else
         int overflow = 0;
-        Py_ssize_t index = Py_ssize_t(PyLong_AsLongLongAndOverflow(part, &overflow));
-        if (overflow) return false;
+        *value = Py_ssize_t(PyLong_AsLongLongAndOverflow(part, &overflow));
+        return !overflow;
     #endif
+    }
+
+    // One within an axis.
+    static inline bool nvarray_quick_place(PyObject *part, Py_ssize_t size, Py_ssize_t *place) noexcept {
+        Py_ssize_t index;
+        if (!nvarray_quick_int(part, &index)) return false;
         if (index < 0) index += size;
         *place = index;
         return index >= 0 && index < size;
@@ -1859,12 +2011,8 @@ cdef extern from *:
                                            Py_ssize_t *step, Py_ssize_t *length) noexcept {
         auto *parts = reinterpret_cast<PySliceObject *>(key);
         const auto read = [](PyObject *part, Py_ssize_t none, Py_ssize_t *value) {
-            int overflow = 0;
             *value = none;
-            if (part == Py_None) return true;
-            if (!PyLong_CheckExact(part)) return false;
-            *value = Py_ssize_t(PyLong_AsLongLongAndOverflow(part, &overflow));
-            return !overflow;
+            return part == Py_None || nvarray_quick_int(part, value);
         };
         Py_ssize_t stop;
         if (!read(parts->step, 1, step) || !*step || *step < -4 || *step > 4) return false;
@@ -1918,6 +2066,7 @@ cdef extern from *:
         Py_ssize_t offset
         Py_ssize_t dims[4]
         Py_ssize_t steps[4]
+    bint nvarray_quick_int(object part, Py_ssize_t *value) noexcept
     bint nvarray_quick_pair(
         object key, const Py_ssize_t *dims, const Py_ssize_t *steps, Py_ssize_t *offset
     ) noexcept
@@ -2023,9 +2172,40 @@ cdef bint _basic_index(nvarray source, object key, _BasicIndex *layout) except -
     return True
 
 
+cdef enum:
+    _USUAL_ROWS = 64
+    _USUAL_COLUMNS = 4
+
+# The shapes and strides of small vectors and tables, made once: (row,) comes first,
+# then (row, 1) and so on.
+cdef PyObject *_usual_layouts[_USUAL_ROWS + 1][_USUAL_COLUMNS + 1]
+
+
+cdef int _make_usual_layouts() except -1:
+    cdef Py_ssize_t row, column
+    cdef tuple layout
+    for row in range(_USUAL_ROWS + 1):
+        for column in range(_USUAL_COLUMNS + 1):
+            if column:
+                layout = (row, column)
+            else:
+                layout = (row,)
+            Py_INCREF(layout)
+            _usual_layouts[row][column] = <PyObject*>layout
+    return 0
+
+
+_make_usual_layouts()
+
+
 cdef inline tuple _layout_tuple(const Py_ssize_t *values, Py_ssize_t ndim):
     if not ndim:
         return ()
+    if 0 <= values[0] <= _USUAL_ROWS:
+        if ndim == 1:
+            return <tuple>_usual_layouts[values[0]][0]
+        if ndim == 2 and 1 <= values[1] <= _USUAL_COLUMNS:
+            return <tuple>_usual_layouts[values[0]][values[1]]
     if ndim == 1:
         return (values[0],)
     if ndim == 2:

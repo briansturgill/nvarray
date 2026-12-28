@@ -30,6 +30,11 @@ int nvarray_calculate_run(const void *left, int left_kind, Py_ssize_t left_step,
                           void *out, int out_kind, Py_ssize_t size, int op,
                           nvarray_loop loop) noexcept;
 
+// Add to, subtract from, multiply or divide a few floats where they are. False if there is
+// something to warn about, and then nothing has changed.
+enum { nvarray_few = 128 };
+bool nvarray_change_few(double *numbers, const double *other, Py_ssize_t step, Py_ssize_t size, int op) noexcept;
+
 // The loops of nvarray_floor_divide, nvarray_remainder and integer nvarray_power.
 nvarray_loop nvarray_divmod_loop(int op, int left_kind, int right_kind) noexcept;
 

@@ -1,6 +1,7 @@
 include "_platform.pxi"
 include "_array.pxi"
 include "_conversion.pxi"
+include "_exchange.pxi"
 include "_shape.pxi"
 include "_indexing_kernels.pxi"
 include "_operator_kernels.pxi"

@@ -6,7 +6,8 @@ not NumPy dtype objects. `inf`, `nan`, `pi`, and `newaxis` are convenience
 constants.
 
 Pickle round trips preserve shape and dtype and restore independent, writable
-C-order storage. Native byte payloads include their byte order for cross-endian
+C-order storage. With protocol 5 and `buffer_callback`, storage stays out of the
+pickle, and the restored array shares the buffers given to `loads`. Native byte payloads include their byte order for cross-endian
 restoration. Earlier value-based pickles remain readable. A subclass keeps its
 class and added attributes.
 """

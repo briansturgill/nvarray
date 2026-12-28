@@ -321,6 +321,31 @@ bool sort_axis(const nvarray_side *source, const Py_ssize_t *dims, int ndim, int
     return true;
 }
 
+// Whether a vector is in order already and has no NaN. It stops soon if not.
+template<class A> bool in_order(const A *a, Py_ssize_t step, Py_ssize_t size) {
+    constexpr Py_ssize_t some = 32;
+    for (Py_ssize_t i = 1; i < size; i += some) {
+        const Py_ssize_t stop = std::min(some, size - i);
+        const A *from = a + (i - 1) * step;
+        int64_t wrong = 0;
+        if (step == 1) for (Py_ssize_t j = 0; j < stop; ++j) wrong |= int64_t(!(from[j] <= from[j + 1]));
+        else for (Py_ssize_t j = 0; j < stop; ++j) wrong |= int64_t(!(from[j * step] <= from[(j + 1) * step]));
+        if (wrong) return false;
+    }
+    return true;
+}
+
+// The answer for such a vector: itself, or the places 0, 1, 2 and so on.
+template<class A> bool copy_ordered(const nvarray_side *source, Py_ssize_t size, bool places, void *out) {
+    const A *a = static_cast<const A *>(source->data);
+    const Py_ssize_t step = source->steps[0];
+    if (!in_order(a, step, size)) return false;
+    if (places) for (Py_ssize_t i = 0; i < size; ++i) static_cast<int64_t *>(out)[i] = i;
+    else if (step == 1) std::memcpy(out, a, size * sizeof(A));
+    else for (Py_ssize_t i = 0; i < size; ++i) static_cast<A *>(out)[i] = a[i * step];
+    return true;
+}
+
 PAIRS_INLINE bool before(double a, double b) { return a < b || (a == a && b != b); }
 PAIRS_INLINE bool before(int64_t a, int64_t b) { return a < b; }
 PAIRS_INLINE bool before(byte a, byte b) { return !a && b; }
@@ -387,7 +412,9 @@ bool nvarray_sort(const nvarray_side *source, const Py_ssize_t *dims, int ndim, 
         {sort_axis<double, placed, int64_t>, sort_axis<int64_t, placed, int64_t>, sort_axis<byte, placed, int64_t>}};
     // Finding groups isn't a calculation that can go wrong for the caller.
     const float_state before = read_state();
-    const bool done = table[places][source->kind](source, dims, ndim, axis, descending, out);
+    const bool ordered = ndim == 1 && dims[0] > tiny && !descending && source->kind < 2 &&
+        (source->kind == 0 ? copy_ordered<double>(source, dims[0], places, out) : copy_ordered<int64_t>(source, dims[0], places, out));
+    const bool done = ordered || table[places][source->kind](source, dims, ndim, axis, descending, out);
     if (read_state() != before) write_state(before);
     return done;
 }
