@@ -8,6 +8,7 @@
 - NumPy arrays come in faster, above all 32-bit and unsigned ones such as mesh triangles.
 - Pickling keeps subclasses, and can pass on large arrays without copying them.
 - Large arrays on Linux are faster to create.
+- On ARM Linux, `clip`, `maximum`, `minimum` and `sign` on large arrays are about three times as fast as in the 0.9.10 wheels.
 - Threads are off on ARM, where they made times uneven.
 - Fixed: `array` crashed Python when given a ctypes array.
 - Fixed: a pandas Series was read by its labels instead of its order.
