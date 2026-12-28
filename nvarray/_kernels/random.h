@@ -9,12 +9,14 @@ class nvarray_random_engine {
     static constexpr int size = 624;
     uint32_t state[size], draws[size];
     int index = size;
+    uint32_t start = 5489;
+    bool fresh = true;
 
     void refill() noexcept;
 
 public:
-    nvarray_random_engine() noexcept { seed(5489); }
-    void seed(uint32_t value) noexcept;
+    // The state is worked out from the seed when the first number is asked for.
+    void seed(uint32_t value) noexcept { start = value, fresh = true, index = size; }
     uint32_t next() noexcept {
         if (index == size) refill();
         return draws[index++];

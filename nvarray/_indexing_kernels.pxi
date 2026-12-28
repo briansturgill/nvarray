@@ -76,8 +76,6 @@ cdef nvarray _index_array(object value):
 cdef nvarray _index_places(nvarray source, object key, nvarray_pick *pick):
     # Read a key that has index arrays or masks in it. The answer holds a place for each
     # element of their common shape; `pick` gets the plain axes around them.
-    if type(key) is nvarray and (<nvarray>key)._storage.kind == INT:
-        return _first_axis_places(source, <nvarray>key, pick)
     cdef tuple keys = key if isinstance(key, tuple) else (key,)
     cdef list parts = [], arrays = []
     cdef Py_ssize_t axes[4]
@@ -180,28 +178,74 @@ cdef nvarray _index_places(nvarray source, object key, nvarray_pick *pick):
     return places
 
 
-cdef inline nvarray _first_axis_places(nvarray source, nvarray idx, nvarray_pick *pick):
-    # One index array and nothing else, the usual key.
-    cdef nvarray places
-    cdef Py_ssize_t axis
+cdef enum:
+    _FEW_PLACES = 64
+
+
+cdef inline int64_t *_place_room(
+    int64_t *few, Py_ssize_t count, vector[int64_t] *many
+) except NULL:
+    # Zeros to add places to. A short list needs no memory of its own.
+    if count > _FEW_PLACES:
+        many.resize(count)
+        return many.data()
+    memset(few, 0, count * sizeof(int64_t))
+    return few
+
+
+cdef int64_t *_plain_places(
+    nvarray source,
+    object key,
+    nvarray_pick *pick,
+    int64_t *few,
+    vector[int64_t] *many,
+    PyObject **shape,
+) except? NULL:
+    # The usual keys: one array of ints, or one for each axis, all of one shape. NULL
+    # means it is something else. `shape` is the shape of the index.
+    cdef nvarray idx, first
+    cdef Py_ssize_t axis, count = 1
+    cdef int64_t *places
+    if type(key) is nvarray:
+        first = <nvarray>key
+        if first._storage.kind != INT:
+            return NULL
+    elif type(key) is tuple and len(<tuple>key) == source._ndim:
+        if type((<tuple>key)[0]) is not nvarray:
+            return NULL
+        first = <nvarray>(<tuple>key)[0]
+        count = source._ndim
+        for axis in range(count):
+            if type((<tuple>key)[axis]) is not nvarray:
+                return NULL
+            idx = <nvarray>(<tuple>key)[axis]
+            if idx._storage.kind != INT or not _same_dims(idx, first):
+                return NULL
+    else:
+        return NULL
     pick.origin = source._offset
     pick.before = pick.ndim = 0
-    for axis in range(1, source._ndim):
+    for axis in range(count, source._ndim):
         _pick_axis(pick, source._dims[axis], source._steps[axis])
-    if pick.ndim + idx._ndim > 4:
+    if pick.ndim + first._ndim > 4:
         raise IndexError("indexed result exceeds four dimensions")
-    places = _new_array(idx._shape, INT)
-    pick.count = _array_size(places)
-    if pick.count and not nvarray_add_places(
-        <const int64_t*>_first_element(idx),
-        idx._steps,
-        idx._dims, <int>idx._ndim,
-        source._dims[0],
-        source._steps[0],
-        nvarray_index_raise, <int64_t*>places._storage.data,
-    ):
-        raise IndexError("array index out of range")
-    return places
+    pick.count = _array_size(first)
+    places = _place_room(few, pick.count, many)
+    if pick.count:
+        for axis in range(count):
+            idx = first if type(key) is nvarray else <nvarray>(<tuple>key)[axis]
+            if not nvarray_add_places(
+                <const int64_t*>_first_element(idx),
+                idx._steps,
+                idx._dims, <int>idx._ndim,
+                source._dims[axis],
+                source._steps[axis],
+                nvarray_index_raise,
+                places,
+            ):
+                raise IndexError("array index out of range")
+    shape[0] = <PyObject*>first._shape
+    return places if places != NULL else few
 
 
 cdef inline int _pick_axis(
@@ -216,13 +260,15 @@ cdef inline int _pick_axis(
 
 
 cdef tuple _picked_shape(const nvarray_pick *pick, tuple shape):
+    cdef Py_ssize_t dims[8]
+    cdef Py_ssize_t i, count = len(shape)
     if not pick.ndim:
         return shape
-    return (
-        _layout_tuple(pick.dims, pick.before)
-        + shape
-        + _layout_tuple(pick.dims + pick.before, pick.ndim - pick.before)
-    )
+    for i in range(pick.ndim):
+        dims[i if i < pick.before else i + count] = pick.dims[i]
+    for i in range(count):
+        dims[pick.before + i] = shape[i]
+    return _layout_tuple(dims, pick.ndim + count)
 
 
 cdef inline nvarray _whole_mask(nvarray source, object key):
@@ -241,8 +287,17 @@ cdef nvarray _gather(nvarray source, object key):
     cdef nvarray result, places, mask
     cdef Py_ssize_t count = 0
     cdef int kind = source._storage.kind, width = 1 if kind == BOOL else 8
+    cdef int64_t few[_FEW_PLACES]
+    cdef vector[int64_t] many
+    cdef const int64_t *place
+    cdef PyObject *index_shape = NULL
     if source._storage.has_buffer and kind == BOOL:
         source = _copy_array(source)
+    place = _plain_places(source, key, &pick, few, &many, &index_shape)
+    if place != NULL:
+        result = _new_array(_picked_shape(&pick, <tuple>index_shape), kind, False)
+        nvarray_gather(source._storage.data, &pick, place, result._storage.data, width)
+        return result
     if not isinstance(key, tuple):
         key = _index_array(key)
     mask = _whole_mask(source, key)
@@ -285,9 +340,18 @@ cdef void _scatter(nvarray target, object key, object value) except *:
     cdef int64_t bits
     cdef const void *values = &bits
     cdef int kind = target._storage.kind, width = 1 if kind == BOOL else 8
-    if not isinstance(key, tuple):
+    cdef int64_t few[_FEW_PLACES]
+    cdef vector[int64_t] many
+    cdef const int64_t *place
+    cdef PyObject *index_shape = NULL
+    place = _plain_places(target, key, &pick, few, &many, &index_shape)
+    if place != NULL and _is_number(value):
+        _value_bits(kind, value, &bits)
+        nvarray_scatter(target._storage.data, &pick, place, values, True, width)
+        return
+    if place == NULL and not isinstance(key, tuple):
         key = _index_array(key)
-    mask = _whole_mask(target, key)
+    mask = _whole_mask(target, key) if place == NULL else None
     if mask is not None:
         if mask._storage.has_buffer or _strided_storage_overlaps_output(
             mask, target, _array_size(target)
@@ -299,8 +363,11 @@ cdef void _scatter(nvarray target, object key, object value) except *:
             mask._dims, <int>mask._ndim,
         )
         shape = (count,)
+    elif place != NULL:
+        shape = _picked_shape(&pick, <tuple>index_shape)
     else:
         places = _index_places(target, key, &pick)
+        place = <const int64_t*>places._storage.data
         shape = _picked_shape(&pick, places._shape)
     if type(value) is nvarray or isinstance(value, (nvarray, tuple, list)):
         source = value if isinstance(value, nvarray) else _as_array(value)
@@ -327,7 +394,8 @@ cdef void _scatter(nvarray target, object key, object value) except *:
     else:
         nvarray_scatter(
             target._storage.data,
-            &pick, <const int64_t*>places._storage.data,
+            &pick,
+            place,
             values,
             source is None,
             width,
@@ -363,7 +431,7 @@ cdef inline void _whole_layout(nvarray value, _BasicIndex *layout) noexcept:
 cdef bint _is_scalar_input(object value):
     if isinstance(value, nvarray) or isinstance(value, (tuple, list)):
         return False
-    if type(value) in (int, float, bool):
+    if _is_number(value):
         return True
     return getattr(value, "shape", None) == ()
 
@@ -394,7 +462,7 @@ cdef tuple _broadcast_shape(tuple a, tuple b):
         return b
     if not b:
         return a
-    ndim = builtins.max(len(a), len(b))
+    ndim = len(a) if len(a) > len(b) else len(b)
     shape = PyTuple_New(ndim)
     for i in range(1, ndim + 1):
         ai = a[len(a) - i] if i <= len(a) else 1

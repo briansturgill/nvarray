@@ -1468,7 +1468,9 @@ cdef class nvarray:
 
     def __pos__(self):
         """Return an elementwise positive copy."""
-        return positive(self)
+        if self._storage.kind == BOOL:
+            raise TypeError("Boolean positive is not supported")
+        return _single(self, nvarray_positive)
 
     def __abs__(self):
         """Return elementwise absolute values."""
@@ -1563,6 +1565,7 @@ cdef class nvarray:
         cdef Py_ssize_t size = self._dims[0] if self._ndim == 1 else _array_size(self)
         cdef Py_ssize_t width = _itemsize(self._storage.kind)
         cdef object result
+        cdef nvarray source = self
         cdef bint c_order = type(order) is str and order == "C"
         if not c_order and order not in ("C", "F", "A"):
             raise ValueError("order must be C, F, or A")
@@ -1586,18 +1589,20 @@ cdef class nvarray:
                     <char*>self._storage.data + self._offset * width,
                     size * width,
                 )
-            return self.transpose().tobytes(order="C")
+            if type(self) is not nvarray:
+                return self.transpose().tobytes(order="C")
+            source = self.transpose()
         if size == 0:
             return b""
         if size > PY_SSIZE_T_MAX // width:
             raise OverflowError("array is too large")
-        if _is_contiguous(self):
+        if _is_contiguous(source):
             return PyBytes_FromStringAndSize(
-                <char*>self._storage.data + self._offset * width,
+                <char*>source._storage.data + source._offset * width,
                 size * width,
             )
         result = PyBytes_FromStringAndSize(NULL, size * width)
-        _pack(self, PyBytes_AS_STRING(result))
+        _pack(source, PyBytes_AS_STRING(result))
         return result
 
     def __reduce__(self):

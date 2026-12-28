@@ -187,6 +187,14 @@ PAIRS_INLINE int64_t count_words(const word *a, Py_ssize_t size) {
 PAIRS_INLINE int64_t count_trues(const byte *a, Py_ssize_t step, Py_ssize_t size) {
     constexpr Py_ssize_t width = 32;
     int64_t total = 0;
+    if (step != 1 && size < 4 * width) {
+        // Four counts at a time don't have to wait for each other.
+        int64_t part[4] = {};
+        for (; size >= 4; size -= 4, a += 4 * step)
+            for (Py_ssize_t k = 0; k < 4; ++k) part[k] += a[k * step] != 0;
+        for (Py_ssize_t i = 0; i < size; ++i) total += a[i * step] != 0;
+        return total + part[0] + part[1] + part[2] + part[3];
+    }
     if (step == 1) {
         total = count_words(reinterpret_cast<const word *>(a), size / 8);
         a += size - size % 8, size %= 8;
@@ -608,7 +616,7 @@ int nvarray_fold(const nvarray_side *source, const Py_ssize_t *dims, int ndim, u
         // Comparing with a NaN sets a flag, which only squares and sums may leave.
         const bool squared = op == nvarray_fold_squares || op == nvarray_fold_own_squares;
         const bool quiet = source->kind == 0 && op >= nvarray_fold_minimum && !squared;
-        const float_state before = read_state();
+        const float_state before = quiet || squared ? read_state() : float_state();
         constexpr float_state all = state_invalid | state_zero | state_overflow;
         if (squared && (before & all)) write_state(before & ~all);
         for (Py_ssize_t i = 0; i < axes[3].size; ++i)
@@ -623,11 +631,11 @@ int nvarray_fold(const nvarray_side *source, const Py_ssize_t *dims, int ndim, u
             double *answer = static_cast<double *>(out);
             if (*answer == 0) *answer = first_zero(source, dims, ndim);
         }
-        if (quiet) write_state(before);
+        if (quiet && read_state() != before) write_state(before);
         if (squared) {
-            const bool wrong = read_state() & all;
-            write_state(before);
-            return wrong;
+            const float_state after = read_state();
+            if (after != before) write_state(before);
+            return (after & all) != 0;
         }
     }
     int missing = 0;

@@ -232,7 +232,9 @@ int nvarray_single(const nvarray_side *source, void *out, int out_kind, const Py
     const nvarray_side nothing = {&idle, 2, {0, 0, 0, 0}};
     const bool reports = op == nvarray_square_root || op == nvarray_library;
     constexpr float_state all = state_invalid | state_zero | state_overflow;
-    const float_state before = read_state();
+    // Whole numbers, and floats that only change their sign, set no flag.
+    const bool quiet = !reports && (source->kind != 0 || op <= nvarray_positive);
+    const float_state before = quiet ? float_state() : read_state();
     if (reports && (before & all)) write_state(before & ~all);
     if (!loop && shares(op, source->kind) && (ndim > 1 || dims[0] >= shared_run)) {
         pair_walk(sharing{best(op, source->kind)}, source, &nothing, out, out_kind == 2 ? 1 : 8, out_steps, dims, ndim);
@@ -243,6 +245,7 @@ int nvarray_single(const nvarray_side *source, void *out, int out_kind, const Py
         pair_walk(loop ? loop : best(op, source->kind), source, &nothing, out, out_kind == 2 ? 1 : 8,
                   out_steps, dims, ndim);
     }
+    if (quiet) return 0;
     const float_state after = read_state();
     if (!reports) {
         // A comparison with a NaN sets a flag that isn't an error here.

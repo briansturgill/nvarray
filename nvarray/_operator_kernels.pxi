@@ -190,7 +190,9 @@ cdef tuple _operand_shape(object value):
     return () if _is_scalar_input(value) else _as_array(value)._shape
 
 
-cdef object _normalize_out(object out):
+cdef inline object _normalize_out(object out):
+    if out is None:
+        return None
     if isinstance(out, tuple):
         if len(out) != 1:
             raise ValueError("a single-result call needs one output")
@@ -203,7 +205,7 @@ cdef void _validate_casting(object casting) except *:
         raise ValueError("invalid casting rule")
 
 
-cdef bint _can_cast_output(int source, int target, object casting):
+cdef inline bint _can_cast_output(int source, int target, object casting):
     if source == target or casting == "unsafe":
         return True
     if casting in ("no", "equiv"):

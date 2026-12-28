@@ -155,7 +155,32 @@ cdef object _contract(nvarray a, nvarray b, Py_ssize_t axis, object out):
     return _held_value(&held, kind) if target is None else target
 
 
+cdef inline bint _few_floats(object left, object right) noexcept:
+    # Two float vectors of one short length.
+    return (
+        type(left) is nvarray
+        and type(right) is nvarray
+        and (<nvarray>left)._ndim == 1
+        and (<nvarray>right)._ndim == 1
+        and (<nvarray>left)._dims[0] == (<nvarray>right)._dims[0] < 8
+        and (<nvarray>left)._storage.kind == FLOAT
+        and (<nvarray>right)._storage.kind == FLOAT
+    )
+
+
+cdef inline double _dot_few(nvarray a, nvarray b) noexcept:
+    cdef const double *x = <const double*>_first_element(a)
+    cdef const double *y = <const double*>_first_element(b)
+    cdef double total = 0.0
+    cdef Py_ssize_t i
+    for i in range(a._dims[0]):
+        total += x[i * a._steps[0]] * y[i * b._steps[0]]
+    return total
+
+
 cdef inline object _dot_vectors(nvarray a, nvarray b):
+    if _few_floats(a, b):
+        return _dot_few(a, b)
     return _contract(a, b, 0, None)
 
 
@@ -172,6 +197,8 @@ def dot(left, right, out=None):
     The destination must have the exact result dtype.
     """
     cdef nvarray b
+    if out is None and _few_floats(left, right):
+        return _dot_few(<nvarray>left, <nvarray>right)
     out = _normalize_out(out)
     if _is_scalar_input(left) or _is_scalar_input(right):
         result = _calculate(left, right, nvarray_multiply)

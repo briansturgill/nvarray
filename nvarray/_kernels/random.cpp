@@ -47,14 +47,13 @@ void whole_numbers(nvarray_random_engine &engine, int64_t *out, Py_ssize_t count
 
 }  // namespace
 
-void nvarray_random_engine::seed(uint32_t value) noexcept {
-    state[0] = value;
-    for (int i = 1; i < size; ++i)
-        state[i] = 1812433253u * (state[i - 1] ^ (state[i - 1] >> 30)) + uint32_t(i);
-    index = size;
-}
-
 void nvarray_random_engine::refill() noexcept {
+    if (fresh) {
+        state[0] = start;
+        for (int i = 1; i < size; ++i)
+            state[i] = 1812433253u * (state[i - 1] ^ (state[i - 1] >> 30)) + uint32_t(i);
+        fresh = false;
+    }
     constexpr int wrap = size - middle;
     // Each loop reads only words that are old or long finished, so it can use vectors.
     for (int i = 0; i < wrap; ++i) state[i] = twist(state[i], state[i + 1], state[i + middle]);

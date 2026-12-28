@@ -28,67 +28,57 @@ cdef int64_t _COMPARE_ZERO = 0
 cdef inline nvarray _compare_run(object left, object right, int op, object out):
     # The short lane. An array against an equal-shaped array or a number, with
     # nothing to line up, goes straight to the loop. None means it did not fit.
-    cdef nvarray a, b = None, result
+    cdef nvarray result
     cdef nvarray_side side
     cdef _HeldNumber held[_MOST_LISTED]
     cdef Py_ssize_t size
-    cdef int listed = -1
+    cdef bint column = False
     if type(left) is not nvarray:
         return None
-    a = <nvarray>left
-    size = _run_size(a, a)
+    size = _run_size(<nvarray>left, <nvarray>left)
     if size < 0:
-        return None
+        size = -1 if out is None else _column_run_size(<nvarray>left, <nvarray>left)
+        if size < 0:
+            return None
+        column = True
     if type(right) is nvarray:
-        b = <nvarray>right
-        if _run_size(b, a) < 0:
+        if _lane_size(<nvarray>right, <nvarray>left, column) < 0:
             return None
-    elif (
-        type(right) is not float and type(right) is not int and not PyBool_Check(right)
-    ):
-        listed = _listed_side(right, a, held, &side)
-        if listed < 0:
+        side.data = _first_element(<nvarray>right)
+        side.kind = (<nvarray>right)._storage.kind
+        side.steps[0] = _run_step(<nvarray>right)
+    elif _is_number(right):
+        if _number_side(right, (<nvarray>left)._storage.kind, held, &side):
             return None
-    if out is not None:
-        if type(out) is not nvarray:
-            return None
-        result = <nvarray>out
-        if (
-            result._storage.kind != BOOL
-            or result._storage.readonly
-            or _run_size(result, a) < 0
-            or _run_step(result) != 1
-            or not _run_apart(a, result, size)
-            or (b is not None and not _run_apart(b, result, size))
-        ):
-            return None
-    if b is None and listed < 0:
-        if _number_side(right, a._storage.kind, held, &side):
-            return None
+    elif _listed_side(right, <nvarray>left, held, &side) < 0:
+        return None
     if out is None:
-        result = _new_result(a._shape, a, BOOL)
-    if b is None:
-        nvarray_compare_run(
-            _first_element(a),
-            a._storage.kind,
-            _run_step(a),
-            held,
-            side.kind,
-            side.steps[0], <unsigned char*>result._storage.data + result._offset,
-            size,
-            op,
+        result = _new_result((<nvarray>left)._shape, <nvarray>left, BOOL)
+    elif (
+        type(out) is not nvarray
+        or (<nvarray>out)._storage.kind != BOOL
+        or (<nvarray>out)._storage.readonly
+        or _lane_size(<nvarray>out, <nvarray>left, column) < 0
+        or _run_step(<nvarray>out) != 1
+        or not _run_apart(<nvarray>left, <nvarray>out, size)
+        or (
+            type(right) is nvarray
+            and not _run_apart(<nvarray>right, <nvarray>out, size)
         )
+    ):
+        return None
     else:
-        nvarray_compare_run(
-            _first_element(a),
-            a._storage.kind,
-            _run_step(a),
-            _first_element(b),
-            b._storage.kind,
-            _run_step(b), <unsigned char*>result._storage.data + result._offset,
-            size,
-            op,
-        )
+        result = <nvarray>out
+    nvarray_compare_run(
+        _first_element(<nvarray>left),
+        (<nvarray>left)._storage.kind,
+        _run_step(<nvarray>left),
+        side.data,
+        side.kind,
+        side.steps[0], <unsigned char*>result._storage.data + result._offset,
+        size,
+        op,
+    )
     return result
 
 
@@ -193,14 +183,11 @@ cdef object _compare_named(
     object left, object right, object out, object casting, object order, int op
 ):
     # The named functions: check the options, then compare.
-    cdef object ordered
     if type(casting) is not str or casting != "same_kind":
         _check_input_casting(casting, left, right, floating=False)
         _validate_casting(casting)
     out = _normalize_out(out)
     if type(order) is not str or order != "C":
         if _keep_elementwise_order(order) and out is None:
-            ordered = _keep_order(left, right, op, True)
-            if ordered is not None:
-                return ordered
+            out = _keep_order(left, right, BOOL)
     return _compare(left, right, op, out, casting)

@@ -555,6 +555,17 @@ def ix_(*values):
     return tuple(result)
 
 
+cdef nvarray _first_few(nvarray a, Py_ssize_t count):
+    # A copy of the start of a packed vector.
+    cdef nvarray result = _new_vector((count,), count, a._storage.kind, False)
+    memcpy(
+        result._storage.data,
+        _first_element(a),
+        count * _itemsize(a._storage.kind),
+    )
+    return result
+
+
 def unique(
     value,
     return_inverse=False,
@@ -609,7 +620,7 @@ def unique(
             count = nvarray_distinct(
                 a._storage.data, a._storage.kind, rows, equal_nan, start
             )
-            first = a if count == rows else a[:count].copy()
+            first = a if count == rows else _first_few(a, count)
             if not return_counts:
                 return first
             start[count] = rows
@@ -624,10 +635,12 @@ def unique(
     starts = _new_vector((rows,), rows, INT, False)
     start = <int64_t*>starts._storage.data
     count = nvarray_groups(&side, rows, cols, places, equal_nan and not by_rows, start)
-    starts = starts[:count]
     # The first of equals stands for them all.
-    first = order[starts]
-    outputs = [a[first]]
+    first = _new_vector((count,), count, INT, False)
+    group = <int64_t*>first._storage.data
+    for i in range(count):
+        group[i] = places[start[i]]
+    outputs = [_gather(a, first)]
     if return_index:
         outputs.append(first)
     if return_inverse:
@@ -637,7 +650,7 @@ def unique(
             end = start[i + 1] if i + 1 < count else rows
             for j in range(start[i], end):
                 group[places[j]] = i
-        if axis is None:
+        if axis is None and (<nvarray>_as_array(value))._ndim > 1:
             inverse = inverse.reshape((<nvarray>_as_array(value))._shape)
         outputs.append(inverse)
     if return_counts:

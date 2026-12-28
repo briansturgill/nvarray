@@ -23,6 +23,8 @@ cdef extern from "_kernels/choose.h":
 
 
 cdef inline bint _keep_elementwise_order(object order) except -1:
+    if order is "K":
+        return True
     if not isinstance(order, str):
         raise TypeError("order must be a string")
     if order == "C":

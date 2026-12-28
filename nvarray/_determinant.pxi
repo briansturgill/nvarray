@@ -253,7 +253,9 @@ class _Linalg:
                 # Something went wrong. Go step by step for the usual warnings.
                 a = a.astype(float)
                 return sqrt(_sum(a * a, axis, keepdims, None, None, False))
-            return c_sqrt(held.floating) if target is None else sqrt(target)
+            if target is None:
+                return c_sqrt(held.floating)
+            return _single(target, nvarray_square_root, "sqrt", target)
         if axis is None:
             if a._ndim > 2:
                 raise ValueError("improper number of dimensions to norm")

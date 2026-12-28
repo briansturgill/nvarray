@@ -92,8 +92,9 @@ cdef object _single(
     cdef nvarray a, result, output = None
     cdef nvarray_side side
     cdef nvarray_loop loop = NULL
-    cdef bint scalar = False, apart
+    cdef bint scalar = False, apart, column
     cdef int kind, status
+    cdef Py_ssize_t size, one = 1
     cdef unsigned char whole = op == nvarray_is_finite
     if type(value) is nvarray:
         a = <nvarray>value
@@ -105,6 +106,32 @@ cdef object _single(
     kind = _single_kind(a._storage.kind, op)
     if op == nvarray_library:
         loop = nvarray_library_loop_for(call, a._storage.kind)
+
+    # The short lane: one run in, one run out, nothing to line up.
+    if a._storage.kind == FLOAT or not nvarray_is_nan <= op <= nvarray_is_plus_inf:
+        size = _run_size(a, a)
+        column = size < 0 and out is not None
+        if column:
+            size = _column_run_size(a, a)
+        if size >= 0 and (
+            out is None
+            or type(out) is nvarray
+            and not scalar
+            and (<nvarray>out)._storage.kind == kind
+            and not (<nvarray>out)._storage.readonly
+            and _lane_size(<nvarray>out, a, column) >= 0
+            and _run_step(<nvarray>out) == 1
+            and _run_output(a, <nvarray>out, size)
+        ):
+            result = _new_result(a._shape, a, kind) if out is None else <nvarray>out
+            side.data, side.kind = _first_element(a), a._storage.kind
+            side.steps[0] = _run_step(a)
+            status = nvarray_single(
+                &side, <void*>_first_element(result), kind, &one, &size, 1, op, loop
+            )
+            if status:
+                _warn_calculation(status, name)
+            return _scalar_result(result, True) if scalar else result
 
     # Destination: a new array, the supplied one, or a new one to convert or copy.
     if out is not None:
@@ -172,7 +199,9 @@ cdef object _single_named(
             # Column-major input is calculated as its transpose, which is row-major.
             a = _column_major_operand(value)
             if a is not None and _prefers_column_major(a):
-                return _single(a.T, op, name, None, casting, call).T
+                if a._storage.kind != FLOAT and nvarray_floor <= op <= nvarray_trunc:
+                    op = nvarray_positive
+                out = _new_column_major(a, _single_kind(a._storage.kind, op))
     return _single(value, op, name, out, casting, call)
 
 
@@ -501,8 +530,12 @@ def sign(value, out=None, *, casting="same_kind"):
     return _single_named(value, nvarray_sign, "sign", out, casting)
 
 
+cdef object _RADIAN = math.pi / 180.0
+cdef object _DEGREE = 180.0 / math.pi
+
+
 cdef object _scaled(
-    object value, double factor, object name, object out, object casting
+    object value, object factor, object name, object out, object casting
 ):
     # Only an overflow is worth a warning here, as in NumPy.
     cdef int found = 0
@@ -526,7 +559,7 @@ def radians(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _scaled(value, math.pi / 180.0, "radians", out, casting)
+    return _scaled(value, _RADIAN, "radians", out, casting)
 
 
 def degrees(value, out=None, *, casting="same_kind"):
@@ -538,7 +571,7 @@ def degrees(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _scaled(value, 180.0 / math.pi, "degrees", out, casting)
+    return _scaled(value, _DEGREE, "degrees", out, casting)
 
 
 deg2rad = radians
@@ -622,7 +655,7 @@ def square(value, out=None, *, casting="same_kind", order="C"):
         if _keep_elementwise_order(order) and _normalize_out(out) is None:
             a = _column_major_operand(value)
             if a is not None and _prefers_column_major(a):
-                return square(a.T).T
+                out = _new_column_major(a, INT if a._storage.kind == BOOL else a._storage.kind)
     value = _plain_operand(value)
     if PyBool_Check(value):
         value = int(value)

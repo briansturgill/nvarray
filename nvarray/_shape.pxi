@@ -629,6 +629,15 @@ cdef void _roll_blocks(
             )
 
 
+cdef nvarray _flat(nvarray a):
+    # Every element in C order. Only a layout with uneven steps has to be copied.
+    cdef Py_ssize_t axis, size = _array_size(a), step = a._steps[a._ndim - 1]
+    for axis in range(a._ndim - 1):
+        if not size or a._steps[axis] != a._steps[axis + 1] * a._dims[axis + 1]:
+            return a.ravel()
+    return _view(a, (size,), (step,), a._offset)
+
+
 cdef object _cumulative(
     object value, object axis, object dtype, object out, bint product
 ):
@@ -641,7 +650,7 @@ cdef object _cumulative(
     if axis is not None:
         ax = _axis_index(axis, a._ndim)
     elif a._ndim > 1:
-        a = a.ravel()
+        a = _flat(a)
     if a._storage.kind != kind and (a._storage.kind == FLOAT or kind == BOOL):
         a = a._cast_elements(kind)
     if type(out) is nvarray:
@@ -962,12 +971,23 @@ cdef void _repeat_evenly(
     )
 
 
+cdef inline tuple _shape_with(nvarray a, Py_ssize_t axis, Py_ssize_t size):
+    # The shape of `a` with another size along one axis.
+    cdef Py_ssize_t dims[4]
+    memcpy(dims, a._dims, sizeof(dims))
+    dims[axis] = size
+    return _layout_tuple(dims, a._ndim)
+
+
 def repeat(value, repeats, axis=None):
     """Repeat array elements.
 
     Repeat elements along an axis, or in flattened order if axis is None."""
-    cdef nvarray a = _as_array(value), counts, places, result
+    cdef nvarray a = _as_array(value), counts = None, result
     cdef nvarray_pick pick
+    cdef int64_t few[_FEW_PLACES]
+    cdef vector[int64_t] many
+    cdef int64_t same
     cdef Py_ssize_t ax = 0, d, i, j, count, length, total = 0, step, at = 0
     cdef const int64_t *times
     cdef int64_t *place
@@ -978,10 +998,23 @@ def repeat(value, repeats, axis=None):
     if a._storage.has_buffer and a._storage.kind == BOOL:
         a = _copy_array(a)
     length = a._dims[ax]
-    counts = _repeat_counts(repeats, length)
-    times = <const int64_t*>counts._storage.data
-    step = 1 if counts._dims[0] > 1 else 0
-    for i in range(counts._dims[0]):
+    d = 1
+    if type(repeats) is int:
+        same = repeats
+        times = &same
+    elif (
+        type(repeats) is nvarray
+        and (<nvarray>repeats)._storage.kind == INT
+        and (<nvarray>repeats)._ndim == 1
+        and (<nvarray>repeats)._steps[0] == 1
+        and (<nvarray>repeats)._dims[0] == length
+    ):
+        times, d = <const int64_t*>_first_element(<nvarray>repeats), length
+    else:
+        counts = _repeat_counts(repeats, length)
+        times, d = <const int64_t*>counts._storage.data, counts._dims[0]
+    step = 1 if d > 1 else 0
+    for i in range(d):
         if times[i] < 0:
             raise ValueError("repeats may not be negative")
         if times[i] > PY_SSIZE_T_MAX - total:
@@ -992,7 +1025,9 @@ def repeat(value, repeats, axis=None):
             raise OverflowError("array is too large")
         total *= length
     result = _new_array(
-        a._shape[:ax] + (total,) + a._shape[ax + 1 :], a._storage.kind, False
+        _shape_with(a, ax, total),
+        a._storage.kind,
+        False,
     )
     if not _array_size(result):
         return result
@@ -1007,8 +1042,7 @@ def repeat(value, repeats, axis=None):
     for d in range(a._ndim):
         if d != ax:
             _pick_axis(&pick, a._dims[d], a._steps[d])
-    places = _new_vector((total,), total, INT, False)
-    place = <int64_t*>places._storage.data
+    place = _place_room(few, total, &many)
     for i in range(length):
         count = times[i * step]
         for j in range(count):
@@ -1031,13 +1065,22 @@ def take(value, indices, axis=None, mode="raise", *, out=None):
     `mode` is `raise`, `wrap`, or `clip`. `out` must have the result
     shape; dtype conversion is permitted. Indices are validated before writing.
     """
-    cdef nvarray a = _as_array(value), idx, places, result
+    cdef nvarray a = _as_array(value), idx, result
     cdef nvarray_pick pick
+    cdef int64_t few[_FEW_PLACES]
+    cdef vector[int64_t] many
+    cdef int64_t *places
     cdef Py_ssize_t ax = 0, axis_, n
     cdef int how, width
     cdef bint scalar = _is_scalar_input(indices)
     cdef tuple shape
-    if mode not in ("raise", "wrap", "clip"):
+    if mode == "raise":
+        how = nvarray_index_raise
+    elif mode == "wrap":
+        how = nvarray_index_wrap
+    elif mode == "clip":
+        how = nvarray_index_clip
+    else:
         raise ValueError("mode must be 'raise', 'wrap', or 'clip'")
     if axis is None:
         if a._ndim > 1:
@@ -1070,19 +1113,15 @@ def take(value, indices, axis=None, mode="raise", *, out=None):
         if mode == "raise" or 0 not in shape:
             raise IndexError("cannot take from an empty axis")
         pick.count = 0
-    places = _new_array(idx._shape, INT)
-    how = (
-        nvarray_index_raise
-        if mode == "raise"
-        else nvarray_index_wrap if mode == "wrap" else nvarray_index_clip
-    )
+    places = _place_room(few, pick.count, &many)
     if pick.count and not nvarray_add_places(
         <const int64_t*>_first_element(idx),
         idx._steps,
         idx._dims, <int>idx._ndim,
         n,
         a._steps[ax],
-        how, <int64_t*>places._storage.data,
+        how,
+        places,
     ):
         raise IndexError("index out of bounds")
     width = 1 if a._storage.kind == BOOL else 8
@@ -1101,11 +1140,12 @@ def take(value, indices, axis=None, mode="raise", *, out=None):
         result = _new_array(shape or (1,), a._storage.kind, False)
     nvarray_gather(
         a._storage.data,
-        &pick, <const int64_t*>places._storage.data, <void*>_first_element(result),
+        &pick,
+        places, <void*>_first_element(result),
         width,
     )
-    if result is out:
-        return out
+    if result is out or (out is None and shape):
+        return result
     return _store_result(result if shape else result._get(0), out, "unsafe", False)
 
 

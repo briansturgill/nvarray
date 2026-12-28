@@ -145,7 +145,9 @@ cdef int _join_kind(list items, object out, object dtype, object casting) except
             elif item._storage.kind == INT and kind == BOOL:
                 kind = INT
     for item in items:
-        if not _can_cast_output(item._storage.kind, kind, casting):
+        if item._storage.kind != kind and not _can_cast_output(
+            item._storage.kind, kind, casting
+        ):
             raise TypeError("input dtype cannot be cast under the casting rule")
     return kind
 
@@ -234,11 +236,7 @@ cdef nvarray _concatenate(
         total += item._dims[ax]
     return _join(
         items,
-        (
-            (total,)
-            if first._ndim == 1
-            else first._shape[:ax] + (total,) + first._shape[ax + 1 :]
-        ),
+        _shape_with(first, ax, total),
         _join_kind(items, output, dtype, casting),
         ax,
         False,

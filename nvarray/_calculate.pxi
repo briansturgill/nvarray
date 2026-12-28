@@ -153,6 +153,43 @@ cdef inline Py_ssize_t _run_size(nvarray value, nvarray like) noexcept:
     return size
 
 
+cdef inline Py_ssize_t _column_run_size(nvarray value, nvarray like) noexcept:
+    # The same for one contiguous run in column-major order.
+    cdef Py_ssize_t axis, size = 1
+    if value._ndim < 2 or value._ndim != like._ndim:
+        return -1
+    for axis in range(value._ndim):
+        if value._dims[axis] != like._dims[axis] or (
+            value._steps[axis] != size and value._dims[axis] != 1
+        ):
+            return -1
+        size *= value._dims[axis]
+    return size
+
+
+cdef inline Py_ssize_t _lane_size(nvarray value, nvarray like, bint column) noexcept:
+    return _column_run_size(value, like) if column else _run_size(value, like)
+
+
+cdef nvarray _new_column_major(nvarray like, int kind):
+    # An array of this shape whose first axis is the one that is contiguous.
+    cdef nvarray result = nvarray.__new__(nvarray)
+    cdef Py_ssize_t axis, size = 1
+    cdef bint same = True
+    result._shape = like._shape
+    result._ndim = like._ndim
+    for axis in range(like._ndim):
+        result._dims[axis] = like._dims[axis]
+        result._steps[axis] = size
+        same &= like._steps[axis] == size
+        size *= like._dims[axis]
+    result._strides = (
+        like._strides if same else _layout_tuple(result._steps, result._ndim)
+    )
+    result._allocate_owned_storage(size, kind, False)
+    return result
+
+
 cdef inline Py_ssize_t _run_step(nvarray value) noexcept:
     return value._steps[0] if value._ndim == 1 else 1
 
@@ -322,6 +359,7 @@ cdef inline nvarray _calculate_run(
     # over and over costs more than a short loop does.
     cdef nvarray result
     cdef bint left_array = type(left) is nvarray, right_array = type(right) is nvarray
+    cdef bint column = False
     cdef nvarray_side first, second
     cdef _HeldNumber held[_MOST_LISTED]
     cdef Py_ssize_t size
@@ -330,9 +368,13 @@ cdef inline nvarray _calculate_run(
     if left_array:
         size = _run_size(<nvarray>left, <nvarray>left)
         if size < 0:
-            return None
+            # Column-major operands can fill a column-major output the same way.
+            size = -1 if out is None else _column_run_size(<nvarray>left, <nvarray>left)
+            if size < 0:
+                return None
+            column = True
         if right_array:
-            if _run_size(<nvarray>right, <nvarray>left) < 0:
+            if _lane_size(<nvarray>right, <nvarray>left, column) < 0:
                 return None
         elif not _is_number(right):
             listed = _listed_side(right, <nvarray>left, held, &second)
@@ -341,7 +383,10 @@ cdef inline nvarray _calculate_run(
     elif right_array:
         size = _run_size(<nvarray>right, <nvarray>right)
         if size < 0:
-            return None
+            size = -1 if out is None else _column_run_size(<nvarray>right, <nvarray>right)
+            if size < 0:
+                return None
+            column = True
         if not _is_number(left):
             listed = _listed_side(left, <nvarray>right, held, &first)
             if listed < 0:
@@ -363,7 +408,7 @@ cdef inline nvarray _calculate_run(
         type(out) is not nvarray
         or (<nvarray>out)._storage.kind != kind
         or (<nvarray>out)._storage.readonly
-        or _run_size(<nvarray>out, <nvarray>(left if left_array else right)) < 0
+        or _lane_size(<nvarray>out, <nvarray>(left if left_array else right), column) < 0
         or _run_step(<nvarray>out) != 1
         or not (not left_array or _run_output(<nvarray>left, <nvarray>out, size))
         or not (not right_array or _run_output(<nvarray>right, <nvarray>out, size))
@@ -636,11 +681,10 @@ cdef object _calculate_inplace(nvarray a, object value, int op):
     return _calculate(a, value, op, a)
 
 
-cdef object _keep_order(object left, object right, int op, bint compare):
-    # order="K": column-major operands are calculated as their transposes, which
-    # are row-major. None means the result is row-major anyway.
+cdef nvarray _keep_order(object left, object right, int kind):
+    # order="K": the column-major result for column-major operands, still to be
+    # filled. None means the result is row-major anyway.
     cdef nvarray a, b
-    cdef object result
     a, b = _column_major_operand(left), _column_major_operand(right)
     if a is not None and b is not None:
         if (
@@ -649,22 +693,19 @@ cdef object _keep_order(object left, object right, int op, bint compare):
             or not _has_fortran_layout(b)
         ):
             return None
-        left, right = a.T, b.T
     elif a is not None and _is_number(right) and _prefers_column_major(a):
-        left = a.T
+        pass
     elif b is not None and _is_number(left) and _prefers_column_major(b):
-        right = b.T
+        a = b
     else:
         return None
-    result = _compare(left, right, op) if compare else _calculate(left, right, op)
-    return result.T
+    return _new_column_major(a, kind)
 
 
 cdef object _calculate_named(
     object left, object right, object out, object casting, object order, int op
 ):
     # The named functions: check the options, then calculate.
-    cdef object ordered
     if type(casting) is not str or casting != "same_kind":
         if not nvarray_logical_and <= op <= nvarray_logical_xor:
             _check_input_casting(
@@ -677,7 +718,7 @@ cdef object _calculate_named(
     out = _normalize_out(out)
     if type(order) is not str or order != "C":
         if _keep_elementwise_order(order) and out is None:
-            ordered = _keep_order(left, right, op, False)
-            if ordered is not None:
-                return ordered
+            out = _keep_order(
+                left, right, _calculation_kind(_operand_kind(left), _operand_kind(right), op)
+            )
     return _calculate(left, right, op, out, casting)

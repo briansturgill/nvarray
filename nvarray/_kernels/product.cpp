@@ -265,6 +265,11 @@ template<class T> bool all_true(const T *out, Py_ssize_t rows, Py_ssize_t row_st
 // The rows of the result are `apart` elements from each other.
 template<class T> void matrix_product(const table &a, const table &b, T *out, Py_ssize_t apart) {
     const Py_ssize_t rows = a.rows, length = a.size, columns = b.size;
+    if (sizeof(T) == 1 && rows == 1 && columns == 1) {
+        // One true pair is enough, and it is often among the first.
+        for (Py_ssize_t i = 0; i < std::min(lanes, length); ++i)
+            if (*a.at(0, i) && *b.at(i, 0)) return void(*out = T(1));
+    }
     const bool ready_a = plain<T>(a), ready_b = plain<T>(b);
     if (rows * columns * length <= few) {
         if (!length) return fill_rows(out, rows, columns, apart);
