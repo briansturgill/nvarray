@@ -83,10 +83,31 @@ def _without_vectors(compiler: Compiler, text: str) -> str:
     """Take out what asks for vector code, or ask for none."""
     if compiler.kind == "msvc":
         # It has no option for this, only a word before each loop with a counter.
+        # It allows none in a constexpr function, so those are left as they are.
         loop = r"\bfor \((?![^;=]*\s:\s)"
-        return re.sub(loop, "__pragma(loop(no_vector)) for (", text)
+        plain, done = "", 0
+        for start, stop in _constexpr_functions(text):
+            plain += re.sub(loop, "__pragma(loop(no_vector)) for (", text[done:start])
+            plain += text[start:stop]
+            done = stop
+        return plain + re.sub(loop, "__pragma(loop(no_vector)) for (", text[done:])
     text = re.sub(r"(?m)^#pragma GCC optimize.*$", "", text)
     return text.replace("vectorize(assume_safety)", "vectorize(disable)")
+
+
+def _constexpr_functions(text: str) -> list[tuple[int, int]]:
+    """Find where each constexpr function starts and stops."""
+    found: list[tuple[int, int]] = []
+    head = r"(?<!if )constexpr [^;={}]*\([^;{}]*\)[^;{}]*\{"
+    for match in re.finditer(head, text):
+        if found and match.start() < found[-1][1]:
+            continue
+        stop, depth = match.end(), 1
+        while depth:
+            depth += (text[stop] == "{") - (text[stop] == "}")
+            stop += 1
+        found.append((match.start(), stop))
+    return found
 
 
 def gains(programs: Programs, names: list[str] = []) -> Gains:

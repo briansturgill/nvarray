@@ -865,7 +865,6 @@
     portable_fold<sum<int>, int>
 
 [portable] fold.cpp | fold.cpp: for (; i < size; ++i) so_far = Op::join(so_far, Op::load(a[i * step], center));
-    portable_fold<every, bool>
     portable_fold<some, bool>
 
 [portable] fold.cpp | fold.cpp: for (; i < size; ++i) total += Op::load(a[i * step], center);
@@ -888,8 +887,6 @@
     places<1, bool>
 
 [portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < look; ++k) here = byte(Op::join(here, Op::load(a[(i + k) * step], center)));
-    portable_fold<every, bool>
-    portable_fold<every_one, bool>
     portable_fold<some, bool>
 
 [portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < p.size; ++k) out[k * p.out_step] = Op::join( out[k * p.out_step], Op::load(a[k * p.step], centered ? center[k * p.out_step] : 0.0));
@@ -3973,9 +3970,7 @@
     wide_fold<minimum_int, int>
 
 [avx2] fold.cpp | fold.cpp: for (; i < size; ++i) so_far = Op::join(so_far, Op::load(a[i * step], center));
-    portable_fold<every, bool>
     portable_fold<some, bool>
-    wide_fold<every, bool>
     wide_fold<every, double>
     wide_fold<every, int>
     wide_fold<some, bool>
@@ -4035,13 +4030,9 @@
     places<1, bool>
 
 [avx2] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < look; ++k) here = byte(Op::join(here, Op::load(a[(i + k) * step], center)));
-    portable_fold<every, bool>
-    portable_fold<every_one, bool>
     portable_fold<some, bool>
-    wide_fold<every, bool>
     wide_fold<every, double>
     wide_fold<every, int>
-    wide_fold<every_one, bool>
     wide_fold<some, bool>
     wide_fold<some, double>
     wide_fold<some, int>

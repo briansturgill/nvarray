@@ -850,6 +850,9 @@
 
 [portable] conversion.cpp | conversion.cpp: else for (Py_ssize_t i = 0; i < size; ++i) std::memcpy(to + i * Width, from + i * stride, Width);
     gather_bytes<2>
+    widen<bool, bool>
+    widen<bool, int>
+    widen<signed char, int>
 
 [portable] conversion.cpp | conversion.cpp: for (Py_ssize_t i = 0; i < size; ++i) all |= some[i];
     nvarray_import
@@ -1613,13 +1616,13 @@
 
 [portable] move.cpp | move.cpp: for (; i < size; ++i) to[i] = from[-i];
     nvarray_gather
+    nvarray_scatter
     pair_plane<bool>
-    scatter_places<bool>
 
 [portable] move.cpp | move.cpp: for (; size - i >= 8; i += 8) { uint64_t x;
     nvarray_gather
+    nvarray_scatter
     pair_plane<bool>
-    scatter_places<bool>
 
 [portable] move.cpp | move.cpp: for (Py_ssize_t i = 0; i < rows; ++i) { const T same = from[i * step];
     pair_plane<bool>
@@ -1627,8 +1630,8 @@
 
 [portable] move.cpp | move.cpp: for (Py_ssize_t i = 0; i < size; ++i) to[i] = from[2 * i];
     nvarray_gather
+    nvarray_scatter
     pair_plane<bool>
-    scatter_places<bool>
 
 [portable] move.cpp | move.cpp: for (Py_ssize_t k = 0; k + 8 < p.size; k += 8) clean_eight(from + k, to + k);
     nvarray_convert
@@ -1638,8 +1641,8 @@
 
 [portable] move.cpp | move.cpp: if (to_step == 1) for (Py_ssize_t i = 0; i < size; ++i) to[i] = same;
     nvarray_gather
+    nvarray_scatter
     pair_plane<word>
-    scatter_places<word>
 
 [portable] move.cpp | pairs.h: for (; size >= 4; size -= 4, from += 4 * from_step, to += 4 * to_step) { const T a = from[0], b = from[from_step], c = from[2 * from_step], d = from[3 * from_step];
     nvarray_gather
