@@ -7,7 +7,8 @@ constants.
 
 Pickle round trips preserve shape and dtype and restore independent, writable
 C-order storage. Native byte payloads include their byte order for cross-endian
-restoration. Earlier value-based pickles remain readable.
+restoration. Earlier value-based pickles remain readable. A subclass keeps its
+class and added attributes.
 """
 
 from ._core import (

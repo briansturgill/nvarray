@@ -1,3 +1,4 @@
+import copy
 import ctypes
 import math
 import operator
@@ -49,6 +50,73 @@ def test_pickle_array_round_trip(dtype, protocol):
         if restored.size:
             restored[0, 0] = not restored[0, 0]
             assert source.tolist() == expected
+
+
+class PickledArray(qa.nvarray):
+    """An array subclass with an ordinary attribute."""
+
+
+class SlottedArray(qa.nvarray):
+    """An array subclass whose constructor needs a name."""
+
+    __slots__ = ("name",)
+
+    def __init__(self, name, *dimensions, dtype=float):
+        super().__init__(*dimensions, dtype=dtype)
+        self.name = name
+
+
+@pytest.mark.parametrize("dtype", [float, int, bool])
+@pytest.mark.parametrize("shape", [(3,), (2, 3), (2, 0, 3), (2, 1, 2, 2)])
+@pytest.mark.parametrize("protocol", range(pickle.HIGHEST_PROTOCOL + 1))
+def test_pickle_keeps_subclass_and_attributes(dtype, shape, protocol):
+    plain = PickledArray(*shape, dtype=dtype)
+    slotted = SlottedArray("kept", *shape, dtype=dtype)
+    plain.name = "kept"
+    for source in (plain, slotted):
+        source[...] = 1
+        restored = pickle.loads(pickle.dumps(source, protocol=protocol))
+        assert type(restored) is type(source)
+        assert restored.name == "kept"
+        assert restored.shape == shape
+        assert restored.dtype is dtype
+        assert restored.tolist() == source.tolist()
+        assert not restored.readonly
+
+
+def test_pickle_subclass_that_refers_to_itself():
+    source = PickledArray(3)
+    source.itself = source
+    restored = pickle.loads(pickle.dumps(source))
+    assert restored.itself is restored
+
+
+@pytest.mark.parametrize("duplicate", [copy.copy, copy.deepcopy])
+def test_copy_module_keeps_subclass_and_copies_values(duplicate):
+    source = PickledArray(3)
+    source.names = ["a"]
+    result = duplicate(source)
+    assert type(result) is PickledArray
+    assert result.names == ["a"]
+    assert (result.names is source.names) is (duplicate is copy.copy)
+    result[0] = 5
+    assert source.tolist() == [0.0, 0.0, 0.0]
+
+
+@pytest.mark.parametrize("direction", [iter, reversed])
+def test_pickle_subclass_iterator(direction):
+    source = PickledArray(3)
+    source[:] = (1, 2, 3)
+    iterator = direction(source)
+    next(iterator)
+    expected = [2.0, 3.0] if direction is iter else [2.0, 1.0]
+    assert list(pickle.loads(pickle.dumps(iterator))) == expected
+
+
+def test_pickle_subclass_rejects_other_classes():
+    restore, args, _ = PickledArray(3).__reduce__()
+    with pytest.raises(TypeError, match="subclass of nvarray"):
+        restore(list, *args[1:])
 
 
 def test_pickle_buffer_accepts_legacy_builtin_dtype():

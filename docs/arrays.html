@@ -52,7 +52,8 @@ not NumPy dtype objects. <code>inf</code>, <code>nan</code>, <code>pi</code>, an
 constants.</p>
 <p>Pickle round trips preserve shape and dtype and restore independent, writable
 C-order storage. Native byte payloads include their byte order for cross-endian
-restoration. Earlier value-based pickles remain readable.</p>
+restoration. Earlier value-based pickles remain readable. A subclass keeps its
+class and added attributes.</p>
 </section>
 <section>
 </section>

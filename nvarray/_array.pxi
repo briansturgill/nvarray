@@ -1603,8 +1603,8 @@ cdef class nvarray:
     def __reduce__(self):
         """Serialize an array for pickle reconstruction."""
         cdef Py_ssize_t size, i
-        cdef tuple values
-        cdef object value, dtype
+        cdef tuple values, args
+        cdef object value, dtype, restore
         if self._storage.kind == FLOAT and not NVARRAY_IEEE_BINARY64:
             size = _array_size(self)
             values = PyTuple_New(size)
@@ -1612,21 +1612,24 @@ cdef class nvarray:
                 value = self._get(self._linear_offset(i))
                 Py_INCREF(value)
                 _PyTuple_SET_ITEM(<PyObject*>values, i, <PyObject*>value)
-            return _restore_pickled_array, (self._shape, float, values)
-        # The reader accepts both these names and the older builtin type objects.
-        if type(self) is nvarray:
+            restore = _restore_pickled_array
+            args = (self._shape, float, values)
+        else:
+            # The reader accepts both these names and the older builtin type objects.
             dtype = (
                 "float"
                 if self._storage.kind == FLOAT
                 else "int" if self._storage.kind == INT else "bool"
             )
-        else:
-            dtype = self.dtype
-        return _restore_pickled_buffer, (
-            self._shape,
-            dtype,
-            self.tobytes(),
-            sys.byteorder,
+            restore = _restore_pickled_buffer
+            args = (self._shape, dtype, self.tobytes(), sys.byteorder)
+        if type(self) is nvarray:
+            return restore, args
+        # A subclass also keeps its class and any attributes added to it.
+        return (
+            _restore_pickled_subclass,
+            (type(self), restore, args),
+            self.__getstate__(),
         )
 
     def __repr__(self):
@@ -1656,6 +1659,18 @@ cdef str _repr_array_values(nvarray value, Py_ssize_t axis, Py_ssize_t offset):
 
 def _restore_pickled_array(shape, dtype, values):
     return array(values, dtype=dtype).reshape(shape)
+
+
+def _restore_pickled_subclass(subclass, restore, args):
+    """Restore an array as a subclass, without calling its constructor."""
+    cdef nvarray plain, result
+    if not issubclass(subclass, nvarray):
+        raise TypeError("pickled class must be a subclass of nvarray")
+    plain = restore(*args)
+    result = nvarray.__new__(subclass)
+    result._share_storage(plain)
+    _set_view_layout(result, plain._shape, plain._strides, plain._offset)
+    return result
 
 
 @cython.binding(False)
