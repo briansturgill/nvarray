@@ -209,14 +209,19 @@ def _lost(before: dict[Loop, int], after: dict[Loop, int]) -> list[str]:
     """Describe the loops of `before` that `after` has lost.
 
     A loop with new text is only a loss where its function now has fewer in all.
+    Two builds of one compiler can disagree on whether to put a function into the one
+    that calls it, so a loop may also move out of a function that has none left.
     """
     had: Counter[tuple[str, str]] = Counter()
     has: Counter[tuple[str, str]] = Counter()
     for loops, total in ((before, had), (after, has)):
         for (source, _, function), count in loops.items():
             total[source, function] += count
+    moved = {loop[:2] for loop in after if loop not in before}
     groups: dict[tuple[str, str], list[str]] = defaultdict(list)
     for (source, text, function), count in sorted(before.items()):
+        if (source, text) in moved and not has[source, function]:
+            continue
         if after.get((source, text, function), 0) < count and (
             has[source, function] < had[source, function] or _is_written(text)
         ):
@@ -244,6 +249,17 @@ def test_loops_are_still_vectorized(build: str) -> None:
         f"{compiler.name} {compiler.version} no longer makes vectors of these loops,"
         " or they were renamed:\n\n" + "\n".join(lost)
     )
+
+
+def test_a_loop_may_move_between_functions() -> None:
+    file, loop = "move.cpp", "move.cpp: for (; i < size; ++i) to[i] = from[-i];"
+    apart, inside = (file, loop, "scatter_places<bool>"), (file, loop, "nvarray_scatter")
+    assert not _lost({inside: 1}, {apart: 1})
+    assert not _lost({apart: 1}, {inside: 1})
+    assert _lost({inside: 1}, {})
+    # The function still has other loops, so this one didn't move with it.
+    other = (file, "move.cpp: another loop", "nvarray_scatter")
+    assert _lost({inside: 1, other: 1}, {apart: 1, other: 1})
 
 
 def main() -> None:

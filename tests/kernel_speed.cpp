@@ -18,7 +18,6 @@
 #include <cstdio>
 #include <set>
 #include <string>
-#include <vector>
 
 namespace {
 
@@ -26,11 +25,12 @@ constexpr Py_ssize_t size = 1000, rows = 25, columns = 40;
 const char *const kinds[] = {"float", "int", "bool"};
 
 // Room for stepping through every other element. There is nothing special in it, so
-// each operation stays on its main track.
+// each operation stays on its main track. Every array starts on a cache line: elsewhere
+// a loop can take twice as long, and the two programs need not agree on where that is.
 struct numbers {
-    std::vector<double> floats = std::vector<double>(2 * size);
-    std::vector<int64_t> ints = std::vector<int64_t>(2 * size);
-    std::vector<unsigned char> bools = std::vector<unsigned char>(2 * size);
+    alignas(64) double floats[2 * size];
+    alignas(64) int64_t ints[2 * size];
+    alignas(64) unsigned char bools[2 * size];
     explicit numbers(uint64_t seed) {
         for (Py_ssize_t i = 0; i < 2 * size; ++i) {
             seed = seed * 6364136223846793005u + 1442695040888963407u;
@@ -41,14 +41,14 @@ struct numbers {
         bools[0] = 1;
     }
     const void *of(int kind) const {
-        if (kind == 0) return floats.data();
-        if (kind == 1) return ints.data();
-        return bools.data();
+        if (kind == 0) return floats;
+        if (kind == 1) return ints;
+        return bools;
     }
 };
 
 const numbers left(1), right(2);
-double output[2 * size];
+alignas(64) double output[2 * size];
 
 std::set<std::string> wanted;
 
