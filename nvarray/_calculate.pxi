@@ -102,7 +102,7 @@ cdef inline int _number_side(
     if type(value) is float:
         side.kind = FLOAT
         held.floating = PyFloat_AS_DOUBLE(value)
-    elif type(value) is bool:
+    elif PyBool_Check(value):
         side.kind = BOOL
         held.boolean = value is True
     elif kind == FLOAT:
@@ -192,7 +192,7 @@ cdef inline int _calculation_kind(int left, int right, int op) except -1:
 
 
 cdef inline bint _is_number(object value) noexcept:
-    return type(value) is float or type(value) is int or type(value) is bool
+    return type(value) is float or type(value) is int or PyBool_Check(value)
 
 
 cdef inline int _number_kind(object value) noexcept:
@@ -209,7 +209,7 @@ cdef inline void _calculation_number(
     if type(value) is float:
         side.kind = FLOAT
         held.floating = PyFloat_AS_DOUBLE(value)
-    elif type(value) is bool:
+    elif PyBool_Check(value):
         side.kind = BOOL
         held.boolean = value is True
     elif kind == BOOL:
@@ -281,6 +281,7 @@ cdef void _check_exponent(
 
 cdef enum:
     _MOST_LISTED = 16
+    _MOST_HELD = 512
 
 
 cdef inline int _listed_side(
@@ -317,69 +318,62 @@ cdef inline nvarray _calculate_run(
 ):
     # The short lane. Equal-shaped arrays, or an array and a number, with
     # nothing to line up, go straight to the loop. None means it did not fit.
-    cdef nvarray a = None, b = None, like, result
+    # The operands are only cast, not held again: counting references to them
+    # over and over costs more than a short loop does.
+    cdef nvarray result
+    cdef bint left_array = type(left) is nvarray, right_array = type(right) is nvarray
     cdef nvarray_side first, second
     cdef _HeldNumber held[_MOST_LISTED]
     cdef Py_ssize_t size
     cdef int kind, status, listed = -1
     cdef nvarray_loop loop = NULL
-    if type(left) is nvarray:
-        a = like = <nvarray>left
-        if type(right) is nvarray:
-            b = <nvarray>right
+    if left_array:
+        size = _run_size(<nvarray>left, <nvarray>left)
+        if size < 0:
+            return None
+        if right_array:
+            if _run_size(<nvarray>right, <nvarray>left) < 0:
+                return None
         elif not _is_number(right):
-            listed = _listed_side(right, like, held, &second)
+            listed = _listed_side(right, <nvarray>left, held, &second)
             if listed < 0:
                 return None
-    elif type(right) is nvarray:
-        b = like = <nvarray>right
+    elif right_array:
+        size = _run_size(<nvarray>right, <nvarray>right)
+        if size < 0:
+            return None
         if not _is_number(left):
-            listed = _listed_side(left, like, held, &first)
+            listed = _listed_side(left, <nvarray>right, held, &first)
             if listed < 0:
                 return None
     else:
         return None
-    size = _run_size(like, like)
-    if size < 0 or (a is not None and b is not None and _run_size(b, a) < 0):
+    if left_array:
+        first.data, first.kind = _first_element(<nvarray>left), (<nvarray>left)._storage.kind
+        first.steps[0] = _run_step(<nvarray>left)
+    elif listed < 0:
+        first.kind = _number_kind(left)
+    if right_array:
+        second.data, second.kind = _first_element(<nvarray>right), (<nvarray>right)._storage.kind
+        second.steps[0] = _run_step(<nvarray>right)
+    elif listed < 0:
+        second.kind = _number_kind(right)
+    kind = _calculation_kind(first.kind, second.kind, op)
+    if out is not None and (
+        type(out) is not nvarray
+        or (<nvarray>out)._storage.kind != kind
+        or (<nvarray>out)._storage.readonly
+        or _run_size(<nvarray>out, <nvarray>(left if left_array else right)) < 0
+        or _run_step(<nvarray>out) != 1
+        or not (not left_array or _run_output(<nvarray>left, <nvarray>out, size))
+        or not (not right_array or _run_output(<nvarray>right, <nvarray>out, size))
+    ):
         return None
-    kind = _calculation_kind(
-        (
-            a._storage.kind
-            if a is not None
-            else listed if listed >= 0 else _number_kind(left)
-        ),
-        (
-            b._storage.kind
-            if b is not None
-            else listed if listed >= 0 else _number_kind(right)
-        ),
-        op,
-    )
-    if out is not None:
-        if type(out) is not nvarray:
-            return None
-        result = <nvarray>out
-        if (
-            result._storage.kind != kind
-            or result._storage.readonly
-            or _run_size(result, like) < 0
-            or _run_step(result) != 1
-            or not (a is None or _run_output(a, result, size))
-            or not (b is None or _run_output(b, result, size))
-        ):
-            return None
-    if a is None:
-        if listed < 0:
+    if listed < 0:
+        if not left_array:
             _calculation_number(left, kind, held, &first)
-    else:
-        first.data, first.kind = _first_element(a), a._storage.kind
-        first.steps[0] = _run_step(a)
-    if b is None:
-        if listed < 0:
+        elif not right_array:
             _calculation_number(right, kind, held, &second)
-    else:
-        second.data, second.kind = _first_element(b), b._storage.kind
-        second.steps[0] = _run_step(b)
     if op == nvarray_power:
         if kind == FLOAT:
             loop = nvarray_power_loop
@@ -387,8 +381,12 @@ cdef inline nvarray _calculate_run(
             _check_exponent(&second, &size, 1)
     elif op >= nvarray_hypot:
         loop = nvarray_hypot_loop if op == nvarray_hypot else nvarray_arctan2_loop
-    if out is None:
-        result = _new_result(like._shape, like, kind)
+    if out is not None:
+        result = <nvarray>out
+    elif left_array:
+        result = _new_result((<nvarray>left)._shape, <nvarray>left, kind)
+    else:
+        result = _new_result((<nvarray>right)._shape, <nvarray>right, kind)
     status = nvarray_calculate_run(
         first.data,
         first.kind,
@@ -574,8 +572,14 @@ cdef bint _warnings_are_errors() except -1:
 cdef object _calculate_inplace(nvarray a, object value, int op):
     # The array keeps its own type, so a result of another type has no home.
     cdef nvarray result
-    cdef int kind
-    if not _is_number(value):
+    cdef nvarray_side second
+    cdef _HeldNumber held
+    cdef Py_ssize_t size
+    cdef void *data
+    cdef int kind, status
+    cdef bint number = _is_number(value), warns
+    cdef int64_t before[_MOST_HELD]
+    if not number:
         value = _as_array(value)
         if (
             not _same_dims(a, <nvarray>value)
@@ -589,11 +593,42 @@ cdef object _calculate_inplace(nvarray a, object value, int op):
                 "cannot cast float result to integer or Boolean array in-place"
             )
         raise TypeError("cannot cast numeric result to Boolean array in-place")
-    if (kind == FLOAT or op == nvarray_floor_divide or op == nvarray_remainder) and (
-        _array_size(a) <= 64 or _warnings_are_errors()
+    # A warning that raises must leave the array as it was.
+    warns = kind == FLOAT or op == nvarray_floor_divide or op == nvarray_remainder
+    size = _run_size(a, a)
+    if (
+        size >= 0
+        and _run_step(a) == 1
+        and op != nvarray_power
+        and (size <= _MOST_HELD or not warns)
+        and (
+            number
+            or _run_size(<nvarray>value, a) >= 0
+            and _run_output(<nvarray>value, a, size)
+        )
     ):
-        # A warning that raises must leave the array as it was. For a small array,
-        # calculating beside it is quicker than finding out if one would.
+        # The short lane. Keeping a copy of a small array is quicker than finding
+        # out if a warning would raise.
+        data = <void*>_first_element(a)
+        if number:
+            _calculation_number(value, kind, &held, &second)
+        else:
+            second.data = _first_element(<nvarray>value)
+            second.kind = (<nvarray>value)._storage.kind
+            second.steps[0] = _run_step(<nvarray>value)
+        if warns:
+            memcpy(before, data, size * 8)
+        status = nvarray_calculate_run(
+            data, kind, 1, second.data, second.kind, second.steps[0], data, kind, size, op, NULL
+        )
+        if status:
+            try:
+                _warn_calculation(status, _CALCULATION_NAMES[op])
+            except BaseException:
+                memcpy(data, before, size * 8)
+                raise
+        return a
+    if warns and (_array_size(a) <= 64 or _warnings_are_errors()):
         result = _power(a, value) if op == nvarray_power else _calculate(a, value, op)
         return _copy_output(result, a)
     if op == nvarray_power:

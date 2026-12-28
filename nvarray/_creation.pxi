@@ -338,7 +338,7 @@ def full(shape, fill_value, dtype=None):
     cdef Py_ssize_t dim
     if dtype is None and type(fill_value) is float:
         kind = FLOAT
-    elif dtype is None and type(fill_value) is bool:
+    elif dtype is None and PyBool_Check(fill_value):
         kind = BOOL
     else:
         kind = _dtype_code(result_type(fill_value) if dtype is None else dtype)

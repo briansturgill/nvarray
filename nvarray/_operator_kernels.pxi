@@ -147,7 +147,7 @@ cdef int _operand_kind(object value):
         return INT
     if type(value) is float:
         return FLOAT
-    if type(value) is bool:
+    if PyBool_Check(value):
         return BOOL
     return _as_array(value)._storage.kind
 
@@ -156,7 +156,7 @@ cdef inline object _float_number(object number):
     # For functions that always calculate in float64.
     if type(number) is int:
         return PyLong_AsDouble(number)
-    if type(number) is bool:
+    if PyBool_Check(number):
         return 1.0 if number is True else 0.0
     return number
 

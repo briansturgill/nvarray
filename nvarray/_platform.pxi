@@ -39,6 +39,7 @@ from libc.math cimport (
     INFINITY,
     NAN,
 )
+from cpython.bool cimport PyBool_Check
 from cpython.bytes cimport (
     PyBytes_AS_STRING,
     PyBytes_FromStringAndSize,
@@ -235,7 +236,7 @@ def set_vector_math(enabled):
     A context set by `vector_math` overrides the default within that context.
     """
     global _vector_math_default
-    if type(enabled) is not bool:
+    if not PyBool_Check(enabled):
         raise TypeError("enabled must be a bool")
     _vector_math_default = enabled
 
@@ -263,7 +264,7 @@ def vector_math(enabled):
     Pass a bool. Use the result as a context manager to override the
     process-wide default until the block exits.
     """
-    if type(enabled) is not bool:
+    if not PyBool_Check(enabled):
         raise TypeError("enabled must be a bool")
     return _vector_math_context(enabled)
 

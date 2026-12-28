@@ -30,8 +30,14 @@
 
 namespace {
 
+// Off on ARM: between calls the threads fall asleep there, and waking them costs more
+// than they save. Any processor count can be set to try them.
 #ifndef NVARRAY_LEAST_PROCESSORS
+#if NVARRAY_X64_SSE2
 #define NVARRAY_LEAST_PROCESSORS 5
+#else
+#define NVARRAY_LEAST_PROCESSORS 1000000
+#endif
 #endif
 constexpr int least_processors = NVARRAY_LEAST_PROCESSORS;
 

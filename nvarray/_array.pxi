@@ -851,7 +851,7 @@ cdef class nvarray:
                 (<double*>self._storage.data)[offset] = PyFloat_AS_DOUBLE(value)
             elif kind == INT and type(value) is int:
                 (<int64_t*>self._storage.data)[offset] = <int64_t>value
-            elif kind == BOOL and type(value) is bool:
+            elif kind == BOOL and PyBool_Check(value):
                 (<unsigned char*>self._storage.data)[offset] = value is True
             else:
                 self._set_scalar(offset, value)
@@ -1030,7 +1030,7 @@ cdef class nvarray:
         ):
             return self
         kind = _dtype_code(dtype)
-        if type(copy) is not bool:
+        if not PyBool_Check(copy):
             raise TypeError("copy must be True or False")
         if copy is False and self._storage.kind == kind:
             return self

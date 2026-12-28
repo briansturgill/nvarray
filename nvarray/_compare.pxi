@@ -44,7 +44,7 @@ cdef inline nvarray _compare_run(object left, object right, int op, object out):
         if _run_size(b, a) < 0:
             return None
     elif (
-        type(right) is not float and type(right) is not int and type(right) is not bool
+        type(right) is not float and type(right) is not int and not PyBool_Check(right)
     ):
         listed = _listed_side(right, a, held, &side)
         if listed < 0:

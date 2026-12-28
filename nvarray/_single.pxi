@@ -624,7 +624,7 @@ def square(value, out=None, *, casting="same_kind", order="C"):
             if a is not None and _prefers_column_major(a):
                 return square(a.T).T
     value = _plain_operand(value)
-    if type(value) is bool:
+    if PyBool_Check(value):
         value = int(value)
     elif not _is_number(value) and (<nvarray>value)._storage.kind == BOOL:
         value = (<nvarray>value).astype(int)
