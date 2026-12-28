@@ -375,6 +375,8 @@ cdef void _scatter(nvarray target, object key, object value) except *:
             raise ValueError("assignment value cannot be broadcast to indexed shape")
         if _array_size(source) == 1:
             value, source = source._get(source._offset), None
+        elif mask is None and _scatter_widened(target, &pick, place, shape, source):
+            return
         else:
             source = _packed_values(target, shape, source)
             values = _first_element(source)
@@ -400,6 +402,45 @@ cdef void _scatter(nvarray target, object key, object value) except *:
             source is None,
             width,
         )
+
+
+cdef bint _scatter_widened(
+    nvarray target,
+    const nvarray_pick *pick,
+    const int64_t *place,
+    tuple shape,
+    nvarray source,
+) except -1:
+    # Long rows of a narrower type are converted straight to where they belong.
+    cdef nvarray_side side
+    cdef Py_ssize_t i, width = _itemsize(source._storage.kind)
+    if (
+        source._storage.kind <= target._storage.kind
+        or pick.before
+        or not pick.ndim
+        or not pick.count
+        or source._ndim != pick.ndim + 1
+        or source._dims[0] != pick.count
+        or _array_size(source) // pick.count < 128
+        or source._shape != shape
+        or _strided_storage_overlaps_output(source, target, _array_size(target))
+    ):
+        return False
+    side.data = _first_element(source)
+    side.kind = source._storage.kind
+    for i in range(pick.ndim):
+        side.steps[i] = source._steps[i + 1]
+    for i in range(pick.count):
+        nvarray_convert(
+            &side,
+            <char*>target._storage.data
+            + (pick.origin + place[i]) * _itemsize(target._storage.kind),
+            target._storage.kind,
+            pick.steps,
+            pick.dims, <int>pick.ndim,
+        )
+        side.data = <const char*>side.data + source._steps[0] * width
+    return True
 
 
 cdef nvarray _packed_values(nvarray target, tuple shape, nvarray source):

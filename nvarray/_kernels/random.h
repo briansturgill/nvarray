@@ -21,6 +21,12 @@ public:
         if (index == size) refill();
         return draws[index++];
     }
+    // The next `count` together, or nothing if there are not as many left.
+    const uint32_t *next(int count) noexcept {
+        if (size - index < count) return nullptr;
+        index += count;
+        return draws + index - count;
+    }
 };
 
 // From low up to high. Rounding can give `high` itself.

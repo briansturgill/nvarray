@@ -266,7 +266,28 @@ PAIRS_INLINE double extreme(const double *a, Py_ssize_t step, Py_ssize_t size) {
     // Nothing beats a NaN and it beats nothing, but it always shows in a sum.
     double best = start, total = 0;
     Py_ssize_t i = 0;
-    if (size >= width) {
+    if (step == 1 || step == -1) {
+        // From either end, for the order makes no difference.
+        const double *first = step == 1 ? a : a - (size - 1);
+        if (native::run_best<up, !Op::marks_nan>(first, size, &best)) i = size;
+        else best = start;
+    } else if (size >= width) {
+        // With steps, a block at a time is packed first. The last block starts early.
+        constexpr Py_ssize_t block = 256;
+        double packed[block];
+        for (Py_ssize_t from = 0; i < size; i = from + block, from = i) {
+            from = std::max<Py_ssize_t>(std::min(from, size - block), 0);
+            const Py_ssize_t some = std::min(block, size);
+            double here;
+            copy_row(a + from * step, step, packed, 1, some);
+            if (!native::run_best<up, !Op::marks_nan>(packed, some, &here)) {
+                i = 0, best = start;
+                break;
+            }
+            best = Op::beats(here, best) ? here : best;
+        }
+    }
+    if (size - i >= width) {
         double part[width], sums[width];
         for (Py_ssize_t k = 0; k < width; ++k) part[k] = start, sums[k] = 0;
         for (; i + width <= size; i += width) {

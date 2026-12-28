@@ -598,6 +598,17 @@ cdef object _divmod(
     cdef int found = 0
     left, right = _plain_operand(left), _plain_operand(right)
     quotient = _calculate(left, right, nvarray_floor_divide, first, casting, &found)
+    if (
+        not found
+        and first is None
+        and second is None
+        and type(quotient) is nvarray
+        and (<nvarray>quotient)._storage.kind == INT
+        and _array_size(<nvarray>quotient) >= 128
+    ):
+        # Many whole numbers: the rest follows from the quotient.
+        rest = _calculate(quotient, right, nvarray_multiply)
+        return quotient, _calculate(left, rest, nvarray_subtract, rest)
     rest = _calculate(left, right, nvarray_remainder, second, casting, &found)
     if found:
         _warn_calculation(found, "divmod")

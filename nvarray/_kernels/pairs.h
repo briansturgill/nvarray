@@ -403,6 +403,10 @@ PAIRS_INLINE void gather(const char *from, char *packed, Py_ssize_t rows, Py_ssi
     const T *source = reinterpret_cast<const T *>(from);
     T *target = reinterpret_cast<T *>(packed);
     if (rows >= 4 && few_columns(source, row_step, step, target, size, 1, rows, size)) return;
+    if (step == 1 && size >= short_row) {
+        for (Py_ssize_t row = 0; row < rows; ++row) std::memcpy(target + row * size, source + row * row_step, size * sizeof(T));
+        return;
+    }
     for (Py_ssize_t row = 0; row < rows; ++row)
         copy_row(source + row * row_step, step, target + row * size, 1, size);
 }
@@ -413,6 +417,10 @@ PAIRS_INLINE void spread(const char *packed, char *to, Py_ssize_t rows, Py_ssize
     const T *source = reinterpret_cast<const T *>(packed);
     T *target = reinterpret_cast<T *>(to);
     if (rows >= 4 && few_columns(source, size, 1, target, row_step, step, rows, size)) return;
+    if (step == 1 && size >= short_row) {
+        for (Py_ssize_t row = 0; row < rows; ++row) std::memcpy(target + row * row_step, source + row * size, size * sizeof(T));
+        return;
+    }
     for (Py_ssize_t row = 0; row < rows; ++row)
         copy_row(source + row * size, 1, target + row * row_step, step, size);
 }
@@ -498,7 +506,8 @@ inline void pair_plane(kernel run, plane p, int width_a, int width_b, int width_
         p.a += row * p.row_a * width_a, p.b += row * p.row_b * width_b, p.out += row * width_out;
         p.rows -= row;
     }
-    if (p.rows == 1 || p.size >= short_row) {
+    // Bytes go so many at a time that they need a longer row.
+    if (p.rows == 1 || p.size >= (width_a + width_b + width_out == 3 ? 5 * short_row : short_row)) {
         for (Py_ssize_t row = 0; row < p.rows; ++row) {
             const char *a = p.a + row * p.row_a * width_a, *b = p.b + row * p.row_b * width_b;
             char *out = p.out + row * p.row_out * width_out;
@@ -590,9 +599,14 @@ inline void pair_walk(Run run, const nvarray_side *left, const nvarray_side *rig
     const char *a = static_cast<const char *>(left->data) + first_a * width_a;
     const char *b = static_cast<const char *>(right->data) + first_b * width_b;
     char *out = static_cast<char *>(target) + first_out * width_out;
+    // Long columns side by side in the result go some rows at a time, to stay in the cache.
+    constexpr Py_ssize_t some = 128;
+    Py_ssize_t columns = 1, length = inner.size;
+    for (int i = 0; i < count - 1; ++i) columns *= axes[i].size;
+    if (inner.out > 1 && columns > 1 && columns <= tile_size && length > 4 * some) length = some;
     const auto walk = [&](Py_ssize_t at_a, Py_ssize_t at_b, Py_ssize_t at_out, Py_ssize_t rows, const axis &row) {
         pair_plane(run, {a + at_a * width_a, b + at_b * width_b, out + at_out * width_out,
-                         rows, inner.size, row.a, row.b, row.out, inner.a, inner.b, inner.out},
+                         rows, length, row.a, row.b, row.out, inner.a, inner.b, inner.out},
                    width_a, width_b, width_out);
     };
     // The axes between the first and the last one.
@@ -600,7 +614,6 @@ inline void pair_walk(Run run, const nvarray_side *left, const nvarray_side *rig
     const axis x = count > 2 ? axes[1] : none, y = count > 3 ? axes[2] : none;
     if (count > 2 && first.size >= tile && x.size * y.size * inner.size <= tile_size) {
         // Many small blocks. Take the same row of a lot of them at once.
-        constexpr Py_ssize_t some = 128;
         for (Py_ssize_t start = 0; start < first.size; start += some)
             for (Py_ssize_t i = 0; i < x.size; ++i)
                 for (Py_ssize_t j = 0; j < y.size; ++j)
@@ -610,10 +623,14 @@ inline void pair_walk(Run run, const nvarray_side *left, const nvarray_side *rig
     }
     const axis &row = axes[count - 2];
     const axis &outer = count > 2 ? axes[count - 3] : none, &outermost = count > 3 ? first : none;
-    for (Py_ssize_t i = 0; i < outermost.size; ++i)
-        for (Py_ssize_t j = 0; j < outer.size; ++j)
-            walk(i * outermost.a + j * outer.a, i * outermost.b + j * outer.b, i * outermost.out + j * outer.out,
-                 row.size, row);
+    for (Py_ssize_t start = 0; start < inner.size; start += some) {
+        length = length < inner.size ? std::min(some, inner.size - start) : inner.size;
+        for (Py_ssize_t i = 0; i < outermost.size; ++i)
+            for (Py_ssize_t j = 0; j < outer.size; ++j)
+                walk(start * inner.a + i * outermost.a + j * outer.a, start * inner.b + i * outermost.b + j * outer.b,
+                     start * inner.out + i * outermost.out + j * outer.out, row.size, row);
+        if (length == inner.size) return;
+    }
 }
 
 }  // namespace

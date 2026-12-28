@@ -71,13 +71,24 @@ void nvarray_random_engine::refill() noexcept {
 
 void nvarray_random_real(nvarray_random_engine &engine, double *out, Py_ssize_t count,
                          double low, double high) noexcept {
-    const double width = high - low;
-    for (Py_ssize_t i = 0; i < count; ++i) {
-        // 64 random bits as a fraction, the first draw in the lower half.
-        const double lower = engine.next(), upper = engine.next();
-        double unit = (lower + upper * 0x1p32) * 0x1p-64;
-        if (unit >= 1.0) unit = 0x1.fffffffffffffp-1;
-        out[i] = unit * width + low;
+    // 64 random bits as a fraction, the first draw in the lower half.
+    const auto between = [=](double lower, double upper) {
+        const double unit = (lower + upper * 0x1p32) * 0x1p-64, last = 0x1.fffffffffffffp-1;
+        return (unit < last ? unit : last) * (high - low) + low;
+    };
+    constexpr int block = 64;
+    double drawn[block];
+    for (Py_ssize_t i = 0; i < count;) {
+        const uint32_t *draws = count - i < block / 2 ? nullptr : engine.next(block);
+        if (!draws) {
+            const double lower = engine.next(), upper = engine.next();
+            out[i++] = between(lower, upper);
+            continue;
+        }
+        // Processors turn signed numbers into doubles quicker.
+        for (int j = 0; j < block; ++j) drawn[j] = double(int32_t(draws[j] ^ 0x80000000u)) + 0x1p31;
+        for (int j = 0; j < block / 2; ++j) out[i + j] = between(drawn[2 * j], drawn[2 * j + 1]);
+        i += block / 2;
     }
 }
 

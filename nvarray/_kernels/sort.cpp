@@ -15,6 +15,7 @@
 #endif
 #include "sort.h"
 #include "error_state.h"
+#include "native.h"
 #include "pairs.h"
 
 #include <algorithm>
@@ -227,11 +228,38 @@ PAIRS_INLINE void put(bits64 key, bits64 flip, int64_t *to) { from_key(key ^ fli
 PAIRS_INLINE void put(bits64 key, bits64 flip, double *to) { from_key(key ^ flip, to); }
 PAIRS_INLINE void put(const placed &x, bits64, int64_t *to) { *to = x.place; }
 
+// Eight tiny runs together. False if the keys forget something, or there is no native code.
+template<class A, class T>
+bool sort_beside(const A *from, Py_ssize_t step, Py_ssize_t across, Py_ssize_t size, bits64 flip, bool places,
+                 T *to, Py_ssize_t to_step, Py_ssize_t to_across) {
+    int64_t keys[beside * tiny], place[beside * tiny];
+    unsigned lost = 0;
+    for (Py_ssize_t i = 0; i < size; ++i)
+        for (Py_ssize_t lane = 0; lane < beside; ++lane) {
+            const A x = from[i * step + lane * across];
+            keys[i * beside + lane] = int64_t(key_of(x) ^ flip ^ sign);
+            lost |= forgets(x);
+        }
+    if (lost && !places) return false;
+    if (places)
+        for (Py_ssize_t i = 0; i < size * beside; ++i) place[i] = i / beside;
+    if (!native::sort_columns(keys, places ? place : nullptr, size)) return false;
+    for (Py_ssize_t i = 0; i < size; ++i)
+        for (Py_ssize_t lane = 0; lane < beside; ++lane) {
+            T &out = to[i * to_step + lane * to_across];
+            if (places) out = T(place[i * beside + lane]);
+            else put(bits64(keys[i * beside + lane]) ^ sign, flip, &out);
+        }
+    return true;
+}
+
 // `lanes` runs that lie side by side, `across` apart in the source.
 template<class A, class E, class T>
 void sort_lanes(const A *from, Py_ssize_t step, Py_ssize_t across, Py_ssize_t size, Py_ssize_t lanes, bits64 flip,
                 T *to, Py_ssize_t to_step, Py_ssize_t to_across, E *room) {
     constexpr bool values = std::is_same<E, bits64>::value;
+    if (lanes == beside && size > 1 && size <= tiny && sort_beside(from, step, across, size, flip, !values, to, to_step, to_across))
+        return;
     E *spare = room + lanes * size;
     unsigned lost = 0;
     const bool together = lanes > 1 && std::abs(across) < std::abs(step);

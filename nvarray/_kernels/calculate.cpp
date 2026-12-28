@@ -6,6 +6,7 @@
 #include "calculate.h"
 #include "error_state.h"
 #include "move.h"
+#include "native.h"
 #include "pairs.h"
 #include "threads.h"
 
@@ -56,8 +57,6 @@ struct shift_left : in_int {
 #endif
     }
 };
-// GCC has no vector form of the right shift by an array on ARM. This is the best of
-// the plain ways to write it: about 2 us for 4,000, where hand-written NEON takes 0.7.
 struct shift_right : in_int {
     static PAIRS_INLINE int64_t of(int64_t a, int64_t b) {
         return a >> (uint(b) > 63 ? 63 : uint(b));
@@ -95,7 +94,20 @@ nvarray_loop nvarray_calculate_wide(int op, int left, int right) noexcept {
 
 namespace {
 
+// Compilers make poor vectors of shifts by an array, or none.
+template<int Op>
+void shifted(const void *left, Py_ssize_t step_a, const void *right, Py_ssize_t step_b, void *target, Py_ssize_t size) {
+    const int64_t *a = static_cast<const int64_t *>(left), *b = static_cast<const int64_t *>(right);
+    int64_t *out = static_cast<int64_t *>(target);
+    const bool packed = step_a >= 0 && step_a <= 1 && step_b >= 0 && step_b <= 1;
+    const Py_ssize_t done = packed ? native::shift<Op == nvarray_shift_right>(a, step_a, b, step_b, out, size) : 0;
+    a += done * step_a, b += done * step_b, out += done;
+    if (done < size) portable<typename std::conditional<Op == nvarray_shift_right, shift_right, shift_left>::type, int64_t, int64_t>(a, step_a, b, step_b, out, size - done);
+}
+
 inline kernel track(int op, int left, int right) {
+    if (left == 1 && right == 1 && op == nvarray_shift_left) return shifted<nvarray_shift_left>;
+    if (left == 1 && right == 1 && op == nvarray_shift_right) return shifted<nvarray_shift_right>;
     if (op >= nvarray_maximum) return nvarray_extreme_loop(op, left, right, false);
     if (op >= nvarray_floor_divide) return nvarray_divmod_loop(op, left, right);
     static const kernel portable_table[12][3][3] = TABLE(portable);

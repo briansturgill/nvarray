@@ -1042,10 +1042,13 @@ def repeat(value, repeats, axis=None):
     for d in range(a._ndim):
         if d != ax:
             _pick_axis(&pick, a._dims[d], a._steps[d])
-    place = _place_room(few, total, &many)
+    # Four are always written, for most counts are small and hard to guess.
+    place = _place_room(few, total + 4, &many)
     for i in range(length):
         count = times[i * step]
-        for j in range(count):
+        for j in range(4):
+            place[at + j] = i * a._steps[ax]
+        for j in range(4, count):
             place[at + j] = i * a._steps[ax]
         at += count
     nvarray_gather(

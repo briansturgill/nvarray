@@ -152,10 +152,29 @@ PAIRS_INLINE void work(const double *x, const double *y, double *out, Py_ssize_t
 }
 
 #if defined(__aarch64__) || defined(_M_ARM64)
-// Here the processor divides whole numbers quicker than any way around it. Dividing by 0
-// and -1 is done as if by 1, and put right afterwards.
+// Up to 2**50 the quotient of two doubles is close enough to round down. It is two at a
+// time, where the processor divides whole numbers one by one. False if they don't fit.
+template<class Op>
+PAIRS_INLINE bool by_doubles(const int64_t *x, const int64_t *y, int64_t *out, Py_ssize_t size) {
+    uint bad = 0;
+    for (Py_ssize_t i = 0; i < size; ++i) bad |= too_big(uint(x[i])) | too_big(uint(y[i])) | ~(uint(y[i]) | (0 - uint(y[i])));
+    if (bad >> 63) return false;
+    double a[batch], b[batch], q[batch];
+    for (Py_ssize_t i = 0; i < size; ++i) a[i] = double(x[i]);
+    for (Py_ssize_t i = 0; i < size; ++i) b[i] = double(y[i]);
+    for (Py_ssize_t i = 0; i < size; ++i) q[i] = a[i] / b[i];
+    for (Py_ssize_t i = native::round<native::down>(q, q, size); i < size; ++i) q[i] = std::floor(q[i]);
+    if (std::is_same<Op, modulo>::value)
+        for (Py_ssize_t i = 0; i < size; ++i) q[i] = a[i] - q[i] * b[i];
+    for (Py_ssize_t i = 0; i < size; ++i) out[i] = int64_t(q[i]);
+    return true;
+}
+
+// Others are divided as they are. Dividing by 0 and -1 is done as if by 1, and put right
+// afterwards.
 template<class Op>
 PAIRS_INLINE void work(const int64_t *x, const int64_t *y, int64_t *out, Py_ssize_t size) {
+    if (size >= 16 && by_doubles<Op>(x, y, out, size)) return;
     bool zero = false, too_large = false;
     for (Py_ssize_t i = 0; i < size; ++i) {
         const int64_t a = x[i], b = y[i], divisor = uint(b) + 1 <= 1 ? 1 : b;
@@ -220,6 +239,14 @@ struct power {};
 
 // Without a wide 64-bit multiply, one element at a time wins.
 PAIRS_INLINE void raise_each(const int64_t *x, const int64_t *y, int64_t *out, Py_ssize_t size, bool same) {
+    uint every = same ? uint(y[0]) : 0;
+    if (!same) for (Py_ssize_t i = 0; i < size; ++i) every |= uint(y[i]);
+    if (every < 4 && !same) {
+        // The usual powers, with nothing to guess.
+        for (Py_ssize_t i = 0; i < size; ++i)
+            out[i] = int64_t((y[i] & 1 ? uint(x[i]) : 1) * (y[i] & 2 ? uint(x[i]) * uint(x[i]) : 1));
+        return;
+    }
     for (Py_ssize_t i = 0; i < size; ++i) {
         uint base = uint(x[i]), done = 1;
         for (uint left = uint(y[same ? 0 : i]); left; left >>= 1, base *= base)

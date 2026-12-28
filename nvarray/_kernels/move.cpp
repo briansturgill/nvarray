@@ -166,7 +166,7 @@ void clean_row(const byte *from, Py_ssize_t from_step, byte *to, Py_ssize_t to_s
     }
     for (; size > 0; --size, from += from_step, to += to_step) *to = *from != 0;
 }
-void pair_plane(cleaning, const plane &p, int, int, int) {
+void pair_plane(cleaning, plane p, int, int, int) {
     if (p.step_a == 1 && p.step_out == 1 && p.size >= 8 && p.size < 2 * short_row && p.rows > 1) {
         for (Py_ssize_t i = 0; i < p.rows; ++i) {
             const byte *from = reinterpret_cast<const byte *>(p.a) + i * p.row_a;

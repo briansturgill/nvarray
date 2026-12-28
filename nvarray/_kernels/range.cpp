@@ -27,6 +27,18 @@ void nvarray_int_range(int64_t *out, Py_ssize_t size, int64_t start, int64_t ste
     uint64_t first = uint64_t(start), away[lanes];
     for (int j = 0; j < lanes; ++j) away[j] = uint64_t(j) * stride;
     Py_ssize_t i = 0;
+#if defined(__clang__)
+    // Clang does better with sums side by side.
+    constexpr int many = 2 * lanes;
+    uint64_t at[many];
+    for (int j = 0; j < many; ++j) at[j] = first + uint64_t(j) * stride;
+    for (; i + many <= size; i += many)
+        for (int j = 0; j < many; ++j) {
+            out[i + j] = int64_t(at[j]);
+            at[j] += many * stride;
+        }
+    first = at[0];
+#endif
     for (; i + lanes <= size; i += lanes, first += lanes * stride)
         for (int j = 0; j < lanes; ++j) out[i + j] = int64_t(first + away[j]);
     for (int j = 0; i < size; ++i, ++j) out[i] = int64_t(first + away[j]);

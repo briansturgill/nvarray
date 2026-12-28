@@ -106,9 +106,32 @@ void nvarray_interp(const double *queries, Py_ssize_t count, const double *point
         return;
     }
     Py_ssize_t place[lanes], near = 0;
+    // The line that the last queries were all on. Often the next ones are too.
+    bool held = false;
+    double from = 0, to = 0, base = 0, rise = 0;
     for (Py_ssize_t start = 0; start < count; start += lanes) {
         const Py_ssize_t some = std::min(lanes, count - start);
+        if (held) {
+            int outside = 0;
+            for (Py_ssize_t k = 0; k < some; ++k) outside |= int(!(queries[start + k] >= from)) | int(!(queries[start + k] < to));
+            if (!outside) {
+                for (Py_ssize_t k = 0; k < some; ++k) {
+                    const double x = queries[start + k], y = rise * (x - from) + base;
+                    out[start + k] = PAIRS_CHOOSE(x == from, base, y);
+                }
+                continue;
+            }
+        }
         find_near<true>(points, point_step, size, queries + start, some, place, near);
+        Py_ssize_t apart = 0;
+        for (Py_ssize_t k = 0; k < some; ++k) apart |= place[k] ^ place[0];
+        held = !apart && place[0] > 0 && place[0] < size;
+        if (held) {
+            const Py_ssize_t i = place[0] - 1;
+            from = points[i * point_step], to = points[(i + 1) * point_step], base = values[i * value_step];
+            rise = (values[(i + 1) * value_step] - base) / (to - from);
+            held = rise - rise == 0;  // not for an infinity or a NaN
+        }
         for (Py_ssize_t k = 0; k < some; ++k) {
             const double x = queries[start + k];
             const Py_ssize_t i = place[k] - 1;

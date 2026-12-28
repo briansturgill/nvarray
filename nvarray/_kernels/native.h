@@ -152,6 +152,8 @@ template<bool Largest> NATIVE_INLINE __m256i wins(int64_t, __m256i x, __m256i be
     return Largest ? _mm256_cmpgt_epi64(x, best) : _mm256_cmpgt_epi64(best, x);
 }
 template<bool Largest> NATIVE_INLINE __m256d top(double, __m256d x, __m256d best) { return Largest ? _mm256_max_pd(x, best) : _mm256_min_pd(x, best); }
+// The same, but a NaN never wins.
+template<bool Largest> NATIVE_INLINE __m256d top_number(__m256d x, __m256d best) { return top<Largest>(0.0, x, best); }
 NATIVE_INLINE __m256d pick(__m256i test, __m256d a, __m256d b) { return _mm256_blendv_pd(b, a, _mm256_castsi256_pd(test)); }
 NATIVE_INLINE __m256i pick(__m256i test, __m256i a, __m256i b) { return _mm256_blendv_epi8(b, a, test); }
 #else
@@ -174,6 +176,8 @@ template<bool Largest> NATIVE_INLINE uint64x2_t wins(int64_t, int64x2_t x, int64
     return Largest ? vcgtq_s64(x, best) : vcltq_s64(x, best);
 }
 template<bool Largest> NATIVE_INLINE float64x2_t top(double, float64x2_t x, float64x2_t best) { return Largest ? vmaxq_f64(x, best) : vminq_f64(x, best); }
+// The same, but a NaN never wins.
+template<bool Largest> NATIVE_INLINE float64x2_t top_number(float64x2_t x, float64x2_t best) { return Largest ? vmaxnmq_f64(x, best) : vminnmq_f64(x, best); }
 NATIVE_INLINE float64x2_t pick(uint64x2_t test, float64x2_t a, float64x2_t b) { return vbslq_f64(test, a, b); }
 #ifndef _MSC_VER
 NATIVE_INLINE int64x2_t pick(uint64x2_t test, int64x2_t a, int64x2_t b) { return vbslq_s64(test, a, b); }
@@ -195,23 +199,31 @@ NATIVE_INLINE wholes with_nan(int64_t, wholes found, wholes) { return found; }
 template<class A, class V> NATIVE_INLINE bool no_nan(A, const V *) { return true; }
 template<class A, class V> NATIVE_INLINE V with_nan(A, V found, V) { return found; }
 #endif
-template<bool Largest, class A>
+template<bool Largest, bool SkipNan, int Vectors, class A>
 NATIVE_INLINE bool run_best_wide(const A *a, Py_ssize_t size, A *best) {
     using V = decltype(get(a, lanes));
     static const A none[lanes] = {};
-    const V first = get(a, lanes);
-    V most[] = {first, first, first, first}, odd[4];
+    constexpr double limit = Largest ? -HUGE_VAL : HUGE_VAL;
+    const double start[4] = {limit, limit, limit, limit};
+    V first = get(a, lanes);
+    if constexpr (SkipNan) first = get(start, lanes);
+    V most[Vectors], odd[Vectors];
+    for (V &x : most) x = first;
     for (V &x : odd) x = get(none, lanes);
     const auto some = [&](Py_ssize_t i) NATIVE_AVX2 {
-        for (int v = 0; v < 4; ++v) {
+        for (int v = 0; v < Vectors; ++v) {
             const V x = get(a + i + v * lanes, lanes);
-            odd[v] = with_nan(A(), odd[v], x);
-            most[v] = top<Largest>(A(), x, most[v]);
+            if constexpr (SkipNan) most[v] = top_number<Largest>(x, most[v]);
+            else {
+                odd[v] = with_nan(A(), odd[v], x);
+                most[v] = top<Largest>(A(), x, most[v]);
+            }
         }
     };
-    for (Py_ssize_t i = 0; i + 4 * lanes <= size; i += 4 * lanes) some(i);
+    for (Py_ssize_t i = 0; i + Vectors * lanes <= size; i += Vectors * lanes) some(i);
     // The last ones, with some that were done before.
-    some(size - 4 * lanes);
+    some(size - Vectors * lanes);
+    for (int v = 4; v < Vectors; ++v) most[v - 4] = top<Largest>(A(), most[v - 4], most[v]), odd[v - 4] = with_nan(A(), odd[v - 4], odd[v]);
     const bool good = no_nan(A(), odd);
     A each[lanes];
     put(each, top<Largest>(A(), top<Largest>(A(), most[0], most[1]), top<Largest>(A(), most[2], most[3])));
@@ -326,7 +338,6 @@ NATIVE_INLINE void arg_columns_wide(const A *a, Py_ssize_t row, Py_ssize_t start
     }
     leave_wide();
 }
-#undef NATIVE_INLINE
 #endif
 // Returns how many elements can be passed over in the search for `wanted`, a number that
 // is among the next eight or in the tail. -1 if there is nothing to search with.
@@ -343,13 +354,17 @@ inline Py_ssize_t passed(const A *a, Py_ssize_t size, A wanted) {
 #endif
 }
 // The largest or smallest of a packed run. False if there is a NaN or nothing to do it with.
-template<bool Largest, class A>
+// With `SkipNan` a run of nothing but NaNs gives an infinity.
+template<bool Largest, bool SkipNan = false, class A>
 inline bool run_best(const A *a, Py_ssize_t size, A *best) {
 #if NATIVE_SSE2
     if (!nvarray_avx2_supported()) return false;
 #endif
 #if NATIVE_PLACES
-    return size >= 16 && run_best_wide<Largest>(a, size, best);
+    if (size < 16) return false;
+    // A mark of the NaNs beside eight vectors is more than the registers of x86-64 hold.
+    if (size < 64 || (NATIVE_SSE2 && !SkipNan)) return run_best_wide<Largest, SkipNan, 4>(a, size, best);
+    return run_best_wide<Largest, SkipNan, 8>(a, size, best);
 #else
     (void)a, (void)size, (void)best;
     return false;
@@ -394,6 +409,89 @@ inline Py_ssize_t arg_columns(const A *a, Py_ssize_t row, Py_ssize_t step, Py_ss
     return 0;
 #endif
 }
+
+// Shift int64 by counts, where a count outside 0 to 63 shifts every bit out. A step is 0 or 1.
+// Clang needs no help with it on ARM.
+#if NATIVE_PLACES
+template<bool Right>
+NATIVE_INLINE Py_ssize_t shift_wide(const int64_t *a, Py_ssize_t step_a, const int64_t *b, Py_ssize_t step_b, int64_t *out, Py_ssize_t size) {
+    const wholes only_a = all_of(*a), only_b = all_of(*b);
+    Py_ssize_t i = 0;
+    for (; i + lanes <= size; i += lanes) {
+        const wholes x = step_a ? get(a + i, lanes) : only_a, count = step_b ? get(b + i, lanes) : only_b;
+#if NATIVE_SSE2
+        // Only zeros are shifted in, so a negative number goes in with its bits turned.
+        const __m256i sign = _mm256_cmpgt_epi64(_mm256_setzero_si256(), x);
+        put(out + i, Right ? _mm256_xor_si256(_mm256_srlv_epi64(_mm256_xor_si256(x, sign), count), sign) : _mm256_sllv_epi64(x, count));
+#else
+        // To the right is to the left by less than nothing.
+        const uint64x2_t outside = vcgtq_u64(vreinterpretq_u64_s64(count), vdupq_n_u64(63));
+        const wholes most = vbslq_s64(outside, vdupq_n_s64(Right ? 63 : 64), count);
+        put(out + i, vshlq_s64(x, Right ? vnegq_s64(most) : most));
+#endif
+    }
+    leave_wide();
+    return i;
+}
+#endif
+template<bool Right>
+inline Py_ssize_t shift(const int64_t *a, Py_ssize_t step_a, const int64_t *b, Py_ssize_t step_b, int64_t *out, Py_ssize_t size) {
+#if NATIVE_SSE2
+    if (size < lanes || !nvarray_avx2_supported()) return 0;
+#endif
+#if NATIVE_PLACES && !(NATIVE_NEON && defined(__clang__))
+    if (size >= lanes) return shift_wide<Right>(a, step_a, b, step_b, out, size);
+#endif
+    (void)a, (void)step_a, (void)b, (void)step_b, (void)out, (void)size;
+    return 0;
+}
+
+// Sort eight columns that lie side by side, of 2 to 16 rows. The same elements are compared
+// whatever they are, so all columns go together. Where keys are equal, the place decides.
+#if NATIVE_PLACES
+template<bool Places>
+NATIVE_INLINE void sort_columns_wide(int64_t *keys, int64_t *places, Py_ssize_t rows) {
+    const auto swap = [&](Py_ssize_t one, Py_ssize_t two) NATIVE_AVX2 {
+        for (Py_ssize_t k = 0; k < 8; k += lanes) {
+            const wholes x = get(keys + 8 * one + k, lanes), y = get(keys + 8 * two + k, lanes);
+            auto later = wins<true>(int64_t(), x, y);
+            if (Places) {
+                const wholes from_x = get(places + 8 * one + k, lanes), from_y = get(places + 8 * two + k, lanes);
+#if NATIVE_SSE2
+                later = _mm256_or_si256(later, _mm256_and_si256(_mm256_cmpeq_epi64(x, y), _mm256_cmpgt_epi64(from_x, from_y)));
+#else
+                later = vorrq_u64(later, vandq_u64(vceqq_s64(x, y), vcgtq_s64(from_x, from_y)));
+#endif
+                put(places + 8 * one + k, pick(later, from_y, from_x)), put(places + 8 * two + k, pick(later, from_x, from_y));
+            }
+            put(keys + 8 * one + k, pick(later, y, x)), put(keys + 8 * two + k, pick(later, x, y));
+        }
+    };
+    // Batcher's odd-even merge sort.
+    for (Py_ssize_t run = 1; run < rows; run *= 2)
+        for (Py_ssize_t apart = run; apart; apart /= 2)
+            for (Py_ssize_t first = apart % run; first + apart < rows; first += 2 * apart)
+                for (Py_ssize_t i = first; i < first + apart && i + apart < rows; ++i)
+                    if ((i ^ (i + apart)) < 2 * run) swap(i, i + apart);
+    leave_wide();
+}
+#endif
+// False if nothing was done.
+inline bool sort_columns(int64_t *keys, int64_t *places, Py_ssize_t rows) {
+#if NATIVE_SSE2
+    if (!nvarray_avx2_supported()) return false;
+#endif
+#if NATIVE_PLACES
+    if (places) sort_columns_wide<true>(keys, places, rows);
+    else sort_columns_wide<false>(keys, places, rows);
+    return true;
+#else
+    (void)keys, (void)places, (void)rows;
+    return false;
+#endif
+}
+
+#undef NATIVE_INLINE
 
 // The larger or smaller of two doubles, `skip_nan` as in fmax and fmin, for any steps.
 // Compilers don't see a vector in a loop with steps, where both processors can load two at a
