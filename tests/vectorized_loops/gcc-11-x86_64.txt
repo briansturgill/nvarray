@@ -585,6 +585,12 @@
     portable_batches<modulo, int, bool>
     portable_batches<modulo, int, int>
 
+[portable] divmod.cpp | divmod.cpp: if (!same) for (Py_ssize_t i = 0; i < size; ++i) every |= uint(y[i]);
+    portable_batches<power, bool, bool>
+    portable_batches<power, bool, int>
+    portable_batches<power, int, bool>
+    portable_batches<power, int, int>
+
 [portable] divmod.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) one[i] = from[i] < 1 ? from[i] : 1;
     portable_batches<floor_divide, bool, bool>
     portable_batches<floor_divide, bool, double>
@@ -916,12 +922,10 @@
     portable_fold<sum<int>, int>
 
 [portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < width; ++k) part[k] = start, sums[k] = 0;
-    places<0, double>
-    places<1, double>
+    long_extremes<maximum_float>
+    long_extremes<minimum_float>
     portable_fold<maximum_but_nan, double>
-    portable_fold<maximum_float, double>
     portable_fold<minimum_but_nan, double>
-    portable_fold<minimum_float, double>
 
 [portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < width; ++k) place[k] = count;
     place_in_columns<0, bool>
@@ -932,12 +936,10 @@
     portable_fold<sum<int>, bool>
 
 [portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < width; ++k) { const double x = here[k * step];
-    places<0, double>
-    places<1, double>
+    long_extremes<maximum_float>
+    long_extremes<minimum_float>
     portable_fold<maximum_but_nan, double>
-    portable_fold<maximum_float, double>
     portable_fold<minimum_but_nan, double>
-    portable_fold<minimum_float, double>
 
 [portable] fold.cpp | fold.cpp: if (!i) for (Py_ssize_t k = 0; k < width; ++k) to[k] = Op::load(from[k * step], 0);
     scan<all_so_far, bool>
@@ -981,7 +983,7 @@
     scatter_places<bool>
 
 [portable] move.cpp | move.cpp: for (Py_ssize_t k = 0; k + 8 < p.size; k += 8) clean_eight(from + k, to + k);
-    nvarray_convert
+    pair_plane
 
 [portable] move.cpp | move.cpp: if (s[last] == 1) for (Py_ssize_t i = 0; i < size; ++i) some = byte(some + (from[start + i] != 0));
     nvarray_mask_count
@@ -1157,6 +1159,12 @@
 [portable] random.cpp | random.cpp: for (int i = wrap; i < size - 1; ++i) state[i] = twist(state[i], state[i + 1], state[i - wrap]);
     nvarray_random_engine::refill
 
+[portable] random.cpp | random.cpp: for (int j = 0; j < block / 2; ++j) out[i + j] = between(drawn[2 * j], drawn[2 * j + 1]);
+    nvarray_random_real
+
+[portable] random.cpp | random.cpp: for (int j = 0; j < block; ++j) drawn[j] = double(int32_t(draws[j] ^ 0x80000000u)) + 0x1p31;
+    nvarray_random_real
+
 [portable] range.cpp | range.cpp: for (; i + lanes <= size; i += lanes, first += lanes * stride) for (int j = 0; j < lanes; ++j) out[i + j] = int64_t(first + away[j]);
     nvarray_int_range
 
@@ -1179,6 +1187,9 @@
     search<double, int>
     search<int, bool>
     search<int, int>
+
+[portable] search.cpp | search.cpp: for (Py_ssize_t k = 0; k < some; ++k) apart |= place[k] ^ place[0];
+    nvarray_interp
 
 [portable] single.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[-i]), PAIRS_OPERAND(B, b[i]));
     portable<absolute, double, bool>
@@ -3151,6 +3162,12 @@
     wide_batches<modulo, int, bool>
     wide_batches<modulo, int, int>
 
+[avx2] divmod.cpp | divmod.cpp: if (!same) for (Py_ssize_t i = 0; i < size; ++i) every |= uint(y[i]);
+    portable_batches<power, bool, bool>
+    portable_batches<power, bool, int>
+    portable_batches<power, int, bool>
+    portable_batches<power, int, int>
+
 [avx2] divmod.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) one[i] = from[i] < 1 ? from[i] : 1;
     portable_batches<floor_divide, bool, bool>
     portable_batches<floor_divide, bool, double>
@@ -4130,14 +4147,10 @@
     wide_fold<sum_but_nan, double>
 
 [avx2] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < width; ++k) part[k] = start, sums[k] = 0;
-    portable_fold<maximum_but_nan, double>
-    portable_fold<maximum_float, double>
-    portable_fold<minimum_but_nan, double>
-    portable_fold<minimum_float, double>
-    wide_fold<maximum_but_nan, double>
-    wide_fold<maximum_float, double>
-    wide_fold<minimum_but_nan, double>
-    wide_fold<minimum_float, double>
+    long_extremes<maximum_but_nan>
+    long_extremes<maximum_float>
+    long_extremes<minimum_but_nan>
+    long_extremes<minimum_float>
 
 [avx2] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < width; ++k) place[k] = count;
     place_in_columns<0, bool>
@@ -4150,14 +4163,10 @@
     wide_fold<sum<int>, bool>
 
 [avx2] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < width; ++k) { const double x = here[k * step];
-    portable_fold<maximum_but_nan, double>
-    portable_fold<maximum_float, double>
-    portable_fold<minimum_but_nan, double>
-    portable_fold<minimum_float, double>
-    wide_fold<maximum_but_nan, double>
-    wide_fold<maximum_float, double>
-    wide_fold<minimum_but_nan, double>
-    wide_fold<minimum_float, double>
+    long_extremes<maximum_but_nan>
+    long_extremes<maximum_float>
+    long_extremes<minimum_but_nan>
+    long_extremes<minimum_float>
 
 [avx2] fold.cpp | fold.cpp: if (!i) for (Py_ssize_t k = 0; k < width; ++k) to[k] = Op::load(from[k * step], 0);
     scan<all_so_far, bool>
@@ -4203,7 +4212,7 @@
     scatter_places<bool>
 
 [avx2] move.cpp | move.cpp: for (Py_ssize_t k = 0; k + 8 < p.size; k += 8) clean_eight(from + k, to + k);
-    nvarray_convert
+    pair_plane
 
 [avx2] move.cpp | move.cpp: if (s[last] == 1) for (Py_ssize_t i = 0; i < size; ++i) some = byte(some + (from[start + i] != 0));
     nvarray_mask_count
@@ -4306,6 +4315,7 @@
     wide<as<int>, double, bool>
 
 [avx2] move.cpp | pairs.h: } while (i < size);
+    byte_rows
     pair_plane
 
 [avx2] norm.cpp | norm.cpp: for (; i + lanes <= size; i += lanes) for (Py_ssize_t k = 0; k < lanes; ++k) part[k] += Squares ? a[i + k] * a[i + k] : std::fabs(a[i + k]);
@@ -4459,6 +4469,12 @@
 [avx2] random.cpp | random.cpp: for (int i = wrap; i < size - 1; ++i) state[i] = twist(state[i], state[i + 1], state[i - wrap]);
     nvarray_random_engine::refill
 
+[avx2] random.cpp | random.cpp: for (int j = 0; j < block / 2; ++j) out[i + j] = between(drawn[2 * j], drawn[2 * j + 1]);
+    nvarray_random_real
+
+[avx2] random.cpp | random.cpp: for (int j = 0; j < block; ++j) drawn[j] = double(int32_t(draws[j] ^ 0x80000000u)) + 0x1p31;
+    nvarray_random_real
+
 [avx2] range.cpp | range.cpp: for (; i + lanes <= size; i += lanes, first += lanes * stride) for (int j = 0; j < lanes; ++j) out[i + j] = int64_t(first + away[j]);
     nvarray_int_range
 
@@ -4481,6 +4497,9 @@
     search<double, int>
     search<int, bool>
     search<int, int>
+
+[avx2] search.cpp | search.cpp: for (Py_ssize_t k = 0; k < some; ++k) apart |= place[k] ^ place[0];
+    nvarray_interp
 
 [avx2] single.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[-i]), PAIRS_OPERAND(B, b[i]));
     portable<absolute, double, bool>
@@ -4930,6 +4949,11 @@
 [avx2] sort.cpp | sort.cpp: for (Py_ssize_t i = 0; i < rows; ++i) order[i] = i;
     nvarray_sort_rows
 
+[avx2] sort.cpp | sort.cpp: for (Py_ssize_t i = 0; i < size; ++i) for (Py_ssize_t lane = 0; lane < beside; ++lane) { const A x = from[i * step + lane * across];
+    sort_axis<bool, placed, int>
+    sort_axis<bool, unsigned int, bool>
+    sort_beside<int, int>
+
 [avx2] sort.cpp | sort.cpp: for (Py_ssize_t i = 0; i < size; ++i) keys[i] = int64_t(key(run[i]) ^ sign);
     sort_tiny<placed>
     sort_tiny<unsigned int>
@@ -4946,6 +4970,9 @@
     sort_axis<bool, placed, int>
     sort_axis<bool, unsigned int, bool>
     sort_axis<int, unsigned int, int>
+
+[avx2] sort.cpp | sort.cpp: for (Py_ssize_t lane = 0; lane < beside; ++lane) { T &out = to[i * to_step + lane * to_across];
+    sort_axis<double, unsigned int, double>
 
 [avx2] sort.cpp | sort.cpp: for (int32_t n = place[i + 1]; n; --n) make(run++, group.low + bits64(i), 0);
     deal<int, unsigned int, grouping<int>>

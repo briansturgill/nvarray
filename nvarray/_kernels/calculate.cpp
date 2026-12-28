@@ -94,22 +94,7 @@ nvarray_loop nvarray_calculate_wide(int op, int left, int right) noexcept {
 
 namespace {
 
-// Compilers make poor vectors of shifts by an array, or none.
-template<int Op>
-void shifted(const void *left, Py_ssize_t step_a, const void *right, Py_ssize_t step_b, void *target, Py_ssize_t size) {
-    const int64_t *a = static_cast<const int64_t *>(left), *b = static_cast<const int64_t *>(right);
-    int64_t *out = static_cast<int64_t *>(target);
-    const bool packed = step_a >= 0 && step_a <= 1 && step_b >= 0 && step_b <= 1;
-    const Py_ssize_t done = packed ? native::shift<Op == nvarray_shift_right>(a, step_a, b, step_b, out, size) : 0;
-    a += done * step_a, b += done * step_b, out += done;
-    if (done < size) portable<typename std::conditional<Op == nvarray_shift_right, shift_right, shift_left>::type, int64_t, int64_t>(a, step_a, b, step_b, out, size - done);
-}
-
-inline kernel track(int op, int left, int right) {
-    if (left == 1 && right == 1 && op == nvarray_shift_left) return shifted<nvarray_shift_left>;
-    if (left == 1 && right == 1 && op == nvarray_shift_right) return shifted<nvarray_shift_right>;
-    if (op >= nvarray_maximum) return nvarray_extreme_loop(op, left, right, false);
-    if (op >= nvarray_floor_divide) return nvarray_divmod_loop(op, left, right);
+inline kernel shared(int op, int left, int right) {
     static const kernel portable_table[12][3][3] = TABLE(portable);
 #if PAIRS_AVX2
     static const kernel wide_table[12][3][3] = TABLE(wide);
@@ -118,6 +103,28 @@ inline kernel track(int op, int left, int right) {
     if (nvarray_avx2_supported()) return nvarray_calculate_wide(op, left, right);
 #endif
     return portable_table[op][left][right];
+}
+
+#if NATIVE_SHIFTS
+// Compilers make poor vectors of shifts by an array, or none.
+template<int Op>
+void shifted(const void *left, Py_ssize_t step_a, const void *right, Py_ssize_t step_b, void *target, Py_ssize_t size) {
+    const int64_t *a = static_cast<const int64_t *>(left), *b = static_cast<const int64_t *>(right);
+    int64_t *out = static_cast<int64_t *>(target);
+    const bool packed = step_a >= 0 && step_a <= 1 && step_b >= 0 && step_b <= 1;
+    const Py_ssize_t done = packed ? native::shift<Op == nvarray_shift_right>(a, step_a, b, step_b, out, size) : 0;
+    if (done < size) shared(Op, 1, 1)(a + done * step_a, step_a, b + done * step_b, step_b, out + done, size - done);
+}
+#endif
+
+inline kernel track(int op, int left, int right) {
+    if (op >= nvarray_maximum) return nvarray_extreme_loop(op, left, right, false);
+    if (op >= nvarray_floor_divide) return nvarray_divmod_loop(op, left, right);
+#if NATIVE_SHIFTS
+    if (left == 1 && right == 1 && op == nvarray_shift_left) return shifted<nvarray_shift_left>;
+    if (left == 1 && right == 1 && op == nvarray_shift_right) return shifted<nvarray_shift_right>;
+#endif
+    return shared(op, left, right);
 }
 
 // What a few threads do faster than one: arithmetic with floats, and the quick loops with ints.

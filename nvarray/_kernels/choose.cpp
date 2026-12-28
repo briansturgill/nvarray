@@ -24,7 +24,7 @@ struct alignas(32) room { char bytes[(pair_block + spare) * 8]; };
 inline const char *packed(const char *from, int width, Py_ssize_t rows, Py_ssize_t size, Py_ssize_t row_step,
                           Py_ssize_t step, room &spare_room) {
     if (step == 1 && (rows == 1 || row_step == size)) return from;
-    pack(width, from, spare_room.bytes, rows, size, row_step, step);
+    pack_long(width, from, spare_room.bytes, rows, size, row_step, step);
     return spare_room.bytes;
 }
 
@@ -162,9 +162,9 @@ void pair_plane(const kinds &kind, const plane &p, int width_a, int width_b, int
     each_block(p, width_a, width_b, width_out, [&](const char *test, const char *from, char *out, Py_ssize_t rows, Py_ssize_t size) {
         if (p.step_out == 1 && (rows == 1 || p.row_out == size)) return run(test, from, out, rows * size, kind);
         room result;
-        pack(width_out, out, result.bytes, rows, size, p.row_out, p.step_out);
+        pack_long(width_out, out, result.bytes, rows, size, p.row_out, p.step_out);
         run(test, from, result.bytes, rows * size, kind);
-        spread(width_out, result.bytes, out, rows, size, p.row_out, p.step_out);
+        spread_long(width_out, result.bytes, out, rows, size, p.row_out, p.step_out);
     });
 }
 
@@ -175,7 +175,7 @@ void pair_plane(const closeness &ask, const plane &p, int width_a, int width_b, 
         byte answer[pair_block];
         const Py_ssize_t count = rows * size;
         run(doubles(a, ask.left, x, count), doubles(b, ask.right, y, count), answer, count, ask);
-        spread(1, reinterpret_cast<const char *>(answer), out, rows, size, p.row_out, p.step_out);
+        spread_long(1, reinterpret_cast<const char *>(answer), out, rows, size, p.row_out, p.step_out);
     });
 }
 

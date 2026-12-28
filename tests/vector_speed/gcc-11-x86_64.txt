@@ -1121,9 +1121,9 @@ avx2	xor bool bool, array array	20.39
 avx2	xor bool bool, array number	17.38
 avx2	xor bool bool, number array	17.18
 avx2	xor bool bool, stepped array	0.99
-avx2	shift_left int int, array array	3.17
-avx2	shift_left int int, array number	3.70
-avx2	shift_left int int, number array	3.75
+avx2	shift_left int int, array array	1.00
+avx2	shift_left int int, array number	1.00
+avx2	shift_left int int, number array	1.00
 avx2	shift_left int int, stepped array	1.00
 avx2	shift_left int bool, array array	3.76
 avx2	shift_left int bool, array number	4.58
@@ -1778,8 +1778,8 @@ avx2	product bool, down the columns	1.56
 avx2	product bool, along the rows	0.80
 avx2	product bool, everything	0.94
 avx2	min float, down the columns	7.53
-avx2	min float, along the rows	1.33
-avx2	min float, everything	3.00
+avx2	min float, along the rows	0.97
+avx2	min float, everything	0.98
 avx2	min int, down the columns	1.89
 avx2	min int, along the rows	1.46
 avx2	min int, everything	1.50
@@ -1787,8 +1787,8 @@ avx2	min bool, down the columns	2.47
 avx2	min bool, along the rows	0.74
 avx2	min bool, everything	0.95
 avx2	max float, down the columns	7.57
-avx2	max float, along the rows	1.33
-avx2	max float, everything	3.00
+avx2	max float, along the rows	0.98
+avx2	max float, everything	0.97
 avx2	max int, down the columns	2.01
 avx2	max int, along the rows	1.46
 avx2	max int, everything	1.51

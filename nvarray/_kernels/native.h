@@ -411,8 +411,9 @@ inline Py_ssize_t arg_columns(const A *a, Py_ssize_t row, Py_ssize_t step, Py_ss
 }
 
 // Shift int64 by counts, where a count outside 0 to 63 shifts every bit out. A step is 0 or 1.
-// Clang needs no help with it on ARM.
-#if NATIVE_PLACES
+// On ARM only GCC needs help with it.
+#if NATIVE_SSE2 || (NATIVE_NEON && defined(__GNUC__) && !defined(__clang__))
+#define NATIVE_SHIFTS 1
 template<bool Right>
 NATIVE_INLINE Py_ssize_t shift_wide(const int64_t *a, Py_ssize_t step_a, const int64_t *b, Py_ssize_t step_b, int64_t *out, Py_ssize_t size) {
     const wholes only_a = all_of(*a), only_b = all_of(*b);
@@ -433,18 +434,16 @@ NATIVE_INLINE Py_ssize_t shift_wide(const int64_t *a, Py_ssize_t step_a, const i
     leave_wide();
     return i;
 }
-#endif
 template<bool Right>
 inline Py_ssize_t shift(const int64_t *a, Py_ssize_t step_a, const int64_t *b, Py_ssize_t step_b, int64_t *out, Py_ssize_t size) {
 #if NATIVE_SSE2
-    if (size < lanes || !nvarray_avx2_supported()) return 0;
+    if (!nvarray_avx2_supported()) return 0;
 #endif
-#if NATIVE_PLACES && !(NATIVE_NEON && defined(__clang__))
-    if (size >= lanes) return shift_wide<Right>(a, step_a, b, step_b, out, size);
-#endif
-    (void)a, (void)step_a, (void)b, (void)step_b, (void)out, (void)size;
-    return 0;
+    return size < lanes ? 0 : shift_wide<Right>(a, step_a, b, step_b, out, size);
 }
+#else
+#define NATIVE_SHIFTS 0
+#endif
 
 // Sort eight columns that lie side by side, of 2 to 16 rows. The same elements are compared
 // whatever they are, so all columns go together. Where keys are equal, the place decides.

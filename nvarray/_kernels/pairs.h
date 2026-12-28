@@ -403,10 +403,6 @@ PAIRS_INLINE void gather(const char *from, char *packed, Py_ssize_t rows, Py_ssi
     const T *source = reinterpret_cast<const T *>(from);
     T *target = reinterpret_cast<T *>(packed);
     if (rows >= 4 && few_columns(source, row_step, step, target, size, 1, rows, size)) return;
-    if (step == 1 && size >= short_row) {
-        for (Py_ssize_t row = 0; row < rows; ++row) std::memcpy(target + row * size, source + row * row_step, size * sizeof(T));
-        return;
-    }
     for (Py_ssize_t row = 0; row < rows; ++row)
         copy_row(source + row * row_step, step, target + row * size, 1, size);
 }
@@ -417,10 +413,6 @@ PAIRS_INLINE void spread(const char *packed, char *to, Py_ssize_t rows, Py_ssize
     const T *source = reinterpret_cast<const T *>(packed);
     T *target = reinterpret_cast<T *>(to);
     if (rows >= 4 && few_columns(source, size, 1, target, row_step, step, rows, size)) return;
-    if (step == 1 && size >= short_row) {
-        for (Py_ssize_t row = 0; row < rows; ++row) std::memcpy(target + row * row_step, source + row * size, size * sizeof(T));
-        return;
-    }
     for (Py_ssize_t row = 0; row < rows; ++row)
         copy_row(source + row * size, 1, target + row * row_step, step, size);
 }
@@ -462,6 +454,22 @@ inline void pack(int width, const char *from, char *packed, Py_ssize_t rows, Py_
     else repeat<word>(from, packed, rows, size, row_step);
 }
 
+// The same for rows that may be long and packed. Not in the functions above, for the shortest
+// rows would be slower.
+PAIRS_INLINE void copy_lines(const char *from, Py_ssize_t from_row, char *to, Py_ssize_t to_row, Py_ssize_t rows, Py_ssize_t size) {
+    for (Py_ssize_t row = 0; row < rows; ++row) std::memcpy(to + row * to_row, from + row * from_row, size);
+}
+PAIRS_INLINE void pack_long(int width, const char *from, char *packed, Py_ssize_t rows, Py_ssize_t size,
+                            Py_ssize_t row_step, Py_ssize_t step) {
+    if (step == 1 && size >= short_row) copy_lines(from, row_step * width, packed, size * width, rows, size * width);
+    else pack(width, from, packed, rows, size, row_step, step);
+}
+PAIRS_INLINE void spread_long(int width, const char *packed, char *to, Py_ssize_t rows, Py_ssize_t size,
+                              Py_ssize_t row_step, Py_ssize_t step) {
+    if (step == 1 && size >= short_row) copy_lines(packed, size * width, to, row_step * width, rows, size * width);
+    else spread(width, packed, to, rows, size, row_step, step);
+}
+
 // Lines that are finished together when the result lies across them.
 constexpr Py_ssize_t tile = 8, tile_size = 64;
 
@@ -499,6 +507,32 @@ inline Py_ssize_t pair_tiles(kernel run, const plane &p, int width_a, int width_
     return row;
 }
 
+// Bytes go so many at a time that they need a longer row than others, so a few rows are
+// packed together. It shares nothing with pair_plane, or compilers would no longer make
+// the functions there one with it, and short rows would be slower.
+inline void byte_rows(kernel run, const plane &p) {
+    using byte = unsigned char;
+    alignas(32) char left[pair_block + spare], right[pair_block + spare], done[pair_block];
+    const Py_ssize_t group = pair_block / p.size;
+    const auto packed = [&](const char *from, char *to, Py_ssize_t rows, Py_ssize_t row, Py_ssize_t step) -> const char * {
+        if (step == 1 && row == p.size) return from;
+        if (step == 1) copy_lines(from, row, to, p.size, rows, p.size);
+        else if (step) gather<byte>(from, to, rows, p.size, row, step);
+        else repeat<byte>(from, to, rows, p.size, row);
+        return to;
+    };
+    const bool dense = p.step_out == 1 && p.row_out == p.size;
+    for (Py_ssize_t row = 0; row < p.rows; row += group) {
+        const Py_ssize_t rows = std::min(group, p.rows - row);
+        char *out = p.out + row * p.row_out;
+        const char *a = packed(p.a + row * p.row_a, left, rows, p.row_a, p.step_a);
+        const char *b = packed(p.b + row * p.row_b, right, rows, p.row_b, p.step_b);
+        run(a, 1, b, 1, dense ? out : done, rows * p.size);
+        if (p.step_out != 1) spread<byte>(done, out, rows, p.size, p.row_out, p.step_out);
+        else if (!dense) copy_lines(done, p.size, out, p.row_out, rows, p.size);
+    }
+}
+
 // Run one loop over a plane. The widths are the bytes per element.
 inline void pair_plane(kernel run, plane p, int width_a, int width_b, int width_out) {
     if (p.row_out == 1 && p.step_out != 1 && p.size >= short_row && p.rows >= tile) {
@@ -506,8 +540,8 @@ inline void pair_plane(kernel run, plane p, int width_a, int width_b, int width_
         p.a += row * p.row_a * width_a, p.b += row * p.row_b * width_b, p.out += row * width_out;
         p.rows -= row;
     }
-    // Bytes go so many at a time that they need a longer row.
-    if (p.rows == 1 || p.size >= (width_a + width_b + width_out == 3 ? 5 * short_row : short_row)) {
+    if (p.rows == 1 || p.size >= short_row) {
+        if (p.rows > 1 && p.size < 5 * short_row && width_a + width_b + width_out == 3) return byte_rows(run, p);
         for (Py_ssize_t row = 0; row < p.rows; ++row) {
             const char *a = p.a + row * p.row_a * width_a, *b = p.b + row * p.row_b * width_b;
             char *out = p.out + row * p.row_out * width_out;

@@ -187,7 +187,7 @@ PAIRS_INLINE int64_t count_words(const word *a, Py_ssize_t size) {
 PAIRS_INLINE int64_t count_trues(const byte *a, Py_ssize_t step, Py_ssize_t size) {
     constexpr Py_ssize_t width = 32;
     int64_t total = 0;
-    if (step != 1 && size < 4 * width) {
+    if (step != 1 && size >= 8 && size < 4 * width) {
         // Four counts at a time don't have to wait for each other.
         int64_t part[4] = {};
         for (; size >= 4; size -= 4, a += 4 * step)
@@ -266,28 +266,7 @@ PAIRS_INLINE double extreme(const double *a, Py_ssize_t step, Py_ssize_t size) {
     // Nothing beats a NaN and it beats nothing, but it always shows in a sum.
     double best = start, total = 0;
     Py_ssize_t i = 0;
-    if (step == 1 || step == -1) {
-        // From either end, for the order makes no difference.
-        const double *first = step == 1 ? a : a - (size - 1);
-        if (native::run_best<up, !Op::marks_nan>(first, size, &best)) i = size;
-        else best = start;
-    } else if (size >= width) {
-        // With steps, a block at a time is packed first. The last block starts early.
-        constexpr Py_ssize_t block = 256;
-        double packed[block];
-        for (Py_ssize_t from = 0; i < size; i = from + block, from = i) {
-            from = std::max<Py_ssize_t>(std::min(from, size - block), 0);
-            const Py_ssize_t some = std::min(block, size);
-            double here;
-            copy_row(a + from * step, step, packed, 1, some);
-            if (!native::run_best<up, !Op::marks_nan>(packed, some, &here)) {
-                i = 0, best = start;
-                break;
-            }
-            best = Op::beats(here, best) ? here : best;
-        }
-    }
-    if (size - i >= width) {
+    if (size >= width) {
         double part[width], sums[width];
         for (Py_ssize_t k = 0; k < width; ++k) part[k] = start, sums[k] = 0;
         for (; i + width <= size; i += width) {
@@ -337,6 +316,41 @@ PAIRS_INLINE double extreme(const double *a, Py_ssize_t step, Py_ssize_t size) {
         for (i = 0; i < size; ++i)
             if (a[i * step] == 0) return a[i * step];
     return best;
+}
+
+// Native code for 16 elements or more, or false if it can't tell. Where there are steps, a
+// block at a time is packed first, and the last block starts early.
+template<bool Largest, bool SkipNan>
+bool long_extreme(const double *a, Py_ssize_t step, Py_ssize_t size, double *best) {
+    // From either end, for the order makes no difference.
+    if (step == 1 || step == -1) return native::run_best<Largest, SkipNan>(step == 1 ? a : a - (size - 1), size, best);
+    constexpr Py_ssize_t block = 256;
+    double packed[block];
+    const Py_ssize_t some = std::min(block, size);
+    for (Py_ssize_t i = 0; i < size; i += block) {
+        double here;
+        copy_row(a + std::min(i, size - some) * step, step, packed, 1, some);
+        if (!native::run_best<Largest, SkipNan>(packed, some, &here)) return false;
+        *best = i && (Largest ? *best > here : *best < here) ? *best : here;
+    }
+    return true;
+}
+template<class Op>
+void long_extremes(const double *a, double *out, const patch &p) {
+    constexpr bool up = std::is_base_of<maximum_float, Op>::value || std::is_base_of<maximum_but_nan, Op>::value;
+    for (Py_ssize_t i = 0; i < p.count; ++i, a += p.row, out += p.out_row) {
+        double best;
+        // Infinity can also stand for nothing but NaNs.
+        if (!long_extreme<up, !Op::marks_nan>(a, p.step, p.size, &best) || best == (up ? -HUGE_VAL : HUGE_VAL))
+            best = extreme<Op>(a, p.step, p.size);
+        // 0.0 and -0.0 are equal, and the first one counts.
+        for (Py_ssize_t k = 0; best == 0 && k < p.size; ++k)
+            if (a[k * p.step] == 0) {
+                best = a[k * p.step];
+                break;
+            }
+        *out = Op::join(*out, best);
+    }
 }
 
 // One run of elements, joined to what came before.
@@ -403,6 +417,9 @@ PAIRS_INLINE bool settled(const typename Op::state *out, Py_ssize_t step, Py_ssi
 template<class Op, class A>
 PAIRS_INLINE void rows(const A *a, typename Op::state *out, const double *centers, const patch &p) {
     constexpr bool centered = std::is_same<Op, squares>::value;
+    if constexpr (is_extreme<Op>::value)
+        // Apart, for calling a function makes rows of a few elements slower.
+        if (p.size >= 16) return long_extremes<Op>(a, out, p);
     for (Py_ssize_t i = 0; i < p.count; ++i, a += p.row, out += p.out_row) {
         if (is_truth<Op>::value && !p.out_row && *out != Op::start()) return;
         const double center = centered ? centers[i * p.out_row] : 0.0;
