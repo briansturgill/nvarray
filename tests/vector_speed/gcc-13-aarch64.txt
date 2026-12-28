@@ -1,935 +1,935 @@
 # How many times faster gcc-13-aarch64 is with vector code. Written by
 #     python tests/test_vector_speed.py --update
-portable	add float float, array array	1.89
-portable	add float float, array number	1.89
-portable	add float float, number array	1.89
+portable	add float float, array array	2.20
+portable	add float float, array number	1.91
+portable	add float float, number array	1.90
 portable	add float float, stepped array	1.00
-portable	add float int, array array	1.89
-portable	add float int, array number	1.88
+portable	add float int, array array	1.86
+portable	add float int, array number	1.89
 portable	add float int, number array	1.89
-portable	add float int, stepped array	1.00
-portable	add float bool, array array	2.83
-portable	add float bool, array number	1.91
-portable	add float bool, number array	2.91
-portable	add float bool, stepped array	2.12
-portable	add int float, array array	1.90
-portable	add int float, array number	1.90
-portable	add int float, number array	1.88
-portable	add int float, stepped array	1.00
-portable	add int int, array array	2.42
+portable	add float int, stepped array	0.99
+portable	add float bool, array array	2.78
+portable	add float bool, array number	1.94
+portable	add float bool, number array	2.84
+portable	add float bool, stepped array	2.15
+portable	add int float, array array	1.93
+portable	add int float, array number	1.85
+portable	add int float, number array	1.89
+portable	add int float, stepped array	0.99
+portable	add int int, array array	2.39
 portable	add int int, array number	2.11
-portable	add int int, number array	2.09
+portable	add int int, number array	2.11
 portable	add int int, stepped array	1.00
-portable	add int bool, array array	3.32
-portable	add int bool, array number	2.11
-portable	add int bool, number array	3.64
+portable	add int bool, array array	3.26
+portable	add int bool, array number	2.09
+portable	add int bool, number array	3.58
 portable	add int bool, stepped array	2.25
-portable	add bool float, array array	2.83
-portable	add bool float, array number	2.87
-portable	add bool float, number array	1.88
-portable	add bool float, stepped array	1.85
-portable	add bool int, array array	3.26
-portable	add bool int, array number	3.66
-portable	add bool int, number array	2.08
+portable	add bool float, array array	2.81
+portable	add bool float, array number	2.96
+portable	add bool float, number array	1.89
+portable	add bool float, stepped array	1.84
+portable	add bool int, array array	3.33
+portable	add bool int, array number	3.59
+portable	add bool int, number array	2.13
 portable	add bool int, stepped array	1.95
-portable	add bool bool, array array	21.55
-portable	add bool bool, array number	21.34
-portable	add bool bool, number array	17.82
+portable	add bool bool, array array	21.69
+portable	add bool bool, array number	21.86
+portable	add bool bool, number array	17.79
 portable	add bool bool, stepped array	2.04
-portable	subtract float float, array array	1.90
-portable	subtract float float, array number	1.85
+portable	subtract float float, array array	1.89
+portable	subtract float float, array number	1.87
 portable	subtract float float, number array	1.89
-portable	subtract float float, stepped array	0.99
-portable	subtract float int, array array	1.87
-portable	subtract float int, array number	1.89
-portable	subtract float int, number array	1.88
-portable	subtract float int, stepped array	1.00
+portable	subtract float float, stepped array	1.00
+portable	subtract float int, array array	1.92
+portable	subtract float int, array number	1.87
+portable	subtract float int, number array	1.85
+portable	subtract float int, stepped array	1.01
 portable	subtract float bool, array array	2.72
-portable	subtract float bool, array number	1.88
+portable	subtract float bool, array number	1.94
 portable	subtract float bool, number array	2.91
-portable	subtract float bool, stepped array	2.10
-portable	subtract int float, array array	1.92
-portable	subtract int float, array number	1.89
-portable	subtract int float, number array	1.89
-portable	subtract int float, stepped array	1.00
-portable	subtract int int, array array	2.42
-portable	subtract int int, array number	2.04
-portable	subtract int int, number array	2.10
+portable	subtract float bool, stepped array	2.12
+portable	subtract int float, array array	1.91
+portable	subtract int float, array number	1.93
+portable	subtract int float, number array	1.88
+portable	subtract int float, stepped array	0.99
+portable	subtract int int, array array	2.41
+portable	subtract int int, array number	2.12
+portable	subtract int int, number array	2.05
 portable	subtract int int, stepped array	1.00
-portable	subtract int bool, array array	4.91
-portable	subtract int bool, array number	2.11
-portable	subtract int bool, number array	5.94
-portable	subtract int bool, stepped array	2.85
-portable	subtract bool float, array array	2.83
-portable	subtract bool float, array number	2.85
-portable	subtract bool float, number array	1.89
+portable	subtract int bool, array array	4.90
+portable	subtract int bool, array number	2.09
+portable	subtract int bool, number array	5.10
+portable	subtract int bool, stepped array	2.84
+portable	subtract bool float, array array	2.77
+portable	subtract bool float, array number	2.94
+portable	subtract bool float, number array	1.96
 portable	subtract bool float, stepped array	1.86
-portable	subtract bool int, array array	3.85
-portable	subtract bool int, array number	3.69
-portable	subtract bool int, number array	2.07
-portable	subtract bool int, stepped array	2.21
-portable	multiply float float, array array	1.90
-portable	multiply float float, array number	1.89
+portable	subtract bool int, array array	3.86
+portable	subtract bool int, array number	3.64
+portable	subtract bool int, number array	2.13
+portable	subtract bool int, stepped array	2.18
+portable	multiply float float, array array	1.91
+portable	multiply float float, array number	1.86
 portable	multiply float float, number array	1.90
-portable	multiply float float, stepped array	1.00
-portable	multiply float int, array array	1.90
-portable	multiply float int, array number	1.89
-portable	multiply float int, number array	1.89
-portable	multiply float int, stepped array	1.00
-portable	multiply float bool, array array	2.83
-portable	multiply float bool, array number	1.90
+portable	multiply float float, stepped array	0.98
+portable	multiply float int, array array	1.88
+portable	multiply float int, array number	1.88
+portable	multiply float int, number array	1.86
+portable	multiply float int, stepped array	0.99
+portable	multiply float bool, array array	2.78
+portable	multiply float bool, array number	1.89
 portable	multiply float bool, number array	2.88
-portable	multiply float bool, stepped array	2.12
-portable	multiply int float, array array	1.89
+portable	multiply float bool, stepped array	2.17
+portable	multiply int float, array array	1.90
 portable	multiply int float, array number	1.89
-portable	multiply int float, number array	1.89
+portable	multiply int float, number array	1.90
 portable	multiply int float, stepped array	1.00
 portable	multiply int int, array array	1.00
-portable	multiply int int, array number	0.99
+portable	multiply int int, array number	0.98
 portable	multiply int int, number array	1.00
 portable	multiply int int, stepped array	1.01
-portable	multiply int bool, array array	1.02
+portable	multiply int bool, array array	1.01
 portable	multiply int bool, array number	1.89
-portable	multiply int bool, number array	2.75
-portable	multiply int bool, stepped array	0.86
-portable	multiply bool float, array array	2.83
-portable	multiply bool float, array number	2.85
-portable	multiply bool float, number array	1.89
-portable	multiply bool float, stepped array	1.87
-portable	multiply bool int, array array	1.02
-portable	multiply bool int, array number	2.72
-portable	multiply bool int, number array	1.93
+portable	multiply int bool, number array	2.77
+portable	multiply int bool, stepped array	1.02
+portable	multiply bool float, array array	2.81
+portable	multiply bool float, array number	2.96
+portable	multiply bool float, number array	1.90
+portable	multiply bool float, stepped array	1.88
+portable	multiply bool int, array array	1.01
+portable	multiply bool int, array number	2.77
+portable	multiply bool int, number array	1.90
 portable	multiply bool int, stepped array	0.99
-portable	multiply bool bool, array array	12.61
-portable	multiply bool bool, array number	15.40
-portable	multiply bool bool, number array	13.64
+portable	multiply bool bool, array array	12.78
+portable	multiply bool bool, array number	15.39
+portable	multiply bool bool, number array	13.70
 portable	multiply bool bool, stepped array	1.87
-portable	divide float float, array array	1.89
-portable	divide float float, array number	1.89
-portable	divide float float, number array	1.89
-portable	divide float float, stepped array	0.99
-portable	divide float int, array array	1.90
-portable	divide float int, array number	1.90
-portable	divide float int, number array	1.89
-portable	divide float int, stepped array	1.00
-portable	divide float bool, array array	1.44
-portable	divide float bool, array number	1.87
-portable	divide float bool, number array	1.39
-portable	divide float bool, stepped array	1.39
-portable	divide int float, array array	1.91
-portable	divide int float, array number	1.89
+portable	divide float float, array array	1.85
+portable	divide float float, array number	1.86
+portable	divide float float, number array	1.88
+portable	divide float float, stepped array	0.98
+portable	divide float int, array array	1.86
+portable	divide float int, array number	1.89
+portable	divide float int, number array	1.88
+portable	divide float int, stepped array	0.99
+portable	divide float bool, array array	1.41
+portable	divide float bool, array number	1.90
+portable	divide float bool, number array	1.43
+portable	divide float bool, stepped array	1.36
+portable	divide int float, array array	1.93
+portable	divide int float, array number	1.91
 portable	divide int float, number array	1.89
-portable	divide int float, stepped array	0.99
-portable	divide int int, array array	1.90
-portable	divide int int, array number	1.88
-portable	divide int int, number array	1.88
+portable	divide int float, stepped array	1.00
+portable	divide int int, array array	1.92
+portable	divide int int, array number	1.85
+portable	divide int int, number array	1.92
 portable	divide int int, stepped array	1.00
-portable	divide int bool, array array	1.27
-portable	divide int bool, array number	1.92
-portable	divide int bool, number array	1.39
+portable	divide int bool, array array	1.31
+portable	divide int bool, array number	1.89
+portable	divide int bool, number array	1.37
 portable	divide int bool, stepped array	1.34
 portable	divide bool float, array array	1.56
-portable	divide bool float, array number	1.56
+portable	divide bool float, array number	1.61
 portable	divide bool float, number array	1.90
-portable	divide bool float, stepped array	1.28
-portable	divide bool int, array array	1.22
-portable	divide bool int, array number	1.60
-portable	divide bool int, number array	1.88
-portable	divide bool int, stepped array	1.15
+portable	divide bool float, stepped array	1.27
+portable	divide bool int, array array	1.26
+portable	divide bool int, array number	1.61
+portable	divide bool int, number array	1.90
+portable	divide bool int, stepped array	1.16
 portable	divide bool bool, array array	1.35
 portable	divide bool bool, array number	1.56
-portable	divide bool bool, number array	1.40
-portable	divide bool bool, stepped array	1.16
-portable	and int int, array array	2.42
-portable	and int int, array number	2.08
-portable	and int int, number array	2.07
+portable	divide bool bool, number array	1.48
+portable	divide bool bool, stepped array	1.18
+portable	and int int, array array	2.43
+portable	and int int, array number	2.17
+portable	and int int, number array	2.09
 portable	and int int, stepped array	1.00
-portable	and int bool, array array	3.85
-portable	and int bool, array number	2.11
-portable	and int bool, number array	5.47
-portable	and int bool, stepped array	2.55
-portable	and bool int, array array	3.85
-portable	and bool int, array number	4.62
-portable	and bool int, number array	2.09
-portable	and bool int, stepped array	2.18
-portable	and bool bool, array array	12.67
-portable	and bool bool, array number	15.25
-portable	and bool bool, number array	13.72
-portable	and bool bool, stepped array	1.87
-portable	or int int, array array	2.42
+portable	and int bool, array array	3.86
+portable	and int bool, array number	2.10
+portable	and int bool, number array	4.69
+portable	and int bool, stepped array	2.54
+portable	and bool int, array array	3.83
+portable	and bool int, array number	4.61
+portable	and bool int, number array	2.13
+portable	and bool int, stepped array	2.16
+portable	and bool bool, array array	12.78
+portable	and bool bool, array number	15.55
+portable	and bool bool, number array	13.57
+portable	and bool bool, stepped array	1.89
+portable	or int int, array array	2.43
 portable	or int int, array number	2.11
-portable	or int int, number array	2.09
+portable	or int int, number array	2.08
 portable	or int int, stepped array	1.00
-portable	or int bool, array array	3.82
-portable	or int bool, array number	2.08
-portable	or int bool, number array	4.27
-portable	or int bool, stepped array	2.55
-portable	or bool int, array array	3.85
-portable	or bool int, array number	3.67
-portable	or bool int, number array	2.08
+portable	or int bool, array array	3.86
+portable	or int bool, array number	2.12
+portable	or int bool, number array	3.72
+portable	or int bool, stepped array	2.52
+portable	or bool int, array array	3.83
+portable	or bool int, array number	3.70
+portable	or bool int, number array	2.13
 portable	or bool int, stepped array	2.19
-portable	or bool bool, array array	21.55
-portable	or bool bool, array number	21.14
-portable	or bool bool, number array	17.65
+portable	or bool bool, array array	21.75
+portable	or bool bool, array number	21.70
+portable	or bool bool, number array	17.79
 portable	or bool bool, stepped array	2.04
-portable	xor int int, array array	2.42
-portable	xor int int, array number	2.05
-portable	xor int int, number array	2.07
-portable	xor int int, stepped array	1.01
-portable	xor int bool, array array	3.82
-portable	xor int bool, array number	2.13
-portable	xor int bool, number array	4.27
-portable	xor int bool, stepped array	2.55
-portable	xor bool int, array array	3.85
-portable	xor bool int, array number	3.67
+portable	xor int int, array array	2.43
+portable	xor int int, array number	2.06
+portable	xor int int, number array	2.08
+portable	xor int int, stepped array	1.00
+portable	xor int bool, array array	3.83
+portable	xor int bool, array number	2.09
+portable	xor int bool, number array	3.72
+portable	xor int bool, stepped array	2.52
+portable	xor bool int, array array	3.86
+portable	xor bool int, array number	3.70
 portable	xor bool int, number array	2.09
 portable	xor bool int, stepped array	2.18
-portable	xor bool bool, array array	15.36
-portable	xor bool bool, array number	18.87
-portable	xor bool bool, number array	18.12
+portable	xor bool bool, array array	15.49
+portable	xor bool bool, array number	19.09
+portable	xor bool bool, number array	18.09
 portable	xor bool bool, stepped array	2.31
-portable	shift_left int int, array array	2.29
-portable	shift_left int int, array number	2.08
-portable	shift_left int int, number array	1.76
+portable	shift_left int int, array array	2.31
+portable	shift_left int int, array number	2.07
+portable	shift_left int int, number array	1.77
 portable	shift_left int int, stepped array	0.99
-portable	shift_left int bool, array array	3.71
-portable	shift_left int bool, array number	2.09
-portable	shift_left int bool, number array	4.30
-portable	shift_left int bool, stepped array	2.53
+portable	shift_left int bool, array array	3.64
+portable	shift_left int bool, array number	2.08
+portable	shift_left int bool, number array	3.75
+portable	shift_left int bool, stepped array	2.46
 portable	shift_left bool int, array array	1.80
-portable	shift_left bool int, array number	3.76
-portable	shift_left bool int, number array	1.76
-portable	shift_left bool int, stepped array	1.53
-portable	shift_left bool bool, array array	4.26
-portable	shift_left bool bool, array number	3.78
-portable	shift_left bool bool, number array	3.84
-portable	shift_left bool bool, stepped array	2.23
+portable	shift_left bool int, array number	4.27
+portable	shift_left bool int, number array	1.72
+portable	shift_left bool int, stepped array	1.50
+portable	shift_left bool bool, array array	4.22
+portable	shift_left bool bool, array number	4.30
+portable	shift_left bool bool, number array	3.76
+portable	shift_left bool bool, stepped array	2.24
 portable	shift_right int int, array array	2.37
-portable	shift_right int int, array number	2.10
-portable	shift_right int int, number array	2.33
-portable	shift_right int int, stepped array	0.99
-portable	shift_right int bool, array array	2.91
-portable	shift_right int bool, array number	2.17
-portable	shift_right int bool, number array	3.29
-portable	shift_right int bool, stepped array	2.20
+portable	shift_right int int, array number	2.08
+portable	shift_right int int, number array	2.31
+portable	shift_right int int, stepped array	1.00
+portable	shift_right int bool, array array	2.79
+portable	shift_right int bool, array number	2.07
+portable	shift_right int bool, number array	2.85
+portable	shift_right int bool, stepped array	2.18
 portable	shift_right bool int, array array	1.52
-portable	shift_right bool int, array number	4.34
-portable	shift_right bool int, number array	2.24
-portable	shift_right bool int, stepped array	1.36
-portable	shift_right bool bool, array array	4.42
-portable	shift_right bool bool, array number	3.69
-portable	shift_right bool bool, number array	4.55
+portable	shift_right bool int, array number	3.82
+portable	shift_right bool int, number array	2.52
+portable	shift_right bool int, stepped array	1.35
+portable	shift_right bool bool, array array	4.37
+portable	shift_right bool bool, array number	4.30
+portable	shift_right bool bool, number array	4.51
 portable	shift_right bool bool, stepped array	2.27
-portable	logical_and float float, array array	1.61
-portable	logical_and float float, array number	2.07
-portable	logical_and float float, number array	2.08
-portable	logical_and float float, stepped array	1.57
-portable	logical_and float int, array array	1.60
-portable	logical_and float int, array number	2.10
-portable	logical_and float int, number array	2.24
-portable	logical_and float int, stepped array	1.58
-portable	logical_and float bool, array array	2.72
-portable	logical_and float bool, array number	2.08
-portable	logical_and float bool, number array	10.44
-portable	logical_and float bool, stepped array	2.07
+portable	logical_and float float, array array	1.59
+portable	logical_and float float, array number	2.13
+portable	logical_and float float, number array	2.04
+portable	logical_and float float, stepped array	1.56
+portable	logical_and float int, array array	1.61
+portable	logical_and float int, array number	2.13
+portable	logical_and float int, number array	2.18
+portable	logical_and float int, stepped array	1.56
+portable	logical_and float bool, array array	2.71
+portable	logical_and float bool, array number	2.13
+portable	logical_and float bool, number array	10.70
+portable	logical_and float bool, stepped array	2.09
 portable	logical_and int float, array array	1.60
-portable	logical_and int float, array number	2.42
+portable	logical_and int float, array number	2.26
 portable	logical_and int float, number array	2.08
-portable	logical_and int float, stepped array	1.57
+portable	logical_and int float, stepped array	1.56
 portable	logical_and int int, array array	1.65
-portable	logical_and int int, array number	2.25
-portable	logical_and int int, number array	2.37
-portable	logical_and int int, stepped array	1.60
-portable	logical_and int bool, array array	3.88
-portable	logical_and int bool, array number	2.26
-portable	logical_and int bool, number array	13.17
-portable	logical_and int bool, stepped array	2.46
-portable	logical_and bool float, array array	2.72
-portable	logical_and bool float, array number	10.66
-portable	logical_and bool float, number array	2.11
-portable	logical_and bool float, stepped array	1.84
-portable	logical_and bool int, array array	3.82
-portable	logical_and bool int, array number	13.10
-portable	logical_and bool int, number array	2.29
+portable	logical_and int int, array number	2.28
+portable	logical_and int int, number array	2.23
+portable	logical_and int int, stepped array	1.58
+portable	logical_and int bool, array array	3.84
+portable	logical_and int bool, array number	2.28
+portable	logical_and int bool, number array	13.24
+portable	logical_and int bool, stepped array	2.48
+portable	logical_and bool float, array array	2.71
+portable	logical_and bool float, array number	10.79
+portable	logical_and bool float, number array	2.08
+portable	logical_and bool float, stepped array	1.86
+portable	logical_and bool int, array array	3.88
+portable	logical_and bool int, array number	13.22
+portable	logical_and bool int, number array	2.25
 portable	logical_and bool int, stepped array	2.16
-portable	logical_and bool bool, array array	12.06
-portable	logical_and bool bool, array number	14.57
-portable	logical_and bool bool, number array	13.15
-portable	logical_and bool bool, stepped array	1.89
-portable	logical_or float float, array array	1.61
+portable	logical_and bool bool, array array	12.58
+portable	logical_and bool bool, array number	14.84
+portable	logical_and bool bool, number array	13.70
+portable	logical_and bool bool, stepped array	1.90
+portable	logical_or float float, array array	1.59
 portable	logical_or float float, array number	1.00
-portable	logical_or float float, number array	1.00
-portable	logical_or float float, stepped array	1.59
-portable	logical_or float int, array array	1.60
-portable	logical_or float int, array number	1.00
-portable	logical_or float int, number array	1.00
-portable	logical_or float int, stepped array	1.58
-portable	logical_or float bool, array array	2.72
+portable	logical_or float float, number array	0.99
+portable	logical_or float float, stepped array	1.56
+portable	logical_or float int, array array	1.59
+portable	logical_or float int, array number	0.99
+portable	logical_or float int, number array	0.99
+portable	logical_or float int, stepped array	1.56
+portable	logical_or float bool, array array	2.76
 portable	logical_or float bool, array number	1.00
-portable	logical_or float bool, number array	1.00
-portable	logical_or float bool, stepped array	2.07
-portable	logical_or int float, array array	1.60
-portable	logical_or int float, array number	0.98
-portable	logical_or int float, number array	1.00
+portable	logical_or float bool, number array	0.99
+portable	logical_or float bool, stepped array	2.09
+portable	logical_or int float, array array	1.59
+portable	logical_or int float, array number	1.03
+portable	logical_or int float, number array	1.02
 portable	logical_or int float, stepped array	1.56
 portable	logical_or int int, array array	2.97
-portable	logical_or int int, array number	0.97
-portable	logical_or int int, number array	1.01
-portable	logical_or int int, stepped array	2.07
-portable	logical_or int bool, array array	3.82
-portable	logical_or int bool, array number	0.99
-portable	logical_or int bool, number array	0.97
+portable	logical_or int int, array number	0.99
+portable	logical_or int int, number array	1.00
+portable	logical_or int int, stepped array	2.06
+portable	logical_or int bool, array array	3.88
+portable	logical_or int bool, array number	1.00
+portable	logical_or int bool, number array	1.00
 portable	logical_or int bool, stepped array	2.46
-portable	logical_or bool float, array array	2.72
-portable	logical_or bool float, array number	0.98
-portable	logical_or bool float, number array	0.97
-portable	logical_or bool float, stepped array	1.85
-portable	logical_or bool int, array array	3.82
+portable	logical_or bool float, array array	2.71
+portable	logical_or bool float, array number	1.04
+portable	logical_or bool float, number array	1.01
+portable	logical_or bool float, stepped array	1.86
+portable	logical_or bool int, array array	3.88
 portable	logical_or bool int, array number	0.99
 portable	logical_or bool int, number array	1.00
 portable	logical_or bool int, stepped array	2.16
-portable	logical_or bool bool, array array	20.61
-portable	logical_or bool bool, array number	0.97
+portable	logical_or bool bool, array array	20.93
+portable	logical_or bool bool, array number	1.00
 portable	logical_or bool bool, number array	1.00
 portable	logical_or bool bool, stepped array	2.04
-portable	logical_xor float float, array array	2.18
-portable	logical_xor float float, array number	2.95
-portable	logical_xor float float, number array	3.10
-portable	logical_xor float float, stepped array	1.85
-portable	logical_xor float int, array array	2.15
-portable	logical_xor float int, array number	2.78
-portable	logical_xor float int, number array	3.54
+portable	logical_xor float float, array array	2.20
+portable	logical_xor float float, array number	3.10
+portable	logical_xor float float, number array	2.69
+portable	logical_xor float float, stepped array	1.81
+portable	logical_xor float int, array array	2.18
+portable	logical_xor float int, array number	3.10
+portable	logical_xor float int, number array	2.93
 portable	logical_xor float int, stepped array	1.86
-portable	logical_xor float bool, array array	3.71
-portable	logical_xor float bool, array number	3.12
-portable	logical_xor float bool, number array	17.82
+portable	logical_xor float bool, array array	3.69
+portable	logical_xor float bool, array number	2.79
+portable	logical_xor float bool, number array	18.07
 portable	logical_xor float bool, stepped array	2.54
-portable	logical_xor int float, array array	2.18
-portable	logical_xor int float, array number	3.03
-portable	logical_xor int float, number array	3.06
-portable	logical_xor int float, stepped array	1.88
+portable	logical_xor int float, array array	2.20
+portable	logical_xor int float, array number	3.06
+portable	logical_xor int float, number array	2.69
+portable	logical_xor int float, stepped array	1.86
 portable	logical_xor int int, array array	1.95
 portable	logical_xor int int, array number	3.03
-portable	logical_xor int int, number array	3.44
+portable	logical_xor int int, number array	2.93
 portable	logical_xor int int, stepped array	1.73
-portable	logical_xor int bool, array array	4.59
-portable	logical_xor int bool, array number	3.47
-portable	logical_xor int bool, number array	17.94
-portable	logical_xor int bool, stepped array	2.75
+portable	logical_xor int bool, array array	4.63
+portable	logical_xor int bool, array number	3.01
+portable	logical_xor int bool, number array	17.92
+portable	logical_xor int bool, stepped array	2.81
 portable	logical_xor bool float, array array	3.74
-portable	logical_xor bool float, array number	18.12
-portable	logical_xor bool float, number array	2.71
-portable	logical_xor bool float, stepped array	2.26
-portable	logical_xor bool int, array array	4.59
-portable	logical_xor bool int, array number	18.12
-portable	logical_xor bool int, number array	2.98
-portable	logical_xor bool int, stepped array	2.40
-portable	logical_xor bool bool, array array	15.36
-portable	logical_xor bool bool, array number	18.87
-portable	logical_xor bool bool, number array	17.94
-portable	logical_xor bool bool, stepped array	2.31
-portable	floor_divide float float, array array	2.11
-portable	floor_divide float float, array number	2.17
-portable	floor_divide float float, number array	2.16
-portable	floor_divide float float, stepped array	2.06
-portable	floor_divide float int, array array	2.24
-portable	floor_divide float int, array number	2.19
-portable	floor_divide float int, number array	2.31
-portable	floor_divide float int, stepped array	2.18
-portable	floor_divide float bool, array array	2.38
-portable	floor_divide float bool, array number	2.26
-portable	floor_divide float bool, number array	2.41
-portable	floor_divide float bool, stepped array	2.34
-portable	floor_divide int float, array array	2.28
-portable	floor_divide int float, array number	2.33
-portable	floor_divide int float, number array	2.19
-portable	floor_divide int float, stepped array	2.18
-portable	floor_divide int int, array array	1.00
-portable	floor_divide int int, array number	1.00
-portable	floor_divide int int, number array	1.00
-portable	floor_divide int int, stepped array	1.01
-portable	floor_divide int bool, array array	1.85
-portable	floor_divide int bool, array number	2.85
-portable	floor_divide int bool, number array	1.89
-portable	floor_divide int bool, stepped array	1.81
-portable	floor_divide bool float, array array	2.81
-portable	floor_divide bool float, array number	2.91
-portable	floor_divide bool float, number array	2.25
-portable	floor_divide bool float, stepped array	2.59
-portable	floor_divide bool int, array array	1.72
-portable	floor_divide bool int, array number	1.70
-portable	floor_divide bool int, number array	1.09
-portable	floor_divide bool int, stepped array	1.62
-portable	floor_divide bool bool, array array	2.46
-portable	floor_divide bool bool, array number	6.06
-portable	floor_divide bool bool, number array	1.99
-portable	floor_divide bool bool, stepped array	2.28
-portable	remainder float float, array array	1.75
-portable	remainder float float, array number	1.79
-portable	remainder float float, number array	1.78
-portable	remainder float float, stepped array	1.73
-portable	remainder float int, array array	1.89
-portable	remainder float int, array number	1.81
-portable	remainder float int, number array	1.94
-portable	remainder float int, stepped array	1.86
-portable	remainder float bool, array array	2.16
-portable	remainder float bool, array number	2.10
-portable	remainder float bool, number array	2.18
-portable	remainder float bool, stepped array	2.13
-portable	remainder int float, array array	1.91
-portable	remainder int float, array number	1.93
-portable	remainder int float, number array	1.79
-portable	remainder int float, stepped array	1.86
-portable	remainder int int, array array	0.97
-portable	remainder int int, array number	1.03
-portable	remainder int int, number array	1.01
-portable	remainder int int, stepped array	1.02
-portable	remainder int bool, array array	1.94
-portable	remainder int bool, array number	2.87
-portable	remainder int bool, number array	2.09
-portable	remainder int bool, stepped array	1.90
-portable	remainder bool float, array array	2.44
-portable	remainder bool float, array number	2.52
-portable	remainder bool float, number array	1.87
-portable	remainder bool float, stepped array	2.26
-portable	remainder bool int, array array	1.87
-portable	remainder bool int, array number	1.95
+portable	logical_xor bool float, array number	18.84
+portable	logical_xor bool float, number array	3.05
+portable	logical_xor bool float, stepped array	2.30
+portable	logical_xor bool int, array array	4.63
+portable	logical_xor bool int, array number	21.59
+portable	logical_xor bool int, number array	2.93
+portable	logical_xor bool int, stepped array	2.42
+portable	logical_xor bool bool, array array	15.49
+portable	logical_xor bool bool, array number	18.94
+portable	logical_xor bool bool, number array	18.24
+portable	logical_xor bool bool, stepped array	2.32
+portable	floor_divide float float, array array	1.88
+portable	floor_divide float float, array number	1.90
+portable	floor_divide float float, number array	1.88
+portable	floor_divide float float, stepped array	1.83
+portable	floor_divide float int, array array	1.99
+portable	floor_divide float int, array number	1.91
+portable	floor_divide float int, number array	2.05
+portable	floor_divide float int, stepped array	1.93
+portable	floor_divide float bool, array array	2.15
+portable	floor_divide float bool, array number	2.03
+portable	floor_divide float bool, number array	2.17
+portable	floor_divide float bool, stepped array	2.12
+portable	floor_divide int float, array array	2.01
+portable	floor_divide int float, array number	2.07
+portable	floor_divide int float, number array	1.93
+portable	floor_divide int float, stepped array	1.95
+portable	floor_divide int int, array array	2.40
+portable	floor_divide int int, array number	2.49
+portable	floor_divide int int, number array	2.48
+portable	floor_divide int int, stepped array	2.36
+portable	floor_divide int bool, array array	1.97
+portable	floor_divide int bool, array number	2.79
+portable	floor_divide int bool, number array	2.02
+portable	floor_divide int bool, stepped array	1.93
+portable	floor_divide bool float, array array	2.43
+portable	floor_divide bool float, array number	2.50
+portable	floor_divide bool float, number array	1.98
+portable	floor_divide bool float, stepped array	2.37
+portable	floor_divide bool int, array array	3.15
+portable	floor_divide bool int, array number	3.25
+portable	floor_divide bool int, number array	2.58
+portable	floor_divide bool int, stepped array	2.95
+portable	floor_divide bool bool, array array	2.42
+portable	floor_divide bool bool, array number	6.12
+portable	floor_divide bool bool, number array	2.08
+portable	floor_divide bool bool, stepped array	2.32
+portable	remainder float float, array array	1.74
+portable	remainder float float, array number	1.76
+portable	remainder float float, number array	1.75
+portable	remainder float float, stepped array	1.69
+portable	remainder float int, array array	1.88
+portable	remainder float int, array number	1.79
+portable	remainder float int, number array	1.92
+portable	remainder float int, stepped array	1.83
+portable	remainder float bool, array array	2.08
+portable	remainder float bool, array number	2.03
+portable	remainder float bool, number array	2.10
+portable	remainder float bool, stepped array	2.05
+portable	remainder int float, array array	1.87
+portable	remainder int float, array number	1.90
+portable	remainder int float, number array	1.76
+portable	remainder int float, stepped array	1.82
+portable	remainder int int, array array	1.00
+portable	remainder int int, array number	0.98
+portable	remainder int int, number array	0.98
+portable	remainder int int, stepped array	1.00
+portable	remainder int bool, array array	2.07
+portable	remainder int bool, array number	2.74
+portable	remainder int bool, number array	2.22
+portable	remainder int bool, stepped array	1.95
+portable	remainder bool float, array array	2.28
+portable	remainder bool float, array number	2.38
+portable	remainder bool float, number array	1.84
+portable	remainder bool float, stepped array	2.23
+portable	remainder bool int, array array	2.02
+portable	remainder bool int, array number	2.12
 portable	remainder bool int, number array	1.13
-portable	remainder bool int, stepped array	1.74
-portable	remainder bool bool, array array	2.80
-portable	remainder bool bool, array number	6.14
-portable	remainder bool bool, number array	2.23
-portable	remainder bool bool, stepped array	2.63
-portable	power int int, array array	0.92
-portable	power int int, array number	0.94
-portable	power int int, number array	1.45
-portable	power int int, stepped array	0.93
-portable	power int bool, array array	2.16
-portable	power int bool, array number	1.70
-portable	power int bool, number array	2.92
-portable	power int bool, stepped array	2.08
-portable	power bool int, array array	1.59
-portable	power bool int, array number	1.54
-portable	power bool int, number array	1.66
-portable	power bool int, stepped array	1.49
-portable	power bool bool, array array	3.03
-portable	power bool bool, array number	5.76
-portable	power bool bool, number array	3.03
-portable	power bool bool, stepped array	2.65
-portable	maximum float float, array array	4.06
-portable	maximum float float, array number	5.23
-portable	maximum float float, number array	4.28
-portable	maximum float float, stepped array	3.15
-portable	maximum float int, array array	4.17
-portable	maximum float int, array number	5.23
-portable	maximum float int, number array	3.93
-portable	maximum float int, stepped array	3.03
-portable	maximum float bool, array array	3.72
-portable	maximum float bool, array number	5.23
-portable	maximum float bool, number array	3.57
-portable	maximum float bool, stepped array	3.04
-portable	maximum int float, array array	3.15
-portable	maximum int float, array number	3.37
-portable	maximum int float, number array	3.37
-portable	maximum int float, stepped array	2.24
-portable	maximum int int, array array	1.93
+portable	remainder bool int, stepped array	1.91
+portable	remainder bool bool, array array	2.87
+portable	remainder bool bool, array number	6.25
+portable	remainder bool bool, number array	2.34
+portable	remainder bool bool, stepped array	2.60
+portable	power int int, array array	1.18
+portable	power int int, array number	1.01
+portable	power int int, number array	1.46
+portable	power int int, stepped array	1.16
+portable	power int bool, array array	2.14
+portable	power int bool, array number	1.75
+portable	power int bool, number array	2.95
+portable	power int bool, stepped array	2.03
+portable	power bool int, array array	1.57
+portable	power bool int, array number	1.45
+portable	power bool int, number array	1.61
+portable	power bool int, stepped array	1.53
+portable	power bool bool, array array	2.95
+portable	power bool bool, array number	5.90
+portable	power bool bool, number array	3.08
+portable	power bool bool, stepped array	2.63
+portable	maximum float float, array array	3.20
+portable	maximum float float, array number	3.47
+portable	maximum float float, number array	3.41
+portable	maximum float float, stepped array	2.15
+portable	maximum float int, array array	3.17
+portable	maximum float int, array number	3.45
+portable	maximum float int, number array	3.09
+portable	maximum float int, stepped array	2.11
+portable	maximum float bool, array array	2.81
+portable	maximum float bool, array number	3.47
+portable	maximum float bool, number array	3.10
+portable	maximum float bool, stepped array	2.31
+portable	maximum int float, array array	2.73
+portable	maximum int float, array number	2.98
+portable	maximum int float, number array	2.88
+portable	maximum int float, stepped array	1.96
+portable	maximum int int, array array	1.91
 portable	maximum int int, array number	1.86
-portable	maximum int int, number array	1.90
-portable	maximum int int, stepped array	1.00
-portable	maximum int bool, array array	2.47
-portable	maximum int bool, array number	1.89
-portable	maximum int bool, number array	2.70
+portable	maximum int int, number array	1.88
+portable	maximum int int, stepped array	0.98
+portable	maximum int bool, array array	2.56
+portable	maximum int bool, array number	1.90
+portable	maximum int bool, number array	2.68
 portable	maximum int bool, stepped array	1.98
-portable	maximum bool float, array array	3.39
-portable	maximum bool float, array number	3.96
-portable	maximum bool float, number array	3.74
-portable	maximum bool float, stepped array	2.24
-portable	maximum bool int, array array	2.53
+portable	maximum bool float, array array	3.56
+portable	maximum bool float, array number	3.46
+portable	maximum bool float, number array	2.91
+portable	maximum bool float, stepped array	2.04
+portable	maximum bool int, array array	2.57
 portable	maximum bool int, array number	2.70
 portable	maximum bool int, number array	1.91
-portable	maximum bool int, stepped array	1.73
-portable	maximum bool bool, array array	16.21
-portable	maximum bool bool, array number	13.62
-portable	maximum bool bool, number array	13.75
+portable	maximum bool int, stepped array	1.71
+portable	maximum bool bool, array array	16.11
+portable	maximum bool bool, array number	13.61
+portable	maximum bool bool, number array	14.08
 portable	maximum bool bool, stepped array	2.01
-portable	minimum float float, array array	4.95
-portable	minimum float float, array number	5.27
-portable	minimum float float, number array	4.28
-portable	minimum float float, stepped array	3.15
-portable	minimum float int, array array	4.17
-portable	minimum float int, array number	5.23
-portable	minimum float int, number array	3.86
-portable	minimum float int, stepped array	3.03
-portable	minimum float bool, array array	3.72
-portable	minimum float bool, array number	5.23
-portable	minimum float bool, number array	3.57
-portable	minimum float bool, stepped array	3.04
-portable	minimum int float, array array	3.15
-portable	minimum int float, array number	3.37
-portable	minimum int float, number array	3.39
-portable	minimum int float, stepped array	2.20
+portable	minimum float float, array array	3.05
+portable	minimum float float, array number	3.47
+portable	minimum float float, number array	3.37
+portable	minimum float float, stepped array	2.11
+portable	minimum float int, array array	3.13
+portable	minimum float int, array number	3.52
+portable	minimum float int, number array	3.04
+portable	minimum float int, stepped array	2.07
+portable	minimum float bool, array array	2.81
+portable	minimum float bool, array number	3.47
+portable	minimum float bool, number array	3.09
+portable	minimum float bool, stepped array	2.31
+portable	minimum int float, array array	2.73
+portable	minimum int float, array number	2.96
+portable	minimum int float, number array	2.93
+portable	minimum int float, stepped array	1.95
 portable	minimum int int, array array	1.90
 portable	minimum int int, array number	1.90
 portable	minimum int int, number array	1.90
-portable	minimum int int, stepped array	1.00
+portable	minimum int int, stepped array	0.98
 portable	minimum int bool, array array	2.56
-portable	minimum int bool, array number	1.91
-portable	minimum int bool, number array	2.70
-portable	minimum int bool, stepped array	1.99
-portable	minimum bool float, array array	3.39
-portable	minimum bool float, array number	3.96
-portable	minimum bool float, number array	3.74
-portable	minimum bool float, stepped array	2.24
-portable	minimum bool int, array array	2.54
-portable	minimum bool int, array number	2.67
-portable	minimum bool int, number array	1.92
-portable	minimum bool int, stepped array	1.73
-portable	minimum bool bool, array array	9.71
-portable	minimum bool bool, array number	10.53
-portable	minimum bool bool, number array	9.99
+portable	minimum int bool, array number	1.93
+portable	minimum int bool, number array	2.68
+portable	minimum int bool, stepped array	1.98
+portable	minimum bool float, array array	3.59
+portable	minimum bool float, array number	3.46
+portable	minimum bool float, number array	2.91
+portable	minimum bool float, stepped array	2.09
+portable	minimum bool int, array array	2.58
+portable	minimum bool int, array number	2.65
+portable	minimum bool int, number array	1.91
+portable	minimum bool int, stepped array	1.71
+portable	minimum bool bool, array array	9.85
+portable	minimum bool bool, array number	10.66
+portable	minimum bool bool, number array	10.29
 portable	minimum bool bool, stepped array	1.85
-portable	fmax float float, array array	5.76
-portable	fmax float float, array number	5.09
-portable	fmax float float, number array	4.51
-portable	fmax float float, stepped array	3.77
-portable	fmax float int, array array	4.95
-portable	fmax float int, array number	5.09
-portable	fmax float int, number array	4.02
-portable	fmax float int, stepped array	3.68
-portable	fmax float bool, array array	2.98
-portable	fmax float bool, array number	5.09
-portable	fmax float bool, number array	2.67
-portable	fmax float bool, stepped array	2.71
-portable	fmax int float, array array	4.65
-portable	fmax int float, array number	3.39
-portable	fmax int float, number array	5.42
-portable	fmax int float, stepped array	3.28
-portable	fmax int int, array array	1.93
-portable	fmax int int, array number	1.90
+portable	fmax float float, array array	3.23
+portable	fmax float float, array number	3.23
+portable	fmax float float, number array	3.72
+portable	fmax float float, stepped array	2.34
+portable	fmax float int, array array	2.86
+portable	fmax float int, array number	3.32
+portable	fmax float int, number array	3.36
+portable	fmax float int, stepped array	2.32
+portable	fmax float bool, array array	2.49
+portable	fmax float bool, array number	3.32
+portable	fmax float bool, number array	2.79
+portable	fmax float bool, stepped array	2.22
+portable	fmax int float, array array	3.36
+portable	fmax int float, array number	2.97
+portable	fmax int float, number array	3.82
+portable	fmax int float, stepped array	2.37
+portable	fmax int int, array array	1.91
+portable	fmax int int, array number	1.88
 portable	fmax int int, number array	1.90
-portable	fmax int int, stepped array	0.99
-portable	fmax int bool, array array	2.47
-portable	fmax int bool, array number	1.90
+portable	fmax int int, stepped array	0.97
+portable	fmax int bool, array array	2.56
+portable	fmax int bool, array number	1.87
 portable	fmax int bool, number array	2.68
 portable	fmax int bool, stepped array	1.98
-portable	fmax bool float, array array	4.12
-portable	fmax bool float, array number	3.42
-portable	fmax bool float, number array	5.45
-portable	fmax bool float, stepped array	2.94
-portable	fmax bool int, array array	2.54
+portable	fmax bool float, array array	3.01
+portable	fmax bool float, array number	3.31
+portable	fmax bool float, number array	3.86
+portable	fmax bool float, stepped array	2.20
+portable	fmax bool int, array array	2.50
 portable	fmax bool int, array number	2.68
-portable	fmax bool int, number array	1.91
-portable	fmax bool int, stepped array	1.73
+portable	fmax bool int, number array	1.90
+portable	fmax bool int, stepped array	1.71
 portable	fmax bool bool, array array	16.11
-portable	fmax bool bool, array number	13.62
-portable	fmax bool bool, number array	13.75
+portable	fmax bool bool, array number	13.61
+portable	fmax bool bool, number array	13.96
 portable	fmax bool bool, stepped array	2.01
-portable	fmin float float, array array	4.57
-portable	fmin float float, array number	4.31
-portable	fmin float float, number array	3.47
-portable	fmin float float, stepped array	3.49
-portable	fmin float int, array array	3.93
-portable	fmin float int, array number	4.31
-portable	fmin float int, number array	3.27
-portable	fmin float int, stepped array	3.25
-portable	fmin float bool, array array	2.70
-portable	fmin float bool, array number	4.28
-portable	fmin float bool, number array	2.17
-portable	fmin float bool, stepped array	2.39
-portable	fmin int float, array array	3.81
-portable	fmin int float, array number	3.04
-portable	fmin int float, number array	4.11
-portable	fmin int float, stepped array	3.25
-portable	fmin int int, array array	1.88
-portable	fmin int int, array number	1.89
+portable	fmin float float, array array	2.75
+portable	fmin float float, array number	2.59
+portable	fmin float float, number array	2.79
+portable	fmin float float, stepped array	2.31
+portable	fmin float int, array array	2.55
+portable	fmin float int, array number	2.67
+portable	fmin float int, number array	2.60
+portable	fmin float int, stepped array	2.28
+portable	fmin float bool, array array	2.16
+portable	fmin float bool, array number	2.59
+portable	fmin float bool, number array	2.30
+portable	fmin float bool, stepped array	2.03
+portable	fmin int float, array array	2.98
+portable	fmin int float, array number	2.69
+portable	fmin int float, number array	2.98
+portable	fmin int float, stepped array	2.41
+portable	fmin int int, array array	1.93
+portable	fmin int int, array number	1.91
 portable	fmin int int, number array	1.89
-portable	fmin int int, stepped array	1.00
-portable	fmin int bool, array array	2.54
-portable	fmin int bool, array number	1.91
-portable	fmin int bool, number array	2.70
+portable	fmin int int, stepped array	0.98
+portable	fmin int bool, array array	2.56
+portable	fmin int bool, array number	1.93
+portable	fmin int bool, number array	2.65
 portable	fmin int bool, stepped array	1.98
-portable	fmin bool float, array array	3.29
-portable	fmin bool float, array number	2.93
-portable	fmin bool float, number array	4.08
-portable	fmin bool float, stepped array	2.63
-portable	fmin bool int, array array	2.54
+portable	fmin bool float, array array	2.52
+portable	fmin bool float, array number	2.65
+portable	fmin bool float, number array	2.82
+portable	fmin bool float, stepped array	2.10
+portable	fmin bool int, array array	2.58
 portable	fmin bool int, array number	2.70
-portable	fmin bool int, number array	1.91
+portable	fmin bool int, number array	1.90
 portable	fmin bool int, stepped array	1.73
-portable	fmin bool bool, array array	9.67
-portable	fmin bool bool, array number	10.53
-portable	fmin bool bool, number array	10.10
+portable	fmin bool bool, array array	9.85
+portable	fmin bool bool, array number	10.83
+portable	fmin bool bool, number array	10.36
 portable	fmin bool bool, stepped array	1.85
 portable	copysign float float, array array	2.20
-portable	copysign float float, array number	1.98
-portable	copysign float float, number array	2.00
+portable	copysign float float, array number	2.31
+portable	copysign float float, number array	2.21
 portable	copysign float float, stepped array	0.99
-portable	copysign float int, array array	1.89
-portable	copysign float int, array number	2.13
+portable	copysign float int, array array	1.91
+portable	copysign float int, array number	1.96
 portable	copysign float int, number array	2.37
-portable	copysign float int, stepped array	1.44
-portable	copysign float bool, array array	2.34
-portable	copysign float bool, array number	2.11
+portable	copysign float int, stepped array	1.41
+portable	copysign float bool, array array	2.40
+portable	copysign float bool, array number	2.41
 portable	copysign float bool, number array	3.60
-portable	copysign float bool, stepped array	1.98
+portable	copysign float bool, stepped array	2.06
 portable	copysign int float, array array	1.89
 portable	copysign int float, array number	2.36
-portable	copysign int float, number array	2.00
-portable	copysign int float, stepped array	1.45
+portable	copysign int float, number array	2.50
+portable	copysign int float, stepped array	1.44
 portable	copysign int int, array array	1.95
-portable	copysign int int, array number	2.36
-portable	copysign int int, number array	2.37
+portable	copysign int int, array number	2.32
+portable	copysign int int, number array	2.34
 portable	copysign int int, stepped array	1.51
-portable	copysign int bool, array array	2.27
+portable	copysign int bool, array array	2.20
 portable	copysign int bool, array number	2.37
-portable	copysign int bool, number array	3.49
-portable	copysign int bool, stepped array	1.93
-portable	copysign bool float, array array	2.35
-portable	copysign bool float, array number	3.52
-portable	copysign bool float, number array	2.48
+portable	copysign int bool, number array	4.07
+portable	copysign int bool, stepped array	1.95
+portable	copysign bool float, array array	2.38
+portable	copysign bool float, array number	4.07
+portable	copysign bool float, number array	1.98
 portable	copysign bool float, stepped array	1.81
-portable	copysign bool int, array array	2.21
-portable	copysign bool int, array number	4.11
-portable	copysign bool int, number array	2.38
-portable	copysign bool int, stepped array	1.79
-portable	copysign bool bool, array array	2.18
-portable	copysign bool bool, array number	3.52
-portable	copysign bool bool, number array	3.43
+portable	copysign bool int, array array	2.16
+portable	copysign bool int, array number	3.54
+portable	copysign bool int, number array	2.37
+portable	copysign bool int, stepped array	1.82
+portable	copysign bool bool, array array	2.17
+portable	copysign bool bool, array number	3.60
+portable	copysign bool bool, number array	3.52
 portable	copysign bool bool, stepped array	1.61
-portable	less float float, array array	2.18
-portable	less float float, array number	2.78
-portable	less float float, number array	2.76
-portable	less float float, stepped array	2.05
+portable	less float float, array array	2.26
+portable	less float float, array number	2.77
+portable	less float float, number array	2.69
+portable	less float float, stepped array	2.19
 portable	less float int, array array	1.93
-portable	less float int, array number	2.76
-portable	less float int, number array	2.07
-portable	less float int, stepped array	1.75
+portable	less float int, array number	2.85
+portable	less float int, number array	2.05
+portable	less float int, stepped array	1.74
 portable	less float bool, array array	1.98
-portable	less float bool, array number	2.76
+portable	less float bool, array number	2.79
 portable	less float bool, number array	1.84
 portable	less float bool, stepped array	1.78
-portable	less int float, array array	1.95
+portable	less int float, array array	1.94
 portable	less int float, array number	2.10
-portable	less int float, number array	2.75
-portable	less int float, stepped array	1.74
-portable	less int int, array array	2.21
-portable	less int int, array number	2.80
-portable	less int int, number array	2.78
-portable	less int int, stepped array	2.20
+portable	less int float, number array	2.69
+portable	less int float, stepped array	1.76
+portable	less int int, array array	2.24
+portable	less int int, array number	2.79
+portable	less int int, number array	2.68
+portable	less int int, stepped array	2.17
 portable	less int bool, array array	2.19
-portable	less int bool, array number	2.84
-portable	less int bool, number array	2.27
-portable	less int bool, stepped array	1.93
+portable	less int bool, array number	2.73
+portable	less int bool, number array	2.29
+portable	less int bool, stepped array	1.94
 portable	less bool float, array array	2.00
-portable	less bool float, array number	1.84
-portable	less bool float, number array	2.78
+portable	less bool float, array number	1.86
+portable	less bool float, number array	2.73
 portable	less bool float, stepped array	1.61
 portable	less bool int, array array	2.19
-portable	less bool int, array number	2.27
+portable	less bool int, array number	2.29
 portable	less bool int, number array	2.76
-portable	less bool int, stepped array	1.68
-portable	less bool bool, array array	12.89
-portable	less bool bool, array number	14.60
-portable	less bool bool, number array	14.24
-portable	less bool bool, stepped array	1.87
-portable	less_equal float float, array array	2.18
-portable	less_equal float float, array number	2.76
-portable	less_equal float float, number array	2.76
-portable	less_equal float float, stepped array	2.01
-portable	less_equal float int, array array	1.93
-portable	less_equal float int, array number	2.78
-portable	less_equal float int, number array	2.07
-portable	less_equal float int, stepped array	1.75
+portable	less bool int, stepped array	1.69
+portable	less bool bool, array array	12.78
+portable	less bool bool, array number	14.76
+portable	less bool bool, number array	15.78
+portable	less bool bool, stepped array	1.90
+portable	less_equal float float, array array	2.21
+portable	less_equal float float, array number	2.77
+portable	less_equal float float, number array	2.70
+portable	less_equal float float, stepped array	2.04
+portable	less_equal float int, array array	1.94
+portable	less_equal float int, array number	2.77
+portable	less_equal float int, number array	2.10
+portable	less_equal float int, stepped array	1.76
 portable	less_equal float bool, array array	1.98
-portable	less_equal float bool, array number	2.78
+portable	less_equal float bool, array number	2.79
 portable	less_equal float bool, number array	1.84
 portable	less_equal float bool, stepped array	1.78
 portable	less_equal int float, array array	1.96
-portable	less_equal int float, array number	2.11
-portable	less_equal int float, number array	2.72
+portable	less_equal int float, array number	2.10
+portable	less_equal int float, number array	2.70
 portable	less_equal int float, stepped array	1.75
 portable	less_equal int int, array array	2.24
 portable	less_equal int int, array number	2.79
-portable	less_equal int int, number array	2.76
-portable	less_equal int int, stepped array	2.19
+portable	less_equal int int, number array	2.69
+portable	less_equal int int, stepped array	2.17
 portable	less_equal int bool, array array	2.19
-portable	less_equal int bool, array number	2.78
+portable	less_equal int bool, array number	2.75
 portable	less_equal int bool, number array	2.27
-portable	less_equal int bool, stepped array	1.92
+portable	less_equal int bool, stepped array	1.94
 portable	less_equal bool float, array array	2.00
-portable	less_equal bool float, array number	1.84
-portable	less_equal bool float, number array	2.78
+portable	less_equal bool float, array number	1.86
+portable	less_equal bool float, number array	2.73
 portable	less_equal bool float, stepped array	1.61
 portable	less_equal bool int, array array	2.19
 portable	less_equal bool int, array number	2.27
 portable	less_equal bool int, number array	2.76
-portable	less_equal bool int, stepped array	1.71
-portable	less_equal bool bool, array array	12.89
-portable	less_equal bool bool, array number	14.45
-portable	less_equal bool bool, number array	14.32
-portable	less_equal bool bool, stepped array	1.87
-portable	equal float float, array array	2.18
-portable	equal float float, array number	2.78
-portable	equal float float, number array	2.76
-portable	equal float float, stepped array	2.20
+portable	less_equal bool int, stepped array	1.68
+portable	less_equal bool bool, array array	12.97
+portable	less_equal bool bool, array number	14.92
+portable	less_equal bool bool, number array	15.94
+portable	less_equal bool bool, stepped array	1.90
+portable	equal float float, array array	2.21
+portable	equal float float, array number	2.77
+portable	equal float float, number array	2.69
+portable	equal float float, stepped array	2.17
 portable	equal float int, array array	1.93
-portable	equal float int, array number	2.76
-portable	equal float int, number array	2.07
+portable	equal float int, array number	2.77
+portable	equal float int, number array	2.05
 portable	equal float int, stepped array	1.75
-portable	equal float bool, array array	2.00
-portable	equal float bool, array number	2.76
+portable	equal float bool, array array	1.98
+portable	equal float bool, array number	2.81
 portable	equal float bool, number array	1.84
 portable	equal float bool, stepped array	1.78
-portable	equal int float, array array	1.95
-portable	equal int float, array number	2.11
-portable	equal int float, number array	2.72
-portable	equal int float, stepped array	1.75
-portable	equal int int, array array	2.23
+portable	equal int float, array array	1.96
+portable	equal int float, array number	2.10
+portable	equal int float, number array	2.70
+portable	equal int float, stepped array	1.73
+portable	equal int int, array array	2.24
 portable	equal int int, array number	2.79
-portable	equal int int, number array	2.76
-portable	equal int int, stepped array	2.20
+portable	equal int int, number array	2.72
+portable	equal int int, stepped array	2.19
 portable	equal int bool, array array	2.19
-portable	equal int bool, array number	2.79
-portable	equal int bool, number array	2.25
-portable	equal int bool, stepped array	1.93
+portable	equal int bool, array number	2.75
+portable	equal int bool, number array	2.27
+portable	equal int bool, stepped array	1.92
 portable	equal bool float, array array	2.00
 portable	equal bool float, array number	1.84
-portable	equal bool float, number array	2.78
+portable	equal bool float, number array	2.72
 portable	equal bool float, stepped array	1.61
 portable	equal bool int, array array	2.19
 portable	equal bool int, array number	2.27
-portable	equal bool int, number array	2.76
-portable	equal bool int, stepped array	1.71
-portable	equal bool bool, array array	20.43
+portable	equal bool int, number array	2.77
+portable	equal bool int, stepped array	1.68
+portable	equal bool bool, array array	20.66
 portable	equal bool bool, array number	18.72
 portable	equal bool bool, number array	18.35
-portable	equal bool bool, stepped array	2.20
-portable	not_equal float float, array array	2.18
-portable	not_equal float float, array number	2.76
-portable	not_equal float float, number array	2.76
-portable	not_equal float float, stepped array	2.07
+portable	equal bool bool, stepped array	2.21
+portable	not_equal float float, array array	2.21
+portable	not_equal float float, array number	2.77
+portable	not_equal float float, number array	2.69
+portable	not_equal float float, stepped array	2.17
 portable	not_equal float int, array array	1.93
-portable	not_equal float int, array number	2.78
-portable	not_equal float int, number array	2.07
-portable	not_equal float int, stepped array	1.75
-portable	not_equal float bool, array array	2.00
-portable	not_equal float bool, array number	2.76
+portable	not_equal float int, array number	2.77
+portable	not_equal float int, number array	2.05
+portable	not_equal float int, stepped array	1.74
+portable	not_equal float bool, array array	1.98
+portable	not_equal float bool, array number	2.86
 portable	not_equal float bool, number array	1.84
-portable	not_equal float bool, stepped array	1.78
-portable	not_equal int float, array array	1.93
-portable	not_equal int float, array number	2.11
-portable	not_equal int float, number array	2.72
-portable	not_equal int float, stepped array	1.75
-portable	not_equal int int, array array	2.19
+portable	not_equal float bool, stepped array	1.83
+portable	not_equal int float, array array	1.94
+portable	not_equal int float, array number	2.10
+portable	not_equal int float, number array	2.69
+portable	not_equal int float, stepped array	1.76
+portable	not_equal int int, array array	2.24
 portable	not_equal int int, array number	2.79
-portable	not_equal int int, number array	2.77
-portable	not_equal int int, stepped array	2.05
+portable	not_equal int int, number array	2.70
+portable	not_equal int int, stepped array	2.17
 portable	not_equal int bool, array array	2.19
 portable	not_equal int bool, array number	2.81
-portable	not_equal int bool, number array	2.25
-portable	not_equal int bool, stepped array	1.93
+portable	not_equal int bool, number array	2.27
+portable	not_equal int bool, stepped array	1.92
 portable	not_equal bool float, array array	2.00
-portable	not_equal bool float, array number	1.84
-portable	not_equal bool float, number array	2.76
+portable	not_equal bool float, array number	1.86
+portable	not_equal bool float, number array	2.72
 portable	not_equal bool float, stepped array	1.61
 portable	not_equal bool int, array array	2.19
 portable	not_equal bool int, array number	2.27
-portable	not_equal bool int, number array	2.78
-portable	not_equal bool int, stepped array	1.71
+portable	not_equal bool int, number array	2.76
+portable	not_equal bool int, stepped array	1.69
 portable	not_equal bool bool, array array	15.49
-portable	not_equal bool bool, array number	19.32
-portable	not_equal bool bool, number array	19.35
+portable	not_equal bool bool, array number	18.69
+portable	not_equal bool bool, number array	19.83
 portable	not_equal bool bool, stepped array	2.31
-portable	negative float, array	1.59
+portable	negative float, array	1.47
 portable	negative float, stepped	0.99
-portable	negative int, array	2.06
-portable	negative int, stepped	0.99
+portable	negative int, array	2.04
+portable	negative int, stepped	1.00
 portable	absolute float, array	1.87
-portable	absolute float, stepped	1.01
-portable	absolute int, array	1.96
-portable	absolute int, stepped	1.54
-portable	absolute bool, array	11.55
-portable	absolute bool, stepped	2.83
-portable	positive float, array	1.90
+portable	absolute float, stepped	1.00
+portable	absolute int, array	1.86
+portable	absolute int, stepped	1.50
+portable	absolute bool, array	12.93
+portable	absolute bool, stepped	2.93
+portable	positive float, array	1.92
 portable	positive float, stepped	1.00
-portable	positive int, array	1.89
-portable	positive int, stepped	0.99
-portable	positive bool, array	11.55
-portable	positive bool, stepped	2.83
-portable	invert int, array	2.04
-portable	invert int, stepped	1.00
-portable	invert bool, array	11.36
-portable	invert bool, stepped	3.05
-portable	sign float, array	3.43
-portable	sign float, stepped	3.08
-portable	sign int, array	2.19
+portable	positive int, array	1.85
+portable	positive int, stepped	1.00
+portable	positive bool, array	13.06
+portable	positive bool, stepped	2.92
+portable	invert int, array	2.03
+portable	invert int, stepped	1.01
+portable	invert bool, array	12.81
+portable	invert bool, stepped	2.93
+portable	sign float, array	3.16
+portable	sign float, stepped	2.91
+portable	sign int, array	2.27
 portable	sign int, stepped	2.03
-portable	sign bool, array	11.45
-portable	sign bool, stepped	2.81
-portable	sqrt float, array	2.00
-portable	sqrt float, stepped	1.00
+portable	sign bool, array	13.16
+portable	sign bool, stepped	2.92
+portable	sqrt float, array	1.97
+portable	sqrt float, stepped	1.03
 portable	sqrt int, array	2.00
-portable	sqrt int, stepped	2.02
+portable	sqrt int, stepped	2.00
 portable	sqrt bool, array	1.59
-portable	sqrt bool, stepped	1.36
-portable	floor float, array	1.89
-portable	floor float, stepped	1.01
-portable	ceil float, array	1.90
+portable	sqrt bool, stepped	1.35
+portable	floor float, array	1.88
+portable	floor float, stepped	0.99
+portable	ceil float, array	1.84
 portable	ceil float, stepped	1.00
-portable	trunc float, array	1.90
-portable	trunc float, stepped	1.01
-portable	rint float, array	1.90
+portable	trunc float, array	1.89
+portable	trunc float, stepped	0.99
+portable	rint float, array	1.88
 portable	rint float, stepped	1.00
-portable	rint int, array	1.90
-portable	rint int, stepped	1.01
-portable	rint bool, array	4.03
-portable	rint bool, stepped	2.21
-portable	isnan float, array	2.75
-portable	isnan float, stepped	2.15
-portable	isnan int, array	0.98
-portable	isnan int, stepped	0.96
-portable	isnan bool, array	1.00
-portable	isnan bool, stepped	1.00
-portable	isinf float, array	2.09
-portable	isinf float, stepped	1.85
-portable	isinf int, array	0.97
-portable	isinf int, stepped	0.98
-portable	isinf bool, array	1.01
-portable	isinf bool, stepped	1.00
-portable	isfinite float, array	2.07
-portable	isfinite float, stepped	1.88
-portable	isfinite int, array	1.00
-portable	isfinite int, stepped	1.00
-portable	isfinite bool, array	0.99
-portable	isfinite bool, stepped	1.00
-portable	isneginf float, array	2.75
-portable	isneginf float, stepped	2.17
-portable	isneginf int, array	0.98
-portable	isneginf int, stepped	0.98
-portable	isneginf bool, array	1.00
-portable	isneginf bool, stepped	0.97
-portable	isposinf float, array	2.75
-portable	isposinf float, stepped	2.14
-portable	isposinf int, array	0.98
-portable	isposinf int, stepped	0.97
-portable	isposinf bool, array	1.00
-portable	isposinf bool, stepped	1.00
-portable	signbit float, array	3.01
-portable	signbit float, stepped	2.17
-portable	signbit int, array	3.20
-portable	signbit int, stepped	2.17
-portable	signbit bool, array	0.98
-portable	signbit bool, stepped	1.00
-portable	logical_not float, array	2.73
-portable	logical_not float, stepped	2.15
-portable	logical_not int, array	2.77
-portable	logical_not int, stepped	2.17
-portable	logical_not bool, array	11.36
-portable	logical_not bool, stepped	2.96
-portable	sum float, down the columns	1.54
-portable	sum float, along the rows	1.22
-portable	sum float, everything	1.31
-portable	sum int, down the columns	1.49
-portable	sum int, along the rows	1.24
-portable	sum int, everything	1.43
-portable	sum bool, down the columns	3.05
-portable	sum bool, along the rows	1.15
-portable	sum bool, everything	2.01
-portable	product float, down the columns	1.60
-portable	product float, along the rows	0.99
+portable	rint int, array	1.86
+portable	rint int, stepped	1.00
+portable	rint bool, array	3.94
+portable	rint bool, stepped	2.26
+portable	isnan float, array	2.74
+portable	isnan float, stepped	2.14
+portable	isnan int, array	0.99
+portable	isnan int, stepped	0.97
+portable	isnan bool, array	1.06
+portable	isnan bool, stepped	1.24
+portable	isinf float, array	2.07
+portable	isinf float, stepped	1.86
+portable	isinf int, array	0.99
+portable	isinf int, stepped	0.99
+portable	isinf bool, array	0.78
+portable	isinf bool, stepped	0.81
+portable	isfinite float, array	2.08
+portable	isfinite float, stepped	1.86
+portable	isfinite int, array	1.04
+portable	isfinite int, stepped	1.04
+portable	isfinite bool, array	1.01
+portable	isfinite bool, stepped	1.01
+portable	isneginf float, array	2.80
+portable	isneginf float, stepped	2.12
+portable	isneginf int, array	0.99
+portable	isneginf int, stepped	0.96
+portable	isneginf bool, array	0.77
+portable	isneginf bool, stepped	0.78
+portable	isposinf float, array	2.72
+portable	isposinf float, stepped	2.11
+portable	isposinf int, array	0.99
+portable	isposinf int, stepped	0.98
+portable	isposinf bool, array	1.05
+portable	isposinf bool, stepped	1.43
+portable	signbit float, array	2.99
+portable	signbit float, stepped	2.14
+portable	signbit int, array	3.00
+portable	signbit int, stepped	2.15
+portable	signbit bool, array	1.03
+portable	signbit bool, stepped	1.03
+portable	logical_not float, array	2.74
+portable	logical_not float, stepped	2.14
+portable	logical_not int, array	2.75
+portable	logical_not int, stepped	2.15
+portable	logical_not bool, array	12.81
+portable	logical_not bool, stepped	2.92
+portable	sum float, down the columns	1.60
+portable	sum float, along the rows	1.37
+portable	sum float, everything	1.38
+portable	sum int, down the columns	1.63
+portable	sum int, along the rows	1.38
+portable	sum int, everything	1.45
+portable	sum bool, down the columns	3.29
+portable	sum bool, along the rows	1.16
+portable	sum bool, everything	2.00
+portable	product float, down the columns	1.35
+portable	product float, along the rows	1.01
 portable	product float, everything	1.00
 portable	product int, down the columns	1.02
-portable	product int, along the rows	1.01
-portable	product int, everything	0.99
-portable	product bool, down the columns	1.66
-portable	product bool, along the rows	0.84
-portable	product bool, everything	0.94
-portable	min float, down the columns	5.53
-portable	min float, along the rows	1.31
-portable	min float, everything	2.16
-portable	min int, down the columns	1.79
+portable	product int, along the rows	1.00
+portable	product int, everything	0.98
+portable	product bool, down the columns	1.68
+portable	product bool, along the rows	0.90
+portable	product bool, everything	0.87
+portable	min float, down the columns	2.92
+portable	min float, along the rows	1.34
+portable	min float, everything	2.25
+portable	min int, down the columns	1.80
 portable	min int, along the rows	1.53
-portable	min int, everything	1.35
-portable	min bool, down the columns	2.32
-portable	min bool, along the rows	0.78
-portable	min bool, everything	0.88
-portable	max float, down the columns	5.48
+portable	min int, everything	1.31
+portable	min bool, down the columns	2.35
+portable	min bool, along the rows	0.71
+portable	min bool, everything	0.84
+portable	max float, down the columns	2.92
 portable	max float, along the rows	1.27
-portable	max float, everything	2.17
-portable	max int, down the columns	1.79
+portable	max float, everything	2.28
+portable	max int, down the columns	1.80
 portable	max int, along the rows	1.51
-portable	max int, everything	1.33
-portable	max bool, down the columns	2.71
+portable	max int, everything	1.31
+portable	max bool, down the columns	2.86
 portable	max bool, along the rows	1.22
-portable	max bool, everything	0.89
-portable	all float, down the columns	1.23
-portable	all float, along the rows	1.71
-portable	all float, everything	2.43
-portable	all int, down the columns	1.24
-portable	all int, along the rows	1.94
-portable	all int, everything	2.70
-portable	any float, down the columns	1.15
-portable	any float, along the rows	0.84
+portable	max bool, everything	0.85
+portable	all float, down the columns	1.22
+portable	all float, along the rows	1.70
+portable	all float, everything	2.44
+portable	all int, down the columns	1.23
+portable	all int, along the rows	1.89
+portable	all int, everything	2.89
+portable	any float, down the columns	1.14
+portable	any float, along the rows	0.78
 portable	any float, everything	0.89
-portable	any int, down the columns	1.25
-portable	any int, along the rows	0.85
-portable	any int, everything	0.89
-portable	count float, down the columns	1.29
-portable	count float, along the rows	1.17
-portable	count float, everything	1.24
+portable	any int, down the columns	1.22
+portable	any int, along the rows	0.84
+portable	any int, everything	0.83
+portable	count float, down the columns	1.25
+portable	count float, along the rows	1.07
+portable	count float, everything	1.25
 portable	count int, down the columns	1.73
-portable	count int, along the rows	1.54
+portable	count int, along the rows	1.41
 portable	count int, everything	1.89
-portable	count bool, down the columns	3.05
-portable	count bool, along the rows	1.13
-portable	count bool, everything	1.97
-portable	convert float int, array	1.54
-portable	convert float bool, array	2.55
-portable	convert int float, array	1.83
-portable	convert int bool, array	2.55
-portable	convert bool float, array	3.68
-portable	convert bool int, array	3.16
-portable	where float float, array number	4.00
-portable	where float float, array array	4.45
-portable	where float int, array number	3.84
-portable	where float int, array array	4.22
-portable	where float bool, array number	3.98
-portable	where float bool, array array	4.72
-portable	where int int, array number	4.25
-portable	where int int, array array	4.42
-portable	where int bool, array number	3.95
-portable	where int bool, array array	4.65
-portable	where bool bool, array number	11.57
-portable	where bool bool, array array	13.29
-portable	isclose float float, array array	2.93
-portable	dot float, vectors	1.46
-portable	dot float, 25 x 25	1.49
+portable	count bool, down the columns	3.29
+portable	count bool, along the rows	1.16
+portable	count bool, everything	1.92
+portable	convert float int, array	1.47
+portable	convert float bool, array	2.50
+portable	convert int float, array	1.82
+portable	convert int bool, array	2.49
+portable	convert bool float, array	3.56
+portable	convert bool int, array	3.07
+portable	where float float, array number	3.86
+portable	where float float, array array	4.40
+portable	where float int, array number	3.78
+portable	where float int, array array	3.95
+portable	where float bool, array number	3.80
+portable	where float bool, array array	4.58
+portable	where int int, array number	4.14
+portable	where int int, array array	4.46
+portable	where int bool, array number	3.80
+portable	where int bool, array array	4.61
+portable	where bool bool, array number	10.75
+portable	where bool bool, array array	12.12
+portable	isclose float float, array array	2.81
+portable	dot float, vectors	1.74
+portable	dot float, 25 x 25	1.63
 portable	dot float, 25 x 3 and 3 x 3	1.25
-portable	vecdot float	1.20
-portable	cross float	1.31
-portable	absolute sums float, folded 1	1.79
-portable	root of squares float, folded 1	1.79
-portable	absolute sums float, folded 2	0.99
-portable	root of squares float, folded 2	0.99
+portable	vecdot float	1.22
+portable	cross float	1.33
+portable	absolute sums float, folded 1	1.78
+portable	root of squares float, folded 1	1.76
+portable	absolute sums float, folded 2	0.97
+portable	root of squares float, folded 2	0.98
 portable	absolute sums float, folded 3	1.00
-portable	root of squares float, folded 3	1.01
-portable	dot int, vectors	1.04
-portable	dot int, 25 x 25	1.00
+portable	root of squares float, folded 3	1.00
+portable	dot int, vectors	1.03
+portable	dot int, 25 x 25	1.01
 portable	dot int, 25 x 3 and 3 x 3	1.01
-portable	vecdot int	0.95
+portable	vecdot int	0.93
 portable	cross int	1.00
-portable	absolute sums int, folded 1	1.55
-portable	root of squares int, folded 1	1.54
-portable	absolute sums int, folded 2	1.04
-portable	root of squares int, folded 2	1.02
-portable	absolute sums int, folded 3	1.67
+portable	absolute sums int, folded 1	1.56
+portable	root of squares int, folded 1	1.52
+portable	absolute sums int, folded 2	1.02
+portable	root of squares int, folded 2	0.99
+portable	absolute sums int, folded 3	1.66
 portable	root of squares int, folded 3	1.66
-portable	dot bool, vectors	1.12
-portable	dot bool, 25 x 25	2.10
-portable	dot bool, 25 x 3 and 3 x 3	1.58
-portable	vecdot bool	1.47
-portable	range int	1.94
+portable	dot bool, vectors	0.99
+portable	dot bool, 25 x 25	2.12
+portable	dot bool, 25 x 3 and 3 x 3	1.56
+portable	vecdot bool	1.40
+portable	range int	0.88
 portable	range float	1.50
 portable	spread, 8 lines	1.23
-portable	random float	2.29
-portable	random int	1.99
+portable	random float	3.02
+portable	random int	2.01

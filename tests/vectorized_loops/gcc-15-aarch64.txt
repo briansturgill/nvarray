@@ -515,6 +515,12 @@
 [portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < most * some; ++i) mask[i] = byte(wide[i]);
     choose_repeated<bool, bool>
 
+[portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) answer[i] = PAIRS_CHOOSE(size_x[i] <= DBL_MAX, answer[i], 0.0);
+    close_block
+
+[portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) answer[i] = PAIRS_CHOOSE(size_y[i] <= DBL_MAX, answer[i], 0.0);
+    close_block
+
 [portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) answer[i] = PAIRS_CHOOSE(x[i] == y[i], 1.0, answer[i]);
     close_block
 
@@ -544,6 +550,12 @@
 [portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) out[i].bits = (yes[i].bits & mask[i]) | (no[i].bits & ~mask[i]);
     choose_repeated<unsigned int, word>
 
+[portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) size_x[i] = PAIRS_CHOOSE(x[i] < 0, -x[i], x[i]);
+    close_block
+
+[portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) size_y[i] = PAIRS_CHOOSE(y[i] < 0, -y[i], y[i]);
+    close_block
+
 [portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) truths[i] = (numbers[i].bits << sign) != 0;
     choose_block
 
@@ -552,6 +564,9 @@
     choose_repeated<unsigned int, word>
 
 [portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) { const double apart = x[i] - y[i], limit = absolute + relative * size_y[i];
+    close_block
+
+[portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) { const double both = PAIRS_CHOOSE(y[i] == y[i], answer[i], 1.0);
     close_block
 
 [portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) { const uint x = from[i].bits << sign;
@@ -959,6 +974,23 @@
     portable_batches<modulo, int, double>
 
 [portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) { // floor(), in a form that every compiler makes a vector of. The test is on the
+    portable_batches<floor_divide, bool, double>
+    portable_batches<floor_divide, double, bool>
+    portable_batches<floor_divide, double, double>
+    portable_batches<floor_divide, double, int>
+    portable_batches<floor_divide, int, double>
+    portable_batches<modulo, bool, double>
+    portable_batches<modulo, double, bool>
+    portable_batches<modulo, double, double>
+    portable_batches<modulo, double, int>
+    portable_batches<modulo, int, double>
+
+[portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) { const double divided = x[i] / y[i], q = (divided + whole) - whole;
+    portable_batches<floor_divide, bool, double>
+    portable_batches<floor_divide, double, bool>
+    portable_batches<floor_divide, double, double>
+    portable_batches<floor_divide, double, int>
+    portable_batches<floor_divide, int, double>
     portable_batches<modulo, bool, double>
     portable_batches<modulo, double, bool>
     portable_batches<modulo, double, double>
@@ -1037,12 +1069,24 @@
     portable<copy_sign, int, double>
     portable<copy_sign, int, int>
     portable<larger_number, bool, bool>
+    portable<larger_number, double, double>
+    portable<larger_number, double, int>
+    portable<larger_number, int, double>
     portable<larger_number, int, int>
     portable<maximum, bool, bool>
+    portable<maximum, double, double>
+    portable<maximum, double, int>
+    portable<maximum, int, double>
     portable<maximum, int, int>
     portable<minimum, bool, bool>
+    portable<minimum, double, double>
+    portable<minimum, double, int>
+    portable<minimum, int, double>
     portable<minimum, int, int>
     portable<smaller_number, bool, bool>
+    portable<smaller_number, double, double>
+    portable<smaller_number, double, int>
+    portable<smaller_number, int, double>
     portable<smaller_number, int, int>
 
 [portable] extreme.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[-i]), y);
@@ -1053,14 +1097,29 @@
     portable<copy_sign, int, double>
     portable<copy_sign, int, int>
     portable<larger_number, bool, bool>
+    portable<larger_number, double, bool>
+    portable<larger_number, double, double>
+    portable<larger_number, double, int>
+    portable<larger_number, int, double>
     portable<larger_number, int, int>
     portable<maximum, bool, bool>
+    portable<maximum, double, bool>
+    portable<maximum, double, double>
+    portable<maximum, double, int>
     portable<maximum, int, bool>
+    portable<maximum, int, double>
     portable<maximum, int, int>
     portable<minimum, bool, bool>
+    portable<minimum, double, bool>
+    portable<minimum, double, double>
+    portable<minimum, double, int>
     portable<minimum, int, bool>
+    portable<minimum, int, double>
     portable<minimum, int, int>
     portable<smaller_number, bool, bool>
+    portable<smaller_number, double, bool>
+    portable<smaller_number, double, double>
+    portable<smaller_number, double, int>
     portable<smaller_number, int, double>
     portable<smaller_number, int, int>
 
@@ -1071,12 +1130,24 @@
     portable<copy_sign, int, double>
     portable<copy_sign, int, int>
     portable<larger_number, bool, bool>
+    portable<larger_number, double, double>
+    portable<larger_number, double, int>
+    portable<larger_number, int, double>
     portable<larger_number, int, int>
     portable<maximum, bool, bool>
+    portable<maximum, double, double>
+    portable<maximum, double, int>
+    portable<maximum, int, double>
     portable<maximum, int, int>
     portable<minimum, bool, bool>
+    portable<minimum, double, double>
+    portable<minimum, double, int>
+    portable<minimum, int, double>
     portable<minimum, int, int>
     portable<smaller_number, bool, bool>
+    portable<smaller_number, double, double>
+    portable<smaller_number, double, int>
+    portable<smaller_number, int, double>
     portable<smaller_number, int, int>
 
 [portable] extreme.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i * step_a]), y);
@@ -1088,12 +1159,27 @@
     portable<copy_sign, int, double>
     portable<copy_sign, int, int>
     portable<larger_number, bool, bool>
+    portable<larger_number, double, bool>
+    portable<larger_number, double, double>
+    portable<larger_number, double, int>
+    portable<larger_number, int, double>
     portable<larger_number, int, int>
     portable<maximum, bool, bool>
+    portable<maximum, double, bool>
+    portable<maximum, double, double>
+    portable<maximum, double, int>
+    portable<maximum, int, double>
     portable<maximum, int, int>
     portable<minimum, bool, bool>
+    portable<minimum, double, bool>
+    portable<minimum, double, double>
+    portable<minimum, double, int>
+    portable<minimum, int, double>
     portable<minimum, int, int>
     portable<smaller_number, bool, bool>
+    portable<smaller_number, double, bool>
+    portable<smaller_number, double, double>
+    portable<smaller_number, double, int>
     portable<smaller_number, int, double>
     portable<smaller_number, int, int>
 
@@ -1103,12 +1189,24 @@
     portable<copy_sign, int, double>
     portable<copy_sign, int, int>
     portable<larger_number, bool, bool>
+    portable<larger_number, double, double>
+    portable<larger_number, double, int>
+    portable<larger_number, int, double>
     portable<larger_number, int, int>
     portable<maximum, bool, bool>
+    portable<maximum, double, double>
+    portable<maximum, double, int>
+    portable<maximum, int, double>
     portable<maximum, int, int>
     portable<minimum, bool, bool>
+    portable<minimum, double, double>
+    portable<minimum, double, int>
+    portable<minimum, int, double>
     portable<minimum, int, int>
     portable<smaller_number, bool, bool>
+    portable<smaller_number, double, double>
+    portable<smaller_number, double, int>
+    portable<smaller_number, int, double>
     portable<smaller_number, int, int>
 
 [portable] extreme.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i]), PAIRS_OPERAND(B, b[i]));
@@ -1122,16 +1220,36 @@
     portable<copy_sign, int, double>
     portable<copy_sign, int, int>
     portable<larger_number, bool, bool>
+    portable<larger_number, bool, double>
+    portable<larger_number, double, bool>
+    portable<larger_number, double, double>
+    portable<larger_number, double, int>
+    portable<larger_number, int, double>
     portable<larger_number, int, int>
     portable<maximum, bool, bool>
+    portable<maximum, bool, double>
     portable<maximum, bool, int>
+    portable<maximum, double, bool>
+    portable<maximum, double, double>
+    portable<maximum, double, int>
     portable<maximum, int, bool>
+    portable<maximum, int, double>
     portable<maximum, int, int>
     portable<minimum, bool, bool>
+    portable<minimum, bool, double>
     portable<minimum, bool, int>
+    portable<minimum, double, bool>
+    portable<minimum, double, double>
+    portable<minimum, double, int>
     portable<minimum, int, bool>
+    portable<minimum, int, double>
     portable<minimum, int, int>
     portable<smaller_number, bool, bool>
+    portable<smaller_number, bool, double>
+    portable<smaller_number, double, bool>
+    portable<smaller_number, double, double>
+    portable<smaller_number, double, int>
+    portable<smaller_number, int, double>
     portable<smaller_number, int, int>
 
 [portable] extreme.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i]), y);
@@ -1146,17 +1264,34 @@
     portable<copy_sign, int, int>
     portable<larger_number, bool, bool>
     portable<larger_number, bool, double>
+    portable<larger_number, double, bool>
+    portable<larger_number, double, double>
+    portable<larger_number, double, int>
+    portable<larger_number, int, double>
     portable<larger_number, int, int>
     portable<maximum, bool, bool>
+    portable<maximum, bool, double>
     portable<maximum, bool, int>
+    portable<maximum, double, bool>
+    portable<maximum, double, double>
+    portable<maximum, double, int>
     portable<maximum, int, bool>
+    portable<maximum, int, double>
     portable<maximum, int, int>
     portable<minimum, bool, bool>
+    portable<minimum, bool, double>
     portable<minimum, bool, int>
+    portable<minimum, double, bool>
+    portable<minimum, double, double>
+    portable<minimum, double, int>
     portable<minimum, int, bool>
+    portable<minimum, int, double>
     portable<minimum, int, int>
     portable<smaller_number, bool, bool>
     portable<smaller_number, bool, double>
+    portable<smaller_number, double, bool>
+    portable<smaller_number, double, double>
+    portable<smaller_number, double, int>
     portable<smaller_number, int, double>
     portable<smaller_number, int, int>
 
@@ -1168,18 +1303,30 @@
     portable<copy_sign, int, double>
     portable<copy_sign, int, int>
     portable<larger_number, bool, bool>
+    portable<larger_number, bool, double>
+    portable<larger_number, double, double>
+    portable<larger_number, double, int>
+    portable<larger_number, int, double>
     portable<larger_number, int, int>
     portable<maximum, bool, bool>
     portable<maximum, bool, double>
     portable<maximum, bool, int>
+    portable<maximum, double, double>
+    portable<maximum, double, int>
     portable<maximum, int, double>
     portable<maximum, int, int>
     portable<minimum, bool, bool>
     portable<minimum, bool, double>
     portable<minimum, bool, int>
+    portable<minimum, double, double>
+    portable<minimum, double, int>
     portable<minimum, int, double>
     portable<minimum, int, int>
     portable<smaller_number, bool, bool>
+    portable<smaller_number, bool, double>
+    portable<smaller_number, double, double>
+    portable<smaller_number, double, int>
+    portable<smaller_number, int, double>
     portable<smaller_number, int, int>
 
 [portable] extreme.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(x, PAIRS_OPERAND(B, b[i * step_b]));
@@ -1191,16 +1338,28 @@
     portable<copy_sign, int, double>
     portable<copy_sign, int, int>
     portable<larger_number, bool, bool>
+    portable<larger_number, bool, double>
+    portable<larger_number, double, double>
+    portable<larger_number, double, int>
+    portable<larger_number, int, double>
     portable<larger_number, int, int>
     portable<maximum, bool, bool>
     portable<maximum, bool, double>
+    portable<maximum, double, double>
+    portable<maximum, double, int>
     portable<maximum, int, double>
     portable<maximum, int, int>
     portable<minimum, bool, bool>
     portable<minimum, bool, double>
+    portable<minimum, double, double>
+    portable<minimum, double, int>
     portable<minimum, int, double>
     portable<minimum, int, int>
     portable<smaller_number, bool, bool>
+    portable<smaller_number, bool, double>
+    portable<smaller_number, double, double>
+    portable<smaller_number, double, int>
+    portable<smaller_number, int, double>
     portable<smaller_number, int, int>
 
 [portable] extreme.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(x, PAIRS_OPERAND(B, b[i]));
@@ -1214,11 +1373,18 @@
     portable<copy_sign, int, double>
     portable<copy_sign, int, int>
     portable<larger_number, bool, bool>
+    portable<larger_number, bool, double>
+    portable<larger_number, double, bool>
+    portable<larger_number, double, double>
+    portable<larger_number, double, int>
+    portable<larger_number, int, double>
     portable<larger_number, int, int>
     portable<maximum, bool, bool>
     portable<maximum, bool, double>
     portable<maximum, bool, int>
     portable<maximum, double, bool>
+    portable<maximum, double, double>
+    portable<maximum, double, int>
     portable<maximum, int, bool>
     portable<maximum, int, double>
     portable<maximum, int, int>
@@ -1226,10 +1392,17 @@
     portable<minimum, bool, double>
     portable<minimum, bool, int>
     portable<minimum, double, bool>
+    portable<minimum, double, double>
+    portable<minimum, double, int>
     portable<minimum, int, bool>
     portable<minimum, int, double>
     portable<minimum, int, int>
     portable<smaller_number, bool, bool>
+    portable<smaller_number, bool, double>
+    portable<smaller_number, double, bool>
+    portable<smaller_number, double, double>
+    portable<smaller_number, double, int>
+    portable<smaller_number, int, double>
     portable<smaller_number, int, int>
 
 [portable] fold.cpp | fold.cpp: else for (Py_ssize_t k = 0; k < width; ++k) to[k] = Op::join(to[k - out_row], Op::load(from[k * step], 0));
@@ -1259,6 +1432,7 @@
     portable_fold<squares, int>
     portable_fold<sum<double>, double>
     portable_fold<sum<double>, int>
+    portable_fold<sum_but_nan, double>
 
 [portable] fold.cpp | fold.cpp: for (; i + lanes <= size; i += lanes) for (Py_ssize_t k = 0; k < lanes; ++k) part[k] = Op::join(part[k], Op::load(a[(i + k) * step], center));
     places<0, int>
@@ -1292,6 +1466,12 @@
     portable_fold<some, double>
     portable_fold<some, int>
     portable_fold<sum<int>, bool>
+
+[portable] fold.cpp | fold.cpp: for (Py_ssize_t i = 0; i < p.count; ++i, a += p.row, out += p.out_row) *out = Op::join(Op::join(Op::join(*out, Op::load(a[0], 0.0)), Op::load(a[p.step], 0.0)),
+    portable_fold<maximum_but_nan, double>
+    portable_fold<maximum_float, double>
+    portable_fold<minimum_but_nan, double>
+    portable_fold<minimum_float, double>
 
 [portable] fold.cpp | fold.cpp: for (Py_ssize_t i = 0; i < size; ++i) missing |= std::isnan(static_cast<const double *>(out)[i]);
     nvarray_fold
@@ -1335,6 +1515,10 @@
     portable_fold<some, int>
 
 [portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < p.size; ++k) out[k * p.out_step] = Op::join( out[k * p.out_step], Op::load(a[k * p.step], centered ? center[k * p.out_step] : 0.0));
+    portable_fold<maximum_but_nan, double>
+    portable_fold<maximum_float, double>
+    portable_fold<minimum_but_nan, double>
+    portable_fold<minimum_float, double>
     portable_fold<own_squares, double>
     portable_fold<own_squares, int>
     portable_fold<product<double>, double>
@@ -1343,8 +1527,13 @@
     portable_fold<squares, int>
     portable_fold<sum<double>, double>
     portable_fold<sum<double>, int>
+    portable_fold<sum_but_nan, double>
 
 [portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < p.size; ++k) out[k] = Op::join(out[k], Op::load(a[k], centered ? center[k] : 0.0));
+    portable_fold<maximum_but_nan, double>
+    portable_fold<maximum_float, double>
+    portable_fold<minimum_but_nan, double>
+    portable_fold<minimum_float, double>
     portable_fold<own_squares, double>
     portable_fold<own_squares, int>
     portable_fold<product<double>, double>
@@ -1353,6 +1542,7 @@
     portable_fold<squares, int>
     portable_fold<sum<double>, double>
     portable_fold<sum<double>, int>
+    portable_fold<sum_but_nan, double>
 
 [portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < size; ++k) if (out[k * step] == Op::start()) return false;
     portable_fold<every_one, bool>
@@ -1381,7 +1571,11 @@
     portable_fold<every, double>
     portable_fold<every, int>
     portable_fold<every_one, bool>
+    portable_fold<maximum_but_nan, double>
+    portable_fold<maximum_float, double>
     portable_fold<maximum_int, int>
+    portable_fold<minimum_but_nan, double>
+    portable_fold<minimum_float, double>
     portable_fold<minimum_int, int>
     portable_fold<own_squares, double>
     portable_fold<own_squares, int>
@@ -1395,6 +1589,7 @@
     portable_fold<sum<double>, double>
     portable_fold<sum<double>, int>
     portable_fold<sum<int>, int>
+    portable_fold<sum_but_nan, double>
 
 [portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < width; ++k) out[(start + k) * out_step] = place[k] == count ? 0 : place[k];
     place_in_columns<0, bool>
@@ -1774,6 +1969,7 @@
     portable<round_even, double, bool>
     portable<round_even, int, bool>
     portable<sign, bool, bool>
+    portable<sign, double, bool>
     portable<sign, int, bool>
     portable<square_root, double, bool>
     portable<square_root, int, bool>
@@ -1796,6 +1992,7 @@
     portable<positive, bool, bool>
     portable<round_even, bool, bool>
     portable<sign, bool, bool>
+    portable<sign, double, bool>
     portable<sign, int, bool>
     portable<square_root, bool, bool>
     portable<square_root, int, bool>
@@ -1832,6 +2029,7 @@
     portable<round_even, double, bool>
     portable<round_even, int, bool>
     portable<sign, bool, bool>
+    portable<sign, double, bool>
     portable<sign, int, bool>
     portable<sign_bit, int, bool>
     portable<square_root, bool, bool>
@@ -1864,6 +2062,7 @@
     portable<round_even, double, bool>
     portable<round_even, int, bool>
     portable<sign, bool, bool>
+    portable<sign, double, bool>
     portable<sign, int, bool>
     portable<sign_bit, int, bool>
     portable<square_root, bool, bool>

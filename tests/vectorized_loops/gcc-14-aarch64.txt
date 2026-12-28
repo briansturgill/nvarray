@@ -1,0 +1,2134 @@
+# Loops that gcc-14-aarch64 makes vectors of. Written by
+#     python tests/test_vectorized_loops.py --update
+
+[portable] calculate.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[-i]), PAIRS_OPERAND(B, b[i]));
+    portable<add, double, double>
+    portable<add, double, int>
+    portable<add, int, double>
+    portable<add, int, int>
+    portable<bit_and, int, int>
+    portable<bit_or, int, int>
+    portable<bit_xor, int, int>
+    portable<divide, double, double>
+    portable<divide, double, int>
+    portable<divide, int, double>
+    portable<divide, int, int>
+    portable<logical_and, bool, bool>
+    portable<logical_or, bool, bool>
+    portable<logical_xor, bool, bool>
+    portable<multiply, double, double>
+    portable<multiply, double, int>
+    portable<multiply, int, double>
+    portable<shift_left, int, int>
+    portable<shift_right, int, int>
+    portable<subtract, double, double>
+    portable<subtract, double, int>
+    portable<subtract, int, double>
+    portable<subtract, int, int>
+
+[portable] calculate.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[-i]), y);
+    portable<add, double, bool>
+    portable<add, double, double>
+    portable<add, double, int>
+    portable<add, int, bool>
+    portable<add, int, double>
+    portable<add, int, int>
+    portable<bit_and, int, bool>
+    portable<bit_and, int, int>
+    portable<bit_or, int, bool>
+    portable<bit_or, int, int>
+    portable<bit_xor, int, bool>
+    portable<bit_xor, int, int>
+    portable<divide, double, bool>
+    portable<divide, double, double>
+    portable<divide, double, int>
+    portable<divide, int, bool>
+    portable<divide, int, double>
+    portable<divide, int, int>
+    portable<logical_and, bool, bool>
+    portable<logical_and, bool, double>
+    portable<logical_and, bool, int>
+    portable<logical_or, bool, bool>
+    portable<logical_or, bool, double>
+    portable<logical_or, bool, int>
+    portable<logical_xor, bool, bool>
+    portable<logical_xor, bool, double>
+    portable<logical_xor, bool, int>
+    portable<multiply, double, bool>
+    portable<multiply, double, double>
+    portable<multiply, double, int>
+    portable<multiply, int, double>
+    portable<shift_left, int, bool>
+    portable<shift_right, int, bool>
+    portable<shift_right, int, int>
+    portable<subtract, double, bool>
+    portable<subtract, double, double>
+    portable<subtract, double, int>
+    portable<subtract, int, bool>
+    portable<subtract, int, double>
+    portable<subtract, int, int>
+
+[portable] calculate.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i * step_a]), PAIRS_OPERAND(B, b[i * step_b]));
+    portable<add, double, double>
+    portable<add, double, int>
+    portable<add, int, double>
+    portable<add, int, int>
+    portable<bit_and, int, int>
+    portable<bit_or, int, int>
+    portable<bit_xor, int, int>
+    portable<divide, bool, bool>
+    portable<divide, double, double>
+    portable<divide, double, int>
+    portable<divide, int, double>
+    portable<divide, int, int>
+    portable<logical_and, bool, bool>
+    portable<logical_and, double, double>
+    portable<logical_and, double, int>
+    portable<logical_and, int, double>
+    portable<logical_and, int, int>
+    portable<logical_or, bool, bool>
+    portable<logical_or, double, double>
+    portable<logical_or, double, int>
+    portable<logical_or, int, double>
+    portable<logical_or, int, int>
+    portable<logical_xor, bool, bool>
+    portable<logical_xor, double, double>
+    portable<logical_xor, double, int>
+    portable<logical_xor, int, double>
+    portable<logical_xor, int, int>
+    portable<multiply, double, double>
+    portable<multiply, double, int>
+    portable<multiply, int, double>
+    portable<shift_left, bool, bool>
+    portable<shift_left, int, int>
+    portable<shift_right, bool, bool>
+    portable<shift_right, int, int>
+    portable<subtract, double, double>
+    portable<subtract, double, int>
+    portable<subtract, int, double>
+    portable<subtract, int, int>
+
+[portable] calculate.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i * step_a]), y);
+    portable<add, double, double>
+    portable<add, double, int>
+    portable<add, int, double>
+    portable<add, int, int>
+    portable<bit_and, int, int>
+    portable<bit_or, int, int>
+    portable<bit_xor, int, int>
+    portable<divide, bool, bool>
+    portable<divide, double, double>
+    portable<divide, double, int>
+    portable<divide, int, bool>
+    portable<divide, int, double>
+    portable<divide, int, int>
+    portable<logical_and, bool, bool>
+    portable<logical_and, bool, double>
+    portable<logical_and, bool, int>
+    portable<logical_and, double, double>
+    portable<logical_and, double, int>
+    portable<logical_and, int, double>
+    portable<logical_and, int, int>
+    portable<logical_or, bool, bool>
+    portable<logical_or, bool, double>
+    portable<logical_or, bool, int>
+    portable<logical_or, double, double>
+    portable<logical_or, double, int>
+    portable<logical_or, int, double>
+    portable<logical_or, int, int>
+    portable<logical_xor, bool, bool>
+    portable<logical_xor, bool, double>
+    portable<logical_xor, bool, int>
+    portable<logical_xor, double, double>
+    portable<logical_xor, double, int>
+    portable<logical_xor, int, double>
+    portable<logical_xor, int, int>
+    portable<multiply, double, double>
+    portable<multiply, double, int>
+    portable<multiply, int, double>
+    portable<shift_left, bool, bool>
+    portable<shift_left, int, int>
+    portable<shift_right, bool, bool>
+    portable<shift_right, int, int>
+    portable<subtract, double, double>
+    portable<subtract, double, int>
+    portable<subtract, int, double>
+    portable<subtract, int, int>
+
+[portable] calculate.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i]), PAIRS_OPERAND(B, b[-i]));
+    portable<add, double, double>
+    portable<add, double, int>
+    portable<add, int, double>
+    portable<add, int, int>
+    portable<bit_and, int, int>
+    portable<bit_or, int, int>
+    portable<bit_xor, int, int>
+    portable<divide, double, double>
+    portable<divide, double, int>
+    portable<divide, int, double>
+    portable<divide, int, int>
+    portable<logical_and, bool, bool>
+    portable<logical_or, bool, bool>
+    portable<logical_xor, bool, bool>
+    portable<multiply, double, double>
+    portable<multiply, double, int>
+    portable<multiply, int, double>
+    portable<shift_left, int, int>
+    portable<shift_right, int, int>
+    portable<subtract, double, double>
+    portable<subtract, double, int>
+    portable<subtract, int, double>
+    portable<subtract, int, int>
+
+[portable] calculate.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i]), PAIRS_OPERAND(B, b[i]));
+    portable<add, bool, double>
+    portable<add, bool, int>
+    portable<add, double, bool>
+    portable<add, double, double>
+    portable<add, double, int>
+    portable<add, int, bool>
+    portable<add, int, double>
+    portable<add, int, int>
+    portable<bit_and, bool, int>
+    portable<bit_and, int, bool>
+    portable<bit_and, int, int>
+    portable<bit_or, bool, int>
+    portable<bit_or, int, bool>
+    portable<bit_or, int, int>
+    portable<bit_xor, bool, int>
+    portable<bit_xor, int, bool>
+    portable<bit_xor, int, int>
+    portable<divide, bool, bool>
+    portable<divide, bool, double>
+    portable<divide, bool, int>
+    portable<divide, double, bool>
+    portable<divide, double, double>
+    portable<divide, double, int>
+    portable<divide, int, bool>
+    portable<divide, int, double>
+    portable<divide, int, int>
+    portable<logical_and, bool, bool>
+    portable<logical_and, bool, double>
+    portable<logical_and, bool, int>
+    portable<logical_and, double, bool>
+    portable<logical_and, double, double>
+    portable<logical_and, double, int>
+    portable<logical_and, int, bool>
+    portable<logical_and, int, double>
+    portable<logical_and, int, int>
+    portable<logical_or, bool, bool>
+    portable<logical_or, bool, double>
+    portable<logical_or, bool, int>
+    portable<logical_or, double, bool>
+    portable<logical_or, double, double>
+    portable<logical_or, double, int>
+    portable<logical_or, int, bool>
+    portable<logical_or, int, double>
+    portable<logical_or, int, int>
+    portable<logical_xor, bool, bool>
+    portable<logical_xor, bool, double>
+    portable<logical_xor, bool, int>
+    portable<logical_xor, double, bool>
+    portable<logical_xor, double, double>
+    portable<logical_xor, double, int>
+    portable<logical_xor, int, bool>
+    portable<logical_xor, int, double>
+    portable<logical_xor, int, int>
+    portable<multiply, bool, double>
+    portable<multiply, double, bool>
+    portable<multiply, double, double>
+    portable<multiply, double, int>
+    portable<multiply, int, double>
+    portable<shift_left, bool, bool>
+    portable<shift_left, bool, int>
+    portable<shift_left, int, bool>
+    portable<shift_left, int, int>
+    portable<shift_right, bool, bool>
+    portable<shift_right, bool, int>
+    portable<shift_right, int, bool>
+    portable<shift_right, int, int>
+    portable<subtract, bool, double>
+    portable<subtract, bool, int>
+    portable<subtract, double, bool>
+    portable<subtract, double, double>
+    portable<subtract, double, int>
+    portable<subtract, int, bool>
+    portable<subtract, int, double>
+    portable<subtract, int, int>
+
+[portable] calculate.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i]), y);
+    portable<add, bool, double>
+    portable<add, bool, int>
+    portable<add, double, bool>
+    portable<add, double, double>
+    portable<add, double, int>
+    portable<add, int, bool>
+    portable<add, int, double>
+    portable<add, int, int>
+    portable<bit_and, bool, int>
+    portable<bit_and, int, bool>
+    portable<bit_and, int, int>
+    portable<bit_or, bool, int>
+    portable<bit_or, int, bool>
+    portable<bit_or, int, int>
+    portable<bit_xor, bool, int>
+    portable<bit_xor, int, bool>
+    portable<bit_xor, int, int>
+    portable<divide, bool, bool>
+    portable<divide, bool, double>
+    portable<divide, bool, int>
+    portable<divide, double, bool>
+    portable<divide, double, double>
+    portable<divide, double, int>
+    portable<divide, int, bool>
+    portable<divide, int, double>
+    portable<divide, int, int>
+    portable<logical_and, bool, bool>
+    portable<logical_and, bool, double>
+    portable<logical_and, bool, int>
+    portable<logical_and, double, bool>
+    portable<logical_and, double, double>
+    portable<logical_and, double, int>
+    portable<logical_and, int, bool>
+    portable<logical_and, int, double>
+    portable<logical_and, int, int>
+    portable<logical_or, bool, bool>
+    portable<logical_or, bool, double>
+    portable<logical_or, bool, int>
+    portable<logical_or, double, bool>
+    portable<logical_or, double, double>
+    portable<logical_or, double, int>
+    portable<logical_or, int, bool>
+    portable<logical_or, int, double>
+    portable<logical_or, int, int>
+    portable<logical_xor, bool, bool>
+    portable<logical_xor, bool, double>
+    portable<logical_xor, bool, int>
+    portable<logical_xor, double, bool>
+    portable<logical_xor, double, double>
+    portable<logical_xor, double, int>
+    portable<logical_xor, int, bool>
+    portable<logical_xor, int, double>
+    portable<logical_xor, int, int>
+    portable<multiply, bool, double>
+    portable<multiply, bool, int>
+    portable<multiply, double, bool>
+    portable<multiply, double, double>
+    portable<multiply, double, int>
+    portable<multiply, int, bool>
+    portable<multiply, int, double>
+    portable<shift_left, bool, bool>
+    portable<shift_left, bool, int>
+    portable<shift_left, int, bool>
+    portable<shift_left, int, int>
+    portable<shift_right, bool, bool>
+    portable<shift_right, bool, int>
+    portable<shift_right, int, bool>
+    portable<shift_right, int, int>
+    portable<subtract, bool, double>
+    portable<subtract, bool, int>
+    portable<subtract, double, bool>
+    portable<subtract, double, double>
+    portable<subtract, double, int>
+    portable<subtract, int, bool>
+    portable<subtract, int, double>
+    portable<subtract, int, int>
+
+[portable] calculate.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(x, PAIRS_OPERAND(B, b[-i]));
+    portable<add, bool, double>
+    portable<add, bool, int>
+    portable<add, double, double>
+    portable<add, double, int>
+    portable<add, int, double>
+    portable<add, int, int>
+    portable<bit_and, bool, int>
+    portable<bit_and, int, int>
+    portable<bit_or, bool, int>
+    portable<bit_or, int, int>
+    portable<bit_xor, bool, int>
+    portable<bit_xor, int, int>
+    portable<divide, bool, double>
+    portable<divide, bool, int>
+    portable<divide, double, double>
+    portable<divide, double, int>
+    portable<divide, int, double>
+    portable<divide, int, int>
+    portable<logical_and, bool, bool>
+    portable<logical_and, double, bool>
+    portable<logical_and, int, bool>
+    portable<logical_or, bool, bool>
+    portable<logical_or, double, bool>
+    portable<logical_or, int, bool>
+    portable<logical_xor, bool, bool>
+    portable<logical_xor, double, bool>
+    portable<logical_xor, int, bool>
+    portable<multiply, bool, double>
+    portable<multiply, double, double>
+    portable<multiply, double, int>
+    portable<multiply, int, double>
+    portable<shift_left, bool, int>
+    portable<shift_left, int, int>
+    portable<shift_right, bool, int>
+    portable<shift_right, int, int>
+    portable<subtract, bool, double>
+    portable<subtract, bool, int>
+    portable<subtract, double, double>
+    portable<subtract, double, int>
+    portable<subtract, int, double>
+    portable<subtract, int, int>
+
+[portable] calculate.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(x, PAIRS_OPERAND(B, b[i * step_b]));
+    portable<add, double, double>
+    portable<add, double, int>
+    portable<add, int, double>
+    portable<add, int, int>
+    portable<bit_and, int, int>
+    portable<bit_or, int, int>
+    portable<bit_xor, int, int>
+    portable<divide, bool, bool>
+    portable<divide, bool, int>
+    portable<divide, double, double>
+    portable<divide, double, int>
+    portable<divide, int, double>
+    portable<divide, int, int>
+    portable<logical_and, bool, bool>
+    portable<logical_and, double, bool>
+    portable<logical_and, double, double>
+    portable<logical_and, double, int>
+    portable<logical_and, int, bool>
+    portable<logical_and, int, double>
+    portable<logical_and, int, int>
+    portable<logical_or, bool, bool>
+    portable<logical_or, double, bool>
+    portable<logical_or, double, double>
+    portable<logical_or, double, int>
+    portable<logical_or, int, bool>
+    portable<logical_or, int, double>
+    portable<logical_or, int, int>
+    portable<logical_xor, bool, bool>
+    portable<logical_xor, double, bool>
+    portable<logical_xor, double, double>
+    portable<logical_xor, double, int>
+    portable<logical_xor, int, bool>
+    portable<logical_xor, int, double>
+    portable<logical_xor, int, int>
+    portable<multiply, double, double>
+    portable<multiply, double, int>
+    portable<multiply, int, double>
+    portable<shift_left, bool, bool>
+    portable<shift_left, bool, int>
+    portable<shift_left, int, int>
+    portable<shift_right, bool, bool>
+    portable<shift_right, int, int>
+    portable<subtract, double, double>
+    portable<subtract, double, int>
+    portable<subtract, int, double>
+    portable<subtract, int, int>
+
+[portable] calculate.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(x, PAIRS_OPERAND(B, b[i]));
+    portable<add, bool, double>
+    portable<add, bool, int>
+    portable<add, double, bool>
+    portable<add, double, double>
+    portable<add, double, int>
+    portable<add, int, bool>
+    portable<add, int, double>
+    portable<add, int, int>
+    portable<bit_and, bool, int>
+    portable<bit_and, int, bool>
+    portable<bit_and, int, int>
+    portable<bit_or, bool, int>
+    portable<bit_or, int, bool>
+    portable<bit_or, int, int>
+    portable<bit_xor, bool, int>
+    portable<bit_xor, int, bool>
+    portable<bit_xor, int, int>
+    portable<divide, bool, bool>
+    portable<divide, bool, double>
+    portable<divide, bool, int>
+    portable<divide, double, bool>
+    portable<divide, double, double>
+    portable<divide, double, int>
+    portable<divide, int, bool>
+    portable<divide, int, double>
+    portable<divide, int, int>
+    portable<logical_and, bool, bool>
+    portable<logical_and, bool, double>
+    portable<logical_and, bool, int>
+    portable<logical_and, double, bool>
+    portable<logical_and, double, double>
+    portable<logical_and, double, int>
+    portable<logical_and, int, bool>
+    portable<logical_and, int, double>
+    portable<logical_and, int, int>
+    portable<logical_or, bool, bool>
+    portable<logical_or, bool, double>
+    portable<logical_or, bool, int>
+    portable<logical_or, double, bool>
+    portable<logical_or, double, double>
+    portable<logical_or, double, int>
+    portable<logical_or, int, bool>
+    portable<logical_or, int, double>
+    portable<logical_or, int, int>
+    portable<logical_xor, bool, bool>
+    portable<logical_xor, bool, double>
+    portable<logical_xor, bool, int>
+    portable<logical_xor, double, bool>
+    portable<logical_xor, double, double>
+    portable<logical_xor, double, int>
+    portable<logical_xor, int, bool>
+    portable<logical_xor, int, double>
+    portable<logical_xor, int, int>
+    portable<multiply, bool, double>
+    portable<multiply, bool, int>
+    portable<multiply, double, bool>
+    portable<multiply, double, double>
+    portable<multiply, double, int>
+    portable<multiply, int, bool>
+    portable<multiply, int, double>
+    portable<shift_left, bool, bool>
+    portable<shift_left, bool, int>
+    portable<shift_left, int, bool>
+    portable<shift_left, int, int>
+    portable<shift_right, bool, bool>
+    portable<shift_right, bool, int>
+    portable<shift_right, int, bool>
+    portable<shift_right, int, int>
+    portable<subtract, bool, double>
+    portable<subtract, bool, int>
+    portable<subtract, double, bool>
+    portable<subtract, double, double>
+    portable<subtract, double, int>
+    portable<subtract, int, bool>
+    portable<subtract, int, double>
+    portable<subtract, int, int>
+
+[portable] calculate.cpp | pairs.h: } while (i < size);
+    pair_plane
+
+[portable] choose.cpp | choose.cpp: else for (Py_ssize_t n = 0; n < count; ++n) to[n * out_step] = kept(from[n * step[side]]);
+    nvarray_choose
+
+[portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < most * some; ++i) mask[i] = byte(0 - kept(reinterpret_cast<const byte *>(truths)[i]));
+    choose_repeated<bool, bool>
+
+[portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < most * some; ++i) mask[i] = byte(wide[i]);
+    choose_repeated<bool, bool>
+
+[portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) answer[i] = PAIRS_CHOOSE(size_x[i] <= DBL_MAX, answer[i], 0.0);
+    close_block
+
+[portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) answer[i] = PAIRS_CHOOSE(size_y[i] <= DBL_MAX, answer[i], 0.0);
+    close_block
+
+[portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) answer[i] = PAIRS_CHOOSE(x[i] == y[i], 1.0, answer[i]);
+    close_block
+
+[portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) mask[i] = byte(0 - (test[i] < 1 ? test[i] : 1));
+    choose_block
+
+[portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) mask[i] = uint(-int64_t(wide[i]));
+    choose_block
+    choose_repeated<unsigned int, word>
+
+[portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) one[i] = from[i] < 1 ? from[i] : 1;
+    choose_block
+    choose_repeated<unsigned int, word>
+
+[portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) out[i] = ((from[i] < 1 ? from[i] : 1) & mask[i]) | (out[i] & ~mask[i]);
+    choose_block
+
+[portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) out[i] = (kept(yes[i]) & mask[i]) | (kept(no[i]) & ~mask[i]);
+    choose_repeated<bool, bool>
+
+[portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) out[i] = answer[i] != 0;
+    close_block
+
+[portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) out[i].bits = (from[i].bits & mask[i]) | (out[i].bits & ~mask[i]);
+    choose_block
+
+[portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) out[i].bits = (yes[i].bits & mask[i]) | (no[i].bits & ~mask[i]);
+    choose_repeated<unsigned int, word>
+
+[portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) size_x[i] = PAIRS_CHOOSE(x[i] < 0, -x[i], x[i]);
+    close_block
+
+[portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) size_y[i] = PAIRS_CHOOSE(y[i] < 0, -y[i], y[i]);
+    close_block
+
+[portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) truths[i] = (numbers[i].bits << sign) != 0;
+    choose_block
+
+[portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) wide[i] = one[i];
+    choose_block
+    choose_repeated<unsigned int, word>
+
+[portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) { const double apart = x[i] - y[i], limit = absolute + relative * size_y[i];
+    close_block
+
+[portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) { const double both = PAIRS_CHOOSE(y[i] == y[i], answer[i], 1.0);
+    close_block
+
+[portable] choose.cpp | choose.cpp: for (Py_ssize_t i = 0; i < size; ++i) { const uint x = from[i].bits << sign;
+    choose_block
+    choose_repeated<bool, bool>
+    choose_repeated<unsigned int, word>
+
+[portable] choose.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) one[i] = from[i] < 1 ? from[i] : 1;
+    choose_block
+    pair_plane
+
+[portable] choose.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) to[i] = T(wide[i]);
+    choose_block
+    pair_plane
+
+[portable] choose.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) to[i] = double(from[i]);
+    choose_block
+    pair_plane
+
+[portable] choose.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) wide[i] = one[i];
+    choose_block
+    pair_plane
+
+[portable] choose.cpp | pairs.h: } while (i < size);
+    choose_repeated<bool, bool>
+    choose_repeated<unsigned int, word>
+    pair_plane x2
+
+[portable] compare.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[-i]), PAIRS_OPERAND(B, b[i]));
+    portable<equal, bool, bool>
+    portable<less, bool, bool>
+    portable<less_equal, bool, bool>
+    portable<not_equal, bool, bool>
+
+[portable] compare.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[-i]), y);
+    portable<equal, bool, bool>
+    portable<equal, bool, double>
+    portable<equal, bool, int>
+    portable<less, bool, bool>
+    portable<less, bool, double>
+    portable<less, bool, int>
+    portable<less_equal, bool, bool>
+    portable<less_equal, bool, double>
+    portable<less_equal, bool, int>
+    portable<not_equal, bool, bool>
+    portable<not_equal, bool, double>
+    portable<not_equal, bool, int>
+
+[portable] compare.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i * step_a]), PAIRS_OPERAND(B, b[i * step_b]));
+    portable<equal, bool, bool>
+    portable<equal, double, double>
+    portable<equal, double, int>
+    portable<equal, int, double>
+    portable<equal, int, int>
+    portable<less, bool, bool>
+    portable<less, double, double>
+    portable<less, double, int>
+    portable<less, int, double>
+    portable<less, int, int>
+    portable<less_equal, bool, bool>
+    portable<less_equal, double, double>
+    portable<less_equal, double, int>
+    portable<less_equal, int, double>
+    portable<less_equal, int, int>
+    portable<not_equal, bool, bool>
+    portable<not_equal, double, double>
+    portable<not_equal, double, int>
+    portable<not_equal, int, double>
+    portable<not_equal, int, int>
+
+[portable] compare.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i * step_a]), y);
+    portable<equal, bool, bool>
+    portable<equal, bool, double>
+    portable<equal, bool, int>
+    portable<equal, double, double>
+    portable<equal, double, int>
+    portable<equal, int, double>
+    portable<equal, int, int>
+    portable<less, bool, bool>
+    portable<less, bool, double>
+    portable<less, bool, int>
+    portable<less, double, double>
+    portable<less, double, int>
+    portable<less, int, double>
+    portable<less, int, int>
+    portable<less_equal, bool, bool>
+    portable<less_equal, bool, double>
+    portable<less_equal, bool, int>
+    portable<less_equal, double, double>
+    portable<less_equal, double, int>
+    portable<less_equal, int, double>
+    portable<less_equal, int, int>
+    portable<not_equal, bool, bool>
+    portable<not_equal, bool, double>
+    portable<not_equal, bool, int>
+    portable<not_equal, double, double>
+    portable<not_equal, double, int>
+    portable<not_equal, int, double>
+    portable<not_equal, int, int>
+
+[portable] compare.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i]), PAIRS_OPERAND(B, b[-i]));
+    portable<equal, bool, bool>
+    portable<less, bool, bool>
+    portable<less_equal, bool, bool>
+    portable<not_equal, bool, bool>
+
+[portable] compare.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i]), PAIRS_OPERAND(B, b[i]));
+    portable<equal, bool, bool>
+    portable<equal, bool, double>
+    portable<equal, bool, int>
+    portable<equal, double, bool>
+    portable<equal, double, double>
+    portable<equal, double, int>
+    portable<equal, int, bool>
+    portable<equal, int, double>
+    portable<equal, int, int>
+    portable<less, bool, bool>
+    portable<less, bool, double>
+    portable<less, bool, int>
+    portable<less, double, bool>
+    portable<less, double, double>
+    portable<less, double, int>
+    portable<less, int, bool>
+    portable<less, int, double>
+    portable<less, int, int>
+    portable<less_equal, bool, bool>
+    portable<less_equal, bool, double>
+    portable<less_equal, bool, int>
+    portable<less_equal, double, bool>
+    portable<less_equal, double, double>
+    portable<less_equal, double, int>
+    portable<less_equal, int, bool>
+    portable<less_equal, int, double>
+    portable<less_equal, int, int>
+    portable<not_equal, bool, bool>
+    portable<not_equal, bool, double>
+    portable<not_equal, bool, int>
+    portable<not_equal, double, bool>
+    portable<not_equal, double, double>
+    portable<not_equal, double, int>
+    portable<not_equal, int, bool>
+    portable<not_equal, int, double>
+    portable<not_equal, int, int>
+
+[portable] compare.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i]), y);
+    portable<equal, bool, bool>
+    portable<equal, bool, double>
+    portable<equal, bool, int>
+    portable<equal, double, bool>
+    portable<equal, double, double>
+    portable<equal, double, int>
+    portable<equal, int, bool>
+    portable<equal, int, double>
+    portable<equal, int, int>
+    portable<less, bool, bool>
+    portable<less, bool, double>
+    portable<less, bool, int>
+    portable<less, double, bool>
+    portable<less, double, double>
+    portable<less, double, int>
+    portable<less, int, bool>
+    portable<less, int, double>
+    portable<less, int, int>
+    portable<less_equal, bool, bool>
+    portable<less_equal, bool, double>
+    portable<less_equal, bool, int>
+    portable<less_equal, double, bool>
+    portable<less_equal, double, double>
+    portable<less_equal, double, int>
+    portable<less_equal, int, bool>
+    portable<less_equal, int, double>
+    portable<less_equal, int, int>
+    portable<not_equal, bool, bool>
+    portable<not_equal, bool, double>
+    portable<not_equal, bool, int>
+    portable<not_equal, double, bool>
+    portable<not_equal, double, double>
+    portable<not_equal, double, int>
+    portable<not_equal, int, bool>
+    portable<not_equal, int, double>
+    portable<not_equal, int, int>
+
+[portable] compare.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(x, PAIRS_OPERAND(B, b[-i]));
+    portable<equal, bool, bool>
+    portable<equal, double, bool>
+    portable<equal, int, bool>
+    portable<less, bool, bool>
+    portable<less, double, bool>
+    portable<less, int, bool>
+    portable<less_equal, bool, bool>
+    portable<less_equal, double, bool>
+    portable<less_equal, int, bool>
+    portable<not_equal, bool, bool>
+    portable<not_equal, double, bool>
+    portable<not_equal, int, bool>
+
+[portable] compare.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(x, PAIRS_OPERAND(B, b[i * step_b]));
+    portable<equal, bool, bool>
+    portable<equal, double, bool>
+    portable<equal, double, double>
+    portable<equal, double, int>
+    portable<equal, int, bool>
+    portable<equal, int, double>
+    portable<equal, int, int>
+    portable<less, bool, bool>
+    portable<less, double, bool>
+    portable<less, double, double>
+    portable<less, double, int>
+    portable<less, int, bool>
+    portable<less, int, double>
+    portable<less, int, int>
+    portable<less_equal, bool, bool>
+    portable<less_equal, double, bool>
+    portable<less_equal, double, double>
+    portable<less_equal, double, int>
+    portable<less_equal, int, bool>
+    portable<less_equal, int, double>
+    portable<less_equal, int, int>
+    portable<not_equal, bool, bool>
+    portable<not_equal, double, bool>
+    portable<not_equal, double, double>
+    portable<not_equal, double, int>
+    portable<not_equal, int, bool>
+    portable<not_equal, int, double>
+    portable<not_equal, int, int>
+
+[portable] compare.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(x, PAIRS_OPERAND(B, b[i]));
+    portable<equal, bool, bool>
+    portable<equal, bool, double>
+    portable<equal, bool, int>
+    portable<equal, double, bool>
+    portable<equal, double, double>
+    portable<equal, double, int>
+    portable<equal, int, bool>
+    portable<equal, int, double>
+    portable<equal, int, int>
+    portable<less, bool, bool>
+    portable<less, bool, double>
+    portable<less, bool, int>
+    portable<less, double, bool>
+    portable<less, double, double>
+    portable<less, double, int>
+    portable<less, int, bool>
+    portable<less, int, double>
+    portable<less, int, int>
+    portable<less_equal, bool, bool>
+    portable<less_equal, bool, double>
+    portable<less_equal, bool, int>
+    portable<less_equal, double, bool>
+    portable<less_equal, double, double>
+    portable<less_equal, double, int>
+    portable<less_equal, int, bool>
+    portable<less_equal, int, double>
+    portable<less_equal, int, int>
+    portable<not_equal, bool, bool>
+    portable<not_equal, bool, double>
+    portable<not_equal, bool, int>
+    portable<not_equal, double, bool>
+    portable<not_equal, double, double>
+    portable<not_equal, double, int>
+    portable<not_equal, int, bool>
+    portable<not_equal, int, double>
+    portable<not_equal, int, int>
+
+[portable] compare.cpp | pairs.h: } while (i < size);
+    pair_plane
+
+[portable] conversion.cpp | conversion.cpp: for (Py_ssize_t i = 0; i < size; ++i) all |= some[i];
+    nvarray_import
+
+[portable] conversion.cpp | conversion.cpp: for (Py_ssize_t i = 0; i < size; ++i) wide[i * every] = Wide(read_as<Source>(from + i * stride));
+    widen<bool, bool>
+    widen<bool, int>
+    widen<float, double>
+    widen<int, int>
+    widen<short, int>
+    widen<signed char, int>
+
+[portable] conversion.cpp | conversion.cpp: for (Py_ssize_t i = 0; i < size; ++i) wide[i * every] = Wide(read_swapped<Source>(from + i * stride));
+    widen<bool, bool>
+    widen<bool, int>
+    widen<signed char, int>
+
+[portable] conversion.cpp | conversion.cpp: for (Py_ssize_t i = 0; i < size; ++i) wide[i] = Wide(read_as<Source>(from + i * width));
+    widen<bool, bool>
+    widen<bool, int>
+    widen<double, double>
+    widen<float, double>
+    widen<int, int> x2
+    widen<short, int>
+    widen<signed char, int>
+    widen<unsigned int, double>
+    widen<unsigned int, int> x2
+    widen<unsigned short, int>
+
+[portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) a[i] = (a[i] & ~skip[i]) | (one & skip[i]);
+    portable_batches<floor_divide, bool, double>
+    portable_batches<floor_divide, double, bool>
+    portable_batches<floor_divide, double, double>
+    portable_batches<floor_divide, double, int>
+    portable_batches<floor_divide, int, double>
+    portable_batches<modulo, bool, double>
+    portable_batches<modulo, double, bool>
+    portable_batches<modulo, double, double>
+    portable_batches<modulo, double, int>
+    portable_batches<modulo, int, double>
+
+[portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) a[i] = double(x[i]);
+    portable_batches<floor_divide, bool, bool>
+    portable_batches<floor_divide, bool, int>
+    portable_batches<floor_divide, int, bool>
+    portable_batches<floor_divide, int, int>
+
+[portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) b[i] = (b[i] & ~skip[i]) | (one & skip[i]);
+    portable_batches<floor_divide, bool, double>
+    portable_batches<floor_divide, double, bool>
+    portable_batches<floor_divide, double, double>
+    portable_batches<floor_divide, double, int>
+    portable_batches<floor_divide, int, double>
+    portable_batches<modulo, bool, double>
+    portable_batches<modulo, double, bool>
+    portable_batches<modulo, double, double>
+    portable_batches<modulo, double, int>
+    portable_batches<modulo, int, double>
+
+[portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) b[i] = double(y[i]);
+    portable_batches<floor_divide, bool, bool>
+    portable_batches<floor_divide, bool, int>
+    portable_batches<floor_divide, int, bool>
+    portable_batches<floor_divide, int, int>
+
+[portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) bad |= misfit(a[i], b);
+    portable_batches<floor_divide, bool, double>
+    portable_batches<floor_divide, double, bool>
+    portable_batches<floor_divide, double, double>
+    portable_batches<floor_divide, double, int>
+    portable_batches<floor_divide, int, double>
+    portable_batches<modulo, bool, double>
+    portable_batches<modulo, double, bool>
+    portable_batches<modulo, double, double>
+    portable_batches<modulo, double, int>
+    portable_batches<modulo, int, double>
+
+[portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) bad |= misfit(a[i], b[i]);
+    portable_batches<floor_divide, bool, double>
+    portable_batches<floor_divide, double, bool>
+    portable_batches<floor_divide, double, double>
+    portable_batches<floor_divide, double, int>
+    portable_batches<floor_divide, int, double>
+    portable_batches<modulo, bool, double>
+    portable_batches<modulo, double, bool>
+    portable_batches<modulo, double, double>
+    portable_batches<modulo, double, int>
+    portable_batches<modulo, int, double>
+
+[portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) bad |= too_big(uint(x[i])) | too_big(uint(y[i])) | ~(uint(y[i]) | (0 - uint(y[i])));
+    portable_batches<floor_divide, bool, bool>
+    portable_batches<floor_divide, bool, int>
+    portable_batches<floor_divide, int, bool>
+    portable_batches<floor_divide, int, int>
+
+[portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) every |= uint(y[i]);
+    portable_batches<power, bool, bool>
+    portable_batches<power, bool, int>
+    portable_batches<power, int, bool>
+    portable_batches<power, int, int>
+
+[portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) out[i] = int64_t(q[i]);
+    portable_batches<floor_divide, bool, bool>
+    portable_batches<floor_divide, bool, int>
+    portable_batches<floor_divide, int, bool>
+    portable_batches<floor_divide, int, int>
+
+[portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) out[i] = x[i] & (y - 1);
+    portable_batches<modulo, bool, bool>
+    portable_batches<modulo, bool, int>
+    portable_batches<modulo, int, bool>
+    portable_batches<modulo, int, int>
+
+[portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) out[i] = x[i] >> shift;
+    portable_batches<floor_divide, bool, bool>
+    portable_batches<floor_divide, bool, int>
+    portable_batches<floor_divide, int, bool>
+    portable_batches<floor_divide, int, int>
+
+[portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) q[i] = a[i] / b[i];
+    portable_batches<floor_divide, bool, bool>
+    portable_batches<floor_divide, bool, int>
+    portable_batches<floor_divide, int, bool>
+    portable_batches<floor_divide, int, int>
+
+[portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) skip[i] = spread_top(misfit(a[i], b[i]));
+    portable_batches<floor_divide, bool, double>
+    portable_batches<floor_divide, double, bool>
+    portable_batches<floor_divide, double, double>
+    portable_batches<floor_divide, double, int>
+    portable_batches<floor_divide, int, double>
+    portable_batches<modulo, bool, double>
+    portable_batches<modulo, double, bool>
+    portable_batches<modulo, double, double>
+    portable_batches<modulo, double, int>
+    portable_batches<modulo, int, double>
+
+[portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) { // floor(), in a form that every compiler makes a vector of. The test is on the
+    portable_batches<floor_divide, bool, double>
+    portable_batches<floor_divide, double, bool>
+    portable_batches<floor_divide, double, double>
+    portable_batches<floor_divide, double, int>
+    portable_batches<floor_divide, int, double>
+    portable_batches<modulo, bool, double>
+    portable_batches<modulo, double, bool>
+    portable_batches<modulo, double, double>
+    portable_batches<modulo, double, int>
+    portable_batches<modulo, int, double>
+
+[portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = 0; i < size; ++i) { const double divided = x[i] / y[i], q = (divided + whole) - whole;
+    portable_batches<floor_divide, bool, double>
+    portable_batches<floor_divide, double, bool>
+    portable_batches<floor_divide, double, double>
+    portable_batches<floor_divide, double, int>
+    portable_batches<floor_divide, int, double>
+    portable_batches<modulo, bool, double>
+    portable_batches<modulo, double, bool>
+    portable_batches<modulo, double, double>
+    portable_batches<modulo, double, int>
+    portable_batches<modulo, int, double>
+
+[portable] divmod.cpp | divmod.cpp: for (Py_ssize_t i = native::round<native::down>(q, q, size); i < size; ++i) q[i] = std::floor(q[i]);
+    portable_batches<floor_divide, bool, bool>
+    portable_batches<floor_divide, bool, int>
+    portable_batches<floor_divide, int, bool>
+    portable_batches<floor_divide, int, int>
+
+[portable] divmod.cpp | divmod.cpp: for (Py_ssize_t m = 0; m < size[3]; ++m) all |= row[m * step[3]];
+    nvarray_any_negative
+
+[portable] divmod.cpp | divmod.cpp: if (!same) for (Py_ssize_t i = 0; i < size; ++i) every |= uint(y[i]);
+    portable_batches<power, bool, bool>
+    portable_batches<power, bool, int>
+    portable_batches<power, int, bool>
+    portable_batches<power, int, int>
+
+[portable] divmod.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) one[i] = from[i] < 1 ? from[i] : 1;
+    portable_batches<floor_divide, bool, bool>
+    portable_batches<floor_divide, bool, double>
+    portable_batches<floor_divide, bool, int>
+    portable_batches<floor_divide, double, bool>
+    portable_batches<floor_divide, int, bool>
+    portable_batches<modulo, bool, bool>
+    portable_batches<modulo, bool, double>
+    portable_batches<modulo, bool, int>
+    portable_batches<modulo, double, bool>
+    portable_batches<modulo, int, bool>
+    portable_batches<power, bool, bool>
+    portable_batches<power, bool, int>
+    portable_batches<power, int, bool>
+
+[portable] divmod.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) to[i] = T(wide[i]);
+    portable_batches<floor_divide, bool, bool>
+    portable_batches<floor_divide, bool, double>
+    portable_batches<floor_divide, bool, int>
+    portable_batches<floor_divide, double, bool>
+    portable_batches<floor_divide, int, bool>
+    portable_batches<modulo, bool, bool>
+    portable_batches<modulo, bool, double>
+    portable_batches<modulo, bool, int>
+    portable_batches<modulo, double, bool>
+    portable_batches<modulo, int, bool>
+    portable_batches<power, bool, bool>
+    portable_batches<power, bool, int>
+    portable_batches<power, int, bool>
+
+[portable] divmod.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) to[i] = double(from[i]);
+    portable_batches<floor_divide, double, int>
+    portable_batches<floor_divide, int, double>
+    portable_batches<modulo, double, int>
+    portable_batches<modulo, int, double>
+
+[portable] divmod.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) wide[i] = one[i];
+    portable_batches<floor_divide, bool, bool>
+    portable_batches<floor_divide, bool, double>
+    portable_batches<floor_divide, bool, int>
+    portable_batches<floor_divide, double, bool>
+    portable_batches<floor_divide, int, bool>
+    portable_batches<modulo, bool, bool>
+    portable_batches<modulo, bool, double>
+    portable_batches<modulo, bool, int>
+    portable_batches<modulo, double, bool>
+    portable_batches<modulo, int, bool>
+    portable_batches<power, bool, bool>
+    portable_batches<power, bool, int>
+    portable_batches<power, int, bool>
+
+[portable] extreme.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[-i]), PAIRS_OPERAND(B, b[i]));
+    portable<copy_sign, double, double>
+    portable<copy_sign, double, int>
+    portable<copy_sign, int, double>
+    portable<copy_sign, int, int>
+    portable<larger_number, bool, bool>
+    portable<larger_number, double, double>
+    portable<larger_number, double, int>
+    portable<larger_number, int, double>
+    portable<larger_number, int, int>
+    portable<maximum, bool, bool>
+    portable<maximum, double, double>
+    portable<maximum, double, int>
+    portable<maximum, int, double>
+    portable<maximum, int, int>
+    portable<minimum, bool, bool>
+    portable<minimum, double, double>
+    portable<minimum, double, int>
+    portable<minimum, int, double>
+    portable<minimum, int, int>
+    portable<smaller_number, bool, bool>
+    portable<smaller_number, double, double>
+    portable<smaller_number, double, int>
+    portable<smaller_number, int, double>
+    portable<smaller_number, int, int>
+
+[portable] extreme.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[-i]), y);
+    portable<copy_sign, double, bool>
+    portable<copy_sign, double, double>
+    portable<copy_sign, double, int>
+    portable<copy_sign, int, bool>
+    portable<copy_sign, int, double>
+    portable<copy_sign, int, int>
+    portable<larger_number, bool, bool>
+    portable<larger_number, double, bool>
+    portable<larger_number, double, double>
+    portable<larger_number, double, int>
+    portable<larger_number, int, double>
+    portable<larger_number, int, int>
+    portable<maximum, bool, bool>
+    portable<maximum, double, bool>
+    portable<maximum, double, double>
+    portable<maximum, double, int>
+    portable<maximum, int, bool>
+    portable<maximum, int, double>
+    portable<maximum, int, int>
+    portable<minimum, bool, bool>
+    portable<minimum, double, bool>
+    portable<minimum, double, double>
+    portable<minimum, double, int>
+    portable<minimum, int, bool>
+    portable<minimum, int, double>
+    portable<minimum, int, int>
+    portable<smaller_number, bool, bool>
+    portable<smaller_number, double, bool>
+    portable<smaller_number, double, double>
+    portable<smaller_number, double, int>
+    portable<smaller_number, int, double>
+    portable<smaller_number, int, int>
+
+[portable] extreme.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i * step_a]), PAIRS_OPERAND(B, b[i * step_b]));
+    portable<copy_sign, bool, bool>
+    portable<copy_sign, double, double>
+    portable<copy_sign, double, int>
+    portable<copy_sign, int, double>
+    portable<copy_sign, int, int>
+    portable<larger_number, bool, bool>
+    portable<larger_number, double, double>
+    portable<larger_number, double, int>
+    portable<larger_number, int, double>
+    portable<larger_number, int, int>
+    portable<maximum, bool, bool>
+    portable<maximum, double, double>
+    portable<maximum, double, int>
+    portable<maximum, int, double>
+    portable<maximum, int, int>
+    portable<minimum, bool, bool>
+    portable<minimum, double, double>
+    portable<minimum, double, int>
+    portable<minimum, int, double>
+    portable<minimum, int, int>
+    portable<smaller_number, bool, bool>
+    portable<smaller_number, double, double>
+    portable<smaller_number, double, int>
+    portable<smaller_number, int, double>
+    portable<smaller_number, int, int>
+
+[portable] extreme.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i * step_a]), y);
+    portable<copy_sign, bool, bool>
+    portable<copy_sign, double, bool>
+    portable<copy_sign, double, double>
+    portable<copy_sign, double, int>
+    portable<copy_sign, int, bool>
+    portable<copy_sign, int, double>
+    portable<copy_sign, int, int>
+    portable<larger_number, bool, bool>
+    portable<larger_number, double, bool>
+    portable<larger_number, double, double>
+    portable<larger_number, double, int>
+    portable<larger_number, int, double>
+    portable<larger_number, int, int>
+    portable<maximum, bool, bool>
+    portable<maximum, double, bool>
+    portable<maximum, double, double>
+    portable<maximum, double, int>
+    portable<maximum, int, double>
+    portable<maximum, int, int>
+    portable<minimum, bool, bool>
+    portable<minimum, double, bool>
+    portable<minimum, double, double>
+    portable<minimum, double, int>
+    portable<minimum, int, double>
+    portable<minimum, int, int>
+    portable<smaller_number, bool, bool>
+    portable<smaller_number, double, bool>
+    portable<smaller_number, double, double>
+    portable<smaller_number, double, int>
+    portable<smaller_number, int, double>
+    portable<smaller_number, int, int>
+
+[portable] extreme.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i]), PAIRS_OPERAND(B, b[-i]));
+    portable<copy_sign, double, double>
+    portable<copy_sign, double, int>
+    portable<copy_sign, int, double>
+    portable<copy_sign, int, int>
+    portable<larger_number, bool, bool>
+    portable<larger_number, double, double>
+    portable<larger_number, double, int>
+    portable<larger_number, int, double>
+    portable<larger_number, int, int>
+    portable<maximum, bool, bool>
+    portable<maximum, double, double>
+    portable<maximum, double, int>
+    portable<maximum, int, double>
+    portable<maximum, int, int>
+    portable<minimum, bool, bool>
+    portable<minimum, double, double>
+    portable<minimum, double, int>
+    portable<minimum, int, double>
+    portable<minimum, int, int>
+    portable<smaller_number, bool, bool>
+    portable<smaller_number, double, double>
+    portable<smaller_number, double, int>
+    portable<smaller_number, int, double>
+    portable<smaller_number, int, int>
+
+[portable] extreme.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i]), PAIRS_OPERAND(B, b[i]));
+    portable<copy_sign, bool, bool>
+    portable<copy_sign, bool, double>
+    portable<copy_sign, bool, int>
+    portable<copy_sign, double, bool>
+    portable<copy_sign, double, double>
+    portable<copy_sign, double, int>
+    portable<copy_sign, int, bool>
+    portable<copy_sign, int, double>
+    portable<copy_sign, int, int>
+    portable<larger_number, bool, bool>
+    portable<larger_number, bool, double>
+    portable<larger_number, double, bool>
+    portable<larger_number, double, double>
+    portable<larger_number, double, int>
+    portable<larger_number, int, double>
+    portable<larger_number, int, int>
+    portable<maximum, bool, bool>
+    portable<maximum, bool, double>
+    portable<maximum, bool, int>
+    portable<maximum, double, bool>
+    portable<maximum, double, double>
+    portable<maximum, double, int>
+    portable<maximum, int, bool>
+    portable<maximum, int, double>
+    portable<maximum, int, int>
+    portable<minimum, bool, bool>
+    portable<minimum, bool, double>
+    portable<minimum, bool, int>
+    portable<minimum, double, bool>
+    portable<minimum, double, double>
+    portable<minimum, double, int>
+    portable<minimum, int, bool>
+    portable<minimum, int, double>
+    portable<minimum, int, int>
+    portable<smaller_number, bool, bool>
+    portable<smaller_number, bool, double>
+    portable<smaller_number, double, bool>
+    portable<smaller_number, double, double>
+    portable<smaller_number, double, int>
+    portable<smaller_number, int, double>
+    portable<smaller_number, int, int>
+
+[portable] extreme.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i]), y);
+    portable<copy_sign, bool, bool>
+    portable<copy_sign, bool, double>
+    portable<copy_sign, bool, int>
+    portable<copy_sign, double, bool>
+    portable<copy_sign, double, double>
+    portable<copy_sign, double, int>
+    portable<copy_sign, int, bool>
+    portable<copy_sign, int, double>
+    portable<copy_sign, int, int>
+    portable<larger_number, bool, bool>
+    portable<larger_number, bool, double>
+    portable<larger_number, double, bool>
+    portable<larger_number, double, double>
+    portable<larger_number, double, int>
+    portable<larger_number, int, double>
+    portable<larger_number, int, int>
+    portable<maximum, bool, bool>
+    portable<maximum, bool, double>
+    portable<maximum, bool, int>
+    portable<maximum, double, bool>
+    portable<maximum, double, double>
+    portable<maximum, double, int>
+    portable<maximum, int, bool>
+    portable<maximum, int, double>
+    portable<maximum, int, int>
+    portable<minimum, bool, bool>
+    portable<minimum, bool, double>
+    portable<minimum, bool, int>
+    portable<minimum, double, bool>
+    portable<minimum, double, double>
+    portable<minimum, double, int>
+    portable<minimum, int, bool>
+    portable<minimum, int, double>
+    portable<minimum, int, int>
+    portable<smaller_number, bool, bool>
+    portable<smaller_number, bool, double>
+    portable<smaller_number, double, bool>
+    portable<smaller_number, double, double>
+    portable<smaller_number, double, int>
+    portable<smaller_number, int, double>
+    portable<smaller_number, int, int>
+
+[portable] extreme.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(x, PAIRS_OPERAND(B, b[-i]));
+    portable<copy_sign, bool, double>
+    portable<copy_sign, bool, int>
+    portable<copy_sign, double, double>
+    portable<copy_sign, double, int>
+    portable<copy_sign, int, double>
+    portable<copy_sign, int, int>
+    portable<larger_number, bool, bool>
+    portable<larger_number, bool, double>
+    portable<larger_number, double, double>
+    portable<larger_number, double, int>
+    portable<larger_number, int, double>
+    portable<larger_number, int, int>
+    portable<maximum, bool, bool>
+    portable<maximum, bool, double>
+    portable<maximum, bool, int>
+    portable<maximum, double, double>
+    portable<maximum, double, int>
+    portable<maximum, int, double>
+    portable<maximum, int, int>
+    portable<minimum, bool, bool>
+    portable<minimum, bool, double>
+    portable<minimum, bool, int>
+    portable<minimum, double, double>
+    portable<minimum, double, int>
+    portable<minimum, int, double>
+    portable<minimum, int, int>
+    portable<smaller_number, bool, bool>
+    portable<smaller_number, bool, double>
+    portable<smaller_number, double, double>
+    portable<smaller_number, double, int>
+    portable<smaller_number, int, double>
+    portable<smaller_number, int, int>
+
+[portable] extreme.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(x, PAIRS_OPERAND(B, b[i * step_b]));
+    portable<copy_sign, bool, bool>
+    portable<copy_sign, bool, double>
+    portable<copy_sign, bool, int>
+    portable<copy_sign, double, double>
+    portable<copy_sign, double, int>
+    portable<copy_sign, int, double>
+    portable<copy_sign, int, int>
+    portable<larger_number, bool, bool>
+    portable<larger_number, bool, double>
+    portable<larger_number, double, double>
+    portable<larger_number, double, int>
+    portable<larger_number, int, double>
+    portable<larger_number, int, int>
+    portable<maximum, bool, bool>
+    portable<maximum, bool, double>
+    portable<maximum, double, double>
+    portable<maximum, double, int>
+    portable<maximum, int, double>
+    portable<maximum, int, int>
+    portable<minimum, bool, bool>
+    portable<minimum, bool, double>
+    portable<minimum, double, double>
+    portable<minimum, double, int>
+    portable<minimum, int, double>
+    portable<minimum, int, int>
+    portable<smaller_number, bool, bool>
+    portable<smaller_number, bool, double>
+    portable<smaller_number, double, double>
+    portable<smaller_number, double, int>
+    portable<smaller_number, int, double>
+    portable<smaller_number, int, int>
+
+[portable] extreme.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(x, PAIRS_OPERAND(B, b[i]));
+    portable<copy_sign, bool, bool>
+    portable<copy_sign, bool, double>
+    portable<copy_sign, bool, int>
+    portable<copy_sign, double, bool>
+    portable<copy_sign, double, double>
+    portable<copy_sign, double, int>
+    portable<copy_sign, int, bool>
+    portable<copy_sign, int, double>
+    portable<copy_sign, int, int>
+    portable<larger_number, bool, bool>
+    portable<larger_number, bool, double>
+    portable<larger_number, double, bool>
+    portable<larger_number, double, double>
+    portable<larger_number, double, int>
+    portable<larger_number, int, double>
+    portable<larger_number, int, int>
+    portable<maximum, bool, bool>
+    portable<maximum, bool, double>
+    portable<maximum, bool, int>
+    portable<maximum, double, bool>
+    portable<maximum, double, double>
+    portable<maximum, double, int>
+    portable<maximum, int, bool>
+    portable<maximum, int, double>
+    portable<maximum, int, int>
+    portable<minimum, bool, bool>
+    portable<minimum, bool, double>
+    portable<minimum, bool, int>
+    portable<minimum, double, bool>
+    portable<minimum, double, double>
+    portable<minimum, double, int>
+    portable<minimum, int, bool>
+    portable<minimum, int, double>
+    portable<minimum, int, int>
+    portable<smaller_number, bool, bool>
+    portable<smaller_number, bool, double>
+    portable<smaller_number, double, bool>
+    portable<smaller_number, double, double>
+    portable<smaller_number, double, int>
+    portable<smaller_number, int, double>
+    portable<smaller_number, int, int>
+
+[portable] fold.cpp | fold.cpp: else for (Py_ssize_t k = 0; k < width; ++k) to[k] = Op::join(to[k - out_row], Op::load(from[k * step], 0));
+    scan<all_so_far, bool>
+    scan<any_so_far, bool>
+    scan<product<double>, double>
+    scan<product<double>, int>
+    scan<sum<double>, double>
+    scan<sum<double>, int>
+    scan<sum<int>, bool>
+    scan<sum<int>, int>
+
+[portable] fold.cpp | fold.cpp: else if (step == 1) for (Py_ssize_t k = 0; k < width; ++k) to[k] = Op::join(to[k - out_row], Op::load(from[k], 0));
+    scan<all_so_far, bool>
+    scan<any_so_far, bool>
+    scan<product<double>, double>
+    scan<product<double>, int>
+    scan<sum<double>, double>
+    scan<sum<double>, int>
+    scan<sum<int>, bool>
+    scan<sum<int>, int>
+
+[portable] fold.cpp | fold.cpp: for (; i + lanes <= size; i += lanes) for (Py_ssize_t k = 0; k < lanes; ++k) part[k] += Op::load(a[(i + k) * step], center);
+    portable_fold<own_squares, double>
+    portable_fold<own_squares, int>
+    portable_fold<squares, double>
+    portable_fold<squares, int>
+    portable_fold<sum<double>, double>
+    portable_fold<sum<double>, int>
+    portable_fold<sum_but_nan, double>
+
+[portable] fold.cpp | fold.cpp: for (; i + lanes <= size; i += lanes) for (Py_ssize_t k = 0; k < lanes; ++k) part[k] = Op::join(part[k], Op::load(a[(i + k) * step], center));
+    places<0, int>
+    places<1, int>
+    portable_fold<count, double>
+    portable_fold<count, int>
+    portable_fold<maximum_int, int>
+    portable_fold<minimum_int, int>
+    portable_fold<sum<int>, int>
+
+[portable] fold.cpp | fold.cpp: for (; i < size; ++i) so_far = Op::join(so_far, Op::load(a[i * step], center));
+    portable_fold<every, bool>
+    portable_fold<every, double>
+    portable_fold<every, int>
+    portable_fold<some, bool>
+    portable_fold<some, double>
+    portable_fold<some, int>
+
+[portable] fold.cpp | fold.cpp: for (; size >= 4; size -= 4, a += 4 * step) for (Py_ssize_t k = 0; k < 4; ++k) part[k] += a[k * step] != 0;
+    portable_fold<count, bool>
+    portable_fold<sum<int>, bool>
+
+[portable] fold.cpp | fold.cpp: for (Py_ssize_t i = 0; i < p.count; ++i, a += p.row) for (int k = 0; k < Width; ++k) part[k] = Op::join(part[k], Op::load(a[k * p.step], center[k]));
+    portable_fold<count, bool>
+    portable_fold<count, double>
+    portable_fold<count, int>
+    portable_fold<every, bool>
+    portable_fold<every, double>
+    portable_fold<every, int>
+    portable_fold<some, bool>
+    portable_fold<some, double>
+    portable_fold<some, int>
+    portable_fold<sum<int>, bool>
+
+[portable] fold.cpp | fold.cpp: for (Py_ssize_t i = 0; i < p.count; ++i, a += p.row, out += p.out_row) *out = Op::join(Op::join(Op::join(*out, Op::load(a[0], 0.0)), Op::load(a[p.step], 0.0)),
+    portable_fold<maximum_but_nan, double>
+    portable_fold<maximum_float, double>
+    portable_fold<minimum_but_nan, double>
+    portable_fold<minimum_float, double>
+
+[portable] fold.cpp | fold.cpp: for (Py_ssize_t i = 0; i < size; ++i) missing |= std::isnan(static_cast<const double *>(out)[i]);
+    nvarray_fold
+
+[portable] fold.cpp | fold.cpp: for (Py_ssize_t i = 0; i < size; ++i) so_far = Op::join(so_far, Op::load(a[i * step], center));
+    places<0, int>
+    places<1, int>
+    portable_fold<count, double>
+    portable_fold<count, int>
+    portable_fold<every, bool>
+    portable_fold<maximum_int, int>
+    portable_fold<minimum_int, int>
+    portable_fold<some, bool>
+    portable_fold<sum<int>, int>
+
+[portable] fold.cpp | fold.cpp: for (Py_ssize_t i = 0; i < size; ++i) total += a[i * step] != 0;
+    portable_fold<count, bool>
+    portable_fold<sum<int>, bool>
+
+[portable] fold.cpp | fold.cpp: for (Py_ssize_t i = start; i < stop; ++i) counts += (((a[i].bits & most) + most) | a[i].bits) >> 7 & low;
+    portable_fold<count, bool>
+    portable_fold<sum<int>, bool>
+
+[portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < look; ++k) found |= byte((a[(i + k) * step] != 0) == Largest);
+    places<0, bool>
+    places<1, bool>
+
+[portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < look; ++k) here = byte(Op::join(here, Op::load(a[(i + k) * step], center)));
+    portable_fold<every, bool>
+    portable_fold<every, double>
+    portable_fold<every, int>
+    portable_fold<every_one, bool>
+    portable_fold<some, bool>
+    portable_fold<some, double>
+    portable_fold<some, int>
+
+[portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < p.size; ++k) out[k * p.out_step] = Op::join( out[k * p.out_step], Op::load(a[k * p.step], centered ? center[k * p.out_step] : 0.0));
+    portable_fold<maximum_but_nan, double>
+    portable_fold<maximum_float, double>
+    portable_fold<minimum_but_nan, double>
+    portable_fold<minimum_float, double>
+    portable_fold<own_squares, double>
+    portable_fold<own_squares, int>
+    portable_fold<product<double>, double>
+    portable_fold<product<double>, int>
+    portable_fold<squares, double>
+    portable_fold<squares, int>
+    portable_fold<sum<double>, double>
+    portable_fold<sum<double>, int>
+    portable_fold<sum_but_nan, double>
+
+[portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < p.size; ++k) out[k] = Op::join(out[k], Op::load(a[k], centered ? center[k] : 0.0));
+    portable_fold<maximum_but_nan, double>
+    portable_fold<maximum_float, double>
+    portable_fold<minimum_but_nan, double>
+    portable_fold<minimum_float, double>
+    portable_fold<own_squares, double>
+    portable_fold<own_squares, int>
+    portable_fold<product<double>, double>
+    portable_fold<product<double>, int>
+    portable_fold<squares, double>
+    portable_fold<squares, int>
+    portable_fold<sum<double>, double>
+    portable_fold<sum<double>, int>
+    portable_fold<sum_but_nan, double>
+
+[portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < size; ++k) part[k] = byte(part[k] + (row[k * p.step] != 0));
+    portable_fold<count, bool>
+    portable_fold<sum<int>, bool>
+
+[portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < size; ++k) part[k] = byte(part[k] + (row[k] != 0));
+    portable_fold<count, bool>
+    portable_fold<sum<int>, bool>
+
+[portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < size; ++k) row[n][k] = a[n * p.row + (start + k) * p.step];
+    portable_fold<every, bool>
+    portable_fold<every_one, bool>
+    portable_fold<own_squares, bool>
+    portable_fold<product<double>, bool>
+    portable_fold<some, bool>
+    portable_fold<squares, bool>
+    portable_fold<sum<double>, bool>
+
+[portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < size; ++k) { const double center = centered ? centers[k] : 0.0;
+    portable_fold<count, double>
+    portable_fold<count, int>
+    portable_fold<every, bool>
+    portable_fold<every, double>
+    portable_fold<every, int>
+    portable_fold<every_one, bool>
+    portable_fold<maximum_but_nan, double>
+    portable_fold<maximum_float, double>
+    portable_fold<maximum_int, int>
+    portable_fold<minimum_but_nan, double>
+    portable_fold<minimum_float, double>
+    portable_fold<minimum_int, int>
+    portable_fold<own_squares, double>
+    portable_fold<own_squares, int>
+    portable_fold<product<double>, double>
+    portable_fold<product<double>, int>
+    portable_fold<some, bool>
+    portable_fold<some, double>
+    portable_fold<some, int>
+    portable_fold<squares, double>
+    portable_fold<squares, int>
+    portable_fold<sum<double>, double>
+    portable_fold<sum<double>, int>
+    portable_fold<sum<int>, int>
+    portable_fold<sum_but_nan, double>
+
+[portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < width; ++k) out[(start + k) * out_step] = place[k] == count ? 0 : place[k];
+    place_in_columns<0, bool>
+    place_in_columns<1, bool>
+
+[portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < width; ++k) out[(start + k) * out_step] = place[k];
+    places<0, double>
+    places<0, int>
+    places<1, double>
+    places<1, int>
+
+[portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < width; ++k) part[k] = byte(part[k] + (a[k * step] != 0));
+    portable_fold<count, bool>
+    portable_fold<sum<int>, bool>
+
+[portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < width; ++k) part[k] = start, sums[k] = 0;
+    long_extremes<maximum_float>
+    long_extremes<minimum_float>
+    portable_fold<maximum_but_nan, double>
+    portable_fold<minimum_but_nan, double>
+
+[portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < width; ++k) place[k] = count;
+    place_in_columns<0, bool>
+    place_in_columns<1, bool>
+
+[portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < width; ++k) total += part[k];
+    portable_fold<count, bool>
+    portable_fold<sum<int>, bool>
+
+[portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < width; ++k) { const A x = value(here[k * step]);
+    places<0, int>
+    places<1, int>
+
+[portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < width; ++k) { const bool wins = ((here[k * step] != 0) == Largest) & (place[k] == count);
+    place_in_columns<0, bool>
+    place_in_columns<1, bool>
+
+[portable] fold.cpp | fold.cpp: for (Py_ssize_t k = 0; k < width; ++k) { const double x = here[k * step];
+    long_extremes<maximum_float>
+    long_extremes<minimum_float>
+    portable_fold<maximum_but_nan, double>
+    portable_fold<minimum_but_nan, double>
+
+[portable] fold.cpp | fold.cpp: for (int k = 0; k < Width; ++k) out[k * p.out_step] = part[k];
+    portable_fold<maximum_but_nan, double>
+    portable_fold<maximum_float, double>
+    portable_fold<minimum_but_nan, double>
+    portable_fold<minimum_float, double>
+    portable_fold<own_squares, bool>
+    portable_fold<own_squares, double>
+    portable_fold<own_squares, int>
+    portable_fold<product<double>, bool>
+    portable_fold<product<double>, double>
+    portable_fold<product<double>, int>
+    portable_fold<squares, bool>
+    portable_fold<squares, double>
+    portable_fold<squares, int>
+    portable_fold<sum<double>, bool>
+    portable_fold<sum<double>, double>
+    portable_fold<sum<double>, int>
+    portable_fold<sum_but_nan, double>
+
+[portable] fold.cpp | fold.cpp: if (!i) for (Py_ssize_t k = 0; k < width; ++k) to[k] = Op::load(from[k * step], 0);
+    scan<all_so_far, bool>
+    scan<any_so_far, bool>
+    scan<product<double>, double>
+    scan<product<double>, int>
+    scan<product<int>, bool>
+    scan<product<int>, int>
+    scan<sum<double>, double>
+    scan<sum<double>, int>
+    scan<sum<int>, bool>
+    scan<sum<int>, int>
+
+[portable] library.cpp | library.cpp: for (Py_ssize_t i = 0; i < size; ++i) out[i] = calculate(source[i * step]);
+    nvarray_power_loop
+
+[portable] library.cpp | library.cpp: for (Py_ssize_t i = 0; i < size; ++i) out[i] = calculate(source[i]);
+    nvarray_power_loop
+
+[portable] library.cpp | library.cpp: for (Py_ssize_t i = 0; i < size; ++i) out[i] = library<call>(number(from[i * step]));
+    library_loop<0, bool>
+    library_loop<1, bool>
+    library_loop<10, bool>
+    library_loop<11, bool>
+    library_loop<12, bool>
+    library_loop<13, bool>
+    library_loop<2, bool>
+    library_loop<3, bool>
+    library_loop<4, bool>
+    library_loop<5, bool>
+    library_loop<6, bool>
+    library_loop<7, bool>
+    library_loop<8, bool>
+    library_loop<9, bool>
+
+[portable] move.cpp | move.cpp: else for (Py_ssize_t i = 0; i < size; ++i) some = byte(some + (from[(start + i) * s[last]] != 0));
+    nvarray_mask_count
+
+[portable] move.cpp | move.cpp: for (; i < size; ++i) to[i] = chosen(mask[i], same, to[i]);
+    nvarray_mask_scatter
+
+[portable] move.cpp | move.cpp: for (; i < size; ++i) to[i] = from[-i];
+    nvarray_gather
+    pair_plane<bool>
+    scatter_places<bool>
+
+[portable] move.cpp | move.cpp: for (Py_ssize_t i = 0; i < rows; ++i) { const T same = from[i * step];
+    pair_plane<bool> x2
+    pair_plane<word> x2
+
+[portable] move.cpp | move.cpp: for (Py_ssize_t i = 0; i < size; ++i) to[i] = from[2 * i];
+    nvarray_gather
+    pair_plane<bool>
+    scatter_places<bool>
+
+[portable] move.cpp | move.cpp: for (Py_ssize_t k = 0; k + 8 < p.size; k += 8) clean_eight(from + k, to + k);
+    pair_plane
+
+[portable] move.cpp | move.cpp: if (s[last] == 1) for (Py_ssize_t i = 0; i < size; ++i) some = byte(some + (from[start + i] != 0));
+    nvarray_mask_count
+
+[portable] move.cpp | move.cpp: if (to_step == 1) for (Py_ssize_t i = 0; i < size; ++i) to[i] = same;
+    nvarray_gather
+    pair_plane<word>
+    scatter_places<word>
+
+[portable] move.cpp | pairs.h: for (; size >= 4; size -= 4, from += 4 * from_step, to += 4 * to_step) { const T a = from[0], b = from[from_step], c = from[2 * from_step], d = from[3 * from_step];
+    nvarray_gather
+
+[portable] move.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[-i]), PAIRS_OPERAND(B, b[i]));
+    portable<as_truth, bool, bool>
+
+[portable] move.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[-i]), y);
+    portable<as<double>, int, bool>
+    portable<as<int>, double, bool>
+    portable<as_truth, bool, bool>
+
+[portable] move.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i * step_a]), PAIRS_OPERAND(B, b[i * step_b]));
+    portable<as<double>, bool, bool>
+    portable<as<int>, bool, bool>
+    portable<as_truth, bool, bool>
+
+[portable] move.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i * step_a]), y);
+    portable<as<double>, bool, bool>
+    portable<as<int>, bool, bool>
+    portable<as_truth, bool, bool>
+
+[portable] move.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i]), PAIRS_OPERAND(B, b[-i]));
+    portable<as_truth, bool, bool>
+
+[portable] move.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i]), PAIRS_OPERAND(B, b[i]));
+    portable<as<double>, bool, bool>
+    portable<as<double>, int, bool>
+    portable<as<int>, bool, bool>
+    portable<as<int>, double, bool>
+    portable<as_truth, bool, bool>
+    portable<as_truth, double, bool>
+    portable<as_truth, int, bool>
+
+[portable] move.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i]), y);
+    portable<as<double>, bool, bool>
+    portable<as<double>, int, bool>
+    portable<as<int>, bool, bool>
+    portable<as<int>, double, bool>
+    portable<as_truth, bool, bool>
+    portable<as_truth, double, bool>
+    portable<as_truth, int, bool>
+
+[portable] move.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(x, PAIRS_OPERAND(B, b[i * step_b]));
+    portable<as<double>, bool, bool>
+    portable<as<int>, bool, bool>
+
+[portable] move.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(x, PAIRS_OPERAND(B, b[i]));
+    portable<as<double>, bool, bool>
+    portable<as<double>, int, bool>
+    portable<as<int>, bool, bool>
+    portable<as<int>, double, bool>
+
+[portable] move.cpp | pairs.h: } while (i < size);
+    pair_plane
+
+[portable] norm.cpp | norm.cpp: for (; i + lanes <= size; i += lanes) for (Py_ssize_t k = 0; k < lanes; ++k) part[k] += Squares ? a[i + k] * a[i + k] : std::fabs(a[i + k]);
+    nvarray_norm_sums
+
+[portable] norm.cpp | norm.cpp: for (; i + lanes <= size; i += lanes) for (Py_ssize_t k = 0; k < lanes; ++k) part[k] += a[i + k] * b[i + k];
+    dot_any
+
+[portable] norm.cpp | norm.cpp: for (Py_ssize_t i = 0; i < cells; ++i) { int64_t trues;
+    nvarray_norm_sums
+
+[portable] norm.cpp | norm.cpp: for (Py_ssize_t i = 0; i < size * count; ++i) work[i] /= scale;
+    nvarray_singular_values
+
+[portable] norm.cpp | norm.cpp: for (Py_ssize_t i = 0; i < size; ++i) row[i] -= factor * other[i];
+    nvarray_determinant
+    take_any
+
+[portable] norm.cpp | norm.cpp: for (Py_ssize_t i = 0; i < size; ++i) total += (x[i] / length_x) * (y[i] / length_y);
+    nvarray_singular_values
+
+[portable] norm.cpp | norm.cpp: for (Py_ssize_t i = 0; i < size; ++i) { const double a = x[i], b = y[i];
+    nvarray_singular_values
+    turn_any
+
+[portable] norm.cpp | norm.cpp: for (Py_ssize_t j = 0; j < count; ++j) values[j] *= scale;
+    nvarray_singular_values
+
+[portable] norm.cpp | norm.cpp: for (Py_ssize_t k = 0; k < size; ++k) { const double term = Squares ? a[k] * a[k] : std::fabs(a[k]), before = total[k];
+    add_any<0>
+    add_any<1>
+
+[portable] norm.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) one[i] = from[i] < 1 ? from[i] : 1;
+    read
+
+[portable] norm.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) to[i] = T(wide[i]);
+    read
+
+[portable] norm.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) to[i] = double(from[i]);
+    read
+
+[portable] norm.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) wide[i] = one[i];
+    read
+
+[portable] norm.cpp | pairs.h: } while (i < size);
+    read
+
+[portable] places.cpp | places.cpp: for (Py_ssize_t i = 0; i < size; ++i) bad |= uint64_t(indices[i]) >= total;
+    nvarray_unravel
+
+[portable] places.cpp | places.cpp: for (Py_ssize_t j = 0; j < length; ++j) counts[j] += turns[0][j] + turns[1][j] + turns[2][j] + turns[3][j];
+    nvarray_count_bins
+
+[portable] places.cpp | places.cpp: for (Py_ssize_t k = before; k < found; ++k) targets[axis][k * apart] = at[axis];
+    nvarray_nonzero
+
+[portable] product.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) one[i] = from[i] < 1 ? from[i] : 1;
+    read<double>
+    read<unsigned int>
+
+[portable] product.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) to[i] = T(wide[i]);
+    read<double>
+    read<unsigned int>
+
+[portable] product.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) to[i] = double(from[i]);
+    read<double>
+
+[portable] product.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) wide[i] = one[i];
+    read<double>
+    read<unsigned int>
+
+[portable] product.cpp | pairs.h: } while (i < size);
+    read<bool>
+    read<double>
+    read<unsigned int>
+
+[portable] product.cpp | product.cpp: for (; i < length; ++i) total = plus(total, times(element<T>(a.at(row, i), a.kind), element<T>(b.at(i, column), b.kind)));
+    matrix_product<bool>
+
+[portable] product.cpp | product.cpp: for (Py_ssize_t i = 0; i < rows * size; ++i) to[i] = to[i] < 1 ? to[i] : 1;
+    read<bool>
+
+[portable] product.cpp | product.cpp: for (Py_ssize_t i = 0; i < size; i += lanes) for (Py_ssize_t k = 0; k < lanes; ++k) part[k] = plus(part[k], times(a[i + k], b[i + k]));
+    add_lanes_any<bool>
+    add_lanes_any<double>
+    matrix_product<bool>
+    matrix_product<double>
+    sum_lanes_any<bool>
+    sum_lanes_any<double>
+
+[portable] product.cpp | product.cpp: for (Py_ssize_t i = whole; i < size; ++i) total = plus(total, times(a[i], b[i]));
+    sum_lanes_any<bool>
+
+[portable] product.cpp | product.cpp: for (Py_ssize_t j = 0; j < size; ++j) out[j] = T(a[j] * b[j] - c[j] * d[j]);
+    cross_rows<double>
+    subtract_pairs_any<bool>
+    subtract_pairs_any<double>
+
+[portable] product.cpp | product.cpp: for (Py_ssize_t j = 0; j < size; ++j) out[j] = plus(out[j], times(a, rows[j]));
+    add_rows_any<bool>
+    add_rows_any<double>
+
+[portable] product.cpp | product.cpp: for (Py_ssize_t j = 0; j < size; ++j) out[j] = plus(out[j], times(a[j], b[j]));
+    add_pairs_any<bool>
+    add_pairs_any<double>
+    every_pair<bool, nvarray_paired_product(nvarray_side const*, int, nvarray_side const*, int, int const*, int, int, int, void*)::{lambda(auto:1*)#1}::operator()<bool>(bool*) const::{lambda(table const&, table const&, auto:1*)#1}>
+    paired_product<double>
+
+[portable] product.cpp | product.cpp: for (Py_ssize_t j = 0; j < size; ++j) out[j] = plus(plus(plus(plus(out[j], times(a, w[j])), times(b, x[j])), times(c, y[j])), times(d, z[j]));
+    add_rows_any<bool>
+    add_rows_any<double>
+
+[portable] product.cpp | product.cpp: for (Py_ssize_t k = 0; k < length; ++k) total = plus(total, times(a[i * a_row + k * a_step], b[k * b_row + j * b_step]));
+    matrix_product<bool>
+
+[portable] random.cpp | random.cpp: for (Py_ssize_t i = 0; i < part; ++i) out[start + i] = values[i] != 0;
+    nvarray_random_bool
+
+[portable] random.cpp | random.cpp: for (int i = 0; i < size; ++i) { uint32_t word = state[i];
+    nvarray_random_engine::refill
+
+[portable] random.cpp | random.cpp: for (int i = 0; i < wrap; ++i) state[i] = twist(state[i], state[i + 1], state[i + middle]);
+    nvarray_random_engine::refill
+
+[portable] random.cpp | random.cpp: for (int i = wrap; i < size - 1; ++i) state[i] = twist(state[i], state[i + 1], state[i - wrap]);
+    nvarray_random_engine::refill
+
+[portable] random.cpp | random.cpp: for (int j = 0; j < block / 2; ++j) out[i + j] = between(drawn[2 * j], drawn[2 * j + 1]);
+    nvarray_random_real
+
+[portable] random.cpp | random.cpp: for (int j = 0; j < block; ++j) drawn[j] = double(int32_t(draws[j] ^ 0x80000000u)) + 0x1p31;
+    nvarray_random_real
+
+[portable] range.cpp | range.cpp: for (; i + lanes <= size; i += lanes, first += lanes * stride) for (int j = 0; j < lanes; ++j) out[i + j] = int64_t(first + away[j]);
+    nvarray_int_range
+
+[portable] range.cpp | range.cpp: for (Py_ssize_t i = 0; i < rows; ++i) target[i * inner + j] = from[j] + double(i) / double(parts) * distance;
+    nvarray_spread
+
+[portable] range.cpp | range.cpp: for (Py_ssize_t i = 0; i < size; ++i) out[i] = start + double(i) * step != 0.0;
+    nvarray_float_range_as_bool
+
+[portable] range.cpp | range.cpp: for (Py_ssize_t j = 0; j < inner; ++j) row[j] = from[j] + double(i) * step[j];
+    nvarray_spread
+
+[portable] range.cpp | range.cpp: for (Py_ssize_t j = 0; j < inner; ++j) step[j] = parts > 0 ? (to[j] - from[j]) / double(parts) : to[j] - from[j];
+    nvarray_spread
+
+[portable] range.cpp | range.cpp: for (int j = 0; i < size; ++i, ++j) out[i] = int64_t(first + away[j]);
+    nvarray_int_range
+
+[portable] search.cpp | search.cpp: for (Py_ssize_t k = 0; k < count; ++k) outside |= int(!passes<Right>(below, queries[k])) | int(passes<Right>(above, queries[k]));
+    nvarray_interp
+    search<double, bool>
+    search<double, double>
+    search<double, int>
+    search<int, bool>
+    search<int, int>
+
+[portable] search.cpp | search.cpp: for (Py_ssize_t k = 0; k < count; ++k) place[k] += low;
+    nvarray_interp
+    search<double, bool>
+    search<double, double>
+    search<double, int>
+    search<int, bool>
+    search<int, int>
+
+[portable] search.cpp | search.cpp: for (Py_ssize_t k = 0; k < count; ++k) place[k] += passes<Right>(converted<T>(value(data[place[k] * step])), queries[k]);
+    search<double, int>
+
+[portable] search.cpp | search.cpp: for (Py_ssize_t k = 0; k < some; ++k) { const double x = queries[start + k], y = rise * (x - from) + base;
+    nvarray_interp
+
+[portable] single.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[-i]), PAIRS_OPERAND(B, b[i]));
+    portable<absolute, bool, bool>
+    portable<invert, bool, bool>
+    portable<logical_not, bool, bool>
+    portable<positive, bool, bool>
+    portable<sign, bool, bool>
+
+[portable] single.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[-i]), y);
+    portable<absolute, bool, bool>
+    portable<absolute, double, bool>
+    portable<absolute, int, bool>
+    portable<ceil_of, double, bool>
+    portable<floor_of, double, bool>
+    portable<invert, bool, bool>
+    portable<invert, int, bool>
+    portable<logical_not, bool, bool>
+    portable<negative, double, bool>
+    portable<negative, int, bool>
+    portable<positive, bool, bool>
+    portable<round_even, double, bool>
+    portable<round_even, int, bool>
+    portable<sign, bool, bool>
+    portable<sign, double, bool>
+    portable<sign, int, bool>
+    portable<square_root, double, bool>
+    portable<square_root, int, bool>
+    portable<trunc_of, double, bool>
+
+[portable] single.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i * step_a]), PAIRS_OPERAND(B, b[i * step_b]));
+    portable<absolute, bool, bool>
+    portable<invert, bool, bool>
+    portable<logical_not, bool, bool>
+    portable<positive, bool, bool>
+    portable<round_even, bool, bool>
+    portable<sign, bool, bool>
+    portable<square_root, bool, bool>
+
+[portable] single.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i * step_a]), y);
+    portable<absolute, bool, bool>
+    portable<absolute, int, bool>
+    portable<invert, bool, bool>
+    portable<logical_not, bool, bool>
+    portable<positive, bool, bool>
+    portable<round_even, bool, bool>
+    portable<sign, bool, bool>
+    portable<sign, double, bool>
+    portable<sign, int, bool>
+    portable<square_root, bool, bool>
+    portable<square_root, int, bool>
+
+[portable] single.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i]), PAIRS_OPERAND(B, b[-i]));
+    portable<absolute, bool, bool>
+    portable<invert, bool, bool>
+    portable<logical_not, bool, bool>
+    portable<positive, bool, bool>
+    portable<sign, bool, bool>
+
+[portable] single.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i]), PAIRS_OPERAND(B, b[i]));
+    portable<absolute, bool, bool>
+    portable<absolute, double, bool>
+    portable<absolute, int, bool>
+    portable<ceil_of, double, bool>
+    portable<floor_of, double, bool>
+    portable<invert, bool, bool>
+    portable<invert, int, bool>
+    portable<is_finite, double, bool>
+    portable<is_inf, double, bool>
+    portable<is_minus_inf, double, bool>
+    portable<is_nan, double, bool>
+    portable<is_plus_inf, double, bool>
+    portable<logical_not, bool, bool>
+    portable<logical_not, double, bool>
+    portable<logical_not, int, bool>
+    portable<negative, double, bool>
+    portable<negative, int, bool>
+    portable<positive, bool, bool>
+    portable<positive, double, bool>
+    portable<positive, int, bool>
+    portable<round_even, bool, bool>
+    portable<round_even, double, bool>
+    portable<round_even, int, bool>
+    portable<sign, bool, bool>
+    portable<sign, double, bool>
+    portable<sign, int, bool>
+    portable<sign_bit, int, bool>
+    portable<square_root, bool, bool>
+    portable<square_root, double, bool>
+    portable<square_root, int, bool>
+    portable<trunc_of, double, bool>
+
+[portable] single.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(PAIRS_OPERAND(A, a[i]), y);
+    portable<absolute, bool, bool>
+    portable<absolute, double, bool>
+    portable<absolute, int, bool>
+    portable<ceil_of, double, bool>
+    portable<floor_of, double, bool>
+    portable<invert, bool, bool>
+    portable<invert, int, bool>
+    portable<is_finite, double, bool>
+    portable<is_inf, double, bool>
+    portable<is_minus_inf, double, bool>
+    portable<is_nan, double, bool>
+    portable<is_plus_inf, double, bool>
+    portable<logical_not, bool, bool>
+    portable<logical_not, double, bool>
+    portable<logical_not, int, bool>
+    portable<negative, double, bool>
+    portable<negative, int, bool>
+    portable<positive, bool, bool>
+    portable<positive, double, bool>
+    portable<positive, int, bool>
+    portable<round_even, bool, bool>
+    portable<round_even, double, bool>
+    portable<round_even, int, bool>
+    portable<sign, bool, bool>
+    portable<sign, double, bool>
+    portable<sign, int, bool>
+    portable<sign_bit, int, bool>
+    portable<square_root, bool, bool>
+    portable<square_root, double, bool>
+    portable<square_root, int, bool>
+    portable<trunc_of, double, bool>
+
+[portable] single.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(x, PAIRS_OPERAND(B, b[i * step_b]));
+    portable<round_even, bool, bool>
+    portable<square_root, bool, bool>
+
+[portable] single.cpp | pairs.h: for (Py_ssize_t i = 0; i < size; ++i) out[i] = Op::of(x, PAIRS_OPERAND(B, b[i]));
+    portable<absolute, double, bool>
+    portable<absolute, int, bool>
+    portable<ceil_of, double, bool>
+    portable<floor_of, double, bool>
+    portable<invert, int, bool>
+    portable<negative, double, bool>
+    portable<negative, int, bool>
+    portable<positive, double, bool>
+    portable<positive, int, bool>
+    portable<round_even, bool, bool>
+    portable<round_even, double, bool>
+    portable<round_even, int, bool>
+    portable<sign, double, bool>
+    portable<sign, int, bool>
+    portable<square_root, bool, bool>
+    portable<square_root, double, bool>
+    portable<square_root, int, bool>
+    portable<trunc_of, double, bool>
+
+[portable] single.cpp | pairs.h: } while (i < size);
+    pair_plane
+
+[portable] sort.cpp | sort.cpp: for (Py_ssize_t i = 0; i < rows; ++i) order[i] = i;
+    nvarray_sort_rows
+
+[portable] sort.cpp | sort.cpp: for (Py_ssize_t i = 0; i < size; ++i) keys[i] = int64_t(key(run[i]) ^ sign);
+    sort_tiny<placed>
+    sort_tiny<unsigned int>
+
+[portable] sort.cpp | sort.cpp: for (Py_ssize_t i = 0; i < size; ++i) put(room[lane * size + i], flip, to + i * to_step + lane * to_across);
+    sort_axis<bool, placed, int>
+    sort_axis<bool, unsigned int, bool>
+    sort_axis<double, placed, int>
+    sort_axis<double, unsigned int, double>
+    sort_axis<int, placed, int>
+    sort_axis<int, unsigned int, int>
+
+[portable] sort.cpp | sort.cpp: for (Py_ssize_t i = 1; i < size; ++i) low = std::min(low, key(run[i])), high = std::max(high, key(run[i]));
+    sort_run<double, placed>
+    sort_run<double, unsigned int>
+    sort_run<int, placed>
+    sort_run<int, unsigned int>
+
+[portable] sort.cpp | sort.cpp: for (Py_ssize_t i = 1; i < size; ++i) { disorder |= key(run[i]) < key(run[i - 1]);
+    sort_axis<bool, placed, int>
+    sort_axis<bool, unsigned int, bool>
+    sort_axis<double, placed, int>
+    sort_axis<double, unsigned int, double>
+    sort_axis<int, placed, int>
+    sort_axis<int, unsigned int, int>
+
+[portable] sort.cpp | sort.cpp: for (Py_ssize_t j = 0, stop = together ? lanes : size; j < stop; ++j) { const Py_ssize_t lane = together ? j : i, at = together ? i : j;
+    sort_axis<bool, placed, int>
+    sort_axis<bool, unsigned int, bool>
+    sort_axis<double, placed, int>
+    sort_axis<int, placed, int>
+    sort_axis<int, unsigned int, int>
+
+[portable] sort.cpp | sort.cpp: for (Py_ssize_t j = 0; j < i; ++j) { const int64_t later = here < keys[j] ? 1 : 0;
+    sort_tiny<placed>
+    sort_tiny<unsigned int>
+
+[portable] sort.cpp | sort.cpp: for (Py_ssize_t lane = 0; lane < lanes; ++lane) put(room[lane * size + i], flip, to + i * to_step + lane * to_across);
+    sort_axis<double, unsigned int, double>
+
+[portable] sort.cpp | sort.cpp: for (int32_t n = place[i + 1]; n; --n) make(run++, group.low + bits64(i), 0);
+    deal<int, unsigned int, grouping<int>>
+
+[portable] sort.cpp | sort.cpp: if (places) for (Py_ssize_t i = 0; i < size; ++i) static_cast<int64_t *>(out)[i] = i;
+    nvarray_sort
+
+[portable] sort.cpp | sort.cpp: if (step == 1) for (Py_ssize_t j = 0; j < stop; ++j) wrong |= int64_t(!(from[j] <= from[j + 1]));
+    nvarray_sort

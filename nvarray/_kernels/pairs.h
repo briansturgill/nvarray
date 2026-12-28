@@ -117,13 +117,14 @@ enum truth : unsigned char {};
 // `test ? a : b`. GCC tends to make a branch of the plain form, and then no vector.
 // MSVC makes no vector of anything but the plain form, not even in a function. Files
 // that report no errors can tell GCC so, and then the plain form is best before GCC 12.
+// From GCC 14 on, `(a & mask) | (b & ~mask)` counts as the plain form, so it is an xor.
 #if defined(__GNUC__) && !defined(__clang__) && !(defined(PAIRS_NO_TRAPS) && __GNUC__ < 12)
 PAIRS_INLINE double choose(bool test, double a, double b) {
     uint64_t x, y;
     std::memcpy(&x, &a, sizeof(x));
     std::memcpy(&y, &b, sizeof(y));
     const uint64_t mask = 0 - uint64_t(test);
-    x = (x & mask) | (y & ~mask);
+    x = y ^ ((x ^ y) & mask);
     std::memcpy(&a, &x, sizeof(a));
     return a;
 }
