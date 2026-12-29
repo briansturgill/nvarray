@@ -1,4 +1,4 @@
-"""Check column-major worker tails against the serial kernel and NumPy."""
+"""Check column-major tails against the serial kernel and NumPy."""
 
 import ctypes
 import gc

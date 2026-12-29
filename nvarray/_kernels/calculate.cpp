@@ -8,7 +8,6 @@
 #include "move.h"
 #include "native.h"
 #include "pairs.h"
-#include "threads.h"
 
 #include <cfenv>
 #include <cstdlib>
@@ -132,12 +131,6 @@ inline kernel track(int op, int left, int right) {
     return shared(op, left, right);
 }
 
-// What a few threads do faster than one: arithmetic with floats, and the quick loops with ints.
-PAIRS_INLINE bool shares(int op, int left_kind, int right_kind) {
-    if (left_kind != right_kind) return false;
-    return left_kind == 0 ? op <= nvarray_divide : left_kind == 1 && (op == nvarray_add || (op >= nvarray_and && op <= nvarray_xor));
-}
-
 // Every float calculation reports, and so does division between integers. "And" and
 // "or" have nothing to say, but a signaling NaN tested for truth sets a flag. NumPy
 // leaves that flag up after "xor", and so do we.
@@ -258,8 +251,7 @@ int nvarray_calculate_run(const void *left, int left_kind, Py_ssize_t left_step,
         else if (size <= short_run && op >= nvarray_maximum)
             nvarray_extreme_loop(op, left_kind, right_kind, true)(
                 left, left_step, right, right_step, out, size);
-        else if (size < shared_run || left_step != 1 || right_step != 1 || !shares(op, left_kind, right_kind) ||
-                 !nvarray_share(track(op, left_kind, right_kind), left, 1, 8, right, 1, 8, out, 8, size))
+        else
             track(op, left_kind, right_kind)(
                 left, left_step, right, right_step, out, size);
     };
@@ -283,8 +275,6 @@ int nvarray_calculate(const nvarray_side *left, const nvarray_side *right,
         }
     }
     const auto run = [&] {
-        if (!loop && shares(op, left->kind, right->kind))
-            return pair_walk(sharing{track(op, left->kind, right->kind)}, left, right, out, 8, out_steps, dims, ndim);
         pair_walk(loop ? loop : track(op, left->kind, right->kind), left, right, out, out_kind == 2 ? 1 : 8,
                   out_steps, dims, ndim);
     };

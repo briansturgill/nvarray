@@ -1,4 +1,4 @@
-"""Native loops, worker threads and the plain loops they stand on give the same answers."""
+"""Native loops and the plain loops they stand on give the same answers."""
 
 import warnings
 from typing import Any
@@ -176,20 +176,19 @@ def test_norm_of_whole_numbers(order: int) -> None:
 
 
 @pytest.mark.parametrize("name", ["add", "divide", "less", "sqrt", "isnan", "negative"])
-def test_long_runs_shared_between_threads(name: str) -> None:
-    """Long packed runs give the same answers and warnings, call after call."""
+def test_long_runs(name: str) -> None:
+    """Long packed runs give the same answers and warnings."""
     left, right = np.random.default_rng(2).normal(size=(2, 50_001))
     left, right[[7, 40_000]] = np.abs(left), 0.0
     inputs = (left, right) if name in ("add", "divide", "less") else (left,)
     arrays = [nv.asarray(x) for x in inputs]
     with np.errstate(all="ignore"):
         expected = getattr(np, name)(*inputs)
-    for _ in range(30):
-        with warnings.catch_warnings(record=True) as found:
-            warnings.simplefilter("always")
-            result = getattr(nv, name)(*arrays)
-        same(result, expected)
-        assert len(found) == (name == "divide")
+    with warnings.catch_warnings(record=True) as found:
+        warnings.simplefilter("always")
+        result = getattr(nv, name)(*arrays)
+    same(result, expected)
+    assert len(found) == (name == "divide")
 
 
 SPECIAL = [0.0, -0.0, 1.0, -1.0, np.nan, np.inf, -np.inf, 5e-324]

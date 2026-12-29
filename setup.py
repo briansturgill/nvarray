@@ -177,7 +177,6 @@ class IncrementalBuildExt(build_ext):
             self.force = force
 
 
-thread_flags = ["-pthread"] if sys.platform == "linux" else []
 # Nothing reads errno after a math function, and without it sqrt is one instruction.
 # A product is rounded before it is added, or the last bits would vary by machine.
 cpp_flags = (
@@ -202,8 +201,7 @@ setup(
                 ["nvarray/_core.pyx", *kernel_sources],
                 depends=kernel_headers,
                 language="c++",
-                extra_compile_args=thread_flags + cpp_flags,
-                extra_link_args=thread_flags,
+                extra_compile_args=cpp_flags,
             )
         ],
         compiler_directives={

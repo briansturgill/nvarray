@@ -1131,7 +1131,7 @@ avx2	shift_left int bool, number array	1.00
 avx2	shift_left int bool, stepped array	1.04
 avx2	shift_left bool int, array array	1.00
 avx2	shift_left bool int, array number	1.00
-avx2	shift_left bool int, number array	1.95
+avx2	shift_left bool int, number array	1.00
 avx2	shift_left bool int, stepped array	1.01
 avx2	shift_left bool bool, array array	1.00
 avx2	shift_left bool bool, array number	1.00

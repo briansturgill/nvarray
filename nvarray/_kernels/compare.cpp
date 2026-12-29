@@ -6,7 +6,6 @@
 #endif
 #include "compare.h"
 #include "pairs.h"
-#include "threads.h"
 
 namespace {
 
@@ -87,8 +86,7 @@ void nvarray_compare_run(const void *left, int left_kind, Py_ssize_t left_step,
         nvarray_compare_run(right, right_kind, right_step, left, left_kind, left_step, out, size, op - 4);
     } else if (size <= short_run) {
         brief_table[op][left_kind][right_kind](left, left_step, right, right_step, out, size);
-    } else if (size < shared_run || left_kind || right_kind || left_step != 1 || right_step != 1 ||
-               !nvarray_share(track(op, 0, 0), left, 1, 8, right, 1, 8, out, 1, size)) {
+    } else {
         track(op, left_kind, right_kind)(
             left, left_step, right, right_step, out, size);
     }
@@ -101,7 +99,6 @@ void nvarray_compare(const nvarray_side *left, const nvarray_side *right,
         nvarray_compare(right, left, out, out_steps, dims, ndim, op - 4);
         return;
     }
-    if (!left->kind && !right->kind) pair_walk(sharing{track(op, 0, 0)}, left, right, out, 1, out_steps, dims, ndim);
-    else pair_walk(track(op, left->kind, right->kind), left, right, out, 1, out_steps, dims, ndim);
+    pair_walk(track(op, left->kind, right->kind), left, right, out, 1, out_steps, dims, ndim);
 }
 #endif

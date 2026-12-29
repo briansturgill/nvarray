@@ -23,8 +23,6 @@ from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parent.parent
 KERNELS = Path("nvarray", "_kernels")
-# Threads run on any machine, however few processors it has.
-THREADS = "-DNVARRAY_LEAST_PROCESSORS=1"
 # These two compile the loops themselves, or time them.
 LEFT_OUT = ("test_vectorized_loops.py", "test_vector_speed.py", "test_benchmark.py")
 GCOV = "xcrun llvm-cov gcov" if sys.platform == "darwin" else "gcov"
@@ -74,8 +72,6 @@ FAULTS = [
     Fault("other bytes than one in a mask", "places.cpp", "(((eight[0] & most) + most) | eight[0]) >> 7 & low", "eight[0] & low"),
     Fault("no room for eight places", "places.cpp", "done + 8 <= count ? 8", "done + 7 <= count ? 8"),
     Fault("one infinity for the other", "single.cpp", "question<native::minus_infinity,", "question<native::plus_infinity,"),
-    Fault("a worker's warning is lost", "threads.cpp", "completed[i].flags = float_status();", "completed[i].flags = 0;"),
-    Fault("last part of a job for threads", "threads.cpp", "part == workers ? job.size - from : job.chunk", "job.chunk"),
 ]  # fmt: skip
 
 
@@ -137,7 +133,7 @@ def unreached(jobs: int) -> int:
     for common in (False, True):
         with tempfile.TemporaryDirectory(prefix="nvarray-unreached-") as name:
             folder = checkout(Path(name).resolve())
-            flags = f"-O1 --coverage -fno-inline {THREADS}"
+            flags = "-O1 --coverage -fno-inline"
             print(
                 "Building with counters,", "common loops only" if common else "native"
             )
@@ -200,7 +196,7 @@ def faults(jobs: int, wanted: str) -> int:
         if (ROOT / KERNELS / fault.file).read_text().count(fault.right) != 1:
             print(f"{fault.file} has changed: look at the fault '{fault.what}' again")
             return 2
-    flags = f"-O1 {THREADS}"
+    flags = "-O1"
     with tempfile.TemporaryDirectory(prefix="nvarray-faults-") as name:
         first = checkout(Path(name).resolve() / "0")
         print("Building, and running the tests without a fault")
@@ -228,9 +224,7 @@ def faults(jobs: int, wanted: str) -> int:
             try:
                 if not build(folder, flags):
                     return fault, "it does not compile"
-                # Worker threads can be too busy to take part, so a miss gets a second try.
-                found = failure(folder, *files) or failure(folder, *files[: len(FIRST)])
-                return fault, found
+                return fault, failure(folder, *files)
             finally:
                 file.write_text(text)
                 copies.append(folder)

@@ -1475,7 +1475,7 @@ def test_unravel_scalar_index_protocol(order):
     )
 
 
-def test_parallel_worker_rounding_and_postfork_reuse():
+def test_long_run_rounding_and_fork():
     import subprocess
     import sys
     import platform
@@ -1659,7 +1659,7 @@ def test_reflected_integer_remainder_dispatch(reverse, reuse):
     assert_result(actual, np.remainder(117, data))
 
 
-def test_parallel_worker_subtract_output():
+def test_long_run_subtract_output():
     left = np.linspace(-4.0, 3.0, 131073)
     right = np.linspace(2.0, -5.0, left.size)
     a, b = nv.array(left), nv.array(right)

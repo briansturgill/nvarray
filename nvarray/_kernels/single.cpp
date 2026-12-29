@@ -15,7 +15,6 @@
 #include "calculate.h"
 #include "error_state.h"
 #include "pairs.h"
-#include "threads.h"
 
 #include <cmath>
 #include <limits>
@@ -210,13 +209,6 @@ inline kernel best(int op, int kind) {
     return track(op, kind);
 }
 
-// What a few threads do faster than one.
-PAIRS_INLINE bool shares(int op, int kind) {
-    if (kind) return op == nvarray_invert && kind == 1;
-    return op == nvarray_negative || op == nvarray_absolute || op == nvarray_square_root || op == nvarray_floor ||
-           (op >= nvarray_is_nan && op <= nvarray_is_plus_inf) || op == nvarray_sign_bit;
-}
-
 }  // namespace
 
 int nvarray_single(const nvarray_side *source, void *out, int out_kind, const Py_ssize_t *out_steps,
@@ -236,9 +228,7 @@ int nvarray_single(const nvarray_side *source, void *out, int out_kind, const Py
     const bool quiet = !reports && (source->kind != 0 || op <= nvarray_positive);
     const float_state before = quiet ? float_state() : read_state();
     if (reports && (before & all)) write_state(before & ~all);
-    if (!loop && shares(op, source->kind) && (ndim > 1 || dims[0] >= shared_run)) {
-        pair_walk(sharing{best(op, source->kind)}, source, &nothing, out, out_kind == 2 ? 1 : 8, out_steps, dims, ndim);
-    } else if (ndim == 1 && out_steps[0] == 1) {
+    if (ndim == 1 && out_steps[0] == 1) {
         const kernel run = loop ? loop : dims[0] <= short_run ? brief_table[op][source->kind] : best(op, source->kind);
         run(source->data, source->steps[0], &idle, 0, out, dims[0]);
     } else {
