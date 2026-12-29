@@ -7,7 +7,8 @@
 //   calculate  A run in the opposite order is turned round. A tiny one counts how many go
 //              before each element. Others are dealt over as many groups as there are
 //              elements, and a group that is still large is dealt again. What has not
-//              spread after a few deals is left to std::sort, or dealt byte by byte.
+//              spread after a few deals is left to std::sort, or dealt byte by byte. In a
+//              long run with few different keys, each key is counted instead.
 //              All keep the order of equals.
 #if defined(__GNUC__) && !defined(__clang__)
 // See compare.cpp: some Python builds pass only -O2.
@@ -188,9 +189,65 @@ void deal(E *run, E *spare, Py_ssize_t size, bits64 varying, bits64 flip, int de
     }
 }
 
+// Count each different key, and deal the elements out in their order. False, with nothing changed,
+// once there are more than a few of them. Each has a slot to itself: when two want the same
+// one, all move to where another factor puts them.
+template<class E> bool sort_repeated(E *run, E *spare, Py_ssize_t size) {
+    constexpr Py_ssize_t slots = 512, most = 32;
+    bits64 keys[slots], different[most], factor = bits64(0x9e3779b97f4a7c15);
+    int64_t count[slots] = {}, counts[most];
+    Py_ssize_t found = 0;
+    const auto slot_of = [&](bits64 key) { return size_t(key * factor >> 55); };
+    const auto settle = [&] {
+        for (int tries = 0; tries < 32; ++tries) {
+            Py_ssize_t i = 0;
+            for (; i < found && !count[slot_of(different[i])]; ++i)
+                keys[slot_of(different[i])] = different[i], count[slot_of(different[i])] = counts[i];
+            if (i == found) return true;
+            while (i--) count[slot_of(different[i])] = 0;
+            factor = factor * bits64(0xd1342543de82ef95) + 2;
+        }
+        return false;
+    };
+    for (Py_ssize_t i = 0; i < size; ++i) {
+        const bits64 here = key(run[i]);
+        const size_t slot = slot_of(here);
+        if (count[slot] && keys[slot] == here) {
+            ++count[slot];
+            continue;
+        }
+        if (found == most) return false;
+        if (!count[slot]) {
+            keys[slot] = different[found++] = here, count[slot] = 1;
+            continue;
+        }
+        for (Py_ssize_t j = 0; j < found; ++j) {
+            int64_t &n = count[slot_of(different[j])];
+            counts[j] = n, n = 0;
+        }
+        different[found] = here, counts[found++] = 1;
+        if (!settle()) return false;
+    }
+    std::sort(different, different + found);
+    if constexpr (std::is_same<E, bits64>::value) {
+        for (Py_ssize_t i = 0; i < found; ++i) run = std::fill_n(run, count[slot_of(different[i])], different[i]);
+    } else {
+        int64_t at = 0;
+        for (Py_ssize_t i = 0; i < found; ++i) {
+            int64_t &n = count[slot_of(different[i])];
+            const int64_t here = n;
+            n = at, at += here;
+        }
+        for (Py_ssize_t i = 0; i < size; ++i) spare[count[slot_of(key(run[i]))]++] = run[i];
+        std::copy(spare, spare + size, run);
+    }
+    return true;
+}
+
 template<class A, class E>
 void sort_run(E *run, E *spare, Py_ssize_t size, bits64 varying, bits64 flip, int depth) {
     if (size <= tiny) return sort_tiny(run, spare, size);
+    if (!depth && size >= 2 * dealt && sort_repeated(run, spare, size)) return;
     if (depth == deepest || size > std::numeric_limits<int32_t>::max()) {
         if (size < dealt) std::sort(run, run + size);
         else sort_long(run, spare, size, varying);

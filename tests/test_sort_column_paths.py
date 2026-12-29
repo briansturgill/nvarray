@@ -35,3 +35,23 @@ def test_sort_sixteen_rows(domain, stride, reverse_rows, columns):
         nv.argsort(native, axis=0, kind="stable"), indices, strict=True
     )
     assert nv.sort(native, axis=0, kind="stable").tobytes() == sorted_values.tobytes()
+
+
+@pytest.mark.parametrize("different", (1, 2, 11, 32, 33, 200))
+@pytest.mark.parametrize("dtype", (float, int))
+@pytest.mark.parametrize("size", (511, 512, 3000))
+def test_sort_repeated_values(different, dtype, size):
+    rng = np.random.default_rng(different)
+    values = (rng.normal(size=different) * 1e6).astype(dtype)
+    if dtype is float and different > 10:
+        values[:4] = np.nan, np.inf, 0.0, -0.0
+    expected = rng.choice(values, size)
+    source = nv.array(expected)
+    np.testing.assert_array_equal(np.asarray(nv.sort(source)), np.sort(expected))
+    np.testing.assert_array_equal(
+        np.asarray(nv.argsort(source, kind="stable")), np.argsort(expected, kind="stable")
+    )
+    found, counts = nv.unique(source, return_counts=True)
+    wanted, wanted_counts = np.unique(expected, return_counts=True)
+    np.testing.assert_array_equal(np.asarray(found), wanted)
+    np.testing.assert_array_equal(np.asarray(counts), wanted_counts)
