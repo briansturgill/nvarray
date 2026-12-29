@@ -1,9 +1,54 @@
 # Summary of all benchmarks
 
-Every call of the full benchmark, timed on five systems. A number such as 3.1x means nvarray takes
-3.1 times as long. A call that looked slow was timed again three times, in turn with the other version.
+Every call of the full benchmark. A number such as 3.1x means nvarray takes 3.1 times as long.
 
-## Against NumPy
+The BENCHMARK files next to this one hold a single timing of each call, so a row there can be slow by
+chance. The first table counts those rows as they stand. The tables after it cover the normal builds only,
+and there a call that looked slow was timed again three times, in turn with the other version.
+
+## The BENCHMARK files, against NumPy
+
+| Report | Compared | nvarray faster | Over 1.2x slower | Over 2x | Over 3x | Slowest | Median |
+|:---|---:|---:|---:|---:|---:|---:|:---|
+| CURRENT aarch64_linux_fluffy | 5,041 | 4,773 | 57 | 4 | 1 | 6.0x | 2.64x faster |
+| CURRENT amd64_windows_bill | 5,042 | 4,794 | 77 | 0 | 0 | 1.9x | 3.04x faster |
+| CURRENT arm64_darwin_imac.local | 5,042 | 4,790 | 47 | 6 | 0 | 2.8x | 2.89x faster |
+| CURRENT arm64_windows_fluffy | 5,040 | 4,765 | 100 | 16 | 0 | 2.7x | 2.73x faster |
+| CURRENT x86_64_linux_george2 | 5,042 | 4,766 | 78 | 0 | 0 | 1.9x | 2.91x faster |
+| COMMON aarch64_linux_fluffy | 5,041 | 4,709 | 130 | 5 | 0 | 2.4x | 2.46x faster |
+| COMMON arm64_windows_fluffy | 5,040 | 4,572 | 291 | 67 | 12 | 6.7x | 2.51x faster |
+| COMMON x86_64_linux_george2 | 5,042 | 4,428 | 337 | 25 | 5 | 3.8x | 2.47x faster |
+
+COMMON is the portable build, which leaves out the native instructions. The wheels are normal builds.
+George2's portable report was made with GCC 14. With GCC 11, 72 of its rows were over 3x slower, up to 7.5x.
+
+Two kinds of rows below were chance. `tan` took 1.07x as long as NumPy in ten more runs on Fred, and the
+`ravel multi index` calls were faster than NumPy when that whole report was run again.
+
+### Rows over 3x slower than NumPy in those files
+
+| Call | Input | Report | Slower |
+|:---|:---|:---|---:|
+| Arguments: ravel multi index order | 512 coordinates, F order | COMMON arm64_windows_fluffy | 6.7x |
+| 2D tan finite-domain | 48 × 64, float64, contiguous | CURRENT aarch64_linux_fluffy | 6.0x |
+| Output reuse: rint | 512 × 3, float64 | COMMON arm64_windows_fluffy | 5.3x |
+| Arguments: ravel multi index modes | 512 elements | COMMON arm64_windows_fluffy | 5.2x |
+| Column-major output: floor | 128 × 256, float64, transposed | COMMON x86_64_linux_george2 | 3.8x |
+| Output reuse: minimum: paired column views, reversed, left | 35,937 rows, parent width 2, float64 | COMMON arm64_windows_fluffy | 3.4x |
+| Output reuse: maximum: paired column views, reversed, left | 35,937 rows, parent width 2, float64 | COMMON arm64_windows_fluffy | 3.4x |
+| Output reuse: fmin: paired column views, reversed, left | 35,937 rows, parent width 3, float64 | COMMON arm64_windows_fluffy | 3.3x |
+| Column-major output: floor | 99 × 331, float64, transposed | COMMON x86_64_linux_george2 | 3.2x |
+| rint | 1,024 elements | COMMON arm64_windows_fluffy | 3.2x |
+| Output reuse: maximum: paired column views, reversed, left | 35,937 rows, parent width 3, float64 | COMMON arm64_windows_fluffy | 3.2x |
+| Output reuse: fmin: paired column views, reversed, left | 35,937 rows, parent width 2, float64 | COMMON arm64_windows_fluffy | 3.2x |
+| Output reuse: minimum: paired column views, reversed, left | 35,937 rows, parent width 3, float64 | COMMON arm64_windows_fluffy | 3.2x |
+| Output reuse: fmax: paired column views, reversed, left | 35,937 rows, parent width 3, float64 | COMMON arm64_windows_fluffy | 3.1x |
+| Output reuse: floor | 99 × 331, float64, column-major input and output | COMMON x86_64_linux_george2 | 3.1x |
+| Order queries: argmax | 256 × 128 float64, axis 1 | COMMON x86_64_linux_george2 | 3.1x |
+| Output reuse: floor | 128 × 256, float64, column-major input and output | COMMON x86_64_linux_george2 | 3.1x |
+| Output reuse: fmax: paired column views, reversed, left | 35,937 rows, parent width 2, float64 | COMMON arm64_windows_fluffy | 3.0x |
+
+## Normal builds against NumPy, slow calls timed again
 
 | System | Compared | nvarray faster | Over 1.2x slower | Over 1.2x, up to 200 numbers | Over 2x | Over 3x | Median |
 |:---|---:|---:|---:|---:|---:|---:|:---|
@@ -17,7 +62,7 @@ Every call of the full benchmark, timed on five systems. A number such as 3.1x m
 
 None.
 
-## Against v0.9.6
+## Normal builds against v0.9.6, slow calls timed again
 
 | System | Compared | nvarray faster | Over 1.2x slower | Over 1.2x, up to 200 numbers | Over 2x | Over 3x | Median |
 |:---|---:|---:|---:|---:|---:|---:|:---|
