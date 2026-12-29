@@ -484,11 +484,47 @@ cdef object _scalar_result(nvarray result, bint scalar):
     return result
 
 
+cdef inline Py_ssize_t _read_point(object value, double *point) noexcept:
+    # A tuple of two or three numbers, one of them a float at least, as Vec2 and Vec3
+    # have in tests/lin_math.py. Return how many, or 0 for anything else.
+    cdef Py_ssize_t i, size, whole = 0
+    cdef PyObject *item
+    cdef int beyond = 0
+    if type(value) is not tuple:
+        return 0
+    size = PyTuple_GET_SIZE(value)
+    if size != 2 and size != 3:
+        return 0
+    for i in range(size):
+        item = PyTuple_GET_ITEM(value, i)
+        if PyFloat_CheckExact(<object>item):
+            point[i] = PyFloat_AS_DOUBLE(<object>item)
+        elif type(<object>item) is int:
+            point[i] = <double>PyLong_AsLongLongAndOverflow(<object>item, &beyond)
+            whole += 1
+            if beyond:
+                return 0
+        else:
+            return 0
+    return size if whole < size else 0
+
+
+cdef inline nvarray _new_point(const double *point, Py_ssize_t size):
+    cdef nvarray result = _new_vector((2,) if size == 2 else (3,), size, FLOAT, False)
+    memcpy(result._storage.data, point, size * sizeof(double))
+    return result
+
+
 cdef nvarray _as_array(object value):
     cdef object result
     cdef nvarray scalar
+    cdef double point[3]
+    cdef Py_ssize_t size
     if isinstance(value, nvarray):
         return value
+    size = _read_point(value, point)
+    if size:
+        return _new_point(point, size)
     result = array(value)
     if isinstance(result, nvarray):
         return result

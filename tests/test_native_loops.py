@@ -120,6 +120,41 @@ def test_two_lists(name: str) -> None:
         getattr(nv, name)((1, 2), (1, 2**64))
 
 
+POINTS = [
+    *((3.0, 4.0, 12.0), (1.5, -2.0), (0, 2.5, 1), (2.5, 0), (0.0, -0.0, 0.0), (1, 2, 3)),
+    *((float("nan"), float("inf"), -1.0), (1e200, 1e-200, 1e200), (2**53 + 1, 0.5)),
+    *((2**63 - 1, 1.0), (2**64, 1.0), (True, 2.5), (1.5,), (1.0, 2.0, 3.0, 4.0)),
+]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        *("add", "subtract", "multiply", "divide", "dot", "cross", "distance"),
+        *("squared_distance", "negative", "abs", "squared_length", "normalize"),
+    ],
+)
+def test_points_in_tuples(name: str) -> None:
+    """Points in tuples give what the same points in lists do, warnings too."""
+
+    def answer(*values: Any) -> tuple[str, list[str]]:
+        with warnings.catch_warnings(record=True) as found:
+            warnings.simplefilter("always")
+            try:
+                result = getattr(nv, name)(*values)
+            except (TypeError, ValueError, OverflowError) as error:
+                result = error
+        return repr(result), [str(x.message) for x in found]
+
+    if name in ("negative", "abs", "squared_length", "normalize"):
+        for point in POINTS:
+            assert answer(point) == answer(list(point))
+        return
+    for left in POINTS:
+        for right in POINTS:
+            assert answer(left, right) == answer(list(left), list(right))
+
+
 def test_vector_beside_a_list_that_does_not_fit() -> None:
     """Errors are the usual ones."""
     with pytest.raises(OverflowError):

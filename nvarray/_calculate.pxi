@@ -873,10 +873,28 @@ cdef nvarray _keep_order(object left, object right, int kind):
     return _new_column_major(a, kind)
 
 
+cdef nvarray _calculate_points(object left, object right, int op):
+    # Two points in tuples, with no arrays made of them. None for anything else.
+    cdef double a[3]
+    cdef double b[3]
+    cdef double answer[3]
+    cdef Py_ssize_t size = _read_point(left, a)
+    cdef int status
+    if not size or _read_point(right, b) != size:
+        return None
+    status = nvarray_calculate_run(
+        a, FLOAT, 1, b, FLOAT, 1, answer, FLOAT, size, op, NULL
+    )
+    if status:
+        _warn_calculation(status, _CALCULATION_NAMES[op])
+    return _new_point(answer, size)
+
+
 cdef object _calculate_named(
     object left, object right, object out, object casting, object order, int op
 ):
     # The named functions: check the options, then calculate.
+    cdef nvarray result
     if type(casting) is not str or casting != "same_kind":
         if not nvarray_logical_and <= op <= nvarray_logical_xor:
             _check_input_casting(
@@ -894,4 +912,8 @@ cdef object _calculate_named(
                 right,
                 _calculation_kind(_operand_kind(left), _operand_kind(right), op),
             )
+    if op <= nvarray_divide and type(left) is tuple and out is None:
+        result = _calculate_points(left, right, op)
+        if result is not None:
+            return result
     return _calculate(left, right, op, out, casting)

@@ -197,9 +197,19 @@ def dot(left, right, out=None):
     The destination must have the exact result dtype.
     """
     cdef nvarray b
+    cdef double u[3]
+    cdef double v[3]
+    cdef double total = 0.0
+    cdef Py_ssize_t i, size
     if out is None and _few_floats(left, right):
         return _dot_few(<nvarray>left, <nvarray>right)
     out = _normalize_out(out)
+    if out is None and type(left) is tuple:
+        size = _read_point(left, u)
+        if size and _read_point(right, v) == size:
+            for i in range(size):
+                total += u[i] * v[i]
+            return total
     if _is_scalar_input(left) or _is_scalar_input(right):
         result = _calculate(left, right, nvarray_multiply)
     else:

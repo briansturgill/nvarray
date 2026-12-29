@@ -77,7 +77,7 @@ from cpython.object cimport Py_TYPE
 from cpython.pyport cimport PY_SSIZE_T_MAX
 from cpython.ref cimport PyObject, Py_INCREF, Py_DECREF, Py_XDECREF
 from cpython.slice cimport PySlice_GetIndicesEx
-from cpython.tuple cimport PyTuple_GET_ITEM, PyTuple_New
+from cpython.tuple cimport PyTuple_GET_ITEM, PyTuple_GET_SIZE, PyTuple_New
 from libcpp.vector cimport vector
 cimport cython
 from contextlib import contextmanager as _contextmanager
