@@ -1019,6 +1019,18 @@ cdef class nvarray:
         return _to_list(self, self._offset, 0, True)
 
     @cython.binding(False)
+    @cython.embedsignature(True)
+    @cython.embedsignature.format("clinic")
+    def totuples(self):
+        """Convert elements to nested Python tuples.
+
+        Return nested tuples with Python scalar leaves. A one-dimensional array
+        becomes one tuple, about twice as fast as ``tuple(array)`` makes it. The
+        result can be a dictionary key.
+        """
+        return _to_tuples(self, self._offset, 0)
+
+    @cython.binding(False)
     @cython.always_allow_keywords(False)
     @cython.embedsignature(True)
     @cython.embedsignature.format("clinic")
@@ -2604,6 +2616,22 @@ cdef object _to_list(nvarray value, Py_ssize_t offset, Py_ssize_t axis, bint tup
         child = _to_list(value, offset + i * step, axis + 1, tuples)
         Py_INCREF(child)
         _PyList_SET_ITEM(<PyObject*>result, i, <PyObject*>child)
+    return result
+
+
+cdef object _to_tuples(nvarray value, Py_ssize_t offset, Py_ssize_t axis):
+    cdef Py_ssize_t i, n = value._dims[axis], step = value._steps[axis]
+    cdef tuple result
+    cdef object child
+    if axis == value._ndim - 1:
+        return _to_list(value, offset, axis, True)
+    if value._ndim == 2:
+        return tuple(<list>_to_list(value, offset, 0, True))
+    result = PyTuple_New(n)
+    for i in range(n):
+        child = _to_tuples(value, offset + i * step, axis + 1)
+        Py_INCREF(child)
+        _PyTuple_SET_ITEM(<PyObject*>result, i, <PyObject*>child)
     return result
 
 

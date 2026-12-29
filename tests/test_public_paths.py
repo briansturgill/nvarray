@@ -171,6 +171,8 @@ def array_case(request, api, name, kind):
         assert actual.readonly and np.shares_memory(np.asarray(a), np.asarray(actual))
     elif name == "tolistoftuples":
         assert actual == [tuple(v) for v in x]
+    elif name == "totuples":
+        assert actual == tuple(tuple(v) for v in x)
     else:
         compare(actual, getattr(x, name)(*args))
 

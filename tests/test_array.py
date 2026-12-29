@@ -8206,6 +8206,23 @@ def test_python_rows_preserve_types_and_strides(dtype, shape, method):
     assert all(type(value) is dtype for row in result for value in row)
 
 
+@pytest.mark.parametrize("kind", [float, int, bool])
+@pytest.mark.parametrize(
+    "shape", [(3,), (0,), (4, 3), (2, 0), (0, 3), (2, 3, 4), (2, 1, 3, 2)]
+)
+def test_totuples_all_the_way_down(kind: type, shape: tuple[int, ...]) -> None:
+    """Nested tuples of Python scalars, for views too."""
+
+    def nested(value: object) -> object:
+        return tuple(map(nested, value)) if isinstance(value, list) else value
+
+    source = np.arange(np.prod(shape)).reshape(shape).astype(kind)
+    for view in (source, source.T, source[::-1]):
+        result = qa.asarray(view).totuples()
+        assert repr(result) == repr(nested(view.tolist()))
+        assert hash(result) == hash(nested(view.tolist()))
+
+
 @pytest.mark.parametrize("dtype", [float, int, bool])
 def test_hstack_one_dimensional_strided_arrays_are_independent(dtype):
     values = np.arange(12).astype(dtype)
