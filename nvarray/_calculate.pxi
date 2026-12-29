@@ -495,6 +495,10 @@ cdef object _calculate(
         b = _as_array(right)
     if not isinstance(left, nvarray) and not isinstance(right, nvarray):
         scalar = _is_scalar_input(left) and _is_scalar_input(right)
+        if not scalar:
+            # Tuples or lists. The arrays made of them may fit the short lane.
+            left, right = left if a is None else a, right if b is None else b
+            return _calculate(left, right, op, out, casting, found)
     if a is None:
         same = b
     elif b is None or _same_dims(a, b):

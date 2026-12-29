@@ -82,6 +82,44 @@ def test_vector_beside_a_list(name: str, listed: Any) -> None:
         same(getattr(nv, name)(listed, vector), getattr(nv, name)(as_array, vector))
 
 
+LISTED = [
+    *((1.5, -2.0, 0.0), [1, 2, 3], (1, 2.0, 3), (True, 2, 3), (2.5, float("nan"), -0.0)),
+    *((7,), (0.5, 4.0), tuple(range(1, 17)), [0.5] * 16, [2.5] * 17, [[1, 2, 3]] * 2),
+    *(2.5, 3, True, (2**62, 5, 6), (False, True, True)),
+]
+PAIRED = "add subtract multiply divide floor_divide remainder power maximum fmin".split()
+PAIRED += "copysign hypot arctan2 logical_and logical_xor bitwise_and left_shift".split()
+
+
+@pytest.mark.parametrize("name", PAIRED)
+def test_two_lists(name: str) -> None:
+    """Two tuples, lists or numbers count as the arrays they would make."""
+
+    def answer(*values: Any) -> tuple[Any, list[str]]:
+        with warnings.catch_warnings(record=True) as found:
+            warnings.simplefilter("always")
+            try:
+                result = getattr(nv, name)(*values)
+            except (TypeError, ValueError, OverflowError) as error:
+                result = type(error), str(error)
+        return result, [str(x.message) for x in found]
+
+    def made(value: Any) -> Any:
+        return nv.array(value) if isinstance(value, (tuple, list)) else value
+
+    for left in LISTED:
+        for right in LISTED:
+            got, warned = answer(left, right)
+            expected, expected_warnings = answer(made(left), made(right))
+            assert type(got) is type(expected) and warned == expected_warnings
+            if isinstance(got, nv.nvarray):
+                same(got, expected)
+            else:
+                assert repr(got) == repr(expected)
+    with pytest.raises(OverflowError):
+        getattr(nv, name)((1, 2), (1, 2**64))
+
+
 def test_vector_beside_a_list_that_does_not_fit() -> None:
     """Errors are the usual ones."""
     with pytest.raises(OverflowError):
