@@ -372,7 +372,7 @@ def chart(data, *, common=False, started_at=None, vector_math=None, csv_path=Non
             elif name in ("determinant", "linalg.det"):
                 inputs = "3 × 3" if size == 3 else "32 × 32"
             elif name in ("method.tolist.rows", "method.tolist.rows.int",
-                          "method.tolistoftuples", "method.tolistoftuples.int"):
+                          "method.tolistoftuples", "method.tolistoftuples.int", "method.totuples"):
                 dtype = "int64" if name.endswith(".int") else "float64"
                 inputs = f"{size:,} × 3 {dtype}"
             elif name in ("eye", "identity"):
@@ -592,7 +592,7 @@ def chart(data, *, common=False, started_at=None, vector_math=None, csv_path=Non
             continue
         if name in ("determinant", "linalg.det"):
             inputs = ("3 × 3", "32 × 32")
-        elif name == "method.tolistoftuples":
+        elif name in ("method.tolistoftuples", "method.totuples"):
             inputs = ("3 × 3 float64", "1,024 × 3 float64")
         elif name in ("eye", "identity"):
             inputs = ("2 × 2", "32 × 32")
@@ -755,7 +755,7 @@ def chart(data, *, common=False, started_at=None, vector_math=None, csv_path=Non
         "`add`, `subtract`, and `multiply` cases use float64 inputs. Existing",
         "bitwise, shift, `operator.floordiv`, and `operator.divmod` cases use int64.",
         "`fromiter` includes iterator creation. Random streams differ between libraries.",
-        "`tolistoftuples` compares with `struct.iter_unpack` directly on NumPy's",
+        "`tolistoftuples` and `totuples` compare with `struct.iter_unpack` directly on NumPy's",
         "contiguous buffer, using three float64 or int64 values per row.",
         "`nvarray` construction is compared with NumPy `zeros`. The tested `empty` arrays",
         "are uninitialized in both libraries. The NumPy coplanarity expression",
@@ -1072,7 +1072,7 @@ SUPPLEMENTAL_CASES = (
     "around", "round.decimals", "around.decimals",
     "method.transpose", "method.any", "method.mean", "method.prod", "method.readonly_view",
     "method.tolist.rows", "method.tolist.rows.int",
-    "method.tolistoftuples", "method.tolistoftuples.int", "fromiter",
+    "method.tolistoftuples", "method.tolistoftuples.int", "method.totuples", "fromiter",
     "random.rand", "random.uniform", "random.randint", "random.seed",
     "coplanar",
 )
@@ -1176,16 +1176,17 @@ def _supplemental_case(name, size, module):
     if name in ("float64", "int64", "intp", "bool"):
         return lambda: getattr(module, name)(size)
     if name in ("method.tolist.rows", "method.tolist.rows.int",
-                "method.tolistoftuples", "method.tolistoftuples.int"):
+                "method.tolistoftuples", "method.tolistoftuples.int", "method.totuples"):
         is_int = name.endswith(".int")
         source = np.arange(size * 3, dtype=np.int64 if is_int else np.float64).reshape(size, 3)
         value = qa.array(source, dtype=int if is_int else float) if module is qa else source
         if name.startswith("method.tolist.rows"):
             return value.tolist
         if module is qa:
-            return value.tolistoftuples
+            return value.totuples if name == "method.totuples" else value.tolistoftuples
         fmt = "=qqq" if is_int else "=ddd"
-        return lambda: list(struct.iter_unpack(fmt, value))
+        rows = tuple if name == "method.totuples" else list
+        return lambda: rows(struct.iter_unpack(fmt, value))
     predicate_values = {
         "isnan": (-1.25, np.nan, 2.5),
         "isinf": (-np.inf, 0.0, np.inf),

@@ -3068,6 +3068,7 @@ def test_native_conversion_signature_and_doc_metadata(name):
         "copy",
         "tolist",
         "tolistoftuples",
+        "totuples",
         "transpose",
         "tobytes",
         "__reversed__",
