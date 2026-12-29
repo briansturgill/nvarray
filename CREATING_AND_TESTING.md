@@ -617,8 +617,8 @@ new records with `--update`.
 ```
 
 The worker threads mentioned above are in `nvarray/_kernels/threads.cpp`.
-They take parts of packed runs of 32,768 elements or more, on x86-64
-processors with at least five cores, and run the same shared loop as the
-caller. They are off on ARM, where waking them costs more than they save.
-Build with `-DNVARRAY_LEAST_PROCESSORS=1` in CXXFLAGS to test them on ARM or
-on fewer cores.
+They are off. They make single large calls faster, but the small calls in
+between slower, and a mesh calculation took up to a third longer with them.
+Build with `-DNVARRAY_LEAST_PROCESSORS=1` in CXXFLAGS to test them. They then
+take parts of packed runs of 32,768 elements or more, and run the same shared
+loop as the caller.
