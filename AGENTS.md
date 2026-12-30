@@ -1,5 +1,17 @@
 Read RULES.md first. Where this file and RULES.md disagree, RULES.md wins.
 
+# Building from source
+
+You need a C++17 compiler, Python 3.12 or newer with its headers, and a venv. From the checkout:
+
+```text
+python -m pip install "setuptools>=75" "Cython>=3.1" pytest pytest-benchmark "numpy<2.6" manifold3d==3.5.5
+python setup.py build_ext --inplace
+python -m pytest -q
+```
+
+Rebuild after every change to a `.pyx`, `.pxi`, `.cpp` or `.h` file, or Python loads the old extension.
+
 # Optimization policy
 
 ## Kernel selection
@@ -37,6 +49,13 @@ Don't accept a speedup for large arrays if it slows small ones.
 - Skip pickle and astype comparisons when choosing optimization work. Keep their benchmark rows and target counts.
 - During development, rebuild after native edits and run focused pytest selections for the changed operation and its callers. Run the full functional suite before committing or after changing shared headers.
 - When a loop changes, run `tests/test_vectorized_loops.py` and `tests/test_vector_speed.py`. They catch a loop that stopped vectorizing or a call that got slow.
+- Both compare with a record for each compiler version and CPU, in `tests/vectorized_loops/` and `tests/vector_speed/`. A compiler without a record is skipped. After changing a loop on purpose, or for a new compiler, read the report first and make sure nothing was lost. Then write new records on a quiet machine:
+
+  ```text
+  python tests/test_vectorized_loops.py --update
+  python tests/test_vector_speed.py --update
+  ```
+
 - After every optimization, run the speed check on bill, in `aiagent_files/speed-check`, with the Python of `aiagent_files/pickle-check/venv-new`. It takes about 15 minutes. It builds the checkout it is given on all five systems and compares it with v0.9.6, with the last measured commit and with NumPy. `limits.py` holds the versions and the limits. Nothing else may be using the machines meanwhile. Explain or fix every call that `failures.tsv` lists as slower than the last measured commit.
 
   ```text
@@ -49,6 +68,8 @@ Don't accept a speedup for large arrays if it slows small ones.
   python -m pytest -q
   python -m benchmarks.full_benchmark
   ```
+
+  To check the portable loops too, add `--common --verify-common` to the second. It makes its own build.
 
   Report any run that could not be completed and the specific blocker. Report remaining target misses alongside the native results.
 
