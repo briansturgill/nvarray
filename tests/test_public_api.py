@@ -16,6 +16,61 @@ def test_public_exports_exist_and_are_unique():
         assert hasattr(nv, name), name
 
 
+REDUCTIONS = [
+    "sum",
+    "nansum",
+    "prod",
+    "mean",
+    "std",
+    "var",
+    "amin",
+    "amax",
+    "nanmin",
+    "nanmax",
+    "ptp",
+    "argmin",
+    "argmax",
+    "all",
+    "any",
+    "count_nonzero",
+]
+REDUCTION_METHODS = ["sum", "prod", "mean", "min", "max", "all", "any"]
+
+
+@pytest.mark.parametrize("name", REDUCTIONS)
+def test_reduction_options_need_their_names(name):
+    data = np.array([[1.0, 2.0], [3.0, 5.0]])
+    a, operation = nv.array(data), getattr(nv, name)
+    expected = getattr(np, name)(data, 0, keepdims=True)
+    np.testing.assert_array_equal(operation(a, 0, keepdims=True), expected)
+    for extra in (float, True, 1, nv.empty(2)):
+        with pytest.raises(TypeError, match="positional"):
+            operation(a, 0, extra)
+
+
+@pytest.mark.parametrize("name", REDUCTION_METHODS)
+def test_reduction_method_options_need_their_names(name):
+    data = np.array([[1.0, 2.0], [3.0, 5.0]])
+    operation = getattr(nv.array(data), name)
+    expected = getattr(data, name)(0, keepdims=True)
+    np.testing.assert_array_equal(operation(0, keepdims=True), expected)
+    for extra in (float, True, 1, nv.empty(2)):
+        with pytest.raises(TypeError, match="positional"):
+            operation(0, extra)
+
+
+def test_norm_and_unique_options_need_their_names():
+    a = nv.array([[1.0, 2.0], [1.0, 2.0]])
+    assert nv.linalg.norm(a, ord=1) == 4.0
+    np.testing.assert_array_equal(nv.unique(a, axis=0), [[1.0, 2.0]])
+    for option in (1, None):
+        with pytest.raises(TypeError, match="positional"):
+            nv.linalg.norm(a, option)
+    for option in (True, False):
+        with pytest.raises(TypeError, match="positional"):
+            nv.unique(a, option)
+
+
 def test_intentionally_removed_arguments_stay_out_of_public_signatures():
     """Check the removals in AGENTS.md independently of the generated checklist."""
     checklist = import_module("AI Files.tools.public_api_checklist")

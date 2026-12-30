@@ -97,19 +97,17 @@ nvarray and `np` is NumPy.
 
 ## Argument order
 
-These calls run in both libraries with different results:
+Some options must be given by name. Without the name they raise `TypeError`:
 
-| Call | NumPy | nvarray |
-|---|---|---|
-| `linalg.norm(a, 1)` with a matrix | `ord=1` | `axis=1` |
-| `sum(a, 0, float)`, also `mean` and `prod` | `dtype=float` | `keepdims=float`, which counts as true |
-| `unique(a, True)` | `return_index=True` | `return_inverse=True` |
+- `sum`, `nansum`, `prod`, `mean`, `std`, `var`, `amin`, `amax`, `nanmin`,
+  `nanmax`, `ptp`, `argmin`, `argmax`, `all`, `any` and `count_nonzero`, and the
+  array methods: everything after `axis`. Write `sum(a, 0, dtype=float)`, not
+  `sum(a, 0, float)`.
+- `linalg.norm` and `unique`: everything after the array. Write
+  `linalg.norm(a, ord=1)`, not `linalg.norm(a, 1)`.
 
-These usually raise an error when the order is wrong:
+Other functions take their options in another order than NumPy:
 
-- The third argument of most other reductions, such as `amax`, `any` and
-  `argmax`, is `keepdims`. In NumPy it is `out`.
-- The third argument of `std` and `var` is `ddof`. In NumPy it is `dtype`.
 - The third argument of `cumsum` and `cumprod` is `out`. In NumPy it is `dtype`.
 - The third argument of `vecdot` is `axis`. In NumPy it is `out`.
 - The fourth argument of `take` is `mode`. In NumPy it is `out`.

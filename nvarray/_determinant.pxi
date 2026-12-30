@@ -217,7 +217,7 @@ class _Linalg:
         """
         return _determinant(a)
 
-    def norm(self, value, axis=None, keepdims=False, *, ord=None):
+    def norm(self, value, *, axis=None, keepdims=False, ord=None):
         """Compute vector or matrix norms.
 
         `axis=None` uses all dimensions for the default norm. An integer or

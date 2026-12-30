@@ -398,7 +398,7 @@ cdef object _variance(
     return result if out is None else _store_result(result, out, "unsafe", False)
 
 
-def sum(value, axis=None, keepdims=False, *, dtype=None, out=None):
+def sum(value, axis=None, *, keepdims=False, dtype=None, out=None):
     """Sum over axes, with optional dtype and output.
 
     `out` reuses a writable destination. Its shape must match the result.
@@ -410,7 +410,7 @@ def sum(value, axis=None, keepdims=False, *, dtype=None, out=None):
     return _sum(value, axis, keepdims, dtype, out, False)
 
 
-def amin(value, axis=None, keepdims=False, out=None):
+def amin(value, axis=None, *, keepdims=False, out=None):
     """Find minimum values along an axis.
 
     Find the minimum over one axis or the entire array.
@@ -424,7 +424,7 @@ def amin(value, axis=None, keepdims=False, out=None):
     return _extreme(value, axis, keepdims, out, nvarray_fold_minimum)
 
 
-def amax(value, axis=None, keepdims=False, out=None):
+def amax(value, axis=None, *, keepdims=False, out=None):
     """Find maximum values along an axis.
 
     Find the maximum over one axis or the entire array.
@@ -438,7 +438,7 @@ def amax(value, axis=None, keepdims=False, out=None):
     return _extreme(value, axis, keepdims, out, nvarray_fold_maximum)
 
 
-def all(value, axis=None, keepdims=False, out=None):
+def all(value, axis=None, *, keepdims=False, out=None):
     """Test whether all elements are true.
 
     Test whether all elements are true over one axis or the entire array.
@@ -452,7 +452,7 @@ def all(value, axis=None, keepdims=False, out=None):
     return _truth(value, axis, keepdims, out, nvarray_fold_all)
 
 
-def any(value, axis=None, keepdims=False, out=None):
+def any(value, axis=None, *, keepdims=False, out=None):
     """Test whether any element is true.
 
     Test whether any element is true over one axis or the entire array.
@@ -466,7 +466,7 @@ def any(value, axis=None, keepdims=False, out=None):
     return _truth(value, axis, keepdims, out, nvarray_fold_any)
 
 
-def prod(value, axis=None, keepdims=False, out=None, *, dtype=None):
+def prod(value, axis=None, *, keepdims=False, out=None, dtype=None):
     """Compute products along an axis.
 
     `dtype` selects float, int, or bool accumulation.
@@ -481,7 +481,7 @@ def prod(value, axis=None, keepdims=False, out=None, *, dtype=None):
     return _product(value, axis, keepdims, dtype, out)
 
 
-def argmin(value, axis=None, keepdims=False, out=None):
+def argmin(value, axis=None, *, keepdims=False, out=None):
     """Find indices of minimum values.
 
     Return indices of minima over one axis or the flattened array.
@@ -495,7 +495,7 @@ def argmin(value, axis=None, keepdims=False, out=None):
     return _place(value, axis, keepdims, out, False)
 
 
-def argmax(value, axis=None, keepdims=False, out=None):
+def argmax(value, axis=None, *, keepdims=False, out=None):
     """Find indices of maximum values.
 
     Return indices of maxima over one axis or the flattened array.
@@ -509,7 +509,7 @@ def argmax(value, axis=None, keepdims=False, out=None):
     return _place(value, axis, keepdims, out, True)
 
 
-def ptp(value, axis=None, keepdims=False, out=None):
+def ptp(value, axis=None, *, keepdims=False, out=None):
     """Compute the range between minimum and maximum.
 
     Return the maximum minus the minimum over an axis or the whole array.
@@ -528,7 +528,7 @@ def ptp(value, axis=None, keepdims=False, out=None):
     return result if out is None else _store_result(result, out, "unsafe", False)
 
 
-def nansum(value, axis=None, keepdims=False, out=None, *, dtype=None):
+def nansum(value, axis=None, *, keepdims=False, out=None, dtype=None):
     """Sum elements while treating NaNs as zero.
 
     Sum over one axis or the whole array, treating NaNs as zero.
@@ -562,7 +562,7 @@ def nansum(value, axis=None, keepdims=False, out=None, *, dtype=None):
     return _sum(a, axis, keepdims, dtype, out, False)
 
 
-def nanmin(value, axis=None, keepdims=False, out=None):
+def nanmin(value, axis=None, *, keepdims=False, out=None):
     """Find minimum values while ignoring NaNs.
 
     Return minima ignoring NaNs; all-NaN slices warn and return NaN.
@@ -576,7 +576,7 @@ def nanmin(value, axis=None, keepdims=False, out=None):
     return _extreme(value, axis, keepdims, out, nvarray_fold_nanmin)
 
 
-def nanmax(value, axis=None, keepdims=False, out=None):
+def nanmax(value, axis=None, *, keepdims=False, out=None):
     """Find maximum values while ignoring NaNs.
 
     Return maxima ignoring NaNs; all-NaN slices warn and return NaN.
@@ -590,7 +590,7 @@ def nanmax(value, axis=None, keepdims=False, out=None):
     return _extreme(value, axis, keepdims, out, nvarray_fold_nanmax)
 
 
-def mean(value, axis=None, keepdims=False, *, dtype=None, out=None):
+def mean(value, axis=None, *, keepdims=False, dtype=None, out=None):
     """Compute arithmetic means.
 
     Return arithmetic means; integer and Boolean inputs use float64.
@@ -607,10 +607,10 @@ def mean(value, axis=None, keepdims=False, *, dtype=None, out=None):
 def var(
     value,
     axis=None,
+    *,
     ddof=_ARG_MISSING,
     keepdims=False,
     out=None,
-    *,
     dtype=None,
     correction=_ARG_MISSING,
 ):
@@ -632,10 +632,10 @@ def var(
 def std(
     value,
     axis=None,
+    *,
     ddof=_ARG_MISSING,
     keepdims=False,
     out=None,
-    *,
     dtype=None,
     correction=_ARG_MISSING,
 ):

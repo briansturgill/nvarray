@@ -86,7 +86,7 @@ def flatnonzero(value):
     return nonzero(a.ravel())[0]
 
 
-def count_nonzero(value, axis=None, keepdims=False):
+def count_nonzero(value, axis=None, *, keepdims=False):
     """Count nonzero elements.
 
     Count nonzero elements over one axis or the entire array.
@@ -568,9 +568,9 @@ cdef nvarray _first_few(nvarray a, Py_ssize_t count):
 
 def unique(
     value,
+    *,
     return_inverse=False,
     axis=None,
-    *,
     return_index=False,
     return_counts=False,
     equal_nan=True,

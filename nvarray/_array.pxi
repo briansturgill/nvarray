@@ -1300,7 +1300,7 @@ cdef class nvarray:
         """
         return _copy_array(self, True)
 
-    def sum(self, axis=None, keepdims=False, *, dtype=None, out=None):
+    def sum(self, axis=None, *, keepdims=False, dtype=None, out=None):
         """Sum elements along specified axes.
 
         Sum elements over axes with optional dtype and output.
@@ -1310,7 +1310,7 @@ cdef class nvarray:
         """
         return _sum(self, axis, keepdims, dtype, out, False)
 
-    def min(self, axis=None, keepdims=False, *, out=None):
+    def min(self, axis=None, *, keepdims=False, out=None):
         """Find minimum values along an axis.
 
         Return the minimum over one axis or the entire array.
@@ -1322,7 +1322,7 @@ cdef class nvarray:
         """
         return _extreme(self, axis, keepdims, out, nvarray_fold_minimum)
 
-    def max(self, axis=None, keepdims=False, *, out=None):
+    def max(self, axis=None, *, keepdims=False, out=None):
         """Find maximum values along an axis.
 
         Return the maximum over one axis or the entire array.
@@ -1334,7 +1334,7 @@ cdef class nvarray:
         """
         return _extreme(self, axis, keepdims, out, nvarray_fold_maximum)
 
-    def all(self, axis=None, keepdims=False, *, out=None):
+    def all(self, axis=None, *, keepdims=False, out=None):
         """Test whether all elements are true.
 
         Test whether all elements are true over an axis or the entire array.
@@ -1346,7 +1346,7 @@ cdef class nvarray:
         """
         return _truth(self, axis, keepdims, out, nvarray_fold_all)
 
-    def any(self, axis=None, keepdims=False, *, out=None):
+    def any(self, axis=None, *, keepdims=False, out=None):
         """Test whether any element is true.
 
         Test whether any element is true over an axis or the entire array.
@@ -1358,7 +1358,7 @@ cdef class nvarray:
         """
         return _truth(self, axis, keepdims, out, nvarray_fold_any)
 
-    def mean(self, axis=None, keepdims=False, *, dtype=None, out=None):
+    def mean(self, axis=None, *, keepdims=False, dtype=None, out=None):
         """Compute arithmetic means.
 
         Return means over axes with optional dtype and output.
@@ -1368,7 +1368,7 @@ cdef class nvarray:
         """
         return _sum(self, axis, keepdims, dtype, out, True)
 
-    def prod(self, axis=None, keepdims=False, *, dtype=None, out=None):
+    def prod(self, axis=None, *, keepdims=False, dtype=None, out=None):
         """Compute products along an axis.
 
         Multiply elements over one axis or the entire array.
