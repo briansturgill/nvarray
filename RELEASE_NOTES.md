@@ -1,5 +1,11 @@
 # Release notes
 
+## Latest Version
+
+Added totuples() makes an nvarray into a (possibly nested) tuple.
+Using tuples much faster way to use 2 and 3 point vectors.
+Faster sort.
+
 ## v0.9.11
 
 - Slices of small arrays take less than half the time they did in 0.9.10.

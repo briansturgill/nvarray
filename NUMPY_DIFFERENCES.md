@@ -126,10 +126,6 @@
   sample positions that become equal after taking the remainder are
   ordered stably in nvarray. When their values differ the interpolated
   results can differ too.
-- When positive and negative zero tie in `amin`, `amax`, `nanmin` or
-  `nanmax`, nvarray kept the first tied sign in the
-  [tested cases](AI%20Files/NUMPY_CONTRACT_AUDIT.md#a-tied-zero-can-change-sign-on-the-same-machine).
-  NumPy's result can vary with the machine, strides and length.
 
 ## Linear algebra
 

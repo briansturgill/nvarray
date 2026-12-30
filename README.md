@@ -4,8 +4,6 @@
 
 [Documentation](https://briansturgill.github.io/nvarray/index.html)&nbsp;&nbsp;&nbsp;&nbsp;[Differences from NumPy](https://briansturgill.github.io/nvarray/NUMPY_DIFFERENCES.md)
 
-<div style="color:red;">THIS IS NOT REALLY READY FOR PUBLIC USE YET.<br>FEEL FREE TO LOOK AROUND.</div>
-<br>
 
 **nvarray** is a Cython-backed, NumPy-style array library for Python native objects. It is not intended to replace NumPy; it has a very different focus.
 
@@ -112,11 +110,10 @@ while i < len(height) - 1:
 a = np.asarray(height)
 ```
 
-The [surface repair](examples/repair_surface.md),
-[3D scan-path simplification](examples/simplify_scan_path.md),
-[mesh island removal](examples/remove_mesh_islands.md), and
-[heat conduction](examples/solve_heat_rods.md) examples include demo data,
-a runtime backend switch, and timings for both backends.
+The [surface repair](https://github.com/briansturgill/nvarray/blob/main/examples/repair_surface.md),
+[3D scan-path simplification](https://github.com/briansturgill/nvarray/blob/main/examples/simplify_scan_path.md),
+[mesh island removal](https://github.com/briansturgill/nvarray/blob/main/examples/remove_mesh_islands.md), and
+[heat conduction](https://github.com/briansturgill/nvarray/blob/main/examples/solve_heat_rods.md) examples include demo data, a runtime backend switch, and timings for both backends.
 
 ## Installation
 
@@ -132,11 +129,11 @@ People on other platforms and those who just wish to do so can use pip to compil
 ## Vectorized transcendental math
 
 By default, nvarray uses the platform's scalar math routines for
-transcendental functions. Set `NVARRAY_VECTOR_MATH=1` before importing
-nvarray to enable the faster vector kernels on supported systems. In
-that mode, the last few bits can vary with the array size or layout.
+transcendental functions. Set the environment variable `NVARRAY_VECTOR_MATH=1`
+to always enable the faster vector kernels. In
+that mode, the last few bits can vary from the default result
 
-In Python, `nvarray.set_vector_math(True)` enables vector math for
+Or on Python, `nvarray.set_vector_math(True)` enables vector math for
 subsequent operations. Pass `False` to restore scalar math. The environment
 variable supplies the initial process-wide setting, and each operation keeps
 the setting it reads at entry.
