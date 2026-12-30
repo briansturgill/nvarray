@@ -1,4 +1,7 @@
-"""Generate the public API coverage checklist and check it for drift."""
+"""Generate the public API coverage checklist and check it for drift.
+
+It follows the code. What the API should be is in API.pyi, which only the owner changes.
+"""
 
 import argparse
 import ast

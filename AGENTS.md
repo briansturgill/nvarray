@@ -102,6 +102,8 @@ Left out on purpose:
 - NumPy arrays, as operands, indices or values to assign, and NumPy numbers.
 - Arrays with no dimensions, so a reduction to one number can't take `out=`. Use `keepdims=True` where there is one.
 
+`API.pyi` defines the public API, and only the maintainer changes it. If `tests/test_api_file.py` fails, fix the code, or ask. Never edit or generate `API.pyi` to make the test pass. `AI Files/PUBLIC_API_COVERAGE.csv` is something else: it follows the code and only tracks which arguments have tests.
+
 The public API is settled. Ask the maintainer before adding, removing or renaming a function or argument.
 
 When adding, removing, or changing a public function, method, or argument:
