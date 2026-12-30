@@ -84,9 +84,18 @@ for the shared supported behavior. Workload substitution adapters are test
 infrastructure and do not define new public API requirements.
 
 Ask the maintainer directly and obtain approval before restoring any
-deliberately removed function, argument, or behavior. Check the decisions
-in [TODO.md](TODO.md) and the current public signatures first. Historical
+deliberately removed function, argument, or behavior. Check the list below
+and the current public signatures first. Historical
 audits and NumPy signatures can describe features intentionally excluded here.
+
+Left out on purpose:
+
+- The `where=` argument. The function `where` stays.
+- Complex numbers, with `real`, `imag`, `conjugate`, `iscomplex` and `iscomplexobj`.
+- The arguments `sig`/`signature`, `initial`, `subok`, `device`, `like` and `stable`, and a precomputed mean.
+- `axisa`, `axisb` and `axisc` of `cross`, `ndmin` and `ndmax` of `array`, `sorted` of `unique`, `sorter` of `searchsorted`, and `axes` of `matmul`.
+- NumPy arrays as indices. Convert them first.
+- Arrays with no dimensions, so a reduction to one number can't take `out=`. Use `keepdims=True` where there is one.
 
 The public API is settled. Ask the maintainer before adding, removing or renaming a function or argument.
 

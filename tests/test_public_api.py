@@ -17,7 +17,7 @@ def test_public_exports_exist_and_are_unique():
 
 
 def test_intentionally_removed_arguments_stay_out_of_public_signatures():
-    """Check the removals in TODO.md independently of the generated checklist."""
+    """Check the removals in AGENTS.md independently of the generated checklist."""
     checklist = import_module("AI Files.tools.public_api_checklist")
     excluded = {
         "where",

@@ -8,9 +8,8 @@ Small things for you to do.
   no longer depend on size or layout. (2026-12-26)
 - [ ] Same place, line 136: "on supported systems" can go too. The vector mode
   now works everywhere. (2026-12-26)
-- [ ] `NUMPY_DIFFERENCES.md` and `TODO.md` in `nvarray-trial`: Claude changed
-  these to match the new code. Read them over, or ask for your versions back.
-  (2026-12-26)
+- [ ] `NUMPY_DIFFERENCES.md` in `nvarray-trial`: Claude changed it to match the
+  new code. Read it over, or ask for your version back. (2026-12-26)
 - [ ] Links to `AI Files` pages that aren't in `nvarray-trial`, by line:
   - `NUMPY_DIFFERENCES.md`: 131
   (2026-12-26)
