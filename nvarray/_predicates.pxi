@@ -173,6 +173,7 @@ def vecdot(
     cdef Py_ssize_t dims[4]
     cdef Py_ssize_t ax1, ax2, kept, count
     cdef int kind
+    cdef bint keep = _keeps(keepdims)
     cdef _HeldNumber held
     cdef int status
     cdef object result, output_axis = -1
@@ -191,7 +192,7 @@ def vecdot(
             raise ValueError("axes must specify two inputs and an optional output")
         if len(axes) == 3:
             output = axes[2]
-            if keepdims:
+            if keep:
                 if isinstance(output, tuple):
                     (output,) = output
                 output_axis = output if type(output) is int else operator.index(output)
@@ -220,9 +221,9 @@ def vecdot(
         dims,
     )
     kind = _product_kind(a, b)
-    if count or keepdims:
+    if count or keep:
         dimensions = _layout_tuple(dims, count)
-        if keepdims:
+        if keep:
             kept = _axis_index(output_axis, count + 1)
             dimensions = dimensions[:kept] + (1,) + dimensions[kept:]
         target = _new_array(dimensions, kind, False)

@@ -96,7 +96,12 @@ def count_nonzero(value, axis=None, *, keepdims=False):
     """
     cdef nvarray a = _as_array(value)
     return _finish_fold(
-        a, _axis_bits(axis, a._ndim, True), keepdims, nvarray_fold_count, INT, None
+        a,
+        _axis_bits(axis, a._ndim, True),
+        _keeps(keepdims),
+        nvarray_fold_count,
+        INT,
+        None,
     )
 
 

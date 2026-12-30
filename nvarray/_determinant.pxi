@@ -237,6 +237,7 @@ class _Linalg:
         cdef nvarray target
         cdef _HeldNumber held
         cdef tuple axes
+        cdef bint keep
         if (
             type(value) is nvarray
             and ord is None
@@ -245,14 +246,15 @@ class _Linalg:
             and _small_float_norm(value, values, &length)
         ):
             return length
+        keep = _keeps(keepdims)
         a = _as_array(value)
         if ord is None and not isinstance(axis, tuple):
             folded = _axis_bits(axis, a._ndim, False)
-            target = _fold_target(a, folded, keepdims, FLOAT, None)
+            target = _fold_target(a, folded, keep, FLOAT, None)
             if _fold(a, folded, nvarray_fold_own_squares, FLOAT, target, &held, NULL):
                 # Something went wrong. Go step by step for the usual warnings.
                 a = a.astype(float)
-                return sqrt(_sum(a * a, axis, keepdims, None, None, False))
+                return sqrt(_sum(a * a, axis, keep, None, None, False))
             if target is None:
                 return c_sqrt(held.floating)
             return _single(target, nvarray_square_root, "sqrt", target)
@@ -263,9 +265,9 @@ class _Linalg:
         else:
             axes = _axes_tuple(axis, a._ndim)
         if len(axes) == 1:
-            return _vector_norm(a, axes[0], keepdims, 2 if ord is None else ord)
+            return _vector_norm(a, axes[0], keep, 2 if ord is None else ord)
         if len(axes) == 2:
-            return _matrix_norm(a, axes[0], axes[1], keepdims, ord)
+            return _matrix_norm(a, axes[0], axes[1], keep, ord)
         raise ValueError("axis must specify one vector axis or two matrix axes")
 
 

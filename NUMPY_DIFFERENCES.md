@@ -106,6 +106,8 @@ Some options must be given by name. Without the name they raise `TypeError`:
 - `linalg.norm` and `unique`: everything after the array. Write
   `linalg.norm(a, ord=1)`, not `linalg.norm(a, 1)`.
 
+`keepdims` accepts only `True` or `False`. NumPy also accepts `1` and `0`.
+
 Other functions take their options in another order than NumPy:
 
 - The third argument of `cumsum` and `cumprod` is `out`. In NumPy it is `dtype`.

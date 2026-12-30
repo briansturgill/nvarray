@@ -63,6 +63,15 @@ cdef inline unsigned _axis_bits(object axis, Py_ssize_t ndim, bint several) exce
     return 1 << _axis_index(axis, ndim)
 
 
+cdef inline bint _keeps(object keepdims) except -1:
+    # Only True and False will do, so a dtype or an output in its place raises.
+    if keepdims is True:
+        return True
+    if keepdims is False:
+        return False
+    raise TypeError(f"keepdims must be True or False, not {type(keepdims).__name__}")
+
+
 cdef inline Py_ssize_t _folded_size(nvarray a, unsigned folded) noexcept:
     # How many elements go into each answer.
     cdef Py_ssize_t axis, size = 1
@@ -407,7 +416,7 @@ def sum(value, axis=None, *, keepdims=False, dtype=None, out=None):
     `keepdims=True` retains reduced axes as dimensions of length one.
     `axis=None` reduces the entire array. An integer or tuple selects axes.
     """
-    return _sum(value, axis, keepdims, dtype, out, False)
+    return _sum(value, axis, _keeps(keepdims), dtype, out, False)
 
 
 def amin(value, axis=None, *, keepdims=False, out=None):
@@ -421,7 +430,7 @@ def amin(value, axis=None, *, keepdims=False, out=None):
     `keepdims=True` retains reduced axes as dimensions of length one.
     `axis=None` reduces the entire array. An integer selects one axis.
     """
-    return _extreme(value, axis, keepdims, out, nvarray_fold_minimum)
+    return _extreme(value, axis, _keeps(keepdims), out, nvarray_fold_minimum)
 
 
 def amax(value, axis=None, *, keepdims=False, out=None):
@@ -435,7 +444,7 @@ def amax(value, axis=None, *, keepdims=False, out=None):
     `keepdims=True` retains reduced axes as dimensions of length one.
     `axis=None` reduces the entire array. An integer selects one axis.
     """
-    return _extreme(value, axis, keepdims, out, nvarray_fold_maximum)
+    return _extreme(value, axis, _keeps(keepdims), out, nvarray_fold_maximum)
 
 
 def all(value, axis=None, *, keepdims=False, out=None):
@@ -449,7 +458,7 @@ def all(value, axis=None, *, keepdims=False, out=None):
     `keepdims=True` retains reduced axes as dimensions of length one.
     `axis=None` reduces the entire array. An integer selects one axis.
     """
-    return _truth(value, axis, keepdims, out, nvarray_fold_all)
+    return _truth(value, axis, _keeps(keepdims), out, nvarray_fold_all)
 
 
 def any(value, axis=None, *, keepdims=False, out=None):
@@ -463,7 +472,7 @@ def any(value, axis=None, *, keepdims=False, out=None):
     `keepdims=True` retains reduced axes as dimensions of length one.
     `axis=None` reduces the entire array. An integer selects one axis.
     """
-    return _truth(value, axis, keepdims, out, nvarray_fold_any)
+    return _truth(value, axis, _keeps(keepdims), out, nvarray_fold_any)
 
 
 def prod(value, axis=None, *, keepdims=False, out=None, dtype=None):
@@ -478,7 +487,7 @@ def prod(value, axis=None, *, keepdims=False, out=None, dtype=None):
     `keepdims=True` retains reduced axes as dimensions of length one.
     `axis=None` reduces the entire array. An integer selects one axis.
     """
-    return _product(value, axis, keepdims, dtype, out)
+    return _product(value, axis, _keeps(keepdims), dtype, out)
 
 
 def argmin(value, axis=None, *, keepdims=False, out=None):
@@ -492,7 +501,7 @@ def argmin(value, axis=None, *, keepdims=False, out=None):
     `keepdims=True` retains reduced axes as dimensions of length one.
     `axis=None` reduces the entire array. An integer selects one axis.
     """
-    return _place(value, axis, keepdims, out, False)
+    return _place(value, axis, _keeps(keepdims), out, False)
 
 
 def argmax(value, axis=None, *, keepdims=False, out=None):
@@ -506,7 +515,7 @@ def argmax(value, axis=None, *, keepdims=False, out=None):
     `keepdims=True` retains reduced axes as dimensions of length one.
     `axis=None` reduces the entire array. An integer selects one axis.
     """
-    return _place(value, axis, keepdims, out, True)
+    return _place(value, axis, _keeps(keepdims), out, True)
 
 
 def ptp(value, axis=None, *, keepdims=False, out=None):
@@ -522,8 +531,8 @@ def ptp(value, axis=None, *, keepdims=False, out=None):
     """
     out = _normalize_out(out)
     result = subtract(
-        _extreme(value, axis, keepdims, None, nvarray_fold_maximum),
-        _extreme(value, axis, keepdims, None, nvarray_fold_minimum),
+        _extreme(value, axis, _keeps(keepdims), None, nvarray_fold_maximum),
+        _extreme(value, axis, _keeps(keepdims), None, nvarray_fold_minimum),
     )
     return result if out is None else _store_result(result, out, "unsafe", False)
 
@@ -547,7 +556,7 @@ def nansum(value, axis=None, *, keepdims=False, out=None, dtype=None):
         return _finish_fold(
             a,
             _axis_bits(axis, a._ndim, True),
-            keepdims,
+            _keeps(keepdims),
             nvarray_fold_nansum,
             FLOAT,
             out,
@@ -559,7 +568,7 @@ def nansum(value, axis=None, *, keepdims=False, out=None, dtype=None):
         for i in range(_array_size(a)):
             if c_isnan(data[i]):
                 data[i] = 0.0
-    return _sum(a, axis, keepdims, dtype, out, False)
+    return _sum(a, axis, _keeps(keepdims), dtype, out, False)
 
 
 def nanmin(value, axis=None, *, keepdims=False, out=None):
@@ -573,7 +582,7 @@ def nanmin(value, axis=None, *, keepdims=False, out=None):
     `keepdims=True` retains reduced axes as dimensions of length one.
     `axis=None` reduces the entire array. An integer selects one axis.
     """
-    return _extreme(value, axis, keepdims, out, nvarray_fold_nanmin)
+    return _extreme(value, axis, _keeps(keepdims), out, nvarray_fold_nanmin)
 
 
 def nanmax(value, axis=None, *, keepdims=False, out=None):
@@ -587,7 +596,7 @@ def nanmax(value, axis=None, *, keepdims=False, out=None):
     `keepdims=True` retains reduced axes as dimensions of length one.
     `axis=None` reduces the entire array. An integer selects one axis.
     """
-    return _extreme(value, axis, keepdims, out, nvarray_fold_nanmax)
+    return _extreme(value, axis, _keeps(keepdims), out, nvarray_fold_nanmax)
 
 
 def mean(value, axis=None, *, keepdims=False, dtype=None, out=None):
@@ -601,7 +610,7 @@ def mean(value, axis=None, *, keepdims=False, dtype=None, out=None):
     `keepdims=True` retains reduced axes as dimensions of length one.
     `axis=None` reduces the entire array. An integer or tuple selects axes.
     """
-    return _sum(value, axis, keepdims, dtype, out, True)
+    return _sum(value, axis, _keeps(keepdims), dtype, out, True)
 
 
 def var(
@@ -626,7 +635,7 @@ def var(
     `keepdims=True` retains reduced axes as dimensions of length one.
     `axis=None` reduces the entire array. An integer selects one axis.
     """
-    return _variance(value, axis, ddof, keepdims, out, dtype, correction, False)
+    return _variance(value, axis, ddof, _keeps(keepdims), out, dtype, correction, False)
 
 
 def std(
@@ -651,4 +660,4 @@ def std(
     `keepdims=True` retains reduced axes as dimensions of length one.
     `axis=None` reduces the entire array. An integer selects one axis.
     """
-    return _variance(value, axis, ddof, keepdims, out, dtype, correction, True)
+    return _variance(value, axis, ddof, _keeps(keepdims), out, dtype, correction, True)

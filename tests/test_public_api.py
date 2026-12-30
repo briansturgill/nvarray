@@ -59,6 +59,28 @@ def test_reduction_method_options_need_their_names(name):
             operation(0, extra)
 
 
+@pytest.mark.parametrize(
+    "name", REDUCTIONS + REDUCTION_METHODS + ["linalg.norm", "vecdot"]
+)
+@pytest.mark.parametrize("keepdims", [None, 0, 1, 1.0, "no", float, np.True_], ids=repr)
+def test_keepdims_must_be_a_bool(name, keepdims):
+    a = nv.array([[1.0, 2.0], [3.0, 5.0]])
+    if name == "linalg.norm":
+        calls = [lambda **o: nv.linalg.norm(a, **o)]
+        calls.append(lambda **o: nv.linalg.norm(a, ord=1, axis=(0, 1), **o))
+    elif name == "vecdot":
+        calls = [lambda **o: nv.vecdot(a, a, **o)]
+    else:
+        calls = [lambda **o: getattr(nv, name)(a, 0, **o)] if hasattr(nv, name) else []
+        if name in REDUCTION_METHODS:
+            calls.append(lambda **o: getattr(a, name)(0, **o))
+    assert calls
+    for call in calls:
+        assert call(keepdims=True).ndim == 2
+        with pytest.raises(TypeError, match="keepdims must be True or False"):
+            call(keepdims=keepdims)
+
+
 def test_norm_and_unique_options_need_their_names():
     a = nv.array([[1.0, 2.0], [1.0, 2.0]])
     assert nv.linalg.norm(a, ord=1) == 4.0

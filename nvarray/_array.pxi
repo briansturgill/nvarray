@@ -1308,7 +1308,7 @@ cdef class nvarray:
         `keepdims=True` retains reduced axes as dimensions of length one.
         `axis=None` reduces the entire array. An integer or tuple selects axes.
         """
-        return _sum(self, axis, keepdims, dtype, out, False)
+        return _sum(self, axis, _keeps(keepdims), dtype, out, False)
 
     def min(self, axis=None, *, keepdims=False, out=None):
         """Find minimum values along an axis.
@@ -1320,7 +1320,7 @@ cdef class nvarray:
         `keepdims=True` retains reduced axes as dimensions of length one.
         `axis=None` reduces the entire array. An integer selects one axis.
         """
-        return _extreme(self, axis, keepdims, out, nvarray_fold_minimum)
+        return _extreme(self, axis, _keeps(keepdims), out, nvarray_fold_minimum)
 
     def max(self, axis=None, *, keepdims=False, out=None):
         """Find maximum values along an axis.
@@ -1332,7 +1332,7 @@ cdef class nvarray:
         `keepdims=True` retains reduced axes as dimensions of length one.
         `axis=None` reduces the entire array. An integer selects one axis.
         """
-        return _extreme(self, axis, keepdims, out, nvarray_fold_maximum)
+        return _extreme(self, axis, _keeps(keepdims), out, nvarray_fold_maximum)
 
     def all(self, axis=None, *, keepdims=False, out=None):
         """Test whether all elements are true.
@@ -1344,7 +1344,7 @@ cdef class nvarray:
         `keepdims=True` retains reduced axes as dimensions of length one.
         `axis=None` reduces the entire array. An integer selects one axis.
         """
-        return _truth(self, axis, keepdims, out, nvarray_fold_all)
+        return _truth(self, axis, _keeps(keepdims), out, nvarray_fold_all)
 
     def any(self, axis=None, *, keepdims=False, out=None):
         """Test whether any element is true.
@@ -1356,7 +1356,7 @@ cdef class nvarray:
         `keepdims=True` retains reduced axes as dimensions of length one.
         `axis=None` reduces the entire array. An integer selects one axis.
         """
-        return _truth(self, axis, keepdims, out, nvarray_fold_any)
+        return _truth(self, axis, _keeps(keepdims), out, nvarray_fold_any)
 
     def mean(self, axis=None, *, keepdims=False, dtype=None, out=None):
         """Compute arithmetic means.
@@ -1366,7 +1366,7 @@ cdef class nvarray:
         `keepdims=True` retains reduced axes as dimensions of length one.
         `axis=None` reduces the entire array. An integer or tuple selects axes.
         """
-        return _sum(self, axis, keepdims, dtype, out, True)
+        return _sum(self, axis, _keeps(keepdims), dtype, out, True)
 
     def prod(self, axis=None, *, keepdims=False, dtype=None, out=None):
         """Compute products along an axis.
@@ -1379,7 +1379,7 @@ cdef class nvarray:
         `keepdims=True` retains reduced axes as dimensions of length one.
         `axis=None` reduces the entire array. An integer selects one axis.
         """
-        return _product(self, axis, keepdims, dtype, out)
+        return _product(self, axis, _keeps(keepdims), dtype, out)
 
     @cython.binding(False)
     @cython.embedsignature(True)
