@@ -131,9 +131,9 @@ People on other platforms and those who just wish to do so can use pip to compil
 By default, nvarray uses the platform's scalar math routines for
 transcendental functions. Set the environment variable `NVARRAY_VECTOR_MATH=1`
 to always enable the faster vector kernels. In
-that mode, the last few bits can vary from the default result
+that mode, the last few bits can vary from the default result.
 
-Or on Python, `nvarray.set_vector_math(True)` enables vector math for
+Or in Python, `nvarray.set_vector_math(True)` enables vector math for
 subsequent operations. Pass `False` to restore scalar math. The environment
 variable supplies the initial process-wide setting, and each operation keeps
 the setting it reads at entry.
