@@ -9622,7 +9622,7 @@ def test_fromiter_unknown_length_propagates_iterator_and_conversion_errors():
 
     with pytest.raises(RuntimeError, match="iteration failed"):
         qa.fromiter(broken(), int)
-    with pytest.raises(ValueError):
+    with pytest.raises(TypeError):
         qa.fromiter(iter(["not an integer"]), int)
 
 

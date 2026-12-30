@@ -741,6 +741,7 @@ cdef object _copy_indexed_array(object value, tuple shape, object dtype):
         raise TypeError("complex values cannot be converted to a real array")
     if not shape:
         value = _array_indexed_value(value, shape, 0)
+        _refuse_text(value)
         if kind == INT:
             return int(value)
         if kind == BOOL:
@@ -749,7 +750,9 @@ cdef object _copy_indexed_array(object value, tuple shape, object dtype):
     result = _new_array(shape, kind, False)
     convert = _dtype_object(kind)
     for i in range(size):
-        result._set(i, convert(_array_indexed_value(value, shape, i)))
+        item = _array_indexed_value(value, shape, i)
+        _refuse_text(item)
+        result._set(i, convert(item))
     return result
 
 
@@ -849,9 +852,8 @@ def array(value, dtype=None, *, copy=True):
         return (<nvarray>value).copy()
     if not isinstance(value, (tuple, list)):
         _refuse_numpy_number(value)
-        buffer_input = not isinstance(
-            value, (bytes, bytearray)
-        ) and PyObject_CheckBuffer(value)
+        _refuse_text(value)
+        buffer_input = PyObject_CheckBuffer(value)
         if buffer_input:
             converted = _copy_numpy_buffer(value, dtype)
             if converted is not None:
@@ -975,6 +977,7 @@ def asarray(value, dtype=None, *, copy=None):
                 if converted is not None:
                     return converted
     _refuse_numpy_number(value)
+    _refuse_text(value)
     if _is_number(value) or getattr(value, "shape", None) == ():
         return array(value, dtype=dtype)
     if not PyObject_CheckBuffer(value):

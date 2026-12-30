@@ -453,14 +453,22 @@ cdef int _refuse_numpy_number(object value) except -1:
     return 0
 
 
+cdef int _refuse_text(object value) except -1:
+    # float() and int() would read a number from it.
+    if isinstance(value, (str, bytes, bytearray)):
+        raise TypeError(
+            f"text is not a number; convert this {type(value).__name__} first"
+        )
+    return 0
+
+
 cdef int _refuse_foreign(object value) except -1:
     # Python numbers, lists, tuples and nvarrays go everywhere. Other libraries' arrays
     # and buffers come in through array() and asarray() only.
     if _is_number(value) or isinstance(value, (nvarray, tuple, list)):
         return 0
     _refuse_numpy_number(value)
-    if isinstance(value, (bytes, bytearray)):
-        return 0
+    _refuse_text(value)
     if (
         PyObject_CheckBuffer(value)
         or hasattr(value, "__array__")

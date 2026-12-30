@@ -64,6 +64,8 @@ array and no error.
   `"int"`, `"int64"` and `"bool"`. NumPy's types, such as `np.float64`, and
   short codes, such as `"f8"`, raise `TypeError`. `nv.float64` and `nv.int64`
   are other names for `float` and `int`.
+- Text is never read as a number. `nv.array("12")` and `nv.sqrt("4")` raise
+  `TypeError`.
 - There are no complex numbers, strings, dates, objects or structured types.
 - An integer that doesn't fit in 64 bits, signed, raises `OverflowError`. NumPy
   may switch to `uint64` or to Python objects.

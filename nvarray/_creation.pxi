@@ -345,6 +345,7 @@ def full(shape, fill_value, dtype=None):
     elif dtype is None and PyBool_Check(fill_value):
         kind = BOOL
     else:
+        _refuse_foreign(fill_value)
         kind = _dtype_code(result_type(fill_value) if dtype is None else dtype)
     if isinstance(shape, (tuple, list)) and not shape:
         return _dtype_object(kind)(fill_value)

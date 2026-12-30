@@ -396,12 +396,11 @@ def test_trace_dtype_and_output(dtype):
     np.testing.assert_array_equal(output, expected)
 
 
-@pytest.mark.parametrize("kind", ["bytearray", "memoryview", "array"])
+@pytest.mark.parametrize("kind", ["memoryview", "array"])
 def test_native_index_sequences(kind):
     import array
 
     keys = {
-        "bytearray": bytearray([2, 0]),
         "memoryview": nv.asarray(memoryview(array.array("q", [2, 0]))),
         "array": nv.asarray(array.array("q", [2, 0])),
     }

@@ -810,7 +810,8 @@ cdef class nvarray:
                     size, <unsigned char>1,
                 )
             )
-        _refuse_foreign(value)
+        if type(value) is not str:
+            _refuse_foreign(value)
         for i in range(self.size):
             if self._get(self._linear_offset(i)) == value:
                 return True
