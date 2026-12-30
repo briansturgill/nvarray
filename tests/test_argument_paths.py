@@ -12,95 +12,22 @@ class StringOption(str):
     pass
 
 
-ORDER_APIS = [
-    api
-    for api, (_, _, signature) in sorted(ENTRIES.items())
-    if signature
-    and "order" in signature.parameters
-    and api.rsplit(".", 1)[-1] not in ("ravel_multi_index", "unravel_index")
-]
-
-
-@pytest.mark.parametrize("api", ORDER_APIS)
+@pytest.mark.parametrize("api", ["nvarray.nvarray.tobytes"])
 def test_public_order_values(api):
-    _, operation, signature = ENTRIES[api]
-    name = api.rsplit(".", 1)[-1]
-    if name == "tobytes":
-        data = np.arange(35, dtype=np.int64).reshape(5, 7)
-        source = nv.asarray(data)
-        for ref, value in [
-            (data, source),
-            (data.T, source.T),
-            (data[::-2, ::2], source[::-2, ::2]),
-            (data[:0], source[:0]),
-        ]:
-            assert operation(value) == ref.tobytes("C")
-            for ordering in ("C", "F", "A", StringOption("F")):
-                assert operation(value, order=ordering) == ref.tobytes(ordering)
-            with pytest.raises(ValueError):
-                operation(value, order="Q")
-        return
-    reference = getattr(np, name)
-    binary = "left" in signature.parameters
-    dtype = np.int64 if name.startswith("bitwise_") or name == "invert" else np.float64
-    data = np.arange(1, 36).reshape(5, 7).astype(dtype)
-    other = (data % 7 + 1).astype(dtype)
-    a, b = nv.asarray(data), nv.asarray(other)
-    ref = (data.T, other.T) if binary else (data.T,)
-    args = (a.T, b.T) if binary else (a.T,)
-    expected = reference(*ref)
-    default = operation(*args)
-    assert np.asarray(default).flags.c_contiguous
-    np.testing.assert_array_equal(default, expected, strict=True)
-    for ordering, flag in [
-        ("C", "c_contiguous"),
-        ("K", "f_contiguous"),
-        (StringOption("K"), "f_contiguous"),
+    _, operation, _ = ENTRIES[api]
+    data = np.arange(35, dtype=np.int64).reshape(5, 7)
+    source = nv.asarray(data)
+    for ref, value in [
+        (data, source),
+        (data.T, source.T),
+        (data[::-2, ::2], source[::-2, ::2]),
+        (data[:0], source[:0]),
     ]:
-        result = operation(*args, order=ordering)
-        assert getattr(np.asarray(result).flags, flag)
-        np.testing.assert_array_equal(result, expected, strict=True)
-        assert not np.shares_memory(np.asarray(result), np.asarray(args[0]))
-    if binary:
-        scalar = 1 if dtype is np.int64 else 1.0
-        for operands, references in (
-            ((args[0], scalar), (ref[0], scalar)),
-            ((scalar, args[1]), (scalar, ref[1])),
-        ):
-            result = operation(*operands, order="K")
-            assert np.asarray(result).flags.f_contiguous
-            np.testing.assert_array_equal(result, reference(*references), strict=True)
-        result = operation(args[0], args[1][0], order="K")
-        assert np.asarray(result).flags.c_contiguous
-        np.testing.assert_array_equal(result, reference(ref[0], ref[1][0]), strict=True)
-    for selection in [
-        (slice(None, None, -2), slice(None)),
-        (slice(None, 0), slice(None)),
-    ]:
-        result = operation(*(value[selection] for value in args), order="K")
-        assert np.asarray(result).flags.c_contiguous
-        np.testing.assert_array_equal(
-            result, reference(*(value[selection] for value in ref)), strict=True
-        )
-    backing = nv.full((7, 11), 1, dtype=default.dtype)
-    target = backing[:, 1::2]
-    for ordering in ("C", "K", StringOption("K")):
-        assert operation(*args, out=target, order=ordering) is target
-        np.testing.assert_array_equal(target, expected, strict=True)
-        assert np.all(np.asarray(backing)[:, ::2] == 1)
-    for invalid, error in [
-        ("A", ValueError),
-        ("F", ValueError),
-        ("Q", ValueError),
-        (None, TypeError),
-        (5, TypeError),
-    ]:
-        original = np.asarray(backing).copy()
-        with pytest.raises(error, match="order"):
-            operation(*args, order=invalid)
-        with pytest.raises(error, match="order"):
-            operation(*args, out=target, order=invalid)
-        np.testing.assert_array_equal(backing, original, strict=True)
+        assert operation(value) == ref.tobytes("C")
+        for ordering in ("C", "F", "A", StringOption("F")):
+            assert operation(value, order=ordering) == ref.tobytes(ordering)
+        with pytest.raises(ValueError):
+            operation(value, order="Q")
 
 
 @pytest.mark.parametrize("api", list(output_entries()))

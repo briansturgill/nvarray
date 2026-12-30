@@ -83,7 +83,7 @@ ctypedef fused _division_right_type:
     int64_t
 
 
-def divide(left, right, out=None, *, casting="same_kind", order="C"):
+def divide(left, right, out=None, *, casting="same_kind"):
     """Divide elements, producing floating-point values.
 
     Divide elementwise, producing floats; `true_divide` is an alias.
@@ -95,13 +95,8 @@ def divide(left, right, out=None, *, casting="same_kind", order="C"):
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves layout for
-    same-shaped column-major contiguous operands or a column-major array
-    paired with a Python scalar. Other inputs use row-major allocation.
-    A supplied `out` sets the result layout.
     """
-    return _calculate_named(left, right, out, casting, order, nvarray_divide)
+    return _calculate_named(left, right, out, casting, nvarray_divide)
 
 
 true_divide = divide

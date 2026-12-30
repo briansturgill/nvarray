@@ -5,7 +5,7 @@ def maximum(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, "C", nvarray_maximum)
+    return _calculate_named(left, right, out, casting, nvarray_maximum)
 
 
 def minimum(left, right, out=None, *, casting="same_kind"):
@@ -15,7 +15,7 @@ def minimum(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, "C", nvarray_minimum)
+    return _calculate_named(left, right, out, casting, nvarray_minimum)
 
 
 def fmax(left, right, out=None, *, casting="same_kind"):
@@ -27,7 +27,7 @@ def fmax(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, "C", nvarray_fmax)
+    return _calculate_named(left, right, out, casting, nvarray_fmax)
 
 
 def fmin(left, right, out=None, *, casting="same_kind"):
@@ -44,7 +44,7 @@ def fmin(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, "C", nvarray_fmin)
+    return _calculate_named(left, right, out, casting, nvarray_fmin)
 
 
 def copysign(left, right, out=None, *, casting="same_kind"):
@@ -56,100 +56,70 @@ def copysign(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, "C", nvarray_copysign)
+    return _calculate_named(left, right, out, casting, nvarray_copysign)
 
 
-def logical_and(left, right, out=None, *, casting="same_kind", order="C"):
+def logical_and(left, right, out=None, *, casting="same_kind"):
     """Compute elementwise logical AND.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Inputs of different numeric types are tested for truth without casting.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves layout for
-    same-shaped column-major contiguous operands or a column-major array
-    paired with a Python scalar. Other inputs use row-major allocation.
-    A supplied `out` sets the result layout.
     """
-    return _calculate_named(left, right, out, casting, order, nvarray_logical_and)
+    return _calculate_named(left, right, out, casting, nvarray_logical_and)
 
 
-def logical_or(left, right, out=None, *, casting="same_kind", order="C"):
+def logical_or(left, right, out=None, *, casting="same_kind"):
     """Compute elementwise logical OR.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Inputs of different numeric types are tested for truth without casting.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves layout for
-    same-shaped column-major contiguous operands or a column-major array
-    paired with a Python scalar. Other inputs use row-major allocation.
-    A supplied `out` sets the result layout.
     """
-    return _calculate_named(left, right, out, casting, order, nvarray_logical_or)
+    return _calculate_named(left, right, out, casting, nvarray_logical_or)
 
 
-def logical_xor(left, right, out=None, *, casting="same_kind", order="C"):
+def logical_xor(left, right, out=None, *, casting="same_kind"):
     """Compute elementwise logical XOR.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Inputs of different numeric types are tested for truth without casting.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves layout for
-    same-shaped column-major contiguous operands or a column-major array
-    paired with a Python scalar. Other inputs use row-major allocation.
-    A supplied `out` sets the result layout.
     """
-    return _calculate_named(left, right, out, casting, order, nvarray_logical_xor)
+    return _calculate_named(left, right, out, casting, nvarray_logical_xor)
 
 
-def add(left, right, out=None, *, casting="same_kind", order="C"):
+def add(left, right, out=None, *, casting="same_kind"):
     """Add elements, broadcasting operands.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves layout for
-    same-shaped column-major contiguous operands or a column-major array
-    paired with a Python scalar. Other inputs use row-major allocation.
-    A supplied `out` sets the result layout.
     """
-    return _calculate_named(left, right, out, casting, order, nvarray_add)
+    return _calculate_named(left, right, out, casting, nvarray_add)
 
 
-def subtract(left, right, out=None, *, casting="same_kind", order="C"):
+def subtract(left, right, out=None, *, casting="same_kind"):
     """Subtract elements, broadcasting operands.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves layout for
-    same-shaped column-major contiguous operands or a column-major array
-    paired with a Python scalar. Other inputs use row-major allocation.
-    A supplied `out` sets the result layout.
     """
-    return _calculate_named(left, right, out, casting, order, nvarray_subtract)
+    return _calculate_named(left, right, out, casting, nvarray_subtract)
 
 
-def multiply(left, right, out=None, *, casting="same_kind", order="C"):
+def multiply(left, right, out=None, *, casting="same_kind"):
     """Multiply elements, broadcasting operands.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves layout for
-    same-shaped column-major contiguous operands or a column-major array
-    paired with a Python scalar. Other inputs use row-major allocation.
-    A supplied `out` sets the result layout.
     """
-    return _calculate_named(left, right, out, casting, order, nvarray_multiply)
+    return _calculate_named(left, right, out, casting, nvarray_multiply)
 
 
 def floor_divide(left, right, out=None, *, casting="same_kind"):
@@ -161,7 +131,7 @@ def floor_divide(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, "C", nvarray_floor_divide)
+    return _calculate_named(left, right, out, casting, nvarray_floor_divide)
 
 
 def remainder(left, right, out=None, *, casting="same_kind"):
@@ -171,7 +141,7 @@ def remainder(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, "C", nvarray_remainder)
+    return _calculate_named(left, right, out, casting, nvarray_remainder)
 
 
 mod = remainder
@@ -198,7 +168,7 @@ def power(left, right, out=None, *, casting="same_kind"):
 pow = power
 
 
-def bitwise_and(left, right, out=None, *, casting="same_kind", order="C"):
+def bitwise_and(left, right, out=None, *, casting="same_kind"):
     """Compute elementwise bitwise AND.
 
     Compute elementwise integer or Boolean bitwise AND.
@@ -206,31 +176,21 @@ def bitwise_and(left, right, out=None, *, casting="same_kind", order="C"):
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves layout for
-    same-shaped column-major contiguous operands or a column-major array
-    paired with a Python scalar. Other inputs use row-major allocation.
-    A supplied `out` sets the result layout.
     """
-    return _calculate_named(left, right, out, casting, order, nvarray_and)
+    return _calculate_named(left, right, out, casting, nvarray_and)
 
 
-def bitwise_or(left, right, out=None, *, casting="same_kind", order="C"):
+def bitwise_or(left, right, out=None, *, casting="same_kind"):
     """Compute elementwise integer or Boolean bitwise OR.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves layout for
-    same-shaped column-major contiguous operands or a column-major array
-    paired with a Python scalar. Other inputs use row-major allocation.
-    A supplied `out` sets the result layout.
     """
-    return _calculate_named(left, right, out, casting, order, nvarray_or)
+    return _calculate_named(left, right, out, casting, nvarray_or)
 
 
-def bitwise_xor(left, right, out=None, *, casting="same_kind", order="C"):
+def bitwise_xor(left, right, out=None, *, casting="same_kind"):
     """Compute elementwise bitwise XOR.
 
     Compute elementwise integer or Boolean bitwise XOR.
@@ -238,13 +198,8 @@ def bitwise_xor(left, right, out=None, *, casting="same_kind", order="C"):
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves layout for
-    same-shaped column-major contiguous operands or a column-major array
-    paired with a Python scalar. Other inputs use row-major allocation.
-    A supplied `out` sets the result layout.
     """
-    return _calculate_named(left, right, out, casting, order, nvarray_xor)
+    return _calculate_named(left, right, out, casting, nvarray_xor)
 
 
 def left_shift(left, right, out=None, *, casting="same_kind"):
@@ -256,7 +211,7 @@ def left_shift(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, "C", nvarray_shift_left)
+    return _calculate_named(left, right, out, casting, nvarray_shift_left)
 
 
 def right_shift(left, right, out=None, *, casting="same_kind"):
@@ -268,97 +223,67 @@ def right_shift(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, "C", nvarray_shift_right)
+    return _calculate_named(left, right, out, casting, nvarray_shift_right)
 
 
-def less(left, right, out=None, *, casting="same_kind", order="C"):
+def less(left, right, out=None, *, casting="same_kind"):
     """Compare elements with less-than.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves layout for
-    same-shaped column-major contiguous operands or a column-major array
-    paired with a Python scalar. Other inputs use row-major allocation.
-    A supplied `out` sets the result layout.
     """
-    return _compare_named(left, right, out, casting, order, 0)
+    return _compare_named(left, right, out, casting, 0)
 
 
-def less_equal(left, right, out=None, *, casting="same_kind", order="C"):
+def less_equal(left, right, out=None, *, casting="same_kind"):
     """Compare elements with less-than-or-equal.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves layout for
-    same-shaped column-major contiguous operands or a column-major array
-    paired with a Python scalar. Other inputs use row-major allocation.
-    A supplied `out` sets the result layout.
     """
-    return _compare_named(left, right, out, casting, order, 1)
+    return _compare_named(left, right, out, casting, 1)
 
 
-def equal(left, right, out=None, *, casting="same_kind", order="C"):
+def equal(left, right, out=None, *, casting="same_kind"):
     """Compare elements for equality.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves layout for
-    same-shaped column-major contiguous operands or a column-major array
-    paired with a Python scalar. Other inputs use row-major allocation.
-    A supplied `out` sets the result layout.
     """
-    return _compare_named(left, right, out, casting, order, 2)
+    return _compare_named(left, right, out, casting, 2)
 
 
-def not_equal(left, right, out=None, *, casting="same_kind", order="C"):
+def not_equal(left, right, out=None, *, casting="same_kind"):
     """Compare elements for inequality.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves layout for
-    same-shaped column-major contiguous operands or a column-major array
-    paired with a Python scalar. Other inputs use row-major allocation.
-    A supplied `out` sets the result layout.
     """
-    return _compare_named(left, right, out, casting, order, 3)
+    return _compare_named(left, right, out, casting, 3)
 
 
-def greater(left, right, out=None, *, casting="same_kind", order="C"):
+def greater(left, right, out=None, *, casting="same_kind"):
     """Compare elements with greater-than.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves layout for
-    same-shaped column-major contiguous operands or a column-major array
-    paired with a Python scalar. Other inputs use row-major allocation.
-    A supplied `out` sets the result layout.
     """
-    return _compare_named(left, right, out, casting, order, 4)
+    return _compare_named(left, right, out, casting, 4)
 
 
-def greater_equal(left, right, out=None, *, casting="same_kind", order="C"):
+def greater_equal(left, right, out=None, *, casting="same_kind"):
     """Compare elements with greater-than-or-equal.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves layout for
-    same-shaped column-major contiguous operands or a column-major array
-    paired with a Python scalar. Other inputs use row-major allocation.
-    A supplied `out` sets the result layout.
     """
-    return _compare_named(left, right, out, casting, order, 5)
+    return _compare_named(left, right, out, casting, 5)
 
 
 cdef bint _output_is_apart(object value, nvarray output) except -1:

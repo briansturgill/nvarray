@@ -180,14 +180,11 @@ cdef object _compare(
 
 
 cdef object _compare_named(
-    object left, object right, object out, object casting, object order, int op
+    object left, object right, object out, object casting, int op
 ):
     # The named functions: check the options, then compare.
     if type(casting) is not str or casting != "same_kind":
         _check_input_casting(casting, left, right, floating=False)
         _validate_casting(casting)
     out = _normalize_out(out)
-    if type(order) is not str or order != "C":
-        if _keep_elementwise_order(order) and out is None:
-            out = _keep_order(left, right, BOOL)
     return _compare(left, right, op, out, casting)

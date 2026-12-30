@@ -315,14 +315,14 @@ def test_casting_mixed_array_inputs(name, casting, reverse):
 @pytest.mark.parametrize("left_dtype", [bool, int, float])
 @pytest.mark.parametrize("right_dtype", [bool, int, float])
 @pytest.mark.parametrize("casting", ["no", "equiv"])
-def test_logical_casting_mixed_output_and_order(name, left_dtype, right_dtype, casting):
+def test_logical_casting_mixed_output(name, left_dtype, right_dtype, casting):
     left = np.array([[0, 2, 0], [1, 0, -1]], dtype=left_dtype).T
     right = np.array([[0, 0, 3], [1, -2, 0]], dtype=right_dtype).T
     a, b = nv.asarray(left.T, copy=True).T, nv.asarray(right.T, copy=True).T
-    expected = getattr(np, name)(left, right, casting=casting, order="K")
-    actual = getattr(nv, name)(a, b, casting=casting, order="K")
+    expected = getattr(np, name)(left, right, casting=casting)
+    actual = getattr(nv, name)(a, b, casting=casting)
     np.testing.assert_array_equal(actual, expected, strict=True)
-    assert np.asarray(actual).flags.f_contiguous
+    assert np.asarray(actual).flags.c_contiguous
     backing = nv.full((3, 5), True, dtype=bool)
     target = backing[:, 1::2]
     assert getattr(nv, name)(a, b, out=target, casting=casting) is target
@@ -336,7 +336,7 @@ def test_signbit_rejects_integral_input_without_cast(dtype, casting):
     data = np.array([[0, -1, 1], [1, 0, -3]], dtype=dtype).T
     source = nv.asarray(data.T, copy=True).T
     target = nv.full(source.shape, True, dtype=bool)
-    for options in ({"order": "C"}, {"order": "K"}, {"out": target}):
+    for options in ({}, {"out": target}):
         with pytest.raises(TypeError):
             nv.signbit(source, casting=casting, **options)
         assert np.asarray(target).all()

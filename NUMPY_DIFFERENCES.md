@@ -168,15 +168,10 @@ This matters only if you pass arrays to code that expects column order (Fortran
 order).
 
 - There is no `order=` when creating, copying, flattening or reshaping. New
-  arrays are in row order. `asarray` keeps the layout of the array it shares, and
-  `tobytes` accepts `order="F"`.
+  arrays are in row order. `asarray` keeps the layout of the array it shares.
+  Only `tobytes`, `unravel_index` and `ravel_multi_index` accept `order="F"`.
 - Results are in row order too, where NumPy follows the layout of its inputs.
   `stack` is the exception and follows them as NumPy does.
-- Some functions accept `order="K"`, which keeps column order if all the array
-  inputs have it and the same shape: `absolute`, `negative`, `square`, `sqrt`,
-  `floor`, `add`, `subtract`, `multiply`, `divide`, `isnan`, `isinf`, `isfinite`,
-  `isneginf`, `isposinf`, `signbit`, the comparisons, and the logical and bitwise
-  functions other than shifts.
 
 ## NumPy references
 

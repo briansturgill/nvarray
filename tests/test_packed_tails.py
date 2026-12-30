@@ -64,16 +64,16 @@ def test_packed_tail(name, tail, reuse, kind):
             for _ in range(4):
                 recorded.clear()
                 assert env.feclearexcept(flags) == 0
-                actual = op(source, out=target, order="K")
+                actual = op(source, out=target)
                 actual_status = env.fetestexcept(flags)
                 assert actual_status == status
                 assert [
                     (w.category, str(w.message)) for w in recorded
                 ] == warnings_expected
                 assert actual.tobytes() == raw
-                assert actual.strides == expected.strides
                 if reuse:
                     assert actual is target
+                    assert actual.strides == expected.strides
         np.testing.assert_array_equal(actual, expected, strict=True)
         assert packed.tobytes() == data.tobytes()
     finally:

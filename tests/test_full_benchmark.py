@@ -25,23 +25,16 @@ from nvarray import _core
 
 @pytest.mark.parametrize("size, shape", [(3, (16, 8)), (1024, (128, 256))])
 @pytest.mark.parametrize("module", [np, qa])
-@pytest.mark.parametrize(
-    "case", [name for name in COLUMN_MAJOR_CASES if not name.endswith("_out")]
-)
-def test_column_major_compares_allocation_and_output_reuse(size, shape, module, case):
-    if case.endswith("_tail"):
+@pytest.mark.parametrize("case", list(COLUMN_MAJOR_CASES))
+def test_column_major_benchmark_reuses_its_output(size, shape, module, case):
+    if "_tail" in case:
         shape = (15, 9) if size == 3 else (99, 331)
-    allocate = _supplemental_case(case, size, module)
-    reuse = _supplemental_case(f"{case}_out", size, module)
-    a, b = allocate(), reuse()
-    assert allocate() is not a
-    assert reuse() is b
-    for result in (a, b):
-        view = np.asarray(result)
-        assert view.shape == shape
-        assert view.dtype == np.asarray(a).dtype
-        assert view.flags.f_contiguous
-    np.testing.assert_array_equal(a, b)
+    reuse = _supplemental_case(case, size, module)
+    result = reuse()
+    assert reuse() is result
+    view = np.asarray(result)
+    assert view.shape == shape
+    assert view.flags.f_contiguous
 
 
 def test_native_benchmark_rejects_common_build(monkeypatch):

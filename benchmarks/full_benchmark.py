@@ -429,13 +429,8 @@ def chart(data, *, common=False, started_at=None, vector_math=None, csv_path=Non
             elif name in COLUMN_MAJOR_CASES:
                 operation, dtype, _ = COLUMN_MAJOR_CASES[name]
                 rows, columns = _column_major_shape(name, size)
-                dimensions = f"{rows} × {columns}"
-                if name.endswith("_out"):
-                    name = f"Output reuse: {operation}"
-                    inputs = f"{dimensions}, {np.dtype(dtype).name}, column-major input and output"
-                else:
-                    name = f"Column-major output: {operation}"
-                    inputs = f"{dimensions}, {np.dtype(dtype).name}, transposed"
+                name = f"Output reuse: {operation}"
+                inputs = f"{rows} × {columns}, {np.dtype(dtype).name}, column-major input and output"
             elif name in AUDIT_BROADCAST_CASES:
                 operation, width, reuse = AUDIT_BROADCAST_CASES[name]
                 name = f"2D {operation} with broadcast row"
@@ -517,12 +512,9 @@ def chart(data, *, common=False, started_at=None, vector_math=None, csv_path=Non
                 if layout == "stepped":
                     dimensions = "4 × 8 × 4" if size == 3 else "4 × 32 × 32"
                     layout = "reversed batches, stepped last axis"
-                elif layout in ("transposed", "transposed_keep"):
+                elif layout == "transposed":
                     dimensions = "16 × 8" if size == 3 else "128 × 256"
-                    layout = (
-                        "transposed, column-major output" if layout == "transposed_keep"
-                        else "transposed, row-major output"
-                    )
+                    layout = "transposed, row-major output"
                 else:
                     dimensions = "8 × 16" if size == 3 else "256 × 128"
                 inputs = f"{dimensions}, {label}, {layout}"
@@ -835,9 +827,10 @@ COLUMN_MAJOR_CASES = {
 COLUMN_MAJOR_CASES.update({
     f"{name}_tail": case for name, case in COLUMN_MAJOR_CASES.items()
 })
-COLUMN_MAJOR_CASES.update({
+# Only a supplied output can be column-major.
+COLUMN_MAJOR_CASES = {
     f"{name}_out": case for name, case in COLUMN_MAJOR_CASES.items()
-})
+}
 
 SORT_LAYOUT_CASES = {
     "sort.narrow_columns": ("sort", "narrow", "int64, 13 distinct keys"),
@@ -946,10 +939,6 @@ PREDICATE_LAYOUT_CASES = {
     "signbit.strided_int": ("signbit", np.int64, "int64", "stepped"),
     "contains.strided_float": ("contains", np.float64, "float64, absent value", "stepped"),
     "isfinite.transposed": ("isfinite", np.float64, "float64", "transposed"),
-    **{
-        f"{operation}.transposed_keep": (operation, np.float64, "float64", "transposed_keep")
-        for operation in ("isnan", "isinf", "isfinite", "signbit", "isneginf", "isposinf")
-    },
     **{
         f"{operation}.reversed_float": (operation, np.float64, "float64", "fully reversed")
         for operation in ("isnan", "isinf", "isfinite", "signbit", "isneginf", "isposinf")
@@ -1333,7 +1322,7 @@ def _supplemental_case(name, size, module):
         value = qa.array(source) if module is qa else source
         if layout == "reversed":
             value = value[::-1, ::-1]
-        elif layout in ("transposed", "transposed_keep"):
+        elif layout == "transposed":
             value = value.T
         output = module.empty(rows * columns if axis is None else value.shape)
         operation = getattr(module, operation_name)
@@ -1583,13 +1572,11 @@ def _supplemental_case(name, size, module):
                 source[::5, ::3] = 0
         values = tuple((qa.asarray(source) if module is qa else source).T for source in sources)
         operation = getattr(module, operation_name)
-        if name.endswith("_out"):
-            empty = np.empty(0, dtype=dtype)
-            result_dtype = getattr(np, operation_name)(*((empty,) * count)).dtype
-            output_kind = {"b": bool, "i": int, "f": float}[result_dtype.kind]
-            output = module.empty(shape, dtype=output_kind).T
-            return _mark_output(lambda: operation(*values, out=output, order="K"), output)
-        return lambda: operation(*values, order="K")
+        empty = np.empty(0, dtype=dtype)
+        result_dtype = getattr(np, operation_name)(*((empty,) * count)).dtype
+        output_kind = {"b": bool, "i": int, "f": float}[result_dtype.kind]
+        output = module.empty(shape, dtype=output_kind).T
+        return _mark_output(lambda: operation(*values, out=output), output)
     if name in PREDICATE_LAYOUT_CASES:
         operation_name, dtype, _, layout = PREDICATE_LAYOUT_CASES[name]
         if layout == "stepped":
@@ -1605,15 +1592,13 @@ def _supplemental_case(name, size, module):
         value = qa.asarray(source) if module is qa else source
         if layout == "stepped":
             value = value[::-1, :, ::2]
-        elif layout in ("transposed", "transposed_keep"):
+        elif layout == "transposed":
             value = value.T
         else:
             value = value[::-1, ::-1]
         if operation_name == "contains":
             return lambda: 1_000.0 in value
         operation = getattr(module, operation_name)
-        if layout == "transposed_keep" and (module is qa or isinstance(operation, np.ufunc)):
-            return lambda: operation(value, order="K")
         if layout == "transposed" and module is np:
             return lambda: operation(value, order="C")
         return lambda: operation(value)

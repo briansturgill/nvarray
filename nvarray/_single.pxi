@@ -185,23 +185,13 @@ cdef object _single_named(
     object name,
     object out,
     object casting,
-    object order="C",
     bint floating=False,
     int call=0,
 ):
     # The named functions: check the options, then calculate.
-    cdef nvarray a
     if type(casting) is not str or (casting != "same_kind" and casting != "unsafe"):
         _check_input_casting(casting, value, _ARG_MISSING, floating)
         _validate_casting(casting)
-    if type(order) is not str or order != "C":
-        if _keep_elementwise_order(order) and _normalize_out(out) is None:
-            # Column-major input is calculated as its transpose, which is row-major.
-            a = _column_major_operand(value)
-            if a is not None and _prefers_column_major(a):
-                if a._storage.kind != FLOAT and nvarray_floor <= op <= nvarray_trunc:
-                    op = nvarray_positive
-                out = _new_column_major(a, _single_kind(a._storage.kind, op))
     return _single(value, op, name, out, casting, call)
 
 
@@ -210,7 +200,7 @@ cdef inline object _library(
 ):
     cdef nvarray_vector_math_scope mode
     _snapshot_vector_math(mode)
-    return _single_named(value, nvarray_library, name, out, casting, "C", True, call)
+    return _single_named(value, nvarray_library, name, out, casting, True, call)
 
 
 def log(value, out=None, *, casting="same_kind"):
@@ -391,7 +381,7 @@ def trunc(value, out=None, *, casting="same_kind"):
     return _single_named(value, nvarray_trunc, "trunc", out, casting)
 
 
-def abs(value, out=None, *, casting="same_kind", order="C"):
+def abs(value, out=None, *, casting="same_kind"):
     """Return elementwise absolute values.
 
     Return elementwise absolute values; `absolute` is an alias.
@@ -399,12 +389,8 @@ def abs(value, out=None, *, casting="same_kind", order="C"):
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves layout for
-    a column-major contiguous input. Other inputs use row-major allocation.
-    A supplied `out` sets the result layout.
     """
-    return _single_named(value, nvarray_absolute, "abs", out, casting, order)
+    return _single_named(value, nvarray_absolute, "abs", out, casting)
 
 
 absolute = abs
@@ -424,18 +410,14 @@ def fabs(value, out=None, *, casting="same_kind"):
     return _single_named(value, nvarray_absolute, "fabs", out, casting)
 
 
-def negative(value, out=None, *, casting="same_kind", order="C"):
+def negative(value, out=None, *, casting="same_kind"):
     """Negate elements; Boolean inputs are unsupported.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves layout for
-    a column-major contiguous input. Other inputs use row-major allocation.
-    A supplied `out` sets the result layout.
     """
-    return _single_named(value, nvarray_negative, "negative", out, casting, order)
+    return _single_named(value, nvarray_negative, "negative", out, casting)
 
 
 def positive(value, out=None, *, casting="same_kind"):
@@ -452,50 +434,38 @@ def positive(value, out=None, *, casting="same_kind"):
     return _single_named(value, nvarray_positive, "positive", out, casting)
 
 
-def invert(value, out=None, *, casting="same_kind", order="C"):
+def invert(value, out=None, *, casting="same_kind"):
     """Invert integer bits or Boolean values elementwise.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves layout for
-    a column-major contiguous input. Other inputs use row-major allocation.
-    A supplied `out` sets the result layout.
     """
-    return _single_named(value, nvarray_invert, "invert", out, casting, order)
+    return _single_named(value, nvarray_invert, "invert", out, casting)
 
 
 bitwise_not = invert
 bitwise_invert = invert
 
 
-def sqrt(value, out=None, *, casting="same_kind", order="C"):
+def sqrt(value, out=None, *, casting="same_kind"):
     """Compute square roots elementwise.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves layout for
-    a column-major contiguous input. Other inputs use row-major allocation.
-    A supplied `out` sets the result layout.
     """
-    return _single_named(value, nvarray_square_root, "sqrt", out, casting, order, True)
+    return _single_named(value, nvarray_square_root, "sqrt", out, casting, True)
 
 
-def floor(value, out=None, *, casting="same_kind", order="C"):
+def floor(value, out=None, *, casting="same_kind"):
     """Round elements toward negative infinity.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves layout for
-    a column-major contiguous input. Other inputs use row-major allocation.
-    A supplied `out` sets the result layout.
     """
-    return _single_named(value, nvarray_floor, "floor", out, casting, order)
+    return _single_named(value, nvarray_floor, "floor", out, casting)
 
 
 def ceil(value, out=None, *, casting="same_kind"):
@@ -517,7 +487,7 @@ def rint(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _single_named(value, nvarray_rint, "rint", out, casting, "C", True)
+    return _single_named(value, nvarray_rint, "rint", out, casting, True)
 
 
 def sign(value, out=None, *, casting="same_kind"):
@@ -632,16 +602,12 @@ def round(value, decimals=0, out=None):
 around = round
 
 
-def square(value, out=None, *, casting="same_kind", order="C"):
+def square(value, out=None, *, casting="same_kind"):
     """Return elementwise squares.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves layout for
-    a column-major contiguous input. Other inputs use row-major allocation.
-    A supplied `out` sets the result layout.
     """
     cdef int found = 0
     cdef object result
@@ -650,14 +616,6 @@ def square(value, out=None, *, casting="same_kind", order="C"):
             raise TypeError("Boolean squares require integer promotion")
         _check_input_casting(casting, value, _ARG_MISSING, floating=False)
         _validate_casting(casting)
-    cdef nvarray a
-    if type(order) is not str or order != "C":
-        if _keep_elementwise_order(order) and _normalize_out(out) is None:
-            a = _column_major_operand(value)
-            if a is not None and _prefers_column_major(a):
-                out = _new_column_major(
-                    a, INT if a._storage.kind == BOOL else a._storage.kind
-                )
     value = _plain_operand(value)
     if PyBool_Check(value):
         value = int(value)
@@ -669,21 +627,17 @@ def square(value, out=None, *, casting="same_kind", order="C"):
     return result
 
 
-def isnan(value, out=None, *, casting="same_kind", order="C"):
+def isnan(value, out=None, *, casting="same_kind"):
     """Test elementwise for NaN.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves
-    column-major layout for column-major contiguous inputs and allocates
-    row-major results otherwise. A supplied `out` sets the result layout.
     """
-    return _single_named(value, nvarray_is_nan, "isnan", out, casting, order)
+    return _single_named(value, nvarray_is_nan, "isnan", out, casting)
 
 
-def isinf(value, out=None, *, casting="same_kind", order="C"):
+def isinf(value, out=None, *, casting="same_kind"):
     """Test elements for infinite values.
 
     Test elementwise for positive or negative infinity.
@@ -691,81 +645,57 @@ def isinf(value, out=None, *, casting="same_kind", order="C"):
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves
-    column-major layout for column-major contiguous inputs and allocates
-    row-major results otherwise. A supplied `out` sets the result layout.
     """
-    return _single_named(value, nvarray_is_inf, "isinf", out, casting, order)
+    return _single_named(value, nvarray_is_inf, "isinf", out, casting)
 
 
-def isfinite(value, out=None, *, casting="same_kind", order="C"):
+def isfinite(value, out=None, *, casting="same_kind"):
     """Test elementwise for finite values.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves
-    column-major layout for column-major contiguous inputs and allocates
-    row-major results otherwise. A supplied `out` sets the result layout.
     """
-    return _single_named(value, nvarray_is_finite, "isfinite", out, casting, order)
+    return _single_named(value, nvarray_is_finite, "isfinite", out, casting)
 
 
-def signbit(value, out=None, *, casting="same_kind", order="C"):
+def signbit(value, out=None, *, casting="same_kind"):
     """Test the sign bit of each element.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Integer and Boolean inputs require a conversion-permitting casting rule.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves
-    column-major layout for column-major contiguous inputs and allocates
-    row-major results otherwise. A supplied `out` sets the result layout.
     """
-    return _single_named(value, nvarray_sign_bit, "signbit", out, casting, order, True)
+    return _single_named(value, nvarray_sign_bit, "signbit", out, casting, True)
 
 
-def isneginf(value, out=None, *, order="C"):
+def isneginf(value, out=None):
     """Test elementwise for negative infinity.
 
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves
-    column-major layout for column-major contiguous inputs and allocates
-    row-major results otherwise. A supplied `out` sets the result layout.
     """
-    return _single_named(value, nvarray_is_minus_inf, "isneginf", out, "unsafe", order)
+    return _single_named(value, nvarray_is_minus_inf, "isneginf", out, "unsafe")
 
 
-def isposinf(value, out=None, *, order="C"):
+def isposinf(value, out=None):
     """Test elementwise for positive infinity.
 
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves
-    column-major layout for column-major contiguous inputs and allocates
-    row-major results otherwise. A supplied `out` sets the result layout.
     """
-    return _single_named(value, nvarray_is_plus_inf, "isposinf", out, "unsafe", order)
+    return _single_named(value, nvarray_is_plus_inf, "isposinf", out, "unsafe")
 
 
-def logical_not(value, out=None, *, casting="same_kind", order="C"):
+def logical_not(value, out=None, *, casting="same_kind"):
     """Compute elementwise logical NOT.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
-
-    `order="C"` allocates a row-major result. `order="K"` preserves layout for
-    a column-major contiguous input. Other inputs use row-major allocation.
-    A supplied `out` sets the result layout.
     """
-    return _single_named(value, nvarray_logical_not, "logical_not", out, casting, order)
+    return _single_named(value, nvarray_logical_not, "logical_not", out, casting)
 
 
 cdef object _float_pair(

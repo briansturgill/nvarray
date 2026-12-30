@@ -345,8 +345,6 @@ def test_public_output_path(request, api):
     _, args, kwargs, expected = output.output_case(source, 17, nv)
     if "casting" in signature.parameters:
         kwargs["casting"] = "unsafe"
-    if "order" in signature.parameters:
-        kwargs["order"] = "K"
     if "keepdims" in signature.parameters:
         kwargs["keepdims"] = True
         expected = np.expand_dims(expected, -1)

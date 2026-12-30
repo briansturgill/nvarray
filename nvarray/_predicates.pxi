@@ -22,32 +22,6 @@ cdef extern from "_kernels/choose.h":
     ) noexcept
 
 
-cdef inline bint _keep_elementwise_order(object order) except -1:
-    if order is "K":
-        return True
-    if not isinstance(order, str):
-        raise TypeError("order must be a string")
-    if order == "C":
-        return False
-    if order == "K":
-        return True
-    raise ValueError("order must be 'C' or 'K'")
-
-
-cdef inline nvarray _column_major_operand(object value):
-    if type(value) is nvarray:
-        return <nvarray>value
-    if _is_exact_numpy_ndarray(value):
-        return asarray(value)
-    return None
-
-
-cdef inline bint _prefers_column_major(nvarray a) noexcept:
-    if a._ndim == 2 and a._dims[0] > 1 and a._dims[1] > 1:
-        return a._steps[0] == 1 and a._steps[1] == a._dims[0]
-    return a._ndim > 1 and not _is_contiguous(a) and _has_fortran_layout(a)
-
-
 def array_equal(left, right, equal_nan=False):
     """Test whether shapes and all elements match.
 

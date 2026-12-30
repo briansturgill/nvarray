@@ -177,25 +177,6 @@ cdef inline Py_ssize_t _lane_size(nvarray value, nvarray like, bint column) noex
     return _column_run_size(value, like) if column else _run_size(value, like)
 
 
-cdef nvarray _new_column_major(nvarray like, int kind):
-    # An array of this shape whose first axis is the one that is contiguous.
-    cdef nvarray result = nvarray.__new__(nvarray)
-    cdef Py_ssize_t axis, size = 1
-    cdef bint same = True
-    result._shape = like._shape
-    result._ndim = like._ndim
-    for axis in range(like._ndim):
-        result._dims[axis] = like._dims[axis]
-        result._steps[axis] = size
-        same &= like._steps[axis] == size
-        size *= like._dims[axis]
-    result._strides = (
-        like._strides if same else _layout_tuple(result._steps, result._ndim)
-    )
-    result._allocate_owned_storage(size, kind, False)
-    return result
-
-
 cdef inline Py_ssize_t _run_step(nvarray value) noexcept:
     return value._steps[0] if value._ndim == 1 else 1
 
@@ -852,27 +833,6 @@ cdef object _calculate_inplace(nvarray a, object value, int op):
     return _calculate(a, value, op, a)
 
 
-cdef nvarray _keep_order(object left, object right, int kind):
-    # order="K": the column-major result for column-major operands, still to be
-    # filled. None means the result is row-major anyway.
-    cdef nvarray a, b
-    a, b = _column_major_operand(left), _column_major_operand(right)
-    if a is not None and b is not None:
-        if (
-            not _same_dims(a, b)
-            or not _prefers_column_major(a)
-            or not _has_fortran_layout(b)
-        ):
-            return None
-    elif a is not None and _is_number(right) and _prefers_column_major(a):
-        pass
-    elif b is not None and _is_number(left) and _prefers_column_major(b):
-        a = b
-    else:
-        return None
-    return _new_column_major(a, kind)
-
-
 cdef nvarray _calculate_points(object left, object right, int op):
     # Two points in tuples, with no arrays made of them. None for anything else.
     cdef double a[3]
@@ -891,7 +851,7 @@ cdef nvarray _calculate_points(object left, object right, int op):
 
 
 cdef object _calculate_named(
-    object left, object right, object out, object casting, object order, int op
+    object left, object right, object out, object casting, int op
 ):
     # The named functions: check the options, then calculate.
     cdef nvarray result
@@ -905,13 +865,6 @@ cdef object _calculate_named(
             )
         _validate_casting(casting)
     out = _normalize_out(out)
-    if type(order) is not str or order != "C":
-        if _keep_elementwise_order(order) and out is None:
-            out = _keep_order(
-                left,
-                right,
-                _calculation_kind(_operand_kind(left), _operand_kind(right), op),
-            )
     if op <= nvarray_divide and type(left) is tuple and out is None:
         result = _calculate_points(left, right, op)
         if result is not None:

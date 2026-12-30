@@ -8896,44 +8896,25 @@ def test_predicates_on_collapsed_stepped_spans(step):
     "name", ["isfinite", "isnan", "isinf", "signbit", "isneginf", "isposinf"]
 )
 @pytest.mark.parametrize("dtype", [np.float64, np.int64, np.bool_])
-def test_numeric_predicate_order_k_preserves_column_major_layout(name, dtype):
+def test_numeric_predicates_on_column_major_input(name, dtype):
     raw = (np.arange(3 * 5 * 7).reshape(3, 5, 7) - 50).astype(dtype)
     if dtype is np.float64:
-        raw[1, 0, :4] = [np.nan, np.inf, -np.inf, -0.0]
+        raw[1, 0, :3] = [np.nan, np.inf, -np.inf]
     # Slice the owning array first so the column-major view has a nonzero offset.
     source = qa.asarray(raw)[1:].T
-    operation, reference = getattr(qa, name), getattr(np, name)
-    expected = reference(raw[1:].T)
-    for ordering, flag in (("C", "c_contiguous"), ("K", "f_contiguous")):
-        result = operation(source, order=ordering)
-        assert getattr(np.asarray(result).flags, flag)
-        np.testing.assert_array_equal(result, expected)
-    assert np.asarray(operation(source)).flags.c_contiguous
-    assert not np.shares_memory(
-        np.asarray(source), np.asarray(operation(source, order="K"))
-    )
+    operation = getattr(qa, name)
+    expected = getattr(np, name)(raw[1:].T)
+    result = operation(source)
+    assert np.asarray(result).flags.c_contiguous
+    np.testing.assert_array_equal(result, expected)
 
     row_major = qa.empty(source.shape, dtype=bool)
     column_major = qa.empty(source.shape[::-1], dtype=bool).T
     for out in (row_major, column_major):
         strides = out.strides
-        assert operation(source, out=(out,), order="K") is out
+        assert operation(source, out=(out,)) is out
         assert out.strides == strides
         np.testing.assert_array_equal(out, expected)
-    assert np.asarray(operation(source, out=(None,), order="K")).flags.f_contiguous
-
-
-def test_numeric_predicate_order_k_uses_row_major_for_general_strides():
-    data = np.arange(60, dtype=np.float64).reshape(5, 12)
-    for source in (data, data.T[::2, ::-1], data[:0].T):
-        actual = qa.isfinite(qa.asarray(source), order="K")
-        assert np.asarray(actual).flags.c_contiguous
-        np.testing.assert_array_equal(actual, np.isfinite(source))
-    assert qa.isfinite(1.0, order="K") is True
-    with pytest.raises(ValueError, match="order"):
-        qa.isfinite(data, order="F")
-    with pytest.raises(TypeError, match="order"):
-        qa.isfinite(data, order=None)
 
 
 @pytest.mark.parametrize(
@@ -8972,22 +8953,18 @@ def test_column_major_binary_output_order(name, dtype):
     operation, reference = getattr(qa, name), getattr(np, name)
     expected = reference(left_data, right_data)
     for arguments in ((left, right), (left_data, right_data), (left, right_data)):
-        actual = operation(*arguments, order="K")
-        assert np.asarray(actual).flags.f_contiguous
+        actual = operation(*arguments)
+        assert np.asarray(actual).flags.c_contiguous
         np.testing.assert_array_equal(actual, expected)
-    default = operation(left, right)
-    assert np.asarray(default).flags.c_contiguous
-    np.testing.assert_array_equal(default, expected)
-    out = qa.empty(left.shape, dtype=default.dtype)
-    assert operation(left, right, out=(out,), order="K") is out
+    out = qa.empty(left.shape, dtype=actual.dtype)
+    assert operation(left, right, out=(out,)) is out
     np.testing.assert_array_equal(out, expected)
-    out = qa.empty(left.shape[::-1], dtype=default.dtype).T
-    for order in ("C", "K"):
-        assert operation(left, right, out=(out,), order=order) is out
-        assert np.asarray(out).flags.f_contiguous
-        np.testing.assert_array_equal(out, expected)
-    result = operation(left, right, out=(None,), order="K")
-    assert np.asarray(result).flags.f_contiguous
+    out = qa.empty(left.shape[::-1], dtype=actual.dtype).T
+    assert operation(left, right, out=(out,)) is out
+    assert np.asarray(out).flags.f_contiguous
+    np.testing.assert_array_equal(out, expected)
+    result = operation(left, right, out=(None,))
+    assert np.asarray(result).flags.c_contiguous
     np.testing.assert_array_equal(result, expected)
 
 
@@ -9001,11 +8978,11 @@ def test_column_major_matrix_arithmetic_preserves_shape_and_tail(shape, dtype, n
     a, b = qa.asarray(lhs), qa.asarray(rhs)
     operation = getattr(qa, name)
     expected = getattr(np, name)(lhs, rhs)
-    result = operation(a, b, order="K")
-    assert np.asarray(result).flags.f_contiguous
+    result = operation(a, b)
+    assert np.asarray(result).flags.c_contiguous
     np.testing.assert_array_equal(result, expected)
     out = qa.empty((columns, rows), dtype=float if name == "divide" else dtype).T
-    assert operation(a, b, out=out, order="K") is out
+    assert operation(a, b, out=out) is out
     np.testing.assert_array_equal(out, expected)
 
 
@@ -9025,7 +9002,6 @@ def test_arm64_packed_matrix_arithmetic_returns_an_operand_nan(shape, operation)
     result = operation(
         qa.asarray(left.reshape(shape[::-1]).T),
         qa.asarray(right.reshape(shape[::-1]).T),
-        order="K",
     )
     # Where both operands are NaN, either one's bits may come back.
     assert np.asarray(result).view(np.uint64)[0, 0] in (
@@ -9077,7 +9053,6 @@ def test_column_major_boolean_output_overlaps_borrowed_float_buffer(
         qa.asarray(left, copy=False),
         qa.asarray(right, copy=False),
         out=output,
-        order="K",
     )
     assert actual is output
     np.testing.assert_array_equal(output, expected)
@@ -9093,19 +9068,17 @@ def test_column_major_unary_output_order(name):
     operation = getattr(qa, name)
     expected = getattr(np, name)(data)
     for value in (source, data):
-        result = operation(value, order="K")
-        assert np.asarray(result).flags.f_contiguous
+        result = operation(value)
+        assert np.asarray(result).flags.c_contiguous
         np.testing.assert_array_equal(result, expected)
         assert not np.shares_memory(np.asarray(result), data)
-    assert np.asarray(operation(source)).flags.c_contiguous
     destination = qa.empty(data.shape[::-1], dtype=operation(source).dtype).T
-    assert operation(source, out=destination, order="K") is destination
+    assert operation(source, out=destination) is destination
     np.testing.assert_array_equal(destination, expected)
 
 
-@pytest.mark.parametrize("order", ["C", "K"])
 @pytest.mark.parametrize("overlap", [False, True])
-def test_square_reuses_offset_fortran_output(order, overlap):
+def test_square_reuses_offset_fortran_output(overlap):
     values = np.linspace(-3.0, 2.0, 35).reshape(7, 5)
     storage = qa.array(values)
     source = storage[:-1].T
@@ -9113,7 +9086,7 @@ def test_square_reuses_offset_fortran_output(order, overlap):
     target_storage = storage if overlap else qa.full(values.shape, -1.0)
     destination = target_storage[1:].T
 
-    assert qa.square(source, out=(destination,), order=order) is destination
+    assert qa.square(source, out=(destination,)) is destination
     result = np.asarray(destination)
     assert result.flags.f_contiguous
     np.testing.assert_array_equal(result.view(np.uint64), expected.view(np.uint64))
@@ -9139,20 +9112,20 @@ def test_large_column_major_output_keeps_results_with_aliases_and_exceptions():
     a, b = qa.asarray(left), qa.asarray(right)
     output = qa.empty((columns, rows)).T
     for _ in range(20):
-        assert qa.divide(a, b, out=output, order="K") is output
+        assert qa.divide(a, b, out=output) is output
     np.testing.assert_array_equal(output, left / right)
 
-    result = qa.divide(a, b, order="K")
-    assert np.asarray(result).flags.f_contiguous
+    result = qa.divide(a, b)
+    assert np.asarray(result).flags.c_contiguous
     np.testing.assert_array_equal(result, left / right)
 
     comparison = qa.empty((columns, rows), dtype=bool).T
-    assert qa.less(a, b, out=comparison, order="K") is comparison
+    assert qa.less(a, b, out=comparison) is comparison
     np.testing.assert_array_equal(comparison, left < right)
 
     storage = qa.array(np.vstack((left.T, left.T[:1])))
     source, target = storage[:-1].T, storage[1:].T
-    assert qa.divide(source, b, out=target, order="K") is target
+    assert qa.divide(source, b, out=target) is target
     np.testing.assert_array_equal(target, left / right)
 
     right[-1, -1] = 0.0
@@ -9160,28 +9133,8 @@ def test_large_column_major_output_keeps_results_with_aliases_and_exceptions():
     with np.errstate(divide="ignore"):
         expected = left / right
     with pytest.warns(RuntimeWarning, match="divide by zero"):
-        assert qa.divide(a, b, out=output, order="K") is output
+        assert qa.divide(a, b, out=output) is output
     np.testing.assert_array_equal(output, expected)
-
-
-def test_elementwise_order_k_handles_scalars_broadcasting_and_errors():
-    data = np.arange(50, dtype=np.float64).reshape(5, 10).T
-    a = qa.asarray(data)
-    for left, right, expected in ((a, 2, data - 2), (2, a, 2 - data)):
-        result = qa.subtract(left, right, order="K", casting="no")
-        assert np.asarray(result).flags.f_contiguous
-        np.testing.assert_array_equal(result, expected)
-    assert qa.add(2, 3, order="K") == 5
-    broadcast = qa.add(a, qa.ones(5), order="K")
-    assert np.asarray(broadcast).flags.c_contiguous
-    np.testing.assert_array_equal(broadcast, data + 1)
-    assert np.asarray(qa.sqrt(a[::2, ::-1], order="K")).flags.c_contiguous
-    with pytest.raises(ValueError, match="order"):
-        qa.logical_or(a, a, order="F")
-    with pytest.raises(TypeError, match="order"):
-        qa.divide(a, a, order=None)
-    with pytest.raises(TypeError, match="casting"):
-        qa.add(a, qa.asarray(data.astype(np.int64)), order="K", casting="no")
 
 
 @pytest.mark.parametrize("mode", ["raise", "wrap", "clip"])

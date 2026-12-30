@@ -3921,7 +3921,7 @@ def test_large_column_major_floor_preserves_serial_flags(reuse, exceptional):
         expected_bytes = expected.T.tobytes()
         for _ in range(24):
             assert env.feclearexcept(flags) == 0
-            actual = nv.floor(source, out=destination, order="K")
+            actual = nv.floor(source, out=destination)
             assert env.fetestexcept(flags) == expected_flags
             assert actual.tobytes() == expected_bytes
             if reuse:
