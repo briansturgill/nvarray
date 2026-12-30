@@ -1,153 +1,182 @@
 # Differences from NumPy
 
-## Array shapes and indexing
+For people who know NumPy. Most code works the same in both, and this page
+lists what doesn't. It was checked against NumPy 2.5. In the examples, `nv` is
+nvarray and `np` is NumPy.
 
-- nvarray supports up to four dimensions. This limit also applies to results
-  from broadcasting, indexing, stacking, and dot products.
-- Advanced indexing supports integer arrays and Boolean masks. Scalar Boolean
-  indices are unsupported, and some NumPy indexing patterns are unavailable.
-- Use the standalone function `where(condition, x, y)` for conditional selection.
+## The ones you will meet first
 
-## Data types and compatibility
+- **Single values are plain Python.** `a[0]`, `a.sum()` and `nv.sqrt(4)` return
+  a Python `float`, `int` or `bool`, never a NumPy scalar.
+- **There are no arrays without dimensions.** `nv.array(5)` returns the number 5.
+- **There are three data types:** `float` (64 bits), `int` (64 bits) and `bool`.
+  Other real number types are converted, so a `float32` array is copied to
+  `float64`.
+- **Arrays have at most four dimensions.**
+- **Convert NumPy arrays before using them to index or assign.** `a[idx]` and
+  `a[0:2] = values` need `nv.asarray(idx)` and `nv.asarray(values)` if those
+  are NumPy arrays.
+- **Some arguments come in another order.** `linalg.norm(a, 1)` works in both but
+  means something else. Name the optional arguments. See
+  [Argument order](#argument-order).
+- **`reshape` copies more often.** Writing to a reshaped slice may not change the
+  original. See [Copies and views](#copies-and-views).
+- **Many methods exist only as functions.** Write `nv.std(a)`, not `a.std()`.
 
-- `arange` converts each computed value to the output dtype. For example,
-  `arange(0, 2, 0.6, dtype=int)` returns `[0, 0, 1, 1]`. NumPy converts the
-  effective step to an integer and produces four zeros. Boolean ranges of
-  more than two elements are allowed and convert each value to its truth
-  value. Use Python types or the supported string spellings for `dtype`.
-  An integer zero in the first addition preserves the other operand's
-  zero sign.
-  Supply ordinary Python scalar values for range arguments. Convert
-  foreign array inputs through `asarray` at the interoperability boundary.
+## Single values
 
-- The supported data types are `bool`, `int64`, and `float64`. Complex numbers,
-  structured dtypes used by upstream STL code, and `float32` mesh output are
-  unsupported.
-- Dtype arguments accept Python `float`, `int`, `bool`, the supported
-  string spellings, and `None` wherever that default is supported. NumPy
-  dtype objects and NumPy scalar classes raise TypeError, including at
-  the `asarray` boundary. nvarray implements part of the Python Array API
-  standard. NumPy ufunc dispatch is outside its scope.
-- SciPy and SDF substitution runs are compatibility and performance probes
-  for supported operations. The public interface follows nvarray's own
-  supported contract.
+- Python's rules apply to a value once it is out of the array. `a[0] / 0` raises
+  `ZeroDivisionError`, where NumPy warns and gives `inf`. A Python `int` grows as
+  needed, so `a[0] * 4` can't overflow. Whole arrays still behave as in NumPy:
+  they warn when dividing by zero, and integers wrap around.
+- A value has no `.dtype`, `.shape` or `.item()`. It is already what `.item()`
+  would give you.
+- Indexing, `squeeze`, `reshape(())` and `zeros(())` also return a plain value
+  when no dimensions are left.
+- A reduction to a single value can't use `out=`. Use `keepdims=True`, which
+  gives an array.
 
-## Copies, views, and serialization
+## Data types
 
-- `astype(copy=False)` returns the original array when the dtype matches and
-  makes a copy when conversion is needed. Array conversion and `reshape` with
-  `copy=False` raise an error if they would need a copy. Some strided arrays
-  that NumPy can reshape as views require a copy in nvarray.
-- Serialization can traverse values in C, F, or A order. Array constructors
-  and reshaping use C order. `flatten` always makes an independent C-order copy.
-- `stack` chooses the byte strides of a new result using the input layouts,
-  including the order of axes within each plane. An explicit `out` keeps its
-  strides. Other assembly operations can still differ from NumPy. For two
-  column-major matrices, `concatenate`, `hstack`, `vstack` and `column_stack`
-  can produce row-major results. This affects whether a later C-order
-  reshape can avoid a copy.
-- `a.readonly_view()` shares the data, shape, dtype and strides of `a`.
-  It has the effect of NumPy's `v = a.view()` followed by
-  `v.setflags(write=False)`. Existing writable aliases retain their access.
-- `broadcast_arrays` and dense `meshgrid(copy=False)` return read-only
-  broadcast views. A stepped or reversed input to `meshgrid(copy=False)`
-  or `ix_` can be copied before the result views are formed. Do not rely
-  on later changes to that input appearing in the result.
-- `isnan`, `isinf`, `isfinite`, `signbit`, `isneginf`, and `isposinf` default to
-  row-major results. Pass `order="K"` to preserve the layout of a
-  column-major contiguous input. Other input layouts produce row-major
-  results. When supplied, `out` determines the result layout.
-- `order="K"` also applies to `absolute`, `negative`, `square`, `sqrt`,
-  `floor`, `invert`, `add`, `subtract`, `multiply`, `divide`, the six
-  comparisons, `logical_not`, `logical_and`, `logical_or`, `logical_xor`,
-  `bitwise_and`, `bitwise_or`, and `bitwise_xor`.
-  These calls use column-major allocation for compatible nvarrays or NumPy
-  ndarrays. Binary calls require matching column-major shapes or a
-  column-major array paired with a Python scalar. All other inputs use the
-  default row-major allocation. A supplied `out` determines the layout.
+- `a.dtype` is the Python type itself. Test `a.dtype == float`. Comparing it
+  with the string `"float64"` is always false.
+- `dtype=` takes `float`, `int`, `bool`, or the strings `"float"`, `"float64"`,
+  `"int"`, `"int64"` and `"bool"`. NumPy's types, such as `np.float64`, and
+  short codes, such as `"f8"`, raise `TypeError`. `nv.float64` and `nv.int64`
+  are other names for `float` and `int`.
+- There are no complex numbers, strings, dates, objects or structured types.
+- An integer that doesn't fit in 64 bits, signed, raises `OverflowError`. NumPy
+  may switch to `uint64` or to Python objects.
+- NumPy integers and bools inside a list become floats:
+  `nv.array([np.int64(1)])` holds `1.0`. `nv.arange(np.int64(3))` also gives
+  floats. Convert them with `int()` first, or pass `dtype=int`.
+- Where NumPy picks a smaller type for bools, nvarray gives `int` or `float`.
+  Examples are `square`, `//`, `%` and `**`, which give `int`, and `sqrt` and
+  `sin`, which give `float`. `sign` and `round` leave bools as they are.
 
-## Writing results with `out=`
+## Making arrays
 
-- Elementwise operations accept a writable nvarray or a one-item tuple
-  containing one. The output shape can be larger if the result broadcasts to
-  it. `divmod` accepts a pair of outputs whose memory must be disjoint. Use
-  `None` for either result to have nvarray allocate it.
-- The default casting rule is `same_kind`. The other accepted rules are
-  `no`, `equiv`, `safe`, and `unsafe`. The three supported dtypes limit which
-  elementwise implementations nvarray can select compared with NumPy's ufuncs.
-- Reductions, cumulative operations, `take`, `dot`, concatenation, and
-  stacking require a writable nvarray with the exact result shape. A scalar
-  reduction cannot use `out=` because nvarray has no 0-D arrays. Use
-  `keepdims=True` to keep reduced axes and write the result to an array.
-- Some operations write directly to the output, while others use a temporary
-  array. If a warning is treated as an exception, an output written directly
-  may already have changed. If a temporary was needed because the input and
-  output overlap, the exception may prevent the result from being copied back.
+- `array` and `asarray` take numbers, nested lists and tuples of numbers, and
+  whole arrays, but not a list of arrays. Use `nv.stack([a, b])` for that. For a
+  `range` use `nv.arange`, and for a generator use `nv.fromiter`.
+- `arange` with a fractional step and `dtype=int` computes each value first and
+  then cuts it off. `nv.arange(0, 2, 0.6, dtype=int)` is `[0, 0, 1, 1]`. NumPy
+  cuts off the step instead and gives `[0, 0, 0, 0]`.
+- `random` has only `rand`, `randint`, `uniform` and `seed`. The same seed gives
+  the same numbers on every platform, but not NumPy's numbers.
 
-## Numerical results and warnings
+## Indexing and comparing
 
-- Power and remainder on Boolean inputs return `int64`. NumPy returns
-  `int8`, which nvarray does not support.
-- `sign` and zero-decimal `round` retain Boolean input values and dtype.
-  `round` rejects nonzero decimal places for Boolean input.
-- Floating-point `power` has specializations for the scalar exponents
-  `0`, `1`, `2`, `-1`, and `0.5`. General floating-point powers use C's
-  `pow` by default.
-- By default, nvarray uses the platform's scalar math routines for
-  exponential, logarithmic, trigonometric, and hyperbolic functions. This
-  matches NumPy where it uses the same scalar routines. NumPy may choose
-  different kernels depending on the build, dtype, and CPU.
-- Set `NVARRAY_VECTOR_MATH=1` before importing nvarray to enable its vector
-  kernels for eligible inputs, or call `nvarray.set_vector_math(True)`
-  after import. `with nvarray.vector_math(True):` overrides the setting
-  within the current Python context. The same kernels run on every platform.
-  The last few bits can differ from the default ones, but not with the
-  array's size or layout.
-- `astype(int)` skips per-value checks for NaN, infinity, and values outside
-  the integer range. The result is undefined for these inputs. nvarray emits
-  a `RuntimeWarning` if the hardware reports an invalid conversion.
-- `sum`, `prod`, `cumsum`, `cumprod`, `dot`, `matmul` and `inner` give no
-  warning when they overflow. The result is infinite or NaN.
-- `sum`, `mean` and the products add in an order of their own, so the last
-  few bits can differ from NumPy's.
-- A descending `sort` puts NaNs first. `clip` needs at least one bound.
-- `power` of a signaling NaN and 0, or of 1 and a signaling NaN, is NaN. NumPy
-  can give 1. Ordinary NaNs give 1 in both.
-- A NaN result can have other bits than NumPy's. A Boolean array always
-  holds zeros and ones. Other nonzero bytes in a Boolean buffer become one.
-- `random` with a seed gives the same numbers on every platform. They are
-  not NumPy's.
-- nvarray does not implement NumPy's `seterr` settings. Other domain warnings,
-  numerical edge cases, and optional arguments can also behave differently.
-- Like NumPy, standard deviation rejects an explicitly requested integer
-  dtype because its square root cannot be stored in the integer accumulator.
-- `argsort` preserves the input order of equal values by default. NumPy's
-  default sort can choose a different permutation. In periodic `interp`,
-  sample positions that become equal after taking the remainder are
-  ordered stably in nvarray. When their values differ the interpolated
-  results can differ too.
+- Slices, integer lists, masks, `...` and `None` work as in NumPy. A single
+  `True` or `False` as an index doesn't.
+- `a == None` and `a == "text"` raise an error. NumPy returns an array of
+  `False`. Use `a is None`.
+- Printing an array shows every element, however large it is.
+
+## Copies and views
+
+- `asarray` shares memory with a NumPy array of `float64`, `int64` or `bool`, in
+  both directions: a change in one shows in the other. Any other type is copied,
+  so changes don't come back.
+- `reshape` and `ravel` share memory only if the elements are contiguous in row
+  order. Slices with gaps and transposed arrays are copied, even where NumPy can
+  return a view:
+
+  ```python
+  a = nv.arange(6.0)[::2]
+  b = a.reshape(3, 1)
+  b[0, 0] = 9.0        # a[0] is still 0.0. With NumPy it would be 9.0.
+  ```
+
+  Pass `copy=False` to get an error instead of a copy.
+- `broadcast_arrays` and `meshgrid(copy=False)` return read-only arrays.
+  `meshgrid(copy=False)` and `ix_` copy an input that is a slice with a step.
+- There is no `view()` or `setflags()`. `a.readonly_view()` returns a read-only
+  view of the same memory, and `a.readonly` tells whether an array can be
+  written to.
+
+## Argument order
+
+These calls run in both libraries with different results:
+
+| Call | NumPy | nvarray |
+|---|---|---|
+| `linalg.norm(a, 1)` with a matrix | `ord=1` | `axis=1` |
+| `sum(a, 0, float)`, also `mean` and `prod` | `dtype=float` | `keepdims=float`, which counts as true |
+| `unique(a, True)` | `return_index=True` | `return_inverse=True` |
+
+These usually raise an error when the order is wrong:
+
+- The third argument of most other reductions, such as `amax`, `any` and
+  `argmax`, is `keepdims`. In NumPy it is `out`.
+- The third argument of `std` and `var` is `ddof`. In NumPy it is `dtype`.
+- The third argument of `cumsum` and `cumprod` is `out`. In NumPy it is `dtype`.
+- The third argument of `vecdot` is `axis`. In NumPy it is `out`.
+- The fourth argument of `take` is `mode`. In NumPy it is `out`.
+
+The array arguments themselves have other names: `value`, or `left` and `right`.
+Pass them by position. `clip` takes its bounds as `min=` and `max=`, not `a_min=`
+and `a_max=`.
+
+## Functions and methods
+
+- Many NumPy functions are missing, such as `tanh`, `cosh`, `median`, `isin`,
+  `pad` and `tril`. You can call NumPy's own on an nvarray. `np.tanh(a)` works and
+  returns a NumPy array.
+- The array methods for calculating are `sum`, `mean`, `min`, `max`, `prod`,
+  `any` and `all`. `std`, `argmax`, `round`, `clip`, `dot`, `sort` and the like
+  are functions only. `sort` always returns a new array.
+- There is no `nv.max` or `nv.min`. Use `nv.amax` and `nv.amin`, or the methods.
+- Only `sum`, `mean`, `nansum`, `count_nonzero` and `linalg.norm` take several
+  axes at once. Other reductions take one axis, or `None` for all.
+- `where=` and `initial=` don't exist. The function `nv.where` does.
+- `out=` must be an nvarray. Wrap a NumPy array with `nv.asarray(result)` and the
+  numbers are written straight into it, if its type is `float64`, `int64` or
+  `bool`.
+- `sort` and `argsort` always keep equal values in their original order. NumPy
+  does so only with `kind="stable"`. With `descending=True`, NaNs come first.
+  NumPy puts them last.
+- `unique` works on the whole array or on `axis=0`.
+- `clip` needs at least one bound.
+- `cross` also takes vectors with two components, which NumPy no longer does.
+- `std` doesn't accept `dtype=int`.
 
 ## Linear algebra
 
-- Batched matrix multiplication with `@` is unsupported.
-- Matrix norms that depend on singular values use Jacobi rotations in nvarray
-  and LAPACK in NumPy, so rounding may differ. nvarray rejects matrices with
-  NaN or infinity and raises an error if the calculation fails to converge.
+- `@` and `matmul` take vectors and matrices, not stacks of matrices.
+- `linalg` has only `norm` and `det`. For `solve`, `inv` and the rest, call NumPy
+  or SciPy. They can read an nvarray without copying it.
+- The matrix norms `ord=2`, `ord=-2` and `ord="nuc"` raise `ValueError` if the
+  matrix holds NaN or infinity.
 
-## Positional and keyword arguments
+## Rounding and warnings
 
-- `sum` and `mean` accept `keepdims` positionally. Pass `dtype` and `out` by
-  keyword.
-- `linalg.norm` accepts `axis` and `keepdims` positionally. Pass `ord` by
-  keyword.
-- `unique` accepts `return_inverse` and `axis` positionally. Pass
-  `return_index` and `return_counts` by keyword.
-- Prefer named options when sharing code between the two libraries.
-  Several reductions put `keepdims` where NumPy expects `out` or `dtype`.
-  The third argument of `std` and `var` is `ddof`. The fourth argument of
-  `take` is `mode`, and the third argument of `vecdot` is `axis`.
-  Elementwise inputs named `value`, `left` and `right` in nvarray are
-  frequently positional-only in NumPy.
+- The last few digits can differ from NumPy's in dot products, matrix products,
+  norms and determinants, because the steps are done in another order. This can
+  also happen in `sum`, `mean`, `var` and `std` of slices.
+- `sin`, `exp`, `log` and similar functions can also differ in the last few
+  digits, depending on the platform. `nv.set_vector_math(True)` makes them faster,
+  and then they differ more often.
+- Warnings are ordinary Python `RuntimeWarning`s. `np.errstate` and `np.seterr`
+  have no effect on them. Use Python's `warnings` module.
+- `sum`, `mean`, `prod`, `cumsum`, `cumprod`, `dot`, `matmul` and `inner` don't
+  warn when they overflow. The result is `inf` or NaN.
+
+## Memory layout
+
+This matters only if you pass arrays to code that expects column order (Fortran
+order).
+
+- There is no `order=` when creating, copying, flattening or reshaping. New
+  arrays are in row order. `asarray` keeps the layout of the array it shares, and
+  `tobytes` accepts `order="F"`.
+- Results are in row order too, where NumPy follows the layout of its inputs.
+  `stack` is the exception and follows them as NumPy does.
+- Some functions accept `order="K"`, which keeps column order if all the array
+  inputs have it and the same shape: `absolute`, `negative`, `square`, `sqrt`,
+  `floor`, `add`, `subtract`, `multiply`, `divide`, `isnan`, `isinf`, `isfinite`,
+  `isneginf`, `isposinf`, `signbit`, the comparisons, and the logical and bitwise
+  functions other than shifts.
 
 ## NumPy references
 
