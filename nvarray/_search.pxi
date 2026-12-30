@@ -89,10 +89,10 @@ def flatnonzero(value):
 def count_nonzero(value, axis=None, *, keepdims=False):
     """Count nonzero elements.
 
-    Count nonzero elements over one axis or the entire array.
+    Count nonzero elements over axes or the entire array.
 
     `keepdims=True` retains reduced axes as dimensions of length one.
-    `axis=None` reduces the entire array. An integer selects one axis.
+    `axis=None` reduces the entire array. An integer or tuple selects axes.
     """
     cdef nvarray a = _as_array(value)
     return _finish_fold(

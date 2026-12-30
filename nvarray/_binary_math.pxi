@@ -35,11 +35,6 @@ def fmin(left, right, out=None, *, casting="same_kind"):
 
     Return elementwise minima, ignoring a NaN when the other input is not NaN.
 
-    If both inputs are NaNs, the second is returned. Signaling NaNs are also
-    ignored when the other input is a number; NumPy may instead return a
-    quieted NaN.
-
-
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.

@@ -88,10 +88,6 @@ def divide(left, right, out=None, *, casting="same_kind"):
 
     Divide elementwise, producing floats; `true_divide` is an alias.
 
-    `out`, when supplied, must be a writable float array of the exact
-    broadcast shape.
-
-
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.

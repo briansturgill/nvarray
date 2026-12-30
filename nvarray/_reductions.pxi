@@ -542,14 +542,14 @@ def ptp(value, axis=None, *, keepdims=False, out=None):
 def nansum(value, axis=None, *, keepdims=False, out=None, dtype=None):
     """Sum elements while treating NaNs as zero.
 
-    Sum over one axis or the whole array, treating NaNs as zero.
+    Sum over axes or the whole array, treating NaNs as zero.
     `dtype` selects the accumulation type after NaNs are replaced.
 
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
 
     `keepdims=True` retains reduced axes as dimensions of length one.
-    `axis=None` reduces the entire array. An integer selects one axis.
+    `axis=None` reduces the entire array. An integer or tuple selects axes.
     """
     cdef nvarray a = _as_array(value)
     cdef double *data
