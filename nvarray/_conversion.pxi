@@ -37,7 +37,7 @@ def fromiter(iterable, dtype, count=-1):
     produce an empty array.
     """
     cdef int kind = _dtype_code(dtype)
-    cdef Py_ssize_t requested = count if type(count) is int else operator.index(count)
+    cdef Py_ssize_t requested = _whole(count)
     cdef Py_ssize_t size = 0, capacity, new_capacity
     cdef Py_ssize_t limit = PY_SSIZE_T_MAX // _itemsize(kind)
     cdef nvarray result, grown
@@ -570,8 +570,8 @@ def frombuffer(buffer, dtype=float, count=-1, offset=0):
         storage = _Storage.__new__(_Storage)
         kind = _dtype_code(dtype)
         width = _itemsize(kind)
-        items = count if type(count) is int else operator.index(count)
-        start = offset if type(offset) is int else operator.index(offset)
+        items = _whole(count)
+        start = _whole(offset)
         PyObject_GetBuffer(buffer, &storage.buffer, PyBUF_SIMPLE)
         storage.backing.has_buffer = True
         available = storage.buffer.len

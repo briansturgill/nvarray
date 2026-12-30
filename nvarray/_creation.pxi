@@ -179,11 +179,11 @@ class _Random:
         cdef int kind = _dtype_code(dtype)
         if kind not in (INT, BOOL):
             raise TypeError("randint dtype must be int or bool")
-        low = operator.index(low)
+        low = _whole(low)
         if high is None:
             low, high = 0, low
         else:
-            high = operator.index(high)
+            high = _whole(high)
         if kind == BOOL:
             if low < 0 or high > 2:
                 raise ValueError("bounds are out of range for bool")
@@ -398,9 +398,9 @@ def eye(N, M=None, k=0, dtype=float):
 
     The dtype determines the element type and defaults to float.
     """
-    cdef Py_ssize_t rows = operator.index(N)
-    cdef Py_ssize_t columns = rows if M is None else operator.index(M)
-    cdef Py_ssize_t diagonal = operator.index(k)
+    cdef Py_ssize_t rows = _whole(N)
+    cdef Py_ssize_t columns = rows if M is None else _whole(M)
+    cdef Py_ssize_t diagonal = _whole(k)
     cdef Py_ssize_t i, row, column, count
     cdef nvarray result
     if rows < 0 or columns < 0:
@@ -465,7 +465,7 @@ def linspace(start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis
 
     The dtype defaults to float. Integer outputs round down.
     """
-    cdef Py_ssize_t n = operator.index(num)
+    cdef Py_ssize_t n = _whole(num)
     cdef Py_ssize_t ax, inner, parts
     cdef int kind = FLOAT if dtype is None else _dtype_code(dtype)
     cdef double first, last, step
@@ -477,7 +477,7 @@ def linspace(start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis
     parts = n - 1 if to_end else n
     if _is_scalar_input(start) and _is_scalar_input(stop):
         first, last = float(start), float(stop)
-        ax = operator.index(axis)
+        ax = _whole(axis)
         if ax != 0 and ax != -1:
             raise ValueError("axis out of bounds")
         result = _new_vector((n,), n, FLOAT, False)
@@ -491,7 +491,7 @@ def linspace(start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis
         () if _is_scalar_input(start) else starts._shape,
         () if _is_scalar_input(stop) else stops._shape,
     )
-    ax = operator.index(axis)
+    ax = _whole(axis)
     if ax < 0:
         ax += len(shape) + 1
     if ax < 0 or ax > len(shape):

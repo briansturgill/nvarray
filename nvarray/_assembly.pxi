@@ -224,7 +224,7 @@ cdef nvarray _concatenate(
     if axis is None:
         items = [value.ravel() for value in items]
     else:
-        ax = axis
+        ax = _whole(axis)
     first = items[0]
     if ax < 0:
         ax += first._ndim
@@ -320,7 +320,7 @@ def stack(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
     cdef nvarray first, item, output = _join_output(out, dtype, casting)
     cdef bint numbers
     cdef list items = _join_items(arrays, &numbers)
-    cdef Py_ssize_t ax = axis if type(axis) is int else operator.index(axis), ndim, i
+    cdef Py_ssize_t ax = _whole(axis), ndim, i
     cdef Py_ssize_t dims[5]
     cdef int kind
     if not items:

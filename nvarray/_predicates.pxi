@@ -195,7 +195,7 @@ def vecdot(
             if keep:
                 if isinstance(output, tuple):
                     (output,) = output
-                output_axis = output if type(output) is int else operator.index(output)
+                output_axis = _whole(output)
             elif not isinstance(output, tuple) or len(output) != 0:
                 raise ValueError("the vecdot output has no core axes")
         if type(axes) is list:

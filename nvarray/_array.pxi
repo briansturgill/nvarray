@@ -967,6 +967,7 @@ cdef class nvarray:
             stride = self._strides[axis]
             axis += 1
             if isinstance(part, slice):
+                _check_limits(part)
                 start, stop, step = part.indices(dim)
                 if ndim < 4:
                     shape[ndim] = len(range(start, stop, step))
@@ -976,7 +977,7 @@ cdef class nvarray:
             else:
                 if isinstance(part, bool):
                     raise IndexError("scalar Boolean indices are not supported")
-                index = operator.index(part)
+                index = _whole(part)
                 if index < 0:
                     index += dim
                 if index < 0 or index >= dim:
@@ -1225,10 +1226,10 @@ cdef class nvarray:
         ndim = len(shape)
         if ndim > 4:
             for value in shape:
-                operator.index(value)
+                _whole(value)
             raise ValueError("arrays support at most four dimensions")
         for i in range(ndim):
-            dims[i] = operator.index(shape[i])
+            dims[i] = _whole(shape[i])
         for i in range(ndim):
             dim = dims[i]
             if dim == -1:
@@ -1959,9 +1960,9 @@ cdef inline bint _has_fortran_layout(nvarray value) noexcept:
 
 cdef inline Py_ssize_t _checked_scalar_index(object key, Py_ssize_t dim) except -1:
     cdef Py_ssize_t index
-    # Plain ints are read in place, and the rest through Python's __index__.
+    # The usual ints are read in place.
     if not nvarray_quick_int(key, &index):
-        index = key
+        index = _whole(key)
     if index < 0:
         index += dim
     if index < 0 or index >= dim:
@@ -2129,8 +2130,8 @@ cdef bint _basic_index(nvarray source, object key, _BasicIndex *layout) except -
         keys = (key,)
     else:
         return False
-    # Validate the key before reading it. The general selector handles objects
-    # with __index__ hooks and preserves their evaluation and exception order.
+    # Validate the key before reading it. The general selector refuses what isn't an int
+    # and raises the errors.
     for i in range(len(keys)):
         part = keys[i]
         if type(part) is int:

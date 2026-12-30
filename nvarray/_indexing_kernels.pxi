@@ -81,6 +81,7 @@ cdef nvarray _index_places(nvarray source, object key, nvarray_pick *pick):
             _pick_axis(pick, 1, 0)
         elif isinstance(part, slice):
             gap = seen
+            _check_limits(part)
             PySlice_GetIndicesEx(
                 part, source._dims[axis], &start, &stop, &step, &length
             )
@@ -99,7 +100,7 @@ cdef nvarray _index_places(nvarray source, object key, nvarray_pick *pick):
             if not isinstance(part, nvarray):
                 if isinstance(part, bool):
                     raise IndexError("scalar Boolean indices are not supported")
-                index = _checked_scalar_index(operator.index(part), source._dims[axis])
+                index = _checked_scalar_index(part, source._dims[axis])
                 pick.origin += index * source._steps[axis]
                 axis += 1
                 continue

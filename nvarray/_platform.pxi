@@ -285,7 +285,6 @@ cdef extern from "fenv.h":
     int feraiseexcept(int excepts)
 
 
-import operator
 import sys
 import math
 import builtins
@@ -344,6 +343,32 @@ cdef Py_ssize_t _itemsize(int dtype) noexcept:
     return 1 if dtype == BOOL else 8
 
 
+cdef inline object _whole(object value):
+    # An index, an axis, a size or a count is an int, and nothing that stands for one.
+    if type(value) is int:
+        return value
+    return _checked_whole(value)
+
+
+cdef object _checked_whole(object value):
+    cdef object kind = type(value)
+    if isinstance(value, int) and kind is not bool:
+        return value
+    name = kind.__name__
+    if kind.__module__ != "builtins":
+        name = f"{kind.__module__}.{name}"
+    hint = "; convert it with int()" if hasattr(value, "__index__") else ""
+    raise TypeError(f"expected an int, not {name}{hint}")
+
+
+cdef int _check_limits(slice part) except -1:
+    cdef object limit
+    for limit in (part.start, part.stop, part.step):
+        if limit is not None:
+            _whole(limit)
+    return 0
+
+
 cdef tuple _shape_tuple(object dimensions):
     cdef Py_ssize_t shape[4]
     cdef Py_ssize_t count = 0
@@ -364,7 +389,7 @@ cdef tuple _shape_tuple(object dimensions):
                 raise ValueError("arrays must have one to four dimensions")
             return native
     for value in dimensions:
-        dim = operator.index(value)
+        dim = _whole(value)
         if dim < 0:
             raise ValueError("negative dimensions are not allowed")
         if count < 4:

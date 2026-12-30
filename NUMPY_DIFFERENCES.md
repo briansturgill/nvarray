@@ -24,6 +24,9 @@ a * n[0]                 # TypeError: n[0] is an np.float64
 a * float(n[0])          # works
 ```
 
+The same goes for an index, an axis, a shape or a count: `a[int(n)]`, not `a[n]`,
+when `n` is an `np.int64`. `True` and `False` don't count as 1 and 0 there.
+
 With the NumPy array on the left, NumPy does the work: `n + a` gives a NumPy
 array and no error.
 
@@ -87,7 +90,8 @@ array and no error.
 ## Indexing and comparing
 
 - Slices, integer lists, masks, `...` and `None` work as in NumPy. A single
-  `True` or `False` as an index doesn't.
+  `True` or `False` as an index doesn't. An index must be an `int`, so objects
+  with `__index__` raise `TypeError`.
 - `a == None` and `a == "text"` raise an error. NumPy returns an array of
   `False`. Use `a is None`.
 - Printing an array shows every element, however large it is.

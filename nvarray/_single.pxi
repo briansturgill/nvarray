@@ -563,7 +563,7 @@ def round(value, decimals=0, out=None):
     cdef nvarray a, output = None
     cdef double scale
     cdef int kind
-    cdef object digits = operator.index(decimals), result
+    cdef object digits = _whole(decimals), result
     out = _normalize_out(out)
     a = _as_array(value)
     kind = a._storage.kind

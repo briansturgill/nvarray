@@ -124,12 +124,7 @@ cdef int _coordinate_steps(
 
 
 cdef tuple _grid_shape(object shape):
-    if type(shape) is not tuple:
-        try:
-            shape = (operator.index(shape),)
-        except TypeError:
-            pass
-    return _shape_tuple(shape)
+    return _shape_tuple(shape if hasattr(shape, "__iter__") else (shape,))
 
 
 def unravel_index(indices, shape, order="C"):
@@ -250,7 +245,7 @@ def bincount(value, weights=None, minlength=0):
 
     Count nonnegative one-dimensional integers, optionally using weights."""
     cdef nvarray a = _as_array(value), w, result
-    cdef Py_ssize_t length = operator.index(minlength), size = a._dims[0], i
+    cdef Py_ssize_t length = _whole(minlength), size = a._dims[0], i
     cdef const int64_t *bins
     cdef int64_t low = 0, high = -1
     if _is_scalar_input(value) or a._ndim != 1:
@@ -596,7 +591,7 @@ def unique(
     cdef int64_t *group
     cdef bint by_rows = axis is not None and a._ndim > 1
     cdef list outputs
-    if axis is not None and axis != 0:
+    if axis is not None and _whole(axis) != 0:
         raise NotImplementedError("unique supports axis=None or axis=0")
     rows = a._dims[0] if by_rows else _array_size(a)
     if by_rows:

@@ -1129,22 +1129,22 @@ def test_reverse_flat_assignment_and_boolean_repeat_counts(dtype):
     )
 
 
-def test_broadcast_shape_protocol_and_reversed_subclass():
+def test_broadcast_shape_lists_and_reversed_subclass():
     class Derived(nv.nvarray):
         pass
 
     source = Derived(7, dtype=int)
     source[:] = nv.arange(7, dtype=int)
     assert list(reversed(source)) == list(range(6, -1, -1))
-    assert nv.broadcast_shapes([np.int64(2), np.int64(1)], np.int64(3)) == (2, 3)
+    assert nv.broadcast_shapes([2, 1], 3) == (2, 3)
     with pytest.raises(ValueError):
-        nv.broadcast_shapes([np.int64(-1)])
+        nv.broadcast_shapes([-1])
     first, second = nv.broadcast_arrays(nv.array([[1], [2]]), nv.array([4, 5, 6]))
     assert_result(first, np.array([[1, 1, 1], [2, 2, 2]]))
     assert_result(second, np.array([[4, 5, 6], [4, 5, 6]]))
     with pytest.raises((ValueError, TypeError, BufferError)):
         first[0, 0] = 9
-    coords = nv.unravel_index(nv.array([0, 5, 7]), [np.int64(2), np.int64(4)])
+    coords = nv.unravel_index(nv.array([0, 5, 7]), [2, 4])
     for actual, expected in zip(
         coords, np.unravel_index([0, 5, 7], (2, 4)), strict=True
     ):

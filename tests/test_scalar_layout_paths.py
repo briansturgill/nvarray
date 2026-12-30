@@ -63,21 +63,13 @@ def test_scalar_division_exceptional_stepped_output(scalar, reverse):
     np.testing.assert_array_equal(np.asarray(backing)[:, 1::2], 61.0)
 
 
-class AxisIndex:
-    def __init__(self, axis):
-        self.axis = axis
-
-    def __index__(self):
-        return self.axis
-
-
 @pytest.mark.parametrize("rank", [1, 2, 3])
-def test_stack_python_index_axis(rank):
+def test_stack_every_axis(rank):
     first = np.arange(3**rank, dtype=np.int64).reshape((3,) * rank)
     second = first + 1
     a, b = nv.asarray(first, copy=True), nv.asarray(second, copy=True)
     for axis in range(rank + 1):
-        actual = nv.stack((a, b), axis=AxisIndex(axis))
+        actual = nv.stack((a, b), axis=axis)
         np.testing.assert_array_equal(
             actual, np.stack((first, second), axis=axis), strict=True
         )
@@ -95,11 +87,11 @@ def test_membership_python_equality_fallback():
 
 
 @pytest.mark.parametrize("dtype", (float, int, bool))
-def test_empty_reductions_python_index_axis(dtype):
+def test_empty_reductions_along_the_axis(dtype):
     source = nv.empty((0,), dtype=dtype)
-    result = nv.sum(source, axis=AxisIndex(0), keepdims=True)
+    result = nv.sum(source, axis=0, keepdims=True)
     expected = np.sum(np.empty((0,), dtype=dtype), axis=0, keepdims=True)
     np.testing.assert_array_equal(result, expected, strict=True)
     with pytest.warns(RuntimeWarning, match="Mean of empty slice"):
-        actual = nv.mean(source, axis=AxisIndex(0), keepdims=True)
+        actual = nv.mean(source, axis=0, keepdims=True)
     np.testing.assert_array_equal(actual, [np.nan], strict=True)

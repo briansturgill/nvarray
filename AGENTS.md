@@ -81,7 +81,9 @@ included, enter only through `array()` and `asarray()`, and `frombuffer()` reads
 raw bytes. A single NumPy number must become a Python one first, with `float()`
 or `int()`, and text is never read as a number. Everything else raises
 `TypeError`, inside lists too. This is on purpose: once NumPy's types mix in,
-people quietly get slow indexing and NumPy numbers back. Don't loosen it. Dtype
+people quietly get slow indexing and NumPy numbers back. Don't loosen it. An
+index, axis, shape or count must be an `int`, not `np.int64`, `True` or another
+object with `__index__`. Read them with `_whole()`. Dtype
 arguments accept Python float, int, bool, supported strings and None wherever
 allowed.
 NumPy dtype objects and NumPy scalar classes are rejected. Use NumPy as a reference

@@ -2721,16 +2721,12 @@ def test_new_array_metadata_large_empty_shape(shape):
     assert a.size == 0
 
 
-def test_native_single_axis_index_objects_and_invalid_axes():
-    class Axis:
-        def __index__(self):
-            return -1
-
+def test_native_single_axis_and_invalid_axes():
     a = nv.arange(12).reshape(4, 3)
-    assert nv.diff(a, axis=Axis()).tolist() == [[1, 1]] * 4
-    assert nv.take(a, [2, 0], axis=Axis()).tolist() == [[2, 0], [5, 3], [8, 6], [11, 9]]
+    assert nv.diff(a, axis=-1).tolist() == [[1, 1]] * 4
+    assert nv.take(a, [2, 0], axis=-1).tolist() == [[2, 0], [5, 3], [8, 6], [11, 9]]
     np.testing.assert_array_equal(
-        np.asarray(nv.vecdot(a, a, axis=Axis())),
+        np.asarray(nv.vecdot(a, a, axis=-1)),
         np.vecdot(np.arange(12).reshape(4, 3), np.arange(12).reshape(4, 3)),
     )
     for axis in (2**100, -(2**100)):

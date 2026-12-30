@@ -33,7 +33,7 @@ def broadcast_shapes(*shapes):
                 continue
         if not isinstance(dimensions, (tuple, list)):
             dimensions = (dimensions,)
-        current = tuple(operator.index(dim) for dim in dimensions)
+        current = tuple(_whole(dim) for dim in dimensions)
         if len(current) > 4:
             raise ValueError("arrays support at most four dimensions")
         if builtins.any(dim < 0 for dim in current):
@@ -282,7 +282,7 @@ def indices(dimensions, dtype=int, sparse=False):
 cdef Py_ssize_t _axis_index(object axis, Py_ssize_t ndim) except -1:
     cdef Py_ssize_t normalized
     if type(axis) is not int:
-        axis = operator.index(axis)
+        axis = _whole(axis)
     if axis < -ndim or axis >= ndim:
         raise ValueError("axis out of bounds")
     normalized = axis
@@ -305,7 +305,7 @@ cdef tuple _axes_tuple(object axes, Py_ssize_t ndim):
     axes = axes if isinstance(axes, (tuple, list)) else (axes,)
     for axis in axes:
         if type(axis) is not int:
-            axis = operator.index(axis)
+            axis = _whole(axis)
         if axis < -ndim or axis >= ndim:
             raise ValueError("axis out of bounds")
         normalized_axis = axis
@@ -422,7 +422,7 @@ def rollaxis(value, axis, start=0):
             return _view(a, a._shape, a._strides, a._offset)
         return a.T
     ax = _axes_tuple(axis, a._ndim)[0]
-    beginning = operator.index(start)
+    beginning = _whole(start)
     if beginning < 0:
         beginning += a._ndim
     if beginning < 0 or beginning > a._ndim:
@@ -569,7 +569,7 @@ def roll(value, shift, axis=None):
     for i in range(4):
         amounts[i] = 0
     if axis is None:
-        amount = builtins.sum(operator.index(one) for one in shifts)
+        amount = builtins.sum(_whole(one) for one in shifts)
         if size:
             whole[0] = size
             amounts[0] = amount % size
@@ -585,7 +585,7 @@ def roll(value, shift, axis=None):
             raise ValueError("shift and axis must be broadcastable")
     for one_axis, one_shift in zip(axes, shifts):
         ax = _axis_index(one_axis, a._ndim)
-        one_shift = operator.index(one_shift)
+        one_shift = _whole(one_shift)
         if a._dims[ax]:
             amounts[ax] = (amounts[ax] + one_shift) % a._dims[ax]
     if size:
@@ -712,7 +712,7 @@ def diff(value, n=1, axis=-1, prepend=_ARG_MISSING, append=_ARG_MISSING):
     match every other dimension. With n=0, return the input unchanged.
     """
     cdef nvarray a = _as_array(value)
-    cdef Py_ssize_t order = operator.index(n), ax
+    cdef Py_ssize_t order = _whole(n), ax
     cdef nvarray earlier, later
     cdef tuple dimensions
     cdef Py_ssize_t length
@@ -764,7 +764,7 @@ def diagonal(value, offset=0, axis1=0, axis2=1):
     cdef nvarray a = _as_array(value)
     cdef _Storage shared
     cdef nvarray result
-    cdef Py_ssize_t k = offset if type(offset) is int else operator.index(offset)
+    cdef Py_ssize_t k = _whole(offset)
     cdef Py_ssize_t ax1, ax2, start1, start2, length, base, step
     cdef Py_ssize_t remaining_rows, remaining_columns
     cdef Py_ssize_t dimensions[4]
@@ -836,7 +836,7 @@ def diag(value, k=0):
     Construct a diagonal matrix from a vector or view a matrix diagonal."""
     cdef nvarray a = _as_array(value)
     cdef nvarray result
-    cdef Py_ssize_t offset = operator.index(k), side, start
+    cdef Py_ssize_t offset = _whole(k), side, start
     cdef Py_ssize_t beside[1]
     cdef Py_ssize_t width = _itemsize(a._storage.kind)
     if a._ndim == 2:
@@ -904,7 +904,7 @@ def tile(value, reps):
     for axis in range(ndim):
         count = 1
         if axis >= ndim - len(repeats):
-            count = operator.index(repeats[axis - ndim + len(repeats)])
+            count = _whole(repeats[axis - ndim + len(repeats)])
         if count < 0:
             raise ValueError("negative dimensions are not allowed")
         if axis >= 4:
@@ -944,7 +944,7 @@ cdef nvarray _repeat_counts(object repeats, Py_ssize_t length):
             raise ValueError("repeats do not match the axis length")
         return _converted(counts, INT)
     counts = _new_vector((1,), 1, INT, False)
-    (<int64_t*>counts._storage.data)[0] = operator.index(repeats)
+    (<int64_t*>counts._storage.data)[0] = _whole(repeats)
     return counts
 
 
@@ -1092,7 +1092,7 @@ def take(value, indices, axis=None, mode="raise", *, out=None):
         a = _copy_array(a)
     if scalar:
         idx = _new_array((1,), INT, False)
-        (<int64_t*>idx._storage.data)[0] = operator.index(indices)
+        (<int64_t*>idx._storage.data)[0] = _whole(indices)
     else:
         idx = _index_array(indices)
         if idx._storage.kind == FLOAT:
@@ -1160,16 +1160,15 @@ def array_split(value, indices_or_sections, axis=0):
     cdef list result = []
     cdef tuple prefix = (slice(None),) * ax
     cdef vector[Py_ssize_t] stops
-    try:
-        sections = operator.index(indices_or_sections)
-    except TypeError:
+    if hasattr(indices_or_sections, "__iter__"):
         for item in indices_or_sections:
-            stop = operator.index(item)
+            stop = _whole(item)
             stops.push_back(stop)
         for stop in stops:
             result.append(a[prefix + (slice(start, stop),)])
             start = stop
     else:
+        sections = _whole(indices_or_sections)
         if sections <= 0:
             raise ValueError("number of sections must be larger than zero")
         quotient, remainder = builtins.divmod(a._dims[ax], sections)
@@ -1188,11 +1187,8 @@ def split(value, indices_or_sections, axis=0):
     cdef nvarray a = _as_array(value)
     cdef Py_ssize_t ax = _axis_index(axis, a._ndim)
     cdef Py_ssize_t sections
-    try:
-        sections = operator.index(indices_or_sections)
-    except TypeError:
-        pass
-    else:
+    if not hasattr(indices_or_sections, "__iter__"):
+        sections = _whole(indices_or_sections)
         if sections <= 0:
             raise ValueError("number of sections must be larger than zero")
         if a._dims[ax] % sections:

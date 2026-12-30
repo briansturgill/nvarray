@@ -4398,22 +4398,6 @@ def test_distinct_2d_sliced_assignment(dtype, selection):
     np.testing.assert_array_equal(actual.tolist(), expected)
 
 
-def test_2d_assignment_custom_slice_bound_evaluated_once():
-    class Index:
-        def __init__(self):
-            self.calls = 0
-
-        def __index__(self):
-            self.calls += 1
-            return 1
-
-    start = Index()
-    target = qa.zeros((3, 3))
-    target[start:, :] = qa.ones((2, 3))
-    assert start.calls == 1
-    assert target.tolist() == [[0, 0, 0], [1, 1, 1], [1, 1, 1]]
-
-
 def test_overlapping_assignment_in_both_directions_and_strided():
     for dest, source in [
         (slice(1, None), slice(None, -1)),

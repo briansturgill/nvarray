@@ -135,7 +135,7 @@ def test_public_axis_values(api, reversed_view):
                     compare(out, expected)
     for axis in (*invalid, "bad"):
         errors = (
-            (NotImplementedError,)
+            (NotImplementedError, TypeError)
             if name == "unique"
             else (ValueError, IndexError, TypeError)
         )
