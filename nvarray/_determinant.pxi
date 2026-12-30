@@ -247,6 +247,8 @@ class _Linalg:
         ):
             return length
         keep = _keeps(keepdims)
+        if ord is not None and type(ord) is not str:
+            _refuse_foreign(ord)
         a = _as_array(value)
         if ord is None and not isinstance(axis, tuple):
             folded = _axis_bits(axis, a._ndim, False)

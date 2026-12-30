@@ -655,6 +655,8 @@ cdef int _scan_array_sequence(
         for item in value:
             if isinstance(item, (tuple, list)):
                 raise ValueError("array input must be rectangular")
+            if not _is_number(item):
+                _refuse_foreign(item)
             if infer and kind != FLOAT:
                 child_kind = _array_scalar_kind(item)
                 if child_kind < kind:
@@ -745,8 +747,9 @@ cdef object _copy_indexed_array(object value, tuple shape, object dtype):
             return bool(value)
         return float(value)
     result = _new_array(shape, kind, False)
+    convert = _dtype_object(kind)
     for i in range(size):
-        result._set(i, _array_indexed_value(value, shape, i))
+        result._set(i, convert(_array_indexed_value(value, shape, i)))
     return result
 
 
@@ -845,6 +848,7 @@ def array(value, dtype=None, *, copy=True):
             return (<nvarray>value).astype(dtype)
         return (<nvarray>value).copy()
     if not isinstance(value, (tuple, list)):
+        _refuse_numpy_number(value)
         buffer_input = not isinstance(
             value, (bytes, bytearray)
         ) and PyObject_CheckBuffer(value)
@@ -939,7 +943,7 @@ def asarray(value, dtype=None, *, copy=None):
             return a._cast_elements(kind)
         return a.astype(dtype)
     if type(value) in (tuple, list):
-        if copy is False and not _is_scalar_input(value):
+        if copy is False:
             raise ValueError("a copy is required for this input")
         return array(value, dtype=dtype)
     if _is_exact_numpy_ndarray(value):
@@ -970,9 +974,8 @@ def asarray(value, dtype=None, *, copy=None):
                 converted = _copy_numpy_buffer(value, dtype)
                 if converted is not None:
                     return converted
-    if _is_scalar_input(value):
-        if copy is False and not _is_scalar_input(value):
-            raise ValueError("a copy is required for this input")
+    _refuse_numpy_number(value)
+    if _is_number(value) or getattr(value, "shape", None) == ():
         return array(value, dtype=dtype)
     if not PyObject_CheckBuffer(value):
         converted = _own_array(value, dtype, copy)
@@ -992,7 +995,7 @@ def asarray(value, dtype=None, *, copy=None):
     buffer = &storage.buffer
     kind = _native_buffer_kind(buffer)
     if kind < 0 or (dtype is not None and requested_kind != kind):
-        if copy is False and not _is_scalar_input(value):
+        if copy is False:
             raise ValueError("a copy is required for this input")
         converted = _copy_numpy_data(buffer, dtype)
         if converted is not None:
@@ -1033,6 +1036,7 @@ def ascontiguousarray(value, dtype=None):
         a = value
         if a._storage.kind == FLOAT:
             return a._cast_elements(INT)
+    _refuse_foreign(value)
     converted = asarray(value, dtype=dtype)
     if not isinstance(converted, nvarray):
         return _as_array(converted)
@@ -1047,6 +1051,7 @@ def copy(value):
     """Return a contiguous copy of an array-like value."""
     if type(value) is nvarray:
         return _copy_array(<nvarray>value)
+    _refuse_foreign(value)
     cdef object result = asarray(value)
     if isinstance(result, nvarray):
         return (<nvarray>result).copy()
@@ -1057,6 +1062,7 @@ def shape(value):
     """Return the dimensions of an array-like value."""
     if isinstance(value, nvarray):
         return (<nvarray>value)._shape
+    _refuse_foreign(value)
     result = array(value)
     return (<nvarray>result)._shape if isinstance(result, nvarray) else ()
 

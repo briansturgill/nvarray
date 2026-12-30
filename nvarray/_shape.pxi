@@ -3,6 +3,7 @@ def reshape(value, newshape, *, copy=None):
 
     `copy` is True (force), False (require sharing), or None (if needed).
     Reshape in C order; see `nvarray.arrays.nvarray.reshape` for sharing rules."""
+    _refuse_foreign(value)
     a = asarray(value, copy=False) if copy is False else _as_array(value)
     return a.reshape(newshape, copy=copy)
 

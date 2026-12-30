@@ -75,9 +75,13 @@ Don't accept a speedup for large arrays if it slows small ones.
 
 ## Public API changes
 
-Use ordinary Python scalars for scalar API arguments. Keep new NumPy
-interoperability at the `asarray` boundary. Preserve existing interoperability
-behavior unless the maintainer asks for a change. Dtype arguments accept
+Python numbers, lists, tuples and nvarrays go in and out; native data stays
+inside. NumPy's types never come in. Buffers of other libraries, NumPy arrays
+included, enter only through `array()` and `asarray()`, and `frombuffer()` reads
+raw bytes. A single NumPy number must become a Python one first, with `float()`
+or `int()`. Everything else raises `TypeError`, inside lists too. This is on
+purpose: once NumPy's types mix in, people quietly get slow indexing and NumPy
+numbers back. Don't loosen it. Dtype arguments accept
 Python float, int, bool, supported strings and None wherever allowed.
 NumPy dtype objects and NumPy scalar classes are rejected. Use NumPy as a reference
 for the shared supported behavior. Workload substitution adapters are test
@@ -94,7 +98,7 @@ Left out on purpose:
 - Complex numbers, with `real`, `imag`, `conjugate`, `iscomplex` and `iscomplexobj`.
 - The arguments `sig`/`signature`, `initial`, `subok`, `device`, `like` and `stable`, and a precomputed mean.
 - `axisa`, `axisb` and `axisc` of `cross`, `ndmin` and `ndmax` of `array`, `sorted` of `unique`, `sorter` of `searchsorted`, and `axes` of `matmul`.
-- NumPy arrays as indices. Convert them first.
+- NumPy arrays, as operands, indices or values to assign, and NumPy numbers.
 - Arrays with no dimensions, so a reduction to one number can't take `out=`. Use `keepdims=True` where there is one.
 
 The public API is settled. Ask the maintainer before adding, removing or renaming a function or argument.

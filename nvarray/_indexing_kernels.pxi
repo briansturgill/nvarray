@@ -1,10 +1,9 @@
 cdef bint _advanced_sequence(object value):
-    # Sequence protocol only: generators and buffers with foreign scalars are
-    # not automatically converted to native index arrays.
-    return isinstance(value, (list, tuple, nvarray, range, memoryview)) or (
+    # Sequence protocol only: generators are not converted to index arrays. NumPy
+    # arrays and other buffers count too, and are refused as such.
+    return isinstance(value, (list, tuple, nvarray, range)) or (
         not isinstance(value, (str, bytes, slice))
-        and not hasattr(value, "dtype")
-        and not hasattr(value, "__index__")
+        and (not hasattr(value, "__index__") or PyObject_CheckBuffer(value))
         and hasattr(value, "__len__")
         and hasattr(value, "__getitem__")
     )
@@ -25,47 +24,13 @@ cdef nvarray _index_array(object value):
     cdef int64_t *target
     if isinstance(value, nvarray):
         return value
-    if isinstance(value, memoryview):
-        # Empty sequences have no observed Boolean/float elements: NumPy
-        # interprets them as integer indices even for a typed memoryview.
-        if not value.nbytes:
-            return array(value, dtype=int)
-        format_code = value.format.lstrip("@=<>!")
-        if format_code == "?" or (
-            value.itemsize == 8 and format_code in ("q", "l", "n")
-        ):
-            return asarray(value)
-        return array(
-            value,
-            dtype=(
-                bool
-                if format_code == "?"
-                else (
-                    int
-                    if format_code in (
-                        "b",
-                        "B",
-                        "h",
-                        "H",
-                        "i",
-                        "I",
-                        "l",
-                        "L",
-                        "q",
-                        "Q",
-                        "n",
-                        "N",
-                    )
-                    else float
-                )
-            ),
-        )
     if type(value) is range:
         result = _new_array((len(value),), INT, False)
         target = <int64_t*>result._storage.data
         for i, item in enumerate(value):
             target[i] = PyLong_AsLongLong(item)
         return result
+    _refuse_foreign(value)
     if not isinstance(value, (list, tuple)):
         value = tuple(value)
     if not value:
@@ -470,12 +435,58 @@ cdef inline void _whole_layout(nvarray value, _BasicIndex *layout) noexcept:
     memcpy(layout.steps, value._steps, value._ndim * sizeof(Py_ssize_t))
 
 
-cdef bint _is_scalar_input(object value):
+cdef object _numpy_number_type = None
+
+
+cdef int _refuse_numpy_number(object value) except -1:
+    # np.float64 is a subclass of float, so it has to be looked for.
+    global _numpy_number_type
+    if _numpy_number_type is None:
+        _numpy_number_type = getattr(sys.modules.get("numpy"), "generic", None)
+        if _numpy_number_type is None:
+            return 0
+    if isinstance(value, _numpy_number_type):
+        raise TypeError(
+            f"nvarray takes Python numbers; convert this numpy.{type(value).__name__} "
+            "with float(), int() or bool()"
+        )
+    return 0
+
+
+cdef int _refuse_foreign(object value) except -1:
+    # Python numbers, lists, tuples and nvarrays go everywhere. Other libraries' arrays
+    # and buffers come in through array() and asarray() only.
+    if _is_number(value) or isinstance(value, (nvarray, tuple, list)):
+        return 0
+    _refuse_numpy_number(value)
+    if isinstance(value, (bytes, bytearray)):
+        return 0
+    if (
+        PyObject_CheckBuffer(value)
+        or hasattr(value, "__array__")
+        or hasattr(value, "__array_interface__")
+        or hasattr(value, "__dlpack__")
+        or hasattr(value, "shape")
+    ):
+        raise TypeError(
+            f"convert this {type(value).__module__}.{type(value).__name__} "
+            "with nvarray.asarray() first"
+        )
+    return 0
+
+
+cdef double _plain_float(object value) except? -1:
+    _refuse_foreign(value)
+    return float(value)
+
+
+cdef bint _is_scalar_input(object value) except -1:
     if isinstance(value, nvarray) or isinstance(value, (tuple, list)):
         return False
     if _is_number(value):
         return True
-    return getattr(value, "shape", None) == ()
+    _refuse_foreign(value)
+    return False
 
 
 cdef object _scalar_result(nvarray result, bint scalar):
@@ -525,6 +536,7 @@ cdef nvarray _as_array(object value):
     size = _read_point(value, point)
     if size:
         return _new_point(point, size)
+    _refuse_foreign(value)
     result = array(value)
     if isinstance(result, nvarray):
         return result

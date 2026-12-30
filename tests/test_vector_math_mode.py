@@ -74,21 +74,22 @@ def test_vector_math_operation_keeps_entry_mode(reuse_output):
     previous = nv.get_vector_math()
     try:
         with nv.vector_math(False):
-            scalar = np.asarray(nv.exp(values)).view(np.uint64)
+            scalar = np.asarray(nv.exp(nv.asarray(values))).view(np.uint64)
         with nv.vector_math(True):
-            vector = np.asarray(nv.exp(values)).view(np.uint64)
+            vector = np.asarray(nv.exp(nv.asarray(values))).view(np.uint64)
 
         nested = []
 
-        class SwitchingInput:
-            def __buffer__(self, flags):
+        class SwitchingNumber:
+            def __float__(self):
                 nv.set_vector_math(True)
-                nested.append(nv.exp(values))
-                return memoryview(values)
+                nested.append(nv.exp(nv.asarray(values)))
+                return values[0].item()
 
         nv.set_vector_math(False)
         out = nv.empty(len(values)) if reuse_output else None
-        result = nv.exp(SwitchingInput(), out=out)
+        numbers = [SwitchingNumber(), *values[1:].tolist()]
+        result = nv.exp(numbers, out=out)
         assert nested and nv.get_vector_math() is True
         np.testing.assert_array_equal(np.asarray(result).view(np.uint64), scalar)
         np.testing.assert_array_equal(np.asarray(nested[-1]).view(np.uint64), vector)

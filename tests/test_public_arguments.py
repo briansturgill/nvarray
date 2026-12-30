@@ -258,7 +258,8 @@ def argument_case(case, size, backend):
     if case == "index_memoryview":
         import array as python_array
 
-        indices = memoryview(python_array.array("q", range(size - 1, -1, -1)))
+        indices = python_array.array("q", range(size - 1, -1, -1))
+        indices = module.asarray(memoryview(indices))
         return source.__getitem__, (indices,), {}
     if case == "add_casting_unsafe":
         destination = module.zeros((size, 3), dtype=int)

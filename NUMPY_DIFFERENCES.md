@@ -4,6 +4,29 @@ For people who know NumPy. Most code works the same in both, and this page
 lists what doesn't. It was checked against NumPy 2.5. In the examples, `nv` is
 nvarray and `np` is NumPy.
 
+## Why NumPy's types stay outside
+
+nvarray works with Python numbers, lists, tuples and its own arrays, and gives
+the same back. If NumPy's types could mix in, you would quietly get NumPy
+numbers and slow indexing back, so nvarray raises `TypeError` instead. There are
+two ways in:
+
+- **One number:** `float(x)` or `int(x)`.
+- **A whole array or buffer:** `nv.asarray(x)`, which shares the memory if it
+  can, or `nv.array(x)`, which copies. This is also the way in for Pillow,
+  pandas, PyTorch, `memoryview` and the like.
+
+```python
+n = np.array([1.0, 2.0])
+a + n                    # TypeError
+a + nv.asarray(n)        # works
+a * n[0]                 # TypeError: n[0] is an np.float64
+a * float(n[0])          # works
+```
+
+With the NumPy array on the left, NumPy does the work: `n + a` gives a NumPy
+array and no error.
+
 ## The ones you will meet first
 
 - **Single values are plain Python.** `a[0]`, `a.sum()` and `nv.sqrt(4)` return
@@ -13,9 +36,6 @@ nvarray and `np` is NumPy.
   Other real number types are converted, so a `float32` array is copied to
   `float64`.
 - **Arrays have at most four dimensions.**
-- **Convert NumPy arrays before using them to index or assign.** `a[idx]` and
-  `a[0:2] = values` need `nv.asarray(idx)` and `nv.asarray(values)` if those
-  are NumPy arrays.
 - **Some arguments come in another order.** `linalg.norm(a, 1)` works in both but
   means something else. Name the optional arguments. See
   [Argument order](#argument-order).
@@ -47,9 +67,6 @@ nvarray and `np` is NumPy.
 - There are no complex numbers, strings, dates, objects or structured types.
 - An integer that doesn't fit in 64 bits, signed, raises `OverflowError`. NumPy
   may switch to `uint64` or to Python objects.
-- NumPy integers and bools inside a list become floats:
-  `nv.array([np.int64(1)])` holds `1.0`. `nv.arange(np.int64(3))` also gives
-  floats. Convert them with `int()` first, or pass `dtype=int`.
 - Where NumPy picks a smaller type for bools, nvarray gives `int` or `float`.
   Examples are `square`, `//`, `%` and `**`, which give `int`, and `sqrt` and
   `sin`, which give `float`. `sign` and `round` leave bools as they are.

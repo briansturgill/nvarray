@@ -312,6 +312,8 @@ cdef void _assign_layout(nvarray target, const _BasicIndex *to, object value) ex
 cdef inline int _value_bits(int kind, object value, int64_t *bits) except -1:
     # One Python value as this type holds it. A bool goes in the first byte.
     cdef double number
+    if not _is_number(value):
+        _refuse_foreign(value)
     if kind == FLOAT:
         number = PyFloat_AsDouble(value)
         memcpy(bits, &number, sizeof(number))

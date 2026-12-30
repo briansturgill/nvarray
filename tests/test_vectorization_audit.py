@@ -1462,19 +1462,6 @@ def test_take_boolean_column_indices(mode):
     assert_result(actual, np.take(data, indices.astype(np.int64), axis=1, mode=mode))
 
 
-@pytest.mark.parametrize("order", ["C", "F"])
-def test_unravel_scalar_index_protocol(order):
-    class ScalarIndex:
-        shape = ()
-
-        def __iter__(self):
-            yield 20
-
-    assert nv.unravel_index(ScalarIndex(), (3, 4, 5), order=order) == np.unravel_index(
-        20, (3, 4, 5), order=order
-    )
-
-
 def test_long_run_rounding_and_fork():
     import subprocess
     import sys

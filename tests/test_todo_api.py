@@ -402,8 +402,8 @@ def test_native_index_sequences(kind):
 
     keys = {
         "bytearray": bytearray([2, 0]),
-        "memoryview": memoryview(array.array("q", [2, 0])),
-        "array": array.array("q", [2, 0]),
+        "memoryview": nv.asarray(memoryview(array.array("q", [2, 0]))),
+        "array": nv.asarray(array.array("q", [2, 0])),
     }
     key = keys[kind]
     source = nv.arange(6).reshape(3, 2)
@@ -415,7 +415,7 @@ def test_native_index_sequences(kind):
 def test_multidimensional_memoryview_index():
     values = np.array([[2, 0], [1, 2]], dtype=np.int64)
     key = memoryview(values)
-    np.testing.assert_array_equal(nv.arange(4)[key], np.arange(4)[key])
+    np.testing.assert_array_equal(nv.arange(4)[nv.asarray(key)], np.arange(4)[key])
 
 
 @pytest.mark.parametrize("equal_nan", [False, True])
@@ -462,18 +462,6 @@ def test_conversion_copy_policy_for_unaligned_buffers():
             function(source, copy=False)
 
 
-@pytest.mark.parametrize("shape", [(0, 2), (2, 0)])
-@pytest.mark.parametrize("dtype", [int, bool, float])
-def test_empty_memoryview_index_matches_sequence_rules(shape, dtype):
-    values = np.empty(shape, dtype=dtype)
-    key = memoryview(values)
-    source = nv.arange(6).reshape(2, 3)
-    expected = np.arange(6).reshape(2, 3)[key]
-    result = source[key]
-    np.testing.assert_array_equal(result, expected)
-    assert result.shape == expected.shape
-
-
 def test_four_dimension_byte_order():
     values = np.arange(24).reshape(2, 2, 2, 3)
     source = nv.array(values.tolist())[:, ::-1, :, ::-1]
@@ -490,5 +478,5 @@ def test_unaligned_memoryview_index_conversion():
     key = memoryview(values)
     source = nv.arange(12).reshape(3, 4)[:, ::-1]
     np.testing.assert_array_equal(
-        source[key], np.arange(12).reshape(3, 4)[:, ::-1][key]
+        source[nv.asarray(key)], np.arange(12).reshape(3, 4)[:, ::-1][key]
     )

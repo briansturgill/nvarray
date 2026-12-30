@@ -2493,7 +2493,7 @@ def test_memoryview_row_index_formats(format_code, reverse, dtype):
         indices = memoryview(python_array.array("d", [1.0, 0.0]))
         a = nv.arange(12).reshape(4, 3)
         with pytest.raises((IndexError, TypeError)):
-            a[indices]
+            a[nv.asarray(indices)]
         return
     else:
         values = [3, 0, 1] if format_code == "B" else [3, 0, -1]
@@ -2504,9 +2504,12 @@ def test_memoryview_row_index_formats(format_code, reverse, dtype):
         expected_indices = expected_indices[::-1]
     raw = np.arange(12).reshape(4, 3).astype(dtype)
     a = nv.array(raw.tolist(), dtype=dtype)
-    np.testing.assert_array_equal(np.asarray(a[indices]), raw[expected_indices])
     np.testing.assert_array_equal(
-        np.asarray(a[::-1, ::-1][indices]), raw[::-1, ::-1][expected_indices]
+        np.asarray(a[nv.asarray(indices)]), raw[expected_indices]
+    )
+    np.testing.assert_array_equal(
+        np.asarray(a[::-1, ::-1][nv.asarray(indices)]),
+        raw[::-1, ::-1][expected_indices],
     )
 
 
@@ -2514,13 +2517,13 @@ def test_memoryview_row_index_unaligned_empty_and_invalid():
     import array as python_array
 
     payload = bytearray(b"x" + python_array.array("q", [2, 0]).tobytes())
-    indices = memoryview(payload)[1:].cast("q")
+    indices = nv.asarray(memoryview(payload)[1:].cast("q"))
     a = nv.arange(12).reshape(4, 3)
     assert a[indices].tolist() == [[6, 7, 8], [0, 1, 2]]
     assert a[indices[:0]].shape == (0, 3)
     assert nv.zeros((4, 0))[indices].shape == (2, 0)
     with pytest.raises(IndexError):
-        a[memoryview(python_array.array("q", [4]))]
+        a[nv.asarray(python_array.array("q", [4]))]
 
 
 @pytest.mark.parametrize(

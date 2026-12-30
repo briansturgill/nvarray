@@ -409,6 +409,7 @@ def coplanar(points):
     cdef nvarray a
     cdef Py_ssize_t i, n, o, row_step, col_step
     cdef object x0, y0, z0, ux, uy, uz, vx, vy, vz, nx, ny, nz
+    _refuse_foreign(points)
     n = len(points)
     if n < 4:
         return True

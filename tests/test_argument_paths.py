@@ -126,7 +126,7 @@ def test_unravel_python_scalar_indices(api, order):
         assert all(value.shape == (0,) and value.dtype is int for value in empty)
 
 
-@pytest.mark.parametrize("value", [np.int64(7), np.array(7, dtype=np.int64)])
+@pytest.mark.parametrize("value", [7, np.array(7, dtype=np.int64)])
 def test_arange_scalar_conversion_at_asarray_boundary(value):
     stop = nv.asarray(value)
     assert type(stop) is int

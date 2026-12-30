@@ -371,6 +371,8 @@ cdef object _variance(
         if ddof is not _ARG_MISSING:
             raise ValueError("ddof and correction cannot both be supplied")
         ddof = correction
+    if ddof is not _ARG_MISSING:
+        _refuse_foreign(ddof)
     delta = 0 if ddof is _ARG_MISSING else ddof
     denominator = count - delta
     out = _normalize_out(out)

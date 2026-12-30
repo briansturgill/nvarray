@@ -29,11 +29,8 @@ def atleast_1d(*values):
         value = values[0]
         if type(value) is nvarray:
             return value
-        return _as_array(value) if _is_scalar_input(value) else asarray(value)
-    return [
-        _as_array(value) if _is_scalar_input(value) else asarray(value)
-        for value in values
-    ]
+        return _as_array(value)
+    return [_as_array(value) for value in values]
 
 
 def atleast_2d(*values):
@@ -50,7 +47,7 @@ def atleast_2d(*values):
         if type(value) is nvarray:
             a = value
         else:
-            a = _as_array(value) if _is_scalar_input(value) else asarray(value)
+            a = _as_array(value)
         if a._ndim == 1:
             a = _view(a, (1, a._dims[0]), (0, a._steps[0]), a._offset)
         if result is None:
@@ -383,7 +380,7 @@ def column_stack(arrays):
     if _all_vectors(items):
         return stack(items, axis=1)
     for value in items:
-        a = _as_array(value) if _is_scalar_input(value) else asarray(value)
+        a = _as_array(value)
         if a._ndim == 1:
             a = _view(a, (a._dims[0], 1), (a._steps[0], 0), a._offset)
         values.append(a)

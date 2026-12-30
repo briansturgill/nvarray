@@ -874,7 +874,7 @@ def test_take_modes_and_indices(mode):
         np.take(values, indices, axis=0, mode=mode),
     )
     with pytest.raises(ValueError):
-        nv.take(values, [0], mode="invalid")
+        nv.take(nv.array(values), [0], mode="invalid")
 
 
 @pytest.mark.parametrize(
@@ -1068,7 +1068,7 @@ def test_bincount_stepped_indices_and_weights_preserve_accumulation_order():
     )
     special_weights = raw.view(np.float64)[::2]
     actual = nv.bincount(nv.asarray(indices), weights=nv.asarray(special_weights))
-    expected = nv.bincount(nv.asarray(indices), weights=special_weights)
+    expected = nv.bincount(indices.tolist(), weights=nv.array(special_weights))
     np.testing.assert_array_equal(
         np.asarray(actual).view(np.uint64),
         np.asarray(expected).view(np.uint64),
@@ -1106,7 +1106,9 @@ def test_interp_on_both_sides_of_finite_sample_points():
         (np.nextafter(points, -np.inf), points, np.nextafter(points, np.inf)),
         axis=1,
     )
-    actual = nv.interp(nv.asarray(queries)[::-1], points, values)
+    actual = nv.interp(
+        nv.asarray(queries)[::-1], nv.asarray(points), nv.asarray(values)
+    )
     expected = np.interp(queries[::-1], points, values)
     np.testing.assert_allclose(actual, expected, rtol=1e-13, atol=1e-15)
     np.testing.assert_array_equal(np.asarray(actual)[:, 1], values[::-1])

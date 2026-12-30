@@ -146,6 +146,7 @@ class _Random:
         if generator is None:
             raise TypeError("random generator cannot be None")
         if not isinstance(seed, int):
+            _refuse_numpy_number(seed)
             seed = _python_random.Random(seed).getrandbits(32)
         generator.engine.seed(<uint32_t>PyLong_AsUnsignedLongMask(seed))
 
@@ -163,7 +164,7 @@ class _Random:
         Rounding may include `high`. A missing size or empty shape returns
         a scalar.
         """
-        cdef double first = float(low), last = float(high)
+        cdef double first = _plain_float(low), last = _plain_float(high)
         if not math.isfinite(last - first):
             raise OverflowError("range exceeds valid bounds")
         return _random_real_values(self._generator, size, first, last)
@@ -172,8 +173,8 @@ class _Random:
         """Return random integers or Booleans.
 
         The upper bound is exclusive. If `high` is omitted, sample from zero
-        up to `low`. A missing size or
-        empty shape returns a scalar. The dtype is int or bool.
+        up to `low`. A missing size or empty shape returns a scalar. The dtype
+        is int or bool.
         """
         cdef int kind = _dtype_code(dtype)
         if kind not in (INT, BOOL):
@@ -228,6 +229,7 @@ def zeros_like(value, dtype=None, *, shape=None):
     `shape` overrides the input shape; dtype still defaults to the input.
     """
     if shape is not None:
+        _refuse_foreign(value)
         target_dtype = (
             asarray(value).dtype
             if dtype is None and not _is_scalar_input(value)
@@ -279,6 +281,7 @@ def empty_like(value, dtype=None, *, shape=None):
                 )
             if dtype is float or dtype is int or dtype is bool:
                 return _new_array(_shape_tuple(shape), _dtype_code(dtype), False)
+        _refuse_foreign(value)
         target_dtype = (
             asarray(value).dtype
             if dtype is None and not _is_scalar_input(value)
@@ -305,6 +308,7 @@ def ones_like(value, dtype=None, *, shape=None):
     `shape` overrides the input shape; dtype still defaults to the input.
     """
     if shape is not None:
+        _refuse_foreign(value)
         target_dtype = (
             asarray(value).dtype
             if dtype is None and not _is_scalar_input(value)
@@ -365,6 +369,7 @@ def full_like(value, fill_value, dtype=None, *, shape=None):
     `shape` overrides the input shape; dtype still defaults to the input.
     """
     if shape is not None:
+        _refuse_foreign(value)
         target_dtype = (
             asarray(value).dtype
             if dtype is None and not _is_scalar_input(value)
@@ -573,6 +578,12 @@ def arange(start, stop=None, step=1, dtype=None):
                 target = <int64_t*>result._storage.data
                 nvarray_int_range(target, n, 0, 1)
             return result
+    if not _is_number(start):
+        _refuse_foreign(start)
+    if stop is not None and not _is_number(stop):
+        _refuse_foreign(stop)
+    if not _is_number(step):
+        _refuse_foreign(step)
     if stop is None:
         start, stop = 0, start
     if step == 0:

@@ -55,7 +55,7 @@ def isclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=False):
     cdef nvarray a = None, b = None, result
     cdef nvarray_side sides[2]
     cdef _HeldNumber held[2]
-    cdef double relative = rtol, absolute = atol
+    cdef double relative = _plain_float(rtol), absolute = _plain_float(atol)
     cdef bint nan_too = equal_nan
     if not _is_number(left) or _is_number(right):
         a = _as_array(left)

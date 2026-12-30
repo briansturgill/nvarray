@@ -373,7 +373,7 @@ def interp(x, xp, fp, left=None, right=None, period=None):
         raise ValueError("array of sample points is empty")
     queries = _as_array(x)
     if period is not None:
-        cycle = c_fabs(float(period))
+        cycle = c_fabs(_plain_float(period))
         if cycle == 0:
             raise ValueError("period must be a non-zero value")
         points = remainder(points, cycle)
@@ -424,12 +424,12 @@ def interp(x, xp, fp, left=None, right=None, period=None):
         left_value = (
             _read_double(values._storage, values._offset)
             if left is None
-            else float(left)
+            else _plain_float(left)
         )
         right_value = (
             _read_double(values._storage, values._offset + (n - 1) * values._steps[0])
             if right is None
-            else float(right)
+            else _plain_float(right)
         )
     if points._storage.kind != FLOAT:
         points = _converted(points, FLOAT)

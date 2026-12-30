@@ -690,6 +690,8 @@ cdef class nvarray:
 
     cdef void _set(self, Py_ssize_t offset, object value) except *:
         cdef long long integer
+        if not _is_number(value):
+            _refuse_foreign(value)
         if self._storage.kind == FLOAT:
             (<double*>self._storage.data)[offset] = PyFloat_AsDouble(value)
         elif self._storage.kind == INT:
@@ -808,6 +810,7 @@ cdef class nvarray:
                     size, <unsigned char>1,
                 )
             )
+        _refuse_foreign(value)
         for i in range(self.size):
             if self._get(self._linear_offset(i)) == value:
                 return True
