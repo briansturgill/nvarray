@@ -83,9 +83,8 @@ array and no error.
 - There are no complex numbers, strings, dates, objects or structured types.
 - An integer that doesn't fit in 64 bits, signed, raises `OverflowError`. NumPy
   may switch to `uint64` or to Python objects.
-- Where NumPy picks a smaller type for bools, nvarray gives `int` or `float`.
-  Examples are `square`, `//`, `%` and `**`, which give `int`, and `sqrt` and
-  `sin`, which give `float`. `sign` and `round` leave bools as they are.
+- With an array of bools, `sqrt(mask)` gives `float` and `mask ** 2` gives `int`.
+  NumPy gives `float16` and `int8`, which nvarray doesn't have.
 
 ## Making arrays
 
