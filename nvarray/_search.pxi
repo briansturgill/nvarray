@@ -139,7 +139,8 @@ def unravel_index(indices, shape, *, order="C"):
     cdef Py_ssize_t axis, total = _shape_size(dimensions), index
     cdef nvarray idx, one
     _coordinate_steps(dimensions, order, dims, steps, axes)
-    if type(indices) in (int, bool):
+    if isinstance(indices, (int, float)):
+        _whole(indices)
         if indices < 0 or indices >= total:
             raise ValueError("index out of bounds")
         index = indices
@@ -185,7 +186,7 @@ def ravel_multi_index(multi_index, dims, *, mode="raise", order="C"):
     cdef Py_ssize_t i, axis, missing, ndim = len(dimensions)
     cdef list arrays = [], modes
     cdef nvarray idx, result
-    cdef bint scalar = True
+    cdef bint scalar = True, numbered
     cdef int how
     if len(multi_index) != ndim:
         raise ValueError("number of indices must match dimensions")
@@ -197,7 +198,8 @@ def ravel_multi_index(multi_index, dims, *, mode="raise", order="C"):
     _coordinate_steps(dimensions, order, lengths, steps, axes)
     for value in multi_index:
         scalar = scalar and _is_scalar_input(value)
-        idx = _as_array(value) if type(value) in (int, bool) else _index_array(value)
+        numbered = isinstance(value, (int, float))
+        idx = _as_array(_whole(value)) if numbered else _index_array(value)
         if idx._storage.kind == FLOAT:
             raise TypeError("indices must be integers")
         if idx._storage.kind == BOOL:

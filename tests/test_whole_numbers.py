@@ -133,6 +133,11 @@ CALLS = {
         lambda n: nv.random.randint(n, 5),
         lambda n: nv.random.randint(0, n),
     ],
+    "position": [
+        lambda n: nv.unravel_index(n, (2, 3)),
+        lambda n: nv.ravel_multi_index((n, 0), (2, 3)),
+        lambda n: nv.ravel_multi_index((0, n), (2, 3)),
+    ],
 }
 KEYS = [
     lambda n: n,

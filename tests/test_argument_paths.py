@@ -85,7 +85,7 @@ def test_public_out_values(api):
 def test_ravel_python_scalar_coordinates(api, order, mode):
     _, operation, _ = ENTRIES[api]
     dims = (3, 4, 5)
-    coordinates = (2, True, 4) if mode == "raise" else (-1, 9, 4)
+    coordinates = (2, 1, 4) if mode == "raise" else (-1, 9, 4)
     expected = np.ravel_multi_index(coordinates, dims, mode=mode, order=order)
     actual = operation(coordinates, dims, mode=mode, order=order)
     assert type(actual) is int and actual == expected
@@ -112,7 +112,7 @@ def test_ravel_python_scalar_coordinates(api, order, mode):
 def test_unravel_python_scalar_indices(api, order):
     _, operation, _ = ENTRIES[api]
     for dims in [(7,), (3, 4), (3, 4, 5), (2, 3, 4, 5)]:
-        for index in (0, True, False, 3):
+        for index in (0, 1, 3):
             actual = operation(index, dims, order=order)
             assert all(type(value) is int for value in actual)
             assert actual == tuple(np.unravel_index(index, dims, order=order))
