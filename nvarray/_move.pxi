@@ -330,42 +330,60 @@ cdef inline int _check_stored(int kind, object value) except -1:
     return 0
 
 
+cdef int _refuse_odd(int kind, object value) except -1:
+    # Text and other libraries' values have messages of their own.
+    _refuse_text(value)
+    _refuse_foreign(value)
+    _refuse_stored(kind)
+
+
 cdef int _check_odd_stored(int kind, object value) except -1:
-    # Everything has a truth, so a list or an array is looked into as well.
-    if (
-        _is_number(value)
-        or nvarray_lists(value, kind != BOOL, 4)
-        or (isinstance(value, nvarray) and (<nvarray>value)._storage.kind != BOOL)
-    ):
-        _refuse_stored(kind)
+    # Not a bool, but it may be an array or a list of them.
+    if isinstance(value, nvarray) and (<nvarray>value)._storage.kind == kind:
+        return 0
+    if not isinstance(value, (tuple, list)):
+        _refuse_odd(kind, value)
+    if nvarray_lists(value, False, 4):
+        for item in value:
+            _check_stored(kind, item)
     return 0
 
 
+cdef nvarray _plain_list(object value, Py_ssize_t size, int kind):
+    # A list or tuple of plain numbers of the right type, or None if it isn't one.
+    cdef nvarray result = _new_vector((size,), size, kind, False)
+    cdef PyObject **items = PySequence_Fast_ITEMS(value)
+    cdef Py_ssize_t i
+    cdef object item
+    for i in range(size):
+        item = <object>items[i]
+        if kind == FLOAT and type(item) is float:
+            (<double*>result._storage.data)[i] = PyFloat_AS_DOUBLE(item)
+        elif kind == FLOAT and type(item) is int:
+            (<double*>result._storage.data)[i] = PyLong_AsDouble(item)
+        elif kind == INT and type(item) is int:
+            (<int64_t*>result._storage.data)[i] = PyLong_AsLongLong(item)
+        else:
+            return None
+    return result
+
+
 cdef nvarray _stored_list(object value, int kind):
-    # A list or tuple as an array of the target's type. Rows, and plain numbers
-    # of the right type, are read at once, and that finds a bool among them too.
+    # A list or tuple as an array of the target's type. Rows and plain numbers are
+    # read at once, and that finds a bool among them too.
     cdef nvarray result = None
-    cdef Py_ssize_t i, size = len(value)
-    cdef object item, dtype = _dtype_object(kind)
-    if kind != BOOL and size:
+    cdef Py_ssize_t size = len(value)
+    cdef object dtype = _dtype_object(kind)
+    if kind == BOOL:
+        _check_stored(kind, value)
+    elif size:
         result = _array_of_rows(value, dtype)
+        if result is None:
+            result = _plain_list(value, size, kind)
         if result is not None:
             return result
-        result = _new_vector((size,), size, kind, False)
-        for i in range(size):
-            item = value[i]
-            if kind == FLOAT and type(item) is float:
-                (<double*>result._storage.data)[i] = PyFloat_AS_DOUBLE(item)
-            elif kind == FLOAT and type(item) is int:
-                (<double*>result._storage.data)[i] = PyLong_AsDouble(item)
-            elif kind == INT and type(item) is int:
-                (<int64_t*>result._storage.data)[i] = PyLong_AsLongLong(item)
-            else:
-                break
-        else:
-            return result
-    if nvarray_lists(value, kind != BOOL, 4):
-        _refuse_stored(kind)
+        if nvarray_lists(value, True, 4):
+            _refuse_stored(kind)
     return array(value, dtype=dtype)
 
 

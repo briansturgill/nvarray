@@ -1883,23 +1883,19 @@ def test_scalar_int_assignment_checks_int64_bounds():
     assert a[0] == -3
 
 
-def test_scalar_bool_assignment_preserves_truth_conversion():
+def test_scalar_bool_assignment_takes_only_bools():
     class FalseValue:
         def __bool__(self):
             return False
-
-    class InvalidBool:
-        def __bool__(self):
-            raise TypeError("cannot convert to bool")
 
     a = qa.zeros(3, dtype=bool)
     view = a[::-1]
     view[-1] = True
     assert a[0] is True
-    view[-1] = FalseValue()
-    assert a[0] is False
-    with pytest.raises(TypeError, match="cannot convert to bool"):
-        view[-1] = InvalidBool()
+    with pytest.raises(TypeError, match="holds bools"):
+        view[-1] = FalseValue()
+    assert a[0] is True
+    view[-1] = False
     assert a[0] is False
 
 

@@ -101,7 +101,8 @@ raises `TypeError`, and so does a single `True` or `False` in a calculation.
   raises `TypeError`, and so does storing a bool in an array of numbers. So do
   `nv.array([True, 2])`, and `concatenate`, `stack`, `where` and the like when they
   get both. To convert, name the type: `nv.array([True, 2], dtype=int)` works, and
-  so does `mask.astype(int)`.
+  so does `mask.astype(int)`. A bool array takes nothing but bools, so
+  `mask[0] = None` raises too.
 
 | Instead of | Write |
 | --- | --- |

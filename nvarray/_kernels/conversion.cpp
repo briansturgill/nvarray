@@ -73,8 +73,8 @@ bool nvarray_lists(PyObject *values, bool bools, int depth) noexcept {
     for (Py_ssize_t i = 0, size = PySequence_Fast_GET_SIZE(values); i < size; ++i) {
         const PyTypeObject *type = Py_TYPE(items[i]);
         if (type == fine) continue;
+        if ((type == &PyBool_Type) == bools && !PyList_Check(items[i]) && !PyTuple_Check(items[i])) return true;
         if (type == &PyFloat_Type || type == &PyLong_Type || type == &PyBool_Type) {
-            if ((type == &PyBool_Type) == bools) return true;
             fine = type;
         } else if (depth > 1 && nvarray_lists(items[i], bools, depth - 1)) {
             return true;

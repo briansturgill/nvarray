@@ -52,6 +52,27 @@ def test_numbers_in_a_bool_array(size: int) -> None:
                 refused(mask, key, nv.ones(mask[key].shape, dtype=dtype).tolist())
 
 
+@pytest.mark.parametrize("size", [3, 40])
+def test_only_bools_in_a_bool_array(size: int) -> None:
+    """None, a set or a range has a truth, but it isn't a bool."""
+    mask = nv.array([i % 2 == 0 for i in range(size)])
+    for key in keys(size):
+        for thing in (None, {}, {1}, range(2), 1j, object(), [None], [True, None]):
+            refused(mask, key, thing)
+    for thing in ([], (), [False], [[True]], nv.array([True])):
+        refused(mask, 0, thing)
+    rows = nv.zeros((2, size), dtype=bool)
+    rows[:] = [mask.tolist(), (~mask).tolist()]
+    assert rows.tolist() == [mask.tolist(), (~mask).tolist()]
+    refused(rows, slice(None), [[True] * size, [None] * size])
+    for values in ((True, False), (True, False, True)):
+        rows = nv.zeros((2, len(values)), dtype=bool)
+        rows[1] = values
+        assert rows.tolist() == [[False] * len(values), list(values)]
+        refused(rows, 1, (*values[1:], None))
+        refused(rows, (0, 0), values)
+
+
 @pytest.mark.parametrize("dtype", [float, int])
 @pytest.mark.parametrize("size", [3, 40])
 def test_bools_in_an_array_of_numbers(size: int, dtype: type) -> None:

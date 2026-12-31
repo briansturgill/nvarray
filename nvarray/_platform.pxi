@@ -108,6 +108,7 @@ cdef extern from "Python.h":
     PyObject *_PyLong_FromLongLong "PyLong_FromLongLong"(long long value) except NULL
     PyObject *_PyBool_FromLong "PyBool_FromLong"(long value) except NULL
     PyObject *_PyIter_Next "PyIter_Next"(object iterator) except? NULL
+    PyObject **PySequence_Fast_ITEMS(object values)
     void _PyList_SET_ITEM "PyList_SET_ITEM"(
         PyObject *list, Py_ssize_t index, PyObject *item
     )

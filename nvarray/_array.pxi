@@ -721,7 +721,8 @@ cdef class nvarray:
             else:
                 (<double*>self._storage.data)[offset] = PyLong_AsDouble(value)
             return
-        _check_stored(self._storage.kind, value)
+        if PyBool_Check(value) != (self._storage.kind == BOOL):
+            _refuse_odd(self._storage.kind, value)
         self._set(offset, value)
 
     def __len__(self):
