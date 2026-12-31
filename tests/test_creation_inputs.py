@@ -150,7 +150,7 @@ def test_matrix_creation_inputs(request, api, dtype):
         if name == "eye":
             for m in (0, 1, 7):
                 for k in (-21, -2, 0, 1, 19):
-                    actual = observe(request, api, (n, m, k), {"dtype": dtype})
+                    actual = observe(request, api, (n, m), {"k": k, "dtype": dtype})
                     np.testing.assert_array_equal(
                         actual, reference(n, m, k, dtype=dtype), strict=True
                     )
@@ -159,7 +159,7 @@ def test_matrix_creation_inputs(request, api, dtype):
     observe(request, api, (-1,), {}, error=ValueError)
     if name == "eye":
         observe(request, api, (2, -1), {}, error=ValueError)
-        observe(request, api, (2, 2, 0.5), {}, error=TypeError)
+        observe(request, api, (2, 2), {"k": 0.5}, error=TypeError)
 
 
 BUFFER_APIS = [api for api in sorted(ENTRIES) if api.rsplit(".", 1)[-1] == "frombuffer"]
@@ -200,14 +200,16 @@ def test_iterator_creation_inputs(request, api, dtype):
             lambda n: iter(range(n)),
             lambda n: (i for i in range(n)),
         ):
-            actual = observe(request, api, (factory(1029), dtype), {"count": count})
+            actual = observe(
+                request, api, (factory(1029),), {"dtype": dtype, "count": count}
+            )
             expected = np.fromiter(factory(1029), dtype=dtype, count=count)
             np.testing.assert_array_equal(actual, expected, strict=True)
     iterator = iter([1, 2, 3])
-    actual = observe(request, api, (iterator, dtype), {"count": 2})
+    actual = observe(request, api, (iterator,), {"dtype": dtype, "count": 2})
     np.testing.assert_array_equal(actual, np.asarray([1, 2], dtype=dtype), strict=True)
     assert next(iterator) == 3
-    actual = observe(request, api, (range(4), dtype), {})
+    actual = observe(request, api, (range(4),), {"dtype": dtype})
     np.testing.assert_array_equal(actual, np.arange(4).astype(dtype), strict=True)
-    observe(request, api, (iter([1]), dtype), {"count": 2}, error=ValueError)
-    observe(request, api, (1, dtype), {}, error=TypeError)
+    observe(request, api, (iter([1]),), {"dtype": dtype, "count": 2}, error=ValueError)
+    observe(request, api, (1,), {"dtype": dtype}, error=TypeError)

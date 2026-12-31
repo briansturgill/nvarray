@@ -184,7 +184,7 @@ cdef inline object _dot_vectors(nvarray a, nvarray b):
     return _contract(a, b, 0, None)
 
 
-def dot(left, right, out=None):
+def dot(a, b, *, out=None):
     """Compute a dot product over array axes.
 
     Return the dot product, multiplying scalars or contracting array axes.
@@ -196,59 +196,61 @@ def dot(left, right, out=None):
     `out` reuses a writable destination. Its shape must match the result.
     The destination must have the exact result dtype.
     """
-    cdef nvarray b
+    cdef nvarray other
     cdef double u[3]
     cdef double v[3]
     cdef double total = 0.0
     cdef Py_ssize_t i, size
-    if out is None and _few_floats(left, right):
-        return _dot_few(<nvarray>left, <nvarray>right)
+    if out is None and _few_floats(a, b):
+        return _dot_few(<nvarray>a, <nvarray>b)
     out = _normalize_out(out)
-    if out is None and type(left) is tuple:
-        size = _read_point(left, u)
-        if size and _read_point(right, v) == size:
+    if out is None and type(a) is tuple:
+        size = _read_point(a, u)
+        if size and _read_point(b, v) == size:
             for i in range(size):
                 total += u[i] * v[i]
             return total
-    if _is_scalar_input(left) or _is_scalar_input(right):
-        result = _calculate(left, right, nvarray_multiply)
+    if _is_scalar_input(a) or _is_scalar_input(b):
+        result = _calculate(a, b, nvarray_multiply)
     else:
-        b = _as_array(right)
-        result = _contract(_as_array(left), b, b._ndim - 2 if b._ndim > 1 else 0, out)
+        other = _as_array(b)
+        result = _contract(
+            _as_array(a), other, other._ndim - 2 if other._ndim > 1 else 0, out
+        )
     if out is None or result is out:
         return result
     return _store_result(result, out, "no", False)
 
 
-def squared_distance(left, right):
+def squared_distance(a, b):
     """Compute squared Euclidean distance.
 
     Return the squared Euclidean distance between equal-length vectors."""
-    cdef nvarray a, b, difference
+    cdef nvarray source, other, difference
     cdef Py_ssize_t i, n
     cdef double av[3]
     cdef double bv[3]
     cdef double delta[3]
     cdef double total = 0.0
-    if _is_scalar_input(left) or _is_scalar_input(right):
+    if _is_scalar_input(a) or _is_scalar_input(b):
         raise ValueError("squared distance requires one-dimensional vectors")
-    a = _as_array(left)
-    b = _as_array(right)
-    if a._ndim != 1 or b._ndim != 1:
+    source = _as_array(a)
+    other = _as_array(b)
+    if source._ndim != 1 or other._ndim != 1:
         raise ValueError("squared distance requires one-dimensional vectors")
-    n = a._dims[0]
-    if n != b._dims[0]:
+    n = source._dims[0]
+    if n != other._dims[0]:
         raise ValueError("squared distance requires vectors of equal length")
     if (
         NVARRAY_IEEE_BINARY64
         and sizeof(double) == sizeof(uint64_t)
         and 2 <= n <= 3
-        and a._storage.kind == FLOAT
-        and b._storage.kind == FLOAT
+        and source._storage.kind == FLOAT
+        and other._storage.kind == FLOAT
     ):
         for i in range(n):
-            av[i] = (<double*>a._storage.data)[a._offset + i * a._steps[0]]
-            bv[i] = (<double*>b._storage.data)[b._offset + i * b._steps[0]]
+            av[i] = (<double*>source._storage.data)[source._offset + i * source._steps[0]]
+            bv[i] = (<double*>other._storage.data)[other._offset + i * other._steps[0]]
             if not _small_float_safe(av[i]) or not _small_float_safe(bv[i]):
                 break
         else:
@@ -257,50 +259,50 @@ def squared_distance(left, right):
             for i in range(n):
                 total += delta[i] * delta[i]
             return total
-    difference = _calculate(b, a, nvarray_subtract)
+    difference = _calculate(other, source, nvarray_subtract)
     return _dot_vectors(difference, difference)
 
 
-def squared_length(value):
+def squared_length(a):
     """Compute the squared length of a vector.
 
     Return the squared length of a one-dimensional vector.
 
     For Boolean vectors this counts the true elements.
     """
-    cdef nvarray a
-    if _is_scalar_input(value):
+    cdef nvarray source
+    if _is_scalar_input(a):
         raise ValueError("squared length requires a one-dimensional vector")
-    a = _as_array(value)
-    if a._ndim != 1:
+    source = _as_array(a)
+    if source._ndim != 1:
         raise ValueError("squared length requires a one-dimensional vector")
-    if a._storage.kind == BOOL:
-        return _sum(a, None, False, None, None, False)
-    return _dot_vectors(a, a)
+    if source._storage.kind == BOOL:
+        return _sum(source, None, False, None, None, False)
+    return _dot_vectors(source, source)
 
 
-def distance(left, right):
+def distance(a, b):
     """Compute Euclidean distance.
 
     Return the Euclidean distance between equal-length vectors."""
-    cdef nvarray a, b
-    if _is_scalar_input(left) or _is_scalar_input(right):
+    cdef nvarray source, other
+    if _is_scalar_input(a) or _is_scalar_input(b):
         raise ValueError("distance requires one-dimensional vectors")
-    a = _as_array(left)
-    b = _as_array(right)
-    if a._ndim != 1 or b._ndim != 1:
+    source = _as_array(a)
+    other = _as_array(b)
+    if source._ndim != 1 or other._ndim != 1:
         raise ValueError("distance requires one-dimensional vectors")
-    if a._dims[0] != b._dims[0]:
+    if source._dims[0] != other._dims[0]:
         raise ValueError("distance requires vectors of equal length")
-    if a._storage.kind != FLOAT:
-        a = a.astype(float)
-    if b._storage.kind != FLOAT:
-        b = b.astype(float)
-    return c_sqrt(squared_distance(a, b))
+    if source._storage.kind != FLOAT:
+        source = source.astype(float)
+    if other._storage.kind != FLOAT:
+        other = other.astype(float)
+    return c_sqrt(squared_distance(source, other))
 
 
 @cython.cdivision(True)
-def normalize(value):
+def normalize(a):
     """Scale a vector to unit Euclidean length.
 
     Return a float vector divided by its Euclidean length.
@@ -308,27 +310,27 @@ def normalize(value):
     Zero vectors produce NaNs and an invalid-value warning. The direct length
     calculation can overflow or underflow for extreme finite inputs.
     """
-    cdef nvarray a, result
+    cdef nvarray source, result
     cdef double values[3]
     cdef double length
     cdef double *out
     cdef Py_ssize_t i
-    if _is_scalar_input(value):
+    if _is_scalar_input(a):
         raise ValueError("normalize requires a one-dimensional vector")
-    a = _as_array(value)
-    if a._ndim != 1:
+    source = _as_array(a)
+    if source._ndim != 1:
         raise ValueError("normalize requires a one-dimensional vector")
     if (
-        _small_float_norm(a, values, &length)
+        _small_float_norm(source, values, &length)
         and _small_float_safe(length)
         and _float_magnitude_bits(length) >= _float_magnitude_bits(1e-150)
     ):
-        result = _new_array(a._shape, FLOAT, False)
+        result = _new_array(source._shape, FLOAT, False)
         out = <double*>result._storage.data
-        for i in range(a._dims[0]):
+        for i in range(source._dims[0]):
             out[i] = values[i] / length
         return result
-    return _calculate(a, linalg.norm(a), nvarray_divide)
+    return _calculate(source, linalg.norm(source), nvarray_divide)
 
 
 cdef bint _coplanar_float(
@@ -450,7 +452,7 @@ def coplanar(points):
     return True
 
 
-def matmul(left, right, out=None, *, casting="same_kind"):
+def matmul(x1, x2, *, out=None, casting="same_kind"):
     """Multiply vectors or matrices.
 
     Multiply vectors or matrices, as with `@`; batches are unsupported.
@@ -461,9 +463,9 @@ def matmul(left, right, out=None, *, casting="same_kind"):
     """
     if casting != "same_kind":
         _validate_casting(casting)
-    if _is_scalar_input(left) or _is_scalar_input(right):
+    if _is_scalar_input(x1) or _is_scalar_input(x2):
         raise ValueError("matrix multiplication requires at least one dimension")
-    cdef nvarray a = _as_array(left), b = _as_array(right)
+    cdef nvarray a = _as_array(x1), b = _as_array(x2)
     if a._ndim > 2 or b._ndim > 2:
         raise NotImplementedError("batched matrix multiplication is not supported")
     out = _normalize_out(out)

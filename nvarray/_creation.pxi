@@ -158,7 +158,7 @@ class _Random:
         """
         return _random_real_values(self._generator, dimensions, 0.0, 1.0)
 
-    def uniform(self, low=0.0, high=1.0, size=None):
+    def uniform(self, low=0.0, high=1.0, *, size=None):
         """Return uniform samples between scalar bounds.
 
         Rounding may include `high`. A missing size or empty shape returns
@@ -169,7 +169,7 @@ class _Random:
             raise OverflowError("range exceeds valid bounds")
         return _random_real_values(self._generator, size, first, last)
 
-    def randint(self, low, high=None, size=None, dtype=int):
+    def randint(self, low, high=None, *, size=None, dtype=int):
         """Return random integers or Booleans.
 
         The upper bound is exclusive. If `high` is omitted, sample from zero
@@ -197,7 +197,7 @@ class _Random:
 random = _Random()
 
 
-def zeros(shape, dtype=float):
+def zeros(shape, *, dtype=float):
     """Create an array filled with zeros.
 
     Create zeros of the given shape and dtype; an empty shape is a scalar."""
@@ -208,7 +208,7 @@ def zeros(shape, dtype=float):
     return _new_shape_array(shape, dtype, True)
 
 
-def empty(shape, dtype=float):
+def empty(shape, *, dtype=float):
     """Allocate an uninitialized array.
 
     Create uninitialized array storage; write every element before reading.
@@ -222,45 +222,45 @@ def empty(shape, dtype=float):
     return _new_shape_array(shape, dtype, False)
 
 
-def zeros_like(value, dtype=None, *, shape=None):
-    """Create zeros with the shape of `value`.
+def zeros_like(a, *, dtype=None, shape=None):
+    """Create zeros with the shape of `a`.
 
-    Create zeros with the shape and optional dtype of `value`.
+    Create zeros with the shape and optional dtype of `a`.
     `shape` overrides the input shape; dtype still defaults to the input.
     """
     if shape is not None:
-        _refuse_foreign(value)
+        _refuse_foreign(a)
         target_dtype = (
-            asarray(value).dtype
-            if dtype is None and not _is_scalar_input(value)
-            else (type(value) if dtype is None else dtype)
+            asarray(a).dtype
+            if dtype is None and not _is_scalar_input(a)
+            else (type(a) if dtype is None else dtype)
         )
         return full(shape, 0, dtype=target_dtype)
     cdef object converted = (
-        array(value) if _is_scalar_input(value) else _as_array(value)
+        array(a) if _is_scalar_input(a) else _as_array(a)
     )
     if not isinstance(converted, nvarray):
         return _dtype_object(
             _dtype_code(dtype if dtype is not None else type(converted))
         )(0)
-    cdef nvarray a = converted
+    cdef nvarray source = converted
     return _new_array(
-        a._shape, a._storage.kind if dtype is None else _dtype_code(dtype)
+        source._shape, source._storage.kind if dtype is None else _dtype_code(dtype)
     )
 
 
 @cython.binding(False)
 @cython.embedsignature(True)
 @cython.embedsignature.format("clinic")
-def empty_like(value, dtype=None, *, shape=None):
+def empty_like(prototype, *, dtype=None, shape=None):
     """Allocate uninitialized storage like an input.
 
-    Create uninitialized storage with the shape and optional dtype of `value`.
+    Create uninitialized storage with the shape and optional dtype of `prototype`.
     `shape` overrides the input shape; dtype still defaults to the input.
     """
     cdef nvarray native
-    if shape is None and type(value) is nvarray:
-        native = <nvarray>value
+    if shape is None and type(prototype) is nvarray:
+        native = <nvarray>prototype
         if native._ndim == 1:
             return _new_vector(
                 native._shape,
@@ -274,22 +274,22 @@ def empty_like(value, dtype=None, *, shape=None):
             False,
         )
     if shape is not None:
-        if type(value) is nvarray and type(shape) is tuple and shape:
+        if type(prototype) is nvarray and type(shape) is tuple and shape:
             if dtype is None:
                 return _new_array(
-                    _shape_tuple(shape), (<nvarray>value)._storage.kind, False
+                    _shape_tuple(shape), (<nvarray>prototype)._storage.kind, False
                 )
             if dtype is float or dtype is int or dtype is bool:
                 return _new_array(_shape_tuple(shape), _dtype_code(dtype), False)
-        _refuse_foreign(value)
+        _refuse_foreign(prototype)
         target_dtype = (
-            asarray(value).dtype
-            if dtype is None and not _is_scalar_input(value)
-            else (type(value) if dtype is None else dtype)
+            asarray(prototype).dtype
+            if dtype is None and not _is_scalar_input(prototype)
+            else (type(prototype) if dtype is None else dtype)
         )
         return empty(shape, dtype=target_dtype)
     cdef object converted = (
-        array(value) if _is_scalar_input(value) else _as_array(value)
+        array(prototype) if _is_scalar_input(prototype) else _as_array(prototype)
     )
     if not isinstance(converted, nvarray):
         return _dtype_object(
@@ -301,36 +301,36 @@ def empty_like(value, dtype=None, *, shape=None):
     )
 
 
-def ones_like(value, dtype=None, *, shape=None):
-    """Create ones with the shape of `value`.
+def ones_like(a, *, dtype=None, shape=None):
+    """Create ones with the shape of `a`.
 
-    Create ones with the shape and optional dtype of `value`.
+    Create ones with the shape and optional dtype of `a`.
     `shape` overrides the input shape; dtype still defaults to the input.
     """
     if shape is not None:
-        _refuse_foreign(value)
+        _refuse_foreign(a)
         target_dtype = (
-            asarray(value).dtype
-            if dtype is None and not _is_scalar_input(value)
-            else (type(value) if dtype is None else dtype)
+            asarray(a).dtype
+            if dtype is None and not _is_scalar_input(a)
+            else (type(a) if dtype is None else dtype)
         )
         return full(shape, 1, dtype=target_dtype)
     cdef object converted = (
-        array(value) if _is_scalar_input(value) else _as_array(value)
+        array(a) if _is_scalar_input(a) else _as_array(a)
     )
     if not isinstance(converted, nvarray):
         return _dtype_object(
             _dtype_code(dtype if dtype is not None else type(converted))
         )(1)
-    cdef nvarray a = converted
+    cdef nvarray source = converted
     cdef nvarray result = _new_array(
-        a._shape, a._storage.kind if dtype is None else _dtype_code(dtype), False
+        source._shape, source._storage.kind if dtype is None else _dtype_code(dtype), False
     )
     _fill(result, 1)
     return result
 
 
-def full(shape, fill_value, dtype=None):
+def full(shape, fill_value, *, dtype=None):
     """Create an array filled with specified values.
 
     Create an array of the given shape filled with broadcastable values.
@@ -338,8 +338,6 @@ def full(shape, fill_value, dtype=None):
     The dtype is inferred from the fill value unless supplied.
     """
     cdef int kind
-    cdef nvarray result
-    cdef Py_ssize_t dim
     if dtype is None and type(fill_value) is float:
         kind = FLOAT
     elif dtype is None and PyBool_Check(fill_value):
@@ -347,6 +345,12 @@ def full(shape, fill_value, dtype=None):
     else:
         _refuse_foreign(fill_value)
         kind = _dtype_code(result_type(fill_value) if dtype is None else dtype)
+    return _filled(shape, fill_value, kind)
+
+
+cdef object _filled(object shape, object fill_value, int kind):
+    cdef nvarray result
+    cdef Py_ssize_t dim
     if isinstance(shape, (tuple, list)) and not shape:
         return _dtype_object(kind)(fill_value)
     if type(shape) is int:
@@ -363,35 +367,37 @@ def full(shape, fill_value, dtype=None):
     return result
 
 
-def full_like(value, fill_value, dtype=None, *, shape=None):
-    """Create a filled array like `value`.
+def full_like(a, fill_value, *, dtype=None, shape=None):
+    """Create a filled array like `a`.
 
-    Create an array like `value`, filled with `fill_value`.
+    Create an array like `a`, filled with `fill_value`.
     `shape` overrides the input shape; dtype still defaults to the input.
     """
     if shape is not None:
-        _refuse_foreign(value)
+        _refuse_foreign(a)
         target_dtype = (
-            asarray(value).dtype
-            if dtype is None and not _is_scalar_input(value)
-            else (type(value) if dtype is None else dtype)
+            asarray(a).dtype
+            if dtype is None and not _is_scalar_input(a)
+            else (type(a) if dtype is None else dtype)
         )
         return full(shape, fill_value, dtype=target_dtype)
     cdef object converted = (
-        array(value) if _is_scalar_input(value) else _as_array(value)
+        array(a) if _is_scalar_input(a) else _as_array(a)
     )
-    cdef nvarray a
+    cdef nvarray source
     if not isinstance(converted, nvarray):
         return _dtype_object(
             _dtype_code(dtype if dtype is not None else type(converted))
         )(fill_value)
-    a = converted
-    return full(
-        a._shape, fill_value, _dtype_object(a._storage.kind) if dtype is None else dtype
+    source = converted
+    return _filled(
+        source._shape,
+        fill_value,
+        source._storage.kind if dtype is None else _dtype_code(dtype),
     )
 
 
-def eye(N, M=None, k=0, dtype=float):
+def eye(N, M=None, *, k=0, dtype=float):
     """Create a matrix with a diagonal of ones.
 
     Create a matrix with ones on diagonal `k` and zeros elsewhere.
@@ -419,7 +425,7 @@ def eye(N, M=None, k=0, dtype=float):
     return result
 
 
-def identity(n, dtype=float):
+def identity(n, *, dtype=float):
     """Create an n-by-n identity matrix.
 
     The dtype determines the element type and defaults to float.
@@ -447,7 +453,7 @@ cdef void _fill(nvarray result, object value) except *:
         memset(result._storage.data, (<unsigned char*>result._storage.data)[0], size)
 
 
-def ones(shape, dtype=float):
+def ones(shape, *, dtype=float):
     """Create an array filled with ones.
 
     Create ones of the given shape and dtype; an empty shape is a scalar."""
@@ -458,7 +464,7 @@ def ones(shape, dtype=float):
     return result
 
 
-def linspace(start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis=0):
+def linspace(start, stop, num=50, *, endpoint=True, retstep=False, dtype=None, axis=0):
     """Create evenly spaced samples between endpoints.
 
     Return evenly spaced samples between broadcastable endpoints.
@@ -534,7 +540,7 @@ cdef object _linspace_result(nvarray result, object step, int kind, object retst
     return (result, step) if retstep else result
 
 
-def arange(start, stop=None, step=1, dtype=None):
+def arange(start_or_stop, stop=None, step=1, *, dtype=None):
     """Create evenly spaced values in a half-open range.
 
     A single argument supplies the exclusive stop. Each value is computed
@@ -553,12 +559,12 @@ def arange(start, stop=None, step=1, dtype=None):
     cdef double origin, increment
     if (
         stop is None
-        and type(start) is int
+        and type(start_or_stop) is int
         and type(step) is int
         and step == 1
         and (dtype is None or dtype is int or dtype is float or dtype is bool)
     ):
-        first = PyLong_AsLongLongAndOverflow(start, &overflow)
+        first = PyLong_AsLongLongAndOverflow(start_or_stop, &overflow)
         if (
             not overflow
             and -(<int64_t>1 << 53) <= first <= (<int64_t>1 << 53)
@@ -579,21 +585,21 @@ def arange(start, stop=None, step=1, dtype=None):
                 target = <int64_t*>result._storage.data
                 nvarray_int_range(target, n, 0, 1)
             return result
-    if not _is_number(start):
-        _refuse_foreign(start)
+    if not _is_number(start_or_stop):
+        _refuse_foreign(start_or_stop)
     if stop is not None and not _is_number(stop):
         _refuse_foreign(stop)
     if not _is_number(step):
         _refuse_foreign(step)
     if stop is None:
-        start, stop = 0, start
+        start_or_stop, stop = 0, start_or_stop
     if step == 0:
         raise ZeroDivisionError("step must not be zero")
-    n = builtins.max(0, math.ceil((stop - start) / step))
+    n = builtins.max(0, math.ceil((stop - start_or_stop) / step))
     if dtype is None:
         kind = (
             INT
-            if isinstance(start, int)
+            if isinstance(start_or_stop, int)
             and isinstance(stop, int)
             and isinstance(step, int)
             else FLOAT
@@ -603,10 +609,10 @@ def arange(start, stop=None, step=1, dtype=None):
     result = _new_vector((n,), n, kind, False)
     if not n:
         return result
-    if type(start) is int and type(step) is int:
+    if type(start_or_stop) is int and type(step) is int:
         # With these limits the product and both endpoints fit exactly
         # in binary64 as well as int64. Check wider cases before narrowing.
-        first = PyLong_AsLongLongAndOverflow(start, &overflow)
+        first = PyLong_AsLongLongAndOverflow(start_or_stop, &overflow)
         small = not overflow and -2147483647 <= first <= 2147483647
         stride = PyLong_AsLongLongAndOverflow(step, &overflow)
         small = (
@@ -617,9 +623,9 @@ def arange(start, stop=None, step=1, dtype=None):
         )
         if not small:
             delta = (n - 1) * step
-            last = start + delta
+            last = start_or_stop + delta
         if small or (
-            -(1 << 63) <= start < (1 << 63)
+            -(1 << 63) <= start_or_stop < (1 << 63)
             and -(1 << 63) <= step < (1 << 63)
             and -(1 << 63) <= delta < (1 << 63)
             and -(1 << 63) <= last < (1 << 63)
@@ -637,7 +643,7 @@ def arange(start, stop=None, step=1, dtype=None):
                 if (
                     small
                     or (
-                        -(1 << 53) <= start <= (1 << 53)
+                        -(1 << 53) <= start_or_stop <= (1 << 53)
                         and -(1 << 53) <= last <= (1 << 53)
                         and -(1 << 53) <= delta <= (1 << 53)
                     )
@@ -647,11 +653,11 @@ def arange(start, stop=None, step=1, dtype=None):
                     for i in range(n):
                         real[i] = nvarray_int64_to_double(first + i * stride)
             return result
-    elif (type(start) is int or type(start) is float) and (
+    elif (type(start_or_stop) is int or type(start_or_stop) is float) and (
         type(step) is float
         or (type(step) is int and -(1 << 53) <= (n - 1) * step <= (1 << 53) and n > 1)
     ):
-        origin = start
+        origin = start_or_stop
         increment = step
         if kind == FLOAT:
             real = <double*>result._storage.data
@@ -660,7 +666,7 @@ def arange(start, stop=None, step=1, dtype=None):
             # adding an integer zero. Preserve the sign of the first element.
             if type(step) is int and origin == 0.0:
                 real[0] = origin
-            elif type(start) is int and origin == 0.0 and increment < 0.0:
+            elif type(start_or_stop) is int and origin == 0.0 and increment < 0.0:
                 real[0] = -0.0
             return result
         if kind == BOOL:
@@ -674,7 +680,7 @@ def arange(start, stop=None, step=1, dtype=None):
             return result
         # Some value has no int64. The loop below finds it and says which way.
     for i in range(n):
-        result._set(i, start + i * step)
+        result._set(i, start_or_stop + i * step)
     return result
 
 

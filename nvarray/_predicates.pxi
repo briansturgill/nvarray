@@ -22,55 +22,55 @@ cdef extern from "_kernels/choose.h":
     ) noexcept
 
 
-def array_equal(left, right, equal_nan=False):
+def array_equal(a1, a2, *, equal_nan=False):
     """Test whether shapes and all elements match.
 
     `equal_nan=True` treats two NaN values as equal.
     """
     cdef object same
-    if shape(left) != shape(right):
+    if shape(a1) != shape(a2):
         return False
-    same = equal(left, right)
+    same = equal(a1, a2)
     if equal_nan:
-        same = logical_or(same, logical_and(isnan(left), isnan(right)))
+        same = logical_or(same, logical_and(isnan(a1), isnan(a2)))
     return all(same)
 
 
-def array_equiv(left, right):
+def array_equiv(a1, a2):
     """Test whether arrays broadcast and are equal."""
     try:
-        _broadcast_shape(shape(left), shape(right))
+        _broadcast_shape(shape(a1), shape(a2))
     except ValueError:
         return False
-    return all(equal(left, right))
+    return all(equal(a1, a2))
 
 
-def isclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=False):
+def isclose(a, b, *, rtol=1e-05, atol=1e-08, equal_nan=False):
     """Compare elements using numeric tolerances.
 
     For finite values, the comparison uses the absolute difference and the
-    tolerance `atol + rtol * abs(right)`. The right operand is the reference.
+    tolerance `atol + rtol * abs(b)`. `b` is the reference.
     `equal_nan=True` treats two NaN values as equal.
     """
-    cdef nvarray a = None, b = None, result
+    cdef nvarray source = None, other = None, result
     cdef nvarray_side sides[2]
     cdef _HeldNumber held[2]
     cdef double relative = _plain_float(rtol), absolute = _plain_float(atol)
     cdef bint nan_too = equal_nan
-    if not _is_number(left) or _is_number(right):
-        a = _as_array(left)
-    if not _is_number(right):
-        b = _as_array(right)
-    if a is None:
-        result = _new_array(b._shape, BOOL, False)
-        _calculation_number(left, FLOAT, &held[0], &sides[0])
+    if not _is_number(a) or _is_number(b):
+        source = _as_array(a)
+    if not _is_number(b):
+        other = _as_array(b)
+    if source is None:
+        result = _new_array(other._shape, BOOL, False)
+        _calculation_number(a, FLOAT, &held[0], &sides[0])
     else:
-        result = _new_array(_joint_shape(a._shape, b), BOOL, False)
-        _array_side(a, result._ndim, &sides[0])
-    if b is None:
-        _calculation_number(right, FLOAT, &held[1], &sides[1])
+        result = _new_array(_joint_shape(source._shape, other), BOOL, False)
+        _array_side(source, result._ndim, &sides[0])
+    if other is None:
+        _calculation_number(b, FLOAT, &held[1], &sides[1])
     else:
-        _array_side(b, result._ndim, &sides[1])
+        _array_side(other, result._ndim, &sides[1])
     nvarray_is_close(
         &sides[0],
         &sides[1], <unsigned char*>result._storage.data,
@@ -80,37 +80,37 @@ def isclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=False):
         absolute,
         nan_too,
     )
-    return _scalar_result(result, _is_scalar_input(left) and _is_scalar_input(right))
+    return _scalar_result(result, _is_scalar_input(a) and _is_scalar_input(b))
 
 
-def allclose(left, right, rtol=1e-5, atol=1e-8, equal_nan=False):
+def allclose(a, b, *, rtol=1e-05, atol=1e-08, equal_nan=False):
     """Test whether all elements are close.
 
     The arguments are those of `isclose`.
     """
-    return all(isclose(left, right, rtol=rtol, atol=atol, equal_nan=equal_nan))
+    return all(isclose(a, b, rtol=rtol, atol=atol, equal_nan=equal_nan))
 
 
-def outer(left, right, out=None):
+def outer(a, b, *, out=None):
     """Compute the outer product of flattened inputs.
 
     `out` reuses a writable destination. Its shape may expand the result.
     Output conversion follows the same_kind casting rule.
     """
-    cdef nvarray a = _as_array(left), b = _as_array(right), result
+    cdef nvarray source = _as_array(a), other = _as_array(b), result
     cdef nvarray_side first, second
     cdef Py_ssize_t dims[4]
-    cdef int kind = _product_kind(a, b), status
-    if a._ndim != 1:
-        a = a.ravel()
-    if b._ndim != 1:
-        b = b.ravel()
-    _side_without(a, -1, &first, dims)
-    _side_without(b, -1, &second, dims)
+    cdef int kind = _product_kind(source, other), status
+    if source._ndim != 1:
+        source = source.ravel()
+    if other._ndim != 1:
+        other = other.ravel()
+    _side_without(source, -1, &first, dims)
+    _side_without(other, -1, &second, dims)
     # One runs down the rows, and the other along them.
     first.steps[1] = second.steps[0] = 0
-    second.steps[1] = b._steps[0]
-    result = _new_array((a._shape[0], b._shape[0]), kind, False)
+    second.steps[1] = other._steps[0]
+    result = _new_array((source._shape[0], other._shape[0]), kind, False)
     status = nvarray_calculate(
         &first,
         &second,
@@ -127,25 +127,25 @@ def outer(left, right, out=None):
     return result if out is None else _store_result(result, out, "same_kind")
 
 
-def inner(left, right):
+def inner(a, b):
     """Compute inner products along the last axes."""
-    cdef nvarray b
-    if _is_scalar_input(left) or _is_scalar_input(right):
-        return multiply(left, right)
-    b = _as_array(right)
-    return _contract(_as_array(left), b, b._ndim - 1, None)
+    cdef nvarray other
+    if _is_scalar_input(a) or _is_scalar_input(b):
+        return multiply(a, b)
+    other = _as_array(b)
+    return _contract(_as_array(a), other, other._ndim - 1, None)
 
 
 _VECDOT_AXIS_MISSING = object()
 
 
 def vecdot(
-    left,
-    right,
-    axis=_VECDOT_AXIS_MISSING,
-    out=None,
+    x1,
+    x2,
     *,
+    out=None,
     axes=_VECDOT_AXIS_MISSING,
+    axis=_VECDOT_AXIS_MISSING,
     keepdims=False,
     casting="same_kind",
 ):
@@ -153,8 +153,8 @@ def vecdot(
 
     By default, use the last axis of each input. Use `axis` to select the
     same axis number for both inputs, or `axes` to select them separately.
-    For example, `axes=[(-1,), (0,), ()]` uses the last axis of the left
-    input and the first axis of the right input. The empty output tuple
+    For example, `axes=[(-1,), (0,), ()]` uses the last axis of `x1`
+    and the first axis of `x2`. The empty output tuple
     is optional because the dot product usually removes the vector dimension.
     With `keepdims=True`, retain a length-one axis. Its position follows
     `axis`, or defaults to last when `axes` omits the output position.
@@ -166,7 +166,7 @@ def vecdot(
     """
     if casting != "same_kind":
         _validate_casting(casting)
-    cdef nvarray a = _as_array(left), b = _as_array(right), target = None
+    cdef nvarray a = _as_array(x1), b = _as_array(x2), target = None
     cdef nvarray_side first, second
     cdef Py_ssize_t left_dims[4]
     cdef Py_ssize_t right_dims[4]
@@ -178,7 +178,7 @@ def vecdot(
     cdef int status
     cdef object result, output_axis = -1
     cdef tuple dimensions
-    if _is_scalar_input(left) or _is_scalar_input(right):
+    if _is_scalar_input(x1) or _is_scalar_input(x2):
         raise ValueError("vecdot requires arrays of at least one dimension")
     if axes is _VECDOT_AXIS_MISSING:
         left_axis = right_axis = -1 if axis is _VECDOT_AXIS_MISSING else axis

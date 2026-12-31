@@ -149,7 +149,7 @@ def argument_case(case, size, backend):
         return module.split, (source, 3), {"axis": 1}
     if case == "rollaxis_start":
         matrix = array(values.reshape(size, 1, 3))
-        return module.rollaxis, (matrix, 0), {"start": 3}
+        return module.rollaxis, (matrix,), {"axis": 0, "start": 3}
     if case == "squeeze_axis":
         matrix = array(values.reshape(size, 1, 3))
         return module.squeeze, (matrix,), {"axis": 1}

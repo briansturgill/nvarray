@@ -203,7 +203,7 @@ cdef inline object _library(
     return _single_named(value, nvarray_library, name, out, casting, True, call)
 
 
-def log(value, out=None, *, casting="same_kind"):
+def log(x, *, out=None, casting="same_kind"):
     """Compute natural logarithms elementwise.
 
     Vector results can differ slightly from scalar results.
@@ -212,10 +212,10 @@ def log(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _library(value, nvarray_call_log, "log", out, casting)
+    return _library(x, nvarray_call_log, "log", out, casting)
 
 
-def log10(value, out=None, *, casting="same_kind"):
+def log10(x, *, out=None, casting="same_kind"):
     """Compute base-10 logarithms elementwise.
 
     Vector results can differ slightly from scalar results.
@@ -224,10 +224,10 @@ def log10(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _library(value, nvarray_call_log10, "log10", out, casting)
+    return _library(x, nvarray_call_log10, "log10", out, casting)
 
 
-def log2(value, out=None, *, casting="same_kind"):
+def log2(x, *, out=None, casting="same_kind"):
     """Compute base-2 logarithms elementwise.
 
     Vector results can differ slightly from scalar results.
@@ -236,10 +236,10 @@ def log2(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _library(value, nvarray_call_log2, "log2", out, casting)
+    return _library(x, nvarray_call_log2, "log2", out, casting)
 
 
-def log1p(value, out=None, *, casting="same_kind"):
+def log1p(x, *, out=None, casting="same_kind"):
     """Compute log(1 + x) elementwise.
 
     Vector results can differ slightly from scalar results.
@@ -248,10 +248,10 @@ def log1p(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _library(value, nvarray_call_log1p, "log1p", out, casting)
+    return _library(x, nvarray_call_log1p, "log1p", out, casting)
 
 
-def exp(value, out=None, *, casting="same_kind"):
+def exp(x, *, out=None, casting="same_kind"):
     """Compute exponentials elementwise.
 
     Vector results can differ slightly from scalar results.
@@ -260,10 +260,10 @@ def exp(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _library(value, nvarray_call_exp, "exp", out, casting)
+    return _library(x, nvarray_call_exp, "exp", out, casting)
 
 
-def expm1(value, out=None, *, casting="same_kind"):
+def expm1(x, *, out=None, casting="same_kind"):
     """Compute exp(x) - 1 elementwise.
 
     Vector results can differ slightly from scalar results.
@@ -272,10 +272,10 @@ def expm1(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _library(value, nvarray_call_expm1, "expm1", out, casting)
+    return _library(x, nvarray_call_expm1, "expm1", out, casting)
 
 
-def arcsin(value, out=None, *, casting="same_kind"):
+def arcsin(x, *, out=None, casting="same_kind"):
     """Compute inverse sines elementwise.
 
     Vector results can differ slightly from scalar results.
@@ -284,10 +284,10 @@ def arcsin(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _library(value, nvarray_call_arcsin, "arcsin", out, casting)
+    return _library(x, nvarray_call_arcsin, "arcsin", out, casting)
 
 
-def arcsinh(value, out=None, *, casting="same_kind"):
+def arcsinh(x, *, out=None, casting="same_kind"):
     """Compute inverse hyperbolic sines elementwise.
 
     Vector results can differ slightly from scalar results.
@@ -296,10 +296,10 @@ def arcsinh(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _library(value, nvarray_call_arcsinh, "arcsinh", out, casting)
+    return _library(x, nvarray_call_arcsinh, "arcsinh", out, casting)
 
 
-def arctan(value, out=None, *, casting="same_kind"):
+def arctan(x, *, out=None, casting="same_kind"):
     """Compute inverse tangents elementwise.
 
     Vector results can differ slightly from scalar results.
@@ -308,10 +308,10 @@ def arctan(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _library(value, nvarray_call_arctan, "arctan", out, casting)
+    return _library(x, nvarray_call_arctan, "arctan", out, casting)
 
 
-def sinh(value, out=None, *, casting="same_kind"):
+def sinh(x, *, out=None, casting="same_kind"):
     """Compute hyperbolic sines elementwise.
 
     Vector results can differ slightly from scalar results.
@@ -320,10 +320,10 @@ def sinh(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _library(value, nvarray_call_sinh, "sinh", out, casting)
+    return _library(x, nvarray_call_sinh, "sinh", out, casting)
 
 
-def sin(value, out=None, *, casting="same_kind"):
+def sin(x, *, out=None, casting="same_kind"):
     """Compute elementwise sines.
 
     Compute sines elementwise; vector results can differ slightly from scalar results.
@@ -332,10 +332,10 @@ def sin(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _library(value, nvarray_call_sin, "sin", out, casting)
+    return _library(x, nvarray_call_sin, "sin", out, casting)
 
 
-def cos(value, out=None, *, casting="same_kind"):
+def cos(x, *, out=None, casting="same_kind"):
     """Compute elementwise cosines.
 
     Compute cosines elementwise; vector results can differ slightly from scalar results.
@@ -344,10 +344,10 @@ def cos(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _library(value, nvarray_call_cos, "cos", out, casting)
+    return _library(x, nvarray_call_cos, "cos", out, casting)
 
 
-def tan(value, out=None, *, casting="same_kind"):
+def tan(x, *, out=None, casting="same_kind"):
     """Compute tangents elementwise.
 
     Vector results can differ slightly from scalar results.
@@ -356,10 +356,10 @@ def tan(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _library(value, nvarray_call_tan, "tan", out, casting)
+    return _library(x, nvarray_call_tan, "tan", out, casting)
 
 
-def arccos(value, out=None, *, casting="same_kind"):
+def arccos(x, *, out=None, casting="same_kind"):
     """Compute elementwise inverse cosines.
 
     Compute inverse cosines elementwise; vector results can differ slightly from scalar results.
@@ -368,20 +368,20 @@ def arccos(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _library(value, nvarray_call_arccos, "arccos", out, casting)
+    return _library(x, nvarray_call_arccos, "arccos", out, casting)
 
 
-def trunc(value, out=None, *, casting="same_kind"):
+def trunc(x, *, out=None, casting="same_kind"):
     """Truncate elements toward zero.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _single_named(value, nvarray_trunc, "trunc", out, casting)
+    return _single_named(x, nvarray_trunc, "trunc", out, casting)
 
 
-def abs(value, out=None, *, casting="same_kind"):
+def abs(x, *, out=None, casting="same_kind"):
     """Return elementwise absolute values.
 
     Return elementwise absolute values; `absolute` is an alias.
@@ -390,37 +390,37 @@ def abs(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _single_named(value, nvarray_absolute, "abs", out, casting)
+    return _single_named(x, nvarray_absolute, "abs", out, casting)
 
 
 absolute = abs
 
 
-def fabs(value, out=None, *, casting="same_kind"):
+def fabs(x, *, out=None, casting="same_kind"):
     """Return elementwise absolute values as floats.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    if _operand_kind(value) != FLOAT:
-        _check_input_casting(casting, value, _ARG_MISSING, floating=True)
-        value = _plain_operand(value)
-        value = float(value) if _is_number(value) else (<nvarray>value).astype(float)
-    return _single_named(value, nvarray_absolute, "fabs", out, casting)
+    if _operand_kind(x) != FLOAT:
+        _check_input_casting(casting, x, _ARG_MISSING, floating=True)
+        x = _plain_operand(x)
+        x = float(x) if _is_number(x) else (<nvarray>x).astype(float)
+    return _single_named(x, nvarray_absolute, "fabs", out, casting)
 
 
-def negative(value, out=None, *, casting="same_kind"):
+def negative(x, *, out=None, casting="same_kind"):
     """Negate elements; Boolean inputs are unsupported.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _single_named(value, nvarray_negative, "negative", out, casting)
+    return _single_named(x, nvarray_negative, "negative", out, casting)
 
 
-def positive(value, out=None, *, casting="same_kind"):
+def positive(x, *, out=None, casting="same_kind"):
     """Return an elementwise positive copy.
 
     Return a positive copy; Boolean inputs are unsupported.
@@ -429,56 +429,56 @@ def positive(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    if _operand_kind(value) == BOOL:
+    if _operand_kind(x) == BOOL:
         raise TypeError("Boolean positive is not supported")
-    return _single_named(value, nvarray_positive, "positive", out, casting)
+    return _single_named(x, nvarray_positive, "positive", out, casting)
 
 
-def invert(value, out=None, *, casting="same_kind"):
+def invert(x, *, out=None, casting="same_kind"):
     """Invert integer bits or Boolean values elementwise.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _single_named(value, nvarray_invert, "invert", out, casting)
+    return _single_named(x, nvarray_invert, "invert", out, casting)
 
 
 bitwise_not = invert
 bitwise_invert = invert
 
 
-def sqrt(value, out=None, *, casting="same_kind"):
+def sqrt(x, *, out=None, casting="same_kind"):
     """Compute square roots elementwise.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _single_named(value, nvarray_square_root, "sqrt", out, casting, True)
+    return _single_named(x, nvarray_square_root, "sqrt", out, casting, True)
 
 
-def floor(value, out=None, *, casting="same_kind"):
+def floor(x, *, out=None, casting="same_kind"):
     """Round elements toward negative infinity.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _single_named(value, nvarray_floor, "floor", out, casting)
+    return _single_named(x, nvarray_floor, "floor", out, casting)
 
 
-def ceil(value, out=None, *, casting="same_kind"):
+def ceil(x, *, out=None, casting="same_kind"):
     """Round elements toward positive infinity.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _single_named(value, nvarray_ceil, "ceil", out, casting)
+    return _single_named(x, nvarray_ceil, "ceil", out, casting)
 
 
-def rint(value, out=None, *, casting="same_kind"):
+def rint(x, *, out=None, casting="same_kind"):
     """Round elements to the nearest even integers.
 
     Round elements to the nearest integer as floats, with ties to even.
@@ -487,17 +487,17 @@ def rint(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _single_named(value, nvarray_rint, "rint", out, casting, True)
+    return _single_named(x, nvarray_rint, "rint", out, casting, True)
 
 
-def sign(value, out=None, *, casting="same_kind"):
+def sign(x, *, out=None, casting="same_kind"):
     """Return the sign of each element.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _single_named(value, nvarray_sign, "sign", out, casting)
+    return _single_named(x, nvarray_sign, "sign", out, casting)
 
 
 cdef object _RADIAN = math.pi / 180.0
@@ -520,7 +520,7 @@ cdef object _scaled(
     return result
 
 
-def radians(value, out=None, *, casting="same_kind"):
+def radians(x, *, out=None, casting="same_kind"):
     """Convert angles from degrees to radians.
 
     Convert angles from degrees to float64 radians; `deg2rad` is an alias.
@@ -529,10 +529,10 @@ def radians(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _scaled(value, _RADIAN, "radians", out, casting)
+    return _scaled(x, _RADIAN, "radians", out, casting)
 
 
-def degrees(value, out=None, *, casting="same_kind"):
+def degrees(x, *, out=None, casting="same_kind"):
     """Convert angles from radians to degrees.
 
     Convert angles from radians to float64 degrees; `rad2deg` is an alias.
@@ -541,14 +541,14 @@ def degrees(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _scaled(value, _DEGREE, "degrees", out, casting)
+    return _scaled(x, _DEGREE, "degrees", out, casting)
 
 
 deg2rad = radians
 rad2deg = degrees
 
 
-def round(value, decimals=0, out=None):
+def round(a, decimals=0, *, out=None):
     """Round elements to the specified decimal places.
 
     Round to decimal places with ties to even; `around` is an alias.
@@ -560,22 +560,22 @@ def round(value, decimals=0, out=None):
     result shape and permits conversion to its dtype. A Python scalar result
     has no array-shaped output.
     """
-    cdef nvarray a, output = None
+    cdef nvarray source, output = None
     cdef double scale
     cdef int kind
     cdef object digits = _whole(decimals), result
     out = _normalize_out(out)
-    a = _as_array(value)
-    kind = a._storage.kind
+    source = _as_array(a)
+    kind = source._storage.kind
     if kind == BOOL and digits != 0:
         raise TypeError("decimal rounding is not supported for Boolean arrays")
     if out is not None:
-        output = _require_output(out, _is_scalar_input(value))
-        if output._shape != a._shape:
+        output = _require_output(out, _is_scalar_input(a))
+        if output._shape != source._shape:
             raise ValueError("out has an incompatible shape")
     if digits == 0 or (kind == INT and digits > 0):
         return _single(
-            value,
+            a,
             nvarray_rint if kind == FLOAT else nvarray_positive,
             "round",
             output,
@@ -587,14 +587,14 @@ def round(value, decimals=0, out=None):
         else c_pow(10.0, <double>builtins.abs(digits))
     )
     if kind != FLOAT:
-        a = a.astype(float)
+        source = source.astype(float)
     if digits > 0:
-        result = divide(rint(multiply(a, scale)), scale)
+        result = divide(rint(multiply(source, scale)), scale)
     else:
-        result = multiply(rint(divide(a, scale)), scale)
+        result = multiply(rint(divide(source, scale)), scale)
     if kind == INT:
         result = (<nvarray>result).astype(int)
-    if _is_scalar_input(value):
+    if _is_scalar_input(a):
         result = _scalar_result(result, True)
     return result if output is None else _store_result(result, output, "unsafe", False)
 
@@ -602,7 +602,7 @@ def round(value, decimals=0, out=None):
 around = round
 
 
-def square(value, out=None, *, casting="same_kind"):
+def square(x, *, out=None, casting="same_kind"):
     """Return elementwise squares.
 
     `out` reuses a writable destination. `casting` controls result-to-output
@@ -612,32 +612,32 @@ def square(value, out=None, *, casting="same_kind"):
     cdef int found = 0
     cdef object result
     if type(casting) is not str or casting != "same_kind":
-        if casting in ("no", "equiv") and _operand_kind(value) == BOOL:
+        if casting in ("no", "equiv") and _operand_kind(x) == BOOL:
             raise TypeError("Boolean squares require integer promotion")
-        _check_input_casting(casting, value, _ARG_MISSING, floating=False)
+        _check_input_casting(casting, x, _ARG_MISSING, floating=False)
         _validate_casting(casting)
-    value = _plain_operand(value)
-    if PyBool_Check(value):
-        value = int(value)
-    elif not _is_number(value) and (<nvarray>value)._storage.kind == BOOL:
-        value = (<nvarray>value).astype(int)
-    result = _calculate(value, value, nvarray_multiply, out, casting, &found)
+    x = _plain_operand(x)
+    if PyBool_Check(x):
+        x = int(x)
+    elif not _is_number(x) and (<nvarray>x)._storage.kind == BOOL:
+        x = (<nvarray>x).astype(int)
+    result = _calculate(x, x, nvarray_multiply, out, casting, &found)
     if found:
         _warn_calculation(found, "square")
     return result
 
 
-def isnan(value, out=None, *, casting="same_kind"):
+def isnan(x, *, out=None, casting="same_kind"):
     """Test elementwise for NaN.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _single_named(value, nvarray_is_nan, "isnan", out, casting)
+    return _single_named(x, nvarray_is_nan, "isnan", out, casting)
 
 
-def isinf(value, out=None, *, casting="same_kind"):
+def isinf(x, *, out=None, casting="same_kind"):
     """Test elements for infinite values.
 
     Test elementwise for positive or negative infinity.
@@ -646,20 +646,20 @@ def isinf(value, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _single_named(value, nvarray_is_inf, "isinf", out, casting)
+    return _single_named(x, nvarray_is_inf, "isinf", out, casting)
 
 
-def isfinite(value, out=None, *, casting="same_kind"):
+def isfinite(x, *, out=None, casting="same_kind"):
     """Test elementwise for finite values.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _single_named(value, nvarray_is_finite, "isfinite", out, casting)
+    return _single_named(x, nvarray_is_finite, "isfinite", out, casting)
 
 
-def signbit(value, out=None, *, casting="same_kind"):
+def signbit(x, *, out=None, casting="same_kind"):
     """Test the sign bit of each element.
 
     `out` reuses a writable destination. `casting` controls result-to-output
@@ -667,35 +667,35 @@ def signbit(value, out=None, *, casting="same_kind"):
     Integer and Boolean inputs require a conversion-permitting casting rule.
     Outputs may expand the broadcast shape.
     """
-    return _single_named(value, nvarray_sign_bit, "signbit", out, casting, True)
+    return _single_named(x, nvarray_sign_bit, "signbit", out, casting, True)
 
 
-def isneginf(value, out=None):
+def isneginf(x, *, out=None):
     """Test elementwise for negative infinity.
 
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
     """
-    return _single_named(value, nvarray_is_minus_inf, "isneginf", out, "unsafe")
+    return _single_named(x, nvarray_is_minus_inf, "isneginf", out, "unsafe")
 
 
-def isposinf(value, out=None):
+def isposinf(x, *, out=None):
     """Test elementwise for positive infinity.
 
     `out` reuses a writable destination. Its shape must match the result.
     Reduction outputs permit dtype conversion.
     """
-    return _single_named(value, nvarray_is_plus_inf, "isposinf", out, "unsafe")
+    return _single_named(x, nvarray_is_plus_inf, "isposinf", out, "unsafe")
 
 
-def logical_not(value, out=None, *, casting="same_kind"):
+def logical_not(x, *, out=None, casting="same_kind"):
     """Compute elementwise logical NOT.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _single_named(value, nvarray_logical_not, "logical_not", out, casting)
+    return _single_named(x, nvarray_logical_not, "logical_not", out, casting)
 
 
 cdef object _float_pair(
@@ -710,17 +710,17 @@ cdef object _float_pair(
     return _calculate(left, right, op, out, casting)
 
 
-def hypot(left, right, out=None, *, casting="same_kind"):
+def hypot(x1, x2, *, out=None, casting="same_kind"):
     """Return the elementwise Euclidean hypotenuse.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _float_pair(left, right, nvarray_hypot, "hypot", out, casting)
+    return _float_pair(x1, x2, nvarray_hypot, "hypot", out, casting)
 
 
-def arctan2(left, right, out=None, *, casting="same_kind"):
+def arctan2(x1, x2, *, out=None, casting="same_kind"):
     """Compute quadrant-aware inverse tangents.
 
     Return the quadrant-aware inverse tangent; vector results can differ slightly from scalar results.
@@ -731,4 +731,4 @@ def arctan2(left, right, out=None, *, casting="same_kind"):
     """
     cdef nvarray_vector_math_scope mode
     _snapshot_vector_math(mode)
-    return _float_pair(left, right, nvarray_arctan2, "arctan2", out, casting)
+    return _float_pair(x1, x2, nvarray_arctan2, "arctan2", out, casting)

@@ -41,22 +41,22 @@ REDUCTION_METHODS = ["sum", "prod", "mean", "min", "max", "all", "any"]
 def test_reduction_options_need_their_names(name):
     data = np.array([[1.0, 2.0], [3.0, 5.0]])
     a, operation = nv.array(data), getattr(nv, name)
-    expected = getattr(np, name)(data, 0, keepdims=True)
-    np.testing.assert_array_equal(operation(a, 0, keepdims=True), expected)
-    for extra in (float, True, 1, nv.empty(2)):
+    expected = getattr(np, name)(data, axis=0, keepdims=True)
+    np.testing.assert_array_equal(operation(a, axis=0, keepdims=True), expected)
+    for option in (0, None, float, True, nv.empty(2)):
         with pytest.raises(TypeError, match="positional"):
-            operation(a, 0, extra)
+            operation(a, option)
 
 
 @pytest.mark.parametrize("name", REDUCTION_METHODS)
 def test_reduction_method_options_need_their_names(name):
     data = np.array([[1.0, 2.0], [3.0, 5.0]])
     operation = getattr(nv.array(data), name)
-    expected = getattr(data, name)(0, keepdims=True)
-    np.testing.assert_array_equal(operation(0, keepdims=True), expected)
-    for extra in (float, True, 1, nv.empty(2)):
+    expected = getattr(data, name)(axis=0, keepdims=True)
+    np.testing.assert_array_equal(operation(axis=0, keepdims=True), expected)
+    for option in (0, None, float, True, nv.empty(2)):
         with pytest.raises(TypeError, match="positional"):
-            operation(0, extra)
+            operation(option)
 
 
 @pytest.mark.parametrize(
@@ -71,9 +71,11 @@ def test_keepdims_must_be_a_bool(name, keepdims):
     elif name == "vecdot":
         calls = [lambda **o: nv.vecdot(a, a, **o)]
     else:
-        calls = [lambda **o: getattr(nv, name)(a, 0, **o)] if hasattr(nv, name) else []
+        calls = (
+            [lambda **o: getattr(nv, name)(a, axis=0, **o)] if hasattr(nv, name) else []
+        )
         if name in REDUCTION_METHODS:
-            calls.append(lambda **o: getattr(a, name)(0, **o))
+            calls.append(lambda **o: getattr(a, name)(axis=0, **o))
     assert calls
     for call in calls:
         assert call(keepdims=True).ndim == 2
@@ -883,8 +885,8 @@ def test_take_modes_and_indices(mode):
         ("reshape", ((4, 6),), {}),
         ("transpose", (), {"axes": (2, 0, 1)}),
         ("moveaxis", ((0, 2), (2, 0)), {}),
-        ("rollaxis", (2,), {"start": 0}),
-        ("expand_dims", (1,), {}),
+        ("rollaxis", (), {"axis": 2, "start": 0}),
+        ("expand_dims", (), {"axis": 1}),
         ("flip", (), {"axis": (0, 2)}),
         ("fliplr", (), {}),
         ("roll", ((1, -2),), {"axis": (0, 2)}),
@@ -1034,7 +1036,7 @@ def test_flat_coordinates_with_stepped_and_broadcast_inputs(order):
         nv.ravel_multi_index(
             (nv.asarray(lower), nv.asarray(upper)[..., ::2]),
             (7, 4),
-            "raise",
+            mode="raise",
         )
 
 

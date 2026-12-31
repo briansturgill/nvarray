@@ -9515,7 +9515,7 @@ def test_roll_copies_typed_spans_without_changing_nans(shift, axis, step):
         ),
         (2, 3, 19),
     )[::-1, ::-1, ::step]
-    result = qa.roll(qa.asarray(bits.view(np.float64)), shift, axis)
+    result = qa.roll(qa.asarray(bits.view(np.float64)), shift, axis=axis)
     assert result.shape == bits.shape
     assert result.tobytes() == np.roll(bits, shift, axis).tobytes()
 
@@ -9525,7 +9525,7 @@ def test_roll_normalizes_noncanonical_boolean_spans():
     source = qa.asarray(values.view(np.bool_))
     for axis in (None, 0, 1):
         assert (
-            qa.roll(source, 1, axis).tobytes()
+            qa.roll(source, 1, axis=axis).tobytes()
             == np.roll(values != 0, 1, axis).tobytes()
         )
 
@@ -9536,7 +9536,7 @@ def test_public_shape_helpers_values_views_and_broadcast():
     view, values = source[:, ::-1, ::2], data[:, ::-1, ::2]
     transposed = qa.transpose(view, (2, 0, 1))
     np.testing.assert_array_equal(transposed.tolist(), np.transpose(values, (2, 0, 1)))
-    rolled_axis = qa.rollaxis(view, 2, 0)
+    rolled_axis = qa.rollaxis(view, axis=2, start=0)
     np.testing.assert_array_equal(rolled_axis.tolist(), np.rollaxis(values, 2, 0))
     rolled_axis[1, 0, 2] = 123
     assert view[0, 2, 1] == 123
@@ -9569,31 +9569,31 @@ def test_public_shape_helpers_values_views_and_broadcast():
 def test_fromiter_consumes_requested_values_and_checks_length():
     values = [2, -3, 5, 7, -11]
     iterator = iter(values)
-    result = qa.fromiter(iterator, int, count=3)
+    result = qa.fromiter(iterator, dtype=int, count=3)
     np.testing.assert_array_equal(
         result.tolist(), np.fromiter(iter(values), int, count=3)
     )
     assert next(iterator) == 7
     np.testing.assert_array_equal(
-        qa.fromiter(iter(values), float).tolist(), np.fromiter(values, float)
+        qa.fromiter(iter(values), dtype=float).tolist(), np.fromiter(values, float)
     )
     with pytest.raises(ValueError, match="too short"):
-        qa.fromiter(iter(values), int, count=6)
+        qa.fromiter(iter(values), dtype=int, count=6)
 
 
 def test_fromiter_range_slot_keeps_position_and_checks_exhaustion():
     iterator = iter(range(10, -1, -2))
-    np.testing.assert_array_equal(qa.fromiter(iterator, int, count=3), [10, 8, 6])
+    np.testing.assert_array_equal(qa.fromiter(iterator, dtype=int, count=3), [10, 8, 6])
     assert next(iterator) == 4
     with pytest.raises(ValueError, match="Expected 3 but iterator had only 2"):
-        qa.fromiter(iterator, int, count=3)
+        qa.fromiter(iterator, dtype=int, count=3)
 
 
 @pytest.mark.parametrize("size", [0, 1, 4, 5, 17])
 @pytest.mark.parametrize("dtype", [float, int, bool])
 def test_fromiter_unknown_length_growth(size, dtype):
     values = range(size)
-    actual = qa.fromiter(iter(values), dtype)
+    actual = qa.fromiter(iter(values), dtype=dtype)
     expected = np.fromiter(iter(values), dtype)
     np.testing.assert_array_equal(actual.tolist(), expected)
     assert actual.shape == expected.shape
@@ -9605,9 +9605,9 @@ def test_fromiter_unknown_length_propagates_iterator_and_conversion_errors():
         raise RuntimeError("iteration failed")
 
     with pytest.raises(RuntimeError, match="iteration failed"):
-        qa.fromiter(broken(), int)
+        qa.fromiter(broken(), dtype=int)
     with pytest.raises(TypeError):
-        qa.fromiter(iter(["not an integer"]), int)
+        qa.fromiter(iter(["not an integer"]), dtype=int)
 
 
 @pytest.mark.parametrize("equal_nan", [False, True])

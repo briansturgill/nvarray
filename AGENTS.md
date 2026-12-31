@@ -106,6 +106,15 @@ Left out on purpose:
 
 `API.pyi` defines the public API, and only the maintainer changes it. If `tests/test_api_file.py` fails, fix the code, or ask. Never edit or generate `API.pyi` to make the test pass. `AI Files/PUBLIC_API_COVERAGE.csv` is something else: it follows the code and only tracks which arguments have tests.
 
+Signatures copy NumPy's:
+
+- NumPy's argument names, in NumPy's order. Options nvarray doesn't have are left out.
+- Every option needs its name, `axis=`, `out=` and `dtype=` included, even where it can't be left out. Put it after `*`.
+- Only inputs go by position, as in `add(x, y)`, `arange(0, 10, 2)` or `clip(a, 0, 1)`. A method with a single argument takes it either way, as in `a.astype(int)`. The axes of `transpose` are the one exception.
+- No `**kwargs`. Write out every argument.
+
+Name the options in our own code, tests and examples too.
+
 The public API is settled. Ask the maintainer before adding, removing or renaming a function or argument.
 
 When adding, removing, or changing a public function, method, or argument:

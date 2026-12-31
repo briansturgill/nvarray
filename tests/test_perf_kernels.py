@@ -3051,7 +3051,8 @@ def test_native_conversion_signature_and_doc_metadata(name):
 
     operation = getattr(nv, name)
     signature = inspect.signature(operation)
-    assert tuple(signature.parameters)[:2] == ("value", "dtype")
+    first = "object" if name == "array" else "a"
+    assert tuple(signature.parameters)[:2] == (first, "dtype")
     assert signature.parameters["dtype"].default is None
     assert 0 < len(inspect.getdoc(operation).splitlines()[0]) <= 50
     assert not inspect.getdoc(operation).startswith(name + "(")

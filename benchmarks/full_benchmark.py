@@ -1271,10 +1271,10 @@ def _supplemental_case(name, size, module):
         if name == "moveaxis":
             return lambda: module.moveaxis(matrix, 0, 1)
         if name == "rollaxis":
-            return lambda: module.rollaxis(matrix, 1, 0)
+            return lambda: module.rollaxis(matrix, axis=1, start=0)
         return lambda: module.transpose(matrix)
     if name == "expand_dims":
-        return lambda: module.expand_dims(value, 0)
+        return lambda: module.expand_dims(value, axis=0)
     if name == "reshape":
         return lambda: module.reshape(value, (1, size))
     if name == "broadcast_to":

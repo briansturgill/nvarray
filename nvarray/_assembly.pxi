@@ -284,7 +284,7 @@ cdef nvarray _join_rows(object arrays):
     return result
 
 
-def concatenate(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
+def concatenate(arrays, *, axis=0, out=None, dtype=None, casting="same_kind"):
     """Join arrays along an existing axis.
 
     `out` must have the exact result shape. `dtype` selects the result type;
@@ -309,7 +309,7 @@ def concatenate(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
     return _concatenate(items, numbers, axis, output, dtype, casting)
 
 
-def stack(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
+def stack(arrays, *, axis=0, out=None, dtype=None, casting="same_kind"):
     """Join matching-shape arrays along a new axis.
 
     Newly allocated results follow the input stride order where all
@@ -345,22 +345,22 @@ def stack(arrays, axis=0, out=None, *, dtype=None, casting="same_kind"):
     return _join(items, _layout_tuple(dims, ndim + 1), kind, ax, True, output)
 
 
-def hstack(arrays):
+def hstack(tup):
     """Stack arrays horizontally.
 
     Stack arrays horizontally along their first or second axis."""
     cdef bint numbers
-    cdef list items = _join_items(arrays, &numbers)
+    cdef list items = _join_items(tup, &numbers)
     return _concatenate(
         items, numbers, 1 if items and (<nvarray>items[0])._ndim > 1 else 0
     )
 
 
-def vstack(arrays):
+def vstack(tup):
     """Stack arrays vertically.
 
     Stack arrays vertically after promoting one-dimensional inputs."""
-    cdef list items = list(arrays)
+    cdef list items = list(tup)
     cdef nvarray result
     if _all_vectors(items):
         return stack(items)
@@ -371,11 +371,11 @@ def vstack(arrays):
     return concatenate([atleast_2d(value) for value in items])
 
 
-def column_stack(arrays):
+def column_stack(tup):
     """Stack vectors as columns.
 
     Stack one-dimensional inputs as columns alongside two-dimensional inputs."""
-    cdef list items = list(arrays), values = []
+    cdef list items = list(tup), values = []
     cdef nvarray a
     if _all_vectors(items):
         return stack(items, axis=1)
@@ -387,33 +387,33 @@ def column_stack(arrays):
     return concatenate(values, axis=1)
 
 
-def cross(left, right):
+def cross(a, b):
     """Compute vector cross products.
 
     Compute cross products of two- or three-component vectors."""
-    cdef nvarray a = _as_array(left), b = _as_array(right), target = None
+    cdef nvarray source = _as_array(a), other = _as_array(b), target = None
     cdef nvarray_side first, second
     cdef Py_ssize_t left_dims[4]
     cdef Py_ssize_t right_dims[4]
     cdef Py_ssize_t dims[4]
-    cdef Py_ssize_t x = a._ndim - 1, y = b._ndim - 1, count
-    cdef int kind = _product_kind(a, b), status
+    cdef Py_ssize_t x = source._ndim - 1, y = other._ndim - 1, count
+    cdef int kind = _product_kind(source, other), status
     cdef _HeldNumber held
     cdef const double *u
     cdef const double *v
     cdef double answer[3]
     if (
-        a._ndim == 1
-        and b._ndim == 1
-        and a._dims[0] == 3
-        and b._dims[0] == 3
-        and a._storage.kind == FLOAT
-        and b._storage.kind == FLOAT
+        source._ndim == 1
+        and other._ndim == 1
+        and source._dims[0] == 3
+        and other._dims[0] == 3
+        and source._storage.kind == FLOAT
+        and other._storage.kind == FLOAT
     ):
         # Two vectors. Infinities and NaNs may need a warning, so they go on below.
-        u = <const double*>a._storage.data + a._offset
-        v = <const double*>b._storage.data + b._offset
-        x, y = a._steps[0], b._steps[0]
+        u = <const double*>source._storage.data + source._offset
+        v = <const double*>other._storage.data + other._offset
+        x, y = source._steps[0], other._steps[0]
         answer[0] = u[x] * v[2 * y] - u[2 * x] * v[y]
         answer[1] = u[2 * x] * v[0] - u[0] * v[2 * y]
         answer[2] = u[0] * v[y] - u[x] * v[0]
@@ -422,31 +422,31 @@ def cross(left, right):
             memcpy(target._storage.data, answer, sizeof(answer))
             return target
         x = y = 0
-    if a._dims[x] not in (2, 3) or b._dims[y] not in (2, 3):
+    if source._dims[x] not in (2, 3) or other._dims[y] not in (2, 3):
         raise ValueError("cross product requires vectors of length 2 or 3")
     if kind == BOOL:
         raise TypeError("Boolean subtraction is not supported")
     count = _line_up(
         &first,
         left_dims,
-        _side_without(a, x, &first, left_dims),
+        _side_without(source, x, &first, left_dims),
         &second,
         right_dims,
-        _side_without(b, y, &second, right_dims),
+        _side_without(other, y, &second, right_dims),
         dims,
     )
     dimensions = _layout_tuple(dims, count)
-    if a._dims[x] == 3 or b._dims[y] == 3:
+    if source._dims[x] == 3 or other._dims[y] == 3:
         dimensions += (3,)
     if dimensions:
         target = _new_array(dimensions, kind, False)
     status = nvarray_cross(
         &first,
-        a._dims[x],
-        a._steps[x],
+        source._dims[x],
+        source._steps[x],
         &second,
-        b._dims[y],
-        b._steps[y],
+        other._dims[y],
+        other._steps[y],
         dims, <int>count,
         kind,
         _fold_data(target, &held),

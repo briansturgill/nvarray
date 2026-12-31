@@ -42,7 +42,7 @@ def test_clip_inputs(request, api, dtype, bound_dtype, owned):
                     ((a, x, y), {}),
                     ((a,), {"min": x, "max": y}),
                     ((a, x), {"max": y}),
-                    ((a,), {"min": x, "maximum_value": y}),
+                    ((a,), {"min": x, "a_max": y}),
                 ):
                     result = observe(request, api, args, options)
                     np.testing.assert_array_equal(result, expected, strict=True)

@@ -114,18 +114,18 @@ def test_other_functions():
             lambda: nv.reshape(other, (1, -1), copy=False),
             lambda: nv.repeat(other, 2),
             lambda: nv.roll(other, 1),
-            lambda: nv.rollaxis(other, 0),
+            lambda: nv.rollaxis(other, axis=0),
             lambda: nv.moveaxis(other, 0, 0),
             lambda: nv.tile(other, 2),
-            lambda: nv.expand_dims(other, 0),
+            lambda: nv.expand_dims(other, axis=0),
             lambda: nv.broadcast_to(other, (2, 2)),
             lambda: nv.split(other, 2),
             lambda: nv.array_split(other, 2),
             lambda: nv.zeros_like(other, shape=3),
-            lambda: nv.zeros_like(other, float, shape=3),
-            lambda: nv.ones_like(other, float, shape=3),
-            lambda: nv.empty_like(other, float, shape=3),
-            lambda: nv.full_like(other, 1.0, float, shape=3),
+            lambda: nv.zeros_like(other, dtype=float, shape=3),
+            lambda: nv.ones_like(other, dtype=float, shape=3),
+            lambda: nv.empty_like(other, dtype=float, shape=3),
+            lambda: nv.full_like(other, 1.0, dtype=float, shape=3),
         ):
             refused(call)
     refused(nv.normalize, [1.0, np.float64(1.0)])
@@ -149,9 +149,9 @@ def test_numbers_that_are_not_arrays():
             lambda: nv.linalg.norm(v, ord=other),
             lambda: nv.std(v, ddof=other),
             lambda: nv.var(v, correction=other),
-            lambda: nv.fromiter([other], float),
-            lambda: nv.fromiter([other], int, count=1),
-            lambda: nv.fromiter([other], bool),
+            lambda: nv.fromiter([other], dtype=float),
+            lambda: nv.fromiter([other], dtype=int, count=1),
+            lambda: nv.fromiter([other], dtype=bool),
         ):
             refused(call)
     for other in NUMBERS[:-1]:

@@ -73,7 +73,7 @@ from cpython.list cimport PyList_New
 from cpython.iterobject cimport PySeqIter_New
 from cpython.mem cimport PyMem_Malloc, PyMem_Free
 from cpython.number cimport PyNumber_Index
-from cpython.object cimport Py_TYPE
+from cpython.object cimport Py_TYPE, PyObject_GetIter
 from cpython.pyport cimport PY_SSIZE_T_MAX
 from cpython.ref cimport PyObject, Py_INCREF, Py_DECREF, Py_XDECREF
 from cpython.slice cimport PySlice_GetIndicesEx

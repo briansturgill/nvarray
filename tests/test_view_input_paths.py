@@ -28,6 +28,23 @@ APIS = [
 ]
 
 
+# How many arguments after the array go by position, and the names of the others.
+OPTIONS = {
+    "rollaxis": (0, ("axis", "start")),
+    "expand_dims": (0, ("axis",)),
+    "squeeze": (0, ("axis",)),
+    "flip": (0, ("axis",)),
+    "split": (1, ("axis",)),
+    "array_split": (1, ("axis",)),
+}
+
+
+def named(name, a, values):
+    """Return the arguments of a call that names its options."""
+    count, names = OPTIONS.get(name, (len(values), ()))
+    return (a, *values[:count]), dict(zip(names, values[count:]))
+
+
 def options_for(name, shape):
     rank = len(shape)
     axes = range(rank)
@@ -112,7 +129,7 @@ def test_view_inputs(request, api, dtype, owned):
                 raw, a = raw[..., ::-2], a[..., ::-2]
             for options in options_for(name, a.shape):
                 expected = reference(raw, *options)
-                actual = observe(request, api, (a, *options), {})
+                actual = observe(request, api, *named(name, a, options))
                 check_view(
                     actual, expected, a, dtype, name == "broadcast_to" or a.readonly
                 )
@@ -131,9 +148,9 @@ def test_view_inputs(request, api, dtype, owned):
     }[name]
     if name == "fliplr":
         a = nv.ones(3, dtype=dtype)
-    observe(request, api, (a, *invalid), {}, error=ValueError)
+    observe(request, api, *named(name, a, invalid), error=ValueError)
 
     if name == "split":
-        observe(request, api, (a, 2, 1), {}, error=ValueError)
+        observe(request, api, (a, 2), {"axis": 1}, error=ValueError)
     if name in ("split", "array_split"):
-        observe(request, api, (a, 1, 2), {}, error=ValueError)
+        observe(request, api, (a, 1), {"axis": 2}, error=ValueError)

@@ -206,6 +206,10 @@ def operands(name, module):
         return ((x, y),), {}
     if name in ("det", "determinant", "diagonal", "fliplr", "transpose"):
         return (mat,), {}
+    if name in ("expand_dims", "rollaxis"):
+        return (mat,), {"axis": 1}
+    if name == "fromiter":
+        return ((2, 3, 4),), {"dtype": int}
     if name in ("zeros", "empty", "ones", "nvarray", "eye", "identity"):
         return (3,), {}
     return {
@@ -219,9 +223,7 @@ def operands(name, module):
                 [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [2.0, 2.0, 0.0]]
             ),
         ),
-        "expand_dims": (x, 0),
         "frombuffer": (np.arange(3.0).tobytes(),),
-        "fromiter": ((2, 3, 4), int),
         "full": ((2, 3), 5.0),
         "full_like": (x, 5.0),
         "indices": ((2, 3),),
@@ -234,7 +236,6 @@ def operands(name, module):
         "reshape": (x, (1, 3)),
         "result_type": (x, int),
         "roll": (x, 1),
-        "rollaxis": (mat, 1),
         "searchsorted": (x, y),
         "split": (x, 3),
         "tile": (x, (2, 1)),
@@ -297,12 +298,13 @@ def test_public_path(request, api):
         args = {
             "seed": (11,),
             "rand": (2, 3),
-            "randint": (1, 5, (2, 3)),
-            "uniform": (1.0, 5.0, (2, 3)),
+            "randint": (1, 5),
+            "uniform": (1.0, 5.0),
         }[name]
+        kwargs = {} if name in ("seed", "rand") else {"size": (2, 3)}
         nv.random.seed(11)
         first = nv.random.rand(2, 3) if name == "seed" else None
-        result = observe(request, api, args, {})
+        result = observe(request, api, args, kwargs)
         if name == "seed":
             assert result is None
             compare(nv.random.rand(2, 3), first)
@@ -388,7 +390,7 @@ def options(module):
             for name in ("allclose", "isclose")
         },
         "array_equal": ((y, y), dict(equal_nan=True)),
-        "arange": ((), dict(start=-5, stop=13, step=3, dtype=float)),
+        "arange": ((-5,), dict(stop=13, step=3, dtype=float)),
         **{
             name: ((a,), dict(axis=0, kind="stable", descending=True))
             for name in ("sort", "argsort")
@@ -424,7 +426,7 @@ def options(module):
             (np.arange(5, dtype=np.int64).tobytes(),),
             dict(dtype=int, offset=8, count=2),
         ),
-        "fromiter": (((1, 2, 3), int), dict(count=2)),
+        "fromiter": (((1, 2, 3),), dict(dtype=int, count=2)),
         "indices": (((2, 3),), dict(dtype=float, sparse=True)),
         "interp": ((x, (0.0, 1.0), (0.0, 3.0)), dict(left=-2.0, right=4.0)),
         "interp-period": ((x, (0.0, 1.0), (0.0, 3.0)), dict(period=2.0)),
@@ -438,7 +440,7 @@ def options(module):
         "repeat": ((a, 2), dict(axis=1)),
         "reshape": ((a, (3, 2)), dict(copy=True)),
         "roll": ((a, 1), dict(axis=1)),
-        "rollaxis": ((a, 0), dict(start=2)),
+        "rollaxis": ((a,), dict(axis=0, start=2)),
         "searchsorted": ((module.array([0, 1, 1]), i), dict(side="right")),
         "size": ((a,), dict(axis=1)),
         "squeeze": ((a[:, None, :],), dict(axis=1)),
@@ -461,7 +463,7 @@ def options(module):
         "vecdot": ((a, a.T), dict(axes=[(1,), (0,), (0,)], keepdims=True)),
         "astype": ((a, int), dict(copy=False)),
         "tobytes": ((a,), dict(order="F")),
-        "randint": ((0, 2, 32), dict(dtype=bool)),
+        "randint": ((0, 2), dict(size=32, dtype=bool)),
         "__pow__": ((a, 2, 3), {}),
         "__rpow__": ((a, 2, 3), {}),
     }

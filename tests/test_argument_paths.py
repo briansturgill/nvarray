@@ -169,7 +169,7 @@ def dtype_operands(name):
             "axis2": 2,
         }
     if name == "randint":
-        return (0, 2, 8), {}
+        return (0, 2), {"size": 8}
     return {
         "arange": ((5,), {}),
         "linspace": ((0, 1, 5), {}),

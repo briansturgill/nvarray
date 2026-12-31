@@ -1,24 +1,24 @@
-def maximum(left, right, out=None, *, casting="same_kind"):
+def maximum(x1, x2, *, out=None, casting="same_kind"):
     """Return elementwise maxima, propagating NaNs.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, nvarray_maximum)
+    return _calculate_named(x1, x2, out, casting, nvarray_maximum)
 
 
-def minimum(left, right, out=None, *, casting="same_kind"):
+def minimum(x1, x2, *, out=None, casting="same_kind"):
     """Return elementwise minima, propagating NaNs.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, nvarray_minimum)
+    return _calculate_named(x1, x2, out, casting, nvarray_minimum)
 
 
-def fmax(left, right, out=None, *, casting="same_kind"):
+def fmax(x1, x2, *, out=None, casting="same_kind"):
     """Compute maxima while ignoring single NaNs.
 
     Return elementwise maxima, ignoring a NaN when the other input is not NaN.
@@ -27,10 +27,10 @@ def fmax(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, nvarray_fmax)
+    return _calculate_named(x1, x2, out, casting, nvarray_fmax)
 
 
-def fmin(left, right, out=None, *, casting="same_kind"):
+def fmin(x1, x2, *, out=None, casting="same_kind"):
     """Compute minima while ignoring single NaNs.
 
     Return elementwise minima, ignoring a NaN when the other input is not NaN.
@@ -39,22 +39,22 @@ def fmin(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, nvarray_fmin)
+    return _calculate_named(x1, x2, out, casting, nvarray_fmin)
 
 
-def copysign(left, right, out=None, *, casting="same_kind"):
+def copysign(x1, x2, *, out=None, casting="same_kind"):
     """Copy signs onto the corresponding magnitudes.
 
-    Copy each sign from `right` to the corresponding magnitude in `left`.
+    Copy each sign from `x2` to the corresponding magnitude in `x1`.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, nvarray_copysign)
+    return _calculate_named(x1, x2, out, casting, nvarray_copysign)
 
 
-def logical_and(left, right, out=None, *, casting="same_kind"):
+def logical_and(x1, x2, *, out=None, casting="same_kind"):
     """Compute elementwise logical AND.
 
     `out` reuses a writable destination. `casting` controls result-to-output
@@ -62,10 +62,10 @@ def logical_and(left, right, out=None, *, casting="same_kind"):
     Inputs of different numeric types are tested for truth without casting.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, nvarray_logical_and)
+    return _calculate_named(x1, x2, out, casting, nvarray_logical_and)
 
 
-def logical_or(left, right, out=None, *, casting="same_kind"):
+def logical_or(x1, x2, *, out=None, casting="same_kind"):
     """Compute elementwise logical OR.
 
     `out` reuses a writable destination. `casting` controls result-to-output
@@ -73,10 +73,10 @@ def logical_or(left, right, out=None, *, casting="same_kind"):
     Inputs of different numeric types are tested for truth without casting.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, nvarray_logical_or)
+    return _calculate_named(x1, x2, out, casting, nvarray_logical_or)
 
 
-def logical_xor(left, right, out=None, *, casting="same_kind"):
+def logical_xor(x1, x2, *, out=None, casting="same_kind"):
     """Compute elementwise logical XOR.
 
     `out` reuses a writable destination. `casting` controls result-to-output
@@ -84,40 +84,40 @@ def logical_xor(left, right, out=None, *, casting="same_kind"):
     Inputs of different numeric types are tested for truth without casting.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, nvarray_logical_xor)
+    return _calculate_named(x1, x2, out, casting, nvarray_logical_xor)
 
 
-def add(left, right, out=None, *, casting="same_kind"):
+def add(x1, x2, *, out=None, casting="same_kind"):
     """Add elements, broadcasting operands.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, nvarray_add)
+    return _calculate_named(x1, x2, out, casting, nvarray_add)
 
 
-def subtract(left, right, out=None, *, casting="same_kind"):
+def subtract(x1, x2, *, out=None, casting="same_kind"):
     """Subtract elements, broadcasting operands.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, nvarray_subtract)
+    return _calculate_named(x1, x2, out, casting, nvarray_subtract)
 
 
-def multiply(left, right, out=None, *, casting="same_kind"):
+def multiply(x1, x2, *, out=None, casting="same_kind"):
     """Multiply elements, broadcasting operands.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, nvarray_multiply)
+    return _calculate_named(x1, x2, out, casting, nvarray_multiply)
 
 
-def floor_divide(left, right, out=None, *, casting="same_kind"):
+def floor_divide(x1, x2, *, out=None, casting="same_kind"):
     """Divide elements and round quotients downward.
 
     Divide elements, rounding quotients toward negative infinity.
@@ -126,23 +126,23 @@ def floor_divide(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, nvarray_floor_divide)
+    return _calculate_named(x1, x2, out, casting, nvarray_floor_divide)
 
 
-def remainder(left, right, out=None, *, casting="same_kind"):
+def remainder(x1, x2, *, out=None, casting="same_kind"):
     """Return elementwise remainders; `mod` is an alias.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, nvarray_remainder)
+    return _calculate_named(x1, x2, out, casting, nvarray_remainder)
 
 
 mod = remainder
 
 
-def power(left, right, out=None, *, casting="same_kind"):
+def power(x1, x2, *, out=None, casting="same_kind"):
     """Raise elements to powers.
 
     `pow` is an alias. Vector floating-point results can differ slightly
@@ -154,16 +154,16 @@ def power(left, right, out=None, *, casting="same_kind"):
     """
     cdef nvarray_vector_math_scope mode
     if type(casting) is not str or casting != "same_kind":
-        _check_input_casting(casting, left, right, floating=False)
+        _check_input_casting(casting, x1, x2, floating=False)
         _validate_casting(casting)
     _snapshot_vector_math(mode)
-    return _power(left, right, out, casting)
+    return _power(x1, x2, out, casting)
 
 
 pow = power
 
 
-def bitwise_and(left, right, out=None, *, casting="same_kind"):
+def bitwise_and(x1, x2, *, out=None, casting="same_kind"):
     """Compute elementwise bitwise AND.
 
     Compute elementwise integer or Boolean bitwise AND.
@@ -172,20 +172,20 @@ def bitwise_and(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, nvarray_and)
+    return _calculate_named(x1, x2, out, casting, nvarray_and)
 
 
-def bitwise_or(left, right, out=None, *, casting="same_kind"):
+def bitwise_or(x1, x2, *, out=None, casting="same_kind"):
     """Compute elementwise integer or Boolean bitwise OR.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, nvarray_or)
+    return _calculate_named(x1, x2, out, casting, nvarray_or)
 
 
-def bitwise_xor(left, right, out=None, *, casting="same_kind"):
+def bitwise_xor(x1, x2, *, out=None, casting="same_kind"):
     """Compute elementwise bitwise XOR.
 
     Compute elementwise integer or Boolean bitwise XOR.
@@ -194,10 +194,10 @@ def bitwise_xor(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, nvarray_xor)
+    return _calculate_named(x1, x2, out, casting, nvarray_xor)
 
 
-def left_shift(left, right, out=None, *, casting="same_kind"):
+def left_shift(x1, x2, *, out=None, casting="same_kind"):
     """Shift integer bits to the left.
 
     Shift integer or Boolean operands left, producing integers.
@@ -206,10 +206,10 @@ def left_shift(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, nvarray_shift_left)
+    return _calculate_named(x1, x2, out, casting, nvarray_shift_left)
 
 
-def right_shift(left, right, out=None, *, casting="same_kind"):
+def right_shift(x1, x2, *, out=None, casting="same_kind"):
     """Shift integer bits to the right.
 
     Shift integer or Boolean operands right, producing integers.
@@ -218,67 +218,67 @@ def right_shift(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, nvarray_shift_right)
+    return _calculate_named(x1, x2, out, casting, nvarray_shift_right)
 
 
-def less(left, right, out=None, *, casting="same_kind"):
+def less(x1, x2, *, out=None, casting="same_kind"):
     """Compare elements with less-than.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _compare_named(left, right, out, casting, 0)
+    return _compare_named(x1, x2, out, casting, 0)
 
 
-def less_equal(left, right, out=None, *, casting="same_kind"):
+def less_equal(x1, x2, *, out=None, casting="same_kind"):
     """Compare elements with less-than-or-equal.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _compare_named(left, right, out, casting, 1)
+    return _compare_named(x1, x2, out, casting, 1)
 
 
-def equal(left, right, out=None, *, casting="same_kind"):
+def equal(x1, x2, *, out=None, casting="same_kind"):
     """Compare elements for equality.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _compare_named(left, right, out, casting, 2)
+    return _compare_named(x1, x2, out, casting, 2)
 
 
-def not_equal(left, right, out=None, *, casting="same_kind"):
+def not_equal(x1, x2, *, out=None, casting="same_kind"):
     """Compare elements for inequality.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _compare_named(left, right, out, casting, 3)
+    return _compare_named(x1, x2, out, casting, 3)
 
 
-def greater(left, right, out=None, *, casting="same_kind"):
+def greater(x1, x2, *, out=None, casting="same_kind"):
     """Compare elements with greater-than.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _compare_named(left, right, out, casting, 4)
+    return _compare_named(x1, x2, out, casting, 4)
 
 
-def greater_equal(left, right, out=None, *, casting="same_kind"):
+def greater_equal(x1, x2, *, out=None, casting="same_kind"):
     """Compare elements with greater-than-or-equal.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _compare_named(left, right, out, casting, 5)
+    return _compare_named(x1, x2, out, casting, 5)
 
 
 cdef bint _output_is_apart(object value, nvarray output) except -1:
@@ -287,7 +287,7 @@ cdef bint _output_is_apart(object value, nvarray output) except -1:
     )
 
 
-def divmod(left, right, out=None, *, casting="same_kind"):
+def divmod(x1, x2, *, out=None, casting="same_kind"):
     """Return floor quotients and remainders.
 
     `out` is a pair of arrays or None entries. Output arrays must be disjoint;
@@ -300,21 +300,21 @@ def divmod(left, right, out=None, *, casting="same_kind"):
     cdef Py_ssize_t i
     cdef int kind
     if type(casting) is not str or casting != "same_kind":
-        _check_input_casting(casting, left, right)
+        _check_input_casting(casting, x1, x2)
         _validate_casting(casting)
     if out is None:
-        return _divmod(left, right)
+        return _divmod(x1, x2)
     if not isinstance(out, tuple) or len(out) != 2:
         raise TypeError("divmod out must be a pair of arrays")
 
     # Look at both outputs before anything is written to either.
-    left, right = _plain_operand(left), _plain_operand(right)
-    shape = _broadcast_shape(_operand_shape(left), _operand_shape(right))
+    x1, x2 = _plain_operand(x1), _plain_operand(x2)
+    shape = _broadcast_shape(_operand_shape(x1), _operand_shape(x2))
     outputs = [None if x is None else _require_output(x, False) for x in out]
     for target in outputs:
         if target is not None:
             shape = _broadcast_shape(shape, (<nvarray>target)._shape)
-    kind = FLOAT if _promoted_kind(left, right) == FLOAT else INT
+    kind = FLOAT if _promoted_kind(x1, x2) == FLOAT else INT
     for target in outputs:
         if target is not None:
             if (<nvarray>target)._shape != shape:
@@ -329,11 +329,11 @@ def divmod(left, right, out=None, *, casting="same_kind"):
 
     # The remainder still needs the inputs after the quotient is stored.
     if outputs[0] is None or (
-        _output_is_apart(left, outputs[0]) and _output_is_apart(right, outputs[0])
+        _output_is_apart(x1, outputs[0]) and _output_is_apart(x2, outputs[0])
     ):
-        results = list(_divmod(left, right, outputs[0], outputs[1], casting))
+        results = list(_divmod(x1, x2, outputs[0], outputs[1], casting))
     else:
-        results = list(_divmod(left, right, None, outputs[1], casting))
+        results = list(_divmod(x1, x2, None, outputs[1], casting))
         results[0] = _store_result(results[0], outputs[0], casting)
     for i in range(2):
         value = results[i]
@@ -410,11 +410,11 @@ cdef inline tuple _joint_shape(tuple shape, nvarray value):
 
 
 def clip(
-    value,
-    minimum_value=_ARG_MISSING,
-    maximum_value=_ARG_MISSING,
-    out=None,
+    a,
+    a_min=_ARG_MISSING,
+    a_max=_ARG_MISSING,
     *,
+    out=None,
     min=_ARG_MISSING,
     max=_ARG_MISSING,
     casting="same_kind",
@@ -431,21 +431,21 @@ def clip(
     cdef object low, high
     if type(casting) is not str or casting != "same_kind":
         _validate_casting(casting)
-    if min is not _ARG_MISSING and minimum_value is not _ARG_MISSING:
+    if min is not _ARG_MISSING and a_min is not _ARG_MISSING:
         raise TypeError("minimum_value and min cannot both be supplied")
-    if max is not _ARG_MISSING and maximum_value is not _ARG_MISSING:
+    if max is not _ARG_MISSING and a_max is not _ARG_MISSING:
         raise TypeError("maximum_value and max cannot both be supplied")
-    low = minimum_value if min is _ARG_MISSING else min
-    high = maximum_value if max is _ARG_MISSING else max
+    low = a_min if min is _ARG_MISSING else min
+    high = a_max if max is _ARG_MISSING else max
     low = None if low is _ARG_MISSING else low
     high = None if high is _ARG_MISSING else high
     if low is None and high is None:
         raise ValueError("at least one clip bound is required")
     # The larger of the value and the low bound, and the smaller of that and the high.
     if low is None:
-        return _calculate(value, high, nvarray_minimum, out, casting)
+        return _calculate(a, high, nvarray_minimum, out, casting)
     if high is None:
-        return _calculate(value, low, nvarray_maximum, out, casting)
+        return _calculate(a, low, nvarray_maximum, out, casting)
     return _calculate(
-        _calculate(value, low, nvarray_maximum), high, nvarray_minimum, out, casting
+        _calculate(a, low, nvarray_maximum), high, nvarray_minimum, out, casting
     )

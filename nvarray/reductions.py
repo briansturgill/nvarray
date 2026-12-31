@@ -4,9 +4,9 @@ Reductions accept `out` with the exact result shape and permit output dtype
 conversion. Scalar output arrays are unavailable because arrays have at least
 one dimension; use `keepdims=True` on reductions supporting it.
 `sum`, `mean`, `nansum` and `count_nonzero` accept tuples of axes; other
-reductions accept an integer axis or None. Everything after `axis` needs its
-name, except in `cumsum` and `cumprod`. `keepdims` is True or False. Products, cumulative sums/products, NaN sums, and
-variance also accept accumulator dtypes. `std(dtype=...)` requires float.
+reductions accept an integer axis or None. Everything after the array needs its
+name. `keepdims` is True or False. Products, cumulative sums/products, NaN sums,
+and variance also accept accumulator dtypes. `std(dtype=...)` requires float.
 `correction` is a synonym for `ddof`; supplying both is an error.
 Floating-point results and warnings can differ from NumPy. Long contiguous sums may use a different accumulation order.
 """

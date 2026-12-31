@@ -26,7 +26,7 @@ cdef extern from "_kernels/conversion.h":
 @cython.binding(False)
 @cython.embedsignature(True)
 @cython.embedsignature.format("clinic")
-def fromiter(iterable, dtype, count=-1):
+def fromiter(iter, *, dtype, count=-1):
     """Create a vector from an iterable.
 
     Create a one-dimensional array directly from an iterable.
@@ -42,7 +42,7 @@ def fromiter(iterable, dtype, count=-1):
     cdef Py_ssize_t limit = PY_SSIZE_T_MAX // _itemsize(kind)
     cdef nvarray result, grown
     cdef PyObject *next_item
-    cdef object item, iterator = iter(iterable)
+    cdef object item, iterator = PyObject_GetIter(iter)
     if requested < -1:
         requested = 0
     if requested >= 0:
@@ -499,7 +499,7 @@ cdef inline nvarray _frombuffer_vector(nvarray result, Py_ssize_t items):
     return result
 
 
-def frombuffer(buffer, dtype=float, count=-1, offset=0):
+def frombuffer(buffer, *, dtype=float, count=-1, offset=0):
     """Interpret a buffer as a shared array.
 
     Interpret contiguous buffer bytes as a one-dimensional shared view.
@@ -759,7 +759,7 @@ cdef object _copy_indexed_array(object value, tuple shape, object dtype):
 @cython.binding(False)
 @cython.embedsignature(True)
 @cython.embedsignature.format("clinic")
-def array(value, dtype=None, *, copy=True):
+def array(object, *, dtype=None, copy=True):
     """Create an array from array-like values.
 
     Create a copy of array-like values, inferring dtype unless supplied.
@@ -783,29 +783,29 @@ def array(value, dtype=None, *, copy=True):
     cdef bint buffer_input
     cdef double *floats
     cdef int64_t *integers
-    if dtype is None and type(value) is nvarray:
+    if dtype is None and type(object) is nvarray:
         if copy is True:
-            return _copy_array(<nvarray>value)
+            return _copy_array(<nvarray>object)
         if copy is False or copy is None:
-            return value
+            return object
     if copy is not True and copy is not False and copy is not None:
         raise TypeError("copy must be True, False, or None")
     if copy is not True:
-        if isinstance(value, nvarray) and (
-            dtype is None or _dtype_code(dtype) == (<nvarray>value)._storage.kind
+        if isinstance(object, nvarray) and (
+            dtype is None or _dtype_code(dtype) == (<nvarray>object)._storage.kind
         ):
-            return value
-        return asarray(value, dtype=dtype, copy=copy)
-    if (type(value) is list or type(value) is tuple) and value:
-        result = _array_of_rows(value, dtype)
+            return object
+        return asarray(object, dtype=dtype, copy=copy)
+    if (type(object) is list or type(object) is tuple) and object:
+        result = _array_of_rows(object, dtype)
         if result is not None:
             return result
-    if type(value) in (tuple, list) and (dtype is None or dtype is float):
-        length = len(value)
+    if type(object) in (tuple, list) and (dtype is None or dtype is float):
+        length = len(object)
         if length <= 16:
-            if type(value) is list:
+            if type(object) is list:
                 for i in range(length):
-                    borrowed = PyList_GET_ITEM(value, i)
+                    borrowed = PyList_GET_ITEM(object, i)
                     if not PyFloat_CheckExact(<object>borrowed):
                         break
                     small_values[i] = PyFloat_AS_DOUBLE(<object>borrowed)
@@ -816,7 +816,7 @@ def array(value, dtype=None, *, copy=True):
                     return result
             else:
                 for i in range(length):
-                    borrowed = PyTuple_GET_ITEM(value, i)
+                    borrowed = PyTuple_GET_ITEM(object, i)
                     if not PyFloat_CheckExact(<object>borrowed):
                         break
                     small_values[i] = PyFloat_AS_DOUBLE(<object>borrowed)
@@ -826,54 +826,54 @@ def array(value, dtype=None, *, copy=True):
                     memcpy(result._storage.data, small_values, length * sizeof(double))
                     return result
         else:
-            for item in value:
+            for item in object:
                 if not PyFloat_CheckExact(item):
                     break
             else:
                 result = _new_vector((length,), length, FLOAT, False)
                 floats = <double*>result._storage.data
                 for i in range(length):
-                    floats[i] = PyFloat_AS_DOUBLE(value[i])
+                    floats[i] = PyFloat_AS_DOUBLE(object[i])
                 return result
-    if type(value) in (tuple, list) and value and (dtype is None or dtype is int):
-        for item in value:
+    if type(object) in (tuple, list) and object and (dtype is None or dtype is int):
+        for item in object:
             if type(item) is not int:
                 break
         else:
-            length = len(value)
+            length = len(object)
             result = _new_vector((length,), length, INT, False)
             integers = <int64_t*>result._storage.data
-            for i in range(len(value)):
-                integers[i] = PyLong_AsLongLong(value[i])
+            for i in range(len(object)):
+                integers[i] = PyLong_AsLongLong(object[i])
             return result
-    if isinstance(value, nvarray):
-        if dtype is not None and _dtype_code(dtype) != (<nvarray>value)._storage.kind:
-            return (<nvarray>value).astype(dtype)
-        return (<nvarray>value).copy()
-    if not isinstance(value, (tuple, list)):
-        _refuse_numpy_number(value)
-        _refuse_text(value)
-        buffer_input = PyObject_CheckBuffer(value)
+    if isinstance(object, nvarray):
+        if dtype is not None and _dtype_code(dtype) != (<nvarray>object)._storage.kind:
+            return (<nvarray>object).astype(dtype)
+        return (<nvarray>object).copy()
+    if not isinstance(object, (tuple, list)):
+        _refuse_numpy_number(object)
+        _refuse_text(object)
+        buffer_input = PyObject_CheckBuffer(object)
         if buffer_input:
-            converted = _copy_numpy_buffer(value, dtype)
+            converted = _copy_numpy_buffer(object, dtype)
             if converted is not None:
                 return converted
         else:
-            converted = _own_array(value, dtype, True)
+            converted = _own_array(object, dtype, True)
             if converted is not None:
                 return converted
-        original_shape = getattr(value, "shape", None)
+        original_shape = getattr(object, "shape", None)
         if original_shape is not None:
             return _copy_indexed_array(
-                value, _shape_tuple(original_shape) if original_shape else (), dtype
+                object, _shape_tuple(original_shape) if original_shape else (), dtype
             )
         if buffer_input:
-            return _copy_indexed_array(value, (len(value),), dtype)
-    shape = _array_sequence_shape(value)
+            return _copy_indexed_array(object, (len(object),), dtype)
+    shape = _array_sequence_shape(object)
     kind = (
-        _scan_array_sequence(value, shape, 0, dtype is None)
+        _scan_array_sequence(object, shape, 0, dtype is None)
         if shape
-        else _array_scalar_kind(value)
+        else _array_scalar_kind(object)
     )
     if dtype is not None:
         kind = _dtype_code(dtype)
@@ -881,19 +881,19 @@ def array(value, dtype=None, *, copy=True):
         kind = FLOAT
     if not shape:
         if kind == FLOAT:
-            return float(value)
+            return float(object)
         if kind == INT:
-            return int(value)
-        return bool(value)
+            return int(object)
+        return bool(object)
     result = _new_array(shape, kind, False)
-    _fill_array_sequence(result, value, 0, 0)
+    _fill_array_sequence(result, object, 0, 0)
     return result
 
 
 @cython.binding(False)
 @cython.embedsignature(True)
 @cython.embedsignature.format("clinic")
-def asarray(value, dtype=None, *, copy=None):
+def asarray(a, *, dtype=None, copy=None):
     """Convert to an array, sharing compatible storage.
 
     Convert to an array, sharing storage when possible.
@@ -908,7 +908,7 @@ def asarray(value, dtype=None, *, copy=None):
     their read-only status. Dtype conversion and other buffer formats copy.
     Shared buffers require aligned data and direct, aligned strides.
     To request a read-only view of a writable buffer, pass
-    ``memoryview(value).toreadonly()``.
+    ``memoryview(a).toreadonly()``.
 
     Objects without a buffer may offer `__array_interface__` (Pillow images),
     `__dlpack__` in main memory (PyTorch, JAX) or `__array__` (pandas), and
@@ -916,46 +916,46 @@ def asarray(value, dtype=None, *, copy=None):
     float16 and float32 become float64, in either byte order. Complex numbers
     raise TypeError, and integers too large for int64 OverflowError.
     """
-    cdef nvarray a
+    cdef nvarray source
     cdef object view, converted
     cdef Py_buffer *buffer
     cdef int kind = -1, requested_kind
     cdef _Storage storage
-    if dtype is None and type(value) is nvarray and (copy is None or copy is False):
-        return value
+    if dtype is None and type(a) is nvarray and (copy is None or copy is False):
+        return a
     if copy is not True and copy is not False and copy is not None:
         raise TypeError("copy must be True, False, or None")
     if copy is True:
-        if dtype is None and type(value) is nvarray:
-            return _copy_array(<nvarray>value)
-        return array(value, dtype=dtype)
+        if dtype is None and type(a) is nvarray:
+            return _copy_array(<nvarray>a)
+        return array(a, dtype=dtype)
     requested_kind = -1 if dtype is None else _dtype_code(dtype)
-    if isinstance(value, nvarray):
-        a = value
+    if isinstance(a, nvarray):
+        source = a
         if dtype is None:
-            return a
+            return source
         kind = requested_kind
-        if kind == a._storage.kind:
-            return a
+        if kind == source._storage.kind:
+            return source
         if copy is False:
             raise ValueError("dtype conversion requires a copy")
-        if type(value) is nvarray and (
+        if type(a) is nvarray and (
             dtype is int or dtype is float or dtype is bool or type(dtype) is str
         ):
-            return a._cast_elements(kind)
-        return a.astype(dtype)
-    if type(value) in (tuple, list):
+            return source._cast_elements(kind)
+        return source.astype(dtype)
+    if type(a) in (tuple, list):
         if copy is False:
             raise ValueError("a copy is required for this input")
-        return array(value, dtype=dtype)
-    if _is_exact_numpy_ndarray(value):
+        return array(a, dtype=dtype)
+    if _is_exact_numpy_ndarray(a):
         try:
             storage = _Storage.__new__(_Storage)
-            kind = _read_numpy(value, &storage.buffer)
+            kind = _read_numpy(a, &storage.buffer)
             if kind >= 0:
-                nvarray_hold_owner(&storage.buffer, value)
+                nvarray_hold_owner(&storage.buffer, a)
             else:
-                PyObject_GetBuffer(value, &storage.buffer, PyBUF_FULL_RO)
+                PyObject_GetBuffer(a, &storage.buffer, PyBUF_FULL_RO)
                 kind = _native_buffer_kind(&storage.buffer)
             storage.backing.has_buffer = True
             if (
@@ -970,30 +970,30 @@ def asarray(value, dtype=None, *, copy=None):
             if copy is False:
                 raise ValueError("this buffer requires a copy") from None
             if kind >= 0 and storage.buffer.ndim <= 4:
-                return array(value, dtype=dtype)
+                return array(a, dtype=dtype)
         else:
             if copy is not False:
-                converted = _copy_numpy_buffer(value, dtype)
+                converted = _copy_numpy_buffer(a, dtype)
                 if converted is not None:
                     return converted
-    _refuse_numpy_number(value)
-    _refuse_text(value)
-    if _is_number(value) or getattr(value, "shape", None) == ():
-        return array(value, dtype=dtype)
-    if not PyObject_CheckBuffer(value):
-        converted = _own_array(value, dtype, copy)
+    _refuse_numpy_number(a)
+    _refuse_text(a)
+    if _is_number(a) or getattr(a, "shape", None) == ():
+        return array(a, dtype=dtype)
+    if not PyObject_CheckBuffer(a):
+        converted = _own_array(a, dtype, copy)
         if converted is not None:
             return converted
         if copy is False:
             raise ValueError("a copy is required for this input")
-        return array(value, dtype=dtype)
+        return array(a, dtype=dtype)
     storage = _Storage.__new__(_Storage)
     try:
-        PyObject_GetBuffer(value, &storage.buffer, PyBUF_FULL_RO)
+        PyObject_GetBuffer(a, &storage.buffer, PyBUF_FULL_RO)
     except TypeError:
         if copy is False:
             raise ValueError("a copy is required for this input") from None
-        return array(value, dtype=dtype)
+        return array(a, dtype=dtype)
     storage.backing.has_buffer = True
     buffer = &storage.buffer
     kind = _native_buffer_kind(buffer)
@@ -1003,7 +1003,7 @@ def asarray(value, dtype=None, *, copy=None):
         converted = _copy_numpy_data(buffer, dtype)
         if converted is not None:
             return converted
-        return array(value, dtype=dtype)
+        return array(a, dtype=dtype)
     try:
         if buffer.ndim > 4:
             raise ValueError("arrays must have one to four dimensions")
@@ -1014,14 +1014,14 @@ def asarray(value, dtype=None, *, copy=None):
         converted = _copy_numpy_data(buffer, dtype)
         if converted is not None:
             return converted
-        view = memoryview(value)
+        view = memoryview(a)
         return _copy_indexed_array(view, _shape_tuple(view.shape), _dtype_object(kind))
 
 
 @cython.binding(False)
 @cython.embedsignature(True)
 @cython.embedsignature.format("clinic")
-def ascontiguousarray(value, dtype=None):
+def ascontiguousarray(a, *, dtype=None):
     """Return a contiguous array.
 
     Return a contiguous array, copying only when necessary.
@@ -1029,64 +1029,64 @@ def ascontiguousarray(value, dtype=None):
     Supply dtype to convert to the requested element type.
     """
     cdef object converted
-    cdef nvarray a
-    if dtype is None and type(value) is nvarray:
-        a = value
-        if _is_contiguous(a):
-            return a
-        return _copy_array(a)
-    if dtype is int and type(value) is nvarray:
-        a = value
-        if a._storage.kind == FLOAT:
-            return a._cast_elements(INT)
-    _refuse_foreign(value)
-    converted = asarray(value, dtype=dtype)
+    cdef nvarray source
+    if dtype is None and type(a) is nvarray:
+        source = a
+        if _is_contiguous(source):
+            return source
+        return _copy_array(source)
+    if dtype is int and type(a) is nvarray:
+        source = a
+        if source._storage.kind == FLOAT:
+            return source._cast_elements(INT)
+    _refuse_foreign(a)
+    converted = asarray(a, dtype=dtype)
     if not isinstance(converted, nvarray):
         return _as_array(converted)
-    a = converted
-    return a if _is_contiguous(a) else a.copy()
+    source = converted
+    return source if _is_contiguous(source) else source.copy()
 
 
 @cython.binding(False)
 @cython.embedsignature(True)
 @cython.embedsignature.format("clinic")
-def copy(value):
+def copy(a):
     """Return a contiguous copy of an array-like value."""
-    if type(value) is nvarray:
-        return _copy_array(<nvarray>value)
-    _refuse_foreign(value)
-    cdef object result = asarray(value)
+    if type(a) is nvarray:
+        return _copy_array(<nvarray>a)
+    _refuse_foreign(a)
+    cdef object result = asarray(a)
     if isinstance(result, nvarray):
         return (<nvarray>result).copy()
     return result
 
 
-def shape(value):
+def shape(a):
     """Return the dimensions of an array-like value."""
-    if isinstance(value, nvarray):
-        return (<nvarray>value)._shape
-    _refuse_foreign(value)
-    result = array(value)
+    if isinstance(a, nvarray):
+        return (<nvarray>a)._shape
+    _refuse_foreign(a)
+    result = array(a)
     return (<nvarray>result)._shape if isinstance(result, nvarray) else ()
 
 
 @cython.binding(False)
 @cython.embedsignature(True)
 @cython.embedsignature.format("clinic")
-def ndim(value):
+def ndim(a):
     """Return the number of dimensions.
 
     Return the number of dimensions of an array-like value."""
-    if type(value) is nvarray:
-        return (<nvarray>value)._ndim
-    return len(shape(value))
+    if type(a) is nvarray:
+        return (<nvarray>a)._ndim
+    return len(shape(a))
 
 
-def size(value, axis=None):
+def size(a, *, axis=None):
     """Return the number of elements or axis length.
 
     Return the number of elements, or the length of one axis."""
-    dimensions = shape(value)
+    dimensions = shape(a)
     if axis is None:
         return _shape_size(dimensions)
     ax = _axis_index(axis, len(dimensions))
@@ -1096,19 +1096,19 @@ def size(value, axis=None):
 @cython.binding(False)
 @cython.embedsignature(True)
 @cython.embedsignature.format("clinic")
-def iterable(value):
-    """Return whether `value` can be iterated."""
-    if type(value) is nvarray:
+def iterable(y):
+    """Return whether `y` can be iterated."""
+    if type(y) is nvarray:
         return True
     try:
-        iter(value)
+        iter(y)
     except TypeError:
         return False
     return True
 
 
-def isscalar(value):
-    """Return whether `value` is treated as a scalar."""
-    return isinstance(value, (numbers.Number, str, bytes)) or (
-        getattr(value, "shape", None) == () and not hasattr(value, "__len__")
+def isscalar(element):
+    """Return whether `element` is treated as a scalar."""
+    return isinstance(element, (numbers.Number, str, bytes)) or (
+        getattr(element, "shape", None) == () and not hasattr(element, "__len__")
     )

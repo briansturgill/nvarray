@@ -62,31 +62,31 @@ cdef object _coordinates(nvarray a, bint together):
     return rows if together else parts
 
 
-def argwhere(value):
+def argwhere(a):
     """Return coordinates of nonzero elements.
 
     Return coordinates of nonzero elements as an integer array."""
-    return _coordinates(_as_array(value), True)
+    return _coordinates(_as_array(a), True)
 
 
-def nonzero(value):
+def nonzero(a):
     """Return indices of nonzero elements for each axis.
 
     Return a tuple of integer coordinate arrays for nonzero elements."""
-    if _is_scalar_input(value):
+    if _is_scalar_input(a):
         raise ValueError("nonzero requires an array of at least one dimension")
-    return _coordinates(_as_array(value), False)
+    return _coordinates(_as_array(a), False)
 
 
-def flatnonzero(value):
+def flatnonzero(a):
     """Return flattened indices of nonzero elements."""
-    cdef nvarray a = _as_array(value)
-    if a._ndim == 1 and a._steps[0] == 1:
-        return nonzero(a)[0]
-    return nonzero(a.ravel())[0]
+    cdef nvarray source = _as_array(a)
+    if source._ndim == 1 and source._steps[0] == 1:
+        return nonzero(source)[0]
+    return nonzero(source.ravel())[0]
 
 
-def count_nonzero(value, axis=None, *, keepdims=False):
+def count_nonzero(a, *, axis=None, keepdims=False):
     """Count nonzero elements.
 
     Count nonzero elements over axes or the entire array.
@@ -94,10 +94,10 @@ def count_nonzero(value, axis=None, *, keepdims=False):
     `keepdims=True` retains reduced axes as dimensions of length one.
     `axis=None` reduces the entire array. An integer or tuple selects axes.
     """
-    cdef nvarray a = _as_array(value)
+    cdef nvarray source = _as_array(a)
     return _finish_fold(
-        a,
-        _axis_bits(axis, a._ndim, True),
+        source,
+        _axis_bits(axis, source._ndim, True),
         _keeps(keepdims),
         nvarray_fold_count,
         INT,
@@ -127,7 +127,7 @@ cdef tuple _grid_shape(object shape):
     return _shape_tuple(shape if hasattr(shape, "__iter__") else (shape,))
 
 
-def unravel_index(indices, shape, order="C"):
+def unravel_index(indices, shape, *, order="C"):
     """Convert flat indices to coordinates.
 
     Convert flat indices into coordinates in C or Fortran order."""
@@ -170,7 +170,7 @@ def unravel_index(indices, shape, order="C"):
     return outputs
 
 
-def ravel_multi_index(multi_index, dims, mode="raise", order="C"):
+def ravel_multi_index(multi_index, dims, *, mode="raise", order="C"):
     """Convert coordinates to flat indices.
 
     Convert coordinates to flat indices in C or Fortran order.
@@ -240,15 +240,15 @@ cdef inline nvarray _packed_as(nvarray value, int kind):
     return value if _is_contiguous(value) else _copy_array(value)
 
 
-def bincount(value, weights=None, minlength=0):
+def bincount(x, *, weights=None, minlength=0):
     """Count occurrences of nonnegative integers.
 
     Count nonnegative one-dimensional integers, optionally using weights."""
-    cdef nvarray a = _as_array(value), w, result
+    cdef nvarray a = _as_array(x), w, result
     cdef Py_ssize_t length = _whole(minlength), size = a._dims[0], i
     cdef const int64_t *bins
     cdef int64_t low = 0, high = -1
-    if _is_scalar_input(value) or a._ndim != 1:
+    if _is_scalar_input(x) or a._ndim != 1:
         raise ValueError("input must be one-dimensional")
     if a._storage.kind == FLOAT and size:
         raise TypeError("bincount input must contain integers")
@@ -307,35 +307,35 @@ cdef extern from "_kernels/search.h":
     ) noexcept
 
 
-def searchsorted(value, values, side="left"):
+def searchsorted(a, v, *, side="left"):
     """Find insertion positions in sorted values.
 
     Find insertion indices in sorted values; a sorter is not supported."""
-    cdef nvarray a = _as_array(value), v = _as_array(values), result
+    cdef nvarray source = _as_array(a), wanted = _as_array(v), result
     cdef nvarray_side data
     cdef int kind
-    if _is_scalar_input(value) or a._ndim != 1:
+    if _is_scalar_input(a) or source._ndim != 1:
         raise ValueError("input must be one-dimensional")
     if side not in ("left", "right"):
         raise ValueError("side must be 'left' or 'right'")
-    result = _new_array(v._shape, INT, False)
-    if _array_size(v):
-        kind = FLOAT if FLOAT in (a._storage.kind, v._storage.kind) else INT
-        v = _packed_as(v, kind)
-        _array_side(a, 1, &data)
+    result = _new_array(wanted._shape, INT, False)
+    if _array_size(wanted):
+        kind = FLOAT if FLOAT in (source._storage.kind, wanted._storage.kind) else INT
+        wanted = _packed_as(wanted, kind)
+        _array_side(source, 1, &data)
         nvarray_search(
             &data,
-            a._dims[0],
-            _first_element(v),
-            _array_size(v),
+            source._dims[0],
+            _first_element(wanted),
+            _array_size(wanted),
             kind,
             side == "right", <int64_t*>result._storage.data,
         )
-    return _scalar_result(result, _is_scalar_input(values))
+    return _scalar_result(result, _is_scalar_input(v))
 
 
 @cython.cdivision(True)
-def interp(x, xp, fp, left=None, right=None, period=None):
+def interp(x, xp, fp, *, left=None, right=None, period=None):
     """Interpolate values from one-dimensional samples.
 
     Interpolate real values at `x` from one-dimensional samples.
@@ -499,22 +499,22 @@ cdef nvarray _sort_axis(
     return result
 
 
-def sort(value, axis=-1, kind=None, *, descending=False):
+def sort(a, *, axis=-1, kind=None, descending=False):
     """Return a stably sorted copy.
 
     `kind` may be `stable` or `mergesort`. `descending=True` reverses
     value order (NaNs first), preserving the input order of ties.
     """
-    return _sort_axis(value, axis, kind, False, descending)
+    return _sort_axis(a, axis, kind, False, descending)
 
 
-def argsort(value, axis=-1, kind=None, *, descending=False):
+def argsort(a, *, axis=-1, kind=None, descending=False):
     """Return stable sorting indices.
 
     `kind` may be `stable` or `mergesort`. `descending=True` reverses
     value order (NaNs first), preserving the input order of ties.
     """
-    return _sort_axis(value, axis, kind, True, descending)
+    return _sort_axis(a, axis, kind, True, descending)
 
 
 def ix_(*values):
@@ -567,12 +567,12 @@ cdef nvarray _first_few(nvarray a, Py_ssize_t count):
 
 
 def unique(
-    value,
+    ar,
     *,
-    return_inverse=False,
-    axis=None,
     return_index=False,
+    return_inverse=False,
     return_counts=False,
+    axis=None,
     equal_nan=True,
 ):
     """Find sorted unique values and their indices.
@@ -583,7 +583,7 @@ def unique(
     repeated NaNs; False keeps them distinct. Rows containing NaNs remain
     distinct when axis=0, matching NumPy.
     """
-    cdef nvarray a = _as_array(value), order, starts, first, matrix, inverse, counts
+    cdef nvarray a = _as_array(ar), order, starts, first, matrix, inverse, counts
     cdef nvarray_side side
     cdef Py_ssize_t rows, cols = 1, count, i, j, end
     cdef const int64_t *places
@@ -607,7 +607,7 @@ def unique(
         if return_index or return_inverse:
             order = _sort_axis(a, 0, None, True)
         else:
-            # Nothing has to be found again in `value`, so the values settle it.
+            # Nothing has to be found again in `ar`, so the values settle it.
             if a._storage.kind == BOOL and rows and not return_counts:
                 low, high = a.min(), a.max()
                 return _as_array([low] if low == high else [low, high])
@@ -650,8 +650,8 @@ def unique(
             end = start[i + 1] if i + 1 < count else rows
             for j in range(start[i], end):
                 group[places[j]] = i
-        if axis is None and (<nvarray>_as_array(value))._ndim > 1:
-            inverse = inverse.reshape((<nvarray>_as_array(value))._shape)
+        if axis is None and (<nvarray>_as_array(ar))._ndim > 1:
+            inverse = inverse.reshape((<nvarray>_as_array(ar))._shape)
         outputs.append(inverse)
     if return_counts:
         counts = _new_vector((count,), count, INT, False)

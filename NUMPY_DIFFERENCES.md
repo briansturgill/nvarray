@@ -4,6 +4,20 @@ For people who know NumPy. Most code works the same in both, and this page
 lists what doesn't. It was checked against NumPy 2.5. In the examples, `nv` is
 nvarray and `np` is NumPy.
 
+## Options need their names
+
+Only the inputs go by position. Anything else raises a `TypeError`, never a wrong
+answer, and the named form works in NumPy too.
+
+| NumPy also allows | nvarray |
+|---|---|
+| `a.sum(0)`, `a.max(1)` | `a.sum(axis=0)`, `a.max(axis=1)` |
+| `zeros(3, int)`, `array(x, float)` | `zeros(3, dtype=int)`, `array(x, dtype=float)` |
+| `random.randint(0, 10, 5)` | `random.randint(0, 10, size=5)` |
+| `expand_dims(a, 0)` | `expand_dims(a, axis=0)` |
+| `concatenate((a, b), 1)` | `concatenate((a, b), axis=1)` |
+| `add(a, b, c)` | `add(a, b, out=c)` |
+
 ## Why NumPy's types stay outside
 
 nvarray works with Python numbers, lists, tuples and its own arrays, and gives
@@ -39,9 +53,6 @@ array and no error.
   Other real number types are converted, so a `float32` array is copied to
   `float64`.
 - **Arrays have at most four dimensions.**
-- **Some arguments come in another order.** `linalg.norm(a, 1)` works in both but
-  means something else. Name the optional arguments. See
-  [Argument order](#argument-order).
 - **`reshape` copies more often.** Writing to a reshaped slice may not change the
   original. See [Copies and views](#copies-and-views).
 - **Many methods exist only as functions.** Write `nv.std(a)`, not `a.std()`.
@@ -118,28 +129,18 @@ array and no error.
   view of the same memory, and `a.readonly` tells whether an array can be
   written to.
 
-## Argument order
+## Arguments
 
-Some options must be given by name. Without the name they raise `TypeError`:
-
-- `sum`, `nansum`, `prod`, `mean`, `std`, `var`, `amin`, `amax`, `nanmin`,
-  `nanmax`, `ptp`, `argmin`, `argmax`, `all`, `any` and `count_nonzero`, and the
-  array methods: everything after `axis`. Write `sum(a, 0, dtype=float)`, not
-  `sum(a, 0, float)`.
-- `linalg.norm` and `unique`: everything after the array. Write
-  `linalg.norm(a, ord=1)`, not `linalg.norm(a, 1)`.
-
-`keepdims` accepts only `True` or `False`. NumPy also accepts `1` and `0`.
-
-Other functions take their options in another order than NumPy:
-
-- The third argument of `cumsum` and `cumprod` is `out`. In NumPy it is `dtype`.
-- The third argument of `vecdot` is `axis`. In NumPy it is `out`.
-- The fourth argument of `take` is `mode`. In NumPy it is `out`.
-
-The array arguments themselves have other names: `value`, or `left` and `right`.
-Pass them by position. `clip` takes its bounds as `min=` and `max=`, not `a_min=`
-and `a_max=`.
+- The names and their order are NumPy's, so code that names its options works in
+  both. Options nvarray doesn't have are left out, and using one raises
+  `TypeError`.
+- A method with a single argument doesn't need the name: `a.astype(int)`,
+  `a.tobytes("C")`. Neither does `transpose(a, (1, 0, 2))`.
+- `arange`, `linspace` and `eye` take their numbers by position, as in
+  `linspace(0, 1, 5)` and `eye(3, 4)`. So do `clip(a, 0, 1)` and `round(a, 2)`.
+- `dtype` in `fromiter` and `axis` in `expand_dims` and `rollaxis` need their names
+  too, even though you can't leave them out.
+- `keepdims` accepts only `True` or `False`. NumPy also accepts `1` and `0`.
 
 ## Functions and methods
 

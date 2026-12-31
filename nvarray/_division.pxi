@@ -83,7 +83,7 @@ ctypedef fused _division_right_type:
     int64_t
 
 
-def divide(left, right, out=None, *, casting="same_kind"):
+def divide(x1, x2, *, out=None, casting="same_kind"):
     """Divide elements, producing floating-point values.
 
     Divide elementwise, producing floats; `true_divide` is an alias.
@@ -92,7 +92,7 @@ def divide(left, right, out=None, *, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    return _calculate_named(left, right, out, casting, nvarray_divide)
+    return _calculate_named(x1, x2, out, casting, nvarray_divide)
 
 
 true_divide = divide

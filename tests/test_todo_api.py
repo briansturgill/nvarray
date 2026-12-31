@@ -111,7 +111,7 @@ def test_clip_aliases(options):
 
 
 def test_clip_alias_conflicts():
-    for options in [{"minimum_value": 0, "min": 0}, {"maximum_value": 1, "max": 1}]:
+    for options in [{"a_min": 0, "min": 0}, {"a_max": 1, "max": 1}]:
         with pytest.raises(TypeError):
             nv.clip([1, 2], **options)
     with pytest.raises(ValueError):

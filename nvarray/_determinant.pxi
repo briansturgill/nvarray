@@ -217,7 +217,7 @@ class _Linalg:
         """
         return _determinant(a)
 
-    def norm(self, value, *, axis=None, keepdims=False, ord=None):
+    def norm(self, x, *, ord=None, axis=None, keepdims=False):
         """Compute vector or matrix norms.
 
         `axis=None` uses all dimensions for the default norm. An integer or
@@ -239,17 +239,17 @@ class _Linalg:
         cdef tuple axes
         cdef bint keep
         if (
-            type(value) is nvarray
+            type(x) is nvarray
             and ord is None
             and axis is None
             and keepdims is False
-            and _small_float_norm(value, values, &length)
+            and _small_float_norm(x, values, &length)
         ):
             return length
         keep = _keeps(keepdims)
         if ord is not None and type(ord) is not str:
             _refuse_foreign(ord)
-        a = _as_array(value)
+        a = _as_array(x)
         if ord is None and not isinstance(axis, tuple):
             folded = _axis_bits(axis, a._ndim, False)
             target = _fold_target(a, folded, keep, FLOAT, None)

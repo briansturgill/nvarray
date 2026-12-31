@@ -53,7 +53,7 @@ def test_arange_stop(arange, size, dtype):
     ],
 )
 def test_arange_step_and_cast(arange, dtype, start, stop, step):
-    result = arange(start=start, stop=stop, step=step, dtype=dtype)
+    result = arange(start, stop=stop, step=step, dtype=dtype)
     default = int if all(type(x) is int for x in (start, stop, step)) else float
     kind = np.dtype(dtype or default)
     n = max(0, math.ceil((stop - start) / step))

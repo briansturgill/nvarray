@@ -49,7 +49,7 @@ def test_calculations(text):
         lambda: nv.arange(text),
         lambda: nv.linspace(0.0, text, 3),
         lambda: nv.clip(a, 0, text),
-        lambda: nv.fromiter([text], float),
+        lambda: nv.fromiter([text], dtype=float),
         lambda: nv.isclose(a, a, rtol=text),
         lambda: nv.where(a > 1, a, text),
     ):
