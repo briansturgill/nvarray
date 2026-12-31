@@ -313,6 +313,7 @@ cdef void _scatter(nvarray target, object key, object value) except *:
     if type(key) is not nvarray and not isinstance(key, tuple):
         key = _index_array(key)
     place = _plain_places(target, key, &pick, few, &many, &index_shape)
+    _check_stored(kind, value)
     if place != NULL and _is_number(value):
         _value_bits(kind, value, &bits)
         nvarray_scatter(target._storage.data, &pick, place, values, True, width)
@@ -337,6 +338,10 @@ cdef void _scatter(nvarray target, object key, object value) except *:
         shape = _picked_shape(&pick, places._shape)
     if type(value) is nvarray or isinstance(value, (nvarray, tuple, list)):
         source = value if isinstance(value, nvarray) else _as_array(value)
+        if (source._storage.kind == BOOL) != (kind == BOOL) and (
+            source is value or _array_size(source)
+        ):
+            _refuse_stored(kind)
         if _broadcast_shape(shape, source._shape) != shape:
             raise ValueError("assignment value cannot be broadcast to indexed shape")
         if _array_size(source) == 1:

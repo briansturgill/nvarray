@@ -190,7 +190,7 @@ def test_assignment(dtype):
         for key in keys:
             refused(a.__setitem__, key, other)
         refused(a.__setitem__, 0, [other, other])
-        refused(a.__setitem__, 0, (1.0, other))
+        refused(a.__setitem__, 0, (dtype(1), other))
         refused(a.__setitem__, [0, 1], [other, other])
         refused(a[0].__setitem__, 0, other)
         refused(a.__contains__, other)

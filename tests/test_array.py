@@ -49,7 +49,7 @@ def test_pickle_array_round_trip(dtype, protocol):
         assert restored.tolist() == expected
 
         if restored.size:
-            restored[0, 0] = not restored[0, 0]
+            restored[0, 0] = dtype(not restored[0, 0])
             assert source.tolist() == expected
 
 
@@ -75,7 +75,7 @@ def test_pickle_keeps_subclass_and_attributes(dtype, shape, protocol):
     slotted = SlottedArray("kept", *shape, dtype=dtype)
     plain.name = "kept"
     for source in (plain, slotted):
-        source[...] = 1
+        source[...] = dtype(1)
         restored = pickle.loads(pickle.dumps(source, protocol=protocol))
         assert type(restored) is type(source)
         assert restored.name == "kept"
@@ -1126,7 +1126,7 @@ def test_multidimensional_boolean_masks_and_repeated_scatter(dtype):
     expected[mask] = replacements
     np.testing.assert_array_equal(actual.tolist(), expected)
 
-    actual[[0, 0, 1], [1, 1, 2], [2, 2, 3]] = [0, 1, 0]
+    actual[[0, 0, 1], [1, 1, 2], [2, 2, 3]] = [dtype(0), dtype(1), dtype(0)]
     expected[[0, 0, 1], [1, 1, 2], [2, 2, 3]] = [0, 1, 0]
     np.testing.assert_array_equal(actual.tolist(), expected)
 
@@ -1389,7 +1389,7 @@ def test_iteration_length_and_reversal(dtype):
     rows = qa.array([[1, 2], [3, 4]], dtype=dtype)
     assert len(rows) == 2
     first = next(iter(rows))
-    first[0] = 0
+    first[0] = dtype(0)
     assert rows[0, 0] == 0
 
 
@@ -1494,7 +1494,7 @@ def test_take_axis_one_checked_integer_indices(dtype, layout):
     np.testing.assert_array_equal(
         result.tolist(), np.take(data, expected_indices, axis=1)
     )
-    result[0, 0] = 0
+    result[0, 0] = dtype(0)
     np.testing.assert_array_equal(source.tolist(), data)
 
     for bad in (-data.shape[1] - 1, data.shape[1], -(2**63)):
@@ -1818,7 +1818,7 @@ def test_scalar_indexing_and_iteration_return_native_values(dtype):
         assert element == dtype(1)
     assert [type(item) for item in a] == [dtype, dtype, dtype]
     assert list(a) == a.tolist()
-    a[0] = 0
+    a[0] = dtype(0)
     assert a.tolist()[0] == dtype(0)
     reconstructed = qa.array(list(a))
     assert reconstructed.dtype is dtype

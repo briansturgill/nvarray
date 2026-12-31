@@ -71,7 +71,7 @@ def test_where_with_a_repeated_mask(shape: tuple[int, ...], kind: type) -> None:
 
 
 @pytest.mark.parametrize(
-    "listed", [(1.5, -2.0, 0.0), [1, 2, 3], (1, 2.0, 3), (True, 2, 3)]
+    "listed", [(1.5, -2.0, 0.0), [1, 2, 3], (1, 2.0, 3), (4, 2, 3)]
 )
 @pytest.mark.parametrize("name", ["add", "subtract", "multiply", "maximum", "less"])
 def test_vector_beside_a_list(name: str, listed: Any) -> None:
@@ -87,7 +87,7 @@ LISTED = [
         (1.5, -2.0, 0.0),
         [1, 2, 3],
         (1, 2.0, 3),
-        (True, 2, 3),
+        (4, 2, 3),
         (2.5, float("nan"), -0.0),
     ),
     *((7,), (0.5, 4.0), tuple(range(1, 17)), [0.5] * 16, [2.5] * 17, [[1, 2, 3]] * 2),

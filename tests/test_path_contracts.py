@@ -171,7 +171,7 @@ def test_logical_integer_float_guard(boundary, reverse, scalar):
 def test_guard_benchmark_dtypes_and_reuse():
     from benchmarks import guard_cases
 
-    assert len(list(guard_cases.cases())) == 40
+    assert len(list(guard_cases.cases())) == 32
     for label, size, *case in guard_cases.cases():
         expected, actual = guard_cases.pair(nv, size, *case)
         assert (
@@ -189,6 +189,11 @@ def test_scalar_assignment_cross_kind(kind, value, step):
     target = storage[::-1, ::step]
     expected = np.zeros(storage.shape, dtype=kind)
     expected[::-1, ::step] = kind(value)
+    if (kind is bool) != (type(value) is bool):
+        with pytest.raises(TypeError, match="bools"):
+            target[...] = value
+        assert not nv.any(storage)
+        return
     target[...] = value
     assert storage.tobytes() == expected.tobytes()
 

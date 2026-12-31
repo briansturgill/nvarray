@@ -53,6 +53,8 @@ def check(request, api, args, refs):
     list(product((float, int, bool), repeat=3)),
 )
 def test_where_input_layouts(request, api, condition_dtype, left_dtype, right_dtype):
+    if (left_dtype is bool) != (right_dtype is bool):
+        pytest.skip("bools and numbers don't mix")
     with warnings.catch_warnings(), np.errstate(all="ignore"):
         warnings.simplefilter("ignore", RuntimeWarning)
         for shape, layout in (

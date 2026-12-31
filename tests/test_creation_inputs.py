@@ -69,7 +69,9 @@ def test_like_inputs(request, api, dtype, owned):
         a = native_view(raw, owned)
         source, value = a[..., ::-2], raw[..., ::-2]
         fills = (
-            ((2, 2), (nv.asarray([1]), [1])) if name == "full_like" else ((None, None),)
+            ((dtype(2), dtype(2)), (nv.asarray([dtype(1)]), [1]))
+            if name == "full_like"
+            else ((None, None),)
         )
         for fill, ref_fill in fills:
             args = (source, fill) if name == "full_like" else (source,)
@@ -78,7 +80,7 @@ def test_like_inputs(request, api, dtype, owned):
             expected = reference(*ref_args)
             assert result.shape == value.shape and result.dtype is dtype
             if name == "empty_like":
-                result[:] = 1
+                result[:] = dtype(1)
                 expected[:] = 1
             np.testing.assert_array_equal(result, expected, strict=True)
             if result.size:
@@ -117,7 +119,7 @@ def test_allocation_inputs(request, api, dtype):
         else:
             assert actual.dtype is dtype
             if name == "empty":
-                actual[:] = 1
+                actual[:] = dtype(1)
                 expected[:] = 1
             np.testing.assert_array_equal(actual, expected, strict=True)
     if name == "full":

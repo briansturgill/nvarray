@@ -18,7 +18,7 @@ def cases():
                         label = "Output reuse: " + label
                     yield label, n, "logical_and", scalar, reverse, reuse
         for kind in (bool, int, float):
-            for scalar in (True, -2, 1.5):
+            for scalar in (True,) if kind is bool else (-2, 1.5):
                 label = f"Output reuse: assign {type(scalar).__name__} to {kind.__name__}"
                 yield label, n, "assign", scalar, kind, True
         yield "Output reuse: divmod interleaved", n, "divmod", None, False, True

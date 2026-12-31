@@ -44,7 +44,7 @@ def test_readonly_view_shares_layout_and_lifetime(dtype, layout):
         with pytest.raises(ValueError):
             view[:] = a
         if not a.readonly:
-            a[key] = not bool(a[key])
+            a[key] = dtype(not a[key])
             assert view[key] == a[key]
     expected = np.asarray(a).copy()
     del a

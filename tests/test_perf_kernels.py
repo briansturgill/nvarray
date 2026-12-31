@@ -2088,7 +2088,7 @@ def test_native_byte_pickle_protocols(dtype, protocol, shape):
     assert not restored.readonly
     np.testing.assert_array_equal(restored, values)
     index = (0,) * restored.ndim
-    restored[index] = not restored[index]
+    restored[index] = dtype(not restored[index])
     np.testing.assert_array_equal(source, values)
 
 

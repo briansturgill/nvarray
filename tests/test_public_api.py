@@ -235,7 +235,7 @@ def test_conversion_and_unary_public_calls(name, dtype, empty):
     values = np.array([[0, 1, 0], [1, 0, 1]], dtype=dtype)[:, ::-1]
     if empty:
         values = values[:0]
-    args = (7,) if name == "full_like" else ()
+    args = (dtype(7),) if name == "full_like" else ()
     if refuses(name, dtype):
         with pytest.raises(TypeError, match="bools"):
             getattr(nv, name)(nv.array(values), *args)
@@ -843,7 +843,7 @@ def test_creation_shape_dtype_and_values(name, dtype, shape):
         )
         np.testing.assert_array_equal(result, np.full(shape, expected, dtype=dtype))
     else:
-        result[:] = 1
+        result[:] = dtype(1)
         np.testing.assert_array_equal(result, np.ones(shape, dtype=dtype))
 
 
@@ -1168,7 +1168,7 @@ def test_array_constructor_and_methods_arguments(dtype):
     source = nv.nvarray(2, 3, dtype=dtype)
     assert source.shape == (2, 3) and source.dtype is dtype
     np.testing.assert_array_equal(source, np.zeros((2, 3), dtype=dtype))
-    source[:] = [[1, 0, 1], [0, 1, 0]]
+    source[:] = nv.array([[1, 0, 1], [0, 1, 0]], dtype=dtype)
     copied = source.copy()
     copied[0, 0] = dtype(0)
     assert source[0, 0] == dtype(1)

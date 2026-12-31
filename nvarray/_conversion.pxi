@@ -7,6 +7,7 @@ cdef extern from "_kernels/conversion.h":
         object iterator, int64_t *target, Py_ssize_t count, Py_ssize_t *position
     ) except? NULL
     int nvarray_rows_kind(object rows, Py_ssize_t columns) noexcept
+    bint nvarray_lists(object values, bint bools, int depth) noexcept
     bint nvarray_read_rows(
         object rows, Py_ssize_t columns, void *out, int kind
     ) noexcept
@@ -624,6 +625,13 @@ cdef nvarray _array_of_rows(object value, object dtype):
     return result
 
 
+cdef int _refuse_mixture() except -1:
+    raise TypeError(
+        "bools and numbers don't mix; convert the bools with .astype(int), or write "
+        "1 and 0"
+    )
+
+
 cdef inline int _array_scalar_kind(object value) except -1:
     if isinstance(value, bool):
         return BOOL
@@ -653,14 +661,18 @@ cdef int _scan_array_sequence(
         raise ValueError("array input must be rectangular")
     if axis + 1 == len(shape):
         for item in value:
-            if isinstance(item, (tuple, list)):
-                raise ValueError("array input must be rectangular")
-            if not _is_number(item):
-                _refuse_foreign(item)
-            if infer and kind != FLOAT:
+            if type(item) is float:
+                child_kind = FLOAT
+            elif type(item) is int:
+                child_kind = INT
+            else:
+                if isinstance(item, (tuple, list)):
+                    raise ValueError("array input must be rectangular")
+                if not _is_number(item):
+                    _refuse_foreign(item)
                 child_kind = _array_scalar_kind(item)
-                if child_kind < kind:
-                    kind = child_kind
+            if infer and child_kind < kind:
+                kind = child_kind
     else:
         for item in value:
             child_kind = _scan_array_sequence(
@@ -752,6 +764,8 @@ cdef object _copy_indexed_array(object value, tuple shape, object dtype):
     for i in range(size):
         item = _array_indexed_value(value, shape, i)
         _refuse_text(item)
+        if dtype is None and kind != BOOL and type(item) is bool:
+            _refuse_mixture()
         result._set(i, convert(item))
     return result
 
@@ -879,6 +893,8 @@ def array(object, *, dtype=None, copy=True):
         kind = _dtype_code(dtype)
     elif not _shape_size(shape):
         kind = FLOAT
+    elif shape and kind != BOOL and nvarray_lists(object, True, 4):
+        _refuse_mixture()
     if not shape:
         if kind == FLOAT:
             return float(object)

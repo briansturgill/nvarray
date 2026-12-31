@@ -710,6 +710,20 @@ cdef class nvarray:
             return
         self._set(offset, value)
 
+    cdef inline void _store_scalar(self, Py_ssize_t offset, object value) except *:
+        # From outside, where bools and numbers don't mix.
+        if self._storage.kind == FLOAT and PyFloat_CheckExact(value):
+            (<double*>self._storage.data)[offset] = PyFloat_AS_DOUBLE(value)
+            return
+        if type(value) is int and self._storage.kind != BOOL:
+            if self._storage.kind == INT:
+                (<int64_t*>self._storage.data)[offset] = PyLong_AsLongLong(value)
+            else:
+                (<double*>self._storage.data)[offset] = PyLong_AsDouble(value)
+            return
+        _check_stored(self._storage.kind, value)
+        self._set(offset, value)
+
     def __len__(self):
         return self._dims[0]
 
@@ -883,12 +897,12 @@ cdef class nvarray:
             elif kind == BOOL and PyBool_Check(value):
                 (<unsigned char*>self._storage.data)[offset] = value is True
             else:
-                self._set_scalar(offset, value)
+                self._store_scalar(offset, value)
             return
         if self._ndim == 2:
             offset = self._offset
             if nvarray_quick_pair(key, self._dims, self._steps, &offset):
-                self._set_scalar(offset, value)
+                self._store_scalar(offset, value)
                 return
         self._store_any(key, value)
 
@@ -908,7 +922,7 @@ cdef class nvarray:
             or _basic_index(self, key, &basic)
         ):
             if basic.ndim == 0:
-                self._set_scalar(basic.offset, value)
+                self._store_scalar(basic.offset, value)
             else:
                 _assign_layout(self, &basic, value)
             return 0
@@ -919,7 +933,7 @@ cdef class nvarray:
         if isinstance(selected, nvarray):
             (<nvarray>selected)._assign(value)
         else:
-            self._set_scalar(selected, value)
+            self._store_scalar(selected, value)
         return 0
 
     cdef object _select(self, object key):

@@ -301,7 +301,7 @@ def cases():
         (2, 3),
         (3, 9),
         ("packed", "columns", "stepped", "reversed"),
-        ((float, float), (float, int), (int, int), (int, bool), (bool, bool)),
+        ((float, float), (float, int), (int, int), (bool, bool)),
         (False, True),
     ):
         yield SelectionCase(

@@ -38,13 +38,14 @@ def cases(name, data):
         shifts = tuple(i + 1 for i in axes)
         yield (shifts,), {"axis": axes}, (shifts,), {"axis": axes}
     else:
+        none, one = data.dtype.type(0).item(), data.dtype.type(1).item()
         for axis in range(-rank, rank):
             for n in (0, 1, 2, 5):
                 for options in (
                     {},
-                    {"prepend": 0},
-                    {"append": 1},
-                    {"prepend": 0, "append": 1},
+                    {"prepend": none},
+                    {"append": one},
+                    {"prepend": none, "append": one},
                 ):
                     kwargs = dict(n=n, axis=axis, **options)
                     yield (), kwargs, (), kwargs

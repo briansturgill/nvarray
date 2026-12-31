@@ -303,6 +303,8 @@ def test_selection_and_assembly_boundaries(rows, width):
     list(itertools.product([float, int, bool], repeat=3)),
 )
 def test_where_mixed_condition_broadcast(condition_dtype, left_dtype, right_dtype):
+    if (left_dtype is bool) != (right_dtype is bool):
+        pytest.skip("bools and numbers don't mix")
     condition = np.array([[0], [1], [-2]], dtype=condition_dtype)
     left = np.arange(15).reshape(3, 5).astype(left_dtype)
     right = np.array([1, 0, 3, 0, 5], dtype=right_dtype)

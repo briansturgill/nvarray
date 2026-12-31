@@ -139,16 +139,18 @@ cdef bint _all_vectors(list items) noexcept:
 cdef int _join_kind(list items, object out, object dtype, object casting) except -1:
     cdef nvarray item
     cdef int kind = BOOL
+    cdef Py_ssize_t bools = 0
     if dtype is not None:
         kind = _dtype_code(dtype)
-    elif out is not None:
-        kind = (<nvarray>out)._storage.kind
     else:
         for item in items:
-            if item._storage.kind == FLOAT:
-                kind = FLOAT
-            elif item._storage.kind == INT and kind == BOOL:
-                kind = INT
+            bools += item._storage.kind == BOOL
+            if item._storage.kind < kind:
+                kind = item._storage.kind
+        if bools and kind != BOOL:
+            _refuse_mixture()
+        if out is not None:
+            kind = (<nvarray>out)._storage.kind
     for item in items:
         if item._storage.kind != kind and not _can_cast_output(
             item._storage.kind, kind, casting

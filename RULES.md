@@ -25,8 +25,11 @@ Each rule says where it came from:
 
 Coming in:
 
-- Outside types are Python `float`, `int` and `bool`. They convert and promote
+- Outside types are Python `float`, `int` and `bool`. Numbers convert and promote
   as Python's do.
+- Bools and numbers never mix silently (Owner). Storing one in an array of the
+  other, or building an array from both, raises `TypeError`. A caller who names
+  the type, with `dtype=` or `astype()`, gets the conversion.
 - An int meeting a float array becomes a float64 directly. It never passes
   through int64 on the way.
 - A number that can't be converted raises what Python raises: `OverflowError`

@@ -66,6 +66,23 @@ int nvarray_rows_kind(PyObject *rows, Py_ssize_t columns) noexcept {
     return kind;
 }
 
+bool nvarray_lists(PyObject *values, bool bools, int depth) noexcept {
+    if (!PyList_Check(values) && !PyTuple_Check(values)) return false;
+    PyObject **items = PySequence_Fast_ITEMS(values);
+    const PyTypeObject *fine = nullptr;  // Usually they are all of one type.
+    for (Py_ssize_t i = 0, size = PySequence_Fast_GET_SIZE(values); i < size; ++i) {
+        const PyTypeObject *type = Py_TYPE(items[i]);
+        if (type == fine) continue;
+        if (type == &PyFloat_Type || type == &PyLong_Type || type == &PyBool_Type) {
+            if ((type == &PyBool_Type) == bools) return true;
+            fine = type;
+        } else if (depth > 1 && nvarray_lists(items[i], bools, depth - 1)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool nvarray_read_rows(PyObject *rows, Py_ssize_t columns, void *out, int kind) noexcept {
     double *floats = static_cast<double *>(out);
     int64_t *integers = static_cast<int64_t *>(out);

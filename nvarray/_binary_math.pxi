@@ -366,10 +366,12 @@ def where(condition, x=_WHERE_MISSING, y=_WHERE_MISSING):
         no = _as_array(y)
     first = _number_kind(x) if yes is None else yes._storage.kind
     second = _number_kind(y) if no is None else no._storage.kind
-    if first == FLOAT or second == FLOAT:
-        kind = FLOAT
+    if first == second:
+        kind = first
     else:
-        kind = BOOL if first == BOOL and second == BOOL else INT
+        if first == BOOL or second == BOOL:
+            _refuse_mixture()
+        kind = FLOAT
     shape = _joint_shape(_joint_shape(test._shape, yes), no)
     result = _new_array(shape, kind, False)
     _array_side(test, result._ndim, &sides[0])

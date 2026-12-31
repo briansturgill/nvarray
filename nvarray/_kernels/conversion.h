@@ -11,6 +11,9 @@ PyObject *nvarray_fill_long_iterator(PyObject *iterator, int64_t *target, Py_ssi
 // they make, or -1 if it is anything else.
 int nvarray_rows_kind(PyObject *rows, Py_ssize_t columns) noexcept;
 
+// Whether lists or tuples, up to `depth` inside each other, hold a bool, or else a number.
+bool nvarray_lists(PyObject *values, bool bools, int depth) noexcept;
+
 // Read such rows. False if a number is too large.
 bool nvarray_read_rows(PyObject *rows, Py_ssize_t columns, void *out, int kind) noexcept;
 

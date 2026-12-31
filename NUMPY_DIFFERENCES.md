@@ -97,6 +97,11 @@ raises `TypeError`, and so does a single `True` or `False` in a calculation.
   `var` and `std`.
 - Counting works: `sum`, `mean`, `cumsum` and `count_nonzero`. So do `any`, `all`,
   `argmax`, sorting, masks as an index, and matrix products such as `weights @ mask`.
+- Bools and numbers don't mix in an array either. Storing a number in a bool array
+  raises `TypeError`, and so does storing a bool in an array of numbers. So do
+  `nv.array([True, 2])`, and `concatenate`, `stack`, `where` and the like when they
+  get both. To convert, name the type: `nv.array([True, 2], dtype=int)` works, and
+  so does `mask.astype(int)`.
 
 | Instead of | Write |
 | --- | --- |
@@ -105,6 +110,10 @@ raises `TypeError`, and so does a single `True` or `False` in a calculation.
 | `mask * mask2` | `mask & mask2` |
 | `mask.max()`, `mask.min()` | `mask.any()`, `mask.all()` |
 | `mask & 1` | `nv.logical_and(mask, 1)` |
+| `mask[0] = 1` | `mask[0] = True` |
+| `mask[:] = x` | `mask[:] = x != 0` |
+| `x[:] = mask` | `x[:] = mask.astype(float)` |
+| `nv.where(test, x, False)` | `nv.where(test, x, 0.0)` |
 
 ## Making arrays
 

@@ -279,9 +279,12 @@ cdef void _assign_layout(nvarray target, const _BasicIndex *to, object value) ex
     if type(value) is tuple or isinstance(value, (nvarray, tuple, list)):
         if type(value) is tuple and _assign_short_row(target, to, <tuple>value):
             return
-        source = (
-            value if isinstance(value, nvarray) else array(value, dtype=target.dtype)
-        )
+        if isinstance(value, nvarray):
+            source = value
+            if (source._storage.kind == BOOL) != (target._storage.kind == BOOL):
+                _refuse_stored(target._storage.kind)
+        else:
+            source = _stored_list(value, target._storage.kind)
         if not _fits(to, source):
             raise ValueError("assignment value cannot be broadcast to target shape")
         if not size or _same_place(target, to, source):
@@ -296,7 +299,9 @@ cdef void _assign_layout(nvarray target, const _BasicIndex *to, object value) ex
             ):
                 source = _copy_array(source)
         _write_layout(target, to, source)
-    elif size:
+        return
+    _check_stored(target._storage.kind, value)
+    if size:
         _value_bits(target._storage.kind, value, &bits)
         nvarray_copy(
             &bits,
@@ -307,6 +312,61 @@ cdef void _assign_layout(nvarray target, const _BasicIndex *to, object value) ex
             to.dims, <int>to.ndim,
             1 if target._storage.kind == BOOL else 8,
         )
+
+
+cdef int _refuse_stored(int kind) except -1:
+    raise TypeError(
+        "a bool array holds bools; store True or False, or a comparison such as x != 0"
+        if kind == BOOL
+        else "an array of numbers doesn't hold bools; store 1 or 0, or convert a mask "
+        "with .astype(int)"
+    )
+
+
+cdef inline int _check_stored(int kind, object value) except -1:
+    # Bools go in bool arrays, and numbers in the others.
+    if PyBool_Check(value) != (kind == BOOL):
+        return _check_odd_stored(kind, value)
+    return 0
+
+
+cdef int _check_odd_stored(int kind, object value) except -1:
+    # Everything has a truth, so a list or an array is looked into as well.
+    if (
+        _is_number(value)
+        or nvarray_lists(value, kind != BOOL, 4)
+        or (isinstance(value, nvarray) and (<nvarray>value)._storage.kind != BOOL)
+    ):
+        _refuse_stored(kind)
+    return 0
+
+
+cdef nvarray _stored_list(object value, int kind):
+    # A list or tuple as an array of the target's type. Rows, and plain numbers
+    # of the right type, are read at once, and that finds a bool among them too.
+    cdef nvarray result = None
+    cdef Py_ssize_t i, size = len(value)
+    cdef object item, dtype = _dtype_object(kind)
+    if kind != BOOL and size:
+        result = _array_of_rows(value, dtype)
+        if result is not None:
+            return result
+        result = _new_vector((size,), size, kind, False)
+        for i in range(size):
+            item = value[i]
+            if kind == FLOAT and type(item) is float:
+                (<double*>result._storage.data)[i] = PyFloat_AS_DOUBLE(item)
+            elif kind == FLOAT and type(item) is int:
+                (<double*>result._storage.data)[i] = PyLong_AsDouble(item)
+            elif kind == INT and type(item) is int:
+                (<int64_t*>result._storage.data)[i] = PyLong_AsLongLong(item)
+            else:
+                break
+        else:
+            return result
+    if nvarray_lists(value, kind != BOOL, 4):
+        _refuse_stored(kind)
+    return array(value, dtype=dtype)
 
 
 cdef inline int _value_bits(int kind, object value, int64_t *bits) except -1:

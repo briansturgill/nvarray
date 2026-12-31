@@ -361,8 +361,24 @@ cdef object _filled(object shape, object fill_value, int kind):
     if _is_scalar_input(fill_value):
         _fill(result, fill_value)
     else:
+        if isinstance(fill_value, (tuple, list)) or (
+            isinstance(fill_value, nvarray)
+            and ((<nvarray>fill_value)._storage.kind == BOOL) != (kind == BOOL)
+        ):
+            fill_value = array(fill_value, dtype=_dtype_object(kind))
         result._assign(fill_value)
     return result
+
+
+cdef inline int _check_like(int kind, object value) except -1:
+    # The result takes the type of the array it is like, so the value has to fit it.
+    if type(value) is not nvarray:
+        if _is_number(value):
+            return _check_stored(kind, value)
+        value = _as_array(value)
+    if ((<nvarray>value)._storage.kind == BOOL) != (kind == BOOL):
+        _refuse_stored(kind)
+    return 0
 
 
 def full_like(a, fill_value, *, dtype=None, shape=None):
@@ -378,14 +394,19 @@ def full_like(a, fill_value, *, dtype=None, shape=None):
             if dtype is None and not _is_scalar_input(a)
             else (type(a) if dtype is None else dtype)
         )
+        if dtype is None:
+            _check_like(_dtype_code(target_dtype), fill_value)
         return full(shape, fill_value, dtype=target_dtype)
     cdef object converted = (array(a) if _is_scalar_input(a) else _as_array(a))
     cdef nvarray source
     if not isinstance(converted, nvarray):
-        return _dtype_object(
-            _dtype_code(dtype if dtype is not None else type(converted))
-        )(fill_value)
+        if dtype is None:
+            dtype = type(converted)
+            _check_like(_dtype_code(dtype), fill_value)
+        return _dtype_object(_dtype_code(dtype))(fill_value)
     source = converted
+    if dtype is None:
+        _check_like(source._storage.kind, fill_value)
     return _filled(
         source._shape,
         fill_value,

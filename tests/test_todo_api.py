@@ -69,9 +69,9 @@ def test_like_shape_errors(name):
 def test_diff_boundaries(dtype, axis, n, boundaries):
     values = np.arange(12).reshape(3, 4).astype(dtype)[:, ::-1]
     a = nv.array(values.tolist(), dtype=dtype)
-    options = {"prepend": 1} if boundaries == "prepend" else {"append": 0}
+    options = {"prepend": dtype(1)} if boundaries == "prepend" else {"append": dtype(0)}
     if boundaries == "both":
-        options = {"prepend": 1, "append": 0}
+        options = {"prepend": dtype(1), "append": dtype(0)}
     if boundaries == "arrays":
         shape = list(values.shape)
         shape[axis] = 2
@@ -193,7 +193,7 @@ def test_flatten_and_serialization(dtype):
     source = nv.array(values.tolist(), dtype=dtype)
     flat = source.flatten()
     np.testing.assert_array_equal(flat, values.flatten())
-    flat[0] = 0
+    flat[0] = dtype(0)
     np.testing.assert_array_equal(source, values)
     for order in ["C", "F", "A"]:
         assert source.tobytes(order=order) == values.copy().tobytes(order=order)
