@@ -6,6 +6,15 @@ Added totuples() makes an nvarray into a (possibly nested) tuple.
 Using tuples much faster way to use 2 and 3 point vectors.
 Faster sort.
 
+Changes that may affect your code. Each raises `TypeError`, and `NUMPY_DIFFERENCES.md` says what to write instead:
+
+- Bools take no math: `mask + 1`, `x * mask`, `sin(mask)`, `mask.max()`. Use `&`, `|`, `^` and `~`, or `mask.astype(int)`.
+- Bools and numbers don't mix in an array: `mask[0] = 1`, `x[0] = True`, `array([True, 2])`, `where(mask, x, False)`. Name the type to convert, as in `array([True, 2], dtype=int)`.
+- A bool array takes only bools. `mask[0] = None` stored `False` before.
+- Options need their names: `a.sum(axis=0)`, not `a.sum(0)`. The names and their order are NumPy's.
+- `keepdims` takes only `True` or `False`.
+- NumPy numbers and other libraries' arrays have to be converted first, with `float()`, `int()` or `asarray`. A dtype is `float`, `int` or `bool`, not `np.float64`. An index, axis, shape or count must be an `int`.
+
 ## v0.9.11
 
 - Slices of small arrays take less than half the time they did in 0.9.10.
