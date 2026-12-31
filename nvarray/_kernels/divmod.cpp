@@ -64,6 +64,10 @@ inline void raise_overflow() { volatile double big = 1e308, x = big * big; (void
 inline double undefined(double x, double y) {
 #if defined(__GLIBC__)
     return (x * y) / (x * y);
+#elif defined(_WIN32) && defined(__clang__)
+    // It drops a minus in front of a division.
+    const double none = (x * y) / (x * y);
+    return std::copysign(none, std::signbit(none) ? 1.0 : -1.0);
 #elif defined(_WIN32)
     return -((x * y) / (x * y));
 #else

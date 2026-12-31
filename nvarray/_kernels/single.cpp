@@ -57,7 +57,7 @@ struct square_root : in_float { static PAIRS_INLINE double of(double x, double) 
 #define ONE_INSTRUCTION 1
 struct floor_of : in_float { static PAIRS_INLINE double of(double x, double) { return std::floor(x); } };
 struct ceil_of : in_float { static PAIRS_INLINE double of(double x, double) { return std::ceil(x); } };
-#if defined(_MSC_VER)
+#if defined(_MSC_VER) && !defined(__clang__)
 // MSVC calls a function for std::trunc.
 struct trunc_of : in_float {
     static PAIRS_INLINE double of(double x, double) { return x < 0 ? -std::floor(-x) : std::floor(x); }

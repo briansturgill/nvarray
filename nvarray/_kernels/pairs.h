@@ -349,7 +349,7 @@ struct plane {
 
 // Eight bytes of any type. Without may_alias, a compiler that sees doubles written
 // as integers may read the doubles too early.
-#if defined(__GNUC__)
+#if defined(__GNUC__) || defined(__clang__)
 struct __attribute__((may_alias)) word { uint64_t bits; };
 #else
 struct word { uint64_t bits; };
@@ -364,6 +364,15 @@ struct word { uint64_t bits; };
 
 template<class T>
 PAIRS_INLINE void copy_row(const T *from, Py_ssize_t from_step, T *to, Py_ssize_t to_step, Py_ssize_t size) {
+#if defined(_WIN32) && defined(__clang__)
+    // It would find each place from the one before, and wait for it. This hides the steps.
+    Py_ssize_t from_three = 3 * from_step, to_three = 3 * to_step;
+    __asm__("" : "+r"(from_three), "+r"(to_three));
+    for (; size >= 4; size -= 4, from += 4 * from_step, to += 4 * to_step) {
+        const T a = from[0], b = from[from_step], c = from[2 * from_step], d = from[from_three];
+        to[0] = a, to[to_step] = b, to[2 * to_step] = c, to[to_three] = d;
+    }
+#endif
     for (; size >= 4; size -= 4, from += 4 * from_step, to += 4 * to_step) {
         const T a = from[0], b = from[from_step], c = from[2 * from_step], d = from[3 * from_step];
         to[0] = a, to[to_step] = b, to[2 * to_step] = c, to[3 * to_step] = d;
@@ -376,9 +385,31 @@ PAIRS_INLINE void copy_row(const T *from, Py_ssize_t from_step, T *to, Py_ssize_
 // `Truth`, bytes from elsewhere become 0 or 1 on the way.
 template<class T> PAIRS_INLINE T truth_of(T x) { return x; }
 template<> PAIRS_INLINE unsigned char truth_of(unsigned char x) { return x != 0; }
+// Eight at once: adding 127 carries into the top bit of every byte that isn't 0.
+PAIRS_INLINE uint64_t truth_of_eight(uint64_t x) {
+    constexpr uint64_t most = 0x7f7f7f7f7f7f7f7f;
+    return (((x & most) + most) | x) >> 7 & 0x0101010101010101;
+}
 template<int Count, bool Truth, class T>
 PAIRS_BY_HAND void copy_few(const T *from, Py_ssize_t from_row, Py_ssize_t from_step, T *to, Py_ssize_t to_row,
                             Py_ssize_t to_step, Py_ssize_t rows) {
+#if defined(_WIN32) && defined(__clang__)
+    // It would go one byte at a time. Elsewhere this makes other calls slower.
+    if (from_step == 1 && to_step == 1 && (!Truth || Count <= 8)) {
+        for (Py_ssize_t i = 0; i < rows; ++i, from += from_row, to += to_row) {
+            T some[Count];
+            std::memcpy(some, from, sizeof(some));
+            if constexpr (Truth && Count <= 8) {
+                uint64_t x = 0;
+                std::memcpy(&x, some, sizeof(some));
+                x = truth_of_eight(x);
+                std::memcpy(some, &x, sizeof(some));
+            }
+            std::memcpy(to, some, sizeof(some));
+        }
+        return;
+    }
+#endif
     for (Py_ssize_t i = 0; i < rows; ++i, from += from_row, to += to_row) {
         T some[Count];
         for (int k = 0; k < Count; ++k) some[k] = Truth ? truth_of(from[k * from_step]) : from[k * from_step];

@@ -2987,7 +2987,10 @@ def test_arm64_vector_libm_values_and_status(name, values, other, exact):
             errno[0] = 33
             args = (other, arg) if reverse else (arg, *options)
             result = operation(*args, out=output)
-            state = env.fetestexcept(31), errno[0]
+            # Built with -fno-math-errno, Clang may do two calls in either order, and
+            # Windows keeps the errno of the last one.
+            error = None if system == "Windows" else errno[0]
+            state = env.fetestexcept(31), error
         return result.tobytes(), state, [(w.category, str(w.message)) for w in caught]
 
     # Collecting Python objects can change the floating-point status.

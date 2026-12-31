@@ -22,7 +22,7 @@
 #define NATIVE_SSE2 0
 #endif
 // GCC and Clang have to be told where they may use AVX2. MSVC always may.
-#if NATIVE_SSE2 && !defined(_MSC_VER)
+#if NATIVE_SSE2 && (defined(__GNUC__) || defined(__clang__))
 #define NATIVE_AVX2 __attribute__((target("avx2")))
 #else
 #define NATIVE_AVX2
@@ -32,7 +32,7 @@ namespace native {
 
 // MSVC has to be told when the wide registers are done with. GCC and Clang see to it, and
 // GCC 11 can go wrong if it is done for them.
-#if NATIVE_SSE2 && defined(_MSC_VER)
+#if NATIVE_SSE2 && defined(_MSC_VER) && !defined(__clang__)
 inline void leave_wide() { _mm256_zeroupper(); }
 #else
 inline void leave_wide() {}
@@ -78,7 +78,7 @@ inline Py_ssize_t turn(const unsigned char *from, Py_ssize_t row, unsigned char 
 
 // Round doubles to whole numbers. GCC makes no vector of these on x86-64, and MSVC not of
 // all of them anywhere. GCC and Clang do on ARM64.
-#if NATIVE_SSE2 || (NATIVE_NEON && defined(_MSC_VER))
+#if NATIVE_SSE2 || (NATIVE_NEON && defined(_MSC_VER) && !defined(__clang__))
 #define NATIVE_ROUNDING 1
 #else
 #define NATIVE_ROUNDING 0
@@ -179,7 +179,7 @@ template<bool Largest> NATIVE_INLINE float64x2_t top(double, float64x2_t x, floa
 // The same, but a NaN never wins.
 template<bool Largest> NATIVE_INLINE float64x2_t top_number(float64x2_t x, float64x2_t best) { return Largest ? vmaxnmq_f64(x, best) : vminnmq_f64(x, best); }
 NATIVE_INLINE float64x2_t pick(uint64x2_t test, float64x2_t a, float64x2_t b) { return vbslq_f64(test, a, b); }
-#ifndef _MSC_VER
+#if !defined(_MSC_VER) || defined(__clang__)
 NATIVE_INLINE int64x2_t pick(uint64x2_t test, int64x2_t a, int64x2_t b) { return vbslq_s64(test, a, b); }
 #endif
 #endif

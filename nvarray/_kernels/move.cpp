@@ -150,16 +150,23 @@ void pair_plane(copying<T>, const plane &p, int, int, int) {
 // Bools from elsewhere, which can be true without being 1. Bytes with steps on both sides
 // go straight from one to the other.
 struct cleaning {};
-// Eight at once: adding 127 carries into the top bit of every byte that isn't 0.
 PAIRS_INLINE void clean_eight(const byte *from, byte *to) {
-    constexpr uint64_t most = 0x7f7f7f7f7f7f7f7f;
     uint64_t x;
     std::memcpy(&x, from, 8);
-    x = (((x & most) + most) | x) >> 7 & 0x0101010101010101;
+    x = truth_of_eight(x);
     std::memcpy(to, &x, 8);
 }
 // Four at a time, for any steps.
 void clean_row(const byte *from, Py_ssize_t from_step, byte *to, Py_ssize_t to_step, Py_ssize_t size) {
+#if defined(_WIN32) && defined(__clang__)
+    // As in copy_row.
+    Py_ssize_t from_three = 3 * from_step, to_three = 3 * to_step;
+    __asm__("" : "+r"(from_three), "+r"(to_three));
+    for (; size >= 4; size -= 4, from += 4 * from_step, to += 4 * to_step) {
+        const byte a = from[0] != 0, b = from[from_step] != 0, c = from[2 * from_step] != 0, d = from[from_three] != 0;
+        to[0] = a, to[to_step] = b, to[2 * to_step] = c, to[to_three] = d;
+    }
+#endif
     for (; size >= 4; size -= 4, from += 4 * from_step, to += 4 * to_step) {
         const byte a = from[0] != 0, b = from[from_step] != 0, c = from[2 * from_step] != 0, d = from[3 * from_step] != 0;
         to[0] = a, to[to_step] = b, to[2 * to_step] = c, to[3 * to_step] = d;

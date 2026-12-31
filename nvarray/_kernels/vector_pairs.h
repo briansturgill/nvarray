@@ -12,7 +12,7 @@
 #define NVARRAY_VECTOR_MATH 1
 #include "avx2.h"
 #include <immintrin.h>
-#ifdef _MSC_VER
+#if defined(_MSC_VER) && !defined(__clang__)
 #define VECTOR_TARGET
 #else
 #define VECTOR_TARGET __attribute__((target("avx2,fma")))
@@ -144,7 +144,7 @@ VECTOR_TARGET inline bool any(uint64x2_t mask) { return !_mm_testz_si128(mask, m
 #else
 // Rounds to nearest, with nothing trapped and small numbers kept.
 inline bool vector_ready() {
-#ifdef _MSC_VER
+#if defined(_MSC_VER) && !defined(__clang__)
     const uint64_t control = static_cast<uint64_t>(_ReadStatusReg(ARM64_FPCR));
 #else
     uint64_t control;

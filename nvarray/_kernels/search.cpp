@@ -27,7 +27,12 @@ template<bool Right> PAIRS_INLINE bool passes(int64_t x, int64_t query) { return
 // `half` or 0. A branch here costs three times as much, and Clang makes one unless it is
 // told that the test can't be guessed.
 PAIRS_INLINE Py_ssize_t half_if(bool test, Py_ssize_t half) {
-#if defined(__clang__)
+#if defined(_WIN32) && defined(__clang__) && defined(__aarch64__)
+    // Here it makes one even so, unless the test is hidden.
+    Py_ssize_t mask = -Py_ssize_t(test);
+    __asm__("" : "+r"(mask));
+    return half & mask;
+#elif defined(__clang__)
     return __builtin_unpredictable(test) ? half : 0;
 #else
     return half & -Py_ssize_t(test);

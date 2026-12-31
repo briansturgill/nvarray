@@ -30,6 +30,11 @@ test-command = "python -m pytest --benchmark-disable --import-mode=importlib -o 
 # manifold3d's NumPy minimum includes a beta, which lets pip select later prereleases.
 PIP_ONLY_FINAL = "numpy"
 
+# A table for Windows replaces the one above.
+[tool.cibuildwheel.windows.environment]
+PIP_ONLY_FINAL = "numpy"
+NVARRAY_REQUIRE_CLANG = "1"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]

@@ -34,6 +34,34 @@ def alignment(compiler) -> list[str]:
     return ["-falign-functions=64", "-falign-loops=32"]
 
 
+def use_clang(compiler, plat_name: str) -> list[str]:
+    """Build with the Clang that comes with Visual Studio, and return its flags.
+
+    Its loops are faster than those of Microsoft's compiler, which is used where Clang
+    isn't installed.
+    """
+    if not compiler.initialized:
+        compiler.initialize(plat_name)
+    arch = "ARM64" if plat_name == "win-arm64" else "x64"
+    # cl.exe is somewhere below VC/Tools/MSVC, and Clang next to that.
+    tools = next((p for p in Path(compiler.cc).parents if p.name == "Tools"), Path())
+    folder = tools / "Llvm" / arch / "bin"
+    clang, linker = folder / "clang-cl.exe", folder / "lld-link.exe"
+    if not (clang.is_file() and linker.is_file()):
+        if os.environ.get("NVARRAY_REQUIRE_CLANG"):
+            raise RuntimeError("Clang for Visual Studio isn't installed, and the wheels need it.")
+        print("Clang for Visual Studio isn't installed. Building with Microsoft's compiler.")
+        return []
+    compiler.cc, compiler.linker = str(clang), str(linker)
+    # Clang doesn't know Microsoft's whole-program build.
+    for name in ("compile_options", "ldflags_shared", "ldflags_shared_debug"):
+        options = getattr(compiler, name)
+        options[:] = [x for x in options if x not in ("/GL", "/LTCG")]
+    # What Python's own flags and `cpp_flags` say on the other systems.
+    wanted = ("O3", "fwrapv", "fstrict-aliasing", "fno-math-errno", "ffp-contract=off")
+    return [f"/clang:-{flag}" for flag in wanted]
+
+
 class IncrementalBuildExt(build_ext):
     """Recompile only stale translation units before linking the extension."""
 
@@ -44,7 +72,12 @@ class IncrementalBuildExt(build_ext):
         force = self.force
         compile_sources = compiler.compile
         original_depends = ext.depends
-        ext.extra_compile_args = [*ext.extra_compile_args, *alignment(compiler)]
+        flags = (
+            use_clang(compiler, self.plat_name)
+            if compiler.compiler_type == "msvc"
+            else alignment(compiler)
+        )
+        ext.extra_compile_args = [*ext.extra_compile_args, *flags]
 
         # Invalidate objects when switching compiler, flags, or kernel mode.
         stamp = Path(self.build_temp) / f"{ext.name}-build-config"
@@ -53,6 +86,7 @@ class IncrementalBuildExt(build_ext):
             sys.version,
             sys.executable,
             compiler.compiler_type,
+            getattr(compiler, "cc", None),
             self.debug,
             [getattr(compiler, name, None) for name in compiler.executables],
             compiler.include_dirs,
