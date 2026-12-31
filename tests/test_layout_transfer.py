@@ -94,9 +94,7 @@ def test_stack_columns_alias(dtype, axis):
 
 
 @pytest.mark.parametrize("size", [0, 1, 3, 17, 31, 32, 33, 513, 3072])
-@pytest.mark.parametrize(
-    "scalar", [17, True, -5.5, 0, -0.0, float("inf"), float("nan")]
-)
+@pytest.mark.parametrize("scalar", [17, -5.5, 0, -0.0, float("inf"), float("nan")])
 @pytest.mark.parametrize("zero", [False, True])
 @pytest.mark.parametrize("reverse", [False, True])
 def test_integer_scalar_divide(size, scalar, zero, reverse):

@@ -83,8 +83,28 @@ array and no error.
 - There are no complex numbers, strings, dates, objects or structured types.
 - An integer that doesn't fit in 64 bits, signed, raises `OverflowError`. NumPy
   may switch to `uint64` or to Python objects.
-- With an array of bools, `sqrt(mask)` gives `float` and `mask ** 2` gives `int`.
-  NumPy gives `float16` and `int8`, which nvarray doesn't have.
+
+## Bools
+
+Bools take boolean operators and comparisons, and nothing else. Anything else
+raises `TypeError`, and so does a single `True` or `False` in a calculation.
+
+- `& | ^ ~` work on bools, but `& | ^` don't mix a bool with a number.
+  `logical_and`, `logical_or`, `logical_xor` and `logical_not` take both.
+- `+ - * / // % ** << >>` and `divmod` refuse a bool on either side.
+- Math functions refuse bools too: `sqrt`, `sin`, `floor`, `round`, `abs`,
+  `maximum`, `clip` and the like, and also `prod`, `cumprod`, `min`, `max`, `ptp`,
+  `var` and `std`.
+- Counting works: `sum`, `mean`, `cumsum` and `count_nonzero`. So do `any`, `all`,
+  `argmax`, sorting, masks as an index, and matrix products such as `weights @ mask`.
+
+| Instead of | Write |
+| --- | --- |
+| `x * mask` | `nv.where(mask, x, 0.0)` |
+| `mask + mask2` | `mask \| mask2`, or `mask.astype(int) + mask2.astype(int)` to count |
+| `mask * mask2` | `mask & mask2` |
+| `mask.max()`, `mask.min()` | `mask.any()`, `mask.all()` |
+| `mask & 1` | `nv.logical_and(mask, 1)` |
 
 ## Making arrays
 

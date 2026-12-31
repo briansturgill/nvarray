@@ -690,8 +690,8 @@ def test_scalar_extrema_vector_prefix_matches_strided_fallback(name, scalar_firs
 
 @pytest.mark.parametrize("name", ["fmax", "fmin", "copysign"])
 @pytest.mark.parametrize("shape", [(12,), (4, 3), (2, 2, 3)])
-@pytest.mark.parametrize("dtype", [float, int, bool])
-@pytest.mark.parametrize("right_dtype", [float, int, bool])
+@pytest.mark.parametrize("dtype", [float, int])
+@pytest.mark.parametrize("right_dtype", [float, int])
 def test_special_binary_broadcast_output_offsets(name, shape, dtype, right_dtype):
     values = np.arange(12).reshape(shape).astype(dtype)
     right = (
@@ -702,11 +702,7 @@ def test_special_binary_broadcast_output_offsets(name, shape, dtype, right_dtype
     a = nv.array(values.tolist(), dtype=dtype)
     b = nv.array(right.tolist(), dtype=right_dtype)
     expected = getattr(np, name)(values, right)
-    kind = (
-        bool
-        if expected.dtype.kind == "b"
-        else int if expected.dtype.kind == "i" else float
-    )
+    kind = int if expected.dtype.kind == "i" else float
     storage = nv.full(expected.size + 2, 17, dtype=kind)
     destination = storage[1:-1].reshape(shape)
     result = getattr(nv, name)(a, b, out=destination)
@@ -746,7 +742,7 @@ def test_special_binary_nan_zero_and_hazardous_overlap(name, reverse):
     )
 
 
-@pytest.mark.parametrize("name", ["add", "multiply", "less"])
+@pytest.mark.parametrize("name", ["bitwise_or", "bitwise_and", "less"])
 def test_boolean_row_operations_normalize_external_bytes(name):
     # Include vector blocks, a scalar tail, and noncanonical true bytes.
     raw = np.resize(np.array([0, 1, 2, 128, 255], dtype=np.uint8), (5, 35))
@@ -3143,7 +3139,7 @@ def test_native_iterator_factory_exhaustion_and_lifetime(shape, reverse):
         next(iterator)
 
 
-@pytest.mark.parametrize("dtype", [bool, int, float])
+@pytest.mark.parametrize("dtype", [int, float])
 @pytest.mark.parametrize("axis", [None, 0, 1, -1])
 @pytest.mark.parametrize("keepdims", [False, True])
 def test_direct_product_method_defaults_and_options(dtype, axis, keepdims):
@@ -3567,20 +3563,6 @@ def test_stepped_integer_sqrt_writes_only_the_output_lanes():
     assert nv.sqrt(source, out=output) is output
     np.testing.assert_array_equal(output, expected)
     np.testing.assert_array_equal(storage[:, :, 1::2], -3.0)
-
-
-@pytest.mark.parametrize("operation", ["sin", "sqrt"])
-def test_transcendental_strided_output_with_borrowed_boolean_bytes(operation):
-    raw = np.arange(120, dtype=np.uint8).reshape(2, 3, 4, 5)
-    raw[..., ::3] = 0
-    layout = np.s_[::-1, :, ::2, ::-2]
-    source = nv.asarray(raw.view(np.bool_))[layout]
-    target = nv.full(raw.shape, -1.0)
-    output = target[layout]
-    expected = getattr(np, operation)((raw[layout] != 0).astype(np.float64))
-    assert getattr(nv, operation)(source, out=output) is output
-    np.testing.assert_allclose(output, expected, rtol=1e-14)
-    np.testing.assert_array_equal(np.asarray(target)[..., 1::2], -1.0)
 
 
 @pytest.mark.parametrize("size", [113, 1023, 1024, 2057])

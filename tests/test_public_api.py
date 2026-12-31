@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 import nvarray as nv
+from bool_rule import refuses
 
 
 def test_public_exports_exist_and_are_unique():
@@ -235,6 +236,10 @@ def test_conversion_and_unary_public_calls(name, dtype, empty):
     if empty:
         values = values[:0]
     args = (7,) if name == "full_like" else ()
+    if refuses(name, dtype):
+        with pytest.raises(TypeError, match="bools"):
+            getattr(nv, name)(nv.array(values), *args)
+        return
     expected = getattr(np, name)(
         values.astype(float) if name in ("deg2rad", "rad2deg") else values, *args
     )
@@ -461,6 +466,10 @@ def test_diff_and_interp_arguments():
 def test_array_reduction_methods(name, axis, keepdims, dtype):
     values = np.array([[1, 0, 3], [2, 4, 1]], dtype=dtype)[:, ::-1]
     source = nv.array(values)
+    if refuses(name, dtype):
+        with pytest.raises(TypeError, match="bools"):
+            getattr(source, name)(axis=axis, keepdims=keepdims)
+        return
     actual = getattr(source, name)(axis=axis, keepdims=keepdims)
     expected = getattr(values, name)(axis=axis, keepdims=keepdims)
     np.testing.assert_allclose(actual, expected)
@@ -542,9 +551,12 @@ def test_binary_public_dtype_broadcast_and_output(name, dtype, empty):
     if empty:
         left = left[:0]
     args = (nv.array(left), nv.array(right))
+    refused = refuses(name, dtype)
     try:
         expected = getattr(np, name)(left, right)
     except TypeError:
+        refused = True
+    if refused:
         with pytest.raises(TypeError):
             getattr(nv, name)(*args)
         return

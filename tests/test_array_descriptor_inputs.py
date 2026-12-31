@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 import nvarray as nv
+from bool_rule import refuses
 from tests.test_public_paths import ENTRIES, observe
 from tests.test_binary_input_paths import native_view
 
@@ -51,9 +52,12 @@ def test_unary_descriptor_inputs(request, name, dtype, owned):
                 )
             else:
                 ref = getattr(np.ndarray, name)
+                refused = refuses(name, dtype)
                 try:
                     expected = ref(data)
                 except TypeError:
+                    refused = True
+                if refused:
                     observe(request, api(name), (a,), {}, error=TypeError)
                     continue
                 result = observe(request, api(name), (a,), {})

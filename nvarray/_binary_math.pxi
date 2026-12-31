@@ -200,8 +200,6 @@ def bitwise_xor(x1, x2, *, out=None, casting="same_kind"):
 def left_shift(x1, x2, *, out=None, casting="same_kind"):
     """Shift integer bits to the left.
 
-    Shift integer or Boolean operands left, producing integers.
-
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
@@ -211,8 +209,6 @@ def left_shift(x1, x2, *, out=None, casting="same_kind"):
 
 def right_shift(x1, x2, *, out=None, casting="same_kind"):
     """Shift integer bits to the right.
-
-    Shift integer or Boolean operands right, producing integers.
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.

@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 import nvarray as nv
+from bool_rule import refuses
 from tests.test_binary_input_paths import array_cases, assert_result
 from tests.test_public_paths import ENTRIES, observe
 
@@ -71,9 +72,12 @@ def test_binary_operator_inputs(request, api, left_dtype, right_dtype, owned):
             if not isinstance(native[0], nv.nvarray):
                 native = native[::-1]
                 expected = expected[::-1]
+            refused = refuses(op, left_dtype, right_dtype)
             try:
                 answer = ref(*expected)
             except TypeError:
+                refused = True
+            if refused:
                 observe(request, api, native, {}, error=TypeError)
                 continue
             actual = observe(request, api, native, {})
@@ -117,9 +121,12 @@ def test_inplace_independent_borrowed_overlap(request, api, dtype, step):
         saved = raw.copy()
         with warnings.catch_warnings(), np.errstate(all="ignore"):
             warnings.simplefilter("ignore", RuntimeWarning)
+            refused = refuses(descriptor, dtype)
             try:
                 reference(left_ref, right_ref)
             except TypeError:
+                refused = True
+            if refused:
                 observe(request, api, (left, right), {}, error=TypeError)
                 np.testing.assert_array_equal(raw, saved, strict=True)
                 continue
@@ -135,8 +142,6 @@ def test_inplace_independent_borrowed_overlap(request, api, dtype, step):
         (source, nv.empty(4, dtype=dtype)),
         {},
         error=(
-            TypeError
-            if descriptor == "__itruediv__" and dtype is not float
-            else ValueError
+            TypeError if descriptor == "__itruediv__" and dtype is int else ValueError
         ),
     )

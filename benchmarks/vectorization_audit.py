@@ -187,6 +187,9 @@ def irregular_logical_cases(widths=None, row_counts=None):
                         yield name, rows, width, layout, mode
 
 
+MATH = ("add", "multiply", "minimum", "maximum", "divide")
+
+
 def differential_sweep(seed=20261221, count=512):
     """Check irregular broadcast shapes, mixed types and offset/reversed views."""
     rng = np.random.default_rng(seed)
@@ -229,6 +232,9 @@ def differential_sweep(seed=20261221, count=512):
         left_kind, right_kind = (types[int(rng.integers(3))] for _ in range(2))
         a, na = operand(left_shape, left_kind)
         b, nb = operand(right_shape, right_kind)
+        # Bools don't take math.
+        if np.bool_ in (left_kind, right_kind) and name in MATH:
+            continue
         try:
             expected = getattr(np, name)(a, b)
             actual = getattr(nv, name)(na, nb)

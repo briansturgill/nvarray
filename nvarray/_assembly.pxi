@@ -424,8 +424,8 @@ def cross(a, b):
         x = y = 0
     if source._dims[x] not in (2, 3) or other._dims[y] not in (2, 3):
         raise ValueError("cross product requires vectors of length 2 or 3")
-    if kind == BOOL:
-        raise TypeError("Boolean subtraction is not supported")
+    if source._storage.kind == BOOL or other._storage.kind == BOOL:
+        _refuse_math(_CONVERT)
     count = _line_up(
         &first,
         left_dims,

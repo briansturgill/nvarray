@@ -86,6 +86,10 @@ index, axis, shape or count must be an `int`, not `np.int64`, `True` or another
 object with `__index__`. Read them with `_whole()`. Dtype
 arguments accept Python float, int, bool, supported strings and None wherever
 allowed.
+Bools take boolean operators and comparisons, nothing else. `mask + 1`,
+`x * mask`, `sin(mask)` and `mask.max()` raise `TypeError`, although NumPy allows
+them. This is on purpose too, so don't make them work because NumPy does. The
+rule is in `RULES.md`, and `tests/test_bool_rule.py` tests it.
 NumPy dtype objects and NumPy scalar classes are rejected. Use NumPy as a reference
 for the shared supported behavior. Workload substitution adapters are test
 infrastructure and do not define new public API requirements.

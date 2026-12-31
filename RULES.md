@@ -39,8 +39,13 @@ Inside:
 - Everything is float64, int64 or a one-byte bool.
 - An nvarray is never of mixed type. Check the type once, at the start, and
   never again.
-- The math stays machine-like. int64 wraps, bool + bool is bool, and an int
-  compared with a float is compared as float64.
+- The math stays machine-like. int64 wraps, and an int compared with a float is
+  compared as float64.
+- Bools take boolean operators and comparisons, nothing else (Owner). `& | ^ ~`
+  work between bools, comparisons and `logical_and` and the like also with numbers.
+  All other math raises `TypeError`, with a bool on either side, and says what to
+  write instead. A single `True` or `False` is no exception. Counting, choosing
+  and moving stay: `sum`, `mean`, `cumsum`, `any`, `all`, `where`, masks, sorting.
 - NaN is NaN. Nobody cares which NaN bits come back.
 - Signaling NaNs don't matter either. They get no tests and no code of their own.
 - When Python's rules don't apply, or you're in doubt, do what NumPy does.

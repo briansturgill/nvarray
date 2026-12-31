@@ -655,6 +655,8 @@ cdef object _cumulative(
     cdef nvarray_side side
     cdef Py_ssize_t ax = 0
     cdef int kind = FLOAT if a._storage.kind == FLOAT else INT
+    if product and a._storage.kind == BOOL:
+        _refuse_math("convert them with .astype(int)")
     if dtype is not None:
         kind = _dtype_code(dtype)
     if axis is not None:

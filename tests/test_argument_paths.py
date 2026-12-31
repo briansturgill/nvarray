@@ -221,7 +221,10 @@ def test_public_dtype_values(api):
         (StringOption("int64"), int),
     ]:
         if (name == "randint" and expected is float) or (
-            name == "std" and expected is not float
+            name == "std"
+            and expected is not float
+            or name == "var"
+            and expected is bool
         ):
             with pytest.raises(TypeError, match="dtype"):
                 operation(*args, dtype=dtype, **kwargs)

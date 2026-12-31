@@ -12,6 +12,7 @@ import pytest
 from manifold3d import Manifold
 
 import nvarray as qa
+from bool_rule import refuses
 from nvarray._core import _restore_pickled_buffer, _typed_buffer_view
 
 
@@ -1672,7 +1673,7 @@ def test_two_dimensional_strided_integer_arithmetic_wraps(operation):
     assert getattr(qa, operation)(left[:, :0], right[:, :0]).shape == (4, 0)
 
 
-@pytest.mark.parametrize("operation", ["add", "multiply"])
+@pytest.mark.parametrize("operation", ["bitwise_or", "bitwise_and"])
 def test_two_dimensional_strided_boolean_arithmetic_normalizes(operation):
     bits = np.resize(np.array([0, 1, 2, 128, 255], dtype=np.uint8), 48).reshape(6, 8)
     actual = _typed_buffer_view(bits.view(np.bool_), dtype=bool)
@@ -1681,7 +1682,7 @@ def test_two_dimensional_strided_boolean_arithmetic_normalizes(operation):
     assert getattr(qa, operation)(left, right).tobytes() == expected.tobytes()
 
 
-@pytest.mark.parametrize("operation", ["add", "multiply"])
+@pytest.mark.parametrize("operation", ["bitwise_or", "bitwise_and"])
 @pytest.mark.parametrize("transpose", [False, True])
 def test_mirrored_boolean_arithmetic_normalizes_odd_middle_row(operation, transpose):
     raw = np.resize(np.array([0, 2, 0, 128, 255], dtype=np.uint8), (17, 17))
@@ -2649,7 +2650,7 @@ def test_float_scalar_fast_path_matches_general_path(operation):
     data = [99.0, -0.0, 0.0, -2.0, float("inf"), float("nan")]
     for selection in (slice(1, None), slice(None, None, -1), slice(0, 0)):
         a = qa.array(data)[selection]
-        for scalar in (3, True, -0.0, float("inf"), float("nan"), 2**63 - 1):
+        for scalar in (3, -0.0, float("inf"), float("nan"), 2**63 - 1):
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", RuntimeWarning)
                 actual = operation(a, scalar)
@@ -2775,6 +2776,7 @@ def test_binary_operators_broadcast_mixed_dtypes_against_numpy(
             left = np.where(left == 0, 1, left).astype(left_dtype)
         else:
             right = np.where(right == 0, 1, right).astype(right_dtype)
+    refused = refuses(operation.__name__, left_dtype, right_dtype)
     actual_left = qa.array(left[:, ::-1].tolist(), dtype=left_dtype)[:, ::-1]
     actual_right = qa.array(right.tolist(), dtype=right_dtype)
     args = (actual_right, actual_left) if reverse else (actual_left, actual_right)
@@ -2783,6 +2785,8 @@ def test_binary_operators_broadcast_mixed_dtypes_against_numpy(
         try:
             expected = operation(*expected_args)
         except TypeError:
+            refused = True
+        if refused:
             with pytest.raises(TypeError):
                 operation(*args)
             return
@@ -2837,6 +2841,7 @@ def test_binary_operators_scalar_sides_against_numpy(operation, dtype, scalar, r
         ),
         dtype=dtype,
     )
+    refused = refuses(operation.__name__, dtype, type(scalar))
     actual = qa.array(values.tolist(), dtype=dtype)
     args = (scalar, actual) if reverse else (actual, scalar)
     expected_args = (scalar, values) if reverse else (values, scalar)
@@ -2844,6 +2849,8 @@ def test_binary_operators_scalar_sides_against_numpy(operation, dtype, scalar, r
         try:
             expected = operation(*expected_args)
         except TypeError:
+            refused = True
+        if refused:
             with pytest.raises(TypeError):
                 operation(*args)
             return
@@ -2889,10 +2896,13 @@ def test_inplace_operator_dtype_pairs_against_numpy(operation, dtype, operand_dt
     expected = expected_base[:, ::-1]
     actual = actual_base[:, ::-1]
     other = qa.array(operand.tolist(), dtype=operand_dtype)
+    refused = refuses(operation.__name__, dtype, operand_dtype)
     with np.errstate(all="ignore"):
         try:
             operation(expected, operand)
         except TypeError:
+            refused = True
+        if refused:
             with pytest.raises(TypeError):
                 operation(actual, other)
             np.testing.assert_array_equal(actual_base.tolist(), values)
@@ -2909,9 +2919,12 @@ def test_inplace_operator_dtype_pairs_against_numpy(operation, dtype, operand_dt
 def test_unary_operator_dtypes_against_numpy(operation, dtype):
     values = np.array([0, 2, -3, 5], dtype=dtype)[::-1]
     actual = qa.array(values[::-1].tolist(), dtype=dtype)[::-1]
+    refused = refuses(operation.__name__, dtype)
     try:
         expected = operation(values)
     except TypeError:
+        refused = True
+    if refused:
         with pytest.raises(TypeError):
             operation(actual)
         return
@@ -3209,9 +3222,6 @@ def _as_numpy_result(value):
         ("left_shift", [[-9, 7], [18, -17]], [2, 3], int),
         ("right_shift", [[-9, 7], [18, -17]], [2, 3], int),
         ("bitwise_xor", [[True, False], [False, True]], [False, True], bool),
-        ("floor_divide", [[True, False], [False, True]], [True, True], bool),
-        ("left_shift", [[True, False], [False, True]], [1, 2], bool),
-        ("right_shift", [[True, False], [False, True]], [1, 2], bool),
     ],
 )
 def test_added_binary_functions_match_numpy(name, left, right, dtype):
@@ -3225,11 +3235,7 @@ def test_added_binary_functions_match_numpy(name, left, right, dtype):
     actual_parts = actual if isinstance(actual, tuple) else (actual,)
     expected_parts = expected if isinstance(expected, tuple) else (expected,)
     for actual_part, expected_part in zip(actual_parts, expected_parts):
-        actual_dtype = np.dtype(actual_part.dtype)
-        if dtype is bool and name in ("floor_divide", "left_shift", "right_shift"):
-            assert actual_dtype.kind == expected_part.dtype.kind == "i"
-        else:
-            assert actual_dtype == expected_part.dtype
+        assert np.dtype(actual_part.dtype) == expected_part.dtype
 
 
 @pytest.mark.parametrize(
@@ -3577,7 +3583,7 @@ def test_apple_binary_division_flags_match_scalar(operation, divisor, incoming):
             gc.enable()
 
 
-@pytest.mark.parametrize("dtype, decimals", [(int, -1), (bool, 0), (float, 1)])
+@pytest.mark.parametrize("dtype, decimals", [(int, -1), (float, 1)])
 def test_round_output_matches_result_dtype(dtype, decimals):
     source = qa.array([4, 18, 29], dtype=dtype)
     expected = qa.round(source, decimals)
@@ -3847,7 +3853,7 @@ def test_reversed_contiguous_unary_matches_strided_state(name):
 
 
 @pytest.mark.parametrize("name", ["sin", "arccos", "arctan", "exp"])
-@pytest.mark.parametrize("dtype", [float, int, bool])
+@pytest.mark.parametrize("dtype", [float, int])
 @pytest.mark.parametrize("shape", [(2, 1, 7), (2, 1, 3, 7)])
 def test_reversed_contiguous_unary_multidimensional_inputs(name, dtype, shape):
     values = (np.arange(np.prod(shape)).reshape(shape) % 3 - 1).astype(dtype)
@@ -4000,7 +4006,7 @@ def test_integer_broadcast_overlapping_output(name, external):
     np.testing.assert_array_equal(actual.tolist(), expected)
 
 
-@pytest.mark.parametrize("dtype", [float, int, bool])
+@pytest.mark.parametrize("dtype", [float, int])
 def test_remainder_zero_and_sign_match_numpy(dtype):
     values = [0, 1, 2] if dtype is not float else [-4, -0.0, 0.0, 4]
     actual = qa.array(values, dtype=dtype)
@@ -4459,7 +4465,7 @@ def test_inplace_integer_overflow_aliases_and_fallbacks(operation):
     assert actual.tolist() == [1, 2]
 
 
-@pytest.mark.parametrize("operation", [operator.iadd, operator.imul])
+@pytest.mark.parametrize("operation", [operator.iand, operator.ior, operator.ixor])
 def test_inplace_boolean_operations(operation):
     for rhs in (True, False, [True, False, True]):
         data = np.array([True, False, True])
@@ -4479,7 +4485,7 @@ def test_integer_power_and_boolean_operators():
     a = qa.array([3, -3, 5])
     assert (a**13).tolist() == (np.array([3, -3, 5]) ** 13).tolist()
     b = qa.array([True, False])
-    assert (b + b).tolist() == [True, False]
+    assert (b | b).tolist() == [True, False]
     assert (~b).tolist() == [False, True]
     assert ((b & ~b) | b).tolist() == [True, False]
     assert (True & b).tolist() == [True, False]
@@ -4738,7 +4744,7 @@ def test_positive_copies_and_supports_output_options(dtype):
     out = qa.array([8, 8, 8], dtype=dtype)
     assert qa.positive(a, out=out) is out
     assert out.tolist() == [dtype(3), dtype(-2), dtype(1)]
-    with pytest.raises(TypeError, match="Boolean"):
+    with pytest.raises(TypeError, match="bools"):
         qa.positive(qa.array([True]))
 
 
@@ -4753,7 +4759,7 @@ def test_positive_strided_multidimensional_view_is_independent(dtype):
     assert actual[0, 0, 0] == dtype(source[0, -1, 0])
 
 
-@pytest.mark.parametrize("dtype", [float, int, bool])
+@pytest.mark.parametrize("dtype", [float, int])
 def test_absolute_strided_multidimensional_views(dtype):
     source = (np.arange(120, dtype=np.int64) - 60).astype(dtype).reshape(3, 4, 10)
     actual = qa.array(source, dtype=dtype)
@@ -4772,7 +4778,7 @@ def test_absolute_strided_multidimensional_views(dtype):
                 assert result.tobytes() == np.abs(reference).tobytes()
 
 
-@pytest.mark.parametrize("dtype", [float, int, bool])
+@pytest.mark.parametrize("dtype", [float, int])
 @pytest.mark.parametrize("size", [0, 1, 2, 3, 4, 5, 6, 7])
 def test_absolute_step_two_small_and_tail_lengths(dtype, size):
     source = (np.arange(size * 2, dtype=np.int64) - 5).astype(dtype)
@@ -5039,7 +5045,7 @@ def test_squared_distance_matches_subtraction_and_dot(dtype, size):
     a = qa.array([1, 0, -2, 3, 4][:size], dtype=dtype)[::-1]
     b = qa.array([0, 2, 3, 1, -1][:size], dtype=dtype)[::-1]
     if dtype is bool:
-        with pytest.raises(TypeError, match="Boolean subtraction"):
+        with pytest.raises(TypeError, match="bools"):
             qa.squared_distance(a, b)
     else:
         difference = b - a
@@ -5908,24 +5914,19 @@ def test_small_extreme_matches_general_nan_and_flags(operation, bits):
         assert fenv.fesetexceptflag(ctypes.byref(saved), 31) == 0
 
 
-@pytest.mark.parametrize("dtype", [int, bool])
 @pytest.mark.parametrize("name", ["amin", "amax"])
-def test_contiguous_integer_and_bool_extreme_reductions(name, dtype):
-    values = (
-        [-(2**63), 2**63 - 1, -3, 0, 1]
-        if dtype is int
-        else [True, False, False, True, True]
-    ) * 21
-    actual = qa.array(values, dtype=dtype)
-    expected = getattr(np, name)(np.array(values, dtype=dtype))
+def test_contiguous_integer_extreme_reductions(name):
+    values = [-(2**63), 2**63 - 1, -3, 0, 1] * 21
+    actual = qa.array(values, dtype=int)
+    expected = getattr(np, name)(np.array(values))
     result = getattr(qa, name)(actual)
-    assert type(result) is dtype
+    assert type(result) is int
     assert result == expected
     assert getattr(qa, name)(actual, axis=0, keepdims=True).tolist() == [expected]
 
 
-@pytest.mark.parametrize("operation", [qa.amin, qa.amax])
-def test_single_row_boolean_column_extrema_read_any_true_byte(operation):
+@pytest.mark.parametrize("operation", [qa.all, qa.any])
+def test_single_row_boolean_columns_read_any_true_byte(operation):
     raw = bytes((2, 255, 0, 1))
     source = qa.frombuffer(bytearray(raw), dtype=bool).reshape((1, 4))
     assert operation(source, axis=0).tolist() == [True, True, False, True]
@@ -6872,16 +6873,12 @@ def test_exponential_vector_guard_matches_scalar_fallback(name, position, bits):
         ("fabs", float, [-4.5, -0.5, -0.0, 2.0, 7.25]),
         ("floor", float, [-0.0, 0.0, -3.5, float("inf"), float("-inf")]),
         ("floor", int, [-(2**63), 2**63 - 1, -3, 0, 1]),
-        ("floor", bool, [True, False, False, True, True]),
         ("ceil", float, [-0.0, 0.0, -3.5, float("inf"), float("-inf")]),
         ("ceil", int, [-(2**63), 2**63 - 1, -3, 0, 1]),
-        ("ceil", bool, [True, False, False, True, True]),
         ("round", float, [-0.0, 0.0, -3.5, float("inf"), float("-inf")]),
         ("round", int, [-(2**63), 2**63 - 1, -3, 0, 1]),
-        ("round", bool, [True, False, False, True, True]),
         ("absolute", float, [-0.0, 0.0, -3.5, float("inf"), float("-inf")]),
         ("absolute", int, [-(2**63), 2**63 - 1, -3, 0, 1]),
-        ("absolute", bool, [True, False, False, True, True]),
     ],
 )
 def test_unary_contiguous_matches_strided_and_numpy(name, dtype, values):
@@ -7486,7 +7483,7 @@ def test_logical_not_simd_matches_strided_flags(size):
 
 @pytest.mark.parametrize(
     ("value_dtype", "lower_dtype", "upper_dtype"),
-    [(int, int, float), (float, int, int), (bool, bool, bool)],
+    [(int, int, float), (float, int, int)],
 )
 def test_clip_broadcasts_strided_values_and_mixed_dtypes(
     value_dtype, lower_dtype, upper_dtype
@@ -7608,8 +7605,8 @@ def test_contiguous_extrema_match_strided_fallback(operation, dtype):
     b_strided = qa.array([x for value in other for x in (value, 0)], dtype=dtype)[::2]
     for left, right, reference_left, reference_right in (
         (a, b, a_strided, b_strided),
-        (a, True, a_strided, True),
-        (False, a, False, a_strided),
+        (a, 1, a_strided, 1),
+        (0, a, 0, a_strided),
     ):
         actual = operation(left, right)
         expected = operation(reference_left, reference_right)
@@ -7832,10 +7829,8 @@ def test_contiguous_array_bitwise_matches_strided(name, op, dtype):
     [
         (int, -(2**63)),
         (int, 2**63 - 1),
-        (int, True),
         (bool, False),
         (bool, True),
-        (bool, -3),
     ],
 )
 def test_contiguous_scalar_bitwise_matches_strided(name, op, dtype, scalar):
@@ -7855,9 +7850,7 @@ def test_contiguous_scalar_bitwise_matches_strided(name, op, dtype, scalar):
             (scalar, actual, getattr(np, name)(scalar, reference)),
         ):
             result = operation(left, right)
-            assert result.dtype is (
-                bool if dtype is bool and type(scalar) is bool else int
-            )
+            assert result.dtype is dtype
             np.testing.assert_array_equal(result.tolist(), expected)
             fallback = (
                 operation(strided, scalar)
@@ -7898,7 +7891,7 @@ def test_strided_bitwise_multidimensional_views(name, op, dtype):
             np.testing.assert_array_equal(
                 operation(left.T, right.T).tolist(), expected.T
             )
-            for scalar in (True, -3):
+            for scalar in (True, False) if dtype is bool else (5, -3):
                 expected_scalar = getattr(np, name)(expected_left, scalar)
                 np.testing.assert_array_equal(
                     operation(left, scalar).tolist(), expected_scalar
@@ -8617,10 +8610,10 @@ def test_cumulative_batched_columns(name, transposed):
 
 @pytest.mark.parametrize("step", [-2, -1, 1, 2])
 @pytest.mark.parametrize("dtype", [bool, int])
-def test_boolean_cumprod_zero_tail(step, dtype):
-    raw = np.full(73, 19, dtype=np.uint8)
+def test_cumprod_zero_tail(step, dtype):
+    raw = np.ones(73, dtype=np.int64)
     raw[36] = 0
-    source = qa.asarray(raw.view(np.bool_))[::step]
+    source = qa.asarray(raw)[::step]
     output = qa.empty(source.shape, dtype=dtype)
     assert qa.cumprod(source, dtype=dtype, out=output) is output
     np.testing.assert_array_equal(
@@ -8647,6 +8640,8 @@ def test_numeric_predicates_classify_strided_special_values(name):
 )
 @pytest.mark.parametrize("dtype", [np.int64, np.bool_, np.float64])
 def test_numeric_predicates_on_rank_four_views_and_strided_outputs(name, dtype):
+    if refuses(name, dtype):
+        pytest.skip("bools have no sign")
     raw = (np.arange(5 * 3 * 11).reshape(5, 3, 1, 11) % 9) - 4
     data = raw.astype(dtype)
     if dtype is np.float64:
@@ -8875,6 +8870,8 @@ def test_predicates_on_collapsed_stepped_spans(step):
 )
 @pytest.mark.parametrize("dtype", [np.float64, np.int64, np.bool_])
 def test_numeric_predicates_on_column_major_input(name, dtype):
+    if refuses(name, dtype):
+        pytest.skip("bools have no sign")
     raw = (np.arange(3 * 5 * 7).reshape(3, 5, 7) - 50).astype(dtype)
     if dtype is np.float64:
         raw[1, 0, :3] = [np.nan, np.inf, -np.inf]
@@ -8918,12 +8915,7 @@ def test_numeric_predicates_on_column_major_input(name, dtype):
 )
 @pytest.mark.parametrize("dtype", [np.int64, np.bool_, np.float64])
 def test_column_major_binary_output_order(name, dtype):
-    if (
-        dtype is np.float64
-        and name.startswith("bitwise_")
-        or dtype is np.bool_
-        and name == "subtract"
-    ):
+    if dtype is np.float64 and name.startswith("bitwise_") or refuses(name, dtype):
         pytest.skip("operation does not support this dtype")
     left_data = np.arange(-70, 38).reshape(3, 4, 9).astype(dtype)[1:].T
     right_data = ((np.arange(72) % 5) + 1).reshape(2, 4, 9).astype(dtype).T

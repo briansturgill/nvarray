@@ -375,13 +375,12 @@ def test_integer_input_requires_floating_conversion(name, casting):
 
 
 @pytest.mark.parametrize("name", ["floor", "ceil", "trunc"])
-@pytest.mark.parametrize("dtype", [int, bool])
-def test_integral_rounding_preserves_dtype(name, dtype):
-    values = np.array([1, 0, -2], dtype=dtype)
-    result = getattr(nv, name)(nv.array(values.tolist(), dtype=dtype), casting="no")
+def test_integral_rounding_preserves_dtype(name):
+    values = np.array([1, 0, -2])
+    result = getattr(nv, name)(nv.array(values.tolist()), casting="no")
     expected = getattr(np, name)(values, casting="no")
     np.testing.assert_array_equal(result, expected)
-    assert result.dtype is dtype
+    assert result.dtype is int
 
 
 @pytest.mark.parametrize(

@@ -1522,8 +1522,6 @@ cdef class nvarray:
 
     def __pos__(self):
         """Return an elementwise positive copy."""
-        if self._storage.kind == BOOL:
-            raise TypeError("Boolean positive is not supported")
         return _single(self, nvarray_positive)
 
     def __abs__(self):
@@ -1556,7 +1554,7 @@ cdef class nvarray:
         if not self._storage.readonly and _change_few(self, value, nvarray_divide):
             return self
         self._require_writable()
-        if self._storage.kind != FLOAT:
+        if self._storage.kind == INT:
             raise TypeError("in-place division requires a float array")
         return _calculate_inplace(self, value, nvarray_divide)
 

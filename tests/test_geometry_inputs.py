@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 import nvarray as nv
+from bool_rule import refuses
 from tests.test_public_paths import ENTRIES, observe
 
 
@@ -27,7 +28,7 @@ def test_distance_inputs(request, api, left_dtype, right_dtype, owned):
             raw = (np.arange(n * abs(step)) % 5 - 2).astype(left_dtype)[::step]
             other = (np.arange(n * abs(step)) % 7 - 3).astype(right_dtype)[::-step]
             a, b = nv.asarray(raw, copy=owned), nv.asarray(other, copy=owned)
-            if name == "squared_distance" and left_dtype is right_dtype is bool:
+            if refuses(name, left_dtype, right_dtype):
                 observe(request, api, (a, b), {}, error=TypeError)
                 continue
             expected = (
@@ -53,6 +54,9 @@ def test_vector_length_inputs(request, api, dtype, owned):
         for step in (1, 2, -2):
             raw = (np.arange(n * abs(step)) % 5 - 2).astype(dtype)[::step]
             a = nv.asarray(raw, copy=owned)
+            if refuses(name, dtype):
+                observe(request, api, (a,), {}, error=TypeError)
+                continue
             with warnings.catch_warnings(), np.errstate(all="ignore"):
                 warnings.simplefilter("ignore", RuntimeWarning)
                 if name == "squared_length":

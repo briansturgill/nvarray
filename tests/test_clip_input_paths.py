@@ -13,9 +13,7 @@ APIS = [api for api in sorted(ENTRIES) if api.rsplit(".", 1)[-1] == "clip"]
 
 
 @pytest.mark.parametrize("api", APIS)
-@pytest.mark.parametrize(
-    "dtype,bound_dtype", list(product((float, int, bool), repeat=2))
-)
+@pytest.mark.parametrize("dtype,bound_dtype", list(product((float, int), repeat=2)))
 @pytest.mark.parametrize("owned", (True, False), ids=("owned", "borrowed"))
 def test_clip_inputs(request, api, dtype, bound_dtype, owned):
     for shape in ((17,), (3, 5), (2, 3, 5), (2, 1, 3, 5), (0, 3)):

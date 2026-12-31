@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 import nvarray as nv
+from bool_rule import refuses
 
 
 def assert_result(actual, expected):
@@ -192,8 +193,8 @@ def test_broadcast_destination_alias(name, width, reverse, shift):
 )
 @pytest.mark.parametrize("reverse", [False, True])
 def test_mixed_broadcast_types(name, left_dtype, right_dtype, reverse):
-    if name == "subtract" and left_dtype is right_dtype is bool:
-        pytest.skip("Boolean subtraction is unsupported")
+    if refuses(name, left_dtype, right_dtype):
+        pytest.skip("bools don't take math")
     matrix = (np.arange(65 * 3).reshape(65, 3) % 7 + 1).astype(left_dtype)
     row = np.array([2, 3, 4], dtype=right_dtype)
     if reverse:
@@ -399,7 +400,7 @@ def test_where_matching_matrix_with_repeated_operand(dtype):
 
 @pytest.mark.parametrize("name", ["hypot", "arctan2"])
 @pytest.mark.parametrize(
-    "left_dtype,right_dtype", list(itertools.product([bool, int, float], repeat=2))
+    "left_dtype,right_dtype", list(itertools.product([int, float], repeat=2))
 )
 def test_binary_math_fused_types(name, left_dtype, right_dtype):
     a = (np.arange(65 * 5).reshape(65, 5) % 7 - 3).astype(left_dtype)
@@ -728,7 +729,6 @@ def test_logical_not_and_small_where_paths(dtype, size):
         ("negative", int),
         ("absolute", float),
         ("absolute", int),
-        ("absolute", bool),
         ("positive", float),
         ("positive", int),
         ("invert", bool),
@@ -822,6 +822,8 @@ def test_mixed_logical_three_column_dispatch(name, source_dtype, row_dtype):
 def test_cumulative_typed_transposed_and_strided_outputs(
     name, source_dtype, target_dtype, axis
 ):
+    if refuses(name, source_dtype):
+        pytest.skip("bools don't take math")
     values = (np.arange(3 * 17 * 12).reshape(3, 17, 12) % 3 - 1).astype(source_dtype)
     if source_dtype is float:
         values += 0.25
@@ -963,26 +965,23 @@ def test_large_axis_zero_column_blocks(name, width, reverse):
         assert_result(getattr(nv, name)(source, axis=0), expected)
 
 
-@pytest.mark.parametrize("dtype", [int, bool])
 @pytest.mark.parametrize(
     "name", ["sqrt", "floor", "ceil", "degrees", "radians", "sign"]
 )
-def test_unary_nonfloat_native_types(dtype, name):
-    data = (np.arange(129 * 7).reshape(129, 7) % 11).astype(dtype)
-    if name != "sqrt" and dtype is int:
+def test_unary_integer_native_types(name):
+    data = np.arange(129 * 7).reshape(129, 7) % 11
+    if name != "sqrt":
         data[::2] *= -1
     source = nv.array(data)
     for a, b in ((data, source), (data[:, ::-2], source[:, ::-2])):
-        if name == "sign" and dtype is bool:
-            expected = a.copy()
-        elif name in ("floor", "ceil", "sign"):
+        if name in ("floor", "ceil", "sign"):
             expected = getattr(np, name)(a)
         else:
-            # nvarray promotes these operations to float64 even for Boolean input.
+            # nvarray promotes these operations to float64.
             expected = getattr(np, name)(a.astype(np.float64))
         actual = getattr(nv, name)(b)
         np.testing.assert_allclose(actual, expected, rtol=2e-15, atol=1e-15)
-        assert actual.dtype is (dtype if name in ("floor", "ceil", "sign") else float)
+        assert actual.dtype is (int if name in ("floor", "ceil", "sign") else float)
 
 
 @pytest.mark.parametrize("name", ["add", "subtract", "multiply", "divide"])
@@ -1033,17 +1032,17 @@ def test_direct_strided_integer_bitwise_output_dispatch(name, step):
     assert_result(out, getattr(np, name)(data[::step], 17))
 
 
-@pytest.mark.parametrize("dtype", [bool, int, float])
+@pytest.mark.parametrize("dtype", [int, float])
 @pytest.mark.parametrize("bounds", ["scalar", "array", "lower", "upper"])
 def test_strided_clip_types_and_bound_forms(dtype, bounds):
     data = (np.arange(33 * 14).reshape(33, 14) % 13 - 6).astype(dtype)
     source = nv.array(data)[:, ::-2]
     view = data[:, ::-2]
     if bounds == "scalar":
-        lo, hi = (0, 2) if dtype is bool else (-3, 2)
+        lo, hi = -3, 2
     else:
-        lo = np.full(view.shape, False if dtype is bool else -3, dtype=dtype)
-        hi = np.full(view.shape, True if dtype is bool else 2, dtype=dtype)
+        lo = np.full(view.shape, -3, dtype=dtype)
+        hi = np.full(view.shape, 2, dtype=dtype)
         if bounds == "upper":
             lo = None
         if bounds == "lower":
@@ -1059,9 +1058,7 @@ def test_strided_clip_types_and_bound_forms(dtype, bounds):
     expected = np.clip(view, lo, hi)
     actual = nv.clip(source, operand(lo), operand(hi))
     assert_result(actual, expected)
-    out = nv.empty(
-        expected.shape, dtype={"b": bool, "i": int, "f": float}[expected.dtype.kind]
-    )
+    out = nv.empty(expected.shape, dtype={"i": int, "f": float}[expected.dtype.kind])
     assert nv.clip(source, operand(lo), operand(hi), out=out) is out
     assert_result(out, expected)
 
@@ -1218,6 +1215,8 @@ def test_cumulative_transposed_grouped_and_flattened(dtype, target_dtype, name):
     data = (np.arange(17 * 33).reshape(17, 33) % 3 - 1).astype(dtype)
     source = nv.array(data.T.copy()).T
     operation = getattr(nv, name)
+    if refuses(name, dtype):
+        pytest.skip("bools don't take math")
     for axis in (0, None):
         expected = getattr(np, name)(data, dtype=target_dtype, axis=axis)
         assert_result(operation(source, axis=axis, dtype=target_dtype), expected)
@@ -1258,23 +1257,21 @@ def test_product_leading_zero_and_vecdot_distinct_input():
     np.testing.assert_array_equal(nv.vecdot(nv.array(a), nv.array(b)), np.sum(a * b))
 
 
-def test_reversed_integer_comparison_tail_and_boolean_multiply():
+def test_reversed_integer_comparison_tail_and_boolean_and():
     for size in (8, 9, 24, 25, 41):
         a = np.arange(size, dtype=np.int64) - 11
         b = np.resize(np.array([0, 1, -2], dtype=np.int64), size)
         na, nb = nv.array(a)[::-1], nv.array(b)[::-1]
         assert_result(nv.not_equal(na, nb), np.not_equal(a[::-1], b[::-1]))
         assert_result(
-            nv.multiply(nv.array(a.astype(bool))[::-1], nv.array(b.astype(bool))[::-1]),
-            np.multiply(a[::-1].astype(bool), b[::-1].astype(bool)),
+            nv.bitwise_and(
+                nv.array(a.astype(bool))[::-1], nv.array(b.astype(bool))[::-1]
+            ),
+            np.bitwise_and(a[::-1].astype(bool), b[::-1].astype(bool)),
         )
 
 
-def test_clip_boolean_scalar_bounds_and_repeat_guard():
-    values = np.resize(np.array([True, False, True]), (65, 8))
-    source = nv.array(values)[:, ::-2]
-    for low, high in ((False, True), (True, True), (False, False)):
-        assert_result(nv.clip(source, low, high), np.clip(values[:, ::-2], low, high))
+def test_any_of_repeated_zeros():
     assert_result(nv.any(nv.array(np.repeat(np.zeros(129), 2))[::2]), np.asarray(False))
 
 
@@ -1350,8 +1347,7 @@ def test_parallel_predicate_repeated_calls(name):
             assert_result(a, reference)
 
 
-@pytest.mark.parametrize("name", ["cumsum", "cumprod"])
-def test_boolean_default_integer_cumulative_layouts(name):
+def test_boolean_default_integer_cumulative_layouts():
     raw = np.arange(33 * 17).reshape(33, 17) % 3 != 0
     for view, source in (
         (raw, nv.array(raw)),
@@ -1359,9 +1355,7 @@ def test_boolean_default_integer_cumulative_layouts(name):
         (raw, nv.array(raw.T.copy()).T),
     ):
         for axis in (None, 0, 1):
-            assert_result(
-                getattr(nv, name)(source, axis=axis), getattr(np, name)(view, axis=axis)
-            )
+            assert_result(nv.cumsum(source, axis=axis), np.cumsum(view, axis=axis))
 
 
 @pytest.mark.parametrize("dtype", [int, float])

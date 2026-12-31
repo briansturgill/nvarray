@@ -301,6 +301,10 @@ def test_reshape_copy_control(method):
 @pytest.mark.parametrize("dtype", [float, int, bool])
 def test_variance_dtype(dtype):
     source = [[1.0, 2.0, 4.0], [2.0, 4.0, 8.0]]
+    if dtype is bool:
+        with pytest.raises(TypeError, match="dtype"):
+            nv.var(source, axis=1, dtype=dtype)
+        return
     np.testing.assert_array_equal(
         nv.var(source, axis=1, dtype=dtype), np.var(source, axis=1, dtype=dtype)
     )

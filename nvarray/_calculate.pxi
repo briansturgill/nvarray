@@ -197,21 +197,48 @@ cdef inline bint _run_apart(nvarray value, nvarray output, Py_ssize_t size) noex
     return stop <= first or last <= start
 
 
+cdef str _CONVERT = "convert them with .astype(int) or .astype(float)"
+
+
+cdef int _refuse_math(object use) except -1:
+    raise TypeError(f"bools don't take math; {use}")
+
+
+cdef int _bool_calculation(int left, int right, int op) except -1:
+    # Bools take boolean operators and comparisons, and nothing else.
+    cdef bint both = left == right
+    if nvarray_and <= op <= nvarray_xor:
+        if both:
+            return BOOL
+        raise TypeError(
+            "&, | and ^ take two bools or two ints; use logical_and(), logical_or() or "
+            "logical_xor(), or convert the bools with .astype(int)"
+        )
+    if both and op == nvarray_add:
+        return _refuse_math("use | for or, or .astype(int) to count")
+    if both and op == nvarray_multiply:
+        return _refuse_math("use & for and, or .astype(int) to count")
+    if both and op == nvarray_subtract:
+        return _refuse_math("use ^ for a difference, or .astype(int) to count")
+    if op <= nvarray_multiply:
+        return _refuse_math("use where() to choose, or .astype(int) to count")
+    if nvarray_maximum <= op <= nvarray_fmin and both:
+        return _refuse_math("use | for the larger and & for the smaller")
+    return _refuse_math(_CONVERT)
+
+
 cdef inline int _calculation_kind(int left, int right, int op) except -1:
     # The one look at the types: what the result is, or why there is none.
     if nvarray_logical_and <= op <= nvarray_logical_xor:
         return BOOL
+    if left == BOOL or right == BOOL:
+        return _bool_calculation(left, right, op)
     if op == nvarray_divide or op >= nvarray_copysign:
         return FLOAT
     if left == FLOAT or right == FLOAT:
         if nvarray_and <= op <= nvarray_shift_right:
             raise TypeError("bitwise operators require integer or Boolean arrays")
         return FLOAT
-    if left == BOOL and right == BOOL:
-        if op == nvarray_subtract:
-            raise TypeError("Boolean subtraction is not supported")
-        if op < nvarray_shift_left or op >= nvarray_maximum:
-            return BOOL
     return INT
 
 
@@ -291,8 +318,12 @@ cdef inline object _power_operand(object value):
     # The float power loop reads only float64.
     if type(value) is float:
         return value
+    if PyBool_Check(value):
+        _refuse_math(_CONVERT)
     if _is_number(value):
         return _float_number(value)
+    if (<nvarray>value)._storage.kind == BOOL:
+        _refuse_math(_CONVERT)
     return value if (<nvarray>value)._storage.kind == FLOAT else value.astype(float)
 
 

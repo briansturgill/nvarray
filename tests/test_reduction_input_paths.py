@@ -6,6 +6,7 @@ import numpy as np
 import pytest
 
 import nvarray as nv
+from bool_rule import refuses
 from tests.test_public_paths import ENTRIES, observe
 
 REDUCTIONS = {
@@ -99,6 +100,9 @@ def test_reduction_inputs(request, api, dtype, owned):
                 for keepdims in (False, True)
             ]
             for kw in options:
+                if refuses(name, dtype):
+                    observe(request, api, (source,), kw, error=TypeError)
+                    continue
                 try:
                     expected = reference(raw, **kw)
                 except (TypeError, ValueError) as exc:

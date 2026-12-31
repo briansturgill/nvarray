@@ -69,11 +69,13 @@ cdef extern from "_kernels/library.h":
 
 cdef inline int _single_kind(int kind, int op) except -1:
     # What the answer is, or why there is none.
+    if kind == BOOL and op != nvarray_invert and (
+        op <= nvarray_rint or op == nvarray_sign_bit or op == nvarray_library
+    ):
+        _refuse_math(_CONVERT)
     if op <= nvarray_sign:
         if op == nvarray_invert and kind == FLOAT:
             raise TypeError("bitwise inversion requires integer or Boolean arrays")
-        if op == nvarray_negative and kind == BOOL:
-            raise TypeError("Boolean negation is not supported")
         return kind
     if op <= nvarray_rint or op == nvarray_library:
         return FLOAT
@@ -101,7 +103,7 @@ cdef object _single(
     else:
         a = _as_array(value)
         scalar = _is_scalar_input(value)
-    if a._storage.kind != FLOAT and nvarray_floor <= op <= nvarray_trunc:
+    if a._storage.kind == INT and nvarray_floor <= op <= nvarray_trunc:
         op = nvarray_positive  # Whole already, and it keeps its type.
     kind = _single_kind(a._storage.kind, op)
     if op == nvarray_library:
@@ -403,7 +405,7 @@ def fabs(x, *, out=None, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    if _operand_kind(x) != FLOAT:
+    if _operand_kind(x) == INT:
         _check_input_casting(casting, x, _ARG_MISSING, floating=True)
         x = _plain_operand(x)
         x = float(x) if _is_number(x) else (<nvarray>x).astype(float)
@@ -429,8 +431,6 @@ def positive(x, *, out=None, casting="same_kind"):
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
     Outputs may expand the broadcast shape.
     """
-    if _operand_kind(x) == BOOL:
-        raise TypeError("Boolean positive is not supported")
     return _single_named(x, nvarray_positive, "positive", out, casting)
 
 
@@ -509,6 +509,8 @@ cdef object _scaled(
 ):
     # Only an overflow is worth a warning here, as in NumPy.
     cdef int found = 0
+    if _operand_kind(value) == BOOL:
+        _refuse_math(_CONVERT)
     if type(casting) is not str or casting != "same_kind":
         _check_input_casting(casting, value, _ARG_MISSING, floating=True)
         _validate_casting(casting)
@@ -552,8 +554,7 @@ def round(a, decimals=0, *, out=None):
     """Round elements to the specified decimal places.
 
     Round to decimal places with ties to even; `around` is an alias.
-    Boolean inputs retain their type at zero decimal places. Nonzero decimal
-    places require numeric input. Integer inputs retain their integer type.
+    Integer inputs retain their integer type.
 
     Scaling can differ from Python's scalar `round` and can overflow for
     extreme magnitudes. `out` reuses a writable destination with the exact
@@ -567,8 +568,8 @@ def round(a, decimals=0, *, out=None):
     out = _normalize_out(out)
     source = _as_array(a)
     kind = source._storage.kind
-    if kind == BOOL and digits != 0:
-        raise TypeError("decimal rounding is not supported for Boolean arrays")
+    if kind == BOOL:
+        _refuse_math(_CONVERT)
     if out is not None:
         output = _require_output(out, _is_scalar_input(a))
         if output._shape != source._shape:
@@ -612,15 +613,11 @@ def square(x, *, out=None, casting="same_kind"):
     cdef int found = 0
     cdef object result
     if type(casting) is not str or casting != "same_kind":
-        if casting in ("no", "equiv") and _operand_kind(x) == BOOL:
-            raise TypeError("Boolean squares require integer promotion")
         _check_input_casting(casting, x, _ARG_MISSING, floating=False)
         _validate_casting(casting)
     x = _plain_operand(x)
-    if PyBool_Check(x):
-        x = int(x)
-    elif not _is_number(x) and (<nvarray>x)._storage.kind == BOOL:
-        x = (<nvarray>x).astype(int)
+    if PyBool_Check(x) or not _is_number(x) and (<nvarray>x)._storage.kind == BOOL:
+        _refuse_math(_CONVERT)
     result = _calculate(x, x, nvarray_multiply, out, casting, &found)
     if found:
         _warn_calculation(found, "square")
@@ -664,7 +661,7 @@ def signbit(x, *, out=None, casting="same_kind"):
 
     `out` reuses a writable destination. `casting` controls result-to-output
     conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
-    Integer and Boolean inputs require a conversion-permitting casting rule.
+    Integer inputs require a conversion-permitting casting rule.
     Outputs may expand the broadcast shape.
     """
     return _single_named(x, nvarray_sign_bit, "signbit", out, casting, True)

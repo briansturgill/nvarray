@@ -278,6 +278,8 @@ cdef object _product(
     cdef nvarray a = _as_array(value)
     cdef unsigned folded = _axis_bits(axis, a._ndim, False)
     cdef int kind = FLOAT if a._storage.kind == FLOAT else INT
+    if a._storage.kind == BOOL:
+        _refuse_math("use all(), or .astype(int) to multiply")
     if dtype is not None:
         kind = _dtype_code(dtype)
         if kind == INT and a._storage.kind == FLOAT:
@@ -301,6 +303,8 @@ cdef object _extreme(object value, object axis, bint keepdims, object out, int o
     cdef nvarray a = _as_array(value), target
     cdef unsigned folded = _axis_bits(axis, a._ndim, False)
     cdef _HeldNumber held
+    if a._storage.kind == BOOL:
+        _refuse_math("use any() for the largest and all() for the smallest")
     if not _folded_size(a, folded):
         raise ValueError("zero-size array has no identity for min/max")
     if a._storage.kind != FLOAT:
@@ -365,6 +369,10 @@ cdef object _variance(
     cdef double delta, denominator
     cdef _HeldNumber center, held
     cdef double *data
+    if a._storage.kind == BOOL:
+        _refuse_math(_CONVERT)
+    if kind == BOOL:
+        raise TypeError("variance requires an int or float dtype")
     if root and kind != FLOAT:
         raise TypeError("standard deviation requires a floating dtype")
     if correction is not _ARG_MISSING:

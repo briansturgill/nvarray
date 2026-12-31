@@ -259,6 +259,8 @@ def squared_distance(a, b):
             for i in range(n):
                 total += delta[i] * delta[i]
             return total
+    if source._storage.kind == BOOL or other._storage.kind == BOOL:
+        _refuse_math(_CONVERT)
     difference = _calculate(other, source, nvarray_subtract)
     return _dot_vectors(difference, difference)
 
@@ -294,6 +296,8 @@ def distance(a, b):
         raise ValueError("distance requires one-dimensional vectors")
     if source._dims[0] != other._dims[0]:
         raise ValueError("distance requires vectors of equal length")
+    if source._storage.kind == BOOL or other._storage.kind == BOOL:
+        _refuse_math(_CONVERT)
     if source._storage.kind != FLOAT:
         source = source.astype(float)
     if other._storage.kind != FLOAT:

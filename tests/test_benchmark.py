@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 import nvarray as qa
+from bool_rule import refuses
 from benchmarks.full_benchmark import OPTION_CASES, OPTION_SIZES
 from lin_math import Vec2, Vec3
 
@@ -462,8 +463,8 @@ def test_inplace_operator_benchmark(benchmark, backend, operand, name, operation
         ("add", operator.iadd, "int64", 3),
         ("subtract", operator.isub, "int64", 3),
         ("multiply", operator.imul, "int64", 3),
-        ("add", operator.iadd, "bool", True),
-        ("multiply", operator.imul, "bool", True),
+        ("bitwise_or", operator.ior, "bool", True),
+        ("bitwise_and", operator.iand, "bool", True),
     ],
 )
 def test_inplace_integer_operator_benchmark(
@@ -773,6 +774,8 @@ def test_vector_batch_norm_benchmark(benchmark, backend, rows, dtype, reversed_v
 def test_axis_reduction_layout_benchmark(
     benchmark, backend, shape, dtype, reversed_view, axis, keepdims, name
 ):
+    if refuses(name, dtype):
+        pytest.skip("bools don't take math")
     row, col = np.indices(shape)
     values = (row * 5 + col * 3) % 7 - 3
     if name == "prod":
@@ -1124,6 +1127,8 @@ def test_new_option_benchmark(benchmark, backend, size, case):
 def test_multidimensional_selection_layout_benchmark(
     benchmark, backend, shape, dtype, layout, name
 ):
+    if dtype is bool and name in ("add", "module_add"):
+        pytest.skip("bools don't take math")
     source = (np.arange(shape[0] * shape[1]).reshape(shape) % 17) - 8
     source = (source % 3 == 0) if dtype is bool else source.astype(dtype)
     original = (

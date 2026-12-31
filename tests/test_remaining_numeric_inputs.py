@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 import nvarray as nv
+from bool_rule import refuses
 from tests.test_public_paths import ENTRIES, observe
 
 
@@ -35,6 +36,9 @@ def test_remaining_numeric_inputs(request, api, dtype, owned):
             if name in ("cumsum", "cumprod"):
                 variants += tuple({"axis": ax} for ax in range(-a.ndim, a.ndim))
             for options in variants:
+                if refuses(name, dtype):
+                    observe(request, api, (a,), options, error=TypeError)
+                    continue
                 result = observe(request, api, (a,), options)
                 expected = reference(
                     data.astype(float) if name == "fabs" else data, **options
@@ -62,10 +66,10 @@ def test_round_inputs(request, api, dtype, owned):
                 a, data = a[..., ::-2], data[..., ::-2]
             for decimals in (-2, -1, 0, 1, 3):
                 options = {"decimals": decimals}
-                if dtype is bool and decimals:
+                if dtype is bool:
                     observe(request, api, (a,), options, error=TypeError)
                     continue
                 result = observe(request, api, (a,), options)
-                expected = data if dtype is bool else np.round(data, decimals)
+                expected = np.round(data, decimals)
                 np.testing.assert_array_equal(result, expected, strict=True)
     observe(request, api, ([1, 2],), {"decimals": 1.5}, error=TypeError)

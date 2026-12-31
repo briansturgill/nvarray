@@ -373,6 +373,10 @@ def interp(x, xp, fp, *, left=None, right=None, period=None):
         cycle = c_fabs(_plain_float(period))
         if cycle == 0:
             raise ValueError("period must be a non-zero value")
+        if points._storage.kind == BOOL:
+            points = points.astype(float)
+        if queries._storage.kind == BOOL:
+            queries = queries.astype(float)
         points = remainder(points, cycle)
         queries = remainder(queries, cycle)
         order = argsort(points)
@@ -611,7 +615,7 @@ def unique(
         else:
             # Nothing has to be found again in `ar`, so the values settle it.
             if a._storage.kind == BOOL and rows and not return_counts:
-                low, high = a.min(), a.max()
+                low, high = all(a), any(a)
                 return _as_array([low] if low == high else [low, high])
             a = _sort_axis(a, 0, None, False)
             if return_counts:

@@ -10,10 +10,10 @@ input overlaps are safe. Other output paths can still use temporaries.
 Some kernels write directly, so a floating-point warning promoted to an
 exception can leave the destination modified.
 
-Boolean floor-division and shift results are int64, as are Boolean-only power
-and remainder. For nonzero divisors, float floor division follows Python's
-floor-division behavior. Scalar power exponents 0, 1, 2, -1, and 0.5 use specialized
-operations and can differ from array exponents.
+Bools don't take math, and raise `TypeError`: use `where()`, `logical_and()` and
+the like, or convert them with `.astype(int)`. For nonzero divisors, float floor
+division follows Python's floor-division behavior. Scalar power exponents 0, 1, 2,
+-1, and 0.5 use specialized operations and can differ from array exponents.
 
 On supported systems, vectorized trigonometric results can differ slightly
 from scalar results depending on array size and other elements.
