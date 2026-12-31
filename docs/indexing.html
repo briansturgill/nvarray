@@ -61,7 +61,7 @@ distinct for axis=0. <code><a title="nvarray.indexing.take" href="#nvarray.index
 <h2 class="section-title" id="header-functions">Functions</h2>
 <dl>
 <dt id="nvarray.indexing.argsort"><code class="name flex">
-<span>def <span class="ident">argsort</span></span>(<span>value, axis=-1, kind=None, *, descending=False)</span>
+<span>def <span class="ident">argsort</span></span>(<span>a, *, axis=-1, kind=None, descending=False)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Return stable sorting indices.</p>
@@ -69,21 +69,21 @@ distinct for axis=0. <code><a title="nvarray.indexing.take" href="#nvarray.index
 value order (NaNs first), preserving the input order of ties.</p></div>
 </dd>
 <dt id="nvarray.indexing.argwhere"><code class="name flex">
-<span>def <span class="ident">argwhere</span></span>(<span>value)</span>
+<span>def <span class="ident">argwhere</span></span>(<span>a)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Return coordinates of nonzero elements.</p>
 <p>Return coordinates of nonzero elements as an integer array.</p></div>
 </dd>
 <dt id="nvarray.indexing.bincount"><code class="name flex">
-<span>def <span class="ident">bincount</span></span>(<span>value, weights=None, minlength=0)</span>
+<span>def <span class="ident">bincount</span></span>(<span>x, *, weights=None, minlength=0)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Count occurrences of nonnegative integers.</p>
 <p>Count nonnegative one-dimensional integers, optionally using weights.</p></div>
 </dd>
 <dt id="nvarray.indexing.flatnonzero"><code class="name flex">
-<span>def <span class="ident">flatnonzero</span></span>(<span>value)</span>
+<span>def <span class="ident">flatnonzero</span></span>(<span>a)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Return flattened indices of nonzero elements.</p></div>
@@ -96,14 +96,14 @@ value order (NaNs first), preserving the input order of ties.</p></div>
 <p>Create an open mesh from one-dimensional numeric or Boolean inputs.</p></div>
 </dd>
 <dt id="nvarray.indexing.nonzero"><code class="name flex">
-<span>def <span class="ident">nonzero</span></span>(<span>value)</span>
+<span>def <span class="ident">nonzero</span></span>(<span>a)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Return indices of nonzero elements for each axis.</p>
 <p>Return a tuple of integer coordinate arrays for nonzero elements.</p></div>
 </dd>
 <dt id="nvarray.indexing.ravel_multi_index"><code class="name flex">
-<span>def <span class="ident">ravel_multi_index</span></span>(<span>multi_index, dims, mode='raise', order='C')</span>
+<span>def <span class="ident">ravel_multi_index</span></span>(<span>multi_index, dims, *, mode='raise', order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Convert coordinates to flat indices.</p>
@@ -111,14 +111,14 @@ value order (NaNs first), preserving the input order of ties.</p></div>
 <p>Out-of-bounds modes are <code>raise</code>, <code>wrap</code>, and <code>clip</code>.</p></div>
 </dd>
 <dt id="nvarray.indexing.searchsorted"><code class="name flex">
-<span>def <span class="ident">searchsorted</span></span>(<span>value, values, side='left')</span>
+<span>def <span class="ident">searchsorted</span></span>(<span>a, v, *, side='left')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Find insertion positions in sorted values.</p>
 <p>Find insertion indices in sorted values; a sorter is not supported.</p></div>
 </dd>
 <dt id="nvarray.indexing.sort"><code class="name flex">
-<span>def <span class="ident">sort</span></span>(<span>value, axis=-1, kind=None, *, descending=False)</span>
+<span>def <span class="ident">sort</span></span>(<span>a, *, axis=-1, kind=None, descending=False)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Return a stably sorted copy.</p>
@@ -126,7 +126,7 @@ value order (NaNs first), preserving the input order of ties.</p></div>
 value order (NaNs first), preserving the input order of ties.</p></div>
 </dd>
 <dt id="nvarray.indexing.take"><code class="name flex">
-<span>def <span class="ident">take</span></span>(<span>value, indices, axis=None, mode='raise', *, out=None)</span>
+<span>def <span class="ident">take</span></span>(<span>a, indices, *, axis=None, out=None, mode='raise')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Gather elements along an axis.</p>
@@ -135,7 +135,7 @@ value order (NaNs first), preserving the input order of ties.</p></div>
 shape; dtype conversion is permitted. Indices are validated before writing.</p></div>
 </dd>
 <dt id="nvarray.indexing.unique"><code class="name flex">
-<span>def <span class="ident">unique</span></span>(<span>value,<br>return_inverse=False,<br>axis=None,<br>*,<br>return_index=False,<br>return_counts=False,<br>equal_nan=True)</span>
+<span>def <span class="ident">unique</span></span>(<span>ar,<br>*,<br>return_index=False,<br>return_inverse=False,<br>return_counts=False,<br>axis=None,<br>equal_nan=True)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Find sorted unique values and their indices.</p>
@@ -145,7 +145,7 @@ repeated NaNs; False keeps them distinct. Rows containing NaNs remain
 distinct when axis=0, matching NumPy.</p></div>
 </dd>
 <dt id="nvarray.indexing.unravel_index"><code class="name flex">
-<span>def <span class="ident">unravel_index</span></span>(<span>indices, shape, order='C')</span>
+<span>def <span class="ident">unravel_index</span></span>(<span>indices, shape, *, order='C')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Convert flat indices to coordinates.</p>

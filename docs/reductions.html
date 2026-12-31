@@ -49,10 +49,10 @@ el.replaceWith(d);
 <p>Reductions accept <code>out</code> with the exact result shape and permit output dtype
 conversion. Scalar output arrays are unavailable because arrays have at least
 one dimension; use <code>keepdims=True</code> on reductions supporting it.
-<code><a title="nvarray.reductions.sum" href="#nvarray.reductions.sum">sum()</a></code> and <code><a title="nvarray.reductions.mean" href="#nvarray.reductions.mean">mean()</a></code> accept tuples of axes; other reductions accept an integer
-axis or None. Their <code>dtype</code> and <code>out</code> options are keyword-only, preserving
-positional <code>keepdims</code>. Products, cumulative sums/products, NaN sums, and
-variance also accept accumulator dtypes. <code>std(dtype=...)</code> requires float.
+<code><a title="nvarray.reductions.sum" href="#nvarray.reductions.sum">sum()</a></code>, <code><a title="nvarray.reductions.mean" href="#nvarray.reductions.mean">mean()</a></code>, <code><a title="nvarray.reductions.nansum" href="#nvarray.reductions.nansum">nansum()</a></code> and <code><a title="nvarray.reductions.count_nonzero" href="#nvarray.reductions.count_nonzero">count_nonzero()</a></code> accept tuples of axes; other
+reductions accept an integer axis or None. Everything after the array needs its
+name. <code>keepdims</code> is True or False. Products, cumulative sums/products, NaN sums,
+and variance also accept accumulator dtypes. <code>std(dtype=...)</code> requires float.
 <code>correction</code> is a synonym for <code>ddof</code>; supplying both is an error.
 Floating-point results and warnings can differ from NumPy. Long contiguous sums may use a different accumulation order.</p>
 </section>
@@ -64,7 +64,7 @@ Floating-point results and warnings can differ from NumPy. Long contiguous sums 
 <h2 class="section-title" id="header-functions">Functions</h2>
 <dl>
 <dt id="nvarray.reductions.all"><code class="name flex">
-<span>def <span class="ident">all</span></span>(<span>value, axis=None, keepdims=False, out=None)</span>
+<span>def <span class="ident">all</span></span>(<span>a, *, axis=None, out=None, keepdims=False)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Test whether all elements are true.</p>
@@ -75,7 +75,7 @@ Reduction outputs permit dtype conversion.</p>
 <code>axis=None</code> reduces the entire array. An integer selects one axis.</p></div>
 </dd>
 <dt id="nvarray.reductions.amax"><code class="name flex">
-<span>def <span class="ident">amax</span></span>(<span>value, axis=None, keepdims=False, out=None)</span>
+<span>def <span class="ident">amax</span></span>(<span>a, *, axis=None, out=None, keepdims=False)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Find maximum values along an axis.</p>
@@ -86,7 +86,7 @@ Reduction outputs permit dtype conversion.</p>
 <code>axis=None</code> reduces the entire array. An integer selects one axis.</p></div>
 </dd>
 <dt id="nvarray.reductions.amin"><code class="name flex">
-<span>def <span class="ident">amin</span></span>(<span>value, axis=None, keepdims=False, out=None)</span>
+<span>def <span class="ident">amin</span></span>(<span>a, *, axis=None, out=None, keepdims=False)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Find minimum values along an axis.</p>
@@ -97,7 +97,7 @@ Reduction outputs permit dtype conversion.</p>
 <code>axis=None</code> reduces the entire array. An integer selects one axis.</p></div>
 </dd>
 <dt id="nvarray.reductions.any"><code class="name flex">
-<span>def <span class="ident">any</span></span>(<span>value, axis=None, keepdims=False, out=None)</span>
+<span>def <span class="ident">any</span></span>(<span>a, *, axis=None, out=None, keepdims=False)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Test whether any element is true.</p>
@@ -108,7 +108,7 @@ Reduction outputs permit dtype conversion.</p>
 <code>axis=None</code> reduces the entire array. An integer selects one axis.</p></div>
 </dd>
 <dt id="nvarray.reductions.argmax"><code class="name flex">
-<span>def <span class="ident">argmax</span></span>(<span>value, axis=None, keepdims=False, out=None)</span>
+<span>def <span class="ident">argmax</span></span>(<span>a, *, axis=None, out=None, keepdims=False)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Find indices of maximum values.</p>
@@ -119,7 +119,7 @@ Reduction outputs permit dtype conversion.</p>
 <code>axis=None</code> reduces the entire array. An integer selects one axis.</p></div>
 </dd>
 <dt id="nvarray.reductions.argmin"><code class="name flex">
-<span>def <span class="ident">argmin</span></span>(<span>value, axis=None, keepdims=False, out=None)</span>
+<span>def <span class="ident">argmin</span></span>(<span>a, *, axis=None, out=None, keepdims=False)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Find indices of minimum values.</p>
@@ -130,16 +130,16 @@ Reduction outputs permit dtype conversion.</p>
 <code>axis=None</code> reduces the entire array. An integer selects one axis.</p></div>
 </dd>
 <dt id="nvarray.reductions.count_nonzero"><code class="name flex">
-<span>def <span class="ident">count_nonzero</span></span>(<span>value, axis=None, keepdims=False)</span>
+<span>def <span class="ident">count_nonzero</span></span>(<span>a, *, axis=None, keepdims=False)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Count nonzero elements.</p>
-<p>Count nonzero elements over one axis or the entire array.</p>
+<p>Count nonzero elements over axes or the entire array.</p>
 <p><code>keepdims=True</code> retains reduced axes as dimensions of length one.
-<code>axis=None</code> reduces the entire array. An integer selects one axis.</p></div>
+<code>axis=None</code> reduces the entire array. An integer or tuple selects axes.</p></div>
 </dd>
 <dt id="nvarray.reductions.cumprod"><code class="name flex">
-<span>def <span class="ident">cumprod</span></span>(<span>value, axis=None, out=None, *, dtype=None)</span>
+<span>def <span class="ident">cumprod</span></span>(<span>a, *, axis=None, dtype=None, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute cumulative products.</p>
@@ -149,7 +149,7 @@ in C order. Integer products wrap modulo 2**64.</p>
 Reduction outputs permit dtype conversion.</p></div>
 </dd>
 <dt id="nvarray.reductions.cumsum"><code class="name flex">
-<span>def <span class="ident">cumsum</span></span>(<span>value, axis=None, out=None, *, dtype=None)</span>
+<span>def <span class="ident">cumsum</span></span>(<span>a, *, axis=None, dtype=None, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute cumulative sums.</p>
@@ -159,7 +159,7 @@ in C order. Boolean inputs accumulate as integers unless dtype is given.</p>
 Reduction outputs permit dtype conversion.</p></div>
 </dd>
 <dt id="nvarray.reductions.mean"><code class="name flex">
-<span>def <span class="ident">mean</span></span>(<span>value, axis=None, keepdims=False, *, dtype=None, out=None)</span>
+<span>def <span class="ident">mean</span></span>(<span>a, *, axis=None, dtype=None, out=None, keepdims=False)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute arithmetic means.</p>
@@ -170,7 +170,7 @@ Reduction outputs permit dtype conversion.</p>
 <code>axis=None</code> reduces the entire array. An integer or tuple selects axes.</p></div>
 </dd>
 <dt id="nvarray.reductions.nanmax"><code class="name flex">
-<span>def <span class="ident">nanmax</span></span>(<span>value, axis=None, keepdims=False, out=None)</span>
+<span>def <span class="ident">nanmax</span></span>(<span>a, *, axis=None, out=None, keepdims=False)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Find maximum values while ignoring NaNs.</p>
@@ -181,7 +181,7 @@ Reduction outputs permit dtype conversion.</p>
 <code>axis=None</code> reduces the entire array. An integer selects one axis.</p></div>
 </dd>
 <dt id="nvarray.reductions.nanmin"><code class="name flex">
-<span>def <span class="ident">nanmin</span></span>(<span>value, axis=None, keepdims=False, out=None)</span>
+<span>def <span class="ident">nanmin</span></span>(<span>a, *, axis=None, out=None, keepdims=False)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Find minimum values while ignoring NaNs.</p>
@@ -192,19 +192,19 @@ Reduction outputs permit dtype conversion.</p>
 <code>axis=None</code> reduces the entire array. An integer selects one axis.</p></div>
 </dd>
 <dt id="nvarray.reductions.nansum"><code class="name flex">
-<span>def <span class="ident">nansum</span></span>(<span>value, axis=None, keepdims=False, out=None, *, dtype=None)</span>
+<span>def <span class="ident">nansum</span></span>(<span>a, *, axis=None, dtype=None, out=None, keepdims=False)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Sum elements while treating NaNs as zero.</p>
-<p>Sum over one axis or the whole array, treating NaNs as zero.
+<p>Sum over axes or the whole array, treating NaNs as zero.
 <code>dtype</code> selects the accumulation type after NaNs are replaced.</p>
 <p><code>out</code> reuses a writable destination. Its shape must match the result.
 Reduction outputs permit dtype conversion.</p>
 <p><code>keepdims=True</code> retains reduced axes as dimensions of length one.
-<code>axis=None</code> reduces the entire array. An integer selects one axis.</p></div>
+<code>axis=None</code> reduces the entire array. An integer or tuple selects axes.</p></div>
 </dd>
 <dt id="nvarray.reductions.prod"><code class="name flex">
-<span>def <span class="ident">prod</span></span>(<span>value, axis=None, keepdims=False, out=None, *, dtype=None)</span>
+<span>def <span class="ident">prod</span></span>(<span>a, *, axis=None, dtype=None, out=None, keepdims=False)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute products along an axis.</p>
@@ -216,7 +216,7 @@ Reduction outputs permit dtype conversion.</p>
 <code>axis=None</code> reduces the entire array. An integer selects one axis.</p></div>
 </dd>
 <dt id="nvarray.reductions.ptp"><code class="name flex">
-<span>def <span class="ident">ptp</span></span>(<span>value, axis=None, keepdims=False, out=None)</span>
+<span>def <span class="ident">ptp</span></span>(<span>a, *, axis=None, out=None, keepdims=False)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute the range between minimum and maximum.</p>
@@ -227,7 +227,7 @@ Reduction outputs permit dtype conversion.</p>
 <code>axis=None</code> reduces the entire array. An integer selects one axis.</p></div>
 </dd>
 <dt id="nvarray.reductions.std"><code class="name flex">
-<span>def <span class="ident">std</span></span>(<span>value,<br>axis=None,<br>ddof=&lt;object object&gt;,<br>keepdims=False,<br>out=None,<br>*,<br>dtype=None,<br>correction=&lt;object object&gt;)</span>
+<span>def <span class="ident">std</span></span>(<span>a,<br>*,<br>axis=None,<br>dtype=None,<br>out=None,<br>ddof=&lt;object object&gt;,<br>keepdims=False,<br>correction=&lt;object object&gt;)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute standard deviation.</p>
@@ -240,7 +240,7 @@ Reduction outputs permit dtype conversion.</p>
 <code>axis=None</code> reduces the entire array. An integer selects one axis.</p></div>
 </dd>
 <dt id="nvarray.reductions.sum"><code class="name flex">
-<span>def <span class="ident">sum</span></span>(<span>value, axis=None, keepdims=False, *, dtype=None, out=None)</span>
+<span>def <span class="ident">sum</span></span>(<span>a, *, axis=None, dtype=None, out=None, keepdims=False)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Sum over axes, with optional dtype and output.</p>
@@ -250,7 +250,7 @@ Reduction outputs permit dtype conversion.</p>
 <code>axis=None</code> reduces the entire array. An integer or tuple selects axes.</p></div>
 </dd>
 <dt id="nvarray.reductions.var"><code class="name flex">
-<span>def <span class="ident">var</span></span>(<span>value,<br>axis=None,<br>ddof=&lt;object object&gt;,<br>keepdims=False,<br>out=None,<br>*,<br>dtype=None,<br>correction=&lt;object object&gt;)</span>
+<span>def <span class="ident">var</span></span>(<span>a,<br>*,<br>axis=None,<br>dtype=None,<br>out=None,<br>ddof=&lt;object object&gt;,<br>keepdims=False,<br>correction=&lt;object object&gt;)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute variance.</p>

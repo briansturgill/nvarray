@@ -49,7 +49,8 @@ def test_sort_repeated_values(different, dtype, size):
     source = nv.array(expected)
     np.testing.assert_array_equal(np.asarray(nv.sort(source)), np.sort(expected))
     np.testing.assert_array_equal(
-        np.asarray(nv.argsort(source, kind="stable")), np.argsort(expected, kind="stable")
+        np.asarray(nv.argsort(source, kind="stable")),
+        np.argsort(expected, kind="stable"),
     )
     found, counts = nv.unique(source, return_counts=True)
     wanted, wanted_counts = np.unique(expected, return_counts=True)

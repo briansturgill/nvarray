@@ -249,7 +249,9 @@ def squared_distance(a, b):
         and other._storage.kind == FLOAT
     ):
         for i in range(n):
-            av[i] = (<double*>source._storage.data)[source._offset + i * source._steps[0]]
+            av[i] = (<double*>source._storage.data)[
+                source._offset + i * source._steps[0]
+            ]
             bv[i] = (<double*>other._storage.data)[other._offset + i * other._steps[0]]
             if not _small_float_safe(av[i]) or not _small_float_safe(bv[i]):
                 break

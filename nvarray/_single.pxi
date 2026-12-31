@@ -69,8 +69,10 @@ cdef extern from "_kernels/library.h":
 
 cdef inline int _single_kind(int kind, int op) except -1:
     # What the answer is, or why there is none.
-    if kind == BOOL and op != nvarray_invert and (
-        op <= nvarray_rint or op == nvarray_sign_bit or op == nvarray_library
+    if (
+        kind == BOOL
+        and op != nvarray_invert
+        and (op <= nvarray_rint or op == nvarray_sign_bit or op == nvarray_library)
     ):
         _refuse_math(_CONVERT)
     if op <= nvarray_sign:

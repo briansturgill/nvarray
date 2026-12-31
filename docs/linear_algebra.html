@@ -51,8 +51,7 @@ listed below. <code><a title="nvarray.linear_algebra.determinant" href="#nvarray
 and inversion are outside the library's scope; NumPy and SciPy can use shared
 buffers. Long contiguous float vector dot products can use a different
 accumulation order from sequential summation.
-<code>linalg.norm</code> retains its existing positional <code>axis</code> and <code>keepdims</code> arguments;
-<code>ord</code> is keyword-only. Singular-value-based norms use Jacobi rotations rather
+The options of <code>linalg.norm</code> need their names. Singular-value-based norms use Jacobi rotations rather
 than LAPACK.</p>
 <p>For one- and two-dimensional float64 inputs with up to four vector components,
 <code><a title="nvarray.linear_algebra.vecdot" href="#nvarray.linear_algebra.vecdot">vecdot()</a></code> can write matching contiguous outputs directly. Nonfinite or extreme
@@ -75,7 +74,7 @@ values and hazardous input/output overlaps use conservative fallback paths.</p>
 the normal; collinear first points produce a zero normal.</p></div>
 </dd>
 <dt id="nvarray.linear_algebra.cross"><code class="name flex">
-<span>def <span class="ident">cross</span></span>(<span>left, right)</span>
+<span>def <span class="ident">cross</span></span>(<span>a, b)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute vector cross products.</p>
@@ -104,14 +103,14 @@ rounding and non-finite results may differ from NumPy. NaN input
 produces NaN and an invalid-value warning.</p></div>
 </dd>
 <dt id="nvarray.linear_algebra.distance"><code class="name flex">
-<span>def <span class="ident">distance</span></span>(<span>left, right)</span>
+<span>def <span class="ident">distance</span></span>(<span>a, b)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute Euclidean distance.</p>
 <p>Return the Euclidean distance between equal-length vectors.</p></div>
 </dd>
 <dt id="nvarray.linear_algebra.dot"><code class="name flex">
-<span>def <span class="ident">dot</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">dot</span></span>(<span>a, b, *, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute a dot product over array axes.</p>
@@ -122,13 +121,13 @@ differ for long float inputs.</p>
 The destination must have the exact result dtype.</p></div>
 </dd>
 <dt id="nvarray.linear_algebra.inner"><code class="name flex">
-<span>def <span class="ident">inner</span></span>(<span>left, right)</span>
+<span>def <span class="ident">inner</span></span>(<span>a, b)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute inner products along the last axes.</p></div>
 </dd>
 <dt id="nvarray.linear_algebra.matmul"><code class="name flex">
-<span>def <span class="ident">matmul</span></span>(<span>left, right, out=None, *, casting='same_kind')</span>
+<span>def <span class="ident">matmul</span></span>(<span>x1, x2, *, out=None, casting='same_kind')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Multiply vectors or matrices.</p>
@@ -138,7 +137,7 @@ conversion; supported rules are no, equiv, safe, same_kind, and unsafe.
 Outputs may expand the broadcast shape.</p></div>
 </dd>
 <dt id="nvarray.linear_algebra.norm"><code class="name flex">
-<span>def <span class="ident">norm</span></span>(<span>value, axis=None, keepdims=False, *, ord=None)</span>
+<span>def <span class="ident">norm</span></span>(<span>x, *, ord=None, axis=None, keepdims=False)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute vector or matrix norms.</p>
@@ -153,7 +152,7 @@ minimum row-sum, column-sum or singular-value matrix reductions
 over empty dimensions raise ValueError.</p></div>
 </dd>
 <dt id="nvarray.linear_algebra.normalize"><code class="name flex">
-<span>def <span class="ident">normalize</span></span>(<span>value)</span>
+<span>def <span class="ident">normalize</span></span>(<span>a)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Scale a vector to unit Euclidean length.</p>
@@ -162,7 +161,7 @@ over empty dimensions raise ValueError.</p></div>
 calculation can overflow or underflow for extreme finite inputs.</p></div>
 </dd>
 <dt id="nvarray.linear_algebra.outer"><code class="name flex">
-<span>def <span class="ident">outer</span></span>(<span>left, right, out=None)</span>
+<span>def <span class="ident">outer</span></span>(<span>a, b, *, out=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute the outer product of flattened inputs.</p>
@@ -170,14 +169,14 @@ calculation can overflow or underflow for extreme finite inputs.</p></div>
 Output conversion follows the same_kind casting rule.</p></div>
 </dd>
 <dt id="nvarray.linear_algebra.squared_distance"><code class="name flex">
-<span>def <span class="ident">squared_distance</span></span>(<span>left, right)</span>
+<span>def <span class="ident">squared_distance</span></span>(<span>a, b)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute squared Euclidean distance.</p>
 <p>Return the squared Euclidean distance between equal-length vectors.</p></div>
 </dd>
 <dt id="nvarray.linear_algebra.squared_length"><code class="name flex">
-<span>def <span class="ident">squared_length</span></span>(<span>value)</span>
+<span>def <span class="ident">squared_length</span></span>(<span>a)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute the squared length of a vector.</p>
@@ -185,14 +184,14 @@ Output conversion follows the same_kind casting rule.</p></div>
 <p>For Boolean vectors this counts the true elements.</p></div>
 </dd>
 <dt id="nvarray.linear_algebra.vecdot"><code class="name flex">
-<span>def <span class="ident">vecdot</span></span>(<span>left,<br>right,<br>axis=&lt;object object&gt;,<br>out=None,<br>*,<br>axes=&lt;object object&gt;,<br>keepdims=False,<br>casting='same_kind')</span>
+<span>def <span class="ident">vecdot</span></span>(<span>x1,<br>x2,<br>*,<br>out=None,<br>axes=&lt;object object&gt;,<br>axis=&lt;object object&gt;,<br>keepdims=False,<br>casting='same_kind')</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute broadcasted vector dot products.</p>
 <p>By default, use the last axis of each input. Use <code>axis</code> to select the
 same axis number for both inputs, or <code>axes</code> to select them separately.
-For example, <code>axes=[(-1,), (0,), ()]</code> uses the last axis of the left
-input and the first axis of the right input. The empty output tuple
+For example, <code>axes=[(-1,), (0,), ()]</code> uses the last axis of <code>x1</code>
+and the first axis of <code>x2</code>. The empty output tuple
 is optional because the dot product usually removes the vector dimension.
 With <code>keepdims=True</code>, retain a length-one axis. Its position follows
 <code>axis</code>, or defaults to last when <code>axes</code> omits the output position.</p>

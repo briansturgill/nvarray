@@ -54,7 +54,9 @@ existing native storage or a compatible buffer; list conversion must allocate.</
 strides, and read-only status. <code><a title="nvarray.creation.frombuffer" href="#nvarray.creation.frombuffer">frombuffer()</a></code> instead interprets a contiguous
 buffer as a one-dimensional sequence of bytes in the requested dtype.
 Both <code><a title="nvarray.creation.array" href="#nvarray.creation.array">array()</a></code> and <code><a title="nvarray.creation.asarray" href="#nvarray.creation.asarray">asarray()</a></code> also read objects that offer their numbers with
-<code>__array_interface__</code>, <code>__dlpack__</code> or <code>__array__</code> instead of a buffer.</p>
+<code>__array_interface__</code>, <code>__dlpack__</code> or <code>__array__</code> instead of a buffer.
+No other function takes such objects, and none takes a single NumPy number:
+convert that with <code>float()</code> or <code>int()</code>.</p>
 </section>
 <section>
 </section>
@@ -64,7 +66,7 @@ Both <code><a title="nvarray.creation.array" href="#nvarray.creation.array">arra
 <h2 class="section-title" id="header-functions">Functions</h2>
 <dl>
 <dt id="nvarray.creation.arange"><code class="name flex">
-<span>def <span class="ident">arange</span></span>(<span>start, stop=None, step=1, dtype=None)</span>
+<span>def <span class="ident">arange</span></span>(<span>start_or_stop, stop=None, step=1, *, dtype=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Create evenly spaced values in a half-open range.</p>
@@ -73,7 +75,7 @@ as <code>start + i * step</code> before conversion to the requested dtype.
 Boolean output converts each value to its truth value.</p></div>
 </dd>
 <dt id="nvarray.creation.array"><code class="name flex">
-<span>def <span class="ident">array</span></span>(<span>value, dtype=None, *, copy=True)</span>
+<span>def <span class="ident">array</span></span>(<span>object, *, dtype=None, copy=True)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Create an array from array-like values.</p>
@@ -87,7 +89,7 @@ Shaped input is read through its buffer, <code>__array_interface__</code>,
 indexed elements. See <code><a title="nvarray.creation.asarray" href="#nvarray.creation.asarray">asarray()</a></code> for the numbers that are accepted.</p></div>
 </dd>
 <dt id="nvarray.creation.asarray"><code class="name flex">
-<span>def <span class="ident">asarray</span></span>(<span>value, dtype=None, *, copy=None)</span>
+<span>def <span class="ident">asarray</span></span>(<span>a, *, dtype=None, copy=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Convert to an array, sharing compatible storage.</p>
@@ -100,7 +102,7 @@ Compatible float64, int64, and Boolean buffers are shared, preserving
 their read-only status. Dtype conversion and other buffer formats copy.
 Shared buffers require aligned data and direct, aligned strides.
 To request a read-only view of a writable buffer, pass
-<code>memoryview(value).toreadonly()</code>.</p>
+<code>memoryview(a).toreadonly()</code>.</p>
 <p>Objects without a buffer may offer <code>__array_interface__</code> (Pillow images),
 <code>__dlpack__</code> in main memory (PyTorch, JAX) or <code>__array__</code> (pandas), and
 share by the same rules. Without a dtype, other integers become int64 and
@@ -108,7 +110,7 @@ float16 and float32 become float64, in either byte order. Complex numbers
 raise TypeError, and integers too large for int64 OverflowError.</p></div>
 </dd>
 <dt id="nvarray.creation.ascontiguousarray"><code class="name flex">
-<span>def <span class="ident">ascontiguousarray</span></span>(<span>value, dtype=None)</span>
+<span>def <span class="ident">ascontiguousarray</span></span>(<span>a, *, dtype=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Return a contiguous array.</p>
@@ -116,7 +118,7 @@ raise TypeError, and integers too large for int64 OverflowError.</p></div>
 <p>Supply dtype to convert to the requested element type.</p></div>
 </dd>
 <dt id="nvarray.creation.empty"><code class="name flex">
-<span>def <span class="ident">empty</span></span>(<span>shape, dtype=builtins.float)</span>
+<span>def <span class="ident">empty</span></span>(<span>shape, *, dtype=builtins.float)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Allocate an uninitialized array.</p>
@@ -124,15 +126,15 @@ raise TypeError, and integers too large for int64 OverflowError.</p></div>
 <p>An empty shape returns a zero scalar. The dtype defaults to float.</p></div>
 </dd>
 <dt id="nvarray.creation.empty_like"><code class="name flex">
-<span>def <span class="ident">empty_like</span></span>(<span>value, dtype=None, *, shape=None)</span>
+<span>def <span class="ident">empty_like</span></span>(<span>prototype, *, dtype=None, shape=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Allocate uninitialized storage like an input.</p>
-<p>Create uninitialized storage with the shape and optional dtype of <code>value</code>.
+<p>Create uninitialized storage with the shape and optional dtype of <code>prototype</code>.
 <code>shape</code> overrides the input shape; dtype still defaults to the input.</p></div>
 </dd>
 <dt id="nvarray.creation.eye"><code class="name flex">
-<span>def <span class="ident">eye</span></span>(<span>N, M=None, k=0, dtype=builtins.float)</span>
+<span>def <span class="ident">eye</span></span>(<span>N, M=None, *, k=0, dtype=builtins.float)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Create a matrix with a diagonal of ones.</p>
@@ -140,7 +142,7 @@ raise TypeError, and integers too large for int64 OverflowError.</p></div>
 <p>The dtype determines the element type and defaults to float.</p></div>
 </dd>
 <dt id="nvarray.creation.frombuffer"><code class="name flex">
-<span>def <span class="ident">frombuffer</span></span>(<span>buffer, dtype=builtins.float, count=-1, offset=0)</span>
+<span>def <span class="ident">frombuffer</span></span>(<span>buffer, *, dtype=builtins.float, count=-1, offset=0)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Interpret a buffer as a shared array.</p>
@@ -159,7 +161,7 @@ mutable = frombuffer(bytearray(wire))   # writable
 </code></pre></div>
 </dd>
 <dt id="nvarray.creation.fromiter"><code class="name flex">
-<span>def <span class="ident">fromiter</span></span>(<span>iterable, dtype, count=-1)</span>
+<span>def <span class="ident">fromiter</span></span>(<span>iter, *, dtype, count=-1)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Create a vector from an iterable.</p>
@@ -170,7 +172,7 @@ items, raising <code>ValueError</code> if the iterator ends early. Counts below 
 produce an empty array.</p></div>
 </dd>
 <dt id="nvarray.creation.full"><code class="name flex">
-<span>def <span class="ident">full</span></span>(<span>shape, fill_value, dtype=None)</span>
+<span>def <span class="ident">full</span></span>(<span>shape, fill_value, *, dtype=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Create an array filled with specified values.</p>
@@ -178,22 +180,22 @@ produce an empty array.</p></div>
 <p>The dtype is inferred from the fill value unless supplied.</p></div>
 </dd>
 <dt id="nvarray.creation.full_like"><code class="name flex">
-<span>def <span class="ident">full_like</span></span>(<span>value, fill_value, dtype=None, *, shape=None)</span>
+<span>def <span class="ident">full_like</span></span>(<span>a, fill_value, *, dtype=None, shape=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Create a filled array like <code>value</code>.</p>
-<p>Create an array like <code>value</code>, filled with <code>fill_value</code>.
+<div class="desc"><p>Create a filled array like <code>a</code>.</p>
+<p>Create an array like <code>a</code>, filled with <code>fill_value</code>.
 <code>shape</code> overrides the input shape; dtype still defaults to the input.</p></div>
 </dd>
 <dt id="nvarray.creation.identity"><code class="name flex">
-<span>def <span class="ident">identity</span></span>(<span>n, dtype=builtins.float)</span>
+<span>def <span class="ident">identity</span></span>(<span>n, *, dtype=builtins.float)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Create an n-by-n identity matrix.</p>
 <p>The dtype determines the element type and defaults to float.</p></div>
 </dd>
 <dt id="nvarray.creation.linspace"><code class="name flex">
-<span>def <span class="ident">linspace</span></span>(<span>start, stop, num=50, endpoint=True, retstep=False, dtype=None, axis=0)</span>
+<span>def <span class="ident">linspace</span></span>(<span>start, stop, num=50, *, endpoint=True, retstep=False, dtype=None, axis=0)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Create evenly spaced samples between endpoints.</p>
@@ -201,33 +203,33 @@ produce an empty array.</p></div>
 <p>The dtype defaults to float. Integer outputs round down.</p></div>
 </dd>
 <dt id="nvarray.creation.ones"><code class="name flex">
-<span>def <span class="ident">ones</span></span>(<span>shape, dtype=builtins.float)</span>
+<span>def <span class="ident">ones</span></span>(<span>shape, *, dtype=builtins.float)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Create an array filled with ones.</p>
 <p>Create ones of the given shape and dtype; an empty shape is a scalar.</p></div>
 </dd>
 <dt id="nvarray.creation.ones_like"><code class="name flex">
-<span>def <span class="ident">ones_like</span></span>(<span>value, dtype=None, *, shape=None)</span>
+<span>def <span class="ident">ones_like</span></span>(<span>a, *, dtype=None, shape=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Create ones with the shape of <code>value</code>.</p>
-<p>Create ones with the shape and optional dtype of <code>value</code>.
+<div class="desc"><p>Create ones with the shape of <code>a</code>.</p>
+<p>Create ones with the shape and optional dtype of <code>a</code>.
 <code>shape</code> overrides the input shape; dtype still defaults to the input.</p></div>
 </dd>
 <dt id="nvarray.creation.zeros"><code class="name flex">
-<span>def <span class="ident">zeros</span></span>(<span>shape, dtype=builtins.float)</span>
+<span>def <span class="ident">zeros</span></span>(<span>shape, *, dtype=builtins.float)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Create an array filled with zeros.</p>
 <p>Create zeros of the given shape and dtype; an empty shape is a scalar.</p></div>
 </dd>
 <dt id="nvarray.creation.zeros_like"><code class="name flex">
-<span>def <span class="ident">zeros_like</span></span>(<span>value, dtype=None, *, shape=None)</span>
+<span>def <span class="ident">zeros_like</span></span>(<span>a, *, dtype=None, shape=None)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Create zeros with the shape of <code>value</code>.</p>
-<p>Create zeros with the shape and optional dtype of <code>value</code>.
+<div class="desc"><p>Create zeros with the shape of <code>a</code>.</p>
+<p>Create zeros with the shape and optional dtype of <code>a</code>.
 <code>shape</code> overrides the input shape; dtype still defaults to the input.</p></div>
 </dd>
 </dl>

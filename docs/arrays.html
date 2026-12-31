@@ -64,19 +64,19 @@ class and added attributes.</p>
 <h2 class="section-title" id="header-functions">Functions</h2>
 <dl>
 <dt id="nvarray.arrays.copy"><code class="name flex">
-<span>def <span class="ident">copy</span></span>(<span>value)</span>
+<span>def <span class="ident">copy</span></span>(<span>a)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Return a contiguous copy of an array-like value.</p></div>
 </dd>
 <dt id="nvarray.arrays.iterable"><code class="name flex">
-<span>def <span class="ident">iterable</span></span>(<span>value)</span>
+<span>def <span class="ident">iterable</span></span>(<span>y)</span>
 </code></dt>
 <dd>
-<div class="desc"><p>Return whether <code>value</code> can be iterated.</p></div>
+<div class="desc"><p>Return whether <code>y</code> can be iterated.</p></div>
 </dd>
 <dt id="nvarray.arrays.ndim"><code class="name flex">
-<span>def <span class="ident">ndim</span></span>(<span>value)</span>
+<span>def <span class="ident">ndim</span></span>(<span>a)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Return the number of dimensions.</p>
@@ -90,13 +90,13 @@ class and added attributes.</p>
 <p>Return the supported Python dtype resulting from the supplied values.</p></div>
 </dd>
 <dt id="nvarray.arrays.shape"><code class="name flex">
-<span>def <span class="ident">shape</span></span>(<span>value)</span>
+<span>def <span class="ident">shape</span></span>(<span>a)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Return the dimensions of an array-like value.</p></div>
 </dd>
 <dt id="nvarray.arrays.size"><code class="name flex">
-<span>def <span class="ident">size</span></span>(<span>value, axis=None)</span>
+<span>def <span class="ident">size</span></span>(<span>a, *, axis=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Return the number of elements or axis length.</p>
@@ -160,7 +160,7 @@ copied unless the array has gaps.</p></div>
 <h3>Methods</h3>
 <dl>
 <dt id="nvarray.arrays.nvarray.all"><code class="name flex">
-<span>def <span class="ident">all</span></span>(<span>self, axis=None, keepdims=False, *, out=None)</span>
+<span>def <span class="ident">all</span></span>(<span>self, *, axis=None, out=None, keepdims=False)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Test whether all elements are true.</p>
@@ -170,7 +170,7 @@ copied unless the array has gaps.</p></div>
 <code>axis=None</code> reduces the entire array. An integer selects one axis.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.any"><code class="name flex">
-<span>def <span class="ident">any</span></span>(<span>self, axis=None, keepdims=False, *, out=None)</span>
+<span>def <span class="ident">any</span></span>(<span>self, *, axis=None, out=None, keepdims=False)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Test whether any element is true.</p>
@@ -205,7 +205,7 @@ hardware-reported invalid conversion emits a <code>RuntimeWarning</code>.</p></d
 <p>Elements follow logical C order, including strided and reversed views.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.max"><code class="name flex">
-<span>def <span class="ident">max</span></span>(<span>self, axis=None, keepdims=False, *, out=None)</span>
+<span>def <span class="ident">max</span></span>(<span>self, *, axis=None, out=None, keepdims=False)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Find maximum values along an axis.</p>
@@ -215,7 +215,7 @@ hardware-reported invalid conversion emits a <code>RuntimeWarning</code>.</p></d
 <code>axis=None</code> reduces the entire array. An integer selects one axis.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.mean"><code class="name flex">
-<span>def <span class="ident">mean</span></span>(<span>self, axis=None, keepdims=False, *, dtype=None, out=None)</span>
+<span>def <span class="ident">mean</span></span>(<span>self, *, axis=None, dtype=None, out=None, keepdims=False)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute arithmetic means.</p>
@@ -224,7 +224,7 @@ hardware-reported invalid conversion emits a <code>RuntimeWarning</code>.</p></d
 <code>axis=None</code> reduces the entire array. An integer or tuple selects axes.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.min"><code class="name flex">
-<span>def <span class="ident">min</span></span>(<span>self, axis=None, keepdims=False, *, out=None)</span>
+<span>def <span class="ident">min</span></span>(<span>self, *, axis=None, out=None, keepdims=False)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Find minimum values along an axis.</p>
@@ -234,7 +234,7 @@ hardware-reported invalid conversion emits a <code>RuntimeWarning</code>.</p></d
 <code>axis=None</code> reduces the entire array. An integer selects one axis.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.prod"><code class="name flex">
-<span>def <span class="ident">prod</span></span>(<span>self, axis=None, keepdims=False, *, dtype=None, out=None)</span>
+<span>def <span class="ident">prod</span></span>(<span>self, *, axis=None, dtype=None, out=None, keepdims=False)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Compute products along an axis.</p>
@@ -271,7 +271,7 @@ needed; None shares storage where the C-order reshape permits it.</p>
 Python scalar if the array contains exactly one element.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.sum"><code class="name flex">
-<span>def <span class="ident">sum</span></span>(<span>self, axis=None, keepdims=False, *, dtype=None, out=None)</span>
+<span>def <span class="ident">sum</span></span>(<span>self, *, axis=None, dtype=None, out=None, keepdims=False)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Sum elements along specified axes.</p>
@@ -304,6 +304,15 @@ is used. Storage layout is unchanged.</p>
 <p>Return nested lists with tuples along the innermost dimension.</p>
 <p>A one-dimensional array becomes a tuple. For example, an array of
 vertices with shape <code>(n, 3)</code> becomes a list of three-item tuples.</p></div>
+</dd>
+<dt id="nvarray.arrays.nvarray.totuples"><code class="name flex">
+<span>def <span class="ident">totuples</span></span>(<span>self, /)</span>
+</code></dt>
+<dd>
+<div class="desc"><p>Convert elements to nested Python tuples.</p>
+<p>Return nested tuples with Python scalar leaves. A one-dimensional array
+becomes one tuple, about twice as fast as <code>tuple(array)</code> makes it. The
+result can be a dictionary key.</p></div>
 </dd>
 <dt id="nvarray.arrays.nvarray.transpose"><code class="name flex">
 <span>def <span class="ident">transpose</span></span>(<span>self, /, *axes)</span>
@@ -365,6 +374,7 @@ vertices with shape <code>(n, 3)</code> becomes a list of three-item tuples.</p>
 <li><code><a title="nvarray.arrays.nvarray.tobytes" href="#nvarray.arrays.nvarray.tobytes">tobytes</a></code></li>
 <li><code><a title="nvarray.arrays.nvarray.tolist" href="#nvarray.arrays.nvarray.tolist">tolist</a></code></li>
 <li><code><a title="nvarray.arrays.nvarray.tolistoftuples" href="#nvarray.arrays.nvarray.tolistoftuples">tolistoftuples</a></code></li>
+<li><code><a title="nvarray.arrays.nvarray.totuples" href="#nvarray.arrays.nvarray.totuples">totuples</a></code></li>
 <li><code><a title="nvarray.arrays.nvarray.transpose" href="#nvarray.arrays.nvarray.transpose">transpose</a></code></li>
 </ul>
 </li>

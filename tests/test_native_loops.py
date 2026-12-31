@@ -83,12 +83,22 @@ def test_vector_beside_a_list(name: str, listed: Any) -> None:
 
 
 LISTED = [
-    *((1.5, -2.0, 0.0), [1, 2, 3], (1, 2.0, 3), (True, 2, 3), (2.5, float("nan"), -0.0)),
+    *(
+        (1.5, -2.0, 0.0),
+        [1, 2, 3],
+        (1, 2.0, 3),
+        (True, 2, 3),
+        (2.5, float("nan"), -0.0),
+    ),
     *((7,), (0.5, 4.0), tuple(range(1, 17)), [0.5] * 16, [2.5] * 17, [[1, 2, 3]] * 2),
     *(2.5, 3, True, (2**62, 5, 6), (False, True, True)),
 ]
-PAIRED = "add subtract multiply divide floor_divide remainder power maximum fmin".split()
-PAIRED += "copysign hypot arctan2 logical_and logical_xor bitwise_and left_shift".split()
+PAIRED = (
+    "add subtract multiply divide floor_divide remainder power maximum fmin".split()
+)
+PAIRED += (
+    "copysign hypot arctan2 logical_and logical_xor bitwise_and left_shift".split()
+)
 
 
 @pytest.mark.parametrize("name", PAIRED)
@@ -121,7 +131,14 @@ def test_two_lists(name: str) -> None:
 
 
 POINTS = [
-    *((3.0, 4.0, 12.0), (1.5, -2.0), (0, 2.5, 1), (2.5, 0), (0.0, -0.0, 0.0), (1, 2, 3)),
+    *(
+        (3.0, 4.0, 12.0),
+        (1.5, -2.0),
+        (0, 2.5, 1),
+        (2.5, 0),
+        (0.0, -0.0, 0.0),
+        (1, 2, 3),
+    ),
     *((float("nan"), float("inf"), -1.0), (1e200, 1e-200, 1e200), (2**53 + 1, 0.5)),
     *((2**63 - 1, 1.0), (2**64, 1.0), (True, 2.5), (1.5,), (1.0, 2.0, 3.0, 4.0)),
 ]

@@ -46,12 +46,11 @@ el.replaceWith(d);
 </header>
 <section id="section-intro">
 <p>Random sampling through the <code>random</code> namespace.</p>
-<p>The methods listed here are bound to the top-level random object. They use an
-independent C++ <code>std::mt19937</code> engine and uniform distributions, not Python's
-global random state or NumPy's sequence. Integer seeds are reduced modulo 2**32;
-other seed types are converted using Python's standard-library seeding. The
-engine is standardized, but distribution sequences can differ between C++
-standard-library implementations. The generator is not cryptographic. A missing
+<p>The methods listed here are bound to the top-level random object. They use a
+Mersenne Twister of their own, not Python's global random state or NumPy's
+sequence. Integer seeds are reduced modulo 2**32; other seed types are converted
+using Python's standard-library seeding. A seed gives the same numbers on every
+platform. The generator is not cryptographic. A missing
 size or empty shape returns a scalar; array shapes are limited to four dimensions.</p>
 </section>
 <section>
@@ -70,13 +69,13 @@ size or empty shape returns a scalar; array shapes are limited to four dimension
 dimensions.</p></div>
 </dd>
 <dt id="nvarray.random_sampling.randint"><code class="name flex">
-<span>def <span class="ident">randint</span></span>(<span>low, high=None, size=None, dtype=builtins.int)</span>
+<span>def <span class="ident">randint</span></span>(<span>low, high=None, *, size=None, dtype=builtins.int)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Return random integers or Booleans.</p>
 <p>The upper bound is exclusive. If <code>high</code> is omitted, sample from zero
-up to <code>low</code>. A missing size or
-empty shape returns a scalar. The dtype is int or bool.</p></div>
+up to <code>low</code>. A missing size or empty shape returns a scalar. The dtype
+is int or bool.</p></div>
 </dd>
 <dt id="nvarray.random_sampling.seed"><code class="name flex">
 <span>def <span class="ident">seed</span></span>(<span>seed=None)</span>
@@ -89,7 +88,7 @@ reproduce Python or NumPy. They are the same on every platform.
 This does not change Python's global random generator.</p></div>
 </dd>
 <dt id="nvarray.random_sampling.uniform"><code class="name flex">
-<span>def <span class="ident">uniform</span></span>(<span>low=0.0, high=1.0, size=None)</span>
+<span>def <span class="ident">uniform</span></span>(<span>low=0.0, high=1.0, *, size=None)</span>
 </code></dt>
 <dd>
 <div class="desc"><p>Return uniform samples between scalar bounds.</p>

@@ -236,9 +236,7 @@ def zeros_like(a, *, dtype=None, shape=None):
             else (type(a) if dtype is None else dtype)
         )
         return full(shape, 0, dtype=target_dtype)
-    cdef object converted = (
-        array(a) if _is_scalar_input(a) else _as_array(a)
-    )
+    cdef object converted = (array(a) if _is_scalar_input(a) else _as_array(a))
     if not isinstance(converted, nvarray):
         return _dtype_object(
             _dtype_code(dtype if dtype is not None else type(converted))
@@ -315,16 +313,16 @@ def ones_like(a, *, dtype=None, shape=None):
             else (type(a) if dtype is None else dtype)
         )
         return full(shape, 1, dtype=target_dtype)
-    cdef object converted = (
-        array(a) if _is_scalar_input(a) else _as_array(a)
-    )
+    cdef object converted = (array(a) if _is_scalar_input(a) else _as_array(a))
     if not isinstance(converted, nvarray):
         return _dtype_object(
             _dtype_code(dtype if dtype is not None else type(converted))
         )(1)
     cdef nvarray source = converted
     cdef nvarray result = _new_array(
-        source._shape, source._storage.kind if dtype is None else _dtype_code(dtype), False
+        source._shape,
+        source._storage.kind if dtype is None else _dtype_code(dtype),
+        False,
     )
     _fill(result, 1)
     return result
@@ -381,9 +379,7 @@ def full_like(a, fill_value, *, dtype=None, shape=None):
             else (type(a) if dtype is None else dtype)
         )
         return full(shape, fill_value, dtype=target_dtype)
-    cdef object converted = (
-        array(a) if _is_scalar_input(a) else _as_array(a)
-    )
+    cdef object converted = (array(a) if _is_scalar_input(a) else _as_array(a))
     cdef nvarray source
     if not isinstance(converted, nvarray):
         return _dtype_object(
