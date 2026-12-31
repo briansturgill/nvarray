@@ -463,9 +463,13 @@ def matmul(x1, x2, *, out=None, casting="same_kind"):
     """
     if casting != "same_kind":
         _validate_casting(casting)
-    if _is_scalar_input(x1) or _is_scalar_input(x2):
-        raise ValueError("matrix multiplication requires at least one dimension")
-    cdef nvarray a = _as_array(x1), b = _as_array(x2)
+    cdef nvarray a, b
+    if type(x1) is nvarray and type(x2) is nvarray:
+        a, b = x1, x2
+    else:
+        if _is_scalar_input(x1) or _is_scalar_input(x2):
+            raise ValueError("matrix multiplication requires at least one dimension")
+        a, b = _as_array(x1), _as_array(x2)
     if a._ndim > 2 or b._ndim > 2:
         raise NotImplementedError("batched matrix multiplication is not supported")
     out = _normalize_out(out)
